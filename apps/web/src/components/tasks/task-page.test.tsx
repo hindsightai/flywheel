@@ -52,16 +52,20 @@ describe("TaskPage", () => {
   });
 
   /** P24: placeholders that fit and say what goes in the box. */
-  it("asks for a parent task by example, and says No date until a due date is set", async () => {
+  it("asks for a parent task by example only once the person asks to set one, and has no due date row for a task with none", async () => {
     mockFetch([...shared(), ...liveTask(taskDetail({ dueDate: null }))]);
     open();
-    const parent = await screen.findByLabelText("Parent");
+    await userEvent.click(await screen.findByRole("button", { name: "None. Set a parent" }));
+    const parent = screen.getByLabelText("Parent");
     expect(parent).toHaveAttribute("placeholder", "Parent task, e.g. ACME-3");
     expect(parent).not.toHaveClass("uppercase");
-    const due = screen.getByRole("button", { name: "Due date: No date" });
-    expect(due).toHaveTextContent("No date");
-    await userEvent.click(due);
-    expect(screen.getByLabelText("Due date")).toHaveAttribute("type", "date");
+    expect(screen.queryByText("Due date")).toBeNull();
+  });
+
+  it("shows a due date the task has", async () => {
+    mockFetch([...shared(), ...liveTask(taskDetail({ dueDate: "2026-11-20" }))]);
+    open();
+    expect(await screen.findByLabelText("Due date")).toHaveValue("2026-11-20");
   });
 
   /** P31: four icon-only buttons in the header. Each carries its label at 1280 px and wider, and a tooltip below. */
@@ -252,7 +256,8 @@ describe("TaskPage", () => {
     const user = userEvent.setup();
     const calls = mockFetch([...shared(), ...liveTask()]);
     open();
-    await user.type(await screen.findByRole("textbox", { name: "Add relation" }), "ACME-1");
+    await user.click(await screen.findByRole("button", { name: "Add a relation" }));
+    await user.type(screen.getByRole("textbox", { name: "Add relation" }), "ACME-1");
     await user.click(screen.getByRole("button", { name: "Add" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("A task can't reference itself");
     expect(calls.some((c) => c.method === "POST")).toBe(false);
@@ -286,7 +291,7 @@ describe("TaskPage", () => {
   it("draws no chain when nothing is in the way", async () => {
     mockFetch([...shared(), ...liveTask(taskDetail())]);
     open();
-    await screen.findByText("No relations");
+    await screen.findByRole("button", { name: "Add a relation" });
     expect(screen.queryByTestId("blocking-chain")).toBeNull();
   });
 
@@ -303,8 +308,9 @@ describe("TaskPage", () => {
     ]);
     open();
     expect(await screen.findByRole("link", { name: "ACME-2" })).toHaveAttribute("href", "/c/acme/tasks/ACME-2");
-    expect(screen.getAllByText("Blocks").length).toBeGreaterThan(0); // the row badge (the kind select also reads "Blocks")
-
+    // The kind and the task box wait for the press.
+    expect(screen.queryByRole("textbox", { name: "Add relation" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Add a relation" }));
     await user.type(screen.getByRole("textbox", { name: "Add relation" }), "ACME-3");
     await user.click(screen.getByRole("button", { name: "Add" }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Relation added"));
@@ -723,9 +729,8 @@ describe("TaskPage", () => {
       await user.click(within(panel).getByRole("button", { name: "Close the document panel" }));
       const rail = await screen.findByRole("complementary", { name: "Properties" });
       const groups = within(rail).getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
-      expect(groups).toEqual(["Work", "Relationships", "Monitor", "About"]);
-      await user.click(within(rail).getByRole("tab", { name: /Subtasks/ }));
-      expect(await within(rail).findByText("No subtasks")).toBeInTheDocument();
+      expect(groups).toEqual(["Work", "Relationships", "About"]);
+      expect(within(rail).queryByRole("tab")).toBeNull();
     });
 
     it("gives the browser the window: the Boss signs in on it, and a 672px sheet squeezes the page", async () => {
@@ -772,7 +777,7 @@ describe("TaskPage", () => {
   });
 
   /** Recommendation 2: the rail says who asked for the task, and the thread opens the run that made it. */
-  describe("the Subtasks tab", () => {
+  describe("the tasks under this one", () => {
     const child = (n: number, overrides: Partial<TaskDetail["children"][number]> = {}): TaskDetail["children"][number] => ({
       id: `019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e${String(5000 + n).padStart(4, "0")}`,
       identifier: `ACME-${n + 10}`,
@@ -795,8 +800,7 @@ describe("TaskPage", () => {
       const user = userEvent.setup();
       mockFetch([{ path: `${base}/agents`, body: { items: [cmo(), writer({ name: "Producer" })] } }, ...shared(), ...liveTask(taskDetail({ children: children() }))]);
       open();
-      await user.click(await screen.findByRole("tab", { name: /Subtasks/ }));
-      return { user, panel: await screen.findByRole("tabpanel") };
+      return { user, panel: await screen.findByRole("region", { name: "Tasks under this one" }) };
     };
 
     it("shows 25 of 29 done and a bar", async () => {

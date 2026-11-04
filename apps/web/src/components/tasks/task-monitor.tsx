@@ -2,7 +2,6 @@
 
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { Button } from "@hindsight-os/ui";
 import { useCheckNow, useTaskMonitor } from "@/lib/api/supervision";
 import { PropertyRow } from "@/components/context-pane";
 import { formatDateTime } from "@/lib/format";
@@ -22,16 +21,24 @@ export function TaskMonitorRow({ companyId, taskId }: { companyId: string; taskI
   const attempt = m.attempt > 0 ? ` · ${t("afterAttempt", { count: m.attempt })}` : "";
   return (
     <PropertyRow label={t("label")}>
-      <div className="flex flex-col gap-1" data-testid="task-monitor">
+      <span className="flex flex-col items-end gap-0.5 text-right" data-testid="task-monitor">
         <span>
           <span className="font-medium">{t(`verdict.${m.verdict}`)}</span>
           {detail}
-          <span className="text-muted-foreground">{` · ${checked}${attempt}`}</span>
         </span>
-        <Button variant="outline" size="sm" className="self-start" disabled={check.isPending || !m.canPage} title={m.canPage ? undefined : t("cannotPage")} onClick={() => check.mutate(undefined, { onSuccess: () => toast.success(t("paged")) })}>
-          {check.isPending ? t("checking") : t("checkNow")}
-        </Button>
-      </div>
+        <span className="text-[11.5px] text-muted-foreground">
+          {`${checked}${attempt} · `}
+          <button
+            type="button"
+            className="text-primary hover:underline disabled:cursor-not-allowed disabled:text-muted-foreground disabled:no-underline"
+            disabled={check.isPending || !m.canPage}
+            title={m.canPage ? undefined : t("cannotPage")}
+            onClick={() => check.mutate(undefined, { onSuccess: () => toast.success(t("paged")) })}
+          >
+            {check.isPending ? t("checking") : t("checkNow")}
+          </button>
+        </span>
+      </span>
     </PropertyRow>
   );
 }

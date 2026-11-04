@@ -32,7 +32,7 @@ describe("the task monitor row", () => {
     open();
     const row = await screen.findByTestId("task-monitor");
     expect(row).toHaveTextContent("Clear");
-    expect(row).toHaveTextContent("not checked yet");
+    expect(row).toHaveTextContent("Not checked yet");
     expect(screen.getByRole("button", { name: "Check now" })).toBeDisabled();
   });
 });

@@ -4,9 +4,10 @@ import { useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { TaskStatus, type TaskDetail, type TaskOrigin, type TaskPatch } from "@hindsight-os/shared";
-import { Button, Input, RelativeTime, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Tabs, TabsContent, TabsList, TabsTrigger, TaskStatusGlyph } from "@hindsight-os/ui";
+import { Button, Input, RelativeTime, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, TaskStatusGlyph } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
+import { useTaskLabels } from "@/lib/api/attachments";
 import { useUserDirectory } from "@/lib/api/people";
 import { useTaskCost } from "@/lib/api/costs";
 import { useMe } from "@/lib/api/me";
@@ -17,9 +18,8 @@ import { ActorChip, useActorLabel, useAgentLabel } from "@/components/actor-chip
 import { ActorSelect } from "@/components/actor-select";
 import { ContextPane, ContextPaneSection, PropertyRow } from "@/components/context-pane";
 import { PRIORITY_KEYS } from "@/components/task-status-badge";
-import { SubtasksTab } from "@/components/tasks/subtasks-tab";
 import { RelationsSection } from "@/components/tasks/relations-section";
-import { TaskLabelsRow } from "@/components/tasks/task-labels-row";
+import { TaskLabels } from "@/components/tasks/task-labels";
 import { TaskMonitorRow } from "@/components/tasks/task-monitor";
 import { TaskPicker } from "@/components/tasks/task-picker";
 import { PartOfSection } from "@/components/tasks/task-part-of";
@@ -87,8 +87,12 @@ function TaskOriginRow({ origin, companyId, slug }: { origin: TaskOrigin; compan
 }
 
 /**
- * P9 W4: the rail, in four groups — the work, its relationships, what watches it, and when. Every value is a chip
- * that opens the same control it always did; nothing is a bare form field. A second tab lists the subtasks.
+ * The rail, in three groups: the work, its relationships, and about it.
+ *
+ * A row with nothing in it and nothing that uses it is left out. No organization has a project, a label or a due
+ * date today, so Project shows only when the organization has a project, and Due date and Labels only when the task
+ * has one. The tasks under this one are on the page itself, so the rail has no tab for them. Adding a parent or a
+ * relation is one press away; the input is not on screen until then.
  */
 export function TaskRail({ task, companyId, slug }: { task: TaskDetail; companyId: string; slug: string }) {
   const t = useTranslations("task");
@@ -101,65 +105,60 @@ export function TaskRail({ task, companyId, slug }: { task: TaskDetail; companyI
   const agents = useAgents(companyId);
   const me = useMe();
   const projects = useProjects(companyId);
+  const labels = useTaskLabels(companyId, task.id);
   const label = useActorLabel(companyId);
+  const [settingParent, setSettingParent] = useState(false);
   const busy = patch.isPending;
   const update = (changes: TaskPatch) => patch.mutate(changes, { onSuccess: () => toast.success(t("updated")) });
   const disabled = busy ? { disabled: true } : {};
   const creator = task.createdBy ? label(task.createdBy) : null;
+  const showProject = task.projectId !== null || (projects.data ?? []).length > 0;
+  const showLabels = (labels.data?.items ?? []).length > 0;
 
   return (
     <ContextPane label={t("properties")} className="border-0 bg-transparent">
-      <Tabs defaultValue="properties">
-        <TabsList className="mb-2 h-8 w-full justify-start rounded-md">
-          <TabsTrigger value="properties" className="h-6 text-[12px]">
-            {t("properties")}
-          </TabsTrigger>
-          <TabsTrigger value="subtasks" className="h-6 text-[12px]">
-            {t("subtasks")}
-            <span className="ml-1 tabular-nums text-muted-foreground">{task.children.length}</span>
-          </TabsTrigger>
-        </TabsList>
-        <TabsContent value="properties" className="mt-0 flex flex-col divide-y divide-border rounded-lg border border-border bg-card">
-          <ContextPaneSection title={tr("work")}>
-            <PropertyRow label={t("status")}>
-              <Select
-                value={task.status}
-                onValueChange={(value) => {
-                  const parsed = TaskStatus.safeParse(value);
-                  if (parsed.success) update({ status: parsed.data });
-                }}
-                {...disabled}
-              >
-                <SelectTrigger aria-label={t("status")} className={CHIP}>
-                  <TaskStatusGlyph status={task.status} label="" aria-hidden size="sm" />
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {TaskStatus.options.map((status) => (
-                    <SelectItem key={status} value={status}>
-                      {ts(status)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </PropertyRow>
-            <PropertyRow label={t("assignee")}>
-              <ActorSelect ariaLabel={t("assignee")} value={task.assignee} onChange={(actor) => update({ assignee: actor })} agents={agents.data ?? []} person={me.data?.user ?? null} disabled={busy} className={CHIP} />
-            </PropertyRow>
-            <PropertyRow label={t("priority")}>
-              <Select value={String(task.priority)} onValueChange={(value) => update({ priority: Number(value) })} {...disabled}>
-                <SelectTrigger aria-label={t("priority")} className={CHIP}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {PRIORITY_KEYS.map((key, index) => (
-                    <SelectItem key={key} value={String(index)}>
-                      {tp(key)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </PropertyRow>
+      <div className="flex flex-col divide-y divide-border rounded-lg border border-border bg-card">
+        <ContextPaneSection title={tr("work")}>
+          <PropertyRow label={t("status")}>
+            <Select
+              value={task.status}
+              onValueChange={(value) => {
+                const parsed = TaskStatus.safeParse(value);
+                if (parsed.success) update({ status: parsed.data });
+              }}
+              {...disabled}
+            >
+              <SelectTrigger aria-label={t("status")} className={CHIP}>
+                <TaskStatusGlyph status={task.status} label="" aria-hidden size="sm" />
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {TaskStatus.options.map((status) => (
+                  <SelectItem key={status} value={status}>
+                    {ts(status)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </PropertyRow>
+          <PropertyRow label={t("assignee")}>
+            <ActorSelect ariaLabel={t("assignee")} value={task.assignee} onChange={(actor) => update({ assignee: actor })} agents={agents.data ?? []} person={me.data?.user ?? null} disabled={busy} className={CHIP} />
+          </PropertyRow>
+          <PropertyRow label={t("priority")}>
+            <Select value={String(task.priority)} onValueChange={(value) => update({ priority: Number(value) })} {...disabled}>
+              <SelectTrigger aria-label={t("priority")} className={CHIP}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {PRIORITY_KEYS.map((key, index) => (
+                  <SelectItem key={key} value={String(index)}>
+                    {tp(key)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </PropertyRow>
+          {showProject ? (
             <PropertyRow label={t("project")}>
               <Select value={task.projectId ?? NONE} onValueChange={(value) => update({ projectId: value === NONE ? null : value })} {...disabled}>
                 <SelectTrigger aria-label={t("project")} className={CHIP}>
@@ -175,72 +174,80 @@ export function TaskRail({ task, companyId, slug }: { task: TaskDetail; companyI
                 </SelectContent>
               </Select>
             </PropertyRow>
+          ) : null}
+          {task.dueDate !== null ? (
             <PropertyRow label={t("dueDate")}>
               <DueDate value={task.dueDate} onChange={(dueDate) => update({ dueDate })} disabled={busy} />
             </PropertyRow>
+          ) : null}
+          {showLabels ? (
             <PropertyRow label={tr("labels")} stacked>
-              <TaskLabelsRow companyId={companyId} taskId={task.id} />
+              <TaskLabels companyId={companyId} taskId={task.id} labels={labels.data!.items} />
             </PropertyRow>
-          </ContextPaneSection>
+          ) : null}
+        </ContextPaneSection>
 
-          <PartOfSection task={task} companyId={companyId} slug={slug} />
+        <PartOfSection task={task} companyId={companyId} slug={slug} />
 
-          <ContextPaneSection title={tr("relationships")}>
-            <PropertyRow label={t("parent")}>
-              {task.parent ? (
-                <span className="flex items-center gap-1">
-                  <Link href={`/c/${slug}/tasks/${task.parent.identifier}`} className="font-mono text-[12px] text-primary hover:underline">
-                    {task.parent.identifier}
-                  </Link>
-                  <Button variant="ghost" size="sm" className="h-6 px-1.5 text-[11px]" disabled={busy} onClick={() => update({ parentTaskId: null })}>
-                    {tpick("clear")}
-                  </Button>
-                </span>
-              ) : (
-                <TaskPicker companyId={companyId} excludeId={task.id} actionLabel={tpick("set")} inputLabel={t("parent")} kind="parent" onPick={(found) => update({ parentTaskId: found.id })} />
-              )}
+        <ContextPaneSection title={tr("relationships")}>
+          <PropertyRow label={t("parent")} stacked={settingParent}>
+            {task.parent ? (
+              <span className="flex items-center gap-1">
+                <Link href={`/c/${slug}/tasks/${task.parent.identifier}`} className="font-mono text-[12px] text-primary hover:underline">
+                  {task.parent.identifier}
+                </Link>
+                <Button variant="ghost" size="sm" className="h-6 px-1.5 text-[11px] text-muted-foreground" disabled={busy} onClick={() => update({ parentTaskId: null })}>
+                  {tpick("clear")}
+                </Button>
+              </span>
+            ) : settingParent ? (
+              <TaskPicker
+                companyId={companyId}
+                excludeId={task.id}
+                actionLabel={tpick("set")}
+                inputLabel={t("parent")}
+                kind="parent"
+                onPick={(found) => {
+                  setSettingParent(false);
+                  update({ parentTaskId: found.id });
+                }}
+              />
+            ) : (
+              <Button variant="ghost" size="sm" className="h-7 px-1.5 text-[13px] font-normal text-muted-foreground" onClick={() => setSettingParent(true)}>
+                {tr("setParent")}
+              </Button>
+            )}
+          </PropertyRow>
+          <RelationsSection task={task} companyId={companyId} slug={slug} bare />
+        </ContextPaneSection>
+
+        <ContextPaneSection title={tr("about")}>
+          {task.origin ? <TaskOriginRow origin={task.origin} companyId={companyId} slug={slug} /> : null}
+          {task.moves ? (
+            <PropertyRow label={tr("moves")}>
+              <span data-testid="task-moves">{task.moves.name}</span>
             </PropertyRow>
-            <RelationsSection task={task} companyId={companyId} slug={slug} bare />
-          </ContextPaneSection>
-
-          <ContextPaneSection title={tr("monitor")}>
-            <TaskMonitorRow companyId={companyId} taskId={task.id} />
-            <TaskCostRow companyId={companyId} taskId={task.id} />
-          </ContextPaneSection>
-
-          <ContextPaneSection title={tr("about")}>
-            {task.origin ? <TaskOriginRow origin={task.origin} companyId={companyId} slug={slug} /> : null}
-            {task.moves ? (
-              <PropertyRow label={tr("moves")}>
-                <span data-testid="task-moves">{task.moves.name}</span>
-              </PropertyRow>
-            ) : null}
-            {task.createdBy && creator ? (
-              <PropertyRow label={tr("createdBy")}>
-                <ActorChip actor={task.createdBy} companyId={companyId} />
-              </PropertyRow>
-            ) : null}
-            <PropertyRow label={tr("created")}>
-              <RelativeTime at={task.createdAt} ago title={formatDateTime(task.createdAt)} />
+          ) : null}
+          {task.createdBy && creator ? (
+            <PropertyRow label={tr("createdBy")}>
+              <ActorChip actor={task.createdBy} companyId={companyId} />
             </PropertyRow>
-            <PropertyRow label={tr("updated")}>
-              <RelativeTime at={task.updatedAt} ago />
+          ) : null}
+          <PropertyRow label={tr("created")}>
+            <RelativeTime at={task.createdAt} ago title={formatDateTime(task.createdAt)} />
+          </PropertyRow>
+          <PropertyRow label={tr("updated")}>
+            <RelativeTime at={task.updatedAt} ago />
+          </PropertyRow>
+          {task.completedAt ? (
+            <PropertyRow label={tr("completed")}>
+              <RelativeTime at={task.completedAt} ago />
             </PropertyRow>
-            {task.completedAt ? (
-              <PropertyRow label={tr("completed")}>
-                <RelativeTime at={task.completedAt} ago />
-              </PropertyRow>
-            ) : null}
-          </ContextPaneSection>
-        </TabsContent>
-        <TabsContent value="subtasks" className="mt-0 rounded-lg border border-border bg-card p-3">
-          {task.children.length === 0 ? (
-            <span className="text-[13px] text-muted-foreground">{t("noSubtasks")}</span>
-          ) : (
-            <SubtasksTab items={task.children} companyId={companyId} slug={slug} />
-          )}
-        </TabsContent>
-      </Tabs>
+          ) : null}
+          <TaskCostRow companyId={companyId} taskId={task.id} />
+          <TaskMonitorRow companyId={companyId} taskId={task.id} />
+        </ContextPaneSection>
+      </div>
     </ContextPane>
   );
 }

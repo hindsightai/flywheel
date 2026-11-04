@@ -5,7 +5,7 @@ import { X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { TaskRelationKind, type TaskDetail, type TaskRelation } from "@hindsight-os/shared";
-import { Badge, IconButton, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Skeleton, TaskStatusGlyph } from "@hindsight-os/ui";
+import { Badge, Button, IconButton, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Skeleton, TaskStatusGlyph } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useCreateRelation, useDeleteRelation, useTasksByIds } from "@/lib/api/tasks";
 import { ContextPaneSection, PropertyRow } from "@/components/context-pane";
@@ -20,6 +20,8 @@ export function RelationsSection({ task, companyId, slug, bare = false }: { task
   const create = useCreateRelation(companyId, task.id);
   const remove = useDeleteRelation(companyId);
   const [kind, setKind] = useState<TaskRelationKind>("blocks");
+  // The kind and the task box are not on screen until the person asks to add a relation.
+  const [adding, setAdding] = useState(false);
   const ts = useTranslations("tasks.status");
   const otherIds = task.relations.map((relation) => (relation.taskId === task.id ? relation.relatedTaskId : relation.taskId));
   const others = useTasksByIds(companyId, otherIds);
@@ -97,7 +99,6 @@ export function RelationsSection({ task, companyId, slug, bare = false }: { task
   const body = (
       <div className="flex flex-col gap-3">
         {chain}
-        {task.relations.length === 0 ? <span className="text-[13px] text-muted-foreground">{t("noRelations")}</span> : null}
         {order(t("waitsFor"), waitsFor)}
         {order(t("holdsUp"), holdsUp)}
         {unordered.length === 0 ? null : (
@@ -120,6 +121,11 @@ export function RelationsSection({ task, companyId, slug, bare = false }: { task
             })}
           </ul>
         )}
+        {!adding ? (
+          <Button variant="ghost" size="sm" className="h-7 self-start px-1.5 text-[13px] font-normal text-muted-foreground" onClick={() => setAdding(true)}>
+            {t("addRelationOpen")}
+          </Button>
+        ) : (
         <div className="flex flex-col gap-2">
           <Select
             value={kind}
@@ -144,9 +150,10 @@ export function RelationsSection({ task, companyId, slug, bare = false }: { task
             excludeId={task.id}
             actionLabel={tpick("add")}
             inputLabel={t("addRelation")}
-            onPick={(found) => create.mutate({ relatedTaskId: found.id, kind }, { onSuccess: () => toast.success(t("relationAdded")) })}
+            onPick={(found) => create.mutate({ relatedTaskId: found.id, kind }, { onSuccess: () => { toast.success(t("relationAdded")); setAdding(false); } })}
           />
         </div>
+        )}
       </div>
   );
   if (bare) {

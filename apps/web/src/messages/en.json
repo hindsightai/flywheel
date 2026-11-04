@@ -770,7 +770,8 @@
       "createdBy": "Created by",
       "created": "Created",
       "updated": "Updated",
-      "completed": "Completed"
+      "completed": "Completed",
+      "setParent": "None. Set a parent"
     },
     "threadEmpty": "No comments yet",
     "runtimeNotes": "{count, plural, one {# runtime note} other {# runtime notes}}",
@@ -805,7 +806,6 @@
     "noDate": "No date",
     "updated": "Task updated",
     "relations": "Relations",
-    "noRelations": "No relations",
     "waitingOnChain": "Waiting on",
     "waitingOnChainHint": "Nothing here can start until the last one finishes",
     "chainWorking": "being worked on",
@@ -815,8 +815,6 @@
     "removeRelation": "Remove relation",
     "relationAdded": "Relation added",
     "relationRemoved": "Relation removed",
-    "subtasks": "Subtasks",
-    "noSubtasks": "No subtasks",
     "tree": {
       "under": "Under",
       "children": "Tasks under this one"
@@ -846,12 +844,12 @@
         "supervisor": "Supervisor",
         "paged": "Supervisor paged"
       },
-      "checked": "checked {when} by {by}",
+      "checked": "Checked {when} by {by}",
       "by": {
         "rules": "the rules",
         "supervisor": "the supervisor"
       },
-      "neverChecked": "not checked yet",
+      "neverChecked": "Not checked yet",
       "afterAttempt": "after attempt {count}",
       "checkNow": "Check now",
       "checking": "Asking…",
@@ -890,7 +888,8 @@
       "valueOwnerChooses": "The owner chooses",
       "valueWaits": "{count, plural, one {Waits for 1 task} other {Waits for # tasks}}",
       "valueNothing": "Nothing"
-    }
+    },
+    "addRelationOpen": "Add a relation"
   },
   "projects": {
     "title": "Projects",
