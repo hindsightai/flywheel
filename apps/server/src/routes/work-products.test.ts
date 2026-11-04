@@ -91,7 +91,7 @@ describe("GET /work-products", () => {
       source: "person",
       tasks: { done: 0, total: 1, open: 1 },
       workingNow: null,
-      flags: { waitingOnYou: false, blocked: false },
+      flags: { waitingOnYou: false, blocked: false, blockedReason: null },
       latestFacts: [],
     });
     expect(task).not.toBeNull();
@@ -101,7 +101,7 @@ describe("GET /work-products", () => {
     const { task } = await anArticle();
     const run = await startRun(ctx, companyId, writer.id, task!.id);
     const [item] = (await read<WorkProductList>("/work-products")).items;
-    expect(item!.workingNow).toEqual({ agent: { id: writer.id, name: "Writer" }, task: { id: task!.id, identifier: task!.identifier, title: "Draft: Agent memory" }, since: run.startedAt });
+    expect(item!.workingNow).toEqual({ agent: { id: writer.id, name: "Writer" }, task: { id: task!.id, identifier: task!.identifier, title: "Agent memory (Draft)" }, since: run.startedAt });
   });
 
   it("flags a work product whose open task waits on a person", async () => {
@@ -109,7 +109,7 @@ describe("GET /work-products", () => {
     await ctx.db.update(tasksTable).set({ status: "in_review" }).where(eq(tasksTable.id, task!.id));
     expect((await read<WorkProductList>("/work-products")).items[0]!.flags.waitingOnYou).toBe(false);
     await aRequest(task!.id);
-    expect((await read<WorkProductList>("/work-products")).items[0]!.flags).toEqual({ waitingOnYou: true, blocked: false });
+    expect((await read<WorkProductList>("/work-products")).items[0]!.flags).toEqual({ waitingOnYou: true, blocked: false, blockedReason: null });
   });
 
   it("does not flag an optional request", async () => {
@@ -122,7 +122,7 @@ describe("GET /work-products", () => {
   it("flags a work product with a blocked open task", async () => {
     const { task } = await anArticle();
     await ctx.db.update(tasksTable).set({ status: "blocked" }).where(eq(tasksTable.id, task!.id));
-    expect((await read<WorkProductList>("/work-products")).items[0]!.flags).toEqual({ waitingOnYou: false, blocked: true });
+    expect((await read<WorkProductList>("/work-products")).items[0]!.flags).toEqual({ waitingOnYou: false, blocked: true, blockedReason: null });
   });
 
   it("carries the three newest readings, by the work product or by one of its tasks", async () => {
@@ -185,8 +185,8 @@ describe("GET /work-products/{id}", () => {
     expect(detail.stage?.key).toBe("review");
     expect(detail.tasks).toMatchObject({ done: 0, total: 2, open: 2 });
     expect(detail.tasks.items.map((task) => [task.title, task.stageId, task.assignee])).toEqual([
-      ["Draft: Agent memory", stages.get("draft"), { kind: "agent", id: writer.id, name: "Writer" }],
-      ["Review: Agent memory", stages.get("review"), { kind: "agent", id: editor.id, name: "Editor" }],
+      ["Agent memory (Draft)", stages.get("draft"), { kind: "agent", id: writer.id, name: "Writer" }],
+      ["Agent memory (Review)", stages.get("review"), { kind: "agent", id: editor.id, name: "Editor" }],
     ]);
     expect(detail.activity.map((entry) => [entry.kind, entry.fromStage?.name ?? null, entry.toStage?.name ?? null])).toEqual([
       ["moved", "Draft", "Review"],
@@ -195,6 +195,24 @@ describe("GET /work-products/{id}", () => {
     expect(detail.activity[0]!.actor).toEqual({ kind: "user", id: ctx.operator.id, name: expect.any(String) });
     expect(detail.artifacts).toEqual([expect.objectContaining({ kind: "text", title: "The draft", taskId: draft!.id })]);
     expect(detail.facts).toEqual([expect.objectContaining({ measureName: "Views", value: 7 })]);
+  });
+
+  it("says why a blocked task waits, on the task and on the list item", async () => {
+    const { workProduct, task } = await anArticle();
+    const since = new Date("2026-11-02T08:00:00Z");
+    await ctx.db.update(tasksTable).set({ status: "blocked", blockedReasonCode: "dependency", blockedReasonParams: { agent: "Writer", blocker: "WORKPR-9" }, blockedSince: since }).where(eq(tasksTable.id, task!.id));
+    const reason = { code: "dependency", params: { agent: "Writer", blocker: "WORKPR-9" }, since: since.toISOString() };
+
+    const detail = await read<WorkProductDetail>(`/work-products/${workProduct.id}`);
+    expect(detail.tasks.items[0]!.blockedReason).toEqual(reason);
+    expect(detail.flags).toEqual({ waitingOnYou: false, blocked: true, blockedReason: reason });
+    const list = await read<WorkProductList>(`/work-products?teamId=${teamId}`);
+    expect(list.items.find((item) => item.id === workProduct.id)!.flags.blockedReason).toEqual(reason);
+
+    await ctx.db.update(tasksTable).set({ status: "todo", blockedReasonCode: null, blockedReasonParams: null, blockedSince: null }).where(eq(tasksTable.id, task!.id));
+    const cleared = await read<WorkProductDetail>(`/work-products/${workProduct.id}`);
+    expect(cleared.tasks.items[0]!.blockedReason).toBeNull();
+    expect(cleared.flags.blockedReason).toBeNull();
   });
 
   it("answers 404 for a work product of no organization", async () => {
@@ -208,7 +226,7 @@ describe("POST /work-products", () => {
     expect(res.status).toBe(201);
     const detail = (await res.json()) as WorkProductDetail;
     expect(detail).toMatchObject({ title: "Memory for agents", source: "person", stage: { key: "draft" }, tasks: { total: 1, open: 1 } });
-    expect(detail.tasks.items[0]).toMatchObject({ title: "Draft: Memory for agents", assignee: { kind: "agent", id: writer.id } });
+    expect(detail.tasks.items[0]).toMatchObject({ title: "Memory for agents (Draft)", assignee: { kind: "agent", id: writer.id } });
   });
 
   it("refuses a field the type does not declare", async () => {

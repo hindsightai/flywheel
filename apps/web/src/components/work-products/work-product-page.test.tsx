@@ -36,8 +36,29 @@ describe("WorkProductPage", () => {
 
   it("says it waits on you when no one works on it and a task waits on the person", async () => {
     const base = workProductDetail();
-    render({ ...base, flags: { waitingOnYou: true, blocked: false }, tasks: { ...base.tasks, items: [workTask(), workTask({ id: ids.task2, identifier: "MEDA-403", title: "Approve the script", status: "in_review", stageId: stageIds.working, completedAt: null, waitsOnPerson: true })] } });
+    render({ ...base, flags: { waitingOnYou: true, blocked: false, blockedReason: null }, tasks: { ...base.tasks, items: [workTask(), workTask({ id: ids.task2, identifier: "MEDA-403", title: "Approve the script", status: "in_review", stageId: stageIds.working, completedAt: null, waitsOnPerson: true })] } });
     expect(within(await screen.findByTestId("now-box")).getByText("It waits on you: Approve the script.")).toBeInTheDocument();
+  });
+
+  it("says who is blocked, why, and links the blocker", async () => {
+    const base = workProductDetail();
+    const reason = { code: "dependency" as const, params: { agent: "Researcher", blocker: "WORKPR-9" }, since: "2026-10-28T09:00:00.000Z" };
+    render({
+      ...base,
+      flags: { waitingOnYou: false, blocked: true, blockedReason: reason },
+      tasks: { ...base.tasks, items: [workTask(), workTask({ id: ids.task2, identifier: "MEDA-403", title: "What is agent memory? (Research)", status: "blocked", assignee: { kind: "agent", id: ids.cmo, name: "Researcher" }, stageId: stageIds.working, completedAt: null, blockedReason: reason })] },
+    });
+    const box = await screen.findByTestId("now-box");
+    expect(within(box).getByText("Researcher is blocked on What is agent memory? (Research).")).toBeInTheDocument();
+    expect(within(box).getByTestId("now-blocked-reason")).toHaveTextContent("Blocked by WORKPR-9 until it is done.");
+    expect(within(box).getByRole("link", { name: "WORKPR-9" })).toHaveAttribute("href", "/c/acme/tasks/WORKPR-9");
+    expect(within(box).getByRole("link", { name: "MEDA-403" })).toHaveAttribute("href", "/c/acme/tasks/MEDA-403");
+  });
+
+  it("ends a sentence in one mark when the task title brings its own", async () => {
+    const base = workProductDetail();
+    render({ ...base, tasks: { ...base.tasks, items: [workTask(), workTask({ id: ids.task2, identifier: "MEDA-403", title: "Draft: Memory?", status: "blocked", assignee: null, stageId: stageIds.working, completedAt: null })] } });
+    expect(within(await screen.findByTestId("now-box")).getByText("Draft: Memory? is blocked.")).toBeInTheDocument();
   });
 
   /** The Now box says where the work product goes next, from the type's stage edges. */

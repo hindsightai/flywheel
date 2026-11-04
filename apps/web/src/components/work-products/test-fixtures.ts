@@ -33,7 +33,7 @@ export const workProductItem = (overrides: Partial<WorkProductListItem> = {}): W
   updatedAt: at,
   tasks: { done: 1, total: 2, open: 1 },
   workingNow: null,
-  flags: { waitingOnYou: false, blocked: false },
+  flags: { waitingOnYou: false, blocked: false, blockedReason: null },
   latestFacts: [],
   ...overrides,
 });
@@ -53,6 +53,7 @@ export const workTask = (overrides: Partial<WorkProductTask> = {}): WorkProductT
   createdAt: at,
   completedAt: at,
   waitsOnPerson: false,
+  blockedReason: null,
   ...overrides,
 });
 

@@ -40,7 +40,7 @@ describe("WorkBoardPage", () => {
     render([
       workProductItem({
         fields: { car: "Ford Model T" },
-        flags: { waitingOnYou: true, blocked: false },
+        flags: { waitingOnYou: true, blocked: false, blockedReason: null },
         workingNow: { agent: { id: ids.cmo, name: "Maya Chen" }, task: { id: ids.task3, identifier: "MEDA-402", title: "Write the script" }, since: "2026-10-28T10:00:00.000Z" },
       }),
     ]);
@@ -66,12 +66,26 @@ describe("WorkBoardPage", () => {
   });
 
   it("keeps only the cards the chip names", async () => {
-    render([workProductItem(), workProductItem({ id: workProductIds.second, title: "Blocked one", flags: { waitingOnYou: false, blocked: true } })]);
+    render([workProductItem(), workProductItem({ id: workProductIds.second, title: "Blocked one", flags: { waitingOnYou: false, blocked: true, blockedReason: null } })]);
     expect(await screen.findAllByTestId("work-card")).toHaveLength(2);
     await userEvent.click(screen.getByRole("button", { name: /^Blocked/ }));
     const cards = screen.getAllByTestId("work-card");
     expect(cards).toHaveLength(1);
     expect(within(cards[0]!).getByText("Blocked one")).toBeInTheDocument();
+  });
+
+  it("skips a field that repeats the title, and says why a blocked card is blocked", async () => {
+    render([
+      workProductItem({
+        title: "Agent memory",
+        fields: { term: "agent memory", source: "https://example.com/memory", angle: "Recall over time" },
+        flags: { waitingOnYou: false, blocked: true, blockedReason: { code: "dependency", params: { agent: "Researcher", blocker: "WORKPR-9" }, since: "2026-10-28T09:00:00.000Z" } },
+      }),
+    ]);
+    const card = await screen.findByTestId("work-card");
+    expect(within(card).getByText("Recall over time")).toBeInTheDocument();
+    expect(within(card).queryByText("agent memory")).toBeNull();
+    expect(within(card).getByTestId("card-blocked-reason")).toHaveTextContent("Blocked by WORKPR-9 until it is done.");
   });
 
   it("links to the Task Board of the team", async () => {

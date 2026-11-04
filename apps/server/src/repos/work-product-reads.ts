@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 import { agents, artifacts, businessFunctions, deliverableTypes, facts, measures, pipelineStages, runs, taskInteractions, tasks, users, workProducts, type Executor } from "@hindsight-os/db";
-import type { ActorKind, TaskStatus, TaskWorkProduct } from "@hindsight-os/shared";
+import type { ActorKind, BlockedReasonParams, TaskStatus, TaskWorkProduct } from "@hindsight-os/shared";
 
 /**
  * The reads behind the Work page, the work product page and the Task Board. Each one is a batch: a list of fifty
@@ -61,6 +61,9 @@ export interface WorkProductTaskRow {
   workProductStageId: string | null;
   createdAt: Date;
   completedAt: Date | null;
+  blockedReasonCode: string | null;
+  blockedReasonParams: BlockedReasonParams | null;
+  blockedSince: Date | null;
 }
 
 /** Every task of these work products, oldest first. */
@@ -78,6 +81,9 @@ export async function tasksOfWorkProducts(db: Executor, companyId: string, workP
       workProductStageId: tasks.workProductStageId,
       createdAt: tasks.createdAt,
       completedAt: tasks.completedAt,
+      blockedReasonCode: tasks.blockedReasonCode,
+      blockedReasonParams: tasks.blockedReasonParams,
+      blockedSince: tasks.blockedSince,
     })
     .from(tasks)
     .where(and(eq(tasks.companyId, companyId), inArray(tasks.workProductId, [...workProductIds])))

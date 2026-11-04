@@ -1,7 +1,7 @@
 import { pipeline, pipelineId, stageIds } from "@/components/pipelines/test-fixtures";
 import { businessFunction, deliverableType, typeIds, workProductType } from "@/components/teams/test-fixtures";
 import { inStage, workProductDetail, workProductItem, workTask } from "@/components/work-products/test-fixtures";
-import { fieldLabel, fieldRows, newestFacts, nextStep, passesWork, stageSteps, stripBoxes, tasksByStage, whatDoneDoes, workLanes, workTabs } from "./work-board";
+import { cardLine, fieldLabel, fieldRows, newestFacts, nextStep, passesWork, stageSteps, stripBoxes, tasksByStage, whatDoneDoes, workLanes, workTabs } from "./work-board";
 
 const stages = pipeline().stages;
 const second = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a02";
@@ -34,8 +34,8 @@ describe("the Work page's lanes", () => {
 
   it("puts what waits on you first, then what is blocked, inside a lane", () => {
     const plain = workProductItem({ id: workProductItem().id, updatedAt: "2026-10-30T09:00:00.000Z" });
-    const blocked = workProductItem({ id: second, flags: { waitingOnYou: false, blocked: true } });
-    const waiting = workProductItem({ id: third, flags: { waitingOnYou: true, blocked: false } });
+    const blocked = workProductItem({ id: second, flags: { waitingOnYou: false, blocked: true, blockedReason: null } });
+    const waiting = workProductItem({ id: third, flags: { waitingOnYou: true, blocked: false, blockedReason: null } });
     const [, working] = workLanes(stages, [plain, blocked, waiting]);
     expect(working!.cards.map((card) => card.id)).toEqual([third, second, plain.id]);
   });
@@ -50,8 +50,8 @@ describe("the Work page's lanes", () => {
     const working = workProductItem({ workingNow: { agent: { id: second, name: "Maya Chen" }, task: { id: third, identifier: "MEDA-402", title: "Write the script" }, since: "2026-10-28T10:00:00.000Z" } });
     expect(passesWork(working, "working")).toBe(true);
     expect(passesWork(workProductItem(), "working")).toBe(false);
-    expect(passesWork(workProductItem({ flags: { waitingOnYou: true, blocked: false } }), "waiting")).toBe(true);
-    expect(passesWork(workProductItem({ flags: { waitingOnYou: false, blocked: true } }), "blocked")).toBe(true);
+    expect(passesWork(workProductItem({ flags: { waitingOnYou: true, blocked: false, blockedReason: null } }), "waiting")).toBe(true);
+    expect(passesWork(workProductItem({ flags: { waitingOnYou: false, blocked: true, blockedReason: null } }), "blocked")).toBe(true);
     expect(passesWork(workProductItem(), "all")).toBe(true);
   });
 });
@@ -69,6 +69,13 @@ describe("fields", () => {
       ["views", "1,200"],
       ["extra", "x"],
     ]);
+  });
+
+  it("puts the first field that does not repeat the title on the card, and a bare link only when nothing else differs", () => {
+    expect(cardLine([{ text: " agent memory " }, { text: "https://example.com/a" }, { text: "Recall" }], "Agent Memory")).toBe("Recall");
+    expect(cardLine([{ text: "Agent memory" }, { text: "https://example.com/a" }], "Agent memory")).toBe("https://example.com/a");
+    expect(cardLine([{ text: "Agent memory" }], "Agent memory")).toBeNull();
+    expect(cardLine([], "Agent memory")).toBeNull();
   });
 });
 
@@ -152,8 +159,8 @@ describe("the dashboard strip", () => {
 
   it("counts the open work products of each stage, with what needs attention, and the week's on the last stage", () => {
     const boxes = stripBoxes(stages, [
-      workProductItem({ stage: inStage("triage"), flags: { waitingOnYou: true, blocked: false } }),
-      workProductItem({ id: second, stage: inStage("working"), flags: { waitingOnYou: false, blocked: true } }),
+      workProductItem({ stage: inStage("triage"), flags: { waitingOnYou: true, blocked: false, blockedReason: null } }),
+      workProductItem({ id: second, stage: inStage("working"), flags: { waitingOnYou: false, blocked: true, blockedReason: null } }),
       workProductItem({ id: third, stage: inStage("working"), workingNow: { agent: { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8e01", name: "Writer" }, task: { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8e02", identifier: "MEDA-1", title: "Draft" }, since: "2026-10-30T08:00:00.000Z" } }),
       workProductItem({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a04", stage: inStage("done"), sentOutAt: "2026-10-29T09:00:00.000Z" }),
       workProductItem({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a05", stage: inStage("done"), sentOutAt: "2026-10-01T09:00:00.000Z" }),

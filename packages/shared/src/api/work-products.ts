@@ -2,6 +2,7 @@ import { z } from "zod";
 import { Id } from "../domain/slug";
 import { ActorKind } from "./actors";
 import { ArtifactKind } from "./artifacts";
+import { BlockedReason } from "./blockers";
 import { TaskIdentifier, TaskStatus } from "./tasks";
 
 /**
@@ -68,6 +69,8 @@ export const WorkProductListItem = z
       waitingOnYou: z.boolean(),
       /** An open task of it is blocked. */
       blocked: z.boolean(),
+      /** Why the first blocked open task is blocked. Null when no open task carries a reason. */
+      blockedReason: BlockedReason.nullable(),
     }),
     /** The newest readings, at most three, newest first. */
     latestFacts: z.array(WorkProductFact),
@@ -108,6 +111,8 @@ export const WorkProductTask = z
     createdAt: z.iso.datetime(),
     completedAt: z.iso.datetime().nullable(),
     waitsOnPerson: z.boolean(),
+    /** Why the task waits. Null when nothing blocks it. */
+    blockedReason: BlockedReason.nullable(),
   })
   .meta({ id: "WorkProductTask" });
 export type WorkProductTask = z.infer<typeof WorkProductTask>;

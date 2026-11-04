@@ -24,6 +24,8 @@ import {
 } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { ApiClientError } from "@/lib/api/client";
+import { renderBlockedSentence } from "@/lib/blocked-reason";
+import { identifierRuns } from "@/lib/linkify-identifiers";
 import { useMoveWorkProduct, useWorkProduct } from "@/lib/api/work-products";
 import { formatDateTime, formatDay } from "@/lib/format";
 import { useTeamWork } from "@/lib/team-work";
@@ -162,8 +164,17 @@ function NowBox({ item, slug }: { item: WorkProductDetail; slug: string }) {
     line = t("now.waiting", { task: waiting.title });
     detail = <TaskLink task={waiting} slug={slug} />;
   } else if (blocked) {
-    line = t("now.blocked", { task: blocked.title });
-    detail = <TaskLink task={blocked} slug={slug} />;
+    line = blocked.assignee?.name ? t("now.blocked", { name: blocked.assignee.name, task: blocked.title }) : t("now.blockedNobody", { task: blocked.title });
+    detail = blocked.blockedReason ? (
+      <>
+        <span data-testid="now-blocked-reason">
+          <LinkedSentence text={renderBlockedSentence(blocked.blockedReason)} slug={slug} />
+        </span>{" "}
+        · <TaskLink task={blocked} slug={slug} />
+      </>
+    ) : (
+      <TaskLink task={blocked} slug={slug} />
+    );
   } else if (stageTask) {
     line = stageTask.assignee?.name ? t("now.open", { name: stageTask.assignee.name, task: stageTask.title }) : t("now.openNobody", { task: stageTask.title });
     detail = <TaskLink task={stageTask} slug={slug} />;
@@ -182,7 +193,7 @@ function NowBox({ item, slug }: { item: WorkProductDetail; slug: string }) {
       ) : null}
       <div className="min-w-0 flex-1">
         <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{t("now.label")}</p>
-        <p className="mt-1 text-[14px] font-medium text-foreground">{line}</p>
+        <p className="mt-1 text-[14px] font-medium text-foreground">{typeof line === "string" ? oneStop(line) : line}</p>
         {detail ? <p className="mt-1 text-[12.5px] text-muted-foreground">{detail}</p> : null}
         {next ? (
           <p data-testid="now-next" className="mt-1 text-[12.5px] text-muted-foreground">
@@ -202,6 +213,26 @@ function nextSentence(t: ReturnType<typeof useTranslations<"workProduct">>, next
   if (next.kind === "closes") return t("now.nextCloses");
   if (next.kind === "ownerChooses") return owner ? t("now.nextOwnerChooses", { name: owner }) : t("now.nextOwnerChoosesNobody");
   return null;
+}
+
+/** A sentence ends in one mark. A task titled "Memory?" gives "…Memory?." in a sentence that adds its own full stop. */
+const oneStop = (sentence: string): string => sentence.replace(/([?!.])\.(?=\s|$)/g, "$1");
+
+/** A sentence with each task identifier in it linked to its task. */
+function LinkedSentence({ text, slug }: { text: string; slug: string }) {
+  return (
+    <>
+      {identifierRuns(text).map((run, index) =>
+        run.identifier ? (
+          <Link key={index} href={taskHref(slug, run.identifier)} className="font-medium text-primary hover:underline">
+            {run.text}
+          </Link>
+        ) : (
+          <span key={index}>{run.text}</span>
+        ),
+      )}
+    </>
+  );
 }
 
 function TaskLink({ task, slug }: { task: WorkProductTask; slug: string }) {

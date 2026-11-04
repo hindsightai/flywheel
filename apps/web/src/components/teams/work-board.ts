@@ -109,6 +109,18 @@ export function fieldRows(fields: Record<string, unknown>, declared: readonly De
   return rows;
 }
 
+const URL_ONLY = /^https?:\/\/\S+$/i;
+
+/**
+ * The one field line under the title on a card. A value that repeats the title says nothing, so the card skips it.
+ * A bare link is the last choice: it shows only when no other value differs from the title.
+ */
+export function cardLine(rows: readonly { text: string }[], title: string): string | null {
+  const same = (text: string) => text.trim().toLowerCase() === title.trim().toLowerCase();
+  const differ = rows.filter((row) => !same(row.text));
+  return (differ.find((row) => !URL_ONLY.test(row.text.trim())) ?? differ[0])?.text ?? null;
+}
+
 /** The newest reading of each measure, newest first. */
 export function newestFacts(facts: readonly WorkProductFact[]): WorkProductFact[] {
   const seen = new Set<string>();

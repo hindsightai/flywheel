@@ -121,7 +121,7 @@ describe("create_work_product", () => {
     expect(card).toMatchObject({ title: "Mem0 battlecard", fields: { competitor: "Mem0" }, source: "agent", type: { id: cardTypeId, key: "battlecard" }, stage: { key: "watched", name: "Watched" } });
     expect(card.stages.map((stage) => [stage.name, stage.ownerAgentName])).toEqual([["Watched", "Watcher"], ["Drafted", "Writer"], ["Review", "Analyst"], ["Published", null]]);
     // The first stage opens a task for its owner. Here that is the Watcher itself.
-    expect(card.tasks.items).toEqual([expect.objectContaining({ title: "Watched: Mem0 battlecard", status: "todo", assignee: expect.objectContaining({ kind: "agent", id: watcher.id }) })]);
+    expect(card.tasks.items).toEqual([expect.objectContaining({ title: "Mem0 battlecard (Watched)", status: "todo", assignee: expect.objectContaining({ kind: "agent", id: watcher.id }) })]);
     const [created] = await ctx.db.select().from(workProductActivity).where(eq(workProductActivity.workProductId, card.id));
     expect(created).toMatchObject({ kind: "created", actorKind: "agent", actorId: watcher.id, taskId: task.id });
   });

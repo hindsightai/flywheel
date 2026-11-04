@@ -260,7 +260,7 @@ describe("the lead of a team declares a deliverable type", () => {
     expect(await ctx.db.select({ from: pipelineTransitions.fromStageId, to: pipelineTransitions.toStageId }).from(pipelineTransitions).where(eq(pipelineTransitions.pipelineId, row!.pipelineId!))).toEqual([{ from: stages[0]!.id, to: stages[1]!.id }]);
     const { workProduct, task } = await aWorkProduct(ctx, companyId, { functionId: made.businessFunctionId, typeId: declared.id, title: "The week of 2 November", fields: { subject: "The week of 2 November" } });
     expect(workProduct.stageId).toBe(stages[0]!.id);
-    expect(task).toMatchObject({ title: "Open: The week of 2 November", assignee: { kind: "agent", id: leadId } });
+    expect(task).toMatchObject({ title: "The week of 2 November (Open)", assignee: { kind: "agent", id: leadId } });
   });
 
   it("gives a type a person declares the stages too, with the function's lead on Open", async () => {

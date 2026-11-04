@@ -108,7 +108,7 @@ describe("rule 3: entering a stage opens a task", () => {
     const { workProduct, openedTask } = await anArticle();
     expect(workProduct.stageId).toBe(stages.get("draft"));
     expect(workProduct.enteredStageAt).not.toBeNull();
-    expect(openedTask).toMatchObject({ title: "Draft: Agent memory", assignee: { kind: "agent", id: writer.id }, status: "todo", businessFunctionId: functionId });
+    expect(openedTask).toMatchObject({ title: "Agent memory (Draft)", assignee: { kind: "agent", id: writer.id }, status: "todo", businessFunctionId: functionId });
     const [task] = await tasksOf(workProduct.id);
     expect(task).toMatchObject({ id: openedTask!.id, workProductStageId: stages.get("draft") });
     const wakes = await ctx.db.select().from(agentWakeupRequests).where(and(eq(agentWakeupRequests.taskId, task!.id), eq(agentWakeupRequests.agentId, writer.id)));
@@ -134,7 +134,7 @@ describe("rule 3: entering a stage opens a task", () => {
     await moveTo(workProduct.id, "review");
     const back = await moveTo(workProduct.id, "draft", "Name the source.");
     expect(back.openedTask).toBeNull();
-    expect((await tasksOf(workProduct.id)).filter((task) => task.title.startsWith("Draft:"))).toHaveLength(1);
+    expect((await tasksOf(workProduct.id)).filter((task) => task.title.endsWith("(Draft)"))).toHaveLength(1);
   });
 
   it("refuses fields the type does not declare", async () => {
@@ -151,7 +151,7 @@ describe("rule 4: a done task can move the work product", () => {
     const { workProduct, openedTask } = await anArticle();
     const moved = await done(openedTask!.id);
     expect(moved!.workProduct.stageId).toBe(stages.get("review"));
-    expect(moved!.openedTask).toMatchObject({ title: "Review: Agent memory", assignee: { kind: "agent", id: editor.id } });
+    expect(moved!.openedTask).toMatchObject({ title: "Agent memory (Review)", assignee: { kind: "agent", id: editor.id } });
     const moves = (await activityOf(workProduct.id)).filter((row) => row.kind === "moved");
     expect(moves).toEqual([expect.objectContaining({ fromStageId: stages.get("draft"), toStageId: stages.get("review"), taskId: openedTask!.id })]);
   });
@@ -199,7 +199,7 @@ describe("rule 5: a send-back moves it back", () => {
       articleTypeId,
       "no-way-back",
       [
-        { key: "draft", name: "Draft", ownerAgentId: writer.id },
+        { key: "draft", name: "Draft", description: "Every number names its source.", ownerAgentId: writer.id },
         { key: "review", name: "Review", ownerAgentId: editor.id },
         { key: "published", name: "Published", isTerminal: true },
       ],
@@ -209,12 +209,13 @@ describe("rule 5: a send-back moves it back", () => {
       ],
     );
     const second = await anArticle("Vector stores");
+    expect(second.openedTask!.description).toBe("Done when the work product meets this stage: Every number names its source.");
     const reviewTask = (await done(second.openedTask!.id))!.openedTask!;
-    expect(reviewTask.title).toBe("Review: Vector stores");
+    expect(reviewTask.title).toBe("Vector stores (Review)");
 
     const back = await moveTo(second.workProduct.id, "draft", "Name the source of the numbers.");
     expect(back.workProduct.stageId).toBe(stages.get("draft"));
-    expect(back.openedTask).toMatchObject({ title: "Draft: Vector stores", description: "Name the source of the numbers.", assignee: { kind: "agent", id: writer.id } });
+    expect(back.openedTask).toMatchObject({ title: "Vector stores (Draft)", description: "Name the source of the numbers.\n\nDone when the work product meets this stage: Every number names its source.", assignee: { kind: "agent", id: writer.id } });
     const sentBack = (await activityOf(second.workProduct.id)).filter((row) => row.kind === "sent_back");
     expect(sentBack).toEqual([expect.objectContaining({ fromStageId: stages.get("review"), toStageId: stages.get("draft"), note: "Name the source of the numbers." })]);
   });

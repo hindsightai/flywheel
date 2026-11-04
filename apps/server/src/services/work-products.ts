@@ -1,6 +1,7 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
 import type { Actor, DeliverableField, Task, WorkProductCreate, WorkProductDetail, WorkProductFact, WorkProductListItem, WorkProductListQuery, WorkProductMove, WorkProductPatch } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
+import { toBlockedReason } from "../db/blocked";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findDeliverableType, type DeliverableTypeRow } from "../repos/business-functions";
@@ -100,9 +101,22 @@ function isTerminal(graph: Graph, stage: repo.StageRow): boolean {
   return forwardOf(graph, stage.id).length === 0;
 }
 
+/**
+ * A stage name says what state the work product is in, such as "Term picked". It is not an act, so the title leads
+ * with the work product and names the stage after it. The stage's description says when the step is done.
+ */
+const reasonOf = (task: reads.WorkProductTaskRow) => toBlockedReason(task.blockedReasonCode, task.blockedReasonParams, task.blockedSince);
+
 function stageTaskTitle(stage: repo.StageRow, workProduct: repo.WorkProductRow): string {
-  const title = `${stage.name}: ${workProduct.title}`;
-  return title.length > TITLE_MAX ? `${title.slice(0, TITLE_MAX - 1)}…` : title;
+  const suffix = ` (${stage.name})`;
+  const room = TITLE_MAX - suffix.length;
+  const head = workProduct.title.length > room ? `${workProduct.title.slice(0, room - 1)}…` : workProduct.title;
+  return `${head}${suffix}`;
+}
+
+function stageTaskDescription(stage: repo.StageRow, note: string | null): string {
+  const done = stage.description.trim() === "" ? "" : `Done when the work product meets this stage: ${stage.description.trim()}`;
+  return [note?.trim() ?? "", done].filter((part) => part !== "").join("\n\n");
 }
 
 export function createWorkProductService(deps: WorkProductServiceDeps) {
@@ -136,7 +150,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       workProduct.companyId,
       {
         title: stageTaskTitle(stage, workProduct),
-        description: note ?? "",
+        description: stageTaskDescription(stage, note),
         status: "todo",
         priority: 0,
         assignee: { kind: "agent", id: stage.ownerAgentId },
@@ -240,7 +254,11 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
           run && runTask
             ? { agent: { id: run.agentId, name: run.agentName }, task: { id: runTask.id, identifier: runTask.identifier, title: runTask.title }, since: (run.startedAt ?? run.createdAt).toISOString() }
             : null,
-        flags: { waitingOnYou: open.some((task) => waiting.has(task.id)), blocked: open.some((task) => task.status === "blocked") },
+        flags: {
+          waitingOnYou: open.some((task) => waiting.has(task.id)),
+          blocked: open.some((task) => task.status === "blocked"),
+          blockedReason: open.map(reasonOf).find((reason) => reason !== null) ?? null,
+        },
         latestFacts: factRows.filter((fact) => fact.workProductId === wp.id).slice(0, LATEST_FACTS).map(toFact),
       };
     });
@@ -284,6 +302,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
           createdAt: task.createdAt.toISOString(),
           completedAt: iso(task.completedAt),
           waitsOnPerson: waiting.has(task.id),
+          blockedReason: reasonOf(task),
         })),
       },
       activity: [...activityRows].reverse().map((entry) => {

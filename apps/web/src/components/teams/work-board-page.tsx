@@ -7,6 +7,7 @@ import type { WorkProductListItem } from "@hindsight-os/shared";
 import { cn, Identity, RelativeTime } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { usePipelines } from "@/lib/api/pipelines";
+import { renderBlockedSentence } from "@/lib/blocked-reason";
 import { useWorkProducts } from "@/lib/api/work-products";
 import { useTeamWork } from "@/lib/team-work";
 import { PageContainer, PageHeader } from "@/components/app-shell";
@@ -15,7 +16,7 @@ import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { teamHref } from "@/components/nav-items";
-import { fieldRows, isOpenWork, newestFacts, passesWork, WORK_FILTERS, workLanes, workTabs, type WorkFilter, type WorkLane, type WorkTab } from "./work-board";
+import { cardLine, fieldRows, isOpenWork, newestFacts, passesWork, WORK_FILTERS, workLanes, workTabs, type WorkFilter, type WorkLane, type WorkTab } from "./work-board";
 
 /** The work products sent out or closed that the last lanes show. The gallery keeps the full list. */
 const FINISHED_SHOWN = 60;
@@ -207,7 +208,7 @@ export function PulseDot() {
 
 function WorkProductCard({ item, slug, terminal, declared }: { item: WorkProductListItem; slug: string; terminal: boolean; declared: WorkTab["type"]["fields"] }) {
   const t = useTranslations("workBoard");
-  const line = fieldRows(item.fields, declared, t("yes"), t("no"))[0]?.text ?? null;
+  const line = cardLine(fieldRows(item.fields, declared, t("yes"), t("no")), item.title);
   const facts = terminal ? newestFacts(item.latestFacts) : [];
   const { done, total } = item.tasks;
   return (
@@ -221,6 +222,11 @@ function WorkProductCard({ item, slug, terminal, declared }: { item: WorkProduct
         ) : null}
         <span className="line-clamp-2 text-[12.5px] font-medium leading-[1.35] text-foreground">{item.title}</span>
         {line ? <span className="truncate text-[11.5px] text-muted-foreground">{line}</span> : null}
+        {item.flags.blocked && item.flags.blockedReason ? (
+          <span data-testid="card-blocked-reason" className="line-clamp-2 text-[11.5px] text-danger">
+            {renderBlockedSentence(item.flags.blockedReason)}
+          </span>
+        ) : null}
         {facts.length > 0 ? (
           <span className="flex flex-wrap gap-x-4 gap-y-1">
             {facts.map((fact) => (

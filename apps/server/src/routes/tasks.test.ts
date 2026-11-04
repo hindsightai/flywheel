@@ -586,7 +586,7 @@ describe("a done task moves its work product", () => {
     expect((await ctx.request("PATCH", `${base()}/${task!.id}`, { status: "done", resolution: "Drafted." }, key)).status).toBe(200);
     expect((await wp(workProduct.id)).stageId).toBe(stages.get("review"));
     const opened = (await ctx.db.select().from(tasksTable).where(eq(tasksTable.workProductId, workProduct.id))).find((row) => row.id !== task!.id);
-    expect(opened).toMatchObject({ title: "Review: Agent memory", assigneeKind: "agent", assigneeId: editor.id, workProductStageId: stages.get("review"), status: "todo" });
+    expect(opened).toMatchObject({ title: "Agent memory (Review)", assigneeKind: "agent", assigneeId: editor.id, workProductStageId: stages.get("review"), status: "todo" });
   });
 
   it("with no hold rule, the done of the last task sends a PRODUCES work product out", async () => {

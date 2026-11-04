@@ -69,3 +69,16 @@ export function linkifyIdentifiers(slug: string): () => (tree: Node) => void {
   };
   return () => walk;
 }
+
+/** Plain text cut into runs: a run with `identifier` names a task, a run without one is plain text. For a line that does not go through `Markdown`. */
+export function identifierRuns(value: string): { text: string; identifier: string | null }[] {
+  const runs: { text: string; identifier: string | null }[] = [];
+  let last = 0;
+  for (const match of value.matchAll(IDENTIFIER)) {
+    if (match.index > last) runs.push({ text: value.slice(last, match.index), identifier: null });
+    runs.push({ text: match[1]!, identifier: match[1]! });
+    last = match.index + match[1]!.length;
+  }
+  if (last < value.length) runs.push({ text: value.slice(last), identifier: null });
+  return runs;
+}

@@ -349,8 +349,8 @@ describe("TeamDashboard", () => {
       functions: [businessFunction({ deliverableTypes: [deliverableType({ pipelineId: pipeline().id })] })],
       workProducts: [
         sentFord(),
-        openLego({ stage: inStage("triage"), flags: { waitingOnYou: true, blocked: false } }),
-        openLego({ id: workProductIds.third, stage: inStage("working"), flags: { waitingOnYou: false, blocked: true } }),
+        openLego({ stage: inStage("triage"), flags: { waitingOnYou: true, blocked: false, blockedReason: null } }),
+        openLego({ id: workProductIds.third, stage: inStage("working"), flags: { waitingOnYou: false, blocked: true, blockedReason: null } }),
       ],
     });
     const strip = await screen.findByTestId("stage-strip");
