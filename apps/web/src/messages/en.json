@@ -4048,7 +4048,8 @@
     "heading": "{count, plural, =0 {Nothing is open} one {1 task is open} other {# tasks are open}}",
     "filter": {
       "all": "All",
-      "oneOff": "One-off"
+      "oneOff": "One-off",
+      "routine": "Routine"
     },
     "verb": {
       "decide": "Decide",
@@ -4068,14 +4069,6 @@
     "emptyColumn": "Empty.",
     "noTeam": "No such team",
     "noTeamDetail": "The team this board belongs to is gone. Open the dashboard to see the teams you have.",
-    "routineWork": "Routine work today",
-    "noRuns": "No routine has run today.",
-    "openRun": "Open",
-    "outcome": {
-      "materialised": "Done",
-      "skipped": "Skipped",
-      "refused": "Refused"
-    },
     "headingDetail": "{working, plural, one {1 is} other {# are}} being worked now. {waiting, plural, one {1 waits} other {# wait}} on you. {blocked, plural, one {1 is} other {# are}} blocked.",
     "views": "Views",
     "filterBoard": "Filter the tasks",
@@ -4096,6 +4089,10 @@
       "updated": "Updated"
     },
     "now": "now",
-    "nothingShown": "No task passes this filter."
+    "nothingShown": "No task passes this filter.",
+    "routine": "Routine",
+    "cancelled": "Cancelled",
+    "routineSkipped": "{routine} skipped at {time}: {detail}",
+    "routineRefused": "{routine} could not start at {time}: {detail}"
   }
 }

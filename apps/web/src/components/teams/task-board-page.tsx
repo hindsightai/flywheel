@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, type DragEvent } from "react";
 import { Columns3 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { Actor, Routine, RoutineRun, TaskListItem, TaskStatus } from "@hindsight-os/shared";
-import { cn, Identity, RelativeTime, SectionLabel, TaskStatusGlyph } from "@hindsight-os/ui";
+import { cn, Identity, RelativeTime, TaskStatusGlyph } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
 import { useRoutineRuns, useRoutines } from "@/lib/api/routines";
@@ -17,7 +17,6 @@ import { useActorLabel } from "@/components/actor-chip";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
-import { Markdown } from "@/components/markdown";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { PartOf } from "@/components/work-products/part-of-chip";
 import { PulseDot } from "./work-board-page";
@@ -27,6 +26,7 @@ import {
   cardOf,
   columnsOf,
   DROP_STATUS,
+  isRoutineCard,
   LIST_GROUPS,
   passesFilter,
   shownStatus,
@@ -54,8 +54,8 @@ const DRAG_TYPE = "application/x-hos-task";
  * Every card names its work product, or says "One-off". A card drags to another column, which sets its status.
  * No card drags into Waiting on you: only a request to a person puts a task there.
  *
- * Under the columns, the routines that ran today. An empty column is often a routine that skipped, so the two are
- * read together.
+ * A routine's task is a card like any other, marked with the routine's name. A routine firing that made no task
+ * has no card, so it is one line under the heading. An empty column is often such a skip.
  */
 export function TaskBoardPage({ teamSlug }: { teamSlug: string }) {
   const company = useCompany();
@@ -68,6 +68,7 @@ export function TaskBoardPage({ teamSlug }: { teamSlug: string }) {
   const [view, setView] = useState<BoardView>("board");
 
   const team = work.find((candidate) => candidate.team.slug === teamSlug);
+  const routineRuns = useTeamRoutineRuns(company.id, team?.functions ?? []);
   const working = useMemo(() => new Set((live.data?.items ?? []).flatMap((item) => (item.task ? [item.task.id] : []))), [live.data]);
 
   if (isPending) {
@@ -103,13 +104,14 @@ export function TaskBoardPage({ teamSlug }: { teamSlug: string }) {
         items={boardTasks(team.items, team.functions)}
         verbs={team.waitingVerbs}
         working={working}
+        routines={routineRuns.names}
+        skips={routineRuns.skipsToday}
         agentIds={team.team.agentIds}
         filter={filter}
         onFilter={setFilter}
         view={view}
         onView={setView}
       />
-      <RoutineWork company={{ id: company.id, slug: company.slug }} functionIds={new Set(team.functions.map((fn) => fn.id))} />
     </PageContainer>
   );
 }
@@ -129,6 +131,8 @@ function Board({
   items,
   verbs,
   working,
+  routines,
+  skips,
   agentIds,
   filter,
   onFilter,
@@ -141,6 +145,10 @@ function Board({
   verbs: ReadonlyMap<string, AskVerb>;
   /** The tasks with a running run. */
   working: ReadonlySet<string>;
+  /** The routine of each routine run, by run id. */
+  routines: ReadonlyMap<string, string>;
+  /** The routine firings today that made no task. */
+  skips: readonly RoutineRun[];
   agentIds: readonly string[];
   filter: BoardFilter;
   onFilter: (next: BoardFilter) => void;
@@ -171,12 +179,17 @@ function Board({
         // A task dropped on Done is done now. A task dropped anywhere else no longer waits on the person.
         return status ? { ...item, status, completedAt: status === "done" ? now : null, waitsOnPerson: false } : item;
       })
-      .map((item) => cardOf(item, today, { verbs, working }))
+      .map((item) => cardOf(item, today, { verbs, working, routines }))
       .filter((card) => card.column !== null);
-  }, [items, moved, today, verbs, working]);
+  }, [items, moved, today, verbs, working, routines]);
   const shown = useMemo(() => cards.filter((card) => passesFilter(card, filter)), [cards, filter]);
   const counts = boardCounts(shown);
-  const filters: BoardFilter[] = [{ kind: "all" }, ...typeLabelsOf(cards).map((typeLabel): BoardFilter => ({ kind: "type", label: typeLabel })), { kind: "oneOff" }];
+  const filters: BoardFilter[] = [
+    { kind: "all" },
+    ...typeLabelsOf(cards).map((typeLabel): BoardFilter => ({ kind: "type", label: typeLabel })),
+    ...(cards.some(isRoutineCard) ? [{ kind: "routine" } as const] : []),
+    { kind: "oneOff" },
+  ];
   const open = (candidate: BoardFilter) => cards.filter((card) => passesFilter(card, candidate) && card.column !== "done_today").length;
   const byId = new Map(shown.map((card) => [card.id, card]));
 
@@ -237,6 +250,8 @@ function Board({
           ))}
         </div>
       </header>
+
+      <RoutineSkips skips={skips} />
 
       <div className="flex flex-wrap gap-2" role="group" aria-label={t("filterBoard")}>
         {filters.map((candidate) => (
@@ -428,8 +443,8 @@ function TaskCard({
       >
         {item.title}
       </Link>
-      <PartOf workProduct={card.workProduct} slug={company.slug} />
-      <StateTags verb={card.verb} blocked={card.blocked} after={card.after} />
+      <Origin card={card} slug={company.slug} />
+      <StateTags verb={card.verb} blocked={card.blocked} after={card.after} cancelled={item.status === "cancelled"} />
       {/* The stall is a full sentence. It does not fit a tag in a narrow column, so it has its own line. */}
       {card.stall ? <span className="line-clamp-2 text-[11.5px] leading-[1.4] text-danger">{card.stall}</span> : null}
       <span className="flex items-center gap-2">
@@ -474,7 +489,7 @@ function TaskList({ groups, company }: { groups: BoardColumn[]; company: { id: s
                     <Link href={taskHref(company.slug, card.item.identifier)} className="truncate text-foreground after:absolute after:inset-0 hover:underline">
                       {card.item.title}
                     </Link>
-                    <PartOf workProduct={card.workProduct} slug={company.slug} />
+                    <Origin card={card} slug={company.slug} />
                     <Holder card={card} companyId={company.id} />
                     <span className="flex justify-end">
                       <Updated card={card} />
@@ -491,11 +506,12 @@ function TaskList({ groups, company }: { groups: BoardColumn[]; company: { id: s
 }
 
 /** What the person owes, a block that needs action, and the earlier task the work waits for. A card shows these. */
-function StateTags({ verb, blocked, after }: { verb: AskVerb | null; blocked: boolean; after: string[] | null }) {
+function StateTags({ verb, blocked, after, cancelled = false }: { verb: AskVerb | null; blocked: boolean; after: string[] | null; cancelled?: boolean }) {
   const t = useTranslations("taskBoard");
-  if (verb === null && !blocked && after === null) return null;
+  if (verb === null && !blocked && after === null && !cancelled) return null;
   return (
     <span className="flex shrink-0 flex-wrap gap-1.5">
+      {cancelled ? <Tag tone="after">{t("cancelled")}</Tag> : null}
       {verb !== null ? <Tag tone="waiting">{t(`verb.${verb}`)}</Tag> : null}
       {blocked ? <Tag tone="blocked">{t("blocked")}</Tag> : null}
       {after !== null ? (
@@ -518,63 +534,51 @@ function Tag({ tone, children }: { tone: keyof typeof TAG_TONE; children: React.
 }
 
 /**
- * The routines that ran today, for this team's functions.
+ * What a routine did today, for this team's functions.
  *
- * An empty column is read with this list: a routine that skipped is why no work started. Every run
- * says what it did, so a skip reads as a skip rather than as silence.
+ * `names` gives each routine run's routine, so a card a routine made can name it. `skipsToday` holds the firings
+ * since midnight that made no task: a skip while the last task was open, or a refusal.
  */
-function RoutineWork({ company, functionIds }: { company: { id: string; slug: string }; functionIds: ReadonlySet<string> }) {
-  const companyId = company.id;
-  const t = useTranslations("taskBoard");
-  const ts = useTranslations("tasks.status");
+function useTeamRoutineRuns(companyId: string, functions: readonly { id: string }[]): { names: ReadonlyMap<string, string>; skipsToday: RoutineRun[] } {
   const routines = useRoutines(companyId);
   const runs = useRoutineRuns(companyId);
-  const mine = useMemo(() => {
+  const functionKey = functions.map((fn) => fn.id).join(",");
+  return useMemo(() => {
+    const functionIds = new Set(functionKey.split(","));
     const owned = new Set((routines.data?.items ?? []).filter((row: Routine) => row.businessFunctionId !== null && functionIds.has(row.businessFunctionId)).map((row: Routine) => row.id));
+    const mine = (runs.data?.items ?? []).filter((run: RoutineRun) => owned.has(run.routineId));
     const since = startOfToday(Date.now());
-    return (runs.data?.items ?? []).filter((run: RoutineRun) => owned.has(run.routineId) && Date.parse(run.createdAt) >= since).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
-  }, [routines.data, runs.data, functionIds]);
+    return {
+      names: new Map(mine.map((run) => [run.id, run.routineName])),
+      skipsToday: mine.filter((run) => run.taskId === null && Date.parse(run.createdAt) >= since).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)),
+    };
+  }, [routines.data, runs.data, functionKey]);
+}
 
+/** One line for each routine firing today that made no task. Without it, an empty column reads as silence. */
+function RoutineSkips({ skips }: { skips: readonly RoutineRun[] }) {
+  const t = useTranslations("taskBoard");
+  if (skips.length === 0) return null;
   return (
-    <section className="flex flex-col gap-3">
-      <SectionLabel count={mine.length}>{t("routineWork")}</SectionLabel>
-      {mine.length === 0 ? (
-        <p className="rounded-lg border border-border bg-card p-[17px] text-[13px] text-muted-foreground">{t("noRuns")}</p>
-      ) : (
-        <ul data-testid="routine-runs" className="flex flex-col divide-y divide-border/60 rounded-lg border border-border bg-card px-[17px]">
-          {mine.map((run) => {
-            // What the agent wrote when it finished beats the fire's own note. The task's status beats the fire's outcome.
-            const said = run.summary ?? run.detail;
-            return (
-              <li key={run.id} className="flex flex-wrap items-center gap-3 py-3">
-                <div className="min-w-[200px] flex-1">
-                  <div className="flex items-center gap-2">
-                    <span className="text-[13px] font-medium text-foreground">{run.routineName}</span>
-                    {run.taskIdentifier ? (
-                      <Link href={`/c/${company.slug}/tasks/${run.taskIdentifier}`} className="text-[12px] font-medium text-primary hover:underline">
-                        {t("openRun")}
-                      </Link>
-                    ) : null}
-                  </div>
-                  {/* The agent writes Markdown. Three lines here; the task holds the rest. Markdown renders blocks, which `line-clamp` does not clamp, so the height does. */}
-                  {said ? (
-                    <div data-testid="routine-summary" className="mt-0.5 line-clamp-3 max-h-[51px] overflow-hidden">
-                      <Markdown className="gap-1 text-[12px] leading-[17px] text-muted-foreground">{said}</Markdown>
-                    </div>
-                  ) : null}
-                </div>
-                <div className="shrink-0 text-right">
-                  <div className="text-[12px] font-medium tabular-nums text-foreground">{formatTime(run.createdAt)}</div>
-                  <div className={cn("text-[11.5px]", run.outcome === "refused" ? "text-danger" : run.outcome === "skipped" ? "text-warning" : "text-muted-foreground")}>
-                    {run.taskStatus ? ts(run.taskStatus) : t(`outcome.${run.outcome}`)}
-                  </div>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </section>
+    <ul data-testid="routine-skips" className="flex flex-col gap-1">
+      {skips.map((run) => (
+        <li key={run.id} className={cn("text-[12.5px]", run.outcome === "refused" ? "text-danger" : "text-muted-foreground")}>
+          {t(run.outcome === "refused" ? "routineRefused" : "routineSkipped", { routine: run.routineName, time: formatTime(run.createdAt), detail: run.detail })}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** What a card belongs to: the routine that made it, else its work product, else "One-off". */
+function Origin({ card, slug }: { card: BoardCard; slug: string }) {
+  const t = useTranslations("taskBoard");
+  if (!isRoutineCard(card)) return <PartOf workProduct={card.workProduct} slug={slug} />;
+  return (
+    <span data-testid="part-of" className="flex min-w-0 items-center gap-1.5 text-[11.5px] text-muted-foreground">
+      <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-foreground">{t("routine")}</span>
+      {card.routine ? <span className="min-w-0 truncate">{card.routine}</span> : null}
+    </span>
   );
 }
 

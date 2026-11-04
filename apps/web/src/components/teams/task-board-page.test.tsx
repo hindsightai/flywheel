@@ -180,16 +180,42 @@ describe("TaskBoardPage", () => {
     expect(within(column("Blocked")).getByText("The Zep pricing page needs a sign-in.")).toBeInTheDocument();
   });
 
-  it("lists the routines that ran today for this team's functions", async () => {
-    render({ runs: [routineRun({ createdAt: new Date().toISOString() })] });
-    const runs = await screen.findByTestId("routine-runs");
-    expect(within(runs).getByText("Daily start")).toBeInTheDocument();
-    expect(within(runs).getByText("Started one video.")).toBeInTheDocument();
+  it("draws a routine's task as a card that names the routine, and the Routine chip shows only those", async () => {
+    const run = routineRun({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7fd2", taskId: second.id, taskIdentifier: second.identifier, createdAt: new Date().toISOString() });
+    render({ tasks: [item(), item({ ...second, routineRunId: run.id })], runs: [run] });
+    const card = (await screen.findByText(second.title)).closest("[data-testid='board-card']") as HTMLElement;
+    expect(within(card).getByText("Routine")).toBeInTheDocument();
+    expect(within(card).getByText("Daily start")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /^Routine/ }));
+    expect(screen.getAllByTestId("board-card")).toHaveLength(1);
+    await userEvent.click(screen.getByRole("button", { name: /^One-off/ }));
+    expect(screen.queryByText(second.title)).toBeNull();
   });
 
-  it("leaves a run from another day out of today's list", async () => {
-    render({ runs: [routineRun({ createdAt: "2026-10-20T09:00:00.000Z" })] });
-    expect(await screen.findByText("No routine has run today.")).toBeInTheDocument();
-    expect(screen.queryByText("Daily start")).toBeNull();
+  it("keeps a task cancelled today in Done today, marked Cancelled, and leaves out one cancelled before today", async () => {
+    render({
+      tasks: [
+        item({ ...second, status: "cancelled", updatedAt: new Date().toISOString() }),
+        item({ ...third, status: "cancelled", updatedAt: "2026-10-20T09:00:00.000Z" }),
+      ],
+    });
+    await screen.findByText(second.title);
+    const done = column("Done today");
+    expect(within(done).getByText(second.title)).toBeInTheDocument();
+    expect(within(done).getByText("Cancelled", { selector: "span" })).toBeInTheDocument();
+    expect(screen.queryByText(third.title)).toBeNull();
+  });
+
+  it("gives one line for a routine firing today that made no task, and none for a firing that made one", async () => {
+    render({
+      runs: [
+        routineRun({ outcome: "skipped", detail: "The last one it made (MEDA-1) is still open.", createdAt: new Date().toISOString() }),
+        routineRun({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7fd3", taskId: second.id, taskIdentifier: second.identifier, createdAt: new Date().toISOString() }),
+        routineRun({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7fd4", outcome: "skipped", createdAt: "2026-10-20T09:00:00.000Z" }),
+      ],
+    });
+    const skips = await screen.findByTestId("routine-skips");
+    expect(within(skips).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(skips).getByText(/^Daily start skipped at .+: The last one it made \(MEDA-1\) is still open\.$/)).toBeInTheDocument();
   });
 });

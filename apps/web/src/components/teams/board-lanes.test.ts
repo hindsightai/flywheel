@@ -22,7 +22,8 @@ describe("the column of a task", () => {
     ["blocked while an earlier task finishes is To do", { status: "blocked", blockedReason: { code: "dependency", params: { blocker: "MEDA-1" }, since: "2026-11-03T09:00:00.000Z" } }, "todo"],
     ["done today is Done today", { status: "done", completedAt: new Date(2026, 10, 3, 9).toISOString() }, "done_today"],
     ["done before today is off the board", { status: "done", completedAt: new Date(2026, 10, 2, 23).toISOString() }, null],
-    ["cancelled is off the board", { status: "cancelled" }, null],
+    ["cancelled today is Done today", { status: "cancelled", updatedAt: new Date(2026, 10, 3, 9).toISOString() }, "done_today"],
+    ["cancelled before today is off the board", { status: "cancelled", updatedAt: new Date(2026, 10, 2, 23).toISOString() }, null],
   ])("%s", (_name, overrides, expected) => {
     expect(columnOf(item(overrides), today)).toBe(expected);
   });
@@ -60,6 +61,18 @@ describe("the filter chips", () => {
     expect(cards.filter((card) => passesFilter(card, { kind: "all" }))).toHaveLength(2);
     expect(cards.filter((card) => passesFilter(card, { kind: "type", label: "Article" })).map((card) => card.id)).toEqual([task().id]);
     expect(cards.filter((card) => passesFilter(card, { kind: "oneOff" })).map((card) => card.id)).toEqual([otherId]);
+  });
+
+  it("marks a task a routine made with the routine's name, and keeps it out of One-off", () => {
+    const runId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7fd9";
+    const routine = cardOf(item({ routineRunId: runId }), today, { routines: new Map([[runId, "Search Console reading"]]) });
+    const unnamed = cardOf(item({ routineRunId: runId }), today);
+    const oneOff = cardOf(item({ id: otherId }), today);
+    expect(routine.routine).toBe("Search Console reading");
+    expect(unnamed.routine).toBeNull();
+    expect(oneOff.routine).toBeUndefined();
+    expect([routine, unnamed, oneOff].filter((card) => passesFilter(card, { kind: "routine" }))).toEqual([routine, unnamed]);
+    expect([routine, unnamed, oneOff].filter((card) => passesFilter(card, { kind: "oneOff" }))).toEqual([oneOff]);
   });
 
   it("offers one chip per type the cards name", () => {

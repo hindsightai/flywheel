@@ -15,7 +15,7 @@ type SetupState = "waiting" | "changing" | "agent" | "blocked" | "settled" | "id
  *
  * A task has a status, never a stage. Both review columns hold `in_review` tasks. "Waiting on you" holds those
  * with an open request to a person. "In review" holds the rest, which wait on an agent. Done today holds the
- * tasks done since midnight in the reader's clock.
+ * tasks done or cancelled since midnight in the reader's clock. A cancelled card says so.
  */
 export const TASK_COLUMNS = ["todo", "in_progress", "in_review", "waiting", "blocked", "done_today"] as const;
 export type TaskColumn = (typeof TASK_COLUMNS)[number];
@@ -43,6 +43,8 @@ export interface CardContext {
   verbs?: ReadonlyMap<string, AskVerb> | undefined;
   /** The tasks with a running run. */
   working?: ReadonlySet<string> | undefined;
+  /** The routine of each routine run, by run id. A task a routine made names it. */
+  routines?: ReadonlyMap<string, string> | undefined;
 }
 
 /**
@@ -76,8 +78,9 @@ export const shownStatus = (item: Task): TaskStatus => (waitsForEarlier(item) ? 
 export const startOfToday = (now: number): number => new Date(new Date(now).setHours(0, 0, 0, 0)).getTime();
 
 /**
- * The column of one task. Null for a task the board does not show: a cancelled task, or one done before today.
+ * The column of one task. Null for a task the board does not show: one done or cancelled before today.
  *
+ * A cancelled task has no `completedAt`, so its last change says when it was cancelled.
  * `waitsOnPerson` comes from the server, so the board never works it out.
  */
 export function columnOf(item: TaskListItem, today: number): TaskColumn | null {
@@ -94,6 +97,8 @@ export function columnOf(item: TaskListItem, today: number): TaskColumn | null {
       return waitsForEarlier(item) ? "todo" : "blocked";
     case "done":
       return item.completedAt !== null && Date.parse(item.completedAt) >= today ? "done_today" : null;
+    case "cancelled":
+      return Date.parse(item.updatedAt) >= today ? "done_today" : null;
     default:
       return null;
   }
@@ -135,6 +140,11 @@ export interface BoardCard {
   stall: string | null;
   /** A run of the task is running now. */
   working: boolean;
+  /**
+   * A routine made the task. The routine's name, or null when the runs list does not reach back to its run.
+   * Undefined for a task nobody's routine made.
+   */
+  routine: string | null | undefined;
 }
 
 /** The first sentence of what the agent wrote. A narrow card holds one sentence. */
@@ -160,15 +170,20 @@ export function cardOf(item: TaskListItem, today: number, context: CardContext =
     agentId: item.assignee?.kind === "agent" ? item.assignee.id : null,
     stall: firstSentence(detail),
     working: context.working?.has(item.id) ?? false,
+    routine: item.routineRunId === null ? undefined : (context.routines?.get(item.routineRunId) ?? null),
   };
 }
 
-/** The chips over the board: every task, one type of work product, or the one-off tasks. */
-export type BoardFilter = { kind: "all" } | { kind: "type"; label: string } | { kind: "oneOff" };
+/** True for a task a routine made. */
+export const isRoutineCard = (card: BoardCard): boolean => card.routine !== undefined;
+
+/** The chips over the board: every task, one type of work product, the routines' tasks, or the one-off tasks. */
+export type BoardFilter = { kind: "all" } | { kind: "type"; label: string } | { kind: "routine" } | { kind: "oneOff" };
 
 export function passesFilter(card: BoardCard, filter: BoardFilter): boolean {
   if (filter.kind === "type") return card.workProduct?.typeLabel === filter.label;
-  if (filter.kind === "oneOff") return card.workProduct === null;
+  if (filter.kind === "routine") return isRoutineCard(card);
+  if (filter.kind === "oneOff") return card.workProduct === null && !isRoutineCard(card);
   return true;
 }
 
