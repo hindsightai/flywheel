@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BusinessFunctionList, Task, TaskList, Team, TeamList, WaitingQueue, type TeamPatch } from "@hindsight-os/shared";
+import { BusinessFunctionList, TaskList, Team, TeamList, WaitingQueue, type TaskListItem, type TeamPatch } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";
@@ -45,8 +45,8 @@ export function useBusinessFunctions(companyId: string) {
 const MAX_PAGES = 20;
 
 /** Every task under a business function, in every status, newest first. The read follows the cursor to the end. */
-export async function fetchFunctionTasks(companyId: string, signal?: AbortSignal): Promise<Task[]> {
-  const items: Task[] = [];
+export async function fetchFunctionTasks(companyId: string, signal?: AbortSignal): Promise<TaskListItem[]> {
+  const items: TaskListItem[] = [];
   let cursor: string | null = null;
   for (let page = 0; page < MAX_PAGES; page += 1) {
     const search = new URLSearchParams({ inFunction: "true", limit: "200" });
@@ -69,18 +69,6 @@ export function useFunctionTasks(companyId: string, options: { enabled?: boolean
     queryKey: queryKeys.functionTasks(companyId),
     queryFn: ({ signal }) => fetchFunctionTasks(companyId, signal),
     enabled: (options.enabled ?? true) && companyId !== "",
-  });
-}
-
-/** A card dropped on a stage. The server no longer has this route: Task 8 moves the work product instead. */
-export function useMoveTaskToStage(companyId: string) {
-  const queryClient = useQueryClient();
-  const toastError = useErrorToast();
-  return useMutation({
-    mutationFn: ({ taskId, stageId, note }: { taskId: string; stageId: string; note?: string }) =>
-      apiFetch(`/companies/${companyId}/tasks/${taskId}/move`, { method: "POST", body: { stageId, note: note ?? "" }, schema: Task }),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.company(companyId) }),
-    onError: (err) => toastError(err),
   });
 }
 

@@ -1,13 +1,13 @@
 "use client";
 
 import { useMemo } from "react";
-import type { Artifact, BusinessFunction, DeliverableType, Solution, SolutionConnection, Task, Team, WaitingGroup, WaitingQueue } from "@hindsight-os/shared";
-import { findSolution, isSkippedResolution, kindToolName } from "@hindsight-os/shared";
-import { cardOf, foldVersions, identityFields, type AskVerb, type BoardCard } from "@/components/teams/board-lanes";
+import type { Artifact, BusinessFunction, DeliverableType, Solution, SolutionConnection, Task, TaskListItem, Team, WaitingGroup, WaitingQueue, WorkProductListItem } from "@hindsight-os/shared";
+import { isSkippedResolution, kindToolName } from "@hindsight-os/shared";
+import type { AskVerb } from "@/components/teams/board-lanes";
 import { useImprovements } from "@/lib/api/improvements";
 import { useSolution, useSolutionsByKey } from "@/lib/api/solutions";
 import { useBusinessFunctions, useFunctionTasks, useTeams, useWaiting } from "@/lib/api/teams";
-import { reviewsItsOutput, showsGallery } from "@/lib/traits";
+import { showsGallery } from "@/lib/traits";
 
 /** Every type the company's functions declare, by id. What tells a deliverable from a work product. */
 export type TypeIndex = Map<string, DeliverableType>;
@@ -18,70 +18,28 @@ export function indexTypes(functions: readonly BusinessFunction[]): TypeIndex {
   return index;
 }
 
-/** The one field a deliverable is told apart by. A task carries it. */
-type Typed = { deliverableTypeId: string | null };
-
-/**
- * Is this task a deliverable?
- *
- * The solution decided before the function started, and the answer is the type's own flag. A task with no
- * type, or with a type the function only tracks, is a work product. No screen judges this for itself.
- */
-export const isDeliverable = (item: Typed, types: TypeIndex): boolean => item.deliverableTypeId !== null && types.get(item.deliverableTypeId)?.isDeliverable === true;
-
-/**
- * Is there something to look at on this task?
- *
- * Two answers, and both must be yes. The function says whether a person looks at its output; the type says
- * whether the task's result leaves the organization. One invoice has a type and no picture, so the trait decides.
- */
-export const isReviewable = (item: Typed, types: TypeIndex, fn: BusinessFunction | null): boolean => isDeliverable(item, types) && reviewsItsOutput(fn);
-
-/** A deliverable task that is done. Done sends it out, so the gallery holds these and nothing else. */
-export const isPublished = (item: Task, types: TypeIndex): boolean => isDeliverable(item, types) && item.status === "done";
-
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
-/** Published inside the window before `now`, read from the task's own finish time. */
-export const isPublishedSince = (item: Task, types: TypeIndex, now: number, windowMs = SEVEN_DAYS_MS): boolean =>
-  isPublished(item, types) && item.completedAt !== null && now - Date.parse(item.completedAt) <= windowMs;
+/** A work product of a PRODUCES type that went out. The gallery holds these and nothing else. */
+export const isPublishedWork = (item: Pick<WorkProductListItem, "sentOutAt" | "type">): boolean => item.sentOutAt !== null && item.type.isDeliverable;
 
-/** Published in the last seven days, read from the task's own finish time. */
-export function publishedSince(items: readonly Task[], types: TypeIndex, now: number): Task[] {
-  return items.filter((item) => isPublishedSince(item, types, now));
-}
-
-/** When a published task went out. A done task with no finish time sorts by its last change. */
-export const publishedAt = (item: Task): number => Date.parse(item.completedAt ?? item.updatedAt);
-
-/**
- * The work products a function made, counted by type.
- *
- * The function page shows these as a count behind one link to the board, never beside a deliverable. A task
- * with no type at all is counted under its own line rather than dropped.
- */
-export function workProductCounts(items: readonly Task[], types: TypeIndex, otherLabel: string): { label: string; count: number }[] {
-  const counts = new Map<string, number>();
-  for (const item of items) {
-    if (isDeliverable(item, types)) continue;
-    const label = (item.deliverableTypeId ? types.get(item.deliverableTypeId)?.label : null) ?? otherLabel;
-    counts.set(label, (counts.get(label) ?? 0) + 1);
-  }
-  return [...counts.entries()].map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count);
+/** The work products sent out inside the seven days before `now`. */
+export function sentOutSince<T extends Pick<WorkProductListItem, "sentOutAt">>(items: readonly T[], now: number, windowMs = SEVEN_DAYS_MS): T[] {
+  return items.filter((item) => item.sentOutAt !== null && now - Date.parse(item.sentOutAt) <= windowMs);
 }
 
 /**
  * What one team is doing, counted from tasks.
  *
  * Every number here counts rows. Spec section 6.2 rule 3 forbids adding numbers from different platforms, so
- * no figure on a team screen comes from a platform at all: three deliverables published is three tasks,
- * whichever channel each one went out on.
+ * no figure on a team screen comes from a platform at all. What went out is counted from work products, which
+ * the screens read with `useWorkProducts`.
  */
 export interface TeamWork {
   team: Team;
   functions: BusinessFunction[];
   /** Every task in this team's functions, in every status. */
-  items: Task[];
+  items: TaskListItem[];
   /** What this team owes a person, and the questions its agents ask, by function. */
   waiting: WaitingGroup[];
   /** Everything in the queue together. The dashboard tile and its section count this. */
@@ -92,11 +50,8 @@ export interface TeamWork {
   waitingVerbs: Map<string, AskVerb>;
   /** The tasks whose `approve` request the person sent back. The board puts these in its Being changed lane. */
   changingTaskIds: Set<string>;
-  /** The open cards on the team's boards, after versions fold. The board's "All work" heading counts the same. */
+  /** The open tasks on the team's Task Board. The board's heading counts the same. */
   boardCount: number;
-  /** Deliverable tasks that are done, all time and in the last seven days. */
-  published: Task[];
-  publishedThisWeek: Task[];
   runningCount: number;
   pausedFunctions: BusinessFunction[];
   /** False when no function in the team reviews its output and declares a type that leaves the company. The rail then drops Published work. */
@@ -146,13 +101,6 @@ export function waitingOnPerson(queue: WaitingQueue | undefined, scope: WaitingS
 }
 
 /**
- * The cards of one function's board, before the lanes.
- *
- * One card per task, with versions of one identity folded. The identity field comes from the stored type, or
- * from the catalog entry when the type was stored before the flag existed. The board and the rail both read
- * this, so they count the same cards.
- */
-/**
  * A task the board shows: every task of the function but two. The standing task is a container nobody works. An
  * optional setup task has no assignee, so on the board it would sit with nobody to move it. It is under "Ways to do
  * better" instead.
@@ -165,21 +113,22 @@ export const onBoard = (item: Task, fn: BusinessFunction): boolean => item.id !=
  * Migration 0042 added `setup_optional`, so a task made before it reads false. The list reads the request itself,
  * so it still names that task. A task the list does not name is returned as it is.
  */
-export function markOptional(items: readonly Task[], optionalIds: ReadonlySet<string>): Task[] {
+export function markOptional<T extends Task>(items: readonly T[], optionalIds: ReadonlySet<string>): T[] {
   if (optionalIds.size === 0) return [...items];
   return items.map((item) => (item.setupOptional || !optionalIds.has(item.id) ? item : { ...item, setupOptional: true }));
 }
 
-export function boardCards(items: readonly Task[], fn: BusinessFunction, waiting: ReadonlySet<string>, changing: ReadonlySet<string>, verbs?: ReadonlyMap<string, AskVerb>): BoardCard[] {
-  const identities = identityFields(fn.deliverableTypes, (fn.solutionKey ? findSolution(fn.solutionKey) : null) ?? undefined);
-  return foldVersions(
-    items.filter((item) => item.businessFunctionId === fn.id && onBoard(item, fn)).map((item) => cardOf(item, { waiting, changing, ...(verbs ? { verbs } : {}) })),
-    identities,
-  );
+/** The tasks of a team's Task Board: every task of its functions that `onBoard` keeps. */
+export function boardTasks<T extends Task>(items: readonly T[], functions: readonly BusinessFunction[]): T[] {
+  const byId = new Map(functions.map((fn) => [fn.id, fn]));
+  return items.filter((item) => {
+    const fn = item.businessFunctionId ? byId.get(item.businessFunctionId) : undefined;
+    return fn !== undefined && onBoard(item, fn);
+  });
 }
 
-/** The open cards on a board: every card but a settled one. */
-export const openCardCount = (cards: readonly BoardCard[]): number => cards.filter((card) => card.state !== "settled").length;
+/** A task that is not done and not cancelled. */
+export const isOpenTask = (item: Pick<Task, "status">): boolean => item.status !== "done" && item.status !== "cancelled";
 
 /** The tasks whose `approve` request the person sent back for a change, read from the queue. */
 export function sentBackTaskIds(queue: WaitingQueue | undefined): Set<string> {
@@ -190,19 +139,16 @@ export function sentBackTaskIds(queue: WaitingQueue | undefined): Set<string> {
 export function splitByTeam(input: {
   teams: readonly Team[];
   functions: readonly BusinessFunction[];
-  tasks: readonly Task[];
+  tasks: readonly TaskListItem[];
   queue: WaitingQueue | undefined;
-  now: number;
 }): TeamWork[] {
-  const { teams, functions, tasks, queue, now } = input;
-  const types = indexTypes(functions);
+  const { teams, functions, tasks, queue } = input;
   const changing = sentBackTaskIds(queue);
   return teams.map((team) => {
     const own = functions.filter((fn) => fn.teamId === team.id);
     const ownIds = new Set(own.map((fn) => fn.id));
     const items = tasks.filter((item) => item.businessFunctionId !== null && ownIds.has(item.businessFunctionId));
     const waiting = waitingOnPerson(queue, { kind: "team", teamId: team.id, functionIds: ownIds });
-    const published = items.filter((item) => isPublished(item, types));
     return {
       team,
       functions: own,
@@ -212,9 +158,7 @@ export function splitByTeam(input: {
       waitingTaskIds: waiting.taskIds,
       waitingVerbs: waiting.verbs,
       changingTaskIds: changing,
-      boardCount: own.reduce((total, fn) => total + openCardCount(boardCards(items, fn, waiting.taskIds, changing, waiting.verbs)), 0),
-      published,
-      publishedThisWeek: publishedSince(items, types, now),
+      boardCount: boardTasks(items, own).filter(isOpenTask).length,
       runningCount: own.filter((fn) => fn.status === "running").length,
       pausedFunctions: own.filter((fn) => fn.status === "paused"),
       showsGallery: own.some(showsGallery),
@@ -242,7 +186,7 @@ export function useTeamWork(companyId: string) {
     [tasks.data, improvements.data],
   );
   const work = useMemo(
-    () => splitByTeam({ teams: teams.data?.items ?? [], functions: functions.data?.items ?? [], tasks: marked, queue: queue.data, now: Date.now() }),
+    () => splitByTeam({ teams: teams.data?.items ?? [], functions: functions.data?.items ?? [], tasks: marked, queue: queue.data }),
     [teams.data, functions.data, marked, queue.data],
   );
   const types = useMemo(() => indexTypes(functions.data?.items ?? []), [functions.data]);

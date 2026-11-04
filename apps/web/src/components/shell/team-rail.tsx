@@ -37,6 +37,7 @@ export function TeamRail({
   current,
   collapsed,
   workCounts,
+  publishedCounts,
 }: {
   slug: string;
   work: readonly TeamWork[];
@@ -44,6 +45,8 @@ export function TeamRail({
   collapsed: boolean;
   /** The open work products of each team, by team id. A team left out counts none. */
   workCounts?: ReadonlyMap<string, number> | undefined;
+  /** The work products of PRODUCES types each team sent out, by team id. A team left out counts none. */
+  publishedCounts?: ReadonlyMap<string, number> | undefined;
 }) {
   const t = useTranslations("nav");
   const pathname = usePathname();
@@ -93,7 +96,7 @@ export function TeamRail({
                   <span className="min-w-0 flex-1 truncate">{team.team.name}</span>
                 </Link>
               </div>
-              {open ? <TeamRows slug={slug} work={team} pathname={pathname} workCount={workCounts?.get(team.team.id) ?? 0} /> : null}
+              {open ? <TeamRows slug={slug} work={team} pathname={pathname} workCount={workCounts?.get(team.team.id) ?? 0} publishedCount={publishedCounts?.get(team.team.id) ?? 0} /> : null}
             </li>
           );
         })}
@@ -119,9 +122,9 @@ export function TeamRail({
  * Published work is dropped when the traits say no function in the team draws a gallery. A function page
  * leads with its plan, so the plan has no row of its own.
  */
-function TeamRows({ slug, work, pathname, workCount }: { slug: string; work: TeamWork; pathname: string; workCount: number }) {
+function TeamRows({ slug, work, pathname, workCount, publishedCount }: { slug: string; work: TeamWork; pathname: string; workCount: number; publishedCount: number }) {
   const t = useTranslations("nav");
-  const counts: Record<TeamNavCount, number> = { work: workCount, waiting: work.waitingCount, board: work.boardCount, published: work.published.length };
+  const counts: Record<TeamNavCount, number> = { work: workCount, waiting: work.waitingCount, board: work.boardCount, published: publishedCount };
   const rows = TEAM_ITEMS.filter((item) => item.id !== "teamWaiting" && (!item.needsGallery || work.showsGallery));
   // A function named after its team reads the team's words twice under the team's name. The row keeps the rest.
   // The prefix ends at a space, so team "Video" leaves "Videos weekly" whole.

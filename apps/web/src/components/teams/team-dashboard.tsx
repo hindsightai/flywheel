@@ -1,8 +1,8 @@
 "use client";
 
-import { ArrowRight, Check, Clock, FilePlus, Loader, Send, Settings, Sparkles, Workflow } from "lucide-react";
+import { ArrowRight, Clock, Send, Settings, Sparkles, Workflow } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { Agent, BusinessFunction, Routine, Task, WaitingQuestion, WaitingRule } from "@hindsight-os/shared";
+import type { Agent, BusinessFunction, Routine, WaitingQuestion, WaitingRule, WorkProductListItem } from "@hindsight-os/shared";
 import {
   Button,
   cn,
@@ -13,10 +13,12 @@ import { Link } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
 import { useMe } from "@/lib/api/me";
 import { useRoutines } from "@/lib/api/routines";
+import { usePipelines } from "@/lib/api/pipelines";
 import { useLiveRuns } from "@/lib/api/runs";
+import { useWorkProducts } from "@/lib/api/work-products";
 import { lateRoutinesOf } from "@/lib/late-routines";
 import { useArtifacts } from "@/lib/api/artifacts";
-import { isDeliverable, teamHandOvers, useTeamWork, type TeamWork } from "@/lib/team-work";
+import { isPublishedWork, sentOutSince, teamHandOvers, useTeamWork, type TeamWork } from "@/lib/team-work";
 import { listsAsRows } from "@/lib/traits";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
@@ -25,29 +27,31 @@ import { ErrorState } from "@/components/error-state";
 import { teamHref } from "@/components/nav-items";
 import { artifactHref } from "@/components/tasks/artifact-entry";
 import { CardSkeleton } from "@/components/page-skeleton";
-import { DeliverableCard } from "@/components/teams/deliverable-card";
-import { useDeliverableMedia } from "@/components/teams/deliverable-media";
 import { FunctionCard } from "@/components/teams/function-card";
 import { SetupProgress } from "@/components/teams/setup-progress";
 import { TeamProgress } from "@/components/teams/team-progress";
 import { waitingHref } from "@/components/teams/waiting-card";
 import {
-  stoppedAgents,
   whyNothingRuns,
   WhyNothingRunsBar,
 } from "@/components/teams/why-nothing-runs";
 import { WorkTable } from "@/components/teams/work-table";
+import { stripBoxes, workTabs, type StripBox, type WorkTab } from "@/components/teams/work-board";
+import { workProductPath } from "@/components/work-products/part-of-chip";
+import { SentOutCard } from "@/components/work-products/sent-out-card";
 
 const PUBLISHED_ON_THE_DASHBOARD = 3;
-const ACTIVITY_ON_THE_DASHBOARD = 5;
+/** The most work products one list reads. The server caps one list at 500. */
+const WORK_LIMIT = 500;
 const HANDED_ON_THE_DASHBOARD = 5;
 
 /**
  * One team, top to bottom, as UX spec section 5.2 orders it.
  *
  * The guide of 2026-11-02 sets the layout: three counts, each with one sentence; the one thing to do next, or the
- * cause when something is wrong; one card per business function beside what the team did last; the published
- * work; the routines; then whether the team gets better, only when there is a line to draw. Task 9: what the
+ * cause when something is wrong; what the team is working on, one strip per work product type; one card per
+ * business function; the published work; the routines; then whether the team gets better, only when there is a
+ * line to draw. Spec 2026-11-03: the counts and the strips count work products, not tasks. Task 9: what the
  * team learned and the list of plan revisions are not on the dashboard. The mission and the rules are on the
  * team's settings page (`TeamSettings`). The function cards are the heart of the screen: four of them side by
  * side, each with different numbers and a different approver, is what makes the model legible.
@@ -55,14 +59,17 @@ const HANDED_ON_THE_DASHBOARD = 5;
 export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
   const company = useCompany();
   const t = useTranslations("teams");
-  const { work, types, isPending, error, refetch } = useTeamWork(company.id);
+  const { work, isPending, error, refetch } = useTeamWork(company.id);
   const me = useMe();
   const agents = useAgents(company.id);
   const routines = useRoutines(company.id);
   const live = useLiveRuns(company.id);
-  const media = useDeliverableMedia(company.id);
   const handed = useArtifacts(company.id, {});
+  const pipelines = usePipelines(company.id);
   const team = work.find((candidate) => candidate.team.slug === teamSlug);
+  const teamId = team?.team.id;
+  const openWork = useWorkProducts(company.id, { teamId, open: true, limit: WORK_LIMIT }, teamId !== undefined);
+  const finishedWork = useWorkProducts(company.id, { teamId, open: false, limit: WORK_LIMIT }, teamId !== undefined);
 
   if (isPending) {
     return (
@@ -125,13 +132,21 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
     (row) => row.kind === "request" && row.request.verb === "approve",
   ).length;
   const teamRoutines = routinesOfTeam(routines.data?.items ?? [], team);
-  const publishedShown = team.published.slice(0, PUBLISHED_ON_THE_DASHBOARD);
-  // The dashboard never repeats itself: a document of a published task already shows under Published work.
-  const publishedIds = new Set(team.published.map((item: Task) => item.id));
+  const inFlight = openWork.data?.items ?? [];
+  const finished = finishedWork.data?.items ?? [];
+  const now = Date.now();
+  const deliveredThisWeek = sentOutSince(finished, now);
+  // The gallery holds the work products of PRODUCES types that went out, newest first.
+  const published = finished.filter(isPublishedWork).sort((a, b) => Date.parse(b.sentOutAt!) - Date.parse(a.sentOutAt!));
+  const publishedShown = published.slice(0, PUBLISHED_ON_THE_DASHBOARD);
+  // The dashboard never repeats itself: a document of a task of published work already shows under Published work.
+  const publishedIds = new Set(published.map((item) => item.id));
+  const publishedTaskIds = new Set(team.items.filter((item) => item.workProduct !== null && publishedIds.has(item.workProduct.id)).map((item) => item.id));
   const handedOver = teamHandOvers(team, handed.data?.items ?? []).filter(
-    (artifact) => artifact.taskId === null || !publishedIds.has(artifact.taskId),
+    (artifact) => artifact.taskId === null || !publishedTaskIds.has(artifact.taskId),
   );
-  const stopped = stoppedAgents(team, agents.data ?? []);
+  const strips = workTabs(team.functions, pipelines.data?.items ?? [], [...inFlight, ...finished]).filter((tab) => tab.stages.length > 0);
+  const workHref = teamHref(company.slug, team.team.slug, "work");
   const liveAgentIds = live.data
     ? new Set(live.data.items.map((item) => item.agent.id))
     : undefined;
@@ -141,10 +156,6 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
     agents.data ?? [],
     liveAgentIds,
   );
-  const typeLabel = (item: Task) =>
-    (item.deliverableTypeId
-      ? types.get(item.deliverableTypeId)?.label
-      : null) ?? t("untyped");
 
   return (
     <PageContainer>
@@ -198,12 +209,12 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
           />
         ))}
 
-      {/* Three counts of tasks. Spec section 6.2 rule 3: no figure here is a platform's number, so nothing is added across platforms. */}
+      {/* Three counts. Spec section 6.2 rule 3: no figure here is a platform's number, so nothing is added across platforms. */}
       <div className="grid gap-4 md:grid-cols-3">
         <CountTile
-          label={t("publishedThisWeek")}
-          value={team.publishedThisWeek.length}
-          sub={t("publishedSub", { total: team.published.length })}
+          label={t("deliveredThisWeek")}
+          value={deliveredThisWeek.length}
+          sub={t("deliveredSub", { total: finished.filter((item) => item.sentOutAt !== null).length })}
           icon={<Send />}
         />
         <CountTile
@@ -222,20 +233,11 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
           iconClassName="bg-warning/10 text-warning"
         />
         <CountTile
-          label={t("functionsRunning")}
-          value={`${team.runningCount} of ${team.functions.length}`}
-          sub={
-            stopped.length > 0
-              ? t("functionsStopped", { count: stopped.length })
-              : team.pausedFunctions.length > 0
-                ? t("functionsPaused", { count: team.pausedFunctions.length })
-                : team.runningCount < team.functions.length
-                  ? t("functionsNotYet", {
-                      count: team.functions.length - team.runningCount,
-                    })
-                  : t("functionsSub")
-          }
+          label={t("inFlight")}
+          value={inFlight.length}
+          sub={t("inFlightSub", { working: inFlight.filter((item) => item.workingNow !== null).length })}
           icon={<Workflow />}
+          iconClassName="bg-success/10 text-success"
         />
       </div>
 
@@ -252,38 +254,36 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
         />
       ) : null}
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <section className="flex min-w-0 flex-col gap-3">
-          {team.functions.length > 1 ? (
-            <SectionLabel count={team.functions.length}>
-              {t("businessFunctions")}
-            </SectionLabel>
-          ) : null}
-          {team.functions.length === 0 ? (
-            <EmptyState
-              icon={Workflow}
-              title={t("noFunctions")}
-              description={t("noFunctionsDetail")}
-            />
-          ) : (
-            team.functions.map((fn: BusinessFunction) => (
+      {strips.length > 0 ? (
+        <section data-testid="working-on" className="flex flex-col gap-3">
+          <SectionLabel>{t("workingOn")}</SectionLabel>
+          {strips.map((tab) => (
+            <StageStrip key={tab.type.id} tab={tab} boxes={stripBoxes(tab.stages, [...inFlight, ...finished].filter((item) => item.type.id === tab.type.id), now)} href={workHref} />
+          ))}
+        </section>
+      ) : null}
+
+      <section className="flex min-w-0 flex-col gap-3">
+        {team.functions.length > 1 ? (
+          <SectionLabel count={team.functions.length}>
+            {t("businessFunctions")}
+          </SectionLabel>
+        ) : null}
+        {team.functions.length === 0 ? (
+          <EmptyState
+            icon={Workflow}
+            title={t("noFunctions")}
+            description={t("noFunctionsDetail")}
+          />
+        ) : (
+          <div className="grid gap-4 lg:grid-cols-2">
+            {team.functions.map((fn: BusinessFunction) => (
               <FunctionCard
                 key={fn.id}
                 slug={company.slug}
                 fn={fn}
-                published={
-                  team.published.filter(
-                    (item: Task) => item.businessFunctionId === fn.id,
-                  ).length
-                }
-                filed={
-                  team.items.filter(
-                    (item: Task) =>
-                      item.businessFunctionId === fn.id &&
-                      item.status !== "cancelled" &&
-                      isDeliverable(item, types),
-                  ).length
-                }
+                published={published.filter((item) => item.function.id === fn.id).length}
+                filed={[...inFlight, ...finished].filter((item) => item.function.id === fn.id && item.type.isDeliverable).length}
                 waitingCount={team.waiting
                   .filter((group) => group.businessFunctionId === fn.id)
                   .reduce(
@@ -293,23 +293,16 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
                   )}
                 approver={approver}
               />
-            ))
-          )}
-        </section>
-        <RecentActivity
-          slug={company.slug}
-          teamSlug={team.team.slug}
-          team={team}
-          isPublished={(item) => publishedIds.has(item.id)}
-          agents={agents.data ?? []}
-        />
-      </div>
+            ))}
+          </div>
+        )}
+      </section>
 
       {/* Absent, not empty: a team whose functions review no output was never going to fill a gallery. */}
       {team.showsGallery ? (
         <section className="flex flex-col gap-3">
           <SectionLabel
-            count={team.published.length}
+            count={published.length}
             action={
               <Link
                 href={teamHref(company.slug, team.team.slug, "published")}
@@ -321,41 +314,30 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
           >
             {t("publishedWork")}
           </SectionLabel>
-          {team.published.length === 0 ? (
+          {published.length === 0 ? (
             <EmptyState
               icon={Send}
               title={t("nothingPublished")}
               description={t("nothingPublishedDetail")}
             />
-          ) : publishedShown.some((item: Task) =>
-              listsAsRows(functionOf(item.businessFunctionId)),
+          ) : publishedShown.some((item: WorkProductListItem) =>
+              listsAsRows(functionOf(item.function.id)),
             ) ? (
             <WorkTable
               atLabel={t("publishedColumn")}
-              rows={publishedShown.map((item: Task) => ({
-                item,
-                href: `/c/${company.slug}/tasks/${item.identifier}`,
-                functionName: functionOf(item.businessFunctionId)?.name ?? null,
-                state: typeLabel(item),
+              rows={publishedShown.map((item: WorkProductListItem) => ({
+                item: { id: item.id, title: item.title },
+                href: workProductPath(company.slug, item.id),
+                functionName: item.function.name,
+                state: item.type.label,
                 waitingOn: null,
-                at: item.completedAt ?? item.updatedAt,
+                at: item.sentOutAt ?? item.updatedAt,
               }))}
             />
           ) : (
-            // Task 9: no note about platforms. It explains the data model.
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-              {publishedShown.map((item: Task, index) => (
-                <DeliverableCard
-                  key={item.id}
-                  slug={company.slug}
-                  item={item}
-                  fn={functionOf(item.businessFunctionId)}
-                  artifact={media.of(item)}
-                  agentName={agentNameOf(agents.data ?? [], item)}
-                  typeLabel={typeLabel(item)}
-                  index={index}
-                  wide
-                />
+              {publishedShown.map((item: WorkProductListItem) => (
+                <SentOutCard key={item.id} slug={company.slug} item={item} fn={functionOf(item.function.id)} />
               ))}
             </div>
           )}
@@ -528,112 +510,55 @@ function NextAction({
   );
 }
 
-/** The name of the agent a task is assigned to. Null for a task no agent holds. */
-function agentNameOf(agents: readonly Agent[], item: Task): string | null {
-  if (item.assignee?.kind !== "agent") return null;
-  return agents.find((candidate) => candidate.id === item.assignee!.id)?.name ?? null;
+/** What a box of the strip says. Only what needs attention gets words: waiting on you, blocked, being worked. */
+function boxText(t: ReturnType<typeof useTranslations<"teams">>, box: StripBox): string | null {
+  if (box.terminal) return box.count > 0 ? t("stripThisWeek") : null;
+  if (box.waiting) return t("stripWaiting");
+  if (box.blocked > 0) return t("stripBlocked", { count: box.blocked });
+  if (box.working > 0) return t("stripWorking", { count: box.working });
+  return null;
 }
 
 /**
- * What the team did last: one row per task, at its latest step, newest first.
+ * One strip of "What we are working on": a box per stage of one work product type, with its count.
  *
- * A done task says Published or Finished at its finish time. A task an agent works says In progress at its last
- * change. Any other open task says Filed at the time it was made. A cancelled task is left out.
+ * The last box is green and counts what went out or closed this week. An open box is amber when a work product in
+ * it waits on you and red when one is blocked. A box opens the Work page.
  */
-function RecentActivity({
-  slug,
-  teamSlug,
-  team,
-  isPublished,
-  agents,
-}: {
-  slug: string;
-  teamSlug: string;
-  team: TeamWork;
-  isPublished: (item: Task) => boolean;
-  agents: readonly Agent[];
-}) {
+function StageStrip({ tab, boxes, href }: { tab: WorkTab; boxes: StripBox[]; href: string }) {
   const t = useTranslations("teams");
-  const rows = team.items
-    .filter((item) => item.status !== "cancelled")
-    .map((item) => {
-      if (item.status === "done")
-        return isPublished(item)
-          ? { item, kind: "published" as const, at: item.completedAt ?? item.updatedAt }
-          : { item, kind: "finished" as const, at: item.completedAt ?? item.updatedAt };
-      if (item.status === "in_progress" || item.status === "in_review")
-        return { item, kind: "working" as const, at: item.updatedAt };
-      return { item, kind: "filed" as const, at: item.createdAt };
-    })
-    .sort((a, b) => b.at.localeCompare(a.at))
-    .slice(0, ACTIVITY_ON_THE_DASHBOARD);
-  const label = {
-    published: t("activityPublished"),
-    finished: t("activityFinished"),
-    working: t("activityWorking"),
-    filed: t("activityFiled"),
-  };
-  const icon = {
-    published: <Send aria-hidden />,
-    finished: <Check aria-hidden />,
-    working: <Loader aria-hidden />,
-    filed: <FilePlus aria-hidden />,
-  };
-  const tone = {
-    published: "bg-primary/10 text-primary",
-    finished: "bg-success/10 text-success",
-    working: "bg-warning/10 text-warning",
-    filed: "bg-muted text-muted-foreground",
-  };
   return (
-    <section
-      data-testid="recent-activity"
-      className="flex min-w-0 flex-col gap-4 rounded-xl border border-border bg-card p-5"
-    >
-      <h3 className="text-[15px] font-semibold text-foreground">
-        {t("recentActivity")}
-      </h3>
-      {rows.length === 0 ? null : (
-        <ol className="flex flex-col gap-4">
-          {rows.map((row) => {
-            const agent = agentNameOf(agents, row.item);
-            return (
-              <li key={row.item.id} className="flex items-start gap-3">
-                <span
-                  className={cn(
-                    "flex size-8 shrink-0 items-center justify-center rounded-lg [&_svg]:size-[14px]",
-                    tone[row.kind],
-                  )}
-                >
-                  {icon[row.kind]}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <Link
-                    href={`/c/${slug}/tasks/${row.item.identifier}`}
-                    className="block truncate text-[13px] font-medium text-foreground hover:underline"
-                  >
-                    {row.item.title}
-                  </Link>
-                  <div className="truncate text-[12px] text-muted-foreground">
-                    {agent ? `${label[row.kind]} · ${agent}` : label[row.kind]}
-                  </div>
-                </div>
-                <RelativeTime
-                  at={row.at}
-                  className="shrink-0 text-[11px] text-muted-foreground"
-                />
-              </li>
-            );
-          })}
-        </ol>
-      )}
-      <Link
-        href={teamHref(slug, teamSlug, "board")}
-        className="mt-auto text-[12px] font-medium text-primary hover:underline"
-      >
-        {t("openBoard")}
-      </Link>
-    </section>
+    <article data-testid="stage-strip" data-type={tab.type.key} className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h3 className="text-[15px] font-semibold text-foreground">{tab.type.label}</h3>
+        <span className="min-w-0 flex-1 truncate text-[12px] text-muted-foreground">{tab.fn.name}</span>
+        <Link href={href} className="text-[12px] font-medium text-primary hover:underline">
+          {t("openWork")}
+        </Link>
+      </div>
+      <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${boxes.length}, minmax(0, 1fr))` }}>
+        {boxes.map((box) => {
+          const text = boxText(t, box);
+          return (
+            <Link
+              key={box.stage.id}
+              href={href}
+              data-testid="strip-box"
+              data-tone={box.terminal ? "done" : box.waiting ? "waiting" : box.blocked > 0 ? "blocked" : "plain"}
+              className={cn(
+                "flex min-w-0 flex-col gap-1 rounded-lg border px-3 py-2.5 transition-colors hover:border-foreground/30",
+                box.terminal ? "border-success/30 bg-success/10" : box.waiting ? "border-warning/40 bg-warning/10" : box.blocked > 0 ? "border-danger/30 bg-danger/10" : "border-border bg-background",
+                box.count === 0 && !box.terminal && "opacity-60",
+              )}
+            >
+              <span className="truncate text-[11px] font-medium uppercase tracking-wider text-muted-foreground">{box.stage.name}</span>
+              <span className="text-[22px] font-semibold leading-none tabular-nums text-foreground">{box.count}</span>
+              <span className={cn("min-h-[16px] truncate text-[11.5px]", box.terminal ? "text-success" : box.waiting ? "text-warning" : box.blocked > 0 ? "text-danger" : "text-muted-foreground")}>{text}</span>
+            </Link>
+          );
+        })}
+      </div>
+    </article>
   );
 }
 

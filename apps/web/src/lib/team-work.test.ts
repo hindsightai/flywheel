@@ -1,6 +1,10 @@
-import { connectionWorkTitle, findSolution, type Task } from "@hindsight-os/shared";
-import { businessFunction, deliverable, deliverableType, functionIds, oneOfEach, solution as videoSolution, team, teamIds, waitingGroup, waitingQuestion, workProduct } from "@/components/teams/test-fixtures";
-import { connectionStates, markOptional, onBoard, platformOf, splitByTeam, waitingOnPerson } from "./team-work";
+import { connectionWorkTitle, findSolution, type Task, type TaskListItem } from "@hindsight-os/shared";
+import { businessFunction, functionIds, oneOfEach, solution as videoSolution, team, teamIds, waitingGroup, waitingQuestion, workProduct } from "@/components/teams/test-fixtures";
+import { workProductItem } from "@/components/work-products/test-fixtures";
+import { connectionStates, isPublishedWork, markOptional, onBoard, platformOf, sentOutSince, splitByTeam, waitingOnPerson } from "./team-work";
+
+/** A task as the list read answers it. */
+const listed = (item: Task): TaskListItem => ({ ...item, workProduct: null, waitsOnPerson: false });
 
 /** One count of what waits on the person. The rail, the team tile and the board read it. */
 describe("waitingOnPerson", () => {
@@ -28,7 +32,7 @@ describe("waitingOnPerson", () => {
   });
 
   it("gives the team tile the same count", () => {
-    const [work] = splitByTeam({ teams: [team()], functions: [businessFunction()], tasks, queue, now: Date.parse("2026-10-30T09:00:00.000Z") });
+    const [work] = splitByTeam({ teams: [team()], functions: [businessFunction()], tasks: tasks.map(listed), queue });
     expect(work?.waitingCount).toBe(2);
   });
 });
@@ -53,31 +57,25 @@ describe("the tasks the queue holds", () => {
   });
 });
 
-/** Done on a deliverable sends it out. So Published is the deliverable tasks that are done, and nothing else. */
-describe("published", () => {
+/** Spec 2026-11-03: Published is the work products of PRODUCES types that went out, and nothing else. */
+describe("published work", () => {
   const now = Date.parse("2026-10-30T09:00:00.000Z");
 
-  it("holds a deliverable task that is done, and leaves out an open one, a cancelled one and a work product", () => {
-    const tasks = [
-      deliverable({ id: ids2.a, completedAt: "2026-10-29T09:00:00.000Z" }),
-      deliverable({ id: ids2.b, status: "in_review", completedAt: null }),
-      deliverable({ id: ids2.c, status: "cancelled", completedAt: null }),
-      workProduct({ id: ids2.d, status: "done", completedAt: "2026-10-29T09:00:00.000Z" }),
-    ];
-    const [work] = splitByTeam({ teams: [team()], functions: [businessFunction()], tasks, queue: { groups: [], changeRequestedTaskIds: [] }, now });
-    expect(work!.published.map((item) => item.id)).toEqual([ids2.a]);
-    expect(work!.publishedThisWeek.map((item) => item.id)).toEqual([ids2.a]);
+  it("holds a sent-out work product of a PRODUCES type, and leaves out an open one and a closed tracked one", () => {
+    expect(isPublishedWork(workProductItem({ sentOutAt: "2026-10-29T09:00:00.000Z" }))).toBe(true);
+    expect(isPublishedWork(workProductItem())).toBe(false);
+    expect(isPublishedWork(workProductItem({ closedAt: "2026-10-29T09:00:00.000Z", type: { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8f01", key: "ticket", label: "Ticket", isDeliverable: false } }))).toBe(false);
   });
 
-  it("leaves a deliverable done more than seven days ago out of this week", () => {
-    const [work] = splitByTeam({ teams: [team()], functions: [businessFunction()], tasks: [deliverable({ completedAt: "2026-10-20T09:00:00.000Z" })], queue: { groups: [], changeRequestedTaskIds: [] }, now });
-    expect(work!.published).toHaveLength(1);
-    expect(work!.publishedThisWeek).toEqual([]);
+  it("counts this week from the time it went out, and leaves out one sent out more than seven days ago", () => {
+    const recent = workProductItem({ id: ids2.a, sentOutAt: "2026-10-29T09:00:00.000Z" });
+    const old = workProductItem({ id: ids2.b, sentOutAt: "2026-10-20T09:00:00.000Z" });
+    expect(sentOutSince([recent, old, workProductItem({ id: ids2.c })], now).map((item) => item.id)).toEqual([ids2.a]);
   });
 
   /** Task 3.17: the queue names the tasks whose `approve` request the person sent back. */
-  it("moves a deliverable to Being changed when the person sent its request back", () => {
-    const [work] = splitByTeam({ teams: [team()], functions: [businessFunction()], tasks: [], queue: { groups: [], changeRequestedTaskIds: [ids2.a] }, now });
+  it("names the tasks the person sent back", () => {
+    const [work] = splitByTeam({ teams: [team()], functions: [businessFunction()], tasks: [], queue: { groups: [], changeRequestedTaskIds: [ids2.a] } });
     expect([...work!.changingTaskIds]).toEqual([ids2.a]);
   });
 });
@@ -90,31 +88,28 @@ const ids2 = {
   e: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a05",
 };
 
-/** The rail's "Task Board" number is the board's own count for "All work": cards after the fold, published ones left out. */
+/** The rail's "Task Board" number is the board's own heading: the open tasks of the team's functions. */
 describe("boardCount", () => {
-  const now = Date.parse("2026-10-30T12:00:00.000Z");
-  const card = deliverableType({ fields: [{ name: "competitor", kind: "text", required: true, identity: true, choice: false }] });
-  const fn = businessFunction({ deliverableTypes: [card] });
-  const zep = (id: string, overrides: Partial<Task> = {}) => deliverable({ id, stageId: null, fields: { competitor: "Zep" }, status: "in_progress", completedAt: null, ...overrides });
+  const fn = businessFunction();
 
-  it("counts two open versions of one competitor as one card, and leaves out a published one", () => {
+  it("counts every open task, and leaves out a done one and a cancelled one", () => {
     const tasks = [
-      zep("019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a01"),
-      zep("019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a02"),
-      zep("019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a03", { status: "done", completedAt: "2026-10-29T09:00:00.000Z" }),
-      deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a04", stageId: null, fields: { competitor: "Mem0" }, status: "in_progress", completedAt: null }),
-    ];
-    const [work] = splitByTeam({ teams: [team()], functions: [fn], tasks, queue: { groups: [], changeRequestedTaskIds: [] }, now });
+      workProduct({ id: ids2.a, status: "in_progress" }),
+      workProduct({ id: ids2.b, status: "in_review" }),
+      workProduct({ id: ids2.c, status: "done", completedAt: "2026-10-29T09:00:00.000Z" }),
+      workProduct({ id: ids2.d, status: "cancelled" }),
+    ].map(listed);
+    const [work] = splitByTeam({ teams: [team()], functions: [fn], tasks, queue: { groups: [], changeRequestedTaskIds: [] } });
     expect(work!.boardCount).toBe(2);
   });
 
-  /** Part 1: an optional setup task has no assignee. On the board it would sit with nobody to move it. */
+/** Part 1: an optional setup task has no assignee. On the board it would sit with nobody to move it. */
   it("leaves an optional setup task off the board and out of the count", () => {
     const tasks = [
       workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a06", setupSlotKey: "search-console", setupOptional: true }),
       workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a07" }),
     ];
-    const [work] = splitByTeam({ teams: [team()], functions: [fn], tasks, queue: { groups: [], changeRequestedTaskIds: [] }, now });
+    const [work] = splitByTeam({ teams: [team()], functions: [fn], tasks: tasks.map(listed), queue: { groups: [], changeRequestedTaskIds: [] } });
     expect(work!.boardCount).toBe(1);
     expect(onBoard(tasks[0]!, fn)).toBe(false);
     expect(onBoard(tasks[1]!, fn)).toBe(true);

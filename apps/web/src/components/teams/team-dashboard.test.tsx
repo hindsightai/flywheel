@@ -6,6 +6,7 @@ import { renderWithProviders } from "@/test/render";
 import {
   businessFunction,
   deliverable,
+  deliverableType,
   functionIds,
   improvement,
   kpi,
@@ -26,10 +27,20 @@ import {
   workProduct,
   youtubeReadings,
 } from "@/components/teams/test-fixtures";
+import { pipeline } from "@/components/pipelines/test-fixtures";
+import { inStage, workProductIds, workProductItem } from "@/components/work-products/test-fixtures";
+import type { TaskListItem } from "@hindsight-os/shared";
 import { TeamDashboard } from "./team-dashboard";
 
-// The dashboard draws the team's routines. A test that wants one names it.
-const routes = (extra: Parameters<typeof teamRoutes>[0] = {}) => [{ path: api("/me"), body: me() }, ...teamRoutes({ routines: [], ...extra })];
+/** The Ford video went out yesterday. The tiles, the gallery and the last box of the strip count it. */
+const sentFord = () => workProductItem({ stage: inStage("done"), sentOutAt: new Date(Date.now() - 86_400_000).toISOString() });
+/** The LEGO video, in Working. */
+const openLego = (overrides: Parameters<typeof workProductItem>[0] = {}) => workProductItem({ id: workProductIds.second, title: "LEGO in 60 seconds", ...overrides });
+/** The Ford video's task, which names its work product, as the list read answers it. */
+const fordTask = (): TaskListItem => ({ ...deliverable(), workProduct: { id: workProductIds.first, title: "Ford Model T in 60 seconds", typeLabel: "Short video", stageId: inStage("done").id, stageName: "Done" }, waitsOnPerson: false });
+
+// The dashboard draws the team's routines. A test that wants one names it. The team has one video out and one open.
+const routes = (extra: Parameters<typeof teamRoutes>[0] = {}) => [{ path: api("/me"), body: me() }, ...teamRoutes({ routines: [], workProducts: [sentFord(), openLego()], ...extra })];
 
 const render = (extra: Parameters<typeof teamRoutes>[0] = {}) => {
   mockFetch(routes(extra));
@@ -44,18 +55,19 @@ const ask = (n: number) =>
   waitingQuestion({ id: `019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9a0${n}`, kind: "questions", title: `Question ${n}`, taskId: `019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9b0${n}`, taskIdentifier: `ACME-1${n}`, taskTitle: `Task ${n}` });
 
 describe("TeamDashboard", () => {
-  it("counts work items in the three team tiles", async () => {
-    render();
+  /** Spec 2026-11-03: the tiles count work products, not tasks. */
+  it("counts work products in the three team tiles", async () => {
+    render({ workProducts: [sentFord(), openLego({ workingNow: { agent: { id: ids.cmo, name: "Casey Morgan" }, task: { id: deliverable().id, identifier: "MEDA-387", title: "Write the script" }, since: "2026-11-03T09:00:00.000Z" } }), openLego({ id: workProductIds.third })] });
     expect(await screen.findByRole("heading", { name: "Video Production" })).toBeInTheDocument();
-    expect(screen.getByText("Published this week").parentElement).toHaveTextContent("1");
+    await waitFor(() => expect(screen.getByText("Delivered this week").parentElement).toHaveTextContent("1"));
     expect(waitingTile()).toHaveTextContent("1");
     expect(screen.queryByText(/Waiting on a person/)).toBeNull();
-    expect(screen.getByText("Functions running").parentElement).toHaveTextContent("1 of 1");
+    expect(screen.getByText("In flight").parentElement).toHaveTextContent("2");
     // Task 9: each count has one sentence that says what it means.
-    expect(screen.getByText("Published this week").parentElement).toHaveTextContent("1 published since the team started.");
+    expect(screen.getByText("Delivered this week").parentElement).toHaveTextContent("1 went out since the team started.");
     expect(waitingTile()).toHaveTextContent("1 to approve and 0 to answer.");
     expect(waitingTile()).toHaveTextContent(/The oldest has waited \d+ (minute|hour|day)s?\./);
-    expect(screen.getByText("Functions running").parentElement).toHaveTextContent("Every function runs.");
+    expect(screen.getByText("In flight").parentElement).toHaveTextContent("An agent works on 1 of them now.");
     // P14: the note about the data model is gone.
     expect(screen.queryByText(/This row counts work items/)).toBeNull();
   });
@@ -90,7 +102,7 @@ describe("TeamDashboard", () => {
   /** Task 9: the tile says that nothing waits. A second, empty box said it again. */
   it("draws no Waiting on you block when nothing waits", async () => {
     render({ groups: [] });
-    expect(await screen.findByText("Published this week")).toBeInTheDocument();
+    expect(await screen.findByText("Delivered this week")).toBeInTheDocument();
     expect(screen.getAllByText("Waiting on you")).toHaveLength(1);
     expect(waitingTile()).toHaveTextContent("Nothing waits on you.");
     expect(screen.queryByText("The team works on. It asks you when it reaches something only you can answer.")).toBeNull();
@@ -231,15 +243,13 @@ describe("TeamDashboard", () => {
       const why = await screen.findByTestId("why-nothing-runs");
       expect(why).toHaveTextContent("Wren Ito is stopped. Wren Ito's coding tool refused its setup: The 'sonnet' model is not supported. Change its setup on the agent page, then start it again.");
       expect(within(why).getByRole("link", { name: "Open the agent" })).toHaveAttribute("href", `/c/acme/agents/${stopped.id}`);
-      expect(screen.getByText("Functions running").parentElement).toHaveTextContent("1 agent stopped");
     });
 
     /** The live run showed "3 agents stopped" for three agents that had only checked in and found nothing to do. */
     it("does not call an agent stopped when its sentence asks nothing of the person", async () => {
       const idle = agent({ name: "Wren Ito", runtime: { ...agent().runtime, blockedReason: blocked("nothing_actionable", { agent: "Wren Ito" }) } });
       render({ functions: [businessFunction()], groups: [], agents: [idle] });
-      expect(await screen.findByText("Functions running")).toBeInTheDocument();
-      expect(screen.getByText("Functions running").parentElement).not.toHaveTextContent("stopped");
+      expect(await screen.findByText("In flight")).toBeInTheDocument();
       expect(screen.queryByText(/is stopped/)).toBeNull();
     });
 
@@ -333,71 +343,46 @@ describe("TeamDashboard", () => {
   });
 
   /** The guide of 2026-11-02: what the team did last, beside the function card. */
-  it("lists what the team did last, newest first, and opens each task", async () => {
-    const filed = workProduct({ status: "todo", createdAt: "2026-10-27T09:00:00.000Z", completedAt: null });
-    render({ tasks: [deliverable(), filed] });
-    const feed = await screen.findByTestId("recent-activity");
-    const rows = within(feed).getAllByRole("listitem");
-    expect(rows[0]).toHaveTextContent(deliverable().title);
-    expect(rows[0]).toHaveTextContent("Published");
-    expect(rows[1]).toHaveTextContent(filed.title);
-    expect(rows[1]).toHaveTextContent("Filed");
-    expect(within(rows[0]!).getByRole("link", { name: deliverable().title })).toHaveAttribute("href", `/c/acme/tasks/${deliverable().identifier}`);
+  /** Spec 2026-11-03, section 4: "What we are working on" replaces "Recent activity". One strip per type, one box per stage. */
+  it("draws a strip per work product type, a box per stage with its count, and words only for what needs attention", async () => {
+    render({
+      functions: [businessFunction({ deliverableTypes: [deliverableType({ pipelineId: pipeline().id })] })],
+      workProducts: [
+        sentFord(),
+        openLego({ stage: inStage("triage"), flags: { waitingOnYou: true, blocked: false } }),
+        openLego({ id: workProductIds.third, stage: inStage("working"), flags: { waitingOnYou: false, blocked: true } }),
+      ],
+    });
+    const strip = await screen.findByTestId("stage-strip");
+    expect(screen.queryByTestId("recent-activity")).toBeNull();
+    expect(within(strip).getByRole("heading", { name: "Short video" })).toBeInTheDocument();
+    const boxes = await within(strip).findAllByTestId("strip-box");
+    expect(boxes.map((box) => box.getAttribute("data-tone"))).toEqual(["waiting", "blocked", "done"]);
+    expect(boxes[0]).toHaveTextContent("Triage1Waiting on you");
+    expect(boxes[1]).toHaveTextContent("Working11 blocked");
+    expect(boxes[2]).toHaveTextContent("Done1This week");
+    for (const box of boxes) expect(box).toHaveAttribute("href", "/c/acme/teams/video-production/work");
   });
 
-  it("counts the deliverables the function delivered out of all it filed", async () => {
-    const open = deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f77", identifier: "MEDA-399", status: "in_progress", completedAt: null });
-    render({ tasks: [deliverable(), open, workProduct()] });
+  it("counts the sent-out work products the function delivered out of all its deliverable work products", async () => {
+    render();
     const card = await screen.findByTestId("function-card");
-    expect(within(card).getByText("1 of 2 delivered")).toBeInTheDocument();
+    expect(await within(card).findByText("1 of 2 delivered")).toBeInTheDocument();
     expect(within(card).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "1");
   });
 
-  it("puts a platform chip on every published card", async () => {
+  it("puts a platform chip on every published card, and opens its work product", async () => {
     render();
-    const card = await screen.findByTestId("deliverable-card");
+    const card = await screen.findByTestId("sent-out-card");
     expect(await within(card).findByText("YouTube")).toBeInTheDocument();
+    expect(within(card).getByRole("link", { name: "Ford Model T in 60 seconds" })).toHaveAttribute("href", `/c/acme/work/${workProductIds.first}`);
   });
 
   /** Task 9: the note explains the data model. The dashboard does not carry it. */
   it("draws no note about platforms under the published work", async () => {
     render();
-    expect(await screen.findByTestId("deliverable-card")).toBeInTheDocument();
-    expect(screen.queryByText("Each card says which platform reported its numbers. Numbers from two platforms are never added.")).toBeNull();
-  });
-
-  /**
-   * The guide of 2026-11-02: a written deliverable shows a sheet with its type and its heading, a plain summary in
-   * two lines, its number in the row, and the agent who made it.
-   */
-  it("draws a written deliverable as a sheet with its heading, a plain summary and its agent", async () => {
-    render({
-      artifacts: [
-        videoArtifact({
-          kind: "document",
-          asset: null,
-          documentId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f82",
-          preview: "# Hindsight against Mem0\n\n**Scope**\n\n**Scope:** Self-hosted deployments. Buyers who run their own stack.\n\n## Positioning\n\nMore text.",
-          producedByAgentName: "Battlecard writer",
-        }),
-      ],
-    });
-    const card = await screen.findByTestId("deliverable-card");
-    const sheet = within(card).getByTestId("deliverable-sheet");
-    expect(within(sheet).getByText("Hindsight against Mem0")).toBeInTheDocument();
-    expect(within(sheet).getByText("Short video")).toBeInTheDocument();
-    expect(within(sheet).getByText("Published")).toBeInTheDocument();
-    expect(within(card).getByText("01")).toBeInTheDocument();
-    expect(within(card).getByTestId("deliverable-summary")).toHaveTextContent("Scope: Self-hosted deployments. Buyers who run their own stack.");
-    expect(within(card).getByTestId("deliverable-summary")).not.toHaveTextContent("**");
-    expect(within(card).getByText("Battlecard writer")).toBeInTheDocument();
-  });
-
-  it("draws a deliverable with a video as its video, not as a sheet", async () => {
-    render();
-    const card = await screen.findByTestId("deliverable-card");
-    expect(within(card).getByTestId("deliverable-video")).toBeInTheDocument();
-    expect(within(card).queryByTestId("deliverable-sheet")).toBeNull();
+    expect(await screen.findByTestId("sent-out-card")).toBeInTheDocument();
+    expect(screen.queryByText("Each card says which platform reported its numbers.")).toBeNull();
   });
 
   /** Spec section 3: do not render a gallery for a team that was never going to fill one. */
@@ -412,7 +397,7 @@ describe("TeamDashboard", () => {
     render({ functions: [withTrait(businessFunction(), "reviewableOutput", false)] });
     expect(await screen.findByTestId("function-card")).toBeInTheDocument();
     expect(screen.queryByText("Published work")).toBeNull();
-    expect(screen.queryByTestId("deliverable-card")).toBeNull();
+    expect(screen.queryByTestId("sent-out-card")).toBeNull();
   });
 });
 
@@ -441,22 +426,22 @@ describe("TeamDashboard hand-overs", () => {
   });
 
   /** Friction item 5: the dashboard never repeats itself. A published deliverable shows once, under Published work. */
-  it("leaves out a hand-over of a task that is published", async () => {
-    render({ artifacts: [handedDocument(1), handedDocument(2, { title: "The published card", taskId: deliverable().id })] });
+  it("leaves out a hand-over of a task whose work product is published", async () => {
+    render({ tasks: [fordTask()], artifacts: [handedDocument(1), handedDocument(2, { title: "The published card", taskId: deliverable().id })] });
     const section = (await screen.findByText("Handed over")).closest("section")!;
     expect(within(section).getByText("Brief 1")).toBeInTheDocument();
     expect(within(section).queryByText("The published card")).toBeNull();
   });
 
   it("leaves the section out when every hand-over is a published deliverable", async () => {
-    render({ artifacts: [handedDocument(1, { taskId: deliverable().id })] });
-    expect(await screen.findByTestId("deliverable-card")).toBeInTheDocument();
+    render({ tasks: [fordTask()], artifacts: [handedDocument(1, { taskId: deliverable().id })] });
+    expect(await screen.findByTestId("sent-out-card")).toBeInTheDocument();
     expect(screen.queryByText("Handed over")).toBeNull();
   });
 
   it("leaves the section out when the team handed nothing over", async () => {
     render({ artifacts: [] });
-    await screen.findByText("Published this week");
+    await screen.findByText("Delivered this week");
     expect(screen.queryByText("Handed over")).toBeNull();
   });
 });
@@ -497,7 +482,7 @@ describe("TeamDashboard routines", () => {
 
   it("leaves the block out when the team has no routine", async () => {
     render({ routines: [] });
-    await screen.findByText("Published this week");
+    await screen.findByText("Delivered this week");
     expect(screen.queryByTestId("team-routines")).toBeNull();
   });
 });

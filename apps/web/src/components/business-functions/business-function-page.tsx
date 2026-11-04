@@ -2,7 +2,7 @@
 
 import { Check, Plug, Send, ShieldCheck, Workflow } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { Agent, BusinessFunction, Task } from "@hindsight-os/shared";
+import type { Agent, BusinessFunction, Task, WorkProductListItem } from "@hindsight-os/shared";
 import { Badge, cn, SectionLabel } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
@@ -10,7 +10,8 @@ import { usePipeline } from "@/lib/api/pipelines";
 import { useMe } from "@/lib/api/me";
 import { useRules } from "@/lib/api/rules";
 import { useSolution } from "@/lib/api/solutions";
-import { connectionStates, isPublished, isPublishedSince, platformOf, useTeamWork, workProductCounts } from "@/lib/team-work";
+import { useWorkProducts } from "@/lib/api/work-products";
+import { connectionStates, isPublishedWork, platformOf, useTeamWork } from "@/lib/team-work";
 import { formatDay } from "@/lib/format";
 import { listsAsRows, showsGallery } from "@/lib/traits";
 import { useAgentLabel } from "@/components/actor-chip";
@@ -24,13 +25,14 @@ import { ErrorState } from "@/components/error-state";
 import { WaysToDoBetter } from "@/components/improvements/ways-to-do-better";
 import { teamHref } from "@/components/nav-items";
 import { CardSkeleton } from "@/components/page-skeleton";
-import { DeliverableCard } from "@/components/teams/deliverable-card";
-import { useDeliverableMedia } from "@/components/teams/deliverable-media";
 import { CommitmentLine, deliverableLabels, promises } from "@/components/teams/function-card";
 import { KpiTiles } from "@/components/teams/kpi-tiles";
 import { TeamLearned } from "@/components/teams/team-learned";
 import { serverHolds } from "@/components/teams/team-rules";
 import { WorkTable } from "@/components/teams/work-table";
+import { isOpenWork, stripBoxes } from "@/components/teams/work-board";
+import { workProductPath } from "@/components/work-products/part-of-chip";
+import { SentOutCard } from "@/components/work-products/sent-out-card";
 
 const DELIVERABLES_ON_THE_PAGE = 3;
 const RULES_ON_THE_PAGE = 5;
@@ -48,10 +50,11 @@ const RULES_ON_THE_PAGE = 5;
 export function BusinessFunctionPage({ functionSlug }: { functionSlug: string }) {
   const company = useCompany();
   const t = useTranslations("businessFunction");
-  const { work, types, functions, tasks, isPending, error, refetch } = useTeamWork(company.id);
+  const { work, functions, tasks, isPending, error, refetch } = useTeamWork(company.id);
   const me = useMe();
-  const media = useDeliverableMedia(company.id);
   const fn = functions.find((candidate: BusinessFunction) => candidate.slug === functionSlug) ?? null;
+  // The function's work products: the stage counts, what went out, and the work products it tracks.
+  const fnWork = useWorkProducts(company.id, { functionId: fn?.id, limit: 500 }, fn !== null);
   const solution = useSolution(fn?.solutionKey ?? null);
   const pipeline = usePipeline(company.id, fn?.pipelineId ?? "");
   const agents = useAgents(company.id);
@@ -88,10 +91,10 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
 
   const team = work.find((candidate) => candidate.team.id === fn.teamId);
   const items = tasks.filter((item: Task) => item.businessFunctionId === fn.id);
-  const published = items.filter((item: Task) => isPublished(item, types));
-  // The last stage holds nothing open: what reaches it is finished. So it counts what the week published.
-  const publishedThisWeek = published.filter((item: Task) => isPublishedSince(item, types, Date.now())).length;
-  const products = workProductCounts(items, types, t("otherWork"));
+  const workItems = fnWork.data?.items ?? [];
+  const published = workItems.filter(isPublishedWork).sort((a, b) => Date.parse(b.sentOutAt!) - Date.parse(a.sentOutAt!));
+  // The open work products of the types the function tracks, counted by type. A deliverable never counts here.
+  const products = countByLabel(workItems.filter((item) => !item.type.isDeliverable && isOpenWork(item)));
   const approver = me.data?.user?.displayName ?? t("you");
   const platform = platformOf(solution.data, fn.id, tasks);
   const connections = connectionStates(solution.data, fn.id, tasks);
@@ -100,7 +103,8 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
   const teamPath = team ? teamHref(company.slug, team.team.slug) : `/c/${company.slug}`;
   const boardHref = team ? teamHref(company.slug, team.team.slug, "board") : null;
   const stages = pipeline.data?.stages ?? [];
-  const typeLabel = (item: Task) => (item.deliverableTypeId ? types.get(item.deliverableTypeId)?.label : null) ?? t("otherWork");
+  // The last stage holds nothing open: what reaches it is finished. So it counts what the week sent out or closed.
+  const boxes = stripBoxes(stages, workItems, Date.now());
 
   const fnWaiting = (team?.waiting ?? [])
     .filter((group) => group.businessFunctionId === fn.id)
@@ -209,10 +213,10 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
           </SectionLabel>
           {/* One column per stage. A fixed grid of five left grey boxes beside a strip of four. */}
           <div className="flex flex-wrap gap-px overflow-hidden rounded-xl border border-border bg-border" data-testid="pipeline-stages">
-            {stages.map((stage) => (
+            {boxes.map(({ stage, count }) => (
               <div key={stage.id} className="min-w-32 flex-1 bg-card p-3" data-testid="pipeline-stage">
                 <div className="truncate text-[11px] font-medium uppercase tracking-wider text-muted-foreground">{stage.name}</div>
-                <div className="mt-1 text-[22px] font-semibold leading-[22px] tabular-nums text-foreground">{stage.isTerminal ? publishedThisWeek : stage.openCount}</div>
+                <div className="mt-1 text-[22px] font-semibold leading-[22px] tabular-nums text-foreground">{count}</div>
                 <div className="mt-1 truncate text-[11px] text-muted-foreground">{stage.isTerminal ? t("stagePublishedThisWeek") : (stage.ownerAgentName ?? t("nobodyOwns"))}</div>
               </div>
             ))}
@@ -308,7 +312,7 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
           {/* Part 1: the open setup tasks that hold nothing. They never count in Waiting on you. */}
           <WaysToDoBetter functionId={fn.id} />
 
-          {/* Work products are a count behind one link to the board. They never appear beside a deliverable. */}
+          {/* The work products the function tracks are a count behind one link to the Work page. They never appear beside a deliverable. */}
           <section className="flex flex-col gap-3 rounded-xl border border-border bg-card p-5" data-testid="work-products">
             <div className="text-[10.5px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">{t("workProducts")}</div>
             <p className="text-[12px] text-muted-foreground">{t("workProductsNote")}</p>
@@ -321,8 +325,8 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
                 </li>
               ))}
             </ul>
-            <Link href={boardHref ?? teamPath} className="text-[12px] text-primary hover:underline">
-              {t("openTheBoard")}
+            <Link href={team ? teamHref(company.slug, team.team.slug, "work") : teamPath} className="text-[12px] text-primary hover:underline">
+              {t("openWork")}
             </Link>
           </section>
         </div>
@@ -349,29 +353,19 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
           listsAsRows(fn) ? (
             <WorkTable
               atLabel={t("publishedColumn")}
-              rows={published.slice(0, DELIVERABLES_ON_THE_PAGE).map((item: Task) => ({
-                item,
-                href: `/c/${company.slug}/tasks/${item.identifier}`,
+              rows={published.slice(0, DELIVERABLES_ON_THE_PAGE).map((item: WorkProductListItem) => ({
+                item: { id: item.id, title: item.title },
+                href: workProductPath(company.slug, item.id),
                 functionName: fn.name,
-                state: typeLabel(item),
+                state: item.type.label,
                 waitingOn: null,
-                at: item.completedAt ?? item.updatedAt,
+                at: item.sentOutAt ?? item.updatedAt,
               }))}
             />
           ) : (
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-              {published.slice(0, DELIVERABLES_ON_THE_PAGE).map((item: Task, index) => (
-                <DeliverableCard
-                  key={item.id}
-                  slug={company.slug}
-                  item={item}
-                  fn={fn}
-                  artifact={media.of(item)}
-                  agentName={item.assignee?.kind === "agent" ? (teamAgents.find((agent: Agent) => agent.id === item.assignee!.id)?.name ?? null) : null}
-                  typeLabel={typeLabel(item)}
-                  index={index}
-                  wide
-                />
+              {published.slice(0, DELIVERABLES_ON_THE_PAGE).map((item: WorkProductListItem) => (
+                <SentOutCard key={item.id} slug={company.slug} item={item} fn={fn} />
               ))}
             </div>
           )}
@@ -406,4 +400,11 @@ function Stat({ testId, label, value }: { testId: string; label: string; value: 
       <dt className="text-[11px] text-muted-foreground">{label}</dt>
     </div>
   );
+}
+
+/** Work products counted by their type's name, largest count first. */
+function countByLabel(items: readonly WorkProductListItem[]): { label: string; count: number }[] {
+  const counts = new Map<string, number>();
+  for (const item of items) counts.set(item.type.label, (counts.get(item.type.label) ?? 0) + 1);
+  return [...counts.entries()].map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count);
 }

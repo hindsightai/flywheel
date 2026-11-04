@@ -607,10 +607,6 @@
       "created": "created this task",
       "status_changed": "changed the status",
       "transitioned": "moved it to another stage",
-      "sentBack": "sent it back to {stage}",
-      "childReviewEntered": "handed it on for review in {stage}, round {round}",
-      "childReviewSentBack": "sent it back from review",
-      "reopenedIn": "opened it again in {stage}",
       "reopened": "reopened this task",
       "priority_changed": "changed the priority",
       "assigned": "changed the assignee",
@@ -873,6 +869,27 @@
       "connectedIt": "I connected it",
       "notNow": "Not now",
       "notAgain": "The team will not ask again for 30 days."
+    },
+    "partOf": {
+      "label": "Part of",
+      "open": "Open",
+      "section": "Part of",
+      "inStage": "In {stage}",
+      "tasksDone": "{done} of {total} tasks done",
+      "doneMoves": "when this task is done, it moves to {stage}",
+      "doneSendsOut": "when this task is done, it goes out",
+      "doneCloses": "when this task is done, it closes",
+      "doneOwnerChooses": "when this task is done, the stage owner chooses the next stage",
+      "doneWaits": "{count, plural, one {it moves when 1 other open task is done too} other {it moves when # other open tasks are done too}}",
+      "workProduct": "Work product",
+      "stageServed": "Stage it serves",
+      "doneMovesTo": "Done moves it to",
+      "noStage": "No stage",
+      "valueSendsOut": "{stage}, it goes out",
+      "valueCloses": "{stage}, it closes",
+      "valueOwnerChooses": "The owner chooses",
+      "valueWaits": "{count, plural, one {Waits for 1 task} other {Waits for # tasks}}",
+      "valueNothing": "Nothing"
     }
   },
   "projects": {
@@ -3310,14 +3327,6 @@
     "nextSubNoFunction": "It has waited {age}.",
     "nextRuleSub": "A rule {agent} proposed. It has waited {age}.",
     "nextRuleSubNoAgent": "A proposed rule. It has waited {age}.",
-    "recentActivity": "Recent activity",
-    "activityPublished": "Published",
-    "activityFinished": "Finished",
-    "activityWorking": "In progress",
-    "activityFiled": "Filed",
-    "openBoard": "Open the task board",
-    "publishedThisWeek": "Published this week",
-    "publishedSub": "{total, plural, =0 {Nothing is published yet.} one {1 published since the team started.} other {# published since the team started.}}",
     "waitingOnAPerson": "Waiting on you",
     "waitingSub": "{approve} to approve and {answer} to answer. The oldest has waited {age}.",
     "waitingNone": "Nothing waits on you.",
@@ -3325,11 +3334,6 @@
     "ageHours": "{count, plural, one {# hour} other {# hours}}",
     "ageMinutes": "{count, plural, one {# minute} other {# minutes}}",
     "oldest": "Oldest",
-    "functionsRunning": "Functions running",
-    "functionsStopped": "{count, plural, one {1 agent stopped.} other {# agents stopped.}}",
-    "functionsSub": "Every function runs.",
-    "functionsPaused": "{count, plural, one {1 function is paused.} other {# functions are paused.}}",
-    "functionsNotYet": "{count, plural, one {1 function does not run yet.} other {# functions do not run yet.}}",
     "waitingForYou": "Waiting on you",
     "seeAll": "See all",
     "nothingWaiting": "Nothing waits on you",
@@ -3382,14 +3386,23 @@
     "openQueue": "Open the queue",
     "waitingSince": "Waiting since",
     "publishedColumn": "Published",
-    "untyped": "No type",
     "nameSection": "Name",
     "nameLabel": "Team name",
     "nameHint": "The team has the name of its business function until you change it here.",
     "nameSave": "Rename the team",
     "settingsButton": "Team settings",
     "agentsLabel": "Agents",
-    "agentWorking": "{name}, working now"
+    "agentWorking": "{name}, working now",
+    "deliveredThisWeek": "Delivered this week",
+    "deliveredSub": "{total, plural, =0 {Nothing went out yet.} one {1 went out since the team started.} other {# went out since the team started.}}",
+    "inFlight": "In flight",
+    "inFlightSub": "{working, plural, =0 {No agent works on one now.} one {An agent works on 1 of them now.} other {Agents work on # of them now.}}",
+    "workingOn": "What we are working on",
+    "openWork": "Open Work",
+    "stripThisWeek": "This week",
+    "stripWaiting": "Waiting on you",
+    "stripBlocked": "{count} blocked",
+    "stripWorking": "{count} being worked"
   },
   "removal": {
     "functionSection": "Delete this function",
@@ -3459,7 +3472,7 @@
     "windowPromise": "An answer within {minutes, plural, one {1 minute} other {# minutes}}",
     "target": "Target {target}",
     "countedFromPublished": "Counted from {from}.",
-    "stagePublishedThisWeek": "Published in the last 7 days",
+    "stagePublishedThisWeek": "Reached it in the last 7 days",
     "readBy": {
       "connector": "Read from {from} at {at}.",
       "browser": "Read from the {from} page at {at}.",
@@ -3492,7 +3505,7 @@
     "nothingPublished": "Nothing is published yet",
     "nothingPublishedDetail": "A deliverable appears here after you approve it.",
     "workProducts": "Work products",
-    "workProductsNote": "The team made these to build the deliverables. They are not deliverables.",
+    "workProductsNote": "The team tracks these. They do not go out.",
     "noWorkProducts": "None yet",
     "otherWork": "Other work",
     "whoApproves": "Who approves what",
@@ -3512,7 +3525,8 @@
       "filled": "Filled",
       "skipped": "Skipped",
       "open": "Open"
-    }
+    },
+    "openWork": "Open Work"
   },
   "waiting": {
     "title": "Waiting on you",
@@ -3535,28 +3549,24 @@
     "headingDetail": "{approve, plural, one {1 asks you to approve} other {# ask you to approve}}. {answer, plural, one {1 asks you to answer} other {# ask you to answer}}.",
     "toAnswer": "To answer",
     "toApprove": "To approve",
-    "waiting": "Waiting"
+    "waiting": "Waiting",
+    "inStage": "in {stage}"
   },
   "publishedWork": {
     "title": "Published work",
-    "published": "Published",
     "handedOverNotPublished": "{count, plural, one {1 document is} other {# documents are}} handed over and not yet published.",
-    "heading": "{count, plural, =0 {Nothing is published yet} one {1 deliverable is published} other {# deliverables are published}}",
-    "galleryNote": "Deliverables only. Each card says which platform reported its numbers.",
-    "filterByFunction": "Filter by business function",
-    "everyFunction": "Every function",
+    "heading": "{count, plural, =0 {Nothing went out yet} one {1 work product went out} other {# work products went out}}",
+    "galleryNote": "Each card says which platform reported its numbers.",
     "noFunction": "No business function",
     "nothingPublished": "Nothing is published yet",
-    "nothingPublishedDetail": "A deliverable appears here after you approve it.",
+    "nothingPublishedDetail": "A work product shows here when it reaches its last stage.",
     "noDeliverableType": "This team produces no deliverable",
     "noDeliverableTypeDetail": "Its functions declare no deliverable type, so there is no gallery to fill.",
     "nothingToLookAt": "This team has no gallery",
     "nothingToLookAtDetail": "No function here reviews its output and sends it out. Open the board to see the team's work.",
     "publishedColumn": "Published",
-    "untyped": "No type",
-    "sortBy": "Order",
-    "sortNewest": "Newest",
-    "sortOldest": "Oldest"
+    "sentOutOn": "Out since {date}",
+    "types": "Work product types"
   },
   "review": {
     "title": "Review",
@@ -3921,7 +3931,12 @@
       "blocked": "It is blocked: {task}.",
       "open": "{name} has {task} to do.",
       "openNobody": "{task} is open. No one has it.",
-      "nothing": "No task is open in this stage."
+      "nothing": "No task is open in this stage.",
+      "nextMoves": "Next: when its open tasks are done, it moves to {stage}.",
+      "nextSendsOut": "Next: when its open tasks are done, it goes out.",
+      "nextCloses": "Next: when its open tasks are done, it closes.",
+      "nextOwnerChooses": "Next: {name} chooses the next stage.",
+      "nextOwnerChoosesNobody": "Next: the stage owner chooses the next stage."
     },
     "latestArtifact": "Latest version",
     "open": "Open",
@@ -3977,51 +3992,29 @@
   },
   "taskBoard": {
     "title": "Task Board",
-    "heading": {
-      "all": "{count, plural, =0 {Nothing is open} one {1 task is open} other {# tasks are open}}",
-      "waiting": "{count, plural, =0 {Nothing waits on you} one {1 waits on you} other {# wait on you}}",
-      "blocked": "{count, plural, =0 {Nothing is blocked} one {1 is blocked} other {# are blocked}}"
-    },
-    "opensTask": "A card opens its task.",
-    "filterByFunction": "Filter by business function",
-    "filterByState": "Filter the board",
+    "heading": "{count, plural, =0 {Nothing is open} one {1 task is open} other {# tasks are open}}",
     "filter": {
-      "all": "All work",
-      "waiting": "Waiting on you",
-      "blocked": "Blocked"
+      "all": "All",
+      "oneOff": "One-off"
     },
     "verb": {
       "decide": "Decide",
       "connect": "Connect",
       "do": "Do it"
     },
-    "lane": {
-      "blocked": "Blocked",
-      "waiting": "Waiting on you",
-      "agent": "An agent is on it",
-      "settled": "Settled",
-      "todo": "To do",
-      "in_progress": "In progress",
-      "in_review": "In review",
-      "done": "Done"
-    },
     "blocked": "Blocked",
     "after": "After {blocker}",
     "afterLast": "After {blocker} and {last}",
     "afterMore": "After {blocker} and {count} more",
-    "grouping": "Group the cards",
     "view": {
-      "lanes": "By lane",
-      "agents": "By agent",
-      "tree": "All tasks"
+      "board": "Board",
+      "list": "List",
+      "agents": "By agent"
     },
     "nobody": "Nobody",
     "emptyColumn": "Empty.",
-    "versions": "{count, plural, one {1 version} other {# versions}}",
     "noTeam": "No such team",
     "noTeamDetail": "The team this board belongs to is gone. Open the dashboard to see the teams you have.",
-    "noStages": "This team has no stages yet",
-    "noStagesDetail": "A function draws its stages when it starts. Open the team dashboard to see what it waits on.",
     "routineWork": "Routine work today",
     "noRuns": "No routine has run today.",
     "openRun": "Open",
@@ -4029,6 +4022,27 @@
       "materialised": "Done",
       "skipped": "Skipped",
       "refused": "Refused"
-    }
+    },
+    "headingDetail": "{working, plural, one {1 is} other {# are}} being worked now. {waiting, plural, one {1 waits} other {# wait}} on you. {blocked, plural, one {1 is} other {# are}} blocked.",
+    "views": "Views",
+    "filterBoard": "Filter the tasks",
+    "oneOff": "One-off",
+    "column": {
+      "todo": "To do",
+      "in_progress": "In progress",
+      "in_review": "In review",
+      "waiting": "Waiting on you",
+      "blocked": "Blocked",
+      "done_today": "Done today"
+    },
+    "list": {
+      "id": "ID",
+      "task": "Task",
+      "partOf": "Part of",
+      "assignee": "Assignee",
+      "updated": "Updated"
+    },
+    "now": "now",
+    "nothingShown": "No task passes this filter."
   }
 }

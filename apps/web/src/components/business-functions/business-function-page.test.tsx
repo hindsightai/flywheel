@@ -5,9 +5,15 @@ import { agent, api, company, ids, me } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { connectionWorkTitle } from "@hindsight-os/shared";
 import { renderWithProviders } from "@/test/render";
-import { pipeline, pipelineId, stage } from "@/components/pipelines/test-fixtures";
+import { pipeline, pipelineId } from "@/components/pipelines/test-fixtures";
 import { businessFunction, rule, ruleIds, commitmentSlot, commitmentSlotDay, deliverable, functionIds, improvement, solution, sreFunction, stagedFunction, team, teamRoutes, withTrait, workProduct, youtubeReadings } from "@/components/teams/test-fixtures";
+import { inStage, workProductIds, workProductItem } from "@/components/work-products/test-fixtures";
 import { BusinessFunctionPage } from "./business-function-page";
+
+/** The Ford video, sent out yesterday. The gallery, the approver card and the last stage count it. */
+const sentOut = (overrides: Parameters<typeof workProductItem>[0] = {}) => workProductItem({ stage: inStage("done"), sentOutAt: new Date(Date.now() - 86_400_000).toISOString(), ...overrides });
+/** A fact sheet: a type the function tracks, open. */
+const factSheet = (id: string) => workProductItem({ id, title: "Ford fact sheet", type: { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f12", key: "fact-sheet", label: "Fact sheet", isDeliverable: false }, stage: null });
 
 const routes = (extra: Parameters<typeof teamRoutes>[0] = {}) => [
   { path: api("/me"), body: me() },
@@ -46,10 +52,10 @@ describe("BusinessFunctionPage", () => {
 
   /** The approver card counts what the person approved, sent back, and still owes. */
   it("counts what the approver approved, sent back and still owes", async () => {
-    render("generated-genius-ai", { tasks: [deliverable()], changing: [] });
+    render("generated-genius-ai", { tasks: [deliverable()], changing: [], workProducts: [sentOut()] });
     const card = await screen.findByTestId("final-approver");
     expect(within(card).getByText("Local Operator")).toBeInTheDocument();
-    expect(within(card).getByTestId("stat-approved")).toHaveTextContent("1");
+    await waitFor(() => expect(within(card).getByTestId("stat-approved")).toHaveTextContent("1"));
     expect(within(card).getByTestId("stat-sent-back")).toHaveTextContent("0");
     expect(within(card).getByTestId("stat-waiting")).toHaveTextContent("1");
   });
@@ -126,15 +132,15 @@ describe("BusinessFunctionPage", () => {
     expect(await screen.findByText("2 slots a day: 08:00, 18:00")).toBeInTheDocument();
   });
 
-  /** Spec section 5.3: work products are a count behind one link, never beside a deliverable. */
-  it("counts work products behind one link and keeps them out of the gallery", async () => {
-    render("generated-genius-ai", { tasks: [deliverable(), workProduct(), workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f33", identifier: "MEDA-389" })] });
+  /** Spec section 5.3: the work products a function tracks are a count behind one link, never beside a deliverable. */
+  it("counts tracked work products behind one link to the Work page and keeps them out of the gallery", async () => {
+    render("generated-genius-ai", { workProducts: [sentOut(), factSheet(workProductIds.second), factSheet(workProductIds.third)] });
     const products = await screen.findByTestId("work-products");
-    expect(within(products).getByText("Fact sheet")).toBeInTheDocument();
+    expect(await within(products).findByText("Fact sheet")).toBeInTheDocument();
     expect(within(products).getByText("2")).toBeInTheDocument();
-    expect(within(products).getByRole("link", { name: "Open the board" })).toHaveAttribute("href", "/c/acme/teams/video-production/board");
-    // One card, and it is the deliverable.
-    expect(screen.getAllByTestId("deliverable-card")).toHaveLength(1);
+    expect(within(products).getByRole("link", { name: "Open Work" })).toHaveAttribute("href", "/c/acme/teams/video-production/work");
+    // One card, and it is the sent-out video.
+    expect(screen.getAllByTestId("sent-out-card")).toHaveLength(1);
   });
 
   /** Spec section 3: the deliverables block is absent, not empty. */
@@ -150,7 +156,7 @@ describe("BusinessFunctionPage", () => {
     render("generated-genius-ai", { functions: [withTrait(businessFunction(), "reviewableOutput", false)] });
     expect(await screen.findByRole("heading", { name: "Generated Genius AI" })).toBeInTheDocument();
     expect(screen.queryByText("Published work")).toBeNull();
-    expect(screen.queryByTestId("deliverable-card")).toBeNull();
+    expect(screen.queryByTestId("sent-out-card")).toBeNull();
   });
 
   /**
@@ -200,25 +206,28 @@ describe("BusinessFunctionPage", () => {
 
   /** Decision 4: hundreds, all alike, are one row each. The item's own page is the same page either way. */
   it("lists the published work as rows for a function with hundreds of alike work items", async () => {
-    render("generated-genius-ai", { functions: [withTrait(businessFunction(), "manyInstances", true)] });
+    render("generated-genius-ai", { functions: [withTrait(businessFunction(), "manyInstances", true)], workProducts: [sentOut()] });
     const table = await screen.findByTestId("work-table");
-    expect(within(table).getByRole("link", { name: /Ford/ })).toHaveAttribute("href", `/c/acme/tasks/${deliverable().identifier}`);
-    expect(screen.queryByTestId("deliverable-card")).toBeNull();
+    expect(within(table).getByRole("link", { name: /Ford/ })).toHaveAttribute("href", `/c/acme/work/${workProductIds.first}`);
+    expect(screen.queryByTestId("sent-out-card")).toBeNull();
   });
 
-  /** Task 6.3, B10: the last stage holds nothing open. It counts what the function published this week. */
-  it("shows the week's published count on the last stage of the strip", async () => {
-    const now = new Date().toISOString();
+  /** Task 6.3, B10: the last stage holds nothing open. It counts what reached it this week. The others count open work products. */
+  it("counts open work products per stage, and the week's sent-out ones on the last stage", async () => {
     const lastWeek = new Date(Date.now() - 9 * 86_400_000).toISOString();
     render("generated-genius-ai", {
       functions: [stagedFunction()],
-      tasks: [deliverable({ completedAt: now }), deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f34", identifier: "MEDA-390", completedAt: now }), deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f35", identifier: "MEDA-391", completedAt: lastWeek })],
-      pipelines: [pipeline({ stages: [stage("triage", { openCount: 1 }), stage("working"), stage("done")] })],
+      workProducts: [
+        sentOut(),
+        sentOut({ id: workProductIds.second }),
+        sentOut({ id: workProductIds.third, sentOutAt: lastWeek }),
+        workProductItem({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a04", stage: inStage("triage") }),
+      ],
     });
     const stages = await screen.findAllByTestId("pipeline-stage");
     expect(stages[2]).toHaveTextContent("Done");
-    expect(within(stages[2]!).getByText("2")).toBeInTheDocument();
-    expect(stages[2]).toHaveTextContent("Published in the last 7 days");
+    await waitFor(() => expect(within(stages[2]!).getByText("2")).toBeInTheDocument());
+    expect(stages[2]).toHaveTextContent("Reached it in the last 7 days");
     expect(within(stages[0]!).getByText("1")).toBeInTheDocument();
   });
 
@@ -267,18 +276,18 @@ describe("BusinessFunctionPage", () => {
   it("shows no platform chip and says when for a connection the person skipped", async () => {
     const slot = solution().startingWork.connections[0]!;
     const skipped = workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f36", identifier: "MEDA-392", title: connectionWorkTitle(slot), setupSlotKey: slot.key, deliverableTypeId: null, status: "done", completedAt: "2026-10-28T09:00:00.000Z", resolution: "Skipped." });
-    render("generated-genius-ai", { tasks: [deliverable(), skipped] });
+    render("generated-genius-ai", { tasks: [deliverable(), skipped], workProducts: [sentOut()] });
     expect(await screen.findByRole("heading", { name: "Generated Genius AI" })).toBeInTheDocument();
     expect(await screen.findByText("YouTube · Skipped on Oct 28, 2026")).toBeInTheDocument();
+    expect(await screen.findByTestId("sent-out-card")).toBeInTheDocument();
     expect(screen.queryByTestId("platform-chip")).toBeNull();
-    expect(within(screen.getAllByTestId("deliverable-card")[0]!).queryByText("YouTube")).toBeNull();
   });
 
   it("keeps the platform chip for a connection the person did not skip", async () => {
-    render("generated-genius-ai");
-    const chips = await screen.findAllByTestId("platform-chip");
+    render("generated-genius-ai", { workProducts: [sentOut()] });
     // One on the header, one on the published card.
-    expect(chips).toHaveLength(2);
+    await waitFor(() => expect(screen.getAllByTestId("platform-chip")).toHaveLength(2));
+    const chips = screen.getAllByTestId("platform-chip");
     for (const chip of chips) expect(chip).toHaveTextContent("YouTube");
   });
   /** Task 1.7: one line per rule with its badge, and a link to the block on the team page. */

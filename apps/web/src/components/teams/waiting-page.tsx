@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Clock } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { WaitingGroup, WaitingQuestion, WaitingRule } from "@hindsight-os/shared";
+import type { TaskWorkProduct, WaitingGroup, WaitingQuestion, WaitingRule } from "@hindsight-os/shared";
 import { Button, cn, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, SectionLabel } from "@hindsight-os/ui";
 import { useErrorToast } from "@/lib/api/errors";
 import { acceptInteraction } from "@/lib/api/interactions";
@@ -63,6 +63,8 @@ export function WaitingPage({ teamSlug }: { teamSlug?: string }) {
   }
 
   const groups: WaitingGroup[] = teams.flatMap((team) => team.waiting);
+  // The work product of each request's task. The function tasks carry it, so the page needs no other request.
+  const workProductOf = new Map<string, TaskWorkProduct>(teams.flatMap((team) => team.items.flatMap((item) => (item.workProduct ? [[item.id, item.workProduct] as const] : []))));
   const sizeOf = (group: WaitingGroup) => group.questions.length + group.rules.length;
   const total = groups.reduce((count, group) => count + sizeOf(group), 0);
   const shown = functionId === undefined ? groups : groups.filter((group) => group.businessFunctionId === functionId);
@@ -110,7 +112,7 @@ export function WaitingPage({ teamSlug }: { teamSlug?: string }) {
               <ul className="flex flex-col gap-2">
                 {toAnswer.map((row) => (
                   <li key={row.request.id}>
-                    <WaitingCard slug={company.slug} request={row.request} functionName={row.functionName} />
+                    <WaitingCard slug={company.slug} request={row.request} functionName={row.functionName} workProduct={workProductOf.get(row.request.taskId) ?? null} />
                   </li>
                 ))}
                 {rules.map((row) => (
@@ -127,7 +129,7 @@ export function WaitingPage({ teamSlug }: { teamSlug?: string }) {
               <ul className="flex flex-col gap-2">
                 {toApprove.map((row) => (
                   <li key={row.request.id}>
-                    <WaitingCard slug={company.slug} request={row.request} functionName={row.functionName} />
+                    <WaitingCard slug={company.slug} request={row.request} functionName={row.functionName} workProduct={workProductOf.get(row.request.taskId) ?? null} />
                   </li>
                 ))}
               </ul>

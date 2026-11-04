@@ -6,6 +6,8 @@ import { useRouter } from "@/i18n/navigation";
 import { activity, agent, api, artifact, blocked, cmo, comment, company, documentDetail, documentRow, ids, inbox, interaction, liveRun, me, project, revision, run, runEvent, secondTask, task, taskCost, taskDetail, thread, writer } from "@/test/fixtures";
 import { apiError, mockFetch, pendingFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
+import { stageIds } from "@/components/pipelines/test-fixtures";
+import { workProductDetail, workProductIds, workTask } from "@/components/work-products/test-fixtures";
 import { TaskPage } from "./task-page";
 
 const base = api(`/companies/${ids.company}`);
@@ -874,6 +876,42 @@ describe("TaskPage", () => {
       await screen.findByRole("heading", { name: "Write the script" });
       expect(screen.queryByTestId("task-tree-line")).toBeNull();
       expect(screen.queryByRole("region", { name: "Tasks under this one" })).toBeNull();
+    });
+  });
+
+  /** Spec 2026-11-03, section 4: a task with a work product names it, its stage, and what done does to it. */
+  describe("Part of", () => {
+    const partOf = { id: workProductIds.first, title: "Ford Model T in 60 seconds", typeLabel: "Short video", stageId: stageIds.working, stageName: "Working" };
+    /** The work product has two tasks: one done, and this one, open in Working. */
+    const detail = (overrides: Parameters<typeof workProductDetail>[0] = {}) =>
+      workProductDetail({ tasks: { done: 1, total: 2, open: 1, items: [workTask(), workTask({ id: ids.task1, identifier: "ACME-1", status: "in_progress", stageId: stageIds.working, completedAt: null })] }, ...overrides });
+    const withWorkProduct = (body = detail()) => [{ path: `${base}/work-products/${workProductIds.first}`, body }, ...shared(), ...liveTask(taskDetail({ workProduct: partOf, workProductId: workProductIds.first, workProductStageId: stageIds.working, parent: { id: ids.task2, identifier: "ACME-2", title: "Make the video", status: "done", priority: 0, assignee: null, blockedReason: null } }))];
+
+    it("names the work product, its stage, its tasks done and what done does, in place of the parent line", async () => {
+      mockFetch(withWorkProduct());
+      open();
+      const card = await screen.findByTestId("task-part-of");
+      expect(card).toHaveAttribute("href", `/c/acme/work/${workProductIds.first}`);
+      expect(within(card).getByTestId("type-chip")).toHaveTextContent("Short video");
+      expect(card).toHaveTextContent("Ford Model T in 60 seconds");
+      await waitFor(() => expect(within(card).getByTestId("task-part-of-line")).toHaveTextContent("In Working · 1 of 2 tasks done · when this task is done, it goes out"));
+      expect(screen.queryByTestId("task-tree-line")).toBeNull();
+    });
+
+    it("says done waits for the other open tasks of the work product", async () => {
+      const items = [...detail().tasks.items, workTask({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b09", identifier: "MEDA-409", status: "todo", completedAt: null })];
+      mockFetch(withWorkProduct(detail({ tasks: { done: 1, total: 3, open: 2, items } })));
+      open();
+      const card = await screen.findByTestId("task-part-of");
+      await waitFor(() => expect(card).toHaveTextContent("it moves when 1 other open task is done too"));
+    });
+
+    it("lists the work product, the stage the task serves and where done moves it in the properties", async () => {
+      mockFetch(withWorkProduct(detail({ stage: { id: stageIds.triage, key: "triage", name: "Triage", position: 0, isTerminal: false } })));
+      open();
+      expect(await screen.findByRole("link", { name: "Ford Model T in 60 seconds" })).toHaveAttribute("href", `/c/acme/work/${workProductIds.first}`);
+      await waitFor(() => expect(screen.getByTestId("task-stage-served")).toHaveTextContent("Working"));
+      expect(screen.getByTestId("task-done-moves")).toHaveTextContent("Working");
     });
   });
 

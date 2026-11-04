@@ -46,28 +46,8 @@ export function ActivityLine({ activity, companyId, projectKeys, time = "absolut
   const change = activityChange(activity);
 
   let detail: React.ReactNode = null;
-  // A send-back names the stage it went back to: "Chris sent it back to Drafting". Any other move keeps the plain verb.
-  const moved = activity.kind === "transitioned" ? activity.data : null;
-  const backTo = moved?.sentBack === true ? asString(moved.toStage) : null;
-  // Run seven, faults N2 and N4: a child's review is a stage on the child, and a deliverable opened again goes back.
-  const reviewIn = moved?.childReview === "entered" ? asString(moved.toStage) : null;
-  const reviewBack = moved?.childReview === "sent_back";
-  const reopenedIn = moved?.reopened === true ? asString(moved.toStage) : null;
-  const verb: string = backTo
-    ? t("sentBack", { stage: backTo })
-    : reviewIn
-      ? t("childReviewEntered", { stage: reviewIn, round: asNumber(moved?.round) ?? 1 })
-      : reviewBack
-        ? t("childReviewSentBack")
-        : reopenedIn
-          ? t("reopenedIn", { stage: reopenedIn })
-          : t(activity.kind);
+  const verb: string = t(activity.kind);
   switch (activity.kind) {
-    case "transitioned": {
-      const note = backTo || reviewIn || reviewBack || reopenedIn ? asString(activity.data.note) : null;
-      detail = note ? <span className="text-foreground">{note}</span> : null;
-      break;
-    }
     case "status_changed": {
       const before = TaskStatus.safeParse(change.before);
       const after = TaskStatus.safeParse(change.after);

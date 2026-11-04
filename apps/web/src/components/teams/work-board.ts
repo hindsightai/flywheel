@@ -159,3 +159,90 @@ export function tasksByStage<S extends { id: string }>(stages: readonly S[], tas
   if (loose.length > 0) groups.push({ stage: null, tasks: loose });
   return groups;
 }
+
+/** A stage as the next-stage rule reads it. */
+type StageLike = { id: string; name: string; position: number; isTerminal: boolean };
+
+/**
+ * Where the work product goes when the tasks of its stage are done. Spec 2026-11-03, rules 4 and 6.
+ *
+ * One forward edge moves it to that stage. When that stage is the last one, a PRODUCES type goes out and a TRACKS
+ * type closes. Two or more forward edges leave the choice to the stage owner. A stage with no forward edge is the
+ * last one, so nothing follows it.
+ */
+export type NextStep<S extends StageLike = StageLike> = { kind: "moves"; stage: S } | { kind: "sendsOut"; stage: S } | { kind: "closes"; stage: S } | { kind: "ownerChooses" } | { kind: "nothing" };
+
+export function nextStep<S extends StageLike>(stages: readonly S[], transitions: readonly { fromStageId: string; toStageId: string }[], currentStageId: string | null, isDeliverable: boolean): NextStep<S> {
+  const current = stages.find((stage) => stage.id === currentStageId);
+  if (!current || current.isTerminal) return { kind: "nothing" };
+  const forward = transitions
+    .filter((edge) => edge.fromStageId === current.id)
+    .map((edge) => stages.find((stage) => stage.id === edge.toStageId))
+    .filter((stage): stage is S => stage !== undefined && stage.position > current.position);
+  if (forward.length === 0) return { kind: "nothing" };
+  if (forward.length > 1) return { kind: "ownerChooses" };
+  const stage = forward[0]!;
+  const last = stage.isTerminal || !transitions.some((edge) => edge.fromStageId === stage.id && (stages.find((other) => other.id === edge.toStageId)?.position ?? -1) > stage.position);
+  if (!last) return { kind: "moves", stage };
+  return isDeliverable ? { kind: "sendsOut", stage } : { kind: "closes", stage };
+}
+
+/**
+ * What a task's done does to its work product. Rule 4: the work product moves only when no other task of it is open.
+ *
+ * A task that is done or cancelled does nothing more. While other tasks are open, done waits for them.
+ */
+export type DoneEffect<S extends StageLike = StageLike> = NextStep<S> | { kind: "waitsForOthers"; count: number };
+
+export function whatDoneDoes<S extends StageLike>(
+  detail: { stage: { id: string } | null; type: { isDeliverable: boolean }; stages: readonly S[]; transitions: readonly { fromStageId: string; toStageId: string }[]; tasks: { items: readonly Pick<WorkProductTask, "id" | "status">[] }; sentOutAt: string | null; closedAt: string | null },
+  taskId: string,
+): DoneEffect<S> {
+  const task = detail.tasks.items.find((candidate) => candidate.id === taskId);
+  if ((task && !isOpenTask(task)) || detail.sentOutAt !== null || detail.closedAt !== null) return { kind: "nothing" };
+  const others = detail.tasks.items.filter((candidate) => candidate.id !== taskId && isOpenTask(candidate)).length;
+  if (others > 0) return { kind: "waitsForOthers", count: others };
+  return nextStep(detail.stages, detail.transitions, detail.stage?.id ?? null, detail.type.isDeliverable);
+}
+
+/** One box of a dashboard strip: a stage, its count, and what in it needs attention. */
+export interface StripBox {
+  stage: PipelineStage;
+  terminal: boolean;
+  /** Open work products in the stage. The last box counts the ones that reached it in the last seven days. */
+  count: number;
+  waiting: boolean;
+  blocked: number;
+  working: number;
+}
+
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * The strip of one type on the team dashboard: a box per stage, in order. Spec 2026-11-03, section 4.
+ *
+ * A box counts the open work products in its stage. The last box counts the work products that went out or closed
+ * in the seven days before `now`. Only the open boxes carry attention: waiting on you, blocked, being worked.
+ */
+export function stripBoxes(stages: readonly PipelineStage[], items: readonly WorkProductListItem[], now: number): StripBox[] {
+  return [...stages]
+    .sort((a, b) => a.position - b.position)
+    .map((stage) => {
+      if (stage.isTerminal) {
+        const finished = items.filter((item) => {
+          const at = item.sentOutAt ?? item.closedAt;
+          return item.stage?.id === stage.id && at !== null && now - Date.parse(at) <= WEEK_MS;
+        });
+        return { stage, terminal: true, count: finished.length, waiting: false, blocked: 0, working: 0 };
+      }
+      const open = items.filter((item) => item.stage?.id === stage.id && isOpenWork(item));
+      return {
+        stage,
+        terminal: false,
+        count: open.length,
+        waiting: open.some((item) => item.flags.waitingOnYou),
+        blocked: open.filter((item) => item.flags.blocked).length,
+        working: open.filter((item) => item.workingNow !== null).length,
+      };
+    });
+}

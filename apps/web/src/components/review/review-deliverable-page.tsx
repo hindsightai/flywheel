@@ -11,6 +11,7 @@ import { useAcceptInteraction, useRequestChange, useTaskInteractions } from "@/l
 import { useUserDirectory } from "@/lib/api/people";
 import { useSolution } from "@/lib/api/solutions";
 import { useTask, useTaskByIdentifier, useThread } from "@/lib/api/tasks";
+import { useWorkProduct } from "@/lib/api/work-products";
 import { formatDateTime } from "@/lib/format";
 import { useTeamWork } from "@/lib/team-work";
 import { reviewsItsOutput } from "@/lib/traits";
@@ -121,6 +122,8 @@ export function ReviewDeliverablePage({ taskId }: { taskId: string }) {
   const [note, setNote] = useState("");
   const [asking, setAsking] = useState(false);
 
+  // The work product carries the type. Its approve word, such as "publish", comes from the type.
+  const workProduct = useWorkProduct(company.id, work?.workProductId ?? "");
   const fn = functions.find((candidate) => candidate.id === work?.businessFunctionId) ?? null;
   const solution = useSolution(fn?.solutionKey ?? null);
   // The rule's hold opens one `approve` request on this task. It is pending, or sent back for a change.
@@ -169,7 +172,7 @@ export function ReviewDeliverablePage({ taskId }: { taskId: string }) {
     );
   }
 
-  const type = work.deliverableTypeId ? types.get(work.deliverableTypeId) : undefined;
+  const type = workProduct.data ? types.get(workProduct.data.type.id) : undefined;
   const changed = changesOf(thread.data?.items ?? [], revisions.data ?? [], {
     version: (number) => t("version", { number }),
     sentBack: (actor, note) => (note ? t("sentBackWith", { name: nameOf(actor), note }) : t("sentBackBy", { name: nameOf(actor) })),

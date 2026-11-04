@@ -178,6 +178,10 @@ describe("GET /work-products/{id}", () => {
       { id: stages.get("review"), key: "review", name: "Review", position: 1, isTerminal: false, ownerAgentId: editor.id, ownerAgentName: "Editor" },
       { id: stages.get("published"), key: "published", name: "Published", position: 2, isTerminal: true, ownerAgentId: null, ownerAgentName: null },
     ]);
+    // The edges let the page say what a done task does: one forward edge from each stage, and Review back to Draft.
+    const edge = (from: string, to: string) => ({ fromStageId: stages.get(from), toStageId: stages.get(to) });
+    expect(detail.transitions).toHaveLength(3);
+    expect(detail.transitions).toEqual(expect.arrayContaining([edge("draft", "review"), edge("review", "published"), edge("review", "draft")]));
     expect(detail.stage?.key).toBe("review");
     expect(detail.tasks).toMatchObject({ done: 0, total: 2, open: 2 });
     expect(detail.tasks.items.map((task) => [task.title, task.stageId, task.assignee])).toEqual([

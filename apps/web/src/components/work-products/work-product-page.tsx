@@ -34,7 +34,7 @@ import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { functionHref, reviewHref, teamHref } from "@/components/nav-items";
 import { PulseDot } from "@/components/teams/work-board-page";
-import { fieldRows, isOpenTask, newestFacts, stageSteps, tasksByStage } from "@/components/teams/work-board";
+import { fieldRows, isOpenTask, newestFacts, nextStep, stageSteps, tasksByStage, type NextStep } from "@/components/teams/work-board";
 
 const taskHref = (slug: string, identifier: string): string => `/c/${slug}/tasks/${identifier}`;
 
@@ -170,6 +170,8 @@ function NowBox({ item, slug }: { item: WorkProductDetail; slug: string }) {
   } else {
     line = t("now.nothing");
   }
+  // What happens when the open tasks of the stage are done. Nothing follows a work product that is out.
+  const next = item.sentOutAt || item.closedAt ? null : nextSentence(t, nextStep(item.stages, item.transitions, item.stage?.id ?? null, item.type.isDeliverable), item.stages.find((stage) => stage.id === item.stage?.id)?.ownerAgentName ?? null);
 
   return (
     <section data-testid="now-box" className={cn("flex items-start gap-3 rounded-lg border bg-card p-4", waiting && !item.workingNow ? "border-warning/40" : "border-border")}>
@@ -182,10 +184,24 @@ function NowBox({ item, slug }: { item: WorkProductDetail; slug: string }) {
         <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{t("now.label")}</p>
         <p className="mt-1 text-[14px] font-medium text-foreground">{line}</p>
         {detail ? <p className="mt-1 text-[12.5px] text-muted-foreground">{detail}</p> : null}
+        {next ? (
+          <p data-testid="now-next" className="mt-1 text-[12.5px] text-muted-foreground">
+            {next}
+          </p>
+        ) : null}
       </div>
       {item.workingNow ? <Identity id={item.workingNow.agent.id} name={item.workingNow.agent.name} size="sm" /> : null}
     </section>
   );
+}
+
+/** The "Next:" sentence of the Now box. Null when nothing follows the stage. */
+function nextSentence(t: ReturnType<typeof useTranslations<"workProduct">>, next: NextStep, owner: string | null): string | null {
+  if (next.kind === "moves") return t("now.nextMoves", { stage: next.stage.name });
+  if (next.kind === "sendsOut") return t("now.nextSendsOut");
+  if (next.kind === "closes") return t("now.nextCloses");
+  if (next.kind === "ownerChooses") return owner ? t("now.nextOwnerChooses", { name: owner }) : t("now.nextOwnerChoosesNobody");
+  return null;
 }
 
 function TaskLink({ task, slug }: { task: WorkProductTask; slug: string }) {

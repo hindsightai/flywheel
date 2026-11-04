@@ -30,11 +30,10 @@ export interface WaitingOn {
   since: string;
 }
 
-/** The four fields a wait is read from. A task carries them. */
+/** The three fields a wait is read from. A task carries them. */
 export interface Waits {
   waitingOn: string | null;
   waitingSince: string | null;
-  enteredStageAt: string | null;
   updatedAt: string;
 }
 
@@ -53,11 +52,10 @@ export function waitingOn(item: Waits): WaitingOn | null {
 /**
  * Since when this task has waited.
  *
- * The time the wait began, when a party holds it. Else the time the task entered its stage, which is how long
- * it has sat there. Else the last time anything happened to it.
+ * The time the wait began, when a party holds it. Else the last time anything happened to it.
  */
 export function waitingSince(item: Waits): string {
-  return item.waitingSince ?? item.enteredStageAt ?? item.updatedAt;
+  return item.waitingSince ?? item.updatedAt;
 }
 
 /** Longest wait first. The queue of a function that waits outside is read in this order. */

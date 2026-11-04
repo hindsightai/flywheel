@@ -1,75 +1,48 @@
-import type { BlockedReason, BusinessFunctionStatus, DeliverableType, PipelineStage, PipelineTransition, Solution, Task, TaskStatus } from "@hindsight-os/shared";
-import { blockedKind, declaredTypesOf, isNeedsYou } from "@hindsight-os/shared";
+import type { BlockedReason, Task, TaskListItem, TaskStatus, TaskWorkProduct } from "@hindsight-os/shared";
+import { blockedKind, isNeedsYou } from "@hindsight-os/shared";
 
 /** What the person owes on a task: an answer to a question, or a thing to do. */
 export type AskVerb = "decide" | "do";
 
 /**
- * Where a task stands. `idle` is open with no agent moving it. `changing` is a deliverable the person sent
- * back: its approval is open at `revision_requested`, and its agent changes it.
+ * Where a setup task stands. `idle` is open with no agent moving it. `changing` is a task the person sent
+ * back: its approval is open at `revision_requested`, and its agent changes it. The setup progress bar reads this.
  */
-type CardState = "waiting" | "changing" | "agent" | "blocked" | "settled" | "idle";
+type SetupState = "waiting" | "changing" | "agent" | "blocked" | "settled" | "idle";
 
-/** The four status columns of a board with no stages. Each task status falls in one, or in none when cancelled. */
-export const STATUS_COLUMNS = ["todo", "in_progress", "in_review", "done"] as const;
-export type StatusColumn = (typeof STATUS_COLUMNS)[number];
+/**
+ * The six columns of the Task Board. Spec 2026-11-03, section 4.
+ *
+ * A task has a status, never a stage. Both review columns hold `in_review` tasks. "Waiting on you" holds those
+ * with an open request to a person. "In review" holds the rest, which wait on an agent. Done today holds the
+ * tasks done since midnight in the reader's clock.
+ */
+export const TASK_COLUMNS = ["todo", "in_progress", "in_review", "waiting", "blocked", "done_today"] as const;
+export type TaskColumn = (typeof TASK_COLUMNS)[number];
 
-const COLUMN_OF: Record<TaskStatus, StatusColumn | null> = {
-  triage: "todo",
-  backlog: "todo",
+/** The order of the groups in the List view: what moves first, then what waits, then what is finished. */
+export const LIST_GROUPS: readonly TaskColumn[] = ["in_progress", "in_review", "waiting", "blocked", "todo", "done_today"];
+
+/** The status a drop on each column sets. "Waiting on you" has none: only a request puts a task there. */
+export const DROP_STATUS: Record<TaskColumn, TaskStatus | null> = {
   todo: "todo",
-  // A blocked task has not started again. It waits under To do, and its card says why.
-  blocked: "todo",
   in_progress: "in_progress",
   in_review: "in_review",
-  done: "done",
-  cancelled: null,
+  waiting: null,
+  blocked: "blocked",
+  done_today: "done",
 };
 
-export interface BoardCard {
-  id: string;
-  title: string;
-  state: CardState;
-  /** The status column of the task. Null for a cancelled task, which the board does not show. */
-  column: StatusColumn | null;
-  /** The task is blocked for a reason that needs action. True on a card in any lane, so the Blocked chip counts it. */
-  blocked: boolean;
-  /** The identifiers of the earlier tasks this task waits for, such as "PLANFR-7". Null when it waits for none. */
-  after: string[] | null;
-  /** What the person owes, when the queue says. */
-  verb: AskVerb | null;
-  /** The agent on the task, when one has it. */
-  agentId: string | null;
-  /** The first sentence of why the task is blocked. Null when it is not blocked. */
-  stall: string | null;
-  taskIdentifier: string;
-  stageId: string | null;
-  since: string;
-  /** How many tasks this card stands for. Above 1 when versions of one identity fold into one card. */
-  versions: number;
-  item: Task;
-}
-
-export interface BoardLane {
-  key: string;
-  /** A stage's own name. Null when the screen names the lane from its key. */
-  name: string | null;
-  tone: "waiting" | "agent" | "blocked" | "settled" | "stage" | "terminal";
-  cards: BoardCard[];
-  /** The stage behind a running lane, for drag targets. Null for a setup lane and for waiting. */
-  stageId: string | null;
-}
-
-const MOVING = new Set(["todo", "in_progress", "in_review"]);
-
-/** What the queue says about the tasks on a board. Each set holds task ids. */
+/** What the person owes on each task, from the waiting queue. Each set holds task ids. */
 export interface CardContext {
   /** The tasks the waiting queue holds. */
   waiting?: ReadonlySet<string> | undefined;
-  /** The deliverable tasks whose approval the person sent back. */
+  /** The tasks whose approval the person sent back. */
   changing?: ReadonlySet<string> | undefined;
   /** What the person owes on each waiting task. */
   verbs?: ReadonlyMap<string, AskVerb> | undefined;
+  /** The tasks with a running run. */
+  working?: ReadonlySet<string> | undefined;
 }
 
 /**
@@ -78,8 +51,11 @@ export interface CardContext {
  */
 const needsAction = (reason: BlockedReason): boolean => isNeedsYou(reason) || blockedKind(reason.code) !== "waiting";
 
-/** Blocked: the status is `blocked` and the reason needs action. The dependency gate sets the status with no reason. */
+/** Blocked for a reason that needs action. The tag on a card and the setup bar read this. */
 export const isBlocked = (item: Task): boolean => item.status === "blocked" && item.blockedReason !== null && needsAction(item.blockedReason);
+
+/** Blocked only while an earlier task or a busy agent finishes. The runtime moves it on by itself, so it reads as To do. */
+const waitsForEarlier = (item: Task): boolean => item.status === "blocked" && item.blockedReason !== null && !needsAction(item.blockedReason);
 
 /** The earlier tasks a task waits for, from its `dependency` reason. The server writes them as one list, joined by commas. */
 export function afterOf(item: Task): string[] | null {
@@ -94,22 +70,71 @@ export function afterOf(item: Task): string[] | null {
 export const AFTER_SHOWN = 3;
 
 /** The status a glyph draws. A task that waits for an earlier task is not blocked, so it draws as To do. */
-export const shownStatus = (item: Task): TaskStatus => (item.status === "blocked" && !isBlocked(item) ? "todo" : item.status);
+export const shownStatus = (item: Task): TaskStatus => (waitsForEarlier(item) ? "todo" : item.status);
+
+/** Midnight in the reader's own clock, so "today" means their today. */
+export const startOfToday = (now: number): number => new Date(new Date(now).setHours(0, 0, 0, 0)).getTime();
 
 /**
- * Where a task stands. The board and the setup progress bar both read this, so they agree.
+ * The column of one task. Null for a task the board does not show: a cancelled task, or one done before today.
  *
- * What the person owes comes first, from the waiting queue. Then a sent-back deliverable. Then a stop. A done
- * task and a cancelled task are both settled here: the board has a lane for them. `setupCounts` skips a
- * cancelled task because its bar counts progress, and a cancelled task is not progress.
+ * `waitsOnPerson` comes from the server, so the board never works it out.
  */
-function stateOf(item: Task, context: CardContext): CardState {
+export function columnOf(item: TaskListItem, today: number): TaskColumn | null {
+  switch (item.status) {
+    case "triage":
+    case "backlog":
+    case "todo":
+      return "todo";
+    case "in_progress":
+      return "in_progress";
+    case "in_review":
+      return item.waitsOnPerson ? "waiting" : "in_review";
+    case "blocked":
+      return waitsForEarlier(item) ? "todo" : "blocked";
+    case "done":
+      return item.completedAt !== null && Date.parse(item.completedAt) >= today ? "done_today" : null;
+    default:
+      return null;
+  }
+}
+
+/** True while the task is not done and not cancelled. The heading and the rail count these. */
+export const isOpenColumn = (column: TaskColumn | null): boolean => column !== null && column !== "done_today";
+
+/**
+ * Where a setup task stands. The setup progress bar reads this.
+ *
+ * What the person owes comes first, from the waiting queue. Then a sent-back task. Then a stop. A done task and a
+ * cancelled task are both settled here. `setupCounts` skips a cancelled task, because a cancelled task is not progress.
+ */
+export function setupStateOf(item: Task, context: CardContext = {}): SetupState {
   if (item.status === "done" || item.status === "cancelled") return "settled";
   if (context.waiting?.has(item.id)) return "waiting";
   if (context.changing?.has(item.id)) return "changing";
   if (isBlocked(item)) return "blocked";
-  if (MOVING.has(item.status) && item.assignee?.kind === "agent") return "agent";
+  if ((item.status === "todo" || item.status === "in_progress" || item.status === "in_review") && item.assignee?.kind === "agent") return "agent";
   return "idle";
+}
+
+export interface BoardCard {
+  id: string;
+  item: TaskListItem;
+  column: TaskColumn | null;
+  /** The work product the task is a step of. Null for a one-off task. */
+  workProduct: TaskWorkProduct | null;
+  /** The task is blocked for a reason that needs action. */
+  blocked: boolean;
+  /** The identifiers of the earlier tasks this task waits for, such as "PLANFR-7". Null when it waits for none. */
+  after: string[] | null;
+  /** What the person owes, when the queue says. */
+  verb: AskVerb | null;
+  /** The agent on the task, when one has it. */
+  agentId: string | null;
+  /** The first sentence of why the task is blocked. Null when it is not blocked. */
+  stall: string | null;
+  /** A run of the task is running now. */
+  working: boolean;
 }
 
 /** The first sentence of what the agent wrote. A narrow card holds one sentence. */
@@ -121,142 +146,65 @@ function firstSentence(text: unknown): string | null {
 }
 
 /** One card from one task. */
-export function cardOf(item: Task, context: CardContext = {}): BoardCard {
+export function cardOf(item: TaskListItem, today: number, context: CardContext = {}): BoardCard {
   const blocked = isBlocked(item);
   const detail = blocked ? (item.blockedReason!.params as { detail?: unknown }).detail : null;
   return {
     id: item.id,
-    title: item.title,
-    state: stateOf(item, context),
-    column: COLUMN_OF[item.status],
+    item,
+    column: columnOf(item, today),
+    workProduct: item.workProduct,
     blocked,
     after: afterOf(item),
     verb: context.verbs?.get(item.id) ?? null,
     agentId: item.assignee?.kind === "agent" ? item.assignee.id : null,
     stall: firstSentence(detail),
-    taskIdentifier: item.identifier,
-    stageId: item.stageId,
-    since: item.enteredStageAt ?? item.createdAt,
-    versions: 1,
-    item,
+    working: context.working?.has(item.id) ?? false,
   };
 }
 
-/**
- * The stages a card may move to: the edges drawn from its stage.
- *
- * A task in no stage enters the first stage, and only that one. The server refuses every other move.
- */
-export function nextStages(card: Pick<BoardCard, "stageId">, stages: readonly PipelineStage[], transitions: readonly PipelineTransition[]): string[] {
-  if (card.stageId === null) {
-    const first = [...stages].sort((a, b) => a.position - b.position)[0];
-    return first ? [first.id] : [];
-  }
-  return transitions.filter((edge) => edge.fromStageId === card.stageId).map((edge) => edge.toStageId);
+/** The chips over the board: every task, one type of work product, or the one-off tasks. */
+export type BoardFilter = { kind: "all" } | { kind: "type"; label: string } | { kind: "oneOff" };
+
+export function passesFilter(card: BoardCard, filter: BoardFilter): boolean {
+  if (filter.kind === "type") return card.workProduct?.typeLabel === filter.label;
+  if (filter.kind === "oneOff") return card.workProduct === null;
+  return true;
+}
+
+/** The type labels of the work products the cards name, in the order they first appear. */
+export function typeLabelsOf(cards: readonly BoardCard[]): string[] {
+  const labels: string[] = [];
+  for (const card of cards) if (card.workProduct && !labels.includes(card.workProduct.typeLabel)) labels.push(card.workProduct.typeLabel);
+  return labels;
+}
+
+export interface BoardColumn {
+  key: TaskColumn;
+  cards: BoardCard[];
 }
 
 /**
- * The identity field of each type, by type id.
+ * The cards under each column, in the order given.
  *
- * The stored type's flag decides. A type stored before the flag existed has none, so the catalog entry the
- * function came from names the field, matched on the type's key. A type with neither has no identity.
+ * Inside a column a card with a running run comes first, then the newest change first. Done today is newest done
+ * first. A card the board does not show is left out.
  */
-export function identityFields(types: readonly DeliverableType[], solution: Solution | undefined): Map<string, string> {
-  const declared = solution ? declaredTypesOf(solution) : [];
-  const fields = new Map<string, string>();
-  for (const type of types) {
-    const name = type.fields.find((field) => field.identity)?.name ?? declared.find((entry) => entry.key === type.key)?.fields.find((field) => field.identity)?.name;
-    if (name) fields.set(type.id, name);
-  }
-  return fields;
+export function columnsOf(cards: readonly BoardCard[], order: readonly TaskColumn[] = TASK_COLUMNS): BoardColumn[] {
+  const when = (card: BoardCard): number => Date.parse(card.column === "done_today" ? (card.item.completedAt ?? card.item.updatedAt) : card.item.updatedAt);
+  return order.map((key) => ({
+    key,
+    cards: cards.filter((card) => card.column === key).sort((a, b) => Number(b.working) - Number(a.working) || when(b) - when(a)),
+  }));
 }
 
-/** The value that names one thing, such as one competitor. Null when the task's type has no identity or the field is empty. */
-function identityOf(item: Task, fields: ReadonlyMap<string, string>): string | null {
-  const name = item.deliverableTypeId ? fields.get(item.deliverableTypeId) : undefined;
-  const value = name ? item.fields[name] : undefined;
-  return typeof value === "string" && value.trim() !== "" ? `${item.deliverableTypeId}:${value.trim().toLowerCase()}` : null;
-}
-
-/**
- * One card per identity in each state.
- *
- * Tasks of one type with the same identity value are versions of one thing, such as one competitor's card.
- * Versions fold only when they stand in the same state and column, so a done version stays in Done while a
- * refresh of the same competitor is made. The newest version stands for its group: newest done for settled
- * work, newest made for open work. The card counts the versions. A task with no identity keeps its own card.
- */
-export function foldVersions(cards: readonly BoardCard[], fields: ReadonlyMap<string, string>): BoardCard[] {
-  const groups = new Map<string, BoardCard[]>();
-  const order: (BoardCard | string)[] = [];
-  for (const card of cards) {
-    const identity = identityOf(card.item, fields);
-    const key = identity === null ? null : `${identity}|${card.state}|${card.column}|${card.stageId}`;
-    if (key === null) {
-      order.push(card);
-      continue;
-    }
-    const group = groups.get(key);
-    if (group) group.push(card);
-    else {
-      groups.set(key, [card]);
-      order.push(key);
-    }
-  }
-  return order.map((entry) => {
-    if (typeof entry !== "string") return entry;
-    const group = groups.get(entry)!;
-    const when = (card: BoardCard): number => Date.parse(card.state === "settled" ? (card.item.completedAt ?? card.item.createdAt) : card.item.createdAt);
-    const lead = [...group].sort((a, b) => when(b) - when(a))[0]!;
-    return { ...lead, versions: group.length };
-  });
-}
-
-const SETUP_LANES: ReadonlyArray<{ key: CardState; tone: BoardLane["tone"] }> = [
-  { key: "blocked", tone: "blocked" },
-  { key: "waiting", tone: "waiting" },
-  { key: "agent", tone: "agent" },
-  { key: "settled", tone: "settled" },
-];
-
-/** A column per task status. A done task stays in Done, newest first. */
-function statusLanes(cards: readonly BoardCard[]): BoardLane[] {
-  const finished = (card: BoardCard): number => Date.parse(card.item.completedAt ?? card.item.updatedAt);
-  return STATUS_COLUMNS.map((key) => {
-    const mine = cards.filter((card) => card.column === key);
-    return { key, name: null, tone: TONE_OF[key], stageId: null, cards: key === "done" ? [...mine].sort((a, b) => finished(b) - finished(a)) : mine };
-  });
-}
-
-const TONE_OF: Record<StatusColumn, BoardLane["tone"]> = { todo: "stage", in_progress: "agent", in_review: "stage", done: "terminal" };
-
-/**
- * The columns.
- *
- * Setting up: the four lanes of `day-zero.html#board`, every task in one of them. Running, with stages: a column
- * per stage, as `steady-state.html#board` draws them. A task stays in its stage when it is done. A task in no
- * stage of the function goes under its status, in a column after the stages that shows only when it holds a
- * task. Running, with no stages: a column per task status. A cancelled task does not show on a running board.
- * A stage lane carries the stage's name; every other lane has none, and the screen names it from its key.
- */
-export function boardLanes(input: { status: BusinessFunctionStatus; stages: readonly PipelineStage[]; cards: readonly BoardCard[] }): BoardLane[] {
-  const { cards } = input;
-  if (input.status === "setting_up") {
-    return SETUP_LANES.map(({ key, tone }) => ({
-      key,
-      name: null,
-      tone,
-      stageId: null,
-      // An idle task and a sent-back task have an agent's lane, because the next thing that happens to each is an agent's work.
-      cards: cards.filter((card) => (key === "agent" ? card.state === "agent" || card.state === "idle" || card.state === "changing" : card.state === key)),
-    }));
-  }
-  const shown = cards.filter((card) => card.column !== null);
-  if (input.stages.length === 0) return statusLanes(shown);
-  const stageIds = new Set(input.stages.map((stage) => stage.id));
-  const unstaged = shown.filter((card) => card.stageId === null || !stageIds.has(card.stageId));
-  const lanes: BoardLane[] = [...input.stages]
-    .sort((a, b) => a.position - b.position)
-    .map((stage) => ({ key: stage.id, name: stage.name, tone: stage.isTerminal ? "terminal" : "stage", stageId: stage.id, cards: shown.filter((card) => card.stageId === stage.id) }));
-  return [...lanes, ...statusLanes(unstaged).filter((lane) => lane.cards.length > 0)];
+/** The counts the heading says: open tasks, being worked now, waiting on you, blocked. */
+export function boardCounts(cards: readonly BoardCard[]): { open: number; working: number; waiting: number; blocked: number } {
+  const open = cards.filter((card) => isOpenColumn(card.column));
+  return {
+    open: open.length,
+    working: open.filter((card) => card.working).length,
+    waiting: open.filter((card) => card.column === "waiting").length,
+    blocked: open.filter((card) => card.column === "blocked").length,
+  };
 }

@@ -258,8 +258,9 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       ...taskRows.flatMap((task) => (task.assigneeKind && task.assigneeId ? [{ kind: task.assigneeKind, id: task.assigneeId }] : [])),
       ...activityRows.flatMap((entry) => (entry.actorKind && entry.actorId ? [{ kind: entry.actorKind, id: entry.actorId }] : [])),
     ];
-    const [stages, names, people, artifactRows] = await Promise.all([
+    const [stages, transitions, names, people, artifactRows] = await Promise.all([
       row.type.pipelineId ? reads.stagesWithOwners(tx, row.type.pipelineId) : Promise.resolve([]),
+      row.type.pipelineId ? repo.transitionsOfPipeline(tx, row.type.pipelineId) : Promise.resolve([]),
       reads.stageNames(tx, stageIds),
       reads.actorNames(tx, companyId, actors),
       reads.artifactsOfWorkProduct(tx, companyId, id, taskRows.map((task) => task.id)),
@@ -270,6 +271,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
     return {
       ...item,
       stages,
+      transitions,
       tasks: {
         ...item.tasks,
         items: taskRows.map((task) => ({

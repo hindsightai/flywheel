@@ -1,7 +1,7 @@
 import { pipeline, pipelineId, stageIds } from "@/components/pipelines/test-fixtures";
 import { businessFunction, deliverableType, typeIds, workProductType } from "@/components/teams/test-fixtures";
 import { inStage, workProductDetail, workProductItem, workTask } from "@/components/work-products/test-fixtures";
-import { fieldLabel, fieldRows, newestFacts, passesWork, stageSteps, tasksByStage, workLanes, workTabs } from "./work-board";
+import { fieldLabel, fieldRows, newestFacts, nextStep, passesWork, stageSteps, stripBoxes, tasksByStage, whatDoneDoes, workLanes, workTabs } from "./work-board";
 
 const stages = pipeline().stages;
 const second = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a02";
@@ -96,6 +96,72 @@ describe("the work product page", () => {
       [stageIds.triage, ["MEDA-401"]],
       [stageIds.working, ["MEDA-405"]],
       [null, ["MEDA-409"]],
+    ]);
+  });
+});
+
+/** Spec 2026-11-03, rules 4 and 6: where the work product goes when the tasks of its stage are done. */
+describe("the next step of a stage", () => {
+  const edges = pipeline().transitions;
+  const stageAt = (key: "triage" | "working" | "done") => stages.find((stage) => stage.key === key)!;
+
+  it("moves to the one stage a forward edge names", () => {
+    expect(nextStep(stages, edges, stageIds.triage, true)).toEqual({ kind: "moves", stage: stageAt("working") });
+  });
+
+  it("sends a PRODUCES type out, and closes a TRACKS type, when the next stage is the last one", () => {
+    expect(nextStep(stages, edges, stageIds.working, true)).toEqual({ kind: "sendsOut", stage: stageAt("done") });
+    expect(nextStep(stages, edges, stageIds.working, false)).toEqual({ kind: "closes", stage: stageAt("done") });
+  });
+
+  it("leaves the choice to the stage owner with two forward edges, and reads a backward edge as no choice", () => {
+    expect(nextStep(stages, [...edges, { fromStageId: stageIds.triage, toStageId: stageIds.done }], stageIds.triage, true)).toEqual({ kind: "ownerChooses" });
+    expect(nextStep(stages, [...edges, { fromStageId: stageIds.working, toStageId: stageIds.triage }], stageIds.working, true).kind).toBe("sendsOut");
+  });
+
+  it("says nothing for the last stage, or for a work product in no stage", () => {
+    expect(nextStep(stages, edges, stageIds.done, true)).toEqual({ kind: "nothing" });
+    expect(nextStep(stages, edges, null, true)).toEqual({ kind: "nothing" });
+  });
+});
+
+/** The "Part of" card says what this task's done does to its work product. */
+describe("what a task's done does", () => {
+  const open = workTask({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b02", status: "in_progress", stageId: stageIds.working, completedAt: null });
+
+  it("moves the work product on when it is the last open task", () => {
+    const detail = workProductDetail({ tasks: { done: 1, total: 2, open: 1, items: [workTask(), open] } });
+    expect(whatDoneDoes(detail, open.id)).toMatchObject({ kind: "sendsOut", stage: { key: "done" } });
+  });
+
+  it("waits for the other open tasks of the work product", () => {
+    const other = workTask({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b03", status: "todo", completedAt: null });
+    const detail = workProductDetail({ tasks: { done: 1, total: 3, open: 2, items: [workTask(), open, other] } });
+    expect(whatDoneDoes(detail, open.id)).toEqual({ kind: "waitsForOthers", count: 1 });
+  });
+
+  it("does nothing more for a task that is done, or for a work product that is out", () => {
+    expect(whatDoneDoes(workProductDetail(), workTask().id)).toEqual({ kind: "nothing" });
+    expect(whatDoneDoes(workProductDetail({ sentOutAt: "2026-10-29T09:00:00.000Z" }), open.id)).toEqual({ kind: "nothing" });
+  });
+});
+
+/** Spec 2026-11-03, section 4: the dashboard strip of one type. */
+describe("the dashboard strip", () => {
+  const now = Date.parse("2026-10-30T09:00:00.000Z");
+
+  it("counts the open work products of each stage, with what needs attention, and the week's on the last stage", () => {
+    const boxes = stripBoxes(stages, [
+      workProductItem({ stage: inStage("triage"), flags: { waitingOnYou: true, blocked: false } }),
+      workProductItem({ id: second, stage: inStage("working"), flags: { waitingOnYou: false, blocked: true } }),
+      workProductItem({ id: third, stage: inStage("working"), workingNow: { agent: { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8e01", name: "Writer" }, task: { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8e02", identifier: "MEDA-1", title: "Draft" }, since: "2026-10-30T08:00:00.000Z" } }),
+      workProductItem({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a04", stage: inStage("done"), sentOutAt: "2026-10-29T09:00:00.000Z" }),
+      workProductItem({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a05", stage: inStage("done"), sentOutAt: "2026-10-01T09:00:00.000Z" }),
+    ], now);
+    expect(boxes.map((box) => [box.stage.key, box.count, box.waiting, box.blocked, box.working, box.terminal])).toEqual([
+      ["triage", 1, true, 0, 0, false],
+      ["working", 2, false, 1, 1, false],
+      ["done", 1, false, 0, 0, true],
     ]);
   });
 });

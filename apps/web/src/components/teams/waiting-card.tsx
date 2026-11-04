@@ -1,12 +1,13 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { WaitingQuestion, WaitingRule } from "@hindsight-os/shared";
+import type { TaskWorkProduct, WaitingQuestion, WaitingRule } from "@hindsight-os/shared";
 import { Badge, cn, Identity, RelativeTime } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useAgentLabel } from "@/components/actor-chip";
 import { useCompany } from "@/components/company-context";
 import { Markdown } from "@/components/markdown";
+import { TypeChip } from "@/components/work-products/part-of-chip";
 
 /** Where a request opens: its task. The request sits at the top of the task page. */
 export const waitingHref = (
@@ -36,6 +37,9 @@ export function VerbLabel({ verb }: { verb: WaitingQuestion["verb"] }) {
  *
  * Task 9: the dashboard draws `short` rows. They leave out the request's own words. `oldest` marks the request that
  * waited longest.
+ *
+ * Spec 2026-11-03, section 4: a request on a step of a work product names the work product first, then the request,
+ * then the type, the stage, the agent and the wait. The person decides on the work product, not on the step.
  */
 export function WaitingCard({
   slug,
@@ -44,6 +48,7 @@ export function WaitingCard({
   className,
   short = false,
   oldest = false,
+  workProduct = null,
 }: {
   slug: string;
   request: WaitingQuestion;
@@ -51,6 +56,8 @@ export function WaitingCard({
   className?: string;
   short?: boolean;
   oldest?: boolean;
+  /** The work product the request's task is a step of. Null for a one-off task. */
+  workProduct?: TaskWorkProduct | null;
 }) {
   const t = useTranslations("waiting");
   const label = useAgentLabel(useCompany().id);
@@ -73,13 +80,28 @@ export function WaitingCard({
             href={waitingHref(slug, request)}
             className="after:absolute after:inset-0 hover:underline"
           >
-            {request.taskTitle}
+            {workProduct ? workProduct.title : request.taskTitle}
           </Link>
         </h3>
         <VerbLabel verb={request.verb} />
       </div>
+      {workProduct ? (
+        <>
+          <div data-testid="question-title" className="line-clamp-3 min-w-0 break-words text-[12.5px] text-foreground">
+            <Markdown className="gap-1 text-[12.5px] leading-[17px]">{request.title}</Markdown>
+          </div>
+          <p data-testid="waiting-work-product" className="flex min-w-0 items-center gap-2 text-[12px] text-muted-foreground">
+            <TypeChip label={workProduct.typeLabel} />
+            <span className="truncate">
+              {workProduct.stageName ? `${t("inStage", { stage: workProduct.stageName })} · ` : null}
+              {agentName ?? t("anAgent")} · <RelativeTime at={request.since} prefix={t("waiting")} />
+            </span>
+          </p>
+          {oldest ? <OldestMark /> : null}
+        </>
+      ) : null}
       {/* P3: an agent writes the request as Markdown, and a blocked agent can write 20 lines. The row shows three. */}
-      {!short && request.title.trim() !== request.taskTitle.trim() ? (
+      {workProduct ? null : !short && request.title.trim() !== request.taskTitle.trim() ? (
         <div
           data-testid="question-title"
           className="line-clamp-3 min-w-0 break-words text-[12px] text-muted-foreground"
@@ -89,17 +111,21 @@ export function WaitingCard({
           </Markdown>
         </div>
       ) : null}
-      <p className="flex items-center gap-2 text-[12px] text-muted-foreground">
-        {request.agentId && agentName ? (
-          <Identity id={request.agentId} name={agentName} size="xs" />
-        ) : null}
-        <span className="truncate">
-          {agentName ?? t("anAgent")} · {functionName ?? t("noFunction")} ·{" "}
-          {request.taskIdentifier} ·{" "}
-          <RelativeTime at={request.since} prefix={t("waiting")} />
-        </span>
-      </p>
-      {oldest ? <OldestMark /> : null}
+      {workProduct ? null : (
+        <>
+          <p className="flex items-center gap-2 text-[12px] text-muted-foreground">
+            {request.agentId && agentName ? (
+              <Identity id={request.agentId} name={agentName} size="xs" />
+            ) : null}
+            <span className="truncate">
+              {agentName ?? t("anAgent")} · {functionName ?? t("noFunction")} ·{" "}
+              {request.taskIdentifier} ·{" "}
+              <RelativeTime at={request.since} prefix={t("waiting")} />
+            </span>
+          </p>
+          {oldest ? <OldestMark /> : null}
+        </>
+      )}
     </article>
   );
 }

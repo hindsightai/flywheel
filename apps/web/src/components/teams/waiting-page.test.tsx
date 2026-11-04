@@ -3,7 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { api, company, ids, interaction, me } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
-import { approvalId, functionIds, outputTaskId, teamIds, teamRoutes, waitingGroup, waitingQuestion } from "@/components/teams/test-fixtures";
+import type { TaskListItem } from "@hindsight-os/shared";
+import { approvalId, deliverable, functionIds, outputTaskId, teamIds, teamRoutes, waitingGroup, waitingQuestion } from "@/components/teams/test-fixtures";
 import { WaitingPage } from "./waiting-page";
 
 const routes = (extra: Parameters<typeof teamRoutes>[0] = {}) => [{ path: api("/me"), body: me() }, ...teamRoutes(extra)];
@@ -29,6 +30,25 @@ describe("WaitingPage", () => {
     expect(await screen.findByRole("heading", { name: "1 thing waits on you" })).toBeInTheDocument();
     expect(screen.getAllByText("Waiting on you").length).toBeGreaterThan(0);
     expect(screen.queryByText(/Waiting on a person/)).toBeNull();
+  });
+
+  /** Spec 2026-11-03, section 4: the person decides on the work product, so the item names it first. */
+  it("names the work product first, then the request, then its type, its stage, the agent and the wait", async () => {
+    const held: TaskListItem = { ...deliverable({ status: "in_review", completedAt: null }), workProduct: { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a01", title: "Ford Model T in 60 seconds", typeLabel: "Short video", stageId: null, stageName: "Working" }, waitsOnPerson: true };
+    mockFetch(routes({ tasks: [held], groups: [waitingGroup(), sreGroup()] }));
+    renderWithProviders(<WaitingPage />, { company: company() });
+    const rows = await screen.findAllByTestId("waiting-card");
+    const approve = rows.find((row) => row.dataset.verb === "approve")!;
+    expect(within(approve).getByRole("heading", { level: 3 })).toHaveTextContent("Ford Model T in 60 seconds");
+    expect(within(approve).getByTestId("question-title")).toHaveTextContent("Send out the Ford video");
+    const line = within(approve).getByTestId("waiting-work-product");
+    expect(within(line).getByTestId("type-chip")).toHaveTextContent("Short video");
+    expect(line).toHaveTextContent(/in Working · \S.* · Waiting /);
+    // A request on a task with no work product stays as it was: the task's title, its function and its identifier.
+    const answer = rows.find((row) => row.dataset.verb === "answer")!;
+    expect(within(answer).getByRole("link", { name: "Which function takes the 2 November slot?" })).toBeInTheDocument();
+    expect(within(answer).queryByTestId("waiting-work-product")).toBeNull();
+    expect(within(answer).getByText(/MEDA-428/)).toBeInTheDocument();
   });
 
   /** UX spec section 5.4: each row carries one request, with the verb Approve or Answer, the task, the function and the age. */

@@ -1,47 +1,65 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Send } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { Task } from "@hindsight-os/shared";
+import type { BusinessFunction, DeliverableType, WorkProductListItem } from "@hindsight-os/shared";
 import { cn } from "@hindsight-os/ui";
 import { useArtifacts } from "@/lib/api/artifacts";
-import { publishedAt, teamHandOvers, useReadsAPlatform, useTeamWork } from "@/lib/team-work";
+import { useWorkProducts } from "@/lib/api/work-products";
+import { isPublishedWork, teamHandOvers, useReadsAPlatform, useTeamWork } from "@/lib/team-work";
 import { listsAsRows, showsGallery } from "@/lib/traits";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
-import { DeliverableCard } from "@/components/teams/deliverable-card";
-import { useDeliverableMedia } from "@/components/teams/deliverable-media";
 import { WorkTable } from "@/components/teams/work-table";
+import { workProductPath } from "@/components/work-products/part-of-chip";
+import { SentOutCard } from "@/components/work-products/sent-out-card";
+
+/** The most work products the gallery reads. The server caps one list at 500. */
+const GALLERY_LIMIT = 500;
+
+/** One tab of the gallery: a PRODUCES type of the team, and the function that owns it. */
+export interface GalleryTab {
+  type: DeliverableType;
+  fn: BusinessFunction;
+  items: WorkProductListItem[];
+}
 
 /**
- * Published work: the gallery.
+ * The tabs of the gallery: every PRODUCES type of the team's functions that draw a gallery, with its work products
+ * that went out, newest first. A type with nothing out yet keeps its tab, so the person sees it will fill.
+ */
+export function galleryTabs(functions: readonly BusinessFunction[], items: readonly WorkProductListItem[]): GalleryTab[] {
+  const out = items.filter(isPublishedWork).sort((a, b) => Date.parse(b.sentOutAt!) - Date.parse(a.sentOutAt!));
+  return functions.filter(showsGallery).flatMap((fn) => fn.deliverableTypes.filter((type) => type.isDeliverable).map((type) => ({ type, fn, items: out.filter((item) => item.type.id === type.id) })));
+}
+
+/**
+ * Published work: the gallery. Spec 2026-11-03, section 4.
  *
- * Deliverables only. A work product never appears beside a deliverable, so the list is the team's deliverable
- * tasks that are done, newest first, and nothing else. A card of a function that reads a platform carries a
- * platform chip, so a view count and an impression count sit in one grid without reading as one number.
+ * The work products of PRODUCES types that went out, newest first, one tab per type. A card names the type, the
+ * title, the day it went out and its newest readings, and opens the work product's page. It is the last stage of
+ * each type on the Work page, so the two always agree.
  *
  * The page is reachable only when a function in the team reviews its output and declares a type that leaves
- * the company. The rail drops the row in the same case, so a function that was never going to fill a gallery
- * renders no empty one.
- *
- * A function with hundreds of alike tasks renders the same list as a table with one row each.
+ * the organization. The rail drops the row in the same case, so a function that was never going to fill a gallery
+ * renders no empty one. A function with hundreds of alike work products renders the list as a table.
  */
 export function PublishedWorkPage({ teamSlug }: { teamSlug: string }) {
   const company = useCompany();
   const t = useTranslations("publishedWork");
-  const { work, types, isPending, error, refetch } = useTeamWork(company.id);
-  const media = useDeliverableMedia(company.id);
-  const handed = useArtifacts(company.id, {});
-  const [functionId, setFunctionId] = useState<string | null>(null);
-  const [sort, setSort] = useState<Sort>("newest");
+  const { work, isPending, error, refetch } = useTeamWork(company.id);
   const team = work.find((candidate) => candidate.team.slug === teamSlug);
+  const sent = useWorkProducts(company.id, { teamId: team?.team.id, sentOut: true, limit: GALLERY_LIMIT }, team !== undefined);
+  const handed = useArtifacts(company.id, {});
+  const [typeId, setTypeId] = useState<string | null>(null);
   const readsAPlatform = useReadsAPlatform(company.id, team?.functions.filter(showsGallery) ?? []);
+  const tabs = useMemo(() => (team ? galleryTabs(team.functions, sent.data?.items ?? []) : []), [team, sent.data]);
 
-  if (isPending) {
+  if (isPending || (team && sent.isPending)) {
     return (
       <PageContainer>
         <PageHeader title={t("title")} />
@@ -49,11 +67,12 @@ export function PublishedWorkPage({ teamSlug }: { teamSlug: string }) {
       </PageContainer>
     );
   }
-  if (error) {
+  const failed = error ?? sent.error;
+  if (failed) {
     return (
       <PageContainer>
         <PageHeader title={t("title")} />
-        <ErrorState error={error} onRetry={refetch} />
+        <ErrorState error={failed} onRetry={() => void (error ? refetch() : sent.refetch())} />
       </PageContainer>
     );
   }
@@ -67,10 +86,8 @@ export function PublishedWorkPage({ teamSlug }: { teamSlug: string }) {
     );
   }
 
-  const producing = team.functions.filter(showsGallery);
-  const chosen = functionId === null ? team.published : team.published.filter((item: Task) => item.businessFunctionId === functionId);
-  const shown = [...chosen].sort((a, b) => (sort === "newest" ? publishedAt(b) - publishedAt(a) : publishedAt(a) - publishedAt(b)));
-  const functionOf = (id: string | null) => team.functions.find((fn) => fn.id === id) ?? null;
+  const total = tabs.reduce((count, tab) => count + tab.items.length, 0);
+  const chosen = tabs.find((tab) => tab.type.id === typeId) ?? tabs.find((tab) => tab.items.length > 0) ?? tabs[0] ?? null;
   const handedOver = teamHandOvers(team, handed.data?.items ?? []);
 
   return (
@@ -78,79 +95,53 @@ export function PublishedWorkPage({ teamSlug }: { teamSlug: string }) {
       <PageHeader title={t("title")} crumbs={[{ label: team.team.name }]} />
 
       <header>
-        <h2 className="text-[20px] font-semibold text-foreground">{t("heading", { count: team.published.length })}</h2>
+        <h2 className="text-[20px] font-semibold text-foreground">{t("heading", { count: total })}</h2>
         {/* Friction item 5: the note is about numbers from platforms, so a team that reads no platform does not get it. */}
         {readsAPlatform ? <p className="mt-1 text-[13px] text-muted-foreground">{t("galleryNote")}</p> : null}
       </header>
 
-      {producing.length > 1 ? (
-        <div className="flex flex-wrap gap-2" role="group" aria-label={t("filterByFunction")}>
-          <FilterChip active={functionId === null} onClick={() => setFunctionId(null)} label={t("everyFunction")} count={team.published.length} />
-          {producing.map((fn) => (
-            <FilterChip
-              key={fn.id}
-              active={functionId === fn.id}
-              onClick={() => setFunctionId(fn.id)}
-              label={fn.name}
-              count={team.published.filter((item: Task) => item.businessFunctionId === fn.id).length}
-            />
-          ))}
+      {tabs.length > 1 ? (
+        <div className="flex flex-wrap gap-1 border-b border-border" role="tablist" aria-label={t("types")}>
+          {tabs.map((tab) => {
+            const on = tab.type.id === chosen?.type.id;
+            return (
+              <button
+                key={tab.type.id}
+                type="button"
+                role="tab"
+                aria-selected={on}
+                onClick={() => setTypeId(tab.type.id)}
+                className={cn("-mb-px border-b-2 px-3 py-2 text-[13px] font-medium transition-colors", on ? "border-foreground text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}
+              >
+                {tab.type.label} <span className="tabular-nums opacity-70">{tab.items.length}</span>
+              </button>
+            );
+          })}
         </div>
       ) : null}
 
-      {/*
-       * steady-state.html#deliv has four chips: By views, Newest, By percent watched, Below the bar. A view count
-       * and a percent watched per task are not on the API yet, so the two that need no reading are here.
-       * The measures work adds the other two.
-       */}
-      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t("sortBy")}>
-        <SortChip checked={sort === "newest"} onClick={() => setSort("newest")} label={t("sortNewest")} />
-        <SortChip checked={sort === "oldest"} onClick={() => setSort("oldest")} label={t("sortOldest")} />
-      </div>
-
-      {shown.length === 0 ? (
+      {!chosen || chosen.items.length === 0 ? (
         <EmptyState icon={Send} title={t("nothingPublished")} description={handedOver.length > 0 ? t("handedOverNotPublished", { count: handedOver.length }) : t("nothingPublishedDetail")} />
       ) : /* Hundreds, all alike, are one row each. A gallery of cards is for work a person looks at one at a time. */
-      shown.some((item: Task) => listsAsRows(functionOf(item.businessFunctionId))) ? (
+      listsAsRows(chosen.fn) ? (
         <WorkTable
           atLabel={t("publishedColumn")}
-          rows={shown.map((item: Task) => ({
-            item,
-            href: `/c/${company.slug}/tasks/${item.identifier}`,
-            functionName: functionOf(item.businessFunctionId)?.name ?? null,
-            state: (item.deliverableTypeId ? types.get(item.deliverableTypeId)?.label : null) ?? t("untyped"),
+          rows={chosen.items.map((item) => ({
+            item: { id: item.id, title: item.title },
+            href: workProductPath(company.slug, item.id),
+            functionName: item.function.name,
+            state: item.type.label,
             waitingOn: null,
-            at: item.completedAt ?? item.updatedAt,
+            at: item.sentOutAt ?? item.updatedAt,
           }))}
         />
       ) : (
-        <div className="grid gap-3 sm:grid-cols-3 xl:grid-cols-5">
-          {shown.map((item: Task) => (
-            <DeliverableCard key={item.id} slug={company.slug} item={item} fn={functionOf(item.businessFunctionId)} artifact={media.of(item)} />
+        <div data-testid="gallery" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {chosen.items.map((item) => (
+            <SentOutCard key={item.id} slug={company.slug} item={item} fn={chosen.fn} />
           ))}
         </div>
       )}
     </PageContainer>
-  );
-}
-
-type Sort = "newest" | "oldest";
-
-const chipClass = (on: boolean) => cn("rounded-full border px-3 py-1 text-[12px] transition-colors", on ? "border-foreground bg-foreground text-background" : "border-border text-muted-foreground hover:text-foreground");
-
-function FilterChip({ active, onClick, label, count }: { active: boolean; onClick: () => void; label: string; count: number }) {
-  return (
-    <button type="button" aria-pressed={active} onClick={onClick} className={chipClass(active)}>
-      {label} <span className="tabular-nums opacity-70">{count}</span>
-    </button>
-  );
-}
-
-/** One of two orders. A radio, because picking one unpicks the other. */
-function SortChip({ checked, onClick, label }: { checked: boolean; onClick: () => void; label: string }) {
-  return (
-    <button type="button" role="radio" aria-checked={checked} onClick={onClick} className={chipClass(checked)}>
-      {label}
-    </button>
   );
 }

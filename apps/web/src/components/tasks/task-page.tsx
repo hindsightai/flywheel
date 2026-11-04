@@ -50,6 +50,7 @@ import { TaskAttachments } from "@/components/tasks/task-attachments";
 import { TaskBrowserPanel } from "@/components/tasks/task-browser-panel";
 import { TaskConversation } from "@/components/tasks/task-conversation";
 import { SubtasksTab } from "@/components/tasks/subtasks-tab";
+import { PartOfCard } from "@/components/tasks/task-part-of";
 import { TaskRail } from "@/components/tasks/task-rail";
 import { TaskTitle } from "@/components/tasks/task-title";
 
@@ -220,8 +221,10 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
           <TaskStatusBadge status={task.status} />
           <PriorityBadge priority={task.priority} />
         </div>
-        {/* Part 8: the goal this task hangs under, in the main view. */}
-        {task.parent ? (
+        {/* The work product this task is a step of: its stage, its tasks, and what done does. Spec 2026-11-03, section 4. */}
+        {task.workProduct ? <PartOfCard task={task} companyId={companyId} slug={slug} /> : null}
+        {/* Part 8: the goal this task hangs under, for a task with no work product. */}
+        {task.parent && !task.workProduct ? (
           <p data-testid="task-tree-line" className="flex min-w-0 items-center gap-1.5 text-[12px] text-muted-foreground">
             <span className="shrink-0">{t("tree.under")}</span>
             <Link href={`/c/${slug}/tasks/${task.parent.identifier}`} className="flex min-w-0 items-center gap-1.5 hover:underline">

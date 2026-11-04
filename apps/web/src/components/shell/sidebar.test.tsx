@@ -6,7 +6,7 @@ import { renderWithProviders } from "@/test/render";
 import { rememberRecentTask, resetRecentTasksCache } from "@/lib/recent-tasks";
 import { usePaletteOpen } from "@/lib/palette-store";
 import { businessFunction, oneOfEach, sreFunction, team, teamRoutes, withTrait } from "@/components/teams/test-fixtures";
-import { workProductIds, workProductItem } from "@/components/work-products/test-fixtures";
+import { workProductDetail, workProductIds, workProductItem } from "@/components/work-products/test-fixtures";
 import { ShellProvider } from "./shell-context";
 import { Sidebar } from "./sidebar";
 
@@ -158,14 +158,15 @@ describe("Sidebar, the rows under a team", () => {
   });
 
   it("keeps the whole rail inside a team: Search, Home, the organization queue, the teams and Settings", async () => {
-    renderSidebar("/c/acme/teams/video-production");
+    // The Published work row counts the team's sent-out work products of PRODUCES types.
+    renderSidebar("/c/acme/teams/video-production", { workProducts: [workProductItem({ sentOutAt: "2026-10-29T09:00:00.000Z" })] });
     expect(await within(nav()).findByRole("link", { name: "Dashboard" })).toHaveAttribute("aria-current", "page");
     expect(within(nav()).getByRole("button", { name: "Search" })).toBeInTheDocument();
     expect(within(nav()).getByRole("link", { name: "Home" })).toHaveAttribute("href", "/c/acme/overview");
     // One queue row, the organization's. The team has no row for it.
     expect(within(nav()).getAllByRole("link", { name: /Waiting on you/ })).toHaveLength(1);
     expect(within(nav()).getByRole("link", { name: /Waiting on you/ })).toHaveAttribute("href", "/c/acme/waiting");
-    expect(within(nav()).getByRole("link", { name: /Published work/ })).toHaveTextContent("Published work1");
+    await waitFor(() => expect(within(nav()).getByRole("link", { name: /Published work/ })).toHaveTextContent("Published work1"));
     expect(within(nav()).getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/c/acme/settings");
     expect(within(nav()).getByRole("link", { name: "Add a team" })).toBeInTheDocument();
     // No back row, no Plan row, no agents and no labels inside the team.
@@ -190,6 +191,15 @@ describe("Sidebar, the rows under a team", () => {
     expect(row).toHaveAttribute("href", "/c/acme/teams/video-production/work");
     expect(row).toHaveAttribute("aria-current", "page");
     await waitFor(() => expect(row).toHaveTextContent("Work2"));
+  });
+
+  /** Spec 2026-11-03: a work product's page sits under no team path. Its function names the team the rail opens. */
+  it("opens the team of the work product on its page", async () => {
+    renderSidebar(`/c/acme/work/${workProductIds.first}`, { teams: [team(), team({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f99", slug: "other-team", name: "Other team", agentIds: [] })], workProductDetails: [workProductDetail()] });
+    expect(await within(nav()).findByRole("link", { name: "Video Production" })).toBeInTheDocument();
+    expect(await within(nav()).findByRole("link", { name: /^Work/ })).toHaveAttribute("href", "/c/acme/teams/video-production/work");
+    expect(within(nav()).getByRole("button", { name: "Close Video Production" })).toBeInTheDocument();
+    expect(within(nav()).getByRole("button", { name: "Open Other team" })).toBeInTheDocument();
   });
 
   it("counts the open tasks beside Task Board", async () => {

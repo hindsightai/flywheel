@@ -7,7 +7,7 @@ import { Button } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useWakeAgent } from "@/lib/api/agents";
 import { useCompany } from "@/components/company-context";
-import { boardCards, openCardCount, type TeamWork } from "@/lib/team-work";
+import { boardTasks, isOpenTask, type TeamWork } from "@/lib/team-work";
 import { renderBlockedSentence } from "@/lib/blocked-reason";
 import { companyHref, functionHref, teamHref } from "@/components/nav-items";
 
@@ -64,7 +64,7 @@ export function whyNothingRuns(slug: string, work: TeamWork, agents: readonly Ag
  * uses the team's lead.
  */
 function stalledLead(work: TeamWork, agents: readonly Agent[]): { id: string; name: string | null; paused: boolean } | null {
-  const open = work.functions.filter((fn) => openCardCount(boardCards(work.items, fn, work.waitingTaskIds, work.changingTaskIds, work.waitingVerbs)) > 0);
+  const open = work.functions.filter((fn) => boardTasks(work.items, [fn]).some(isOpenTask));
   const leads = open.map((fn) => fn.leadAgentId ?? work.team.leadAgentId).filter((id): id is string => id !== null);
   const id = leads.find((lead) => agents.find((agent) => agent.id === lead)?.status === "paused") ?? leads[0] ?? work.team.leadAgentId;
   if (!id) return null;

@@ -2,7 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import type { BusinessFunction, Task } from "@hindsight-os/shared";
-import { cardOf, type CardContext } from "./board-lanes";
+import { setupStateOf, type CardContext } from "./board-lanes";
 
 interface SetupCounts {
   settled: number;
@@ -15,7 +15,7 @@ interface SetupCounts {
 /**
  * The four states of a setup task, counted.
  *
- * The state is the card's state, from `cardOf`, so the bar and the board agree. A task waits on you when the
+ * The state comes from `setupStateOf`. A task waits on you when the
  * queue holds it: a setup question or a sign-in the person has not answered. An open task that waits on
  * nobody and that no agent moves is counted in the total and in no state. A cancelled task is not setup any
  * more: it is in no state and not in the total.
@@ -28,7 +28,7 @@ export function setupCounts(items: readonly Task[], context: CardContext = {}): 
   for (const item of items) {
     if (item.status === "cancelled" || item.setupOptional) continue;
     counts.total += 1;
-    const state = cardOf(item, context).state;
+    const state = setupStateOf(item, context);
     if (state === "settled") counts.settled += 1;
     else if (state === "waiting") counts.waitsOnYou += 1;
     else if (state === "agent") counts.agentOnIt += 1;

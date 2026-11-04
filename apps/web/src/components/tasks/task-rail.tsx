@@ -22,6 +22,7 @@ import { RelationsSection } from "@/components/tasks/relations-section";
 import { TaskLabelsRow } from "@/components/tasks/task-labels-row";
 import { TaskMonitorRow } from "@/components/tasks/task-monitor";
 import { TaskPicker } from "@/components/tasks/task-picker";
+import { PartOfSection } from "@/components/tasks/task-part-of";
 
 const NONE = "none";
 /** The chip-styled trigger: no border until hovered, the value right-aligned, so the rail reads as facts not a form. */
@@ -181,6 +182,8 @@ export function TaskRail({ task, companyId, slug }: { task: TaskDetail; companyI
               <TaskLabelsRow companyId={companyId} taskId={task.id} />
             </PropertyRow>
           </ContextPaneSection>
+
+          <PartOfSection task={task} companyId={companyId} slug={slug} />
 
           <ContextPaneSection title={tr("relationships")}>
             <PropertyRow label={t("parent")}>

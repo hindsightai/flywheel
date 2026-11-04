@@ -132,6 +132,8 @@ export type WorkProductArtifact = z.infer<typeof WorkProductArtifact>;
 export const WorkProductDetail = WorkProductListItem.extend({
   /** The type's stages, first stage first. Empty for a type with no stages. */
   stages: z.array(WorkProductStage),
+  /** The edges between the type's stages. A forward move needs one. Empty for a type with no stages. */
+  transitions: z.array(z.object({ fromStageId: Id, toStageId: Id })),
   /** Every task of the work product, oldest first. */
   tasks: z.object({ done: z.number().int().nonnegative(), total: z.number().int().nonnegative(), open: z.number().int().nonnegative(), items: z.array(WorkProductTask) }),
   /** What happened, newest first. */

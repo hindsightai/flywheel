@@ -174,13 +174,16 @@ export const teamHref = (slug: string, teamSlug: string, segment = ""): string =
  * The team a path is inside, as the rail reads it.
  *
  * `/c/<slug>/teams/<teamSlug>` and every page below it name the team. `/c/<slug>/f/<functionSlug>` names a
- * business function, and the caller finds the team that holds it. Any other path is not inside a team.
+ * business function, and `/c/<slug>/work/<id>` names a work product. The caller finds the team that holds each.
+ * Any other path is not inside a team.
  */
-export function teamOfPath(slug: string, pathname: string): { teamSlug: string } | { functionSlug: string } | null {
+export function teamOfPath(slug: string, pathname: string): { teamSlug: string } | { functionSlug: string } | { workProductId: string } | null {
   const team = pathname.match(new RegExp(`^/c/${slug}/teams/([^/?#]+)`));
   if (team) return { teamSlug: team[1]! };
   const fn = pathname.match(new RegExp(`^/c/${slug}/f/([^/?#]+)`));
   if (fn) return { functionSlug: fn[1]! };
+  const workProduct = pathname.match(new RegExp(`^/c/${slug}/work/([^/?#]+)`));
+  if (workProduct) return { workProductId: workProduct[1]! };
   return null;
 }
 

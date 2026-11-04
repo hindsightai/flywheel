@@ -32,10 +32,9 @@ describe("the trait readers", () => {
     expect(waitingOn(blocked)).toBeNull();
   });
 
-  it("reads the wait from the stored date, then the stage, then the last change", () => {
+  it("reads the wait from the stored date, then the last change", () => {
     expect(waitingSince(invoice())).toBe("2026-10-20T09:00:00.000Z");
-    expect(waitingSince(invoice({ waitingOn: null, waitingSince: null, enteredStageAt: "2026-10-21T09:00:00.000Z" }))).toBe("2026-10-21T09:00:00.000Z");
-    expect(waitingSince(invoice({ waitingOn: null, waitingSince: null, enteredStageAt: null, updatedAt: "2026-10-26T09:00:00.000Z" }))).toBe("2026-10-26T09:00:00.000Z");
+    expect(waitingSince(invoice({ waitingOn: null, waitingSince: null, updatedAt: "2026-10-26T09:00:00.000Z" }))).toBe("2026-10-26T09:00:00.000Z");
   });
 
   it("puts the longest wait first", () => {

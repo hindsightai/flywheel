@@ -72,37 +72,9 @@ describe("activity line", () => {
     expect(document.body.textContent).toContain("$0.41");
   });
 
-  /** Run six: a send-back read as "moved it to another stage", so the thread did not say a person had sent the card back. */
-  it("reads a send-back as the person sending it back to the stage, with the note", async () => {
-    renderWithProviders(<ActivityLine activity={line("transitioned", { fromStage: "Review", toStage: "Drafting", fromStageId: ids.task1, toStageId: ids.task2, note: "Name the source of the price.", sentBack: true })} companyId={ids.company} projectKeys={new Map()} />);
-    expect(screen.getByText("sent it back to Drafting")).toBeInTheDocument();
-    expect(screen.getByText("Name the source of the price.")).toBeInTheDocument();
-    expect(await screen.findByText("Local Operator")).toBeInTheDocument();
-    expect(screen.queryByText("moved it to another stage")).toBeNull();
-  });
-
-  /** Run seven, fault N2: a child task's review is a stage on the child. The thread names the stage and the note. */
-  it("reads a child handed on for review as entering the review stage, with the owner's note", () => {
-    renderWithProviders(<ActivityLine activity={line("transitioned", { fromStage: null, toStage: "Review", note: "Checked the runtime docs.", childReview: "entered", round: 1 })} companyId={ids.company} projectKeys={new Map()} />);
-    expect(screen.getByText("handed it on for review in Review, round 1")).toBeInTheDocument();
-    expect(screen.getByText("Checked the runtime docs.")).toBeInTheDocument();
-  });
-
-  it("reads a child sent back by its reviewer as a send-back, with the reviewer's note", () => {
-    renderWithProviders(<ActivityLine activity={line("transitioned", { fromStage: "Review", toStage: "Watched", note: "Cite the page.", childReview: "sent_back", round: 1, review: "fail" })} companyId={ids.company} projectKeys={new Map()} />);
-    expect(screen.getByText("sent it back from review")).toBeInTheDocument();
-    expect(screen.getByText("Cite the page.")).toBeInTheDocument();
-  });
-
-  /** Run seven, fault N4: a deliverable that went out and opened again goes back to its drafting stage. */
-  it("reads a deliverable opened again as going back to its drafting stage", () => {
-    renderWithProviders(<ActivityLine activity={line("transitioned", { fromStage: "Published", toStage: "Drafted", note: "Refresh the card.", reopened: true })} companyId={ids.company} projectKeys={new Map()} />);
-    expect(screen.getByText("opened it again in Drafted")).toBeInTheDocument();
-    expect(screen.getByText("Refresh the card.")).toBeInTheDocument();
-  });
-
-  it("keeps the plain verb for a move forward", () => {
-    renderWithProviders(<ActivityLine activity={line("transitioned", { fromStage: "Drafting", toStage: "Review", note: "" })} companyId={ids.company} projectKeys={new Map()} />);
+  /** Spec 2026-11-03: a task has no stage. An older stage move in a thread reads as the plain verb, send-back or not. */
+  it("keeps the plain verb for an older stage move", () => {
+    renderWithProviders(<ActivityLine activity={line("transitioned", { fromStage: "Review", toStage: "Drafting", note: "Name the source.", sentBack: true })} companyId={ids.company} projectKeys={new Map()} />);
     expect(screen.getByText("moved it to another stage")).toBeInTheDocument();
   });
 

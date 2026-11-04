@@ -7,7 +7,8 @@ import type { WaitingOn } from "@/lib/traits";
 
 /** One row of the table: one task, and the four things a person reads a list of hundreds by. */
 export interface WorkRow {
-  item: { id: string; identifier: string; title: string };
+  /** The identifier prints under the title. A work product has none. */
+  item: { id: string; identifier?: string; title: string };
   href: string;
   functionName: string | null;
   /** What the row asks for, or what it is. One or two words. */
@@ -62,7 +63,7 @@ export function WorkTable({ rows, atLabel }: { rows: readonly WorkRow[]; atLabel
                 <Link href={row.href} className="text-foreground hover:underline">
                   {row.item.title}
                 </Link>
-                <div className="text-[11px] text-muted-foreground">{row.item.identifier}</div>
+                {row.item.identifier ? <div className="text-[11px] text-muted-foreground">{row.item.identifier}</div> : null}
               </td>
               <td className="px-3 py-2 text-muted-foreground">{row.functionName ?? t("noFunction")}</td>
               <td className="px-3 py-2 text-foreground">{row.state}</td>

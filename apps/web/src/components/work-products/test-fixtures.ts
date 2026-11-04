@@ -61,6 +61,7 @@ export const workProductDetail = (overrides: Partial<WorkProductDetail> = {}): W
   return {
     ...item,
     stages: workStages(),
+    transitions: pipeline().transitions.map((edge) => ({ fromStageId: edge.fromStageId, toStageId: edge.toStageId })),
     tasks: {
       done: 1,
       total: 2,

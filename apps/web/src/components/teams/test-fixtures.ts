@@ -1,4 +1,4 @@
-import { PLAN_HEADINGS, type Agent, type Artifact, type BusinessFunction, type BusinessFunctionPlan, type CommitmentSlotDay, type CommitmentSlotView, type DeliverableType, type Improvement, type Kpi, type KpiReading, type LearnedModel, type Measure, type Pipeline, type Routine, type RoutineRun, type Rule, type Solution, type Task, type TaskInteraction, type Team, type TraitName, type WaitingGroup, type WaitingQuestion } from "@hindsight-os/shared";
+import { PLAN_HEADINGS, type Agent, type Artifact, type BusinessFunction, type BusinessFunctionPlan, type CommitmentSlotDay, type CommitmentSlotView, type DeliverableType, type Improvement, type Kpi, type KpiReading, type LearnedModel, type Measure, type Pipeline, type Routine, type RoutineRun, type Rule, type Solution, type Task, type TaskInteraction, type Team, type TraitName, type WaitingGroup, type WaitingQuestion, type WorkProductDetail, type WorkProductListItem } from "@hindsight-os/shared";
 import { agent, api, ids, interaction, task } from "@/test/fixtures";
 import type { MockRoute } from "@/test/mock-fetch";
 import { pipeline, pipelineId } from "@/components/pipelines/test-fixtures";
@@ -476,6 +476,10 @@ export function teamRoutes(
     plans?: Record<string, BusinessFunctionPlan>;
     /** Part 1: the ways to do better of the organization. Each function's list is its own share of them. */
     improvements?: Improvement[];
+    /** Spec 2026-11-03: the organization's work products. The list route filters them as the server does. */
+    workProducts?: WorkProductListItem[];
+    /** The work products a page opens one at a time. */
+    workProductDetails?: WorkProductDetail[];
   } = {},
 ): MockRoute[] {
   const items = options.tasks ?? [deliverable(), workProduct()];
@@ -485,7 +489,25 @@ export function teamRoutes(
   const measures = options.measures ?? { [functionIds.shorts]: youtubeMeasures() };
   const slots = options.slots ?? {};
   const improvements = options.improvements ?? [];
+  const workProducts = options.workProducts ?? [];
+  // The list filters of `GET /work-products`, read from the query as the server reads them.
+  const listed = (url: string): WorkProductListItem[] => {
+    const query = new URL(url, "http://localhost").searchParams;
+    const teamOf = (item: WorkProductListItem) => functions.find((fn) => fn.id === item.function.id)?.teamId ?? null;
+    return workProducts.filter((item) => {
+      const out = item.sentOutAt !== null || item.closedAt !== null;
+      if (query.get("open") === "true" && out) return false;
+      if (query.get("open") === "false" && !out) return false;
+      if (query.get("sentOut") === "true" && item.sentOutAt === null) return false;
+      if (query.has("teamId") && teamOf(item) !== query.get("teamId")) return false;
+      if (query.has("functionId") && item.function.id !== query.get("functionId")) return false;
+      if (query.has("typeId") && item.type.id !== query.get("typeId")) return false;
+      return true;
+    });
+  };
   return [
+    ...(options.workProductDetails ?? []).map((detail) => ({ path: api(`/companies/${ids.company}/work-products/${detail.id}`), body: detail })),
+    { path: new RegExp(`^${api(`/companies/${ids.company}/work-products`)}(\\?|$)`), body: (_: unknown, url: string) => ({ items: listed(url) }) },
     { path: api(`/companies/${ids.company}/improvements`), body: { items: improvements } },
     { path: api(`/companies/${ids.company}/teams`), body: { items: options.teams ?? [team()] } },
     { path: api(`/companies/${ids.company}/business-functions`), body: { items: functions } },

@@ -6,10 +6,11 @@ import { formatDateTime } from "@/lib/format";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { approvalId, assetId, businessFunction, deliverable, deliverableTaskId, sendOutRequest, teamRoutes, withTrait } from "@/components/teams/test-fixtures";
+import { workProductDetail, workProductIds } from "@/components/work-products/test-fixtures";
 import { ReviewDeliverablePage } from "./review-deliverable-page";
 
 /** The Ford video, held at its rule: in review, with the `approve` request that sends it out pending. */
-const held = (overrides: Partial<Task> = {}) => taskDetail({ ...deliverable({ status: "in_review", completedAt: null, assignee: { kind: "agent", id: ids.cmo }, ...overrides }) });
+const held = (overrides: Partial<Task> = {}) => taskDetail({ ...deliverable({ status: "in_review", completedAt: null, assignee: { kind: "agent", id: ids.cmo }, workProductId: workProductIds.first, ...overrides }) });
 
 /** The requests on the task: the hold on the Ford video, unless a test says otherwise. */
 const requestsOf = (status: "pending" | "change_requested" = "pending"): TaskInteraction[] => [
@@ -25,7 +26,8 @@ const routes = (extra: Parameters<typeof teamRoutes>[0] = {}, task = held(), req
   { path: api(`/companies/${ids.company}/user-directory`), body: { items: [{ userId: ids.operator, slug: "local-operator", displayName: "Local Operator", avatarSeed: ids.operator, title: "", role: "owner" }] } },
   { method: "POST" as const, path: api(`/companies/${ids.company}/interactions/${approvalId}/accept`), body: sendOutRequest({ status: "accepted" }) },
   { method: "POST" as const, path: api(`/companies/${ids.company}/interactions/${approvalId}/request-change`), body: sendOutRequest({ status: "change_requested", changesRequested: 1 }) },
-  ...teamRoutes({ groups: [], ...extra }),
+  // The work product carries the type, so the page names the type and its approve word from it.
+  ...teamRoutes({ groups: [], workProductDetails: [workProductDetail()], ...extra }),
 ];
 
 const render = (extra: Parameters<typeof teamRoutes>[0] = {}, key = "MEDA-387") => {

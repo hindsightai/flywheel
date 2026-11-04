@@ -40,6 +40,21 @@ describe("WorkProductPage", () => {
     expect(within(await screen.findByTestId("now-box")).getByText("It waits on you: Approve the script.")).toBeInTheDocument();
   });
 
+  /** The Now box says where the work product goes next, from the type's stage edges. */
+  it("says what comes next: the next stage, going out, or the owner's choice", async () => {
+    render(workProductDetail({ stage: { id: stageIds.triage, key: "triage", name: "Triage", position: 0, isTerminal: false } }));
+    expect(await screen.findByTestId("now-next")).toHaveTextContent("Next: when its open tasks are done, it moves to Working.");
+  });
+
+  it("says it goes out next from the stage before the last one, and says nothing next once it is out", async () => {
+    const { unmount } = render();
+    expect(await screen.findByTestId("now-next")).toHaveTextContent("Next: when its open tasks are done, it goes out.");
+    unmount();
+    render(workProductDetail({ sentOutAt: "2026-10-29T09:00:00.000Z" }));
+    expect(await screen.findByTestId("now-box")).toBeInTheDocument();
+    expect(screen.queryByTestId("now-next")).toBeNull();
+  });
+
   it("groups the tasks under their stage, and a row opens the task page", async () => {
     render();
     const groups = await screen.findByTestId("task-groups");
