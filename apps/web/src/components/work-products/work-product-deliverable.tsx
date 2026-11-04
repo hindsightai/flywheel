@@ -1,0 +1,245 @@
+"use client";
+
+import { useState } from "react";
+import { useQueries } from "@tanstack/react-query";
+import { ChevronLeft, ChevronRight, FileText } from "lucide-react";
+import { useTranslations } from "next-intl";
+import { ApprovePayload, type Artifact, type Document as DocumentRow, type TaskInteraction, type WorkProductDetail } from "@hindsight-os/shared";
+import { Button, IconButton, RelativeTime, Skeleton, Textarea } from "@hindsight-os/ui";
+import { Link } from "@/i18n/navigation";
+import { useArtifact } from "@/lib/api/artifacts";
+import { fetchDocuments, useDocument } from "@/lib/api/documents";
+import { queryKeys } from "@/lib/api/keys";
+import { useAcceptInteraction, useRejectInteraction, useRequestChange, useTaskInteractions } from "@/lib/api/interactions";
+import { formatDateTime, formatDay } from "@/lib/format";
+import { useTeamWork } from "@/lib/team-work";
+import { useAgentLabel } from "@/components/actor-chip";
+import { InteractionCard } from "@/components/tasks/interaction-card";
+import { DeliverableMedia, DeliverableText } from "@/components/teams/deliverable-media";
+import { isOpenTask } from "@/components/teams/work-board";
+
+const taskHref = (slug: string, identifier: string): string => `/c/${slug}/tasks/${identifier}`;
+
+/** The open task of the work product that waits on the person. Null when none waits. */
+const waitingTask = (item: WorkProductDetail) => item.tasks.items.filter(isOpenTask).find((task) => task.waitsOnPerson) ?? null;
+
+/** The pending request that waited longest. A task usually holds one. */
+const oldestPending = (requests: readonly TaskInteraction[]): TaskInteraction | null =>
+  [...requests].filter((request) => request.status === "pending").sort((a, b) => a.pendingSince.localeCompare(b.pendingSince))[0] ?? null;
+
+/**
+ * The decision the person owes on this work product, at the top of its page.
+ *
+ * It reads the pending request of the open task that waits on the person. An `approve` request shows Approve and
+ * Send back here; Send back needs a note. Every other kind shows the task page's own form for it. The answer goes
+ * through the same request mutations as the task page. They refresh every query of the organization, so the work
+ * product reads again after a decision.
+ */
+export function DecisionBar({ item, companyId, slug }: { item: WorkProductDetail; companyId: string; slug: string }) {
+  const t = useTranslations("workProduct.decision");
+  const task = waitingTask(item);
+  const requests = useTaskInteractions(companyId, task?.id ?? "", { enabled: task !== null });
+  const label = useAgentLabel(companyId);
+  const { types } = useTeamWork(companyId);
+  const request = oldestPending(requests.data ?? []);
+  if (!task || !request) return null;
+
+  // The asking agent, by name. The task's agent stands in when the agent list has not loaded.
+  const agentName = (request.requestedByAgentId ? label({ id: request.requestedByAgentId }) : null) ?? (task.assignee?.kind === "agent" ? task.assignee.name : null);
+  const act = types.get(item.type.id)?.completedBy ?? null;
+
+  return (
+    <section data-testid="decision-bar" aria-label={t("label")} className="flex flex-col gap-3 rounded-lg border border-warning/40 bg-warning/5 p-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-warning">{t("label")}</p>
+          <p data-testid="decision-asked" className="mt-1 text-[15px] font-medium text-foreground">
+            {request.title}
+          </p>
+          <p className="mt-0.5 text-[12.5px] text-muted-foreground">
+            {agentName ? t("asks", { name: agentName }) : t("asksNobody")} · <RelativeTime at={request.pendingSince} prefix={t("waiting")} /> ·{" "}
+            <Link href={taskHref(slug, task.identifier)} className="font-medium text-primary hover:underline">
+              {task.identifier}
+            </Link>
+          </p>
+        </div>
+        {request.kind === "approve" ? <ApproveActions request={request} companyId={companyId} act={act} /> : null}
+      </div>
+      {request.kind === "approve" ? null : <InteractionCard interaction={request} companyId={companyId} />}
+    </section>
+  );
+}
+
+/**
+ * Approve, and Send back with a note. A held tool call or a hire runs as it was sealed, so nobody can change it:
+ * the person declines it.
+ */
+function ApproveActions({ request, companyId, act }: { request: TaskInteraction; companyId: string; act: string | null }) {
+  const t = useTranslations("workProduct.decision");
+  const accept = useAcceptInteraction(companyId);
+  const change = useRequestChange(companyId);
+  const decline = useRejectInteraction(companyId);
+  const [note, setNote] = useState<string | null>(null);
+  const effect = ApprovePayload.safeParse(request.payload).data?.effect;
+  const sealed = effect?.kind === "run_tool_call" || effect?.kind === "hire_agent";
+  const busy = accept.isPending || change.isPending || decline.isPending;
+
+  if (note !== null) {
+    return (
+      <div className="flex w-full flex-col gap-2">
+        <Textarea aria-label={t("note")} autoFocus rows={3} placeholder={t("notePlaceholder")} value={note} onChange={(event) => setNote(event.target.value)} />
+        <div className="flex justify-end gap-2">
+          <Button variant="outline" size="sm" disabled={busy} onClick={() => setNote(null)}>
+            {t("cancel")}
+          </Button>
+          <Button size="sm" disabled={busy || note.trim() === ""} onClick={() => change.mutate({ interactionId: request.id, body: { note: note.trim() } }, { onSuccess: () => setNote(null) })}>
+            {t("sendBack")}
+          </Button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="flex shrink-0 flex-wrap gap-2">
+      {sealed ? (
+        <Button variant="outline" disabled={busy} onClick={() => decline.mutate({ interactionId: request.id, body: { reason: "" } })}>
+          {t("decline")}
+        </Button>
+      ) : (
+        <Button variant="outline" disabled={busy} onClick={() => setNote("")}>
+          {t("sendBack")}
+        </Button>
+      )}
+      <Button disabled={busy} onClick={() => accept.mutate({ interactionId: request.id, body: {} })}>
+        {act ? t("approveAnd", { act }) : t("approve")}
+      </Button>
+    </div>
+  );
+}
+
+/** True when the artifact is a file the page plays or shows as a picture. */
+const isMedia = (artifact: Artifact) => {
+  const type = artifact.asset?.contentType ?? "";
+  return type.startsWith("video/") || type.startsWith("image/");
+};
+
+/** One version of the deliverable: an artifact, or a document a task of the work product wrote. */
+export interface DeliverableVersion {
+  key: string;
+  title: string;
+  at: string;
+  taskId: string | null;
+  artifactId: string | null;
+  documentId: string | null;
+}
+
+/**
+ * The versions of the deliverable, newest first.
+ *
+ * An agent hands over its work as a document on its task. The documents with the key of the newest document are the
+ * versions: a draft written again on a later task is version 2. A document with another key, such as an outline, is
+ * a working note and is not a version. With no task document, the artifacts of the work product are the versions.
+ */
+export function deliverableVersions(documents: readonly DocumentRow[], artifacts: WorkProductDetail["artifacts"]): DeliverableVersion[] {
+  const newest = [...documents].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const key = newest[0]?.key;
+  if (key !== undefined) {
+    return newest
+      .filter((row) => row.key === key)
+      .map((row) => ({ key: `document:${row.id}`, title: row.title, at: row.updatedAt, taskId: row.ownerKind === "task" ? row.ownerId : null, artifactId: null, documentId: row.id }));
+  }
+  return artifacts.map((artifact) => ({ key: `artifact:${artifact.id}`, title: artifact.title, at: artifact.createdAt, taskId: artifact.taskId, artifactId: artifact.id, documentId: null }));
+}
+
+/** The documents that the tasks of the work product wrote. */
+function useTaskDocuments(companyId: string, item: WorkProductDetail) {
+  const results = useQueries({
+    queries: item.tasks.items.map((task) => ({
+      queryKey: queryKeys.documents(companyId, "task", task.id),
+      queryFn: ({ signal }: { signal: AbortSignal }) => fetchDocuments(companyId, { ownerKind: "task", ownerId: task.id }, signal),
+    })),
+  });
+  return { isPending: results.some((result) => result.isPending), rows: results.flatMap((result) => result.data ?? []) };
+}
+
+/**
+ * The deliverable itself, as the main content of the page: the newest version, in full. A document renders as
+ * Markdown. A video plays and an image shows. A switch steps through the older versions.
+ */
+export function Deliverable({ item, companyId, slug }: { item: WorkProductDetail; companyId: string; slug: string }) {
+  const t = useTranslations("workProduct.deliverable");
+  // Index 0 is the newest version.
+  const [index, setIndex] = useState(0);
+  const documents = useTaskDocuments(companyId, item);
+  const versions = deliverableVersions(documents.rows, item.artifacts);
+  const shown = versions[Math.min(index, Math.max(versions.length - 1, 0))] ?? null;
+  const artifact = useArtifact(companyId, shown?.artifactId ?? null);
+  const document = useDocument(companyId, shown?.documentId ?? artifact.data?.documentId ?? null);
+
+  if (!shown && documents.isPending) return <Skeleton data-testid="deliverable-loading" className="h-64 w-full" />;
+  if (!shown) {
+    const stage = item.stages.find((candidate) => candidate.id === item.stage?.id);
+    const name = stage?.ownerAgentName ?? item.tasks.items.filter(isOpenTask).find((task) => task.assignee?.kind === "agent")?.assignee?.name ?? null;
+    return (
+      <section data-testid="deliverable" className="flex items-center gap-3 rounded-lg border border-dashed border-border bg-card p-4 text-[13px] text-muted-foreground">
+        <FileText className="size-4 shrink-0" aria-hidden />
+        {name ? t("notYet", { name }) : t("notYetNobody")}
+      </section>
+    );
+  }
+
+  const number = versions.length - index;
+  const full = artifact.data ?? null;
+  const documentId = shown.documentId ?? full?.documentId ?? null;
+  const loading = (shown.artifactId !== null && artifact.isPending) || (documentId !== null && document.isPending);
+  const text = document.data?.currentRevision.body ?? full?.body ?? full?.preview ?? "";
+  const task = shown.taskId ? item.tasks.items.find((candidate) => candidate.id === shown.taskId) : undefined;
+  // Who handed it over: the agent that made the artifact, else the agent of the task that wrote the document.
+  const by = full?.producedByAgentName ?? (task?.assignee?.kind === "agent" ? task.assignee.name : null);
+
+  return (
+    <section data-testid="deliverable" className="flex min-w-0 flex-col gap-3">
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0">
+          <h3 data-testid="deliverable-title" className="text-[16px] font-semibold text-foreground">
+            {shown.title}
+          </h3>
+          <p className="mt-0.5 text-[12.5px] text-muted-foreground">
+            {by ? t("handedOverBy", { name: by, date: formatDateTime(shown.at) }) : t("handedOver", { date: formatDateTime(shown.at) })}
+            {item.sentOutAt ? ` ${t("out", { date: formatDay(item.sentOutAt) })}` : null}
+            {task ? (
+              <>
+                {" "}
+                <Link href={taskHref(slug, task.identifier)} className="font-mono text-[12px] text-primary hover:underline">
+                  {task.identifier}
+                </Link>
+              </>
+            ) : null}
+          </p>
+        </div>
+        {versions.length > 1 ? (
+          <div className="flex items-center gap-1 text-[12.5px] text-muted-foreground">
+            <IconButton aria-label={t("older")} variant="outline" disabled={index >= versions.length - 1} onClick={() => setIndex(index + 1)}>
+              <ChevronLeft aria-hidden />
+            </IconButton>
+            <span data-testid="deliverable-version" className="tabular-nums">
+              {t("version", { number, total: versions.length })}
+            </span>
+            <IconButton aria-label={t("newer")} variant="outline" disabled={index === 0} onClick={() => setIndex(index - 1)}>
+              <ChevronRight aria-hidden />
+            </IconButton>
+          </div>
+        ) : null}
+      </header>
+      {loading ? (
+        <Skeleton className="h-64 w-full" />
+      ) : full && isMedia(full) ? (
+        <DeliverableMedia artifact={full} className={full.asset?.contentType.startsWith("video/") ? "aspect-[9/16] max-h-[70vh]" : "h-auto"} />
+      ) : text.trim() ? (
+        <DeliverableText text={text} slug={slug} />
+      ) : (
+        <DeliverableMedia artifact={full} className="h-24" />
+      )}
+    </section>
+  );
+}

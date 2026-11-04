@@ -7,13 +7,17 @@ import { Link } from "@/i18n/navigation";
 import { useAgentLabel } from "@/components/actor-chip";
 import { useCompany } from "@/components/company-context";
 import { Markdown } from "@/components/markdown";
-import { TypeChip } from "@/components/work-products/part-of-chip";
+import { TypeChip, workProductPath } from "@/components/work-products/part-of-chip";
 
-/** Where a request opens: its task. The request sits at the top of the task page. */
+/**
+ * Where a request opens. A request on a step of a work product opens the work product page: the deliverable and
+ * the decision bar are at its top. Any other request opens its task, where the request sits at the top.
+ */
 export const waitingHref = (
   slug: string,
   request: Pick<WaitingQuestion, "taskIdentifier">,
-): string => `/c/${slug}/tasks/${request.taskIdentifier}`;
+  workProduct: Pick<TaskWorkProduct, "id"> | null = null,
+): string => (workProduct ? workProductPath(slug, workProduct.id) : `/c/${slug}/tasks/${request.taskIdentifier}`);
 
 /** The verb label of a request, as the mock draws it: APPROVE or ANSWER. */
 export function VerbLabel({ verb }: { verb: WaitingQuestion["verb"] }) {
@@ -33,7 +37,7 @@ export function VerbLabel({ verb }: { verb: WaitingQuestion["verb"] }) {
  * One request that waits on you, as one row.
  *
  * UX spec section 5.4: the row carries the verb, the task, the function and the age. The request's own words follow the
- * task title, in three lines at most. The whole row opens the task.
+ * task title, in three lines at most. The whole row opens the task, or the work product the task is a step of.
  *
  * Task 9: the dashboard draws `short` rows. They leave out the request's own words. `oldest` marks the request that
  * waited longest.
@@ -75,9 +79,9 @@ export function WaitingCard({
     >
       <div className="flex items-start justify-between gap-2">
         <h3 className="line-clamp-2 min-w-0 break-words text-[13px] font-medium text-foreground">
-          {/* The task link covers the row, so one press anywhere on it opens the task. */}
+          {/* The link covers the row, so one press anywhere on it opens the work product, or the task. */}
           <Link
-            href={waitingHref(slug, request)}
+            href={waitingHref(slug, request, workProduct)}
             className="after:absolute after:inset-0 hover:underline"
           >
             {workProduct ? workProduct.title : request.taskTitle}

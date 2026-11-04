@@ -1,21 +1,22 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { WorkProductDetail } from "@hindsight-os/shared";
 import { stageIds } from "@/components/pipelines/test-fixtures";
-import { api, company, ids, me } from "@/test/fixtures";
+import { api, artifact, company, documentDetail, documentRow, ids, me, revision } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
-import { teamRoutes } from "@/components/teams/test-fixtures";
+import { approvalId, deliverableTaskId, sendOutRequest, teamRoutes } from "@/components/teams/test-fixtures";
 import { workProductDetail, workProductIds, workTask } from "./test-fixtures";
 import { WorkProductPage } from "./work-product-page";
 
 const detailPath = api(`/companies/${ids.company}/work-products/${workProductIds.first}`);
 
-const render = (detail: WorkProductDetail = workProductDetail()) => {
+const render = (detail: WorkProductDetail = workProductDetail(), extra: Parameters<typeof mockFetch>[0] = []) => {
   const calls = mockFetch([
     { path: api("/me"), body: me() },
     { path: detailPath, body: detail },
     { method: "POST", path: `${detailPath}/move`, status: 200, body: detail },
+    ...extra,
     ...teamRoutes(),
   ]);
   return { calls, ...renderWithProviders(<WorkProductPage workProductId={workProductIds.first} />, { company: company() }) };
@@ -116,5 +117,110 @@ describe("WorkProductPage", () => {
     await userEvent.type(screen.getByLabelText("What must change"), "The hook is weak.");
     await userEvent.click(send);
     expect(calls.find((call) => call.method === "POST")?.body).toEqual({ stageId: stageIds.triage, note: "The hook is weak." });
+  });
+
+  describe("the decision bar", () => {
+    /** The Ford video's step that waits on the person, with the pending `approve` request that sends it out. */
+    const held = () => {
+      const base = workProductDetail();
+      return { ...base, flags: { waitingOnYou: true, blocked: false, blockedReason: null }, tasks: { ...base.tasks, items: [workTask(), workTask({ id: deliverableTaskId, identifier: "MEDA-387", title: "Approve the video", status: "in_review", stageId: stageIds.working, completedAt: null, waitsOnPerson: true })] } };
+    };
+    const requestRoutes = [
+      { path: api(`/companies/${ids.company}/tasks/${deliverableTaskId}/interactions`), body: { items: [sendOutRequest()] } },
+      { method: "POST" as const, path: api(`/companies/${ids.company}/interactions/${approvalId}/accept`), body: sendOutRequest({ status: "accepted" }) },
+      { method: "POST" as const, path: api(`/companies/${ids.company}/interactions/${approvalId}/request-change`), body: sendOutRequest({ status: "change_requested", changesRequested: 1 }) },
+    ];
+
+    it("shows nothing when no task waits on the person", async () => {
+      render();
+      expect(await screen.findByTestId("now-box")).toBeInTheDocument();
+      expect(screen.queryByTestId("decision-bar")).toBeNull();
+    });
+
+    it("says what is asked and who asks, and approves with the act that completes the type", async () => {
+      const { calls } = render(held(), requestRoutes);
+      const bar = await screen.findByTestId("decision-bar");
+      expect(within(bar).getByTestId("decision-asked")).toHaveTextContent("Send out the Ford video");
+      expect(within(bar).getByText(/Casey Morgan asks/)).toBeInTheDocument();
+      expect(within(bar).getByRole("link", { name: "MEDA-387" })).toHaveAttribute("href", "/c/acme/tasks/MEDA-387");
+      await userEvent.click(await within(bar).findByRole("button", { name: "Approve and publish" }));
+      await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url.endsWith(`/interactions/${approvalId}/accept`))).toBe(true));
+      // The answer refreshes the organization's queries, so the work product reads again.
+      await waitFor(() => expect(calls.filter((call) => call.method === "GET" && call.url === detailPath).length).toBeGreaterThan(1));
+    });
+
+    it("sends it back only with a note", async () => {
+      const { calls } = render(held(), requestRoutes);
+      const bar = await screen.findByTestId("decision-bar");
+      await userEvent.click(within(bar).getByRole("button", { name: "Send back" }));
+      const send = within(bar).getByRole("button", { name: "Send back" });
+      expect(send).toBeDisabled();
+      await userEvent.type(within(bar).getByLabelText("What must change"), "Cut beat 6.");
+      await userEvent.click(send);
+      await waitFor(() => expect(calls.find((call) => call.url.endsWith(`/interactions/${approvalId}/request-change`))?.body).toEqual({ note: "Cut beat 6." }));
+    });
+  });
+
+  describe("the deliverable", () => {
+    const olderId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6f41";
+    const older = { id: olderId, kind: "document" as const, title: "Draft one", createdAt: "2026-10-28T09:00:00.000Z", taskId: null };
+    const newer = { id: ids.artifact, kind: "document" as const, title: "Draft two", createdAt: "2026-10-29T09:00:00.000Z", taskId: null };
+    const artifactRoutes = [
+      { path: api(`/companies/${ids.company}/artifacts/${ids.artifact}`), body: artifact({ id: ids.artifact, kind: "document", title: "Draft two", body: null, documentId: ids.document, producedByAgentName: "Maya Chen" }) },
+      { path: api(`/companies/${ids.company}/artifacts/${olderId}`), body: artifact({ id: olderId, title: "Draft one", body: "The first draft says less." }) },
+      { path: api(`/companies/${ids.company}/documents/${ids.document}`), body: documentDetail({ currentRevision: revision({ body: "# Agent memory\n\nThe second draft says more." }) }) },
+    ];
+
+    it("says who has not handed over a version yet", async () => {
+      render();
+      expect(await screen.findByTestId("deliverable")).toHaveTextContent(/has not handed over a version yet/);
+    });
+
+    it("renders the newest version in full, and the switch opens the older one", async () => {
+      render(workProductDetail({ artifacts: [newer, older] }), artifactRoutes);
+      const deliverable = await screen.findByTestId("deliverable");
+      expect(await within(deliverable).findByText(/The second draft says more/)).toBeInTheDocument();
+      expect(within(deliverable).getByTestId("deliverable-title")).toHaveTextContent("Draft two");
+      expect(within(deliverable).getByText(/Maya Chen handed it over on/)).toBeInTheDocument();
+      expect(within(deliverable).getByTestId("deliverable-version")).toHaveTextContent("Version 2 of 2");
+      expect(within(deliverable).getByRole("button", { name: "Newer version" })).toBeDisabled();
+      await userEvent.click(within(deliverable).getByRole("button", { name: "Older version" }));
+      expect(await within(deliverable).findByText(/The first draft says less/)).toBeInTheDocument();
+      expect(within(deliverable).getByTestId("deliverable-version")).toHaveTextContent("Version 1 of 2");
+    });
+
+    /** An agent hands over its work as a document on its task. A draft written again on a later task is version 2. */
+    it("shows the newest task document, and an earlier document with the same key is the older version", async () => {
+      const first = workTask().id;
+      const second = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b02";
+      const outlineId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6d01";
+      const draftOne = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6d02";
+      const draftTwo = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6d03";
+      const docs = (ownerId: string) => api(`/companies/${ids.company}/documents?ownerKind=task&ownerId=${ownerId}`);
+      const detail = (id: string, body: string) => ({ path: api(`/companies/${ids.company}/documents/${id}`), body: documentDetail({ id, currentRevision: revision({ documentId: id, body }) }) });
+      render(workProductDetail(), [
+        { path: docs(first), body: { items: [documentRow({ id: outlineId, ownerId: first, key: "outline", title: "Outline", updatedAt: "2026-10-28T08:00:00.000Z" }), documentRow({ id: draftOne, ownerId: first, key: "draft", title: "Draft one", updatedAt: "2026-10-28T09:00:00.000Z" })] } },
+        { path: docs(second), body: { items: [documentRow({ id: draftTwo, ownerId: second, key: "draft", title: "Draft two", updatedAt: "2026-10-28T10:00:00.000Z" })] } },
+        detail(draftOne, "The first draft says less."),
+        detail(draftTwo, "The second draft says more."),
+      ]);
+      const deliverable = await screen.findByTestId("deliverable");
+      expect(await within(deliverable).findByText(/The second draft says more/)).toBeInTheDocument();
+      expect(within(deliverable).getByTestId("deliverable-title")).toHaveTextContent("Draft two");
+      expect(within(deliverable).getByText(/Maya Chen handed it over on/)).toBeInTheDocument();
+      expect(within(deliverable).getByRole("link", { name: "MEDA-402" })).toHaveAttribute("href", "/c/acme/tasks/MEDA-402");
+      expect(within(deliverable).getByTestId("deliverable-version")).toHaveTextContent("Version 2 of 2");
+      await userEvent.click(within(deliverable).getByRole("button", { name: "Older version" }));
+      expect(await within(deliverable).findByText(/The first draft says less/)).toBeInTheDocument();
+      expect(within(deliverable).getByTestId("deliverable-title")).toHaveTextContent("Draft one");
+    });
+
+    it("says since when a published work product is out", async () => {
+      render(workProductDetail({ artifacts: [newer], sentOutAt: "2026-10-29T09:00:00.000Z" }), artifactRoutes);
+      const deliverable = await screen.findByTestId("deliverable");
+      expect(await within(deliverable).findByText(/The second draft says more/)).toBeInTheDocument();
+      expect(deliverable).toHaveTextContent(/Out since/);
+      expect(within(deliverable).queryByTestId("deliverable-version")).toBeNull();
+    });
   });
 });

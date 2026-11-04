@@ -44,9 +44,11 @@ describe("WaitingPage", () => {
     const line = within(approve).getByTestId("waiting-work-product");
     expect(within(line).getByTestId("type-chip")).toHaveTextContent("Short video");
     expect(line).toHaveTextContent(/in Working · \S.* · Waiting /);
+    // The card opens the work product page, where the deliverable and the decision bar are at the top.
+    expect(within(approve).getByRole("link", { name: "Ford Model T in 60 seconds" })).toHaveAttribute("href", "/c/acme/work/019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a01");
     // A request on a task with no work product stays as it was: the task's title, its function and its identifier.
     const answer = rows.find((row) => row.dataset.verb === "answer")!;
-    expect(within(answer).getByRole("link", { name: "Which function takes the 2 November slot?" })).toBeInTheDocument();
+    expect(within(answer).getByRole("link", { name: "Which function takes the 2 November slot?" })).toHaveAttribute("href", "/c/acme/tasks/MEDA-428");
     expect(within(answer).queryByTestId("waiting-work-product")).toBeNull();
     expect(within(answer).getByText(/MEDA-428/)).toBeInTheDocument();
   });
@@ -60,7 +62,7 @@ describe("WaitingPage", () => {
     const answer = rows.find((row) => row.dataset.verb === "answer")!;
     const approve = rows.find((row) => row.dataset.verb === "approve")!;
     expect(within(answer).getByTestId("waiting-verb")).toHaveTextContent("Answer");
-    expect(within(answer).getByRole("link", { name: "Which function takes the 2 November slot?" })).toBeInTheDocument();
+    expect(within(answer).getByRole("link", { name: "Which function takes the 2 November slot?" })).toHaveAttribute("href", "/c/acme/tasks/MEDA-428");
     expect(within(answer).getByText(/Keep the site up/)).toBeInTheDocument();
     expect(within(answer).getByText(/^Waiting /)).toBeInTheDocument();
     expect(within(approve).getByTestId("waiting-verb")).toHaveTextContent("Approve");

@@ -31,7 +31,7 @@ interface RuleRow {
  * Waiting on you. UX spec section 5.4.
  *
  * One list of every task that needs the person. Each row carries one request with one of two verbs: approve or
- * answer. Each row opens its task, where the request sits at the top. The requests to answer come first, with the
+ * answer. A row opens the work product its task is a step of, else its task. The requests to answer come first, with the
  * rules an agent proposed. The requests to approve follow. The filter narrows the list to one business function.
  *
  * `teamSlug` narrows it to one team. Without it the list is the whole organization, which the rail opens.

@@ -3939,8 +3939,29 @@
       "nextOwnerChooses": "Next: {name} chooses the next stage.",
       "nextOwnerChoosesNobody": "Next: the stage owner chooses the next stage."
     },
-    "latestArtifact": "Latest version",
-    "open": "Open",
+    "decision": {
+      "label": "Waiting on you",
+      "asks": "{name} asks",
+      "asksNobody": "An agent asks",
+      "waiting": "Waiting",
+      "approve": "Approve",
+      "approveAnd": "Approve and {act}",
+      "sendBack": "Send back",
+      "decline": "Decline",
+      "note": "What must change",
+      "notePlaceholder": "Say what must change. The agent reads this.",
+      "cancel": "Cancel"
+    },
+    "deliverable": {
+      "version": "Version {number} of {total}",
+      "older": "Older version",
+      "newer": "Newer version",
+      "handedOverBy": "{name} handed it over on {date}.",
+      "handedOver": "Handed over on {date}.",
+      "out": "Out since {date}.",
+      "notYet": "{name} has not handed over a version yet.",
+      "notYetNobody": "No one has handed over a version yet."
+    },
     "tasks": "Tasks",
     "tasksDone": "{done} of {total} done",
     "noTasks": "No task is open for it yet.",

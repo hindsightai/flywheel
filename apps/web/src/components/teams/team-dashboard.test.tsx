@@ -119,7 +119,14 @@ describe("TeamDashboard", () => {
     expect(within(next).getByRole("link", { name: "Answer now" })).toHaveAttribute("href", "/c/acme/tasks/ACME-12");
   });
 
-  /** A deliverable to approve opens its task, where the request sits at the top. */
+  /** A request on a step of a work product opens the work product page: the deliverable and the decision are at its top. */
+  it("opens the work product page for a request on a step of a work product", async () => {
+    render({ tasks: [{ ...fordTask(), status: "in_review", completedAt: null }] });
+    const next = await screen.findByTestId("next-action");
+    expect(within(next).getByRole("link", { name: "Review now" })).toHaveAttribute("href", `/c/acme/work/${workProductIds.first}`);
+  });
+
+  /** A deliverable to approve with no work product opens its task, where the request sits at the top. */
   it("names a deliverable to approve, and opens its task", async () => {
     render();
     const next = await screen.findByTestId("next-action");

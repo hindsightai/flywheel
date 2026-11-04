@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Check, ChevronDown, FileText, LayoutGrid } from "lucide-react";
+import { Check, ChevronDown, LayoutGrid } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { WorkProductActivity, WorkProductDetail, WorkProductStage, WorkProductTask } from "@hindsight-os/shared";
 import {
@@ -34,8 +34,9 @@ import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
-import { functionHref, reviewHref, teamHref } from "@/components/nav-items";
+import { functionHref, teamHref } from "@/components/nav-items";
 import { PulseDot } from "@/components/teams/work-board-page";
+import { Deliverable, DecisionBar } from "@/components/work-products/work-product-deliverable";
 import { fieldRows, isOpenTask, newestFacts, nextStep, stageSteps, tasksByStage, type NextStep } from "@/components/teams/work-board";
 
 const taskHref = (slug: string, identifier: string): string => `/c/${slug}/tasks/${identifier}`;
@@ -43,8 +44,9 @@ const taskHref = (slug: string, identifier: string): string => `/c/${slug}/tasks
 /**
  * One work product's page. Spec 2026-11-03, section 4.
  *
- * The stage bar says where it is. The Now box says who works on it now, or what it waits on. Under them: the latest
- * artifact handed over, the tasks under the stage each one served, and what happened, newest first. The panel on
+ * The stage bar says where it is. A decision bar follows when it waits on the person. Then the deliverable itself:
+ * the newest artifact, in full. Under it: the Now box, the tasks under the stage each one served, and what happened,
+ * newest first. The panel on
  * the right holds its stage, the type's fields, its newest facts and where it came from. A person can move it to
  * any stage; a move back asks why.
  */
@@ -89,10 +91,12 @@ export function WorkProductPage({ workProductId }: { workProductId: string }) {
 
       <StageBar item={item} />
 
+      <DecisionBar item={item} companyId={company.id} slug={company.slug} />
+
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
-        <div className="flex min-w-0 flex-col gap-3">
+        <div className="flex min-w-0 flex-col gap-4">
+          <Deliverable key={item.id} item={item} companyId={company.id} slug={company.slug} />
           <NowBox item={item} slug={company.slug} />
-          <LatestArtifact item={item} slug={company.slug} />
           <Tasks item={item} slug={company.slug} />
           <WhatHappened item={item} slug={company.slug} />
         </div>
@@ -240,34 +244,6 @@ function TaskLink({ task, slug }: { task: WorkProductTask; slug: string }) {
     <Link href={taskHref(slug, task.identifier)} className="font-medium text-primary hover:underline">
       {task.identifier}
     </Link>
-  );
-}
-
-/** The newest artifact handed over. It opens on the review page of the task that handed it over. */
-function LatestArtifact({ item, slug }: { item: WorkProductDetail; slug: string }) {
-  const t = useTranslations("workProduct");
-  const artifact = item.artifacts[0];
-  if (!artifact) return null;
-  const task = artifact.taskId ? item.tasks.items.find((candidate) => candidate.id === artifact.taskId) : undefined;
-  return (
-    <section data-testid="latest-artifact" className="flex items-start gap-3 rounded-lg border border-border bg-card p-4">
-      <FileText className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
-      <div className="min-w-0 flex-1">
-        <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{t("latestArtifact")}</p>
-        <p className="mt-1 truncate text-[14px] font-medium text-foreground">{artifact.title}</p>
-        <p className="mt-0.5 text-[12px] text-muted-foreground">
-          {formatDateTime(artifact.createdAt)}
-          {task ? (
-            <>
-              {" · "}
-              <Link href={reviewHref(slug, task.identifier)} className="font-medium text-primary hover:underline">
-                {t("open")}
-              </Link>
-            </>
-          ) : null}
-        </p>
-      </div>
-    </section>
   );
 }
 

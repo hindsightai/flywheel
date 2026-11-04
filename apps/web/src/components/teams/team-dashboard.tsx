@@ -2,7 +2,7 @@
 
 import { ArrowRight, Clock, Send, Settings, Sparkles, Workflow } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { Agent, BusinessFunction, Routine, WaitingQuestion, WaitingRule, WorkProductListItem } from "@hindsight-os/shared";
+import type { Agent, Artifact, BusinessFunction, Routine, TaskWorkProduct, WaitingQuestion, WaitingRule, WorkProductListItem } from "@hindsight-os/shared";
 import {
   Button,
   cn,
@@ -141,6 +141,8 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
   const publishedShown = published.slice(0, PUBLISHED_ON_THE_DASHBOARD);
   // The dashboard never repeats itself: a document of a task of published work already shows under Published work.
   const publishedIds = new Set(published.map((item) => item.id));
+  // The work product of each task. A request or a hand-over on a step of a work product opens the work product page.
+  const workProductOf = new Map(team.items.flatMap((item) => (item.workProduct ? [[item.id, item.workProduct] as const] : [])));
   const publishedTaskIds = new Set(team.items.filter((item) => item.workProduct !== null && publishedIds.has(item.workProduct.id)).map((item) => item.id));
   const handedOver = teamHandOvers(team, handed.data?.items ?? []).filter(
     (artifact) => artifact.taskId === null || !publishedTaskIds.has(artifact.taskId),
@@ -250,6 +252,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
           slug={company.slug}
           teamSlug={team.team.slug}
           row={requests[0]}
+          workProduct={requests[0].kind === "request" ? (workProductOf.get(requests[0].request.taskId) ?? null) : null}
           more={team.waitingCount - 1}
         />
       ) : null}
@@ -357,7 +360,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
               >
                 <div className="min-w-0">
                   <Link
-                    href={artifactHref(company.slug, artifact)}
+                    href={handOverHref(company.slug, artifact, artifact.taskId ? (workProductOf.get(artifact.taskId) ?? null) : null)}
                     className="block truncate text-[13px] text-foreground hover:underline"
                   >
                     {artifact.title}
@@ -428,6 +431,10 @@ function CountTile({
   );
 }
 
+/** Where a hand-over on the dashboard opens: the work product page when its task is a step of one, else the task. */
+const handOverHref = (slug: string, artifact: Artifact, workProduct: TaskWorkProduct | null): string =>
+  workProduct ? workProductPath(slug, workProduct.id) : artifactHref(slug, artifact);
+
 type WaitingRow =
   | { kind: "request"; id: string; since: string; request: WaitingQuestion; functionName: string | null }
   | { kind: "rule"; id: string; since: string; rule: WaitingRule; functionName: string | null };
@@ -441,11 +448,14 @@ function NextAction({
   slug,
   teamSlug,
   row,
+  workProduct,
   more,
 }: {
   slug: string;
   teamSlug: string;
   row: WaitingRow;
+  /** The work product the request's task is a step of. Null for a one-off task and for a rule. */
+  workProduct: TaskWorkProduct | null;
   more: number;
 }) {
   const t = useTranslations("teams");
@@ -461,7 +471,7 @@ function NextAction({
         : t("nextSubNoFunction", { age });
   const href =
     row.kind === "request"
-      ? waitingHref(slug, row.request)
+      ? waitingHref(slug, row.request, workProduct)
       : row.rule.teamSlug
         ? `/c/${slug}/teams/${row.rule.teamSlug}/settings#rules`
         : `/c/${slug}/teams`;
