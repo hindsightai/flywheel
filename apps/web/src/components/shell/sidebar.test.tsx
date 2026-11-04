@@ -6,6 +6,7 @@ import { renderWithProviders } from "@/test/render";
 import { rememberRecentTask, resetRecentTasksCache } from "@/lib/recent-tasks";
 import { usePaletteOpen } from "@/lib/palette-store";
 import { businessFunction, oneOfEach, sreFunction, team, teamRoutes, withTrait } from "@/components/teams/test-fixtures";
+import { workProductIds, workProductItem } from "@/components/work-products/test-fixtures";
 import { ShellProvider } from "./shell-context";
 import { Sidebar } from "./sidebar";
 
@@ -62,6 +63,7 @@ describe("Sidebar, the top-level menu", () => {
       "/c/acme/waiting",
       "/c/acme/teams/video-production",
       "/c/acme/teams/video-production",
+      "/c/acme/teams/video-production/work",
       "/c/acme/teams/video-production/board",
       "/c/acme/teams/video-production/published",
       "/c/acme/f/generated-genius-ai",
@@ -88,7 +90,7 @@ describe("Sidebar, the top-level menu", () => {
     expect(row.querySelector("[aria-hidden]")).toHaveClass("rounded-full");
     const user = userEvent.setup();
     await user.click(within(nav()).getByRole("button", { name: "Close Video Production" }));
-    for (const gone of ["Dashboard", "Task Board", "Published work", "Generated Genius AI"]) {
+    for (const gone of ["Dashboard", "Work", "Task Board", "Published work", "Generated Genius AI"]) {
       expect(within(nav()).queryByRole("link", { name: new RegExp(gone) })).toBeNull();
     }
     await user.click(within(nav()).getByRole("button", { name: "Open Video Production" }));
@@ -169,6 +171,25 @@ describe("Sidebar, the rows under a team", () => {
     // No back row, no Plan row, no agents and no labels inside the team.
     for (const gone of ["All teams", "Plan", "Casey Morgan"]) expect(within(nav()).queryByRole("link", { name: gone })).toBeNull();
     for (const gone of ["Business functions", "Agents"]) expect(within(nav()).queryByText(gone)).toBeNull();
+  });
+
+  /** Spec 2026-11-03, section 4: the Work row counts the team's open work products. */
+  it("counts the open work products beside Work", async () => {
+    mockFetch([
+      { path: new RegExp(`^${api(`/companies/${ids.company}/work-products`)}\\?open=true`), body: { items: [workProductItem(), workProductItem({ id: workProductIds.second })] } },
+      ...routes(),
+    ]);
+    globalThis.__hosTestPathname = "/c/acme/teams/video-production/work";
+    renderWithProviders(
+      <ShellProvider>
+        <Sidebar slug="acme" />
+      </ShellProvider>,
+      { company: company() },
+    );
+    const row = await within(nav()).findByRole("link", { name: /^Work/ });
+    expect(row).toHaveAttribute("href", "/c/acme/teams/video-production/work");
+    expect(row).toHaveAttribute("aria-current", "page");
+    await waitFor(() => expect(row).toHaveTextContent("Work2"));
   });
 
   it("counts the open tasks beside Task Board", async () => {

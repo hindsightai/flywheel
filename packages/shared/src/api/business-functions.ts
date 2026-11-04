@@ -89,6 +89,8 @@ export const DeliverableType = z
     maxBytes: z.number().int().positive().nullable(),
     /** True for what leaves the company. False for a type the function only tracks. */
     isDeliverable: z.boolean(),
+    /** The stages one of this type moves through. Null for a type with no stages. The Work page draws a lane per stage. */
+    pipelineId: Id.nullable(),
     createdAt: z.iso.datetime(),
   })
   .meta({ id: "DeliverableType" });

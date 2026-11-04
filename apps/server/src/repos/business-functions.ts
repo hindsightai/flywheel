@@ -47,6 +47,7 @@ export function toDeliverableType(row: DeliverableTypeRow): DeliverableType {
     completedBy: row.completedBy,
     maxBytes: row.maxBytes,
     isDeliverable: row.isDeliverable,
+    pipelineId: row.pipelineId,
     createdAt: row.createdAt.toISOString(),
   };
 }

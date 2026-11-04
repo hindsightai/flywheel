@@ -24,6 +24,7 @@ import {
   Globe,
   Building2,
   LayoutDashboard,
+  LayoutGrid,
   Send,
   SquareKanban,
   type LucideIcon,
@@ -87,15 +88,15 @@ export const RAIL_ITEMS: readonly NavItem[] = [
 ];
 
 /** The rows under one team in the rail. The rail leaves out Waiting on you, because the organization row counts it. */
-export type TeamNavId = "teamDashboard" | "teamWaiting" | "teamBoard" | "teamPublished";
+export type TeamNavId = "teamDashboard" | "teamWork" | "teamWaiting" | "teamBoard" | "teamPublished";
 
 /** Which number the row carries. Null for a row that carries none. */
-export type TeamNavCount = "waiting" | "board" | "published";
+export type TeamNavCount = "work" | "waiting" | "board" | "published";
 
 /**
  * One row under a team.
  *
- * Every team gets the same four rows, so the rows are data and the team supplies the path. A row is dropped
+ * Every team gets the same rows, so the rows are data and the team supplies the path. A row is dropped
  * when the traits say its page is absent: `needsGallery` takes Published work away from a team whose
  * functions review no output, or declare no type that leaves the organization. The menu hides such a page
  * rather than linking to an empty one.
@@ -113,6 +114,7 @@ export interface TeamNavItem {
 
 export const TEAM_ITEMS: readonly TeamNavItem[] = [
   { id: "teamDashboard", icon: LayoutDashboard, segment: "", count: null, needsGallery: false },
+  { id: "teamWork", icon: LayoutGrid, segment: "work", count: "work", needsGallery: false },
   { id: "teamWaiting", icon: CircleAlert, segment: "waiting", count: "waiting", needsGallery: false },
   { id: "teamBoard", icon: SquareKanban, segment: "board", count: "board", needsGallery: false },
   { id: "teamPublished", icon: Send, segment: "published", count: "published", needsGallery: true },

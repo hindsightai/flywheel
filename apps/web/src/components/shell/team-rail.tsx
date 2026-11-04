@@ -31,7 +31,20 @@ function statusDotClass(work: TeamWork): string {
  * closes a team, and the rail keeps that choice while the person moves between pages. The team's agents and
  * its settings are on the team dashboard.
  */
-export function TeamRail({ slug, work, current, collapsed }: { slug: string; work: readonly TeamWork[]; current: string | null; collapsed: boolean }) {
+export function TeamRail({
+  slug,
+  work,
+  current,
+  collapsed,
+  workCounts,
+}: {
+  slug: string;
+  work: readonly TeamWork[];
+  current: string | null;
+  collapsed: boolean;
+  /** The open work products of each team, by team id. A team left out counts none. */
+  workCounts?: ReadonlyMap<string, number> | undefined;
+}) {
   const t = useTranslations("nav");
   const pathname = usePathname();
   // The teams the person opened or closed with the caret. A team not in the map takes the default.
@@ -80,7 +93,7 @@ export function TeamRail({ slug, work, current, collapsed }: { slug: string; wor
                   <span className="min-w-0 flex-1 truncate">{team.team.name}</span>
                 </Link>
               </div>
-              {open ? <TeamRows slug={slug} work={team} pathname={pathname} /> : null}
+              {open ? <TeamRows slug={slug} work={team} pathname={pathname} workCount={workCounts?.get(team.team.id) ?? 0} /> : null}
             </li>
           );
         })}
@@ -100,15 +113,15 @@ export function TeamRail({ slug, work, current, collapsed }: { slug: string; wor
 }
 
 /**
- * The rows under an open team: Dashboard, Task Board, Published work, then one row per business function.
+ * The rows under an open team: Dashboard, Work, Task Board, Published work, then one row per business function.
  *
  * The person's own queue is the Waiting on you row at the top of the rail, so the team has no row for it.
  * Published work is dropped when the traits say no function in the team draws a gallery. A function page
  * leads with its plan, so the plan has no row of its own.
  */
-function TeamRows({ slug, work, pathname }: { slug: string; work: TeamWork; pathname: string }) {
+function TeamRows({ slug, work, pathname, workCount }: { slug: string; work: TeamWork; pathname: string; workCount: number }) {
   const t = useTranslations("nav");
-  const counts: Record<TeamNavCount, number> = { waiting: work.waitingCount, board: work.boardCount, published: work.published.length };
+  const counts: Record<TeamNavCount, number> = { work: workCount, waiting: work.waitingCount, board: work.boardCount, published: work.published.length };
   const rows = TEAM_ITEMS.filter((item) => item.id !== "teamWaiting" && (!item.needsGallery || work.showsGallery));
   // A function named after its team reads the team's words twice under the team's name. The row keeps the rest.
   // The prefix ends at a space, so team "Video" leaves "Videos weekly" whole.

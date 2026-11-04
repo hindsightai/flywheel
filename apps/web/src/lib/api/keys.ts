@@ -222,4 +222,11 @@ export const queryKeys = {
    */
   improvements: (companyId: string) => ["company", companyId, "improvements"] as const,
   functionImprovements: (companyId: string, functionId: string) => ["company", companyId, "business-functions", "one", functionId, "improvements"] as const,
+  /**
+   * Spec 2026-11-03: work products. One prefix, because a move changes the board, the page and the rail count at once.
+   * The filters are in the key, so a filter change is a different query.
+   */
+  workProductsRoot: (companyId: string) => ["company", companyId, "work-products"] as const,
+  workProducts: (companyId: string, filters: unknown) => ["company", companyId, "work-products", "list", filters] as const,
+  workProduct: (companyId: string, workProductId: string) => ["company", companyId, "work-products", "one", workProductId] as const,
 };

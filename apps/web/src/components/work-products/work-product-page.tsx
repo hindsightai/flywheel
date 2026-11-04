@@ -1,0 +1,500 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { Check, ChevronDown, FileText, LayoutGrid } from "lucide-react";
+import { useTranslations } from "next-intl";
+import type { WorkProductActivity, WorkProductDetail, WorkProductStage, WorkProductTask } from "@hindsight-os/shared";
+import {
+  Button,
+  cn,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  Identity,
+  RelativeTime,
+  TaskStatusGlyph,
+  Textarea,
+} from "@hindsight-os/ui";
+import { Link } from "@/i18n/navigation";
+import { ApiClientError } from "@/lib/api/client";
+import { useMoveWorkProduct, useWorkProduct } from "@/lib/api/work-products";
+import { formatDateTime, formatDay } from "@/lib/format";
+import { useTeamWork } from "@/lib/team-work";
+import { PageContainer, PageHeader } from "@/components/app-shell";
+import { useCompany } from "@/components/company-context";
+import { EmptyState } from "@/components/empty-state";
+import { ErrorState } from "@/components/error-state";
+import { CardSkeleton } from "@/components/page-skeleton";
+import { functionHref, reviewHref, teamHref } from "@/components/nav-items";
+import { PulseDot } from "@/components/teams/work-board-page";
+import { fieldRows, isOpenTask, newestFacts, stageSteps, tasksByStage } from "@/components/teams/work-board";
+
+const taskHref = (slug: string, identifier: string): string => `/c/${slug}/tasks/${identifier}`;
+
+/**
+ * One work product's page. Spec 2026-11-03, section 4.
+ *
+ * The stage bar says where it is. The Now box says who works on it now, or what it waits on. Under them: the latest
+ * artifact handed over, the tasks under the stage each one served, and what happened, newest first. The panel on
+ * the right holds its stage, the type's fields, its newest facts and where it came from. A person can move it to
+ * any stage; a move back asks why.
+ */
+export function WorkProductPage({ workProductId }: { workProductId: string }) {
+  const company = useCompany();
+  const t = useTranslations("workProduct");
+  const query = useWorkProduct(company.id, workProductId);
+  const { work } = useTeamWork(company.id);
+
+  if (query.isPending) {
+    return (
+      <PageContainer>
+        <PageHeader title={t("work")} />
+        <CardSkeleton />
+      </PageContainer>
+    );
+  }
+  if (query.error) {
+    return (
+      <PageContainer>
+        <PageHeader title={t("work")} />
+        {query.error instanceof ApiClientError && query.error.status === 404 ? <EmptyState icon={LayoutGrid} title={t("notFound")} description={t("notFoundDetail")} /> : <ErrorState error={query.error} onRetry={() => void query.refetch()} />}
+      </PageContainer>
+    );
+  }
+
+  const item = query.data;
+  const team = work.find((candidate) => candidate.functions.some((fn) => fn.id === item.function.id));
+  const declared = team?.functions.find((fn) => fn.id === item.function.id)?.deliverableTypes.find((type) => type.id === item.type.id)?.fields ?? [];
+  const workHref = team ? teamHref(company.slug, team.team.slug, "work") : undefined;
+
+  return (
+    <PageContainer>
+      <PageHeader title={t("work")} titleHref={workHref} crumbs={[{ label: item.type.label, ...(workHref ? { href: workHref } : {}) }, { label: item.title }]} />
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{t("eyebrow", { type: item.type.label, fn: item.function.name })}</p>
+          <h2 className="mt-1 text-[22px] font-semibold leading-tight text-foreground">{item.title}</h2>
+        </div>
+        <MoveMenu companyId={company.id} item={item} />
+      </div>
+
+      <StageBar item={item} />
+
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
+        <div className="flex min-w-0 flex-col gap-3">
+          <NowBox item={item} slug={company.slug} />
+          <LatestArtifact item={item} slug={company.slug} />
+          <Tasks item={item} slug={company.slug} />
+          <WhatHappened item={item} slug={company.slug} />
+        </div>
+        <Properties item={item} slug={company.slug} declared={declared} />
+      </div>
+    </PageContainer>
+  );
+}
+
+/** The stages in order. A done stage has a check and when it was entered. The current stage stands out. A later stage is muted and names its owner. */
+function StageBar({ item }: { item: WorkProductDetail }) {
+  const t = useTranslations("workProduct");
+  const steps = stageSteps(item.stages, item.stage?.id ?? null, item.activity);
+  if (item.stages.length === 0) return null;
+  const finished = item.sentOutAt !== null || item.closedAt !== null;
+  return (
+    <ol data-testid="stage-bar" className="flex overflow-x-auto rounded-lg border border-border bg-card">
+      {item.stages.map((stage, index) => {
+        const step = steps[index]!;
+        // The last stage of a work product that went out is done, not current: nothing more happens to it.
+        const shown = finished && step.step === "current" ? "done" : step.step;
+        return (
+          <li
+            key={stage.id}
+            data-step={shown}
+            aria-current={step.step === "current" ? "step" : undefined}
+            className={cn("min-w-[120px] flex-1 border-r border-border px-3 py-2.5 last:border-r-0", shown === "current" && "bg-primary/10", shown === "later" && "opacity-60")}
+          >
+            <div className={cn("flex items-center gap-1 text-[12.5px] font-medium", shown === "current" ? "text-primary" : "text-foreground")}>
+              {shown === "done" ? <Check className="size-3.5 shrink-0 text-success" aria-hidden /> : null}
+              <span className="truncate">{stage.name}</span>
+            </div>
+            <div className="mt-0.5 truncate text-[11px] text-muted-foreground">
+              {shown === "later" ? (stage.ownerAgentName ?? " ") : step.enteredAt ? [stage.ownerAgentName, formatDay(step.enteredAt)].filter(Boolean).join(" · ") : (stage.ownerAgentName ?? " ")}
+              {shown === "current" ? ` · ${t("rightNow")}` : null}
+            </div>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/** Who works on it now. With no one on it, what it waits on: the person, a block, the stage owner's open task, or nothing, because it is out. */
+function NowBox({ item, slug }: { item: WorkProductDetail; slug: string }) {
+  const t = useTranslations("workProduct");
+  const open = item.tasks.items.filter(isOpenTask);
+  const waiting = open.find((task) => task.waitsOnPerson) ?? null;
+  const blocked = open.find((task) => task.status === "blocked") ?? null;
+  const stageTask = open.find((task) => task.stageId === item.stage?.id) ?? open[0] ?? null;
+
+  let line: React.ReactNode;
+  let detail: React.ReactNode = null;
+  if (item.workingNow) {
+    line = t("now.working", { name: item.workingNow.agent.name, task: item.workingNow.task.title });
+    detail = (
+      <>
+        <RelativeTime at={item.workingNow.since} prefix={t("now.since")} /> ·{" "}
+        <Link href={taskHref(slug, item.workingNow.task.identifier)} className="font-medium text-primary hover:underline">
+          {item.workingNow.task.identifier}
+        </Link>
+      </>
+    );
+  } else if (item.sentOutAt) {
+    line = t("now.out", { date: formatDay(item.sentOutAt) });
+  } else if (item.closedAt) {
+    line = t("now.closed", { date: formatDay(item.closedAt) });
+  } else if (waiting) {
+    line = t("now.waiting", { task: waiting.title });
+    detail = <TaskLink task={waiting} slug={slug} />;
+  } else if (blocked) {
+    line = t("now.blocked", { task: blocked.title });
+    detail = <TaskLink task={blocked} slug={slug} />;
+  } else if (stageTask) {
+    line = stageTask.assignee?.name ? t("now.open", { name: stageTask.assignee.name, task: stageTask.title }) : t("now.openNobody", { task: stageTask.title });
+    detail = <TaskLink task={stageTask} slug={slug} />;
+  } else {
+    line = t("now.nothing");
+  }
+
+  return (
+    <section data-testid="now-box" className={cn("flex items-start gap-3 rounded-lg border bg-card p-4", waiting && !item.workingNow ? "border-warning/40" : "border-border")}>
+      {item.workingNow ? (
+        <span className="mt-1.5">
+          <PulseDot />
+        </span>
+      ) : null}
+      <div className="min-w-0 flex-1">
+        <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{t("now.label")}</p>
+        <p className="mt-1 text-[14px] font-medium text-foreground">{line}</p>
+        {detail ? <p className="mt-1 text-[12.5px] text-muted-foreground">{detail}</p> : null}
+      </div>
+      {item.workingNow ? <Identity id={item.workingNow.agent.id} name={item.workingNow.agent.name} size="sm" /> : null}
+    </section>
+  );
+}
+
+function TaskLink({ task, slug }: { task: WorkProductTask; slug: string }) {
+  return (
+    <Link href={taskHref(slug, task.identifier)} className="font-medium text-primary hover:underline">
+      {task.identifier}
+    </Link>
+  );
+}
+
+/** The newest artifact handed over. It opens on the review page of the task that handed it over. */
+function LatestArtifact({ item, slug }: { item: WorkProductDetail; slug: string }) {
+  const t = useTranslations("workProduct");
+  const artifact = item.artifacts[0];
+  if (!artifact) return null;
+  const task = artifact.taskId ? item.tasks.items.find((candidate) => candidate.id === artifact.taskId) : undefined;
+  return (
+    <section data-testid="latest-artifact" className="flex items-start gap-3 rounded-lg border border-border bg-card p-4">
+      <FileText className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+      <div className="min-w-0 flex-1">
+        <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{t("latestArtifact")}</p>
+        <p className="mt-1 truncate text-[14px] font-medium text-foreground">{artifact.title}</p>
+        <p className="mt-0.5 text-[12px] text-muted-foreground">
+          {formatDateTime(artifact.createdAt)}
+          {task ? (
+            <>
+              {" · "}
+              <Link href={reviewHref(slug, task.identifier)} className="font-medium text-primary hover:underline">
+                {t("open")}
+              </Link>
+            </>
+          ) : null}
+        </p>
+      </div>
+    </section>
+  );
+}
+
+function Tasks({ item, slug }: { item: WorkProductDetail; slug: string }) {
+  const t = useTranslations("workProduct");
+  const ts = useTranslations("tasks.status");
+  const groups = useMemo(() => tasksByStage(item.stages, item.tasks.items), [item.stages, item.tasks.items]);
+  const entered = useMemo(() => new Map(stageSteps(item.stages, item.stage?.id ?? null, item.activity).map((step) => [step.id, step.enteredAt])), [item.stages, item.stage, item.activity]);
+  const workingTaskId = item.workingNow?.task.id ?? null;
+
+  return (
+    <section className="rounded-lg border border-border bg-card">
+      <header className="flex items-center gap-2 border-b border-border/60 px-4 py-3">
+        <h3 className="text-[14px] font-semibold text-foreground">{t("tasks")}</h3>
+        <span className="text-[12px] text-muted-foreground">{t("tasksDone", { done: item.tasks.done, total: item.tasks.total })}</span>
+      </header>
+      {groups.length === 0 ? (
+        <p className="px-4 py-4 text-[13px] text-muted-foreground">{t("noTasks")}</p>
+      ) : (
+        <div data-testid="task-groups" className="flex flex-col py-1">
+          {groups.map((group) => {
+            const at = group.stage ? entered.get(group.stage.id) : null;
+            return (
+              <div key={group.stage?.id ?? "none"} data-stage-group={group.stage?.id ?? "none"}>
+                <div className="flex items-center gap-2 px-4 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  {group.stage?.name ?? t("noStage")}
+                  {at ? <span className="font-normal normal-case tracking-normal">{formatDay(at)}</span> : null}
+                </div>
+                <ul>
+                  {group.tasks.map((task) => (
+                    <li key={task.id}>
+                      <Link href={taskHref(slug, task.identifier)} data-testid="work-task-row" className="flex items-center gap-3 px-4 py-2 text-[13px] hover:bg-muted/60">
+                        <TaskStatusGlyph status={task.status} label={ts(task.status)} />
+                        <span className="w-[72px] shrink-0 font-mono text-[12px] text-muted-foreground">{task.identifier}</span>
+                        <span className={cn("min-w-0 flex-1 truncate text-foreground", task.id === workingTaskId && "font-medium")}>{task.title}</span>
+                        {task.assignee?.name ? (
+                          <span className="hidden min-w-0 max-w-[160px] items-center gap-1.5 text-[12px] text-muted-foreground sm:flex">
+                            <Identity id={task.assignee.id} name={task.assignee.name} size="xs" />
+                            <span className="truncate">{task.assignee.name}</span>
+                          </span>
+                        ) : null}
+                        <span className="flex w-[84px] shrink-0 items-center justify-end gap-1.5 text-right text-[12px] text-muted-foreground">
+                          {task.id === workingTaskId ? (
+                            <>
+                              <PulseDot />
+                              {t("rightNow")}
+                            </>
+                          ) : (
+                            formatDay(task.completedAt ?? task.createdAt)
+                          )}
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** What happened, newest first: each move, send-back, send-out and close, and where the work product came from. */
+function WhatHappened({ item, slug }: { item: WorkProductDetail; slug: string }) {
+  const t = useTranslations("workProduct");
+  return (
+    <section className="rounded-lg border border-border bg-card">
+      <header className="flex items-center gap-2 border-b border-border/60 px-4 py-3">
+        <h3 className="text-[14px] font-semibold text-foreground">{t("whatHappened")}</h3>
+        <span className="text-[12px] text-muted-foreground">{t("events", { count: item.activity.length })}</span>
+      </header>
+      {item.activity.length === 0 ? (
+        <p className="px-4 py-4 text-[13px] text-muted-foreground">{t("nothingHappened")}</p>
+      ) : (
+        <ol data-testid="work-history" className="flex flex-col gap-3 px-4 py-3">
+          {item.activity.map((event) => (
+            <li key={event.id} className="grid grid-cols-[112px_minmax(0,1fr)] gap-3 text-[13px]">
+              <span className="text-[12px] tabular-nums text-muted-foreground">{formatDateTime(event.createdAt)}</span>
+              <div className="min-w-0">
+                <p className="text-foreground">
+                  <EventLine event={event} source={item.source} />
+                  {event.task && event.kind !== "created" ? (
+                    <>
+                      {" "}
+                      <Link href={taskHref(slug, event.task.identifier)} className="font-mono text-[12px] text-primary hover:underline">
+                        {event.task.identifier}
+                      </Link>
+                    </>
+                  ) : null}
+                </p>
+                {event.note ? <p className="mt-0.5 whitespace-pre-wrap text-[12.5px] text-muted-foreground">{event.note}</p> : null}
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}
+
+function EventLine({ event, source }: { event: WorkProductActivity; source: WorkProductDetail["source"] }) {
+  const t = useTranslations("workProduct.event");
+  const who = event.actor?.name ?? null;
+  const stage = event.toStage?.name ?? "";
+  switch (event.kind) {
+    case "created":
+      if (event.task) return <>{t("createdByTask", { task: event.task.identifier })}</>;
+      if (source === "external") return <>{t("createdOutside")}</>;
+      if (source === "routine") return <>{t("createdByRoutine")}</>;
+      return <>{who ? t("createdBy", { name: who }) : t("created")}</>;
+    case "moved":
+      return <>{who ? t("movedBy", { name: who, stage }) : t("moved", { stage })}</>;
+    case "sent_back":
+      return <>{who ? t("sentBackBy", { name: who, stage }) : t("sentBack", { stage })}</>;
+    case "sent_out":
+      return <>{t("sentOut")}</>;
+    case "closed":
+      return <>{t("closed")}</>;
+    case "fields_changed":
+      return <>{who ? t("changedBy", { name: who }) : t("changed")}</>;
+  }
+}
+
+/** Where the work product came from, for the About block. */
+function createdBy(item: WorkProductDetail, words: { outside: string; routine: string; unknown: string }): { text: string; task: string | null } {
+  const created = item.activity.find((event) => event.kind === "created");
+  if (created?.task) return { text: created.task.identifier, task: created.task.identifier };
+  if (item.source === "external") return { text: words.outside, task: null };
+  if (item.source === "routine") return { text: words.routine, task: null };
+  return { text: created?.actor?.name ?? words.unknown, task: null };
+}
+
+function Properties({ item, slug, declared }: { item: WorkProductDetail; slug: string; declared: Parameters<typeof fieldRows>[1] }) {
+  const t = useTranslations("workProduct");
+  const fields = fieldRows(item.fields, declared, t("yes"), t("no"));
+  const facts = newestFacts(item.facts.length > 0 ? item.facts : item.latestFacts);
+  const origin = createdBy(item, { outside: t("fromOutside"), routine: t("aRoutine"), unknown: t("unknown") });
+  return (
+    <aside data-testid="work-properties" className="flex h-fit flex-col gap-3 rounded-lg border border-border bg-card p-4 text-[13px]">
+      <PropertyBlock title={t("props.workProduct")}>
+        <Row label={t("props.stage")}>{item.stage?.name ?? t("noStage")}</Row>
+        <Row label={t("props.beingWorked")}>
+          {item.workingNow ? (
+            <span className="flex items-center gap-1.5">
+              <Identity id={item.workingNow.agent.id} name={item.workingNow.agent.name} size="xs" />
+              {item.workingNow.agent.name}
+            </span>
+          ) : (
+            <span className="text-muted-foreground">{t("props.noOne")}</span>
+          )}
+        </Row>
+        <Row label={t("props.waitingOnYou")}>{item.flags.waitingOnYou ? t("yes") : t("no")}</Row>
+      </PropertyBlock>
+      {fields.length > 0 ? (
+        <PropertyBlock title={item.type.label}>
+          {fields.map((row) => (
+            <Row key={row.name} label={row.label}>
+              <span className="break-words">{row.text}</span>
+            </Row>
+          ))}
+        </PropertyBlock>
+      ) : null}
+      <PropertyBlock title={t("props.afterOut")}>
+        {facts.length === 0 ? (
+          <p className="text-muted-foreground">{t("props.noFacts")}</p>
+        ) : (
+          facts.map((fact) => (
+            <Row key={fact.id} label={fact.measureName}>
+              <span className="tabular-nums">{fact.value.toLocaleString("en-US")}</span>
+            </Row>
+          ))
+        )}
+      </PropertyBlock>
+      <PropertyBlock title={t("props.about")}>
+        <Row label={t("props.function")}>
+          <Link href={functionHref(slug, item.function.slug)} className="text-primary hover:underline">
+            {item.function.name}
+          </Link>
+        </Row>
+        <Row label={t("props.createdBy")}>
+          {origin.task ? (
+            <Link href={taskHref(slug, origin.task)} className="font-mono text-[12px] text-primary hover:underline">
+              {origin.text}
+            </Link>
+          ) : (
+            origin.text
+          )}
+        </Row>
+        <Row label={t("props.created")}>{formatDay(item.createdAt)}</Row>
+      </PropertyBlock>
+    </aside>
+  );
+}
+
+function PropertyBlock({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1.5 border-b border-border/60 pb-3 last:border-b-0 last:pb-0">
+      <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{title}</p>
+      {children}
+    </div>
+  );
+}
+
+function Row({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex items-start justify-between gap-3">
+      <span className="shrink-0 text-muted-foreground">{label}</span>
+      <span className="min-w-0 text-right text-foreground">{children}</span>
+    </div>
+  );
+}
+
+/**
+ * Move to a stage. A later stage moves at once; the server refuses one with no edge from the current stage. An
+ * earlier stage is a send-back, so it asks for a note first.
+ */
+function MoveMenu({ companyId, item }: { companyId: string; item: WorkProductDetail }) {
+  const t = useTranslations("workProduct.move");
+  const move = useMoveWorkProduct(companyId);
+  const [back, setBack] = useState<WorkProductStage | null>(null);
+  const [note, setNote] = useState("");
+  const finished = item.sentOutAt !== null || item.closedAt !== null;
+  if (item.stages.length === 0 || finished) return null;
+  const current = item.stage?.position ?? -1;
+  const others = item.stages.filter((stage) => stage.id !== item.stage?.id);
+
+  const send = (stage: WorkProductStage, withNote?: string) =>
+    move.mutate(
+      { workProductId: item.id, move: { stageId: stage.id, ...(withNote ? { note: withNote } : {}) } },
+      {
+        onSuccess: () => {
+          setBack(null);
+          setNote("");
+        },
+      },
+    );
+
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="outline" size="sm" disabled={move.isPending}>
+            {t("button")}
+            <ChevronDown className="size-3.5" aria-hidden />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          {others.map((stage) => (
+            <DropdownMenuItem key={stage.id} onSelect={() => (stage.position < current ? setBack(stage) : send(stage))}>
+              <span className="flex-1">{stage.name}</span>
+              {stage.position < current ? <span className="text-[11px] text-muted-foreground">{t("back")}</span> : null}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <Dialog open={back !== null} onOpenChange={(open) => (open ? null : setBack(null))}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("backTitle", { stage: back?.name ?? "" })}</DialogTitle>
+            <DialogDescription>{t("backDetail")}</DialogDescription>
+          </DialogHeader>
+          <Textarea aria-label={t("note")} value={note} onChange={(event) => setNote(event.target.value)} rows={4} />
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setBack(null)}>
+              {t("cancel")}
+            </Button>
+            <Button disabled={note.trim() === "" || move.isPending} onClick={() => back && send(back, note.trim())}>
+              {t("sendBack")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}

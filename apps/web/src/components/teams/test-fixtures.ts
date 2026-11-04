@@ -61,6 +61,7 @@ export const deliverableType = (overrides: Partial<DeliverableType> = {}): Deliv
   completedBy: "publish",
   maxBytes: null,
   isDeliverable: true,
+  pipelineId: null,
   createdAt: at,
   ...overrides,
 });

@@ -1,11 +1,13 @@
 "use client";
 
+import { useMemo } from "react";
 import { Search, Settings } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { cn } from "@hindsight-os/ui";
 import { Link, usePathname } from "@/i18n/navigation";
 import { setPaletteOpen } from "@/lib/palette-store";
 import { useWaiting } from "@/lib/api/teams";
+import { useWorkProducts } from "@/lib/api/work-products";
 import { useTeamWork, waitingOnPerson } from "@/lib/team-work";
 import { useCompanyMaybe } from "@/components/company-context";
 import { companyHref, RAIL_ITEMS, teamOfPath, type NavItem } from "@/components/nav-items";
@@ -33,6 +35,17 @@ export function Sidebar({ slug, runningCount = 0 }: { slug: string; runningCount
   // What the person owes, counted from the list the Waiting on you row opens. The two can never disagree.
   const queue = useWaiting(company?.id ?? "");
   const needsYou = waitingOnPerson(queue.data, { kind: "organization" }).count;
+  // The Work row of each team counts its open work products. One request for the organization, split by function.
+  const openWork = useWorkProducts(company?.id ?? "", { open: true, limit: 500 }, company !== null);
+  const workCounts = useMemo(() => {
+    const teamOfFunction = new Map(work.flatMap((entry) => entry.functions.map((fn) => [fn.id, entry.team.id] as const)));
+    const counts = new Map<string, number>();
+    for (const item of openWork.data?.items ?? []) {
+      const teamId = teamOfFunction.get(item.function.id);
+      if (teamId) counts.set(teamId, (counts.get(teamId) ?? 0) + 1);
+    }
+    return counts;
+  }, [work, openWork.data]);
 
   // The team the path is inside. A function page names its function, and the team that holds it is open.
   const place = teamOfPath(slug, pathname);
@@ -82,7 +95,7 @@ export function Sidebar({ slug, runningCount = 0 }: { slug: string; runningCount
         {company ? (
           <>
             <RailSeparator />
-            <TeamRail slug={slug} work={work} current={teamSlug} collapsed={collapsed} />
+            <TeamRail slug={slug} work={work} current={teamSlug} collapsed={collapsed} workCounts={workCounts} />
           </>
         ) : null}
         <div className="flex-1" />
