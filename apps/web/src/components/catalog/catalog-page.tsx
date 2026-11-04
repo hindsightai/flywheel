@@ -13,6 +13,7 @@ import { useBusinessFunctions, useTeams } from "@/lib/api/teams";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
+import { CopySetupPrompt } from "@/components/catalog/copy-setup-prompt";
 import { OrganizationBar } from "@/components/catalog/organization-bar";
 import { SolutionCard } from "@/components/catalog/solution-card";
 import { catalogHref, teamHref } from "@/components/nav-items";
@@ -113,7 +114,10 @@ export function CatalogPage({ organizationSlug }: { organizationSlug: string }) 
         <OrganizationBar organization={organization} />
         {/* The opening: what the catalog is for. No marketing bar; this is inside the product. */}
         <header>
-          <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-primary">{t("heading")}</div>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-primary">{t("heading")}</div>
+            <CopySetupPrompt />
+          </div>
           <h1 className="mt-3 text-[38px] font-semibold leading-[1.08] tracking-[-0.03em] text-foreground">{t("hero")}</h1>
           <p className="mt-3 max-w-[62ch] text-[14.5px] leading-[1.55] text-muted-foreground">{t("heroDetail")}</p>
         </header>

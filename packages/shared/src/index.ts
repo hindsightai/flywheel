@@ -1,4 +1,5 @@
 export * from "./api/health";
+export * from "./api/setup-prompt";
 export * from "./api/errors";
 export * from "./api/instance-settings";
 export * from "./api/users";

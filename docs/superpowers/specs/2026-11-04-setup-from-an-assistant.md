@@ -1,6 +1,7 @@
 # Setup from an assistant
 
-Date: 2026-11-04. Status: draft for Chris to review. Nothing is built.
+Date: 2026-11-04. Status: approved by Chris on 2026-11-04 and built. Questions Q1 to Q3 are still open. The build
+uses the defaults this spec states: the catalog page only, the assistant asks each question, and no activity mark.
 
 ## 1. What this is for
 
@@ -67,7 +68,8 @@ HTML for a person. No sign-in. The page reads no organization data, so it can be
 
 - It follows `CLAUDE.md` "Writing". It names no domain and gives no example answers to copy.
 - It names routes and body fields. It does not copy the OpenAPI schemas. It links to `/openapi.json` for them.
-- Its routes come from the same constants the server registers, so a renamed route breaks a test.
+- Its routes are listed once, in `SETUP_PAGE_ROUTES` (`apps/server/src/services/setup-page.ts`). A test fails when
+  one of them is not in `/openapi.json`.
 - It says which steps need the person: picking the entry, every answer, every tool connection.
 
 ## 4. "Copy setup prompt"

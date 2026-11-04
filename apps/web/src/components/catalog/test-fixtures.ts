@@ -174,6 +174,7 @@ export function catalogRoutes(options: { summaries?: SolutionSummary[]; solution
   const connectors = options.connectors ?? {};
   return [
     { path: api("/solutions"), body: { items: summaries } },
+    { path: api("/setup-prompt"), body: { setupUrl: "http://localhost:4800/setup.md" } },
     ...solutions.map((entry) => ({ path: api(`/solutions/${entry.key}`), body: entry })),
     // The catalog is a page of its own and resolves the organization itself, so the list is part of its fixture.
     { path: api("/companies"), body: { items: [company()] } },

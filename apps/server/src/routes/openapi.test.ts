@@ -440,6 +440,8 @@ describe("OpenAPI document", () => {
       "/api/v1/plugins/{id}/logs",
       "/api/v1/plugins/{id}/restart",
       "/api/v1/plugins/{id}/upgrade",
+      // The address of the setup page an assistant follows (`routes/setup-page.ts`).
+      "/api/v1/setup-prompt",
       "/api/v1/solutions",
       "/api/v1/solutions/{key}",
       // Pick it without naming an organization: the server finds the install's one, or makes it.
@@ -901,6 +903,7 @@ describe("OpenAPI document", () => {
       "SecretRef",
       "SetTaskLabels",
       "SetupAsk",
+      "SetupPrompt",
       "SidebarBadges",
       "Skill",
       "SkillAgentsPut",

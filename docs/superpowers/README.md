@@ -1,6 +1,6 @@
 # What is live here
 
-One plan. Ten specs. Three mocks. Everything else is in `archive/`.
+One plan. Eleven specs. Three mocks. Everything else is in `archive/`.
 
 | File | What it is |
 | --- | --- |
@@ -13,6 +13,7 @@ One plan. Ten specs. Three mocks. Everything else is in `archive/`.
 | `specs/2026-10-30-hotsauce-ui-walkthrough.md` | Every screen walked. Findings B1 to B19, P1 to P31, T1 to T14. |
 | `specs/2026-10-30-battlecards-hotsauce-vs-paperclip.md` | Run two and its section 11. The archived plan `2026-10-30-a-team-that-runs-on-day-one.md` acted on it. |
 | `specs/2026-10-30-paperclip-vs-hotsauce-one-job.md` | The earlier walk. Defects D1 to D15, all landed by the archived mocks plan. |
+| `specs/2026-11-04-setup-from-an-assistant.md` | `GET /setup.md` and "Copy setup prompt": how an assistant such as Claude Code sets up a team through the API. |
 | `specs/2026-10-28-the-ux-we-are-building.md` | The rules. Section 6 must hold. |
 | `specs/2026-10-28-the-solution-catalog.md` | What a catalog entry contains. |
 | `specs/mocks/day-zero.html` | Setup, six screens. |

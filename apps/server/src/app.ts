@@ -67,6 +67,7 @@ import { lookbackRoutes } from "./routes/lookbacks";
 import { kpiRoutes } from "./routes/kpis";
 import { harnessRoutes } from "./routes/harnesses";
 import { healthRoutes, type HealthDeps } from "./routes/health";
+import { setupPageRoutes } from "./routes/setup-page";
 import { inboxRoutes } from "./routes/inbox";
 import { interactionRoutes } from "./routes/interactions";
 import { artifactRoutes } from "./routes/artifacts";
@@ -847,6 +848,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.use("/api/v1/companies/:companyId/*", companyCapabilityGuard({ db: deps.db, principal, tenancy: slots.TENANCY, isRegistered: (method, path) => registered.is?.(method, path) ?? false }));
 
   app.route("/", healthRoutes(config, deps));
+  app.route("/", setupPageRoutes(config));
   app.route("/", instanceRoutes({ db: deps.db, instance, principal, provides }));
   app.route("/", meRoutes({ db: deps.db, principal, tenancy: slots.TENANCY }));
   app.route("/", harnessRoutes({ harnesses, claudeLogin, secrets }));

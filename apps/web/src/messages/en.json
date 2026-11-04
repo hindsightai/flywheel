@@ -3905,7 +3905,16 @@
     "slotUnlocks": "It unlocks: {unlocks}",
     "slotFallback": "Until you connect it: {fallback}",
     "deliveryLine": "{kind}. The lead picks this in the plan.",
-    "deliveryFallback": "With no tool of this kind, the team hands over each finished piece for you to paste or publish."
+    "deliveryFallback": "With no tool of this kind, the team hands over each finished piece for you to paste or publish.",
+    "setupPrompt": {
+      "open": "Copy setup prompt",
+      "title": "Set up a team with your assistant",
+      "detail": "Paste this into an assistant that can run commands, such as Claude Code or Codex. It asks you each setup question and sends your answers. You still pick the team and connect each tool.",
+      "sentence": "Set up Hotsauce for me. Follow the steps at {url}. Ask me each question and send only my answers. I connect each tool myself.",
+      "copy": "Copy",
+      "copied": "Copied. Paste it into your assistant.",
+      "copyFailed": "The browser did not allow the copy. Select the text and copy it."
+    }
   },
   "workBoard": {
     "title": "Work",

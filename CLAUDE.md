@@ -11,7 +11,7 @@ steady growth. The agents chose what to try, measured it, and kept what works.
 
 Before you plan, write code, or judge whether a screen is right, read, in this order:
 
-- `docs/superpowers/README.md`: what is live. One plan, ten specs, three mocks.
+- `docs/superpowers/README.md`: what is live. One plan, eleven specs, three mocks.
 - `docs/superpowers/plans/2026-10-31-teams-that-learn.md`: the plan. Work from it and nothing else.
 - `docs/superpowers/specs/2026-10-31-data-strategy.md`: what the plan builds and why. Five things hold all the data
   a person needs: mission, rules, agents, tasks and memory.
