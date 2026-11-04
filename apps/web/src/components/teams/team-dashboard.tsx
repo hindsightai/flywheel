@@ -339,8 +339,8 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
             />
           ) : (
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-              {publishedShown.map((item: WorkProductListItem) => (
-                <SentOutCard key={item.id} slug={company.slug} item={item} fn={functionOf(item.function.id)} />
+              {publishedShown.map((item: WorkProductListItem, index: number) => (
+                <SentOutCard key={item.id} slug={company.slug} item={item} fn={functionOf(item.function.id)} index={index} />
               ))}
             </div>
           )}

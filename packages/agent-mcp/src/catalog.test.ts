@@ -33,7 +33,7 @@ describe("tool catalog", () => {
   it("lists the P2 tool set with unique names, each with a declared claim set and a side-effect class", () => {
     expect(CATALOG.map((t) => t.name)).toEqual([
       "me", "inbox", "list_agents", "get_agent", "list_tasks", "get_task", "get_task_context", "list_comments", "list_documents", "get_document", "list_document_revisions", "list_projects", "get_project",
-      "create_task", "update_task", "create_work_product", "move_work_product", "list_work_products", "get_work_product", "update_work_product", "checkout_task", "release_task", "add_comment", "report_progress", "upsert_document", "hand_over", "suggest_tasks", "request_review", "block_task", "set_dependencies", "schedule_wake", "reassign_task", "hire_agent", "ask_user_questions", "request_approval",
+      "create_task", "update_task", "create_work_product", "move_work_product", "list_work_products", "get_work_product", "update_work_product", "read_deliverable", "write_deliverable", "checkout_task", "release_task", "add_comment", "report_progress", "upsert_document", "hand_over", "suggest_tasks", "request_review", "block_task", "set_dependencies", "schedule_wake", "reassign_task", "hire_agent", "ask_user_questions", "request_approval",
       "request_credential", "request_access", "list_connections",
       "company_status", "task_history", "run_transcript", "plan_tree", "supervisor_log",
       "wake_agent", "pause_agent", "resume_agent", "clear_agent_error", "cancel_run", "retry_run", "force_release", "raise_budget", "raise_agent_budget", "record_finding",
@@ -478,6 +478,24 @@ describe("work products and their tasks", () => {
     await tool("get_work_product").call({ workProductId: "wp1" }, api, env);
     expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual(["GET /api/v1/agents/me/work-products?functionId=f1&open=true", "GET /api/v1/agents/me/work-products", "GET /api/v1/agents/me/work-products/wp1"]);
     expect(list.sideEffect).toBe("read");
+  });
+
+  it("reads and writes a work product's deliverable at the agent door", async () => {
+    const { calls, api } = record();
+    const read = tool("read_deliverable");
+    const write = tool("write_deliverable");
+    await read.call(z.object(read.input).parse({}), api, env);
+    await read.call(z.object(read.input).parse({ workProductId: "wp1", revision: 2 }), api, env);
+    await write.call(z.object(write.input).parse({ body: "Text", note: "Added the second section.", title: null }), api, env);
+    expect(calls).toEqual([
+      { method: "GET", path: "/api/v1/agents/me/deliverable" },
+      { method: "GET", path: "/api/v1/agents/me/deliverable?workProductId=wp1&revision=2" },
+      { method: "PUT", path: "/api/v1/agents/me/deliverable", body: { body: "Text", note: "Added the second section." } },
+    ]);
+    expect(read.sideEffect).toBe("read");
+    expect(write.sideEffect).toBe("write");
+    expect(write.description).toContain("Read the deliverable first");
+    expect(() => z.object(write.input).parse({ body: "Text" })).toThrow();
   });
 
   it("merges field values into a work product, and sends only what is set", async () => {

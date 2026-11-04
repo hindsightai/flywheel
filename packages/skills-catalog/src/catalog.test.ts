@@ -40,13 +40,24 @@ describe("the shipped skills", () => {
    */
   it("teach that a done task moves the work product, and that nobody reassigns a task to hand it on", () => {
     const deliverable = shippedSkills().find((skill) => skill.slug === "working-a-deliverable")!;
-    expect(String(deliverable.frontmatter.version)).toBe("12");
+    expect(String(deliverable.frontmatter.version)).toBe("13");
     const body = deliverable.files[0]!.body;
     expect(body).toContain("A task is one step of a work product. A task has a status and no stage.");
     expect(body).toContain("When your task is the last open task of the work product, done moves the work product.");
     expect(body).toContain("Do not reassign your task to hand the work on.");
     expect(body).toContain("A new work product starts in the first stage of its type. That stage opens a task for its owner.");
     expect(body).toContain("Create a work product when the plan or a finding calls for a new deliverable.");
+  });
+
+  it("teach that each stage reads the deliverable document first and writes its result there as a new version", () => {
+    const body = shippedSkills().find((skill) => skill.slug === "working-a-deliverable")!.files[0]!.body;
+    expect(body).toContain("Read the deliverable with `read_deliverable` before you start your step.");
+    expect(body).toContain("Write your stage's result with `write_deliverable`. Send the whole text");
+    expect(body).toContain("Do not write the result into a task document and copy it later.");
+    const review = shippedSkills().find((skill) => skill.slug === "review-protocol")!;
+    expect(String(review.frontmatter.version)).toBe("5");
+    expect(review.files[0]!.body).toContain("The work is the deliverable document. Read it with `read_deliverable`.");
+    expect(review.files[0]!.body).toContain("Do not copy the text into a task document or a comment to review it.");
   });
 
   it("teach a send-back as a move to an earlier stage with a reason, before the agent's own done", () => {
@@ -84,14 +95,14 @@ describe("the shipped skills", () => {
   /** Run six, fault 8: a sweep with nothing to sweep asked the person to review its empty report. */
   it("teach that a check with nothing to do closes without a review", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "review-protocol")!;
-    expect(String(skill.frontmatter.version)).toBe("4");
+    expect(String(skill.frontmatter.version)).toBe("5");
     expect(skill.files[0]!.body).toContain("A check that found nothing to do needs no review.");
   });
 
   /** Part 8: a step another agent does on its own inputs is a child task, and the child names those inputs. */
   it("teach a child task per step, with its inputs named, and a step of a work product that names it", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "delegation-and-handoffs")!;
-    expect(String(skill.frontmatter.version)).toBe("6");
+    expect(String(skill.frontmatter.version)).toBe("7");
     const body = skill.files[0]!.body;
     expect(body).toContain("Give `workProductId` when you create it.");
     expect(body).toContain("Name each input document by its key and the task that holds it by its identifier.");

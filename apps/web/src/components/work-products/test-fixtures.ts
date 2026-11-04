@@ -35,6 +35,7 @@ export const workProductItem = (overrides: Partial<WorkProductListItem> = {}): W
   workingNow: null,
   flags: { waitingOnYou: false, blocked: false, blockedReason: null },
   latestFacts: [],
+  preview: null,
   ...overrides,
 });
 
@@ -75,6 +76,7 @@ export const workProductDetail = (overrides: Partial<WorkProductDetail> = {}): W
     ],
     artifacts: [],
     facts: [],
+    deliverable: null,
     ...overrides,
   };
 };

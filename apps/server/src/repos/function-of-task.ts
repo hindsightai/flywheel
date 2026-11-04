@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, sql } from "drizzle-orm";
-import { agents, businessFunctions, deliverableTypes, kpis, measures, pipelineStages, pipelineTransitions, routineRuns, routines, tasks, teams, workProducts, type Executor } from "@hindsight-os/db";
-import { findSolution, type MeasureUnit } from "@hindsight-os/shared";
+import { agents, businessFunctions, deliverableTypes, documentRevisions, documents, kpis, measures, pipelineStages, pipelineTransitions, routineRuns, routines, tasks, teams, workProducts, type Executor } from "@hindsight-os/db";
+import { findSolution, WORK_PRODUCT_DELIVERABLE_KEY, type MeasureUnit } from "@hindsight-os/shared";
 import { COUNTS } from "./facts";
 
 export interface FunctionOfTask {
@@ -122,6 +122,8 @@ export interface WorkProductOfTask {
   stages: Array<{ name: string; owner: string | null }>;
   done: DoneOnTask;
   resolution: string | null;
+  /** The work product's deliverable document: its current version and that version's note. Null before the first write. */
+  deliverable: { version: number; note: string | null } | null;
 }
 
 /**
@@ -165,6 +167,12 @@ export async function workProductOfTask(db: Executor, companyId: string, taskId:
     else if (next) done = { kind: "moves", to: next.name };
   }
   const nameOf = (stageId: string | null) => stages.find((stage) => stage.id === stageId)?.name ?? null;
+  const [deliverable] = await db
+    .select({ version: documentRevisions.revisionNumber, note: documentRevisions.summary })
+    .from(documents)
+    .innerJoin(documentRevisions, eq(documentRevisions.id, documents.currentRevisionId))
+    .where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, "work_product"), eq(documents.ownerId, row.id), eq(documents.key, WORK_PRODUCT_DELIVERABLE_KEY)))
+    .limit(1);
   return {
     id: row.id,
     title: row.title,
@@ -177,6 +185,7 @@ export async function workProductOfTask(db: Executor, companyId: string, taskId:
     stages: stages.map((stage) => ({ name: stage.name, owner: stage.owner ?? null })),
     done,
     resolution: row.resolution,
+    deliverable: deliverable ?? null,
   };
 }
 

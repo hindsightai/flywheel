@@ -1,0 +1,1 @@
+ALTER TYPE "hindsight_os"."document_owner_kind" ADD VALUE 'work_product';

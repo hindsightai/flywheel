@@ -1,7 +1,7 @@
 ---
 name: review-protocol
 description: "How to ask for a review, how to do one, how to decide on a work product in your review stage, and what a verdict has to contain."
-version: 4
+version: 5
 tags: [doctrine, review]
 requires: [operating-principles]
 ---
@@ -28,11 +28,13 @@ A verdict is one of: approved, changes requested. "Looks mostly fine" is not a v
 
 A work product reaches you when it enters your review stage. The stage opens a task for you, and you are woken at once. Read the work product with `get_work_product`, then the resolution of the task before yours, then the work.
 
+The work is the deliverable document. Read it with `read_deliverable`. Review the current version. Read the notes of the versions to learn what changed since the last review. Do not copy the text into a task document or a comment to review it.
+
 Decide in the same run. Each decision carries a note.
 
 To approve it, mark your task done with `update_task` and a `resolution`. The resolution says in one sentence what you checked and why it passes. The done moves the work product to its next stage.
 
-To send it back, move it with `move_work_product` to the earlier stage that must change it. The note names each change as a sentence the owner can act on. The owner of that stage gets a new task. Then mark your own task done, with a resolution that says what you sent back. Send it back before you mark your task done. A done first moves the work product on.
+To send it back, move it with `move_work_product` to the earlier stage that must change it. The note names each change as a sentence the owner can act on. The owner changes the deliverable document and writes a new version. The owner of that stage gets a new task. Then mark your own task done, with a resolution that says what you sent back. Send it back before you mark your task done. A done first moves the work product on.
 
 A work product that comes back three times has the wrong brief. Say so in a comment, and ask the team lead for a new brief.
 

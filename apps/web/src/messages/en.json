@@ -2375,6 +2375,10 @@
         "done": "{agent} updated a work product",
         "tried": "{agent} tried to update a work product"
       },
+      "writeDeliverable": {
+        "done": "{agent} wrote a new version of a deliverable",
+        "tried": "{agent} tried to write a new version of a deliverable"
+      },
       "checkoutTask": {
         "done": "{agent} checked out {task}",
         "tried": "{agent} tried to check out {task}"
@@ -3958,6 +3962,8 @@
       "newer": "Newer version",
       "handedOverBy": "{name} handed it over on {date}.",
       "handedOver": "Handed over on {date}.",
+      "writtenBy": "{name} wrote this version on {date}.",
+      "written": "Written on {date}.",
       "out": "Out since {date}.",
       "notYet": "{name} has not handed over a version yet.",
       "notYetNobody": "No one has handed over a version yet."

@@ -27,7 +27,7 @@ export const actorKind = hos.enum("actor_kind", ["agent", "user", "system"]);
 export const agentRole = hos.enum("agent_role", ["ceo", "cto", "cmo", "cfo", "security", "engineer", "designer", "pm", "qa", "devops", "researcher", "general", "supervisor"]);
 // `draft` stays: dropping a Postgres enum value needs a type rebuild. Migration 0001 cleared the rows and nothing writes it.
 export const agentStatus = hos.enum("agent_status", ["draft", "active", "paused", "retired", "pending_approval"]);
-export const documentOwnerKind = hos.enum("document_owner_kind", ["company", "agent", "task", "routine", "pipeline"]);
+export const documentOwnerKind = hos.enum("document_owner_kind", ["company", "agent", "task", "routine", "pipeline", "work_product"]);
 export const documentFormat = hos.enum("document_format", ["markdown"]);
 export const projectStatus = hos.enum("project_status", ["planned", "active", "completed", "cancelled"]);
 /** D5: how a project is scheduled. `asap` is the default; `by_date` holds a day the world fixed; `recurring` repeats. */
@@ -405,6 +405,8 @@ export const documentRevisions = hos.table(
     summary: text("summary"),
     /** The run that wrote the revision, when an agent did. */
     runId: uuid("run_id"),
+    /** The task the revision was written for. A work product's deliverable names the task of each version. */
+    taskId: uuid("task_id").references((): AnyPgColumn => tasks.id, { onDelete: "set null" }),
     createdAt: createdAt(),
   },
   (t) => [

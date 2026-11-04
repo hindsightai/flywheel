@@ -1,5 +1,6 @@
 import { businessFunctions, deliverableTypes, newId, workProducts, type Database, type Executor } from "@hindsight-os/db";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { WORK_PRODUCT_DELIVERABLE_KEY, type WorkProductDeliverable } from "@hindsight-os/shared";
 import type { Actor, AgentInbox, AgentMe, Artifact, DocumentDetail, DocumentOwnerKind, QueuedComment, QueuedCommentCreate, Task, TaskCheckout, TaskComment, TaskDetail, WakeupResult, WorkProductDetail, WorkProductList } from "@hindsight-os/shared";
 import type { AgentPrincipal, RequestActor } from "../auth/current-actor";
 import { toActor } from "../db/actors";
@@ -121,6 +122,24 @@ export interface ListWorkProductsInput {
   typeKey?: string | undefined;
   open?: boolean | undefined;
   limit: number;
+}
+
+/** What `read_deliverable` and `write_deliverable` answer. `deliverable` is null until the first write. */
+export interface DeliverableRead {
+  workProductId: string;
+  workProductTitle: string;
+  deliverable: WorkProductDeliverable | null;
+}
+
+/** The `PUT /agents/me/deliverable` body (routes/agent-me.ts WriteDeliverableBody). */
+export interface WriteDeliverableInput {
+  /** Omitted: the work product of the run's task. */
+  workProductId?: string | undefined;
+  /** Used on the first write only. Omitted: the work product's title. */
+  title?: string | undefined;
+  body: string;
+  /** One line: what changed in this version. */
+  note: string;
 }
 
 /** Part 4: the refusal a root task nobody asked for gets without `moves`. */
@@ -259,19 +278,66 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
    * Who moves a work product: the owner of its stage, the lead of its function, or an agent that holds one of its
    * open tasks. Run five's Writer moved a card through the Watcher's stage, so anybody else is refused.
    */
-  async function assertMayMove(p: AgentPrincipal, workProduct: { id: string; companyId: string; businessFunctionId: string; stageId: string | null; typeId: string }): Promise<void> {
-    if ((await leadOfFunction(db, p.companyId, workProduct.businessFunctionId)) === p.agentId) return;
+  /**
+   * The agents that may change a work product: the team lead, the owner of its stage, and an agent with an open task
+   * of it. Moving it and writing its deliverable both ask this.
+   */
+  async function mayChange(p: AgentPrincipal, workProduct: { id: string; businessFunctionId: string; stageId: string | null; typeId: string }): Promise<{ allowed: boolean; stage: { name: string; ownerAgentId: string | null } | undefined }> {
     const type = await findDeliverableType(db, p.companyId, workProduct.typeId);
     const stages = type?.pipelineId ? await stagesOfType(db, type.pipelineId) : [];
     const stage = stages.find((candidate) => candidate.id === workProduct.stageId);
-    if (stage?.ownerAgentId === p.agentId) return;
+    if ((await leadOfFunction(db, p.companyId, workProduct.businessFunctionId)) === p.agentId) return { allowed: true, stage };
+    if (stage?.ownerAgentId === p.agentId) return { allowed: true, stage };
     const open = await openTasksOf(db, p.companyId, workProduct.id);
     if (open.length > 0) {
       const held = await Promise.all(open.map((task) => findTask(db, p.companyId, task.id)));
-      if (held.some((task) => task?.assigneeKind === "agent" && task.assigneeId === p.agentId)) return;
+      if (held.some((task) => task?.assigneeKind === "agent" && task.assigneeId === p.agentId)) return { allowed: true, stage };
     }
+    return { allowed: false, stage };
+  }
+
+  async function assertMay(p: AgentPrincipal, workProduct: { id: string; businessFunctionId: string; stageId: string | null; typeId: string }, act: string): Promise<void> {
+    const { allowed, stage } = await mayChange(p, workProduct);
+    if (allowed) return;
     const owner = stage?.ownerAgentId ? ((await findAgent(db, p.companyId, stage.ownerAgentId))?.name ?? "its owner") : null;
-    throw new ForbiddenError(owner && stage ? `${stage.name} belongs to ${owner}. Only ${owner}, the team lead or an agent with an open task of it moves it.` : "Only the team lead or an agent with an open task of it moves it.", { code: "forbidden", workProductId: workProduct.id });
+    throw new ForbiddenError(owner && stage ? `${stage.name} belongs to ${owner}. Only ${owner}, the team lead or an agent with an open task of it ${act}.` : `Only the team lead or an agent with an open task of it ${act}.`, { code: "forbidden", workProductId: workProduct.id });
+  }
+
+  const assertMayMove = (p: AgentPrincipal, workProduct: { id: string; businessFunctionId: string; stageId: string | null; typeId: string }) => assertMay(p, workProduct, "moves it");
+
+  /** The work product a deliverable call names, else the work product of the run's task. */
+  async function workProductOfCall(p: AgentPrincipal, workProductId: string | undefined) {
+    const id = workProductId ?? (p.taskId ? ((await findTask(db, p.companyId, p.taskId))?.workProductId ?? null) : null);
+    if (!id) throw new ValidationError("Your task is not part of a work product. Name the work product with workProductId.", { fields: [{ path: "workProductId", message: "required when the task has no work product" }] });
+    const workProduct = await findWorkProduct(db, p.companyId, id);
+    if (!workProduct) throw new NotFoundError("Work product not found", { field: "workProductId", workProductId: id });
+    return workProduct;
+  }
+
+  /** What `read_deliverable` and `write_deliverable` answer. A revision number shows that version's body. */
+  async function deliverableOf(p: AgentPrincipal, workProductId: string, revision?: number): Promise<DeliverableRead> {
+    const detail = await deps.workProducts.get(p.companyId, workProductId);
+    const deliverable = detail.deliverable;
+    if (!deliverable || revision === undefined) return { workProductId, workProductTitle: detail.title, deliverable };
+    const old = await deps.documents.revision(p.companyId, deliverable.documentId, revision);
+    return { workProductId, workProductTitle: detail.title, deliverable: { ...deliverable, body: old.body } };
+  }
+
+  /**
+   * A new revision of the work product's deliverable, on the caller's transaction. The first write creates the
+   * document, with the title given, else the work product's title.
+   */
+  async function writeDeliverableWithin(tx: Executor, p: BoundAgent, workProduct: { id: string; title: string }, input: { title?: string | undefined; body: string; note: string }): Promise<{ documentId: string; revised: boolean }> {
+    const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
+    const stamp = await deps.trust.sourceTrustFor(db, p.companyId, p.agentId, p.runId);
+    const { row, revised } = await deps.documents.upsertWithin(
+      tx,
+      p.companyId,
+      { ownerKind: "work_product", ownerId: workProduct.id, key: WORK_PRODUCT_DELIVERABLE_KEY, title: input.title?.trim() || workProduct.title, body: input.body, summary: input.note.trim() },
+      actor,
+      { taskId: p.taskId, ...(stamp ? { sourceTrust: stamp } : {}) },
+    );
+    return { documentId: row.id, revised };
   }
 
   return {
@@ -481,6 +547,17 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       if (input.workProductId && !(await findWorkProduct(db, p.companyId, input.workProductId))) throw new NotFoundError("Work product not found", { field: "workProductId", workProductId: input.workProductId });
       const workProductId = input.workProductId ?? (taskId ? ((await findTask(db, p.companyId, taskId))?.workProductId ?? null) : null);
 
+      /*
+       * Spec 2026-11-03: a handed-over text is a version of the work product's deliverable. The text goes into the
+       * deliverable document as a new revision, and the artifact points at that document. An agent that may not change
+       * the work product hands over as before. A file stays a file: it has no text to write.
+       */
+      const text = input.body !== undefined && input.body !== "" ? input.body : input.documentId !== undefined && input.documentId !== "" ? (await deps.documents.get(p.companyId, input.documentId)).currentRevision.body : null;
+      const workProduct = workProductId && text !== null ? await findWorkProduct(db, p.companyId, workProductId) : null;
+      if (workProduct && text !== null && (await mayChange(p, workProduct)).allowed) {
+        const written = await db.transaction((tx) => writeDeliverableWithin(tx, p, workProduct, { title: input.title, body: text, note: `Handed over: ${input.title}` }));
+        return deps.artifacts.create(p.companyId, { kind: "document", title: input.title, assetId: null, documentId: written.documentId, body: null, taskId, workProductId }, by);
+      }
       if (input.documentId !== undefined && input.documentId !== "") {
         return deps.artifacts.create(p.companyId, { kind: "document", title: input.title, assetId: null, documentId: input.documentId, body: null, taskId, workProductId }, by);
       }
@@ -568,7 +645,26 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       return deps.workProducts.patch(p.companyId, id, { ...(input.title !== undefined ? { title: input.title } : {}), ...(fields ? { fields } : {}) }, actor);
     },
 
+    /** `read_deliverable`: the work product's deliverable document and its versions, newest first. */
+    async readDeliverable(p: AgentPrincipal, input: { workProductId?: string | undefined; revision?: number | undefined }): Promise<DeliverableRead> {
+      const workProduct = await workProductOfCall(p, input.workProductId);
+      return deliverableOf(p, workProduct.id, input.revision);
+    },
+
+    /**
+     * `write_deliverable`: the stage's result, as a new revision of the work product's deliverable. The lead, the
+     * stage owner and an agent with an open task of the work product write it. The note says what changed.
+     */
+    async writeDeliverable(p: BoundAgent, input: WriteDeliverableInput): Promise<DeliverableRead> {
+      const workProduct = await workProductOfCall(p, input.workProductId);
+      await assertItsTeam(p, workProduct.businessFunctionId);
+      await assertMay(p, workProduct, "writes its deliverable");
+      await db.transaction((tx) => writeDeliverableWithin(tx, p, workProduct, input));
+      return deliverableOf(p, workProduct.id);
+    },
+
     async upsertDocument(p: BoundAgent, input: UpsertDocumentInput): Promise<DocumentDetail> {
+      if (input.ownerKind === "work_product") throw new ValidationError("A work product has one document, its deliverable. Read it with read_deliverable and write it with write_deliverable.", { fields: [{ path: "ownerKind", message: "use write_deliverable" }] });
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
       const ownerId = input.ownerId ?? (input.ownerKind === "task" ? p.taskId : input.ownerKind === "agent" ? p.agentId : input.ownerKind === "company" ? p.companyId : null);
       if (!ownerId) throw new ValidationError("Request validation failed", { fields: [{ path: "ownerId", message: `ownerId is required for a ${input.ownerKind} document${input.ownerKind === "task" ? " when the run has no task" : ""}` }] });

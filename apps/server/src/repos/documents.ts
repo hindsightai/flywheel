@@ -33,6 +33,7 @@ export function toRevision(row: RevisionRow): DocumentRevision {
     body: row.body,
     author: toActor(row.authorKind, row.authorId),
     summary: row.summary,
+    taskId: row.taskId,
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -44,8 +45,19 @@ export function toRevisionSummary(row: RevisionRow): DocumentRevisionSummary {
     revisionNumber: row.revisionNumber,
     author: toActor(row.authorKind, row.authorId),
     summary: row.summary,
+    taskId: row.taskId,
     createdAt: row.createdAt.toISOString(),
   };
+}
+
+/** The one document of an owner with this key, or null. */
+export async function findDocumentByOwnerKey(db: Executor, companyId: string, ownerKind: DocumentOwnerKind, ownerId: string, key: string): Promise<DocumentRow | null> {
+  const [row] = await db
+    .select()
+    .from(documents)
+    .where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, ownerKind), eq(documents.ownerId, ownerId), eq(documents.key, key)))
+    .limit(1);
+  return row ?? null;
 }
 
 export async function listDocumentsByOwner(db: Executor, companyId: string, ownerKind: DocumentOwnerKind, ownerId: string): Promise<DocumentRow[]> {

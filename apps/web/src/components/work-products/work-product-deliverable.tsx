@@ -8,7 +8,7 @@ import { ApprovePayload, type Artifact, type Document as DocumentRow, type TaskI
 import { Button, IconButton, RelativeTime, Skeleton, Textarea } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useArtifact } from "@/lib/api/artifacts";
-import { fetchDocuments, useDocument } from "@/lib/api/documents";
+import { fetchDocuments, useDocument, useRevision } from "@/lib/api/documents";
 import { queryKeys } from "@/lib/api/keys";
 import { useAcceptInteraction, useRejectInteraction, useRequestChange, useTaskInteractions } from "@/lib/api/interactions";
 import { formatDateTime, formatDay } from "@/lib/format";
@@ -165,8 +165,98 @@ function useTaskDocuments(companyId: string, item: WorkProductDetail) {
 /**
  * The deliverable itself, as the main content of the page: the newest version, in full. A document renders as
  * Markdown. A video plays and an image shows. A switch steps through the older versions.
+ *
+ * The work product's own document holds the deliverable, and its revisions are the versions. A work product made
+ * before that document existed has none (`deliverable` is null). Only then does the page guess the versions from the
+ * documents its tasks wrote and from its artifacts.
  */
 export function Deliverable({ item, companyId, slug }: { item: WorkProductDetail; companyId: string; slug: string }) {
+  if (item.deliverable) return <DeliverableDocument item={item} deliverable={item.deliverable} companyId={companyId} slug={slug} />;
+  return <GuessedDeliverable item={item} companyId={companyId} slug={slug} />;
+}
+
+/** The newest picture or video of the work product. Null when it has none. */
+const newestMedia = (item: WorkProductDetail) => item.artifacts.find((artifact) => artifact.kind === "video" || artifact.kind === "image") ?? null;
+
+/**
+ * The work product's deliverable document. The switch walks its revisions, newest first. Each version names who
+ * wrote it, when, for which task, and its note. A picture or video of the work product shows above the text.
+ */
+function DeliverableDocument({ item, deliverable, companyId, slug }: { item: WorkProductDetail; deliverable: NonNullable<WorkProductDetail["deliverable"]>; companyId: string; slug: string }) {
+  const t = useTranslations("workProduct.deliverable");
+  // Index 0 is the newest version.
+  const [index, setIndex] = useState(0);
+  const revisions = deliverable.revisions;
+  const at = Math.min(index, Math.max(revisions.length - 1, 0));
+  const shown = revisions[at] ?? null;
+  // The detail carries the current body. An older version reads its body by its number.
+  const older = useRevision(companyId, deliverable.documentId, at > 0 && shown ? shown.number : null);
+  const mediaId = newestMedia(item)?.id ?? null;
+  const media = useArtifact(companyId, mediaId);
+  const text = at === 0 ? deliverable.body : (older.data?.body ?? "");
+  const loading = (at > 0 && older.isPending) || (mediaId !== null && media.isPending);
+  const task = shown?.taskId ? item.tasks.items.find((candidate) => candidate.id === shown.taskId) : undefined;
+  const by = shown?.author?.name ?? null;
+  const total = revisions.length;
+
+  return (
+    <section data-testid="deliverable" className="flex min-w-0 flex-col gap-3">
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0">
+          <h3 data-testid="deliverable-title" className="text-[16px] font-semibold text-foreground">
+            {deliverable.title}
+          </h3>
+          {shown ? (
+            <p className="mt-0.5 text-[12.5px] text-muted-foreground">
+              {by ? t("writtenBy", { name: by, date: formatDateTime(shown.createdAt) }) : t("written", { date: formatDateTime(shown.createdAt) })}
+              {item.sentOutAt ? ` ${t("out", { date: formatDay(item.sentOutAt) })}` : null}
+              {task ? (
+                <>
+                  {" "}
+                  <Link href={taskHref(slug, task.identifier)} className="font-mono text-[12px] text-primary hover:underline">
+                    {task.identifier}
+                  </Link>
+                </>
+              ) : null}
+            </p>
+          ) : null}
+          {shown?.note ? (
+            <p data-testid="deliverable-note" className="mt-0.5 text-[12.5px] text-foreground">
+              {shown.note}
+            </p>
+          ) : null}
+        </div>
+        {total > 1 ? (
+          <div className="flex items-center gap-1 text-[12.5px] text-muted-foreground">
+            <IconButton aria-label={t("older")} variant="outline" disabled={at >= total - 1} onClick={() => setIndex(at + 1)}>
+              <ChevronLeft aria-hidden />
+            </IconButton>
+            <span data-testid="deliverable-version" className="tabular-nums">
+              {t("version", { number: total - at, total })}
+            </span>
+            <IconButton aria-label={t("newer")} variant="outline" disabled={at === 0} onClick={() => setIndex(at - 1)}>
+              <ChevronRight aria-hidden />
+            </IconButton>
+          </div>
+        ) : null}
+      </header>
+      {loading ? (
+        <Skeleton className="h-64 w-full" />
+      ) : (
+        <>
+          {media.data && isMedia(media.data) ? <DeliverableMedia artifact={media.data} className={media.data.asset?.contentType.startsWith("video/") ? "aspect-[9/16] max-h-[70vh]" : "h-auto"} /> : null}
+          {text.trim() ? <DeliverableText text={text} slug={slug} /> : null}
+        </>
+      )}
+    </section>
+  );
+}
+
+/**
+ * A work product from before the deliverable document: the versions are guessed from the documents its tasks wrote,
+ * else from its artifacts. Kept for old rows only. A new work product always has its own document once written.
+ */
+function GuessedDeliverable({ item, companyId, slug }: { item: WorkProductDetail; companyId: string; slug: string }) {
   const t = useTranslations("workProduct.deliverable");
   // Index 0 is the newest version.
   const [index, setIndex] = useState(0);

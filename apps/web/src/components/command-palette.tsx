@@ -33,6 +33,8 @@ function documentHref(slug: string, result: SearchResult): string {
       return `/c/${slug}/routines/${owner.id}`;
     case "company":
       return `/c/${slug}/settings`;
+    case "work_product":
+      return `/c/${slug}/work/${owner.id}`;
   }
 }
 

@@ -1,7 +1,7 @@
 ---
 name: working-a-deliverable
-description: "How to create a work product when the plan or a finding calls for a new deliverable, work one step of it as a task, let a done task move it through its type's stages, send it back with a reason, add a step, say who outside the organization holds the work, and send it out."
-version: 12
+description: "How to create a work product when the plan or a finding calls for a new deliverable, work one step of it as a task, write the stage's result into its deliverable document, let a done task move it through its type's stages, send it back with a reason, add a step, say who outside the organization holds the work, and send it out."
+version: 13
 tags: [doctrine, deliverables]
 requires: [operating-principles]
 ---
@@ -22,9 +22,21 @@ A new work product starts in the first stage of its type. That stage opens a tas
 
 The stages do the work in their order. Create the work product when its work begins. Create it with what you know of its subject. Give the required fields, and a title that says what the subject is. Do not write the result before the earlier stages are done. Write the result in the stage that writes it. Each owner adds its part with `update_work_product` when its task reaches its stage.
 
-A document you wrote is not a deliverable. Nobody outside the team sees a document until a work product carries it out. The result goes in the work product's fields and in what you hand over with `hand_over`, as the reader receives it. The person approves what the work product holds.
+A task document is not the deliverable. Nobody outside the team sees a task document. The result goes in the work product's fields and in its deliverable document, as the reader receives it. The person approves what the work product holds.
 
 The work product holds only what the reader receives. A reader outside the team acts on every line of it. Notes for the team go in a comment or a document on the task. A note says what is still to check, who signed off, what changed between drafts, or what waits on whom.
+
+## Writing the deliverable
+
+Each work product owns one document: its deliverable. Each version of that document is the result of one stage. The work product page shows the newest version, and the person can step back through the earlier ones.
+
+Read the deliverable with `read_deliverable` before you start your step. Start from its current version. Read the note of each version to learn what the earlier stages changed.
+
+Write your stage's result with `write_deliverable`. Send the whole text, not only the part you changed. Give a note of one line that says what changed in this version. Write it once for each step, when the result is ready. Do not write the result into a task document and copy it later.
+
+The owner of the stage, the team lead, or an agent with an open task of the work product writes the deliverable. The server refuses anybody else.
+
+A file is not text. Hand it over with `hand_over` and the path. A text you hand over on a task of a work product becomes a new version of its deliverable.
 
 Create one work product per piece. Read what your function already holds with `list_work_products` before you create one. A check that found no change creates nothing. Say so on your own task.
 

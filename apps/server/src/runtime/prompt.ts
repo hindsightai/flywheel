@@ -26,6 +26,8 @@ export interface TaskWorkProduct {
   stages: Array<{ name: string; owner: string | null }>;
   done: TaskDone;
   resolution: string | null;
+  /** The work product's deliverable document: its current version and that version's note. Null before the first write. */
+  deliverable?: { version: number; note: string | null } | null | undefined;
 }
 
 /**
@@ -189,7 +191,7 @@ export interface PromptInput {
  * Spec 2026-11-03: the work product a task is one step of. The task has a status and no stage. The work product has
  * the stage, and done on the last open task of a stage moves it on. So the prompt says what done does.
  */
-function workProductLines(wp: TaskWorkProduct): string[] {
+function workProductLines(wp: TaskWorkProduct, tools: PromptInput["tools"]): string[] {
   const flat = (text: string) => text.replace(/\s+/g, " ").trim();
   const lines = [`- Work product: ${JSON.stringify(wp.title)}, a ${flat(wp.label)}, workProductId ${wp.id}, typeId ${wp.typeId}. This task is one step of it.`];
   const values = Object.entries(wp.fields).filter(([, value]) => value !== undefined && value !== null && value !== "");
@@ -197,6 +199,7 @@ function workProductLines(wp: TaskWorkProduct): string[] {
   if (wp.stage) lines.push(`- Stage now: ${JSON.stringify(wp.stage)}${wp.servedStage && wp.servedStage !== wp.stage ? `. This task was opened in ${JSON.stringify(wp.servedStage)}.` : ""}`);
   if (wp.stages.length > 0) lines.push(`- Its stages: ${wp.stages.map((stage) => (stage.owner ? `${flat(stage.name)} (${flat(stage.owner)})` : flat(stage.name))).join(" → ")}`);
   if (wp.resolution) lines.push(`- Resolution: ${JSON.stringify(wp.resolution)}`);
+  lines.push(...deliverableLines(wp, tools));
   const done = wp.done;
   if (done.kind === "waits") lines.push(`- When this task is done: ${done.open === 1 ? "1 other task of it is open" : `${done.open} other tasks of it are open`}, so it does not move. Done on the last open task moves it.`);
   if (done.kind === "moves") lines.push(`- When this task is done: it moves to ${JSON.stringify(done.to)}. That stage opens a task for its owner.`);
@@ -208,6 +211,25 @@ function workProductLines(wp: TaskWorkProduct): string[] {
     lines.push("- To send it back, move it with move_work_product to an earlier stage. Give a note that says what must change. The owner of that stage gets a new task. Send it back first, then mark this task done.");
   }
   return lines;
+}
+
+/**
+ * Spec 2026-11-03: the deliverable lives in the work product's own document. Each stage writes its result into it as a
+ * new version, so the work product page shows the newest version and every earlier one. A result in a task document is
+ * hidden there: the page guessed from task documents and showed a draft for a published article.
+ */
+function deliverableLines(wp: TaskWorkProduct, tools: PromptInput["tools"]): string[] {
+  const mcp = tools === "mcp";
+  const read = mcp ? "read_deliverable" : "GET /api/v1/agents/me/deliverable";
+  const write = mcp ? "write_deliverable" : "PUT /api/v1/agents/me/deliverable";
+  const now = wp.deliverable
+    ? `The deliverable is at version ${wp.deliverable.version}${wp.deliverable.note ? `. Its note: ${JSON.stringify(wp.deliverable.note.replace(/\s+/g, " ").trim())}` : ""}.`
+    : "Nobody has written the deliverable yet.";
+  return [
+    `- Deliverable: the work product's own document holds it. ${now}`,
+    `- Read the deliverable with ${read} before you start. Start from its current version.`,
+    `- Write your stage's result into the deliverable with ${write}, as a new version. Send the whole text and a one-line note of what changed. Do not put the result in a task document. A task document holds working notes only.`,
+  ];
 }
 
 export interface BuiltPrompt {
@@ -646,7 +668,7 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
   if (t) {
     lines.push("", "## Task", `- Identifier: ${t.identifier}`, `- Title: ${JSON.stringify(t.title)}`, `- Status: ${t.status}`, `- Priority: ${["none", "urgent", "high", "medium", "low"][t.priority] ?? "none"}`);
     const wp = t.workProduct;
-    if (wp) lines.push(...workProductLines(wp));
+    if (wp) lines.push(...workProductLines(wp, input.tools));
     if (t.description.trim()) lines.push("", "Description:", fence(t.description));
     const fn = input.businessFunction;
     if (fn) {
@@ -715,13 +737,14 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
     lines.push(
       "You have Hindsight OS tools (prefixed hos_). Use them to act; do not just describe what you would do:",
       "- `report_progress` to post a comment on this task as you go (short, concrete).",
-      "- `upsert_document` to write or update the task's documents (scripts, drafts, notes).",
+      "- `upsert_document` to write or update the task's documents (working notes).",
+      "- `read_deliverable` and `write_deliverable` for the deliverable of a work product: its own document. Each stage writes its result into it as a new version.",
       "- `create_task` to delegate a subtask; `set_dependencies` to mark what blocks what; `reassign_task` to hand a task to another agent.",
       "- `create_work_product` when the plan or a finding calls for a new deliverable; `move_work_product` to send a work product back to an earlier stage, or to choose its next stage.",
       // The gallery is what the Boss opens to see what he got. It used to fill itself from every document an agent
       // wrote, so one company's held 93 working notes and not the 31 MB guide it had actually made, because no
       // agent had any way to hand a file over. Declaring is now the whole of it, so it has to be taught.
-      "- `hand_over` when you finish something the person asked for: the guide, the report, the video, the deck. Give it a title a person would recognise and either the path to the file you built or the document that is the deliverable. Your working notes are not this. If nobody outside the company would want to open it, it is a document on the task and not a handover.",
+      "- `hand_over` when you finish something the person asked for: the guide, the report, the video, the deck. Give it a title a person would recognise and either the path to the file you built or the document that is the deliverable. Your working notes are not this. If nobody outside the company would want to open it, it is a document on the task and not a handover. On a task of a work product, a handed-over text becomes a new version of its deliverable.",
       "- `inbox` lists your own tasks and anything in review by somebody who reports to you. Reading theirs is your work: send it back with what to change, or mark it done and give them the next task.",
       "- `request_review` when the work is ready for a person to look at; `block_task` with one sentence when you cannot continue; `update_task` with status done when it is finished.",
       // `done` was the only closing word an agent was ever taught, so abandoned work went in under it. A Chief

@@ -1,7 +1,7 @@
 ---
 name: delegation-and-handoffs
 description: "When to hand work to somebody else, how to do it so it lands, and when not to."
-version: 6
+version: 7
 tags: [doctrine, delegation]
 requires: [operating-principles]
 ---
@@ -32,7 +32,7 @@ A review is a stage of the work product. Do not file a child task to review a de
 
 A check that writes its own result closes with that result. Mark it done with `update_task`, and give the result in `resolution`. It needs no review. The agent that holds the parent is woken when its last child closes.
 
-A child whose result goes into a deliverable is a step of the work product. Its result goes into the work product. Then the stages after it review it.
+A child whose result goes into a deliverable is a step of the work product. Its result goes into the work product's deliverable document, as a new version with `write_deliverable`. Then the stages after it review it.
 
 ## The order of the steps
 

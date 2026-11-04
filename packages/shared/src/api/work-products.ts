@@ -3,6 +3,7 @@ import { Id } from "../domain/slug";
 import { ActorKind } from "./actors";
 import { ArtifactKind } from "./artifacts";
 import { BlockedReason } from "./blockers";
+import { DocumentFormat } from "./documents";
 import { TaskIdentifier, TaskStatus } from "./tasks";
 
 /**
@@ -45,6 +46,16 @@ export const WorkProductFact = z
   .meta({ id: "WorkProductFact" });
 export type WorkProductFact = z.infer<typeof WorkProductFact>;
 
+/**
+ * The opening of the deliverable document, as a gallery card draws it: its title, its first characters, the agent of
+ * its current version, and the newest picture or video of the work product. A work product from before the deliverable
+ * document shows its newest text or document artifact.
+ */
+export const WorkProductPreview = z
+  .object({ title: z.string().nullable(), text: z.string(), by: z.string().nullable(), mediaArtifactId: Id.nullable() })
+  .meta({ id: "WorkProductPreview" });
+export type WorkProductPreview = z.infer<typeof WorkProductPreview>;
+
 export const WorkProductListItem = z
   .object({
     id: Id,
@@ -74,6 +85,8 @@ export const WorkProductListItem = z
     }),
     /** The newest readings, at most three, newest first. */
     latestFacts: z.array(WorkProductFact),
+    /** What a gallery card draws. Null when the work product has nothing to show yet. */
+    preview: WorkProductPreview.nullable(),
   })
   .meta({ id: "WorkProductListItem" });
 export type WorkProductListItem = z.infer<typeof WorkProductListItem>;
@@ -134,6 +147,24 @@ export type WorkProductActivity = z.infer<typeof WorkProductActivity>;
 export const WorkProductArtifact = z.object({ id: Id, kind: ArtifactKind, title: z.string(), createdAt: z.iso.datetime(), taskId: Id.nullable() }).meta({ id: "WorkProductArtifact" });
 export type WorkProductArtifact = z.infer<typeof WorkProductArtifact>;
 
+/** The key of the one document a work product owns: its deliverable. */
+export const WORK_PRODUCT_DELIVERABLE_KEY = "deliverable";
+
+/** One version of the deliverable. `note` says what changed. The body comes from the document revision route. */
+export const WorkProductDeliverableRevision = z
+  .object({ id: Id, number: z.number().int().min(1), createdAt: z.iso.datetime(), author: NamedActor.nullable(), taskId: Id.nullable(), note: z.string().nullable() })
+  .meta({ id: "WorkProductDeliverableRevision" });
+export type WorkProductDeliverableRevision = z.infer<typeof WorkProductDeliverableRevision>;
+
+/**
+ * The work product's own document. Agents write each stage's result into it as a new revision. The body is the
+ * current revision. Null until the first write.
+ */
+export const WorkProductDeliverable = z
+  .object({ documentId: Id, title: z.string(), body: z.string(), format: DocumentFormat, revisions: z.array(WorkProductDeliverableRevision) })
+  .meta({ id: "WorkProductDeliverable" });
+export type WorkProductDeliverable = z.infer<typeof WorkProductDeliverable>;
+
 export const WorkProductDetail = WorkProductListItem.extend({
   /** The type's stages, first stage first. Empty for a type with no stages. */
   stages: z.array(WorkProductStage),
@@ -147,6 +178,8 @@ export const WorkProductDetail = WorkProductListItem.extend({
   artifacts: z.array(WorkProductArtifact),
   /** Every reading about the work product, newest first. */
   facts: z.array(WorkProductFact),
+  /** The deliverable document, revisions newest first. Null when nobody has written it yet. */
+  deliverable: WorkProductDeliverable.nullable(),
 }).meta({ id: "WorkProductDetail" });
 export type WorkProductDetail = z.infer<typeof WorkProductDetail>;
 

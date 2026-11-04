@@ -364,8 +364,8 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
             />
           ) : (
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-              {published.slice(0, DELIVERABLES_ON_THE_PAGE).map((item: WorkProductListItem) => (
-                <SentOutCard key={item.id} slug={company.slug} item={item} fn={fn} />
+              {published.slice(0, DELIVERABLES_ON_THE_PAGE).map((item: WorkProductListItem, index: number) => (
+                <SentOutCard key={item.id} slug={company.slug} item={item} fn={fn} index={index} />
               ))}
             </div>
           )}

@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { newId, pipelines, routines, type Database, type Executor } from "@hindsight-os/db";
+import { newId, pipelines, routines, workProducts, type Database, type Executor } from "@hindsight-os/db";
 import {
   CHARTER_MAX_CHARS,
   MISSION_MAX_CHARS,
@@ -86,6 +86,11 @@ async function ownerExists(db: Executor, companyId: string, ownerKind: DocumentO
       const [row] = await db.select({ id: pipelines.id }).from(pipelines).where(and(eq(pipelines.companyId, companyId), eq(pipelines.id, ownerId))).limit(1);
       return row !== undefined;
     }
+    // Spec 2026-11-03: a work product owns one document, its deliverable.
+    case "work_product": {
+      const [row] = await db.select({ id: workProducts.id }).from(workProducts).where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, ownerId))).limit(1);
+      return row !== undefined;
+    }
     default: {
       const unreachable: never = ownerKind;
       throw new Error(`Unknown document owner kind ${String(unreachable)}`);
@@ -103,6 +108,14 @@ export async function validateOwner(db: Executor, companyId: string, ownerKind: 
 /** The quarantine stamp a reviewed agent's write carries; the route (or the agent API) computes it from the principal. */
 export interface DocumentWriteOptions {
   sourceTrust?: SourceTrust | undefined;
+  /** The task the revision is written for. A work product's deliverable names it on each version. */
+  taskId?: string | null | undefined;
+}
+
+/** What `upsertWithin` did: the document as it is now, and whether it wrote a revision. */
+export interface DocumentUpsertOutcome {
+  row: repo.DocumentRow;
+  revised: boolean;
 }
 
 export function createDocumentService(deps: DocumentServiceDeps) {
@@ -211,6 +224,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
       authorId: actor.id,
       summary: input.summary ?? null,
       runId: actor.runId ?? null,
+      taskId: options.taskId ?? null,
     });
     const current = await repo.setCurrentRevision(tx, id, revision.id);
     if (!current) throw new Error("document vanished inside its own transaction");
@@ -218,8 +232,43 @@ export function createDocumentService(deps: DocumentServiceDeps) {
     return current;
   }
 
+  /**
+   * Write the owner's document with this key, on the caller's transaction. The first write creates it. A later write
+   * is a new revision. A body equal to the current body writes nothing.
+   *
+   * The company row is locked first, then the document row, the same order `revise` keeps. Two first writes at once
+   * meet on the owner-and-key unique index, and the second one gets a conflict.
+   */
+  async function upsertWithin(tx: Executor, companyId: string, input: DocumentCreate & { key: string }, actor: RequestActor, options: DocumentWriteOptions = {}): Promise<DocumentUpsertOutcome> {
+    await requireLockedCompany(tx, companyId);
+    const found = await repo.findDocumentByOwnerKey(tx, companyId, input.ownerKind, input.ownerId, input.key);
+    if (!found) return { row: await createWithin(tx, companyId, input, actor, options), revised: true };
+    const doc = await repo.lockDocument(tx, companyId, found.id);
+    if (!doc) throw new Error("document vanished under its own lock");
+    assertWithinLimit(doc, input.body);
+    const current = doc.currentRevisionId ? await repo.findRevisionById(tx, companyId, doc.currentRevisionId) : null;
+    if (current && current.body === input.body) return { row: doc, revised: false };
+    const revision = await repo.insertRevision(tx, {
+      id: newId(),
+      companyId,
+      documentId: doc.id,
+      revisionNumber: (await repo.maxRevisionNumber(tx, doc.id)) + 1,
+      body: input.body,
+      authorKind: actor.kind,
+      authorId: actor.id,
+      summary: input.summary ?? null,
+      runId: actor.runId ?? null,
+      taskId: options.taskId ?? null,
+    });
+    if (options.sourceTrust) await repo.setDocumentSourceTrust(tx, companyId, doc.id, options.sourceTrust);
+    const after = await repo.setCurrentRevision(tx, doc.id, revision.id);
+    if (!after) throw new Error("document vanished under its own lock");
+    return { row: after, revised: true };
+  }
+
   return {
     createWithin,
+    upsertWithin,
 
     async list(companyId: string, ownerKind: DocumentOwnerKind, ownerId: string): Promise<Document[]> {
       await requireCompany(companyId);
@@ -262,6 +311,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
           authorId: actor.id,
           summary: input.summary ?? null,
           runId: actor.runId ?? null,
+          taskId: options.taskId ?? null,
         });
         // New words from a reviewed agent need their own decision, so a fresh stamp replaces any earlier one.
         if (options.sourceTrust) await repo.setDocumentSourceTrust(tx, companyId, doc.id, options.sourceTrust);

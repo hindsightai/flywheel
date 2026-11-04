@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
-import { agents, artifacts, businessFunctions, deliverableTypes, facts, measures, pipelineStages, runs, taskInteractions, tasks, users, workProducts, type Executor } from "@hindsight-os/db";
-import type { ActorKind, BlockedReasonParams, TaskStatus, TaskWorkProduct } from "@hindsight-os/shared";
+import { agents, artifacts, businessFunctions, deliverableTypes, documentRevisions, documents, facts, measures, pipelineStages, runs, taskInteractions, tasks, users, workProducts, type Executor } from "@hindsight-os/db";
+import { WORK_PRODUCT_DELIVERABLE_KEY, type ActorKind, type BlockedReasonParams, type TaskStatus, type TaskWorkProduct } from "@hindsight-os/shared";
 
 /**
  * The reads behind the Work page, the work product page and the Task Board. Each one is a batch: a list of fifty
@@ -161,6 +161,63 @@ export async function artifactsOfWorkProduct(db: Executor, companyId: string, wo
     .from(artifacts)
     .where(and(eq(artifacts.companyId, companyId), mine))
     .orderBy(desc(artifacts.createdAt), desc(artifacts.id));
+}
+
+/** How much of a text a card preview carries: enough for a heading and a first paragraph. */
+const PREVIEW_CHARS = 2000;
+
+export interface WorkProductPreviewRow {
+  title: string | null;
+  text: string;
+  by: string | null;
+  mediaArtifactId: string | null;
+}
+
+/**
+ * What a gallery card draws for each work product: the opening of its deliverable document and who wrote its current
+ * version, and its newest picture or video.
+ *
+ * A work product from before the deliverable document has none. Its newest text or document artifact stands in, so an
+ * old card still shows its words. Three queries for any number of work products.
+ */
+export async function previewsOfWorkProducts(db: Executor, companyId: string, ids: readonly string[]): Promise<Map<string, WorkProductPreviewRow>> {
+  const previews = new Map<string, WorkProductPreviewRow>();
+  if (ids.length === 0) return previews;
+  const [docs, media, older] = await Promise.all([
+    db
+      .select({ ownerId: documents.ownerId, title: documents.title, text: sql<string>`left(${documentRevisions.body}, ${PREVIEW_CHARS})`, by: agents.name })
+      .from(documents)
+      .innerJoin(documentRevisions, eq(documentRevisions.id, documents.currentRevisionId))
+      .leftJoin(agents, and(eq(documentRevisions.authorKind, "agent"), eq(agents.id, documentRevisions.authorId)))
+      .where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, "work_product"), inArray(documents.ownerId, [...ids]), eq(documents.key, WORK_PRODUCT_DELIVERABLE_KEY))),
+    db
+      .select({ id: artifacts.id, workProductId: artifacts.workProductId, by: agents.name })
+      .from(artifacts)
+      .leftJoin(agents, eq(agents.id, artifacts.producedByAgentId))
+      .where(and(eq(artifacts.companyId, companyId), inArray(artifacts.workProductId, [...ids]), inArray(artifacts.kind, ["image", "video"])))
+      .orderBy(desc(artifacts.createdAt), desc(artifacts.id)),
+    db
+      .select({ workProductId: artifacts.workProductId, title: artifacts.title, text: sql<string | null>`left(coalesce(${artifacts.body}, ${documentRevisions.body}), ${PREVIEW_CHARS})`, by: agents.name })
+      .from(artifacts)
+      .leftJoin(documents, eq(documents.id, artifacts.documentId))
+      .leftJoin(documentRevisions, eq(documentRevisions.id, documents.currentRevisionId))
+      .leftJoin(agents, eq(agents.id, artifacts.producedByAgentId))
+      .where(and(eq(artifacts.companyId, companyId), inArray(artifacts.workProductId, [...ids]), inArray(artifacts.kind, ["text", "document"])))
+      .orderBy(desc(artifacts.createdAt), desc(artifacts.id)),
+  ]);
+  for (const id of ids) {
+    const doc = docs.find((row) => row.ownerId === id);
+    const picture = media.find((row) => row.workProductId === id);
+    const old = doc ? undefined : older.find((row) => row.workProductId === id && row.text);
+    if (!doc && !picture && !old) continue;
+    previews.set(id, {
+      title: doc?.title ?? old?.title ?? null,
+      text: doc?.text ?? old?.text ?? "",
+      by: doc?.by ?? old?.by ?? picture?.by ?? null,
+      mediaArtifactId: picture?.id ?? null,
+    });
+  }
+  return previews;
 }
 
 /** The stages of a pipeline, first stage first, with the owner's name. */

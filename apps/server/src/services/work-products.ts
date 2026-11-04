@@ -1,10 +1,11 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
-import type { Actor, DeliverableField, Task, WorkProductCreate, WorkProductDetail, WorkProductFact, WorkProductListItem, WorkProductListQuery, WorkProductMove, WorkProductPatch } from "@hindsight-os/shared";
+import { WORK_PRODUCT_DELIVERABLE_KEY, type Actor, type DeliverableField, type Task, type WorkProductCreate, type WorkProductDetail, type WorkProductFact, type WorkProductListItem, type WorkProductListQuery, type WorkProductMove, type WorkProductPatch } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { toBlockedReason } from "../db/blocked";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findDeliverableType, type DeliverableTypeRow } from "../repos/business-functions";
+import { findDocumentByOwnerKey, findRevisionById, listRevisions } from "../repos/documents";
 import type { TaskRow } from "../repos/tasks";
 import * as reads from "../repos/work-product-reads";
 import * as repo from "../repos/work-products";
@@ -222,10 +223,11 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
     const ids = rows.map((row) => row.workProduct.id);
     const taskRows = await reads.tasksOfWorkProducts(tx, companyId, ids);
     const openTasks = taskRows.filter((task) => reads.isOpen(task.status));
-    const [waiting, running, factRows] = await Promise.all([
+    const [waiting, running, factRows, previews] = await Promise.all([
       reads.tasksWaitingOnPerson(tx, companyId, openTasks),
       reads.runningOnTasks(tx, companyId, openTasks.map((task) => task.id)),
       reads.factsOfWorkProducts(tx, companyId, ids, factsPer),
+      reads.previewsOfWorkProducts(tx, companyId, ids),
     ]);
     const taskById = new Map(taskRows.map((task) => [task.id, task]));
     const items = rows.map((row): WorkProductListItem => {
@@ -260,6 +262,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
           blockedReason: open.map(reasonOf).find((reason) => reason !== null) ?? null,
         },
         latestFacts: factRows.filter((fact) => fact.workProductId === wp.id).slice(0, LATEST_FACTS).map(toFact),
+        preview: previews.get(wp.id) ?? null,
       };
     });
     return { items, taskRows, waiting, factRows };
@@ -271,10 +274,15 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
     const { items, taskRows, waiting, factRows } = await itemsOf(tx, companyId, [row], null);
     const item = items[0]!;
     const activityRows = await repo.listWorkProductActivity(tx, id);
+    const deliverableDoc = await findDocumentByOwnerKey(tx, companyId, "work_product", id, WORK_PRODUCT_DELIVERABLE_KEY);
+    const [deliverableRevisions, deliverableCurrent] = deliverableDoc
+      ? await Promise.all([listRevisions(tx, companyId, deliverableDoc.id), deliverableDoc.currentRevisionId ? findRevisionById(tx, companyId, deliverableDoc.currentRevisionId) : Promise.resolve(null)])
+      : [[], null];
     const stageIds = [...new Set(activityRows.flatMap((entry) => [entry.fromStageId, entry.toStageId]).filter((stageId): stageId is string => stageId !== null))];
     const actors = [
       ...taskRows.flatMap((task) => (task.assigneeKind && task.assigneeId ? [{ kind: task.assigneeKind, id: task.assigneeId }] : [])),
       ...activityRows.flatMap((entry) => (entry.actorKind && entry.actorId ? [{ kind: entry.actorKind, id: entry.actorId }] : [])),
+      ...deliverableRevisions.flatMap((revision) => (revision.authorKind && revision.authorId ? [{ kind: revision.authorKind, id: revision.authorId }] : [])),
     ];
     const [stages, transitions, names, people, artifactRows] = await Promise.all([
       row.type.pipelineId ? reads.stagesWithOwners(tx, row.type.pipelineId) : Promise.resolve([]),
@@ -320,6 +328,23 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       }),
       artifacts: artifactRows.map((artifact) => ({ id: artifact.id, kind: artifact.kind, title: artifact.title, createdAt: artifact.createdAt.toISOString(), taskId: artifact.taskId })),
       facts: factRows.map(toFact),
+      deliverable:
+        deliverableDoc && deliverableCurrent
+          ? {
+              documentId: deliverableDoc.id,
+              title: deliverableDoc.title,
+              body: deliverableCurrent.body,
+              format: deliverableDoc.format,
+              revisions: deliverableRevisions.map((revision) => ({
+                id: revision.id,
+                number: revision.revisionNumber,
+                createdAt: revision.createdAt.toISOString(),
+                author: named(revision.authorKind, revision.authorId),
+                taskId: revision.taskId,
+                note: revision.summary,
+              })),
+            }
+          : null,
     };
   }
 

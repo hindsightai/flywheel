@@ -273,3 +273,112 @@ describe("in_review set by hand", () => {
     expect(await messageOf(res)).toBe("Setting in_review by hand wakes no reviewer. To ask the person to review this task, use request_review.");
   });
 });
+
+/**
+ * Spec 2026-11-03, change A: a work product owns one document, its deliverable. Each stage writes its result into
+ * it as a new revision. The work product page reads the versions from it.
+ */
+describe("the deliverable document", () => {
+  type DeliverableRead = { workProductId: string; workProductTitle: string; deliverable: WorkProductDetail["deliverable"] };
+  const write = (key: Record<string, string>, body: Record<string, unknown>) => ctx.request("PUT", "/api/v1/agents/me/deliverable", body, key);
+  const keyOn = async (agent: Agent, taskId: string) => boundAgent(agent.apiKey.token, (await startRun(ctx, companyId, agent.id, taskId)).id);
+
+  it("is null before the first write, is created on the first write, and each write is a new revision in order", async () => {
+    const { card, review } = await aCardInReview();
+    const key = await keyOn(analyst, review.id);
+    const before = (await (await ctx.request("GET", "/api/v1/agents/me/deliverable", undefined, key)).json()) as DeliverableRead;
+    expect(before).toEqual({ workProductId: card.id, workProductTitle: "Mem0 battlecard", deliverable: null });
+
+    const first = await write(key, { body: "Version one.", note: "Wrote the first version." });
+    expect(first.status, await first.clone().text()).toBe(200);
+    const second = (await (await write(key, { body: "Version two.", note: "Tightened the opening." })).json()) as DeliverableRead;
+    expect(second.deliverable).toMatchObject({ title: "Mem0 battlecard", body: "Version two.", format: "markdown" });
+    expect(second.deliverable!.revisions.map((revision) => [revision.number, revision.note, revision.taskId, revision.author?.name])).toEqual([
+      [2, "Tightened the opening.", review.id, "Analyst"],
+      [1, "Wrote the first version.", review.id, "Analyst"],
+    ]);
+
+    // The same text again writes no revision.
+    const same = (await (await write(key, { body: "Version two.", note: "Again." })).json()) as DeliverableRead;
+    expect(same.deliverable!.revisions).toHaveLength(2);
+
+    // An older version reads by its number, at the agent door and at the company door.
+    const old = (await (await ctx.request("GET", "/api/v1/agents/me/deliverable?revision=1", undefined, key)).json()) as DeliverableRead;
+    expect(old.deliverable?.body).toBe("Version one.");
+    const revision = await json<{ body: string; taskId: string | null }>("GET", `/documents/${second.deliverable!.documentId}/revisions/1`);
+    expect(revision).toMatchObject({ body: "Version one.", taskId: review.id });
+  });
+
+  it("is in the work product detail with its current body and its revisions, newest first", async () => {
+    const { card, review } = await aCardInReview();
+    const key = await keyOn(analyst, review.id);
+    await write(key, { body: "First.", note: "First version." });
+    await write(key, { body: "Second.", note: "Second version." });
+    const detail = await json<WorkProductDetail>("GET", `/work-products/${card.id}`);
+    expect(detail.deliverable).toEqual({
+      documentId: expect.any(String),
+      title: "Mem0 battlecard",
+      body: "Second.",
+      format: "markdown",
+      revisions: [
+        { id: expect.any(String), number: 2, createdAt: expect.any(String), author: { kind: "agent", id: analyst.id, name: "Analyst" }, taskId: review.id, note: "Second version." },
+        { id: expect.any(String), number: 1, createdAt: expect.any(String), author: { kind: "agent", id: analyst.id, name: "Analyst" }, taskId: review.id, note: "First version." },
+      ],
+    });
+    const before = await json<WorkProductDetail>("GET", `/work-products/${(await (await createCard((await watcherOnItsRoutine()).key, "Zep")).json() as WorkProductDetail).id}`);
+    expect(before.deliverable).toBeNull();
+  });
+
+  it("lets the stage owner, an agent with an open task of it and the lead write, and refuses anybody else", async () => {
+    const { card, review } = await aCardInReview();
+    // The Writer's drafting task is done, so the Writer holds no open task of the card and does not own Review.
+    const writerTask = (await createTask(ctx, companyId, { title: "Other work", businessFunctionId: functionId, assignee: { kind: "agent", id: writer.id } })) as Task;
+    const writerKey = await keyOn(writer, writerTask.id);
+    const refused = await write(writerKey, { workProductId: card.id, body: "Mine.", note: "Changed it." });
+    expect(refused.status).toBe(403);
+    expect(await messageOf(refused)).toBe("Review belongs to Analyst. Only Analyst, the team lead or an agent with an open task of it writes its deliverable.");
+
+    // The stage owner writes.
+    expect((await write(await keyOn(analyst, review.id), { body: "Owner.", note: "Owner wrote it." })).status).toBe(200);
+
+    // An open task of the card lets the Writer write.
+    const step = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Fix the pricing line", assigneeAgentId: writer.id, workProductId: card.id }, await keyOn(analyst, review.id));
+    expect(step.status, await step.clone().text()).toBe(201);
+    expect((await write(writerKey, { workProductId: card.id, body: "Step.", note: "Fixed the pricing line." })).status).toBe(200);
+
+    // The lead writes a card in a stage it does not own, on a task that is not the card's.
+    const zep = (await (await createCard((await watcherOnItsRoutine()).key, "Zep")).json()) as WorkProductDetail;
+    expect(zep.stage?.key).toBe("watched");
+    const leadTask = (await createTask(ctx, companyId, { title: "Lead work", businessFunctionId: functionId, assignee: { kind: "agent", id: analyst.id } })) as Task;
+    expect((await write(await keyOn(analyst, leadTask.id), { workProductId: zep.id, body: "Lead.", note: "The lead wrote it." })).status).toBe(200);
+  });
+
+  it("asks for a work product when the task has none, and refuses the deliverable through upsert_document", async () => {
+    const { key } = await writerOnSetup();
+    const res = await write(key, { body: "Text.", note: "A note." });
+    expect(res.status).toBe(400);
+    expect(await messageOf(res)).toContain("workProductId");
+    const { card, review } = await aCardInReview();
+    const upsert = await ctx.request("POST", "/api/v1/agents/me/documents", { ownerKind: "work_product", ownerId: card.id, key: "deliverable", title: "Card", body: "Text." }, await keyOn(analyst, review.id));
+    expect(upsert.status).toBe(400);
+    expect(await messageOf(upsert)).toContain("write_deliverable");
+  });
+
+  it("refuses a write with no note", async () => {
+    const { review } = await aCardInReview();
+    expect((await write(await keyOn(analyst, review.id), { body: "Text." })).status).toBe(400);
+  });
+
+  it("hand_over of a text on a task of a work product writes a new revision, and the artifact points at the document", async () => {
+    const { card, review } = await aCardInReview();
+    const key = await keyOn(analyst, review.id);
+    await write(key, { body: "Draft.", note: "Draft." });
+    const handed = await ctx.request("POST", "/api/v1/agents/me/artifacts", { title: "Mem0 battlecard", body: "Final text." }, key);
+    expect(handed.status, await handed.clone().text()).toBe(201);
+    const [artifact] = await ctx.db.select().from(artifacts).where(eq(artifacts.id, ((await handed.json()) as { id: string }).id));
+    const detail = await json<WorkProductDetail>("GET", `/work-products/${card.id}`);
+    expect(detail.deliverable?.body).toBe("Final text.");
+    expect(detail.deliverable?.revisions.map((revision) => [revision.number, revision.note])).toEqual([[2, "Handed over: Mem0 battlecard"], [1, "Draft."]]);
+    expect(artifact).toMatchObject({ kind: "document", documentId: detail.deliverable?.documentId, workProductId: card.id });
+  });
+});

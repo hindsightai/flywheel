@@ -5,9 +5,10 @@ import { SourceTrust } from "./trust";
 
 /**
  * W10 added `routine` and W11 `pipeline`: each owns documents like anything else, rather than needing a table
- * of its own. Task 3.19 removed `case` with the cases.
+ * of its own. Task 3.19 removed `case` with the cases. Spec 2026-11-03 added `work_product`: each work product owns
+ * one document, its deliverable.
  */
-export const DocumentOwnerKind = z.enum(["company", "agent", "task", "routine", "pipeline"]);
+export const DocumentOwnerKind = z.enum(["company", "agent", "task", "routine", "pipeline", "work_product"]);
 export type DocumentOwnerKind = z.infer<typeof DocumentOwnerKind>;
 
 export const DocumentFormat = z.enum(["markdown"]);
@@ -49,6 +50,8 @@ export const DocumentRevision = z
     body: DocumentBody,
     author: Actor.nullable(),
     summary: z.string().nullable(),
+    /** The task the revision was written for. Null or absent when no task is known. */
+    taskId: Id.nullable().optional(),
     createdAt: z.iso.datetime(),
   })
   .meta({ id: "DocumentRevision" });
@@ -56,7 +59,7 @@ export type DocumentRevision = z.infer<typeof DocumentRevision>;
 
 /** The revision list omits bodies; `GET .../revisions/{n}` returns one in full. */
 export const DocumentRevisionSummary = z
-  .object({ id: Id, documentId: Id, revisionNumber: z.number().int().min(1), author: Actor.nullable(), summary: z.string().nullable(), createdAt: z.iso.datetime() })
+  .object({ id: Id, documentId: Id, revisionNumber: z.number().int().min(1), author: Actor.nullable(), summary: z.string().nullable(), taskId: Id.nullable().optional(), createdAt: z.iso.datetime() })
   .meta({ id: "DocumentRevisionSummary" });
 export type DocumentRevisionSummary = z.infer<typeof DocumentRevisionSummary>;
 

@@ -25,6 +25,8 @@ const COMPANY: Record<string, string> = {
   list_work_products: "Listed the work products",
   get_work_product: "Read a work product",
   update_work_product: "Updated a work product",
+  read_deliverable: "Read the deliverable of a work product",
+  write_deliverable: "Wrote a new version of the deliverable",
   hand_over: "Handed over a deliverable",
   record_reading: "Recorded a reading",
   record_lookback: "Recorded a look-back",

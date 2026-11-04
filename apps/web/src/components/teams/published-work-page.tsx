@@ -137,8 +137,8 @@ export function PublishedWorkPage({ teamSlug }: { teamSlug: string }) {
         />
       ) : (
         <div data-testid="gallery" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {chosen.items.map((item) => (
-            <SentOutCard key={item.id} slug={company.slug} item={item} fn={chosen.fn} />
+          {chosen.items.map((item, index) => (
+            <SentOutCard key={item.id} slug={company.slug} item={item} fn={chosen.fn} index={index} />
           ))}
         </div>
       )}

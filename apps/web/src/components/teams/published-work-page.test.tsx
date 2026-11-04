@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { WorkProductListItem } from "@hindsight-os/shared";
 import { api, company, ids, me } from "@/test/fixtures";
@@ -53,6 +53,36 @@ describe("PublishedWorkPage", () => {
     expect(screen.getByRole("heading", { name: "1 work product went out" })).toBeInTheDocument();
   });
 
+  /** The card draws the deliverable: a small page with its type, its title and its number, then its opening lines. */
+  it("draws a written deliverable as a page with its type, title and number, and the first lines and the agent below", async () => {
+    const card = sent("2026-10-29T09:00:00.000Z", {
+      type: { id: typeIds.shortVideo, key: "article", label: "Article", isDeliverable: true },
+      preview: { title: "Agent memory, explained", text: "# Agent memory\n\nAn agent remembers what it learned on the last task and uses it on the next one.", by: "Maya Chen", mediaArtifactId: null },
+    });
+    render({ workProducts: [card, sent("2026-10-20T09:00:00.000Z", { id: workProductIds.second, title: "Tulip mania" })] });
+    const cards = await screen.findAllByTestId("sent-out-card");
+    const sheet = within(cards[0]!).getByTestId("deliverable-sheet");
+    expect(sheet).toHaveTextContent("Article");
+    expect(within(sheet).getByTestId("deliverable-sheet-title")).toHaveTextContent("Agent memory, explained");
+    expect(within(cards[0]!).getByTestId("deliverable-number")).toHaveTextContent("01");
+    expect(within(cards[1]!).getByTestId("deliverable-number")).toHaveTextContent("02");
+    expect(within(cards[0]!).getByTestId("deliverable-summary")).toHaveTextContent("An agent remembers what it learned on the last task and uses it on the next one.");
+    expect(within(cards[0]!).getByTestId("deliverable-agent")).toHaveTextContent("Maya Chen");
+    // With no deliverable title, the sheet names the work product.
+    expect(within(cards[1]!).getByTestId("deliverable-sheet-title")).toHaveTextContent("Tulip mania");
+    expect(within(cards[1]!).queryByTestId("deliverable-summary")).toBeNull();
+  });
+
+  it("draws a video deliverable with its own frame, not a page", async () => {
+    const video = videoArtifact();
+    mockFetch([...routes({ workProducts: [sent("2026-10-29T09:00:00.000Z", { preview: { title: null, text: "", by: null, mediaArtifactId: video.id } })] }), { path: api(`/companies/${ids.company}/artifacts/${video.id}`), body: video }]);
+    renderWithProviders(<PublishedWorkPage teamSlug="video-production" />, { company: company() });
+    const card = await screen.findByTestId("sent-out-card");
+    await waitFor(() => expect(card.querySelector("video")).not.toBeNull());
+    expect(within(card).queryByTestId("deliverable-sheet")).toBeNull();
+    expect(within(card).getByRole("link", { name: /Ford/ })).toHaveAttribute("href", `/c/acme/work/${workProductIds.first}`);
+  });
+
   it("opens a card on the work product's page", async () => {
     render();
     const card = await screen.findByTestId("sent-out-card");
@@ -62,8 +92,8 @@ describe("PublishedWorkPage", () => {
   it("puts the newest first", async () => {
     render({ workProducts: [sent("2026-10-20T09:00:00.000Z", { id: workProductIds.second, title: "Tulip mania" }), ford()] });
     const cards = await screen.findAllByTestId("sent-out-card");
-    expect(within(cards[0]!).getByText(/Ford/)).toBeInTheDocument();
-    expect(within(cards[1]!).getByText("Tulip mania")).toBeInTheDocument();
+    expect(within(cards[0]!).getByRole("link", { name: /Ford/ })).toBeInTheDocument();
+    expect(within(cards[1]!).getByRole("link", { name: "Tulip mania" })).toBeInTheDocument();
   });
 
   it("draws a tab per type, each with its own work products", async () => {
@@ -72,7 +102,7 @@ describe("PublishedWorkPage", () => {
     expect(await screen.findByRole("tab", { name: "Short video 1" })).toHaveAttribute("aria-selected", "true");
     expect(screen.queryByText("The long Ford story")).toBeNull();
     await userEvent.click(screen.getByRole("tab", { name: "Long video 1" }));
-    expect(screen.getByText("The long Ford story")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "The long Ford story" })).toBeInTheDocument();
     expect(screen.queryByText("Ford Model T in 60 seconds")).toBeNull();
   });
 
@@ -88,7 +118,7 @@ describe("PublishedWorkPage", () => {
     const skipped = workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f36", identifier: "MEDA-392", title: connectionWorkTitle(slot), setupSlotKey: slot.key, status: "done", completedAt: "2026-10-28T09:00:00.000Z", resolution: "Skipped. YouTube is not connected." });
     render({ tasks: [deliverable(), skipped] });
     const card = await screen.findByTestId("sent-out-card");
-    expect(await screen.findByText(/Ford/)).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: /Ford/ })).toBeInTheDocument();
     expect(within(card).queryByText("YouTube")).toBeNull();
   });
 

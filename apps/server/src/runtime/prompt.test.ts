@@ -509,6 +509,18 @@ describe("the working rules a run is given", () => {
     expect(built.prompt).toContain('- Stage now: "Drafted". This task was opened in "Review".');
   });
 
+  it("tells the agent the deliverable lives in the work product's document, to read it first and write a new version", () => {
+    const before = buildRunPrompt({ ...base, tools: "mcp", task: { ...base.task, workProduct: workProduct({ kind: "moves", to: "Review" }) } }).prompt;
+    expect(before).toContain("- Deliverable: the work product's own document holds it. Nobody has written the deliverable yet.");
+    expect(before).toContain("- Read the deliverable with read_deliverable before you start. Start from its current version.");
+    expect(before).toContain("- Write your stage's result into the deliverable with write_deliverable, as a new version. Send the whole text and a one-line note of what changed. Do not put the result in a task document.");
+    const after = buildRunPrompt({ ...base, tools: "mcp", task: { ...base.task, workProduct: workProduct({ kind: "moves", to: "Review" }, { deliverable: { version: 3, note: "Tightened the opening." } }) } }).prompt;
+    expect(after).toContain('The deliverable is at version 3. Its note: "Tightened the opening."');
+    const http = buildRunPrompt({ ...base, tools: "http", task: { ...base.task, workProduct: workProduct({ kind: "moves", to: "Review" }) } }).prompt;
+    expect(http).toContain("PUT /api/v1/agents/me/deliverable");
+    expect(http).not.toContain("write_deliverable");
+  });
+
   it("names no work product on a task with none", () => {
     expect(buildRunPrompt(base).prompt).not.toContain("- Work product:");
   });

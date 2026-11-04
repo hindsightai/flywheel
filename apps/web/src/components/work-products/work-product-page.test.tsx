@@ -171,6 +171,49 @@ describe("WorkProductPage", () => {
       { path: api(`/companies/${ids.company}/documents/${ids.document}`), body: documentDetail({ currentRevision: revision({ body: "# Agent memory\n\nThe second draft says more." }) }) },
     ];
 
+    /** The work product's own document holds the deliverable. Its revisions are the versions, newest first. */
+    describe("from the work product's deliverable document", () => {
+      const writer = { kind: "agent" as const, id: ids.cmo, name: "Maya Chen" };
+      const deliverable = {
+        documentId: ids.document,
+        title: "Agent memory, explained",
+        body: "# Agent memory\n\nThe published page says the most.",
+        format: "markdown" as const,
+        revisions: [
+          { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7a03", number: 3, createdAt: "2026-10-30T09:00:00.000Z", author: { kind: "agent" as const, id: ids.ceo, name: "Editor" }, taskId: null, note: "Final edit for the page." },
+          { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7a02", number: 2, createdAt: "2026-10-29T09:00:00.000Z", author: writer, taskId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b02", note: "Second draft." },
+          { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7a01", number: 1, createdAt: "2026-10-28T09:00:00.000Z", author: writer, taskId: null, note: "First draft." },
+        ],
+      };
+      const revisionRoute = (n: number, body: string) => ({ path: api(`/companies/${ids.company}/documents/${ids.document}/revisions/${n}`), body: revision({ revisionNumber: n, body }) });
+
+      it("shows the current body, and the switch walks the revisions with author, note and task", async () => {
+        const { calls } = render(workProductDetail({ deliverable, artifacts: [newer, older] }), [...artifactRoutes, revisionRoute(2, "The second draft says more.")]);
+        const box = await screen.findByTestId("deliverable");
+        expect(await within(box).findByText(/The published page says the most/)).toBeInTheDocument();
+        expect(within(box).getByTestId("deliverable-title")).toHaveTextContent("Agent memory, explained");
+        expect(within(box).getByTestId("deliverable-version")).toHaveTextContent("Version 3 of 3");
+        expect(within(box).getByText(/Editor wrote this version on/)).toBeInTheDocument();
+        expect(within(box).getByTestId("deliverable-note")).toHaveTextContent("Final edit for the page.");
+        expect(within(box).getByRole("button", { name: "Newer version" })).toBeDisabled();
+        await userEvent.click(within(box).getByRole("button", { name: "Older version" }));
+        expect(await within(box).findByText(/The second draft says more/)).toBeInTheDocument();
+        expect(within(box).getByTestId("deliverable-version")).toHaveTextContent("Version 2 of 3");
+        expect(within(box).getByText(/Maya Chen wrote this version on/)).toBeInTheDocument();
+        expect(within(box).getByTestId("deliverable-note")).toHaveTextContent("Second draft.");
+        expect(within(box).getByRole("link", { name: "MEDA-402" })).toHaveAttribute("href", "/c/acme/tasks/MEDA-402");
+        // The task documents are not read: the document is the deliverable.
+        expect(calls.some((call) => call.url.includes("documents?ownerKind=task"))).toBe(false);
+      });
+
+      it("shows no switch for a deliverable with one version", async () => {
+        render(workProductDetail({ deliverable: { ...deliverable, revisions: [deliverable.revisions[0]!] } }));
+        const box = await screen.findByTestId("deliverable");
+        expect(await within(box).findByText(/The published page says the most/)).toBeInTheDocument();
+        expect(within(box).queryByTestId("deliverable-version")).toBeNull();
+      });
+    });
+
     it("says who has not handed over a version yet", async () => {
       render();
       expect(await screen.findByTestId("deliverable")).toHaveTextContent(/has not handed over a version yet/);
