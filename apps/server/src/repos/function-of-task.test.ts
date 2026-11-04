@@ -1,9 +1,9 @@
 import { and, asc, eq } from "drizzle-orm";
-import { agents, businessFunctions, deliverableTypes, newId, pipelineStages, rules, tasks } from "@hindsight-os/db";
+import { agents, businessFunctions, newId, pipelineStages, rules, tasks } from "@hindsight-os/db";
 import { TaskCreate, TaskPatch } from "@hindsight-os/shared";
 import { aWorkProduct, createCompany, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
-import { deliverableOfTask, deliverableTypesOfTeam, filesTypeOfItsTeam, functionOfTask, scopeOfCall } from "./function-of-task";
+import { deliverableTypesOfTeam, functionOfTask, scopeOfCall, workProductOfTask } from "./function-of-task";
 import { listActiveRules } from "./rules";
 
 let ctx: TestContext;
@@ -105,9 +105,9 @@ describe("the function a task works for", () => {
   });
 });
 
-/** Task 3.9 and spec 2026-11-03: the prompt names the type, the fields and the stage of the task's work product. */
-describe("the deliverable a task is", () => {
-  it("answers the type, the fields and the stage of the task's work product and the task's resolution, and null for a plain task", async () => {
+/** Task 3.9 and spec 2026-11-03: the prompt names the work product of the task, its stage and what done does. */
+describe("the work product a task is a step of", () => {
+  it("answers the work product's type, fields, stages and stage, what done does, and null for a plain task", async () => {
     const operator = { kind: "user", id: ctx.operator.id } as const;
     const made = await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "Watch competitors", variables: {} }, operator);
     const found = await functionOfTask(ctx.db, companyId, (await firstTaskOf(made.businessFunctionId))!);
@@ -115,10 +115,14 @@ describe("the deliverable a task is", () => {
     const { workProduct } = await aWorkProduct(ctx, companyId, { functionId: made.businessFunctionId, typeId: battlecard.id, title: "Mem0", fields: { competitor: "Mem0", "what-changed": "Pricing" } });
     const card = await ctx.services.tasks.create(companyId, TaskCreate.parse({ title: "Check the Mem0 pricing", workProductId: workProduct.id }), operator);
     const [stage] = await ctx.db.select().from(pipelineStages).where(eq(pipelineStages.id, workProduct.stageId!));
-    expect(await deliverableOfTask(ctx.db, companyId, card.id)).toMatchObject({ typeId: battlecard.id, label: battlecard.label, sendsOut: true, fields: { competitor: "Mem0", "what-changed": "Pricing" }, stage: stage!.name, resolution: null });
+    const found2 = await workProductOfTask(ctx.db, companyId, card.id);
+    expect(found2).toMatchObject({ id: workProduct.id, title: "Mem0", typeId: battlecard.id, label: battlecard.label, sendsOut: true, fields: { competitor: "Mem0", "what-changed": "Pricing" }, stage: stage!.name, servedStage: stage!.name, resolution: null });
+    expect(found2!.stages.map((entry) => entry.name)).toEqual(["Watched", "Drafted", "Review", "Published"]);
+    // The first stage has no hired owner, so it opened no task. This task is the only open one, and done moves it on.
+    expect(found2!.done).toEqual({ kind: "moves", to: "Drafted" });
 
     const plain = await ctx.services.tasks.create(companyId, { title: "Loose", description: "", status: "todo", priority: 0, assignee: null, parentTaskId: null, projectId: null, dueDate: null }, operator);
-    expect(await deliverableOfTask(ctx.db, companyId, plain.id)).toBeNull();
+    expect(await workProductOfTask(ctx.db, companyId, plain.id)).toBeNull();
   });
 });
 
@@ -130,7 +134,6 @@ describe("the deliverable a task is", () => {
 describe("a team with two functions, for a run with no task", () => {
   const install = (key: string) => ctx.services.solutions.instantiate(companyId, key, { name: "", variables: {}, harness: { kind: "fake", model: null } }, { kind: "user", id: ctx.operator.id });
   const leadOf = async (businessFunctionId: string) => (await ctx.db.select({ leadAgentId: businessFunctions.leadAgentId }).from(businessFunctions).where(eq(businessFunctions.id, businessFunctionId)))[0]!.leadAgentId!;
-  const typesOf = async (businessFunctionId: string) => ctx.db.select().from(deliverableTypes).where(eq(deliverableTypes.businessFunctionId, businessFunctionId));
 
   /** A writer on the team. With a function, it works for that function. With none, it works for the whole team. */
   async function aWriter(teamId: string, businessFunctionId: string | null, name: string) {
@@ -160,29 +163,6 @@ describe("a team with two functions, for a run with no task", () => {
     const scope = await scopeOfCall(ctx.db, companyId, { agentId: loose, taskId: null });
     expect(scope.businessFunctionId).toBeNull();
     expect([...scope.functionIds].sort()).toEqual([first.businessFunctionId, second.businessFunctionId].sort());
-  });
-
-  it("lets a writer file a type only of its own function", async () => {
-    const { first, writerOne, writerTwo } = await twoFunctions();
-    // The article names the writer as its filer. Both writers have that role key.
-    const [article] = await typesOf(first.businessFunctionId);
-    expect(await filesTypeOfItsTeam(ctx.db, companyId, writerOne, article!.id)).toBe(true);
-    expect(await filesTypeOfItsTeam(ctx.db, companyId, writerTwo, article!.id)).toBe(false);
-  });
-
-  it("lets the second lead file the second function's type, and not the first function's", async () => {
-    const { first, second, leadTwo } = await twoFunctions();
-    const [piece] = await typesOf(second.businessFunctionId);
-    const [article] = await typesOf(first.businessFunctionId);
-    expect(await filesTypeOfItsTeam(ctx.db, companyId, leadTwo, piece!.id)).toBe(true);
-    expect(await filesTypeOfItsTeam(ctx.db, companyId, leadTwo, article!.id)).toBe(false);
-  });
-
-  it("lets a writer with no function file the article, as before", async () => {
-    const { first } = await twoFunctions();
-    const loose = await aWriter(first.teamId, null, "Loose writer");
-    const [article] = await typesOf(first.businessFunctionId);
-    expect(await filesTypeOfItsTeam(ctx.db, companyId, loose, article!.id)).toBe(true);
   });
 
   it("lists for a writer only the types of its own function", async () => {

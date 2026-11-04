@@ -1,7 +1,7 @@
 ---
 name: review-protocol
-description: "How to ask for a review, how to do one, how to decide on a child task in your review stage, and what a verdict has to contain."
-version: 3
+description: "How to ask for a review, how to do one, how to decide on a work product in your review stage, and what a verdict has to contain."
+version: 4
 tags: [doctrine, review]
 requires: [operating-principles]
 ---
@@ -10,7 +10,7 @@ requires: [operating-principles]
 
 ## Asking for review
 
-Use `request_review` when the task is done as you understand it and a person must look at it. To ask an agent, move the task to the review stage with `move_task`. Do not set `in_review` by hand. It wakes nobody, and the server refuses it.
+Use `request_review` when the task is done as you understand it and a person must look at it. An agent's review is a stage of the work product. Mark your task done, and the done moves the work product to the review stage. Its owner gets the review task. Do not set `in_review` by hand. It wakes nobody, and the server refuses it.
 
 Ask when the task is done as you understand it. Do not ask because you are tired of it. The comment that goes with it names what to look at and what you are unsure of. A reviewer who has to work out what changed will review the wrong thing.
 
@@ -24,19 +24,17 @@ Read the task's description first, then the work. The question is whether the wo
 
 A verdict is one of: approved, changes requested. "Looks mostly fine" is not a verdict. Changes requested carries the list of changes, each one a sentence the author can act on without asking a follow-up.
 
-## Reviewing a child task
+## Reviewing a work product in your stage
 
-A child task reaches you when its owner moves it to your review stage. You are woken at once. Read the parent task, then the child's brief, then the owner's note, then the work.
+A work product reaches you when it enters your review stage. The stage opens a task for you, and you are woken at once. Read the work product with `get_work_product`, then the resolution of the task before yours, then the work.
 
 Decide in the same run. Each decision carries a note.
 
-To approve it, mark it done with `update_task` and a `resolution`. The resolution says in one sentence what you checked and why it passes. The approval closes the child, and the agent that holds the parent is woken.
+To approve it, mark your task done with `update_task` and a `resolution`. The resolution says in one sentence what you checked and why it passes. The done moves the work product to its next stage.
 
-To send it back, move it with `move_task` to the stage it was filed for. The note names each change as a sentence the owner can act on. The child goes back to the agent that handed it on.
+To send it back, move it with `move_work_product` to the earlier stage that must change it. The note names each change as a sentence the owner can act on. The owner of that stage gets a new task. Then mark your own task done, with a resolution that says what you sent back. Send it back before you mark your task done. A done first moves the work product on.
 
-A child task has three rounds of review. In the third round, approve it or cancel it. A child that needs a fourth round has the wrong brief. Cancel it, say why in a comment, and file the work again with a new brief.
-
-Do not move a child past the review stage. A child does not go out. Its result goes into the parent.
+A work product that comes back three times has the wrong brief. Say so in a comment, and ask the team lead for a new brief.
 
 ## When an approval is needed
 

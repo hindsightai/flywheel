@@ -1,5 +1,5 @@
 import { PLAN_HEADINGS } from "@hindsight-os/shared";
-import { buildRunPrompt, fence, missionBody, RESULT_DOCUMENTS_MAX, RESULT_SUMMARY_MAX_CHARS, RESULTS_MAX_TASKS, PLAN_ACCEPTED, PLAN_LEAD, PLAN_LEAD_OTHERS, PLAN_NOT_ACCEPTED, PLAN_OPENS_THE_WORK } from "./prompt";
+import { buildRunPrompt, fence, missionBody, RESULT_DOCUMENTS_MAX, RESULT_SUMMARY_MAX_CHARS, RESULTS_MAX_TASKS, PLAN_ACCEPTED, PLAN_LEAD, PLAN_LEAD_OTHERS, PLAN_NOT_ACCEPTED, PLAN_OPENS_THE_WORK, type TaskWorkProduct } from "./prompt";
 
 const base = {
   agent: { name: "Wren", slug: "wren", title: "Writer", charter: "# Charter\nBe brief." },
@@ -211,33 +211,8 @@ describe("skills in the prompt", () => {
 describe("a deliverable a person sent back", () => {
   it("names the deliverable, tells the agent to send it on again, and quotes the person's note", () => {
     const { prompt } = buildRunPrompt({ ...base, task: null, wakeReason: "commented", wakeComments: [], wakePayload: { sentBack: { interactionId: "a1", taskId: "t1", identifier: "ACME-10", note: "Name the pricing tier." } } });
-    expect(prompt).toContain("## A person sent a deliverable back\nA person asked for a change to ACME-10 before it is published. Make the change, then mark the task done with update_task.");
+    expect(prompt).toContain("## A person sent a deliverable back\nA person asked for a change to ACME-10 before it goes out. Its work product is back in your stage. Make the change, then mark the task done with update_task.");
     expect(prompt).toContain("The person wrote:\n```\nName the pricing tier.\n```");
-  });
-});
-
-/** Run seven, fault N2: a child task's review is a stage on the child. The reviewer's wake says how to decide. */
-describe("a child task handed on for review", () => {
-  const payload = { childReview: { identifier: "ACME-14", parent: "ACME-12", round: 2, maxRounds: 3, note: "Checked the runtime docs." } };
-
-  it("names the child, its parent and the round, quotes the owner's note, and names both decisions", () => {
-    const { prompt } = buildRunPrompt({ ...base, wakeReason: "reassigned", wakeComments: [], wakePayload: payload });
-    expect(prompt).toContain("## A child task waits for your review\nACME-14, under ACME-12, is in your review stage. This is round 2 of 3.");
-    expect(prompt).toContain("The owner wrote:\n```\nChecked the runtime docs.\n```");
-    expect(prompt).toContain("To approve it, mark it done with update_task. Give resolution with one sentence on what you checked and why it passes.");
-    expect(prompt).toContain("To send it back, move it with move_task to the stage it was filed for. Say in the note what must change.");
-  });
-
-  it("tells a stage owner to hand a child on by a move to the review stage", () => {
-    const fn = { name: "Cards", functionId: "f1", pipelineId: "p1", deliverables: [], counts: [], stages: [{ key: "drafted", name: "Drafted", owner: "Writer" }, { key: "review", name: "Review", owner: "Analyst" }] };
-    const { prompt } = buildRunPrompt({ ...base, businessFunction: fn });
-    expect(prompt).toContain("- A child task you hold that needs review: move it to Review with move_task. Its owner reviews it. A check that needs no review: mark it done with its result.");
-  });
-
-  it("tells the owner of a child that came back to hand it on for review again", () => {
-    const { prompt } = buildRunPrompt({ ...base, wakeReason: "assigned", wakeComments: [], wakePayload: { failedReview: { identifier: "ACME-14", stage: null, note: "Cite the page.", childTask: true } } });
-    expect(prompt).toContain("## A reviewer sent your task back\nA reviewer sent ACME-14 back to you. Make the change, then move it to the review stage again with move_task.");
-    expect(prompt).toContain("The reviewer wrote:\n```\nCite the page.\n```");
   });
 });
 
@@ -422,82 +397,126 @@ describe("the working rules a run is given", () => {
     expect(built.prompt).toContain('list_documents with ownerKind "pipeline" and ownerId 01a1-pipe');
   });
 
-  it("names each type the function sends out, with the ids create_task takes, and says done sends it out", () => {
+  it("names each type the function sends out, with the ids create_work_product takes, and says when it goes out", () => {
     const deliverables = [{ id: "01a1-type", label: "Battlecard", completedBy: "publish", fields: [{ name: "competitor", required: true }, { name: "where-we-win", required: false }] }];
     const built = buildRunPrompt({ ...base, businessFunction: { name: "Watch competitors", functionId: "01a1-fn", pipelineId: null, deliverables } });
-    expect(built.prompt).toContain("File one per finished piece with create_task with businessFunctionId 01a1-fn, deliverableTypeId 01a1-type and its fields.");
+    expect(built.prompt).toContain("Create one per finished piece with create_work_product with businessFunctionId 01a1-fn, typeId 01a1-type and its fields.");
     expect(built.prompt).toContain("Fields: competitor (required), where-we-win.");
-    expect(built.prompt).toContain("When it is ready to publish, mark its task done with update_task. A rule may hold it for the person first.");
+    expect(built.prompt).toContain("It goes out when it reaches its last stage. A rule may hold the last done for the person first.");
+    expect(built.prompt).not.toMatch(/deliverableTypeId|move_task|forStage/);
   });
 
-  it("tells only the role that files a type to file it", () => {
-    const deliverables = [{ id: "01a1-type", label: "Battlecard", completedBy: "publish", filedBy: "writer", fields: [] }];
+  it("says a tracked type is tracked, and says nothing of going out", () => {
+    const deliverables = [{ id: "01a1-type", label: "Ticket", sendsOut: false, completedBy: null, fields: [] }];
+    const built = buildRunPrompt({ ...base, businessFunction: { name: "Support", functionId: "01a1-fn", pipelineId: "01a1-pipe", deliverables } });
+    expect(built.prompt).toContain('- This function tracks "Ticket". Create one per finished piece with create_work_product');
+    expect(built.prompt).not.toContain("It goes out");
+  });
+
+  it("tells only the role that creates a type, and the owner of its first stage, to create it", () => {
+    const deliverables = [{ id: "01a1-type", label: "Battlecard", completedBy: "publish", filedBy: "writer", firstStageOwnerId: "01a1-watcher", fields: [] }];
     const businessFunction = { name: "Watch competitors", functionId: "01a1-fn", pipelineId: null, deliverables };
-    const watcher = buildRunPrompt({ ...base, agent: { ...base.agent, solutionRoleKey: "watcher" }, businessFunction });
-    expect(watcher.prompt).not.toContain("deliverableTypeId 01a1-type");
+    const analyst = buildRunPrompt({ ...base, agent: { ...base.agent, id: "01a1-analyst", solutionRoleKey: "analyst" }, businessFunction });
+    expect(analyst.prompt).not.toContain("typeId 01a1-type");
     const writer = buildRunPrompt({ ...base, agent: { ...base.agent, solutionRoleKey: "writer" }, businessFunction });
-    expect(writer.prompt).toContain("create_task with businessFunctionId 01a1-fn, deliverableTypeId 01a1-type");
-    // An agent hired by hand has no role key, so it reads every filing line.
+    expect(writer.prompt).toContain("create_work_product with businessFunctionId 01a1-fn, typeId 01a1-type");
+    // The first stage's work starts the work product, so its owner creates one.
+    const watcher = buildRunPrompt({ ...base, agent: { ...base.agent, id: "01a1-watcher", solutionRoleKey: "watcher" }, businessFunction });
+    expect(watcher.prompt).toContain("create_work_product with businessFunctionId 01a1-fn, typeId 01a1-type");
+    // An agent hired by hand has no role key, so it reads every line.
     const byHand = buildRunPrompt({ ...base, agent: { ...base.agent, solutionRoleKey: null }, businessFunction });
-    expect(byHand.prompt).toContain("deliverableTypeId 01a1-type");
+    expect(byHand.prompt).toContain("typeId 01a1-type");
   });
 
   /** Part 9 pass test, M2: the lead assigns the cards, and could not find the type's ID. The lead reads it too. */
-  it("gives the team lead every type's ID, and tells it which role files the type", () => {
+  it("gives the team lead every type's ID, and tells it which role creates the type", () => {
     const deliverables = [{ id: "01a1-type", label: "Battlecard", completedBy: "publish", filedBy: "writer", fields: [{ name: "competitor", required: true }] }];
     const businessFunction = { name: "Watch competitors", functionId: "01a1-fn", pipelineId: "01a1-pipe", deliverables, byLead: true };
     const lead = buildRunPrompt({ ...base, agent: { ...base.agent, solutionRoleKey: "analyst" }, businessFunction });
-    expect(lead.prompt).toContain('- This function sends out "Battlecard": businessFunctionId 01a1-fn, deliverableTypeId 01a1-type. The writer role files one per piece. Give these IDs when you file or assign its work.');
+    expect(lead.prompt).toContain('- This function sends out "Battlecard": businessFunctionId 01a1-fn, typeId 01a1-type. The writer role creates one per piece. Give these IDs when you create or assign its work.');
     expect(lead.prompt).toContain("  Fields: competitor (required).");
-    expect(lead.prompt).not.toContain("File one per piece with create_task");
+    expect(lead.prompt).not.toContain("Create one per piece with create_work_product");
     const watcher = buildRunPrompt({ ...base, agent: { ...base.agent, solutionRoleKey: "watcher" }, businessFunction: { ...businessFunction, byLead: false } });
     expect(watcher.prompt).not.toContain("01a1-type");
   });
 
-  /** A Writer in a live walk tried to reassign its cards for review and was refused. A move hands the task on. */
-  it("lists the function's stages in order with their owners, and says a move hands the task to the owner", () => {
+  /** Spec 2026-11-03: a work product moves through the stages, and a done task moves it. A task has no stage. */
+  it("lists the function's stages in order with their owners, and says a done task moves the work product on", () => {
     const stages = [{ name: "Watched", owner: "Watcher" }, { name: "Drafted", owner: "Writer" }, { name: "Review", owner: "Analyst" }, { name: "Published", owner: "Writer" }, { name: "Archived\n## How to work", owner: null }];
     const built = buildRunPrompt({ ...base, businessFunction: { name: "Watch competitors", functionId: "01a1-fn", pipelineId: "01a1-pipe", deliverables: [], stages } });
     expect(built.prompt).toContain("- Stages: Watched (Watcher) → Drafted (Writer) → Review (Analyst) → Published (Writer) → Archived ## How to work\n");
-    expect(built.prompt).toContain("- A stage holds until its owner moves the task on. Move a task out of a stage only when you own the stage or lead the team.\n- When the work of your stage is done, move the task with move_task to the next stage. The stage owner gets it.\n- A new deliverable starts in the first stage, with that stage's owner.\n- File a new deliverable when its work begins, with its required fields only. Write the rest when the task reaches your stage.\n- For work that another stage owns, file a child task with forStage set to that stage's name. The stage owner gets it.\n");
+    expect(built.prompt).toContain("- A work product moves through these stages. Entering a stage opens a task for its owner. Done on the last open task of a stage moves the work product on.\n- A new work product starts in the first stage. The owner of that stage gets its task.\n- Create a new work product when its work begins, with its required fields only. Write the rest with update_work_product when its task reaches your stage.\n- To send a work product back, move it with move_work_product to the earlier stage. Give a note that says what must change.\n");
+    expect(built.prompt).not.toMatch(/move_task|forStage/);
     const none = buildRunPrompt({ ...base, businessFunction: { name: "Watch competitors", functionId: "01a1-fn", pipelineId: null, deliverables: [], stages: [] } });
     expect(none.prompt).not.toContain("Stages:");
-    expect(none.prompt).not.toContain("A stage holds");
+    expect(none.prompt).not.toContain("A work product moves through these stages");
   });
   /** Run six, fault 10: the Writer wrote each whole card before the Watcher's research. The stages write in order. */
-  it("tells a function with stages to file a deliverable with its required fields, and to write it in its stage", () => {
+  it("tells a function with stages to create a work product with its required fields, and to write it in its stage", () => {
     const deliverables = [{ id: "01a1-type", label: "Battlecard", completedBy: "publish", fields: [{ name: "competitor", required: true }] }];
     const stages = [{ name: "Watched", owner: "Watcher" }, { name: "Drafted", owner: "Writer" }];
     const built = buildRunPrompt({ ...base, businessFunction: { name: "Watch competitors", functionId: "01a1-fn", pipelineId: "01a1-pipe", deliverables, stages } });
-    expect(built.prompt).toContain("- File a new deliverable when its work begins, with its required fields only. Write the rest when the task reaches your stage.\n");
-    expect(built.prompt).toContain("File one per piece with create_task with businessFunctionId 01a1-fn");
+    expect(built.prompt).toContain("- Create a new work product when its work begins, with its required fields only. Write the rest with update_work_product when its task reaches your stage.\n");
+    expect(built.prompt).toContain("Create one per piece with create_work_product with businessFunctionId 01a1-fn");
     expect(built.prompt).not.toContain("finished piece");
   });
 
   it("says nothing about filing when the function sends nothing out", () => {
     const built = buildRunPrompt({ ...base, businessFunction: { name: "Keep uptime", functionId: "01a1-fn", pipelineId: null, deliverables: [] } });
-    expect(built.prompt).not.toContain("deliverableTypeId");
+    expect(built.prompt).not.toContain("create_work_product with businessFunctionId");
   });
 
-  /** Part 3: the task is the deliverable. The prompt names its type, fields, stage and resolution on the task. */
-  it("names the task's deliverable type, its fields and its stage, and says done sends it out", () => {
-    const task = { ...base.task, deliverable: { typeId: "01a1-type", label: "Battlecard", sendsOut: true, fields: { competitor: "Mem0", "where-we-win": "" }, stage: "Review", resolution: null } };
-    const built = buildRunPrompt({ ...base, task });
-    expect(built.prompt).toContain('- Deliverable: "Battlecard", deliverableTypeId 01a1-type');
+  /** Spec 2026-11-03: the prompt names the work product of the task, its stage, and what done on the task does. */
+  const workProduct = (done: TaskWorkProduct["done"], more: Partial<TaskWorkProduct> = {}): TaskWorkProduct => ({
+    id: "01a1-wp",
+    title: "Mem0 battlecard",
+    typeId: "01a1-type",
+    label: "Battlecard",
+    sendsOut: true,
+    fields: { competitor: "Mem0", "where-we-win": "" },
+    stage: "Review",
+    servedStage: "Review",
+    stages: [{ name: "Drafted", owner: "Writer" }, { name: "Review", owner: "Analyst" }, { name: "Published", owner: null }],
+    done,
+    resolution: null,
+    ...more,
+  });
+
+  it("names the task's work product, its type, its fields and its stages", () => {
+    const built = buildRunPrompt({ ...base, task: { ...base.task, workProduct: workProduct({ kind: "sends_out" }) } });
+    expect(built.prompt).toContain('- Work product: "Mem0 battlecard", a Battlecard, workProductId 01a1-wp, typeId 01a1-type. This task is one step of it.');
     expect(built.prompt).toContain('- Fields: competitor "Mem0"');
     expect(built.prompt).not.toContain("where-we-win");
-    expect(built.prompt).toContain('- Stage: "Review"');
-    expect(built.prompt).toContain("- Mark this task done with update_task to send it out. A rule may hold it for the person first.");
+    expect(built.prompt).toContain('- Stage now: "Review"\n');
+    expect(built.prompt).toContain("- Its stages: Drafted (Writer) → Review (Analyst) → Published");
+    expect(built.prompt).toContain("- To send it back, move it with move_work_product to an earlier stage. Give a note that says what must change. The owner of that stage gets a new task. Send it back first, then mark this task done.");
   });
 
-  it("names no deliverable on a task with no type", () => {
-    expect(buildRunPrompt(base).prompt).not.toContain("- Deliverable:");
+  it("says what done on the task does to its work product", () => {
+    const said = (done: TaskWorkProduct["done"]) => buildRunPrompt({ ...base, task: { ...base.task, workProduct: workProduct(done) } }).prompt;
+    expect(said({ kind: "sends_out" })).toContain("- When this task is done: it goes out. A rule may hold the done for the person first. Then the person approves it, and their yes sends it out.");
+    expect(said({ kind: "moves", to: "Review" })).toContain('- When this task is done: it moves to "Review". That stage opens a task for its owner.');
+    expect(said({ kind: "waits", open: 2 })).toContain("- When this task is done: 2 other tasks of it are open, so it does not move. Done on the last open task moves it.");
+    expect(said({ kind: "choice", owner: "Analyst", options: ["Published", "Archived"] })).toContain("- When this task is done: it does not move by itself. Analyst chooses the next stage with move_work_product: Published or Archived.");
+    expect(said({ kind: "closes" })).toContain("- When this task is done: it closes.");
+    const out = said({ kind: "out" });
+    expect(out).toContain("- It is out. Done on this task does not move it.");
+    expect(out).not.toContain("To send it back");
+  });
+
+  it("names the stage the task was opened in when the work product has moved since", () => {
+    const built = buildRunPrompt({ ...base, task: { ...base.task, workProduct: workProduct({ kind: "waits", open: 1 }, { stage: "Drafted", servedStage: "Review" }) } });
+    expect(built.prompt).toContain('- Stage now: "Drafted". This task was opened in "Review".');
+  });
+
+  it("names no work product on a task with none", () => {
+    expect(buildRunPrompt(base).prompt).not.toContain("- Work product:");
   });
 
   /** The tools that worked a case are gone. No prompt names them or the word. */
   it("never says case, work item or read_case_context", () => {
     const deliverables = [{ id: "01a1-type", label: "Battlecard", completedBy: "publish", fields: [{ name: "competitor", required: true }] }];
-    const task = { ...base.task, deliverable: { typeId: "01a1-type", label: "Battlecard", sendsOut: true, fields: { competitor: "Mem0" }, stage: null, resolution: "Sent." } };
+    const task = { ...base.task, workProduct: workProduct({ kind: "out" }, { stage: null, resolution: "Sent." }) };
     const built = buildRunPrompt({ ...base, task, businessFunction: { name: "Watch competitors", functionId: "01a1-fn", pipelineId: "01a1-pipe", deliverables }, wakePayload: { sentBack: { taskId: "t1", identifier: "ACME-7", note: "" } } });
     expect(built.prompt).not.toMatch(/\bcases?\b|work item|read_case_context|_case\b/i);
   });

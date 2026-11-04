@@ -31,8 +31,8 @@ const taskId = (env: AgentMcpEnv, given?: string) => {
 const company = (env: AgentMcpEnv, path: string) => `/api/v1/companies/${env.companyId}${path}`;
 
 /**
- * Codex sends null for each optional field it does not set. In run five it sent `forStage: null`, and the tool
- * refused the call. So the task tools take null on each optional field, and null means "not set". A field
+ * Codex sends null for each optional field it does not set. In run five it sent null for a stage it did not
+ * name, and the tool refused the call. So the task tools take null on each optional field, and null means "not set". A field
  * where null has its own meaning, such as `parentTaskId` or `waitingOn`, is named in `keep`.
  */
 function setOnly<T extends Record<string, unknown>>(args: T, keep: readonly string[] = []): { [K in keyof T]: Exclude<T[K], null> } {
@@ -43,8 +43,8 @@ const define = <Shape extends z.ZodRawShape>(d: ToolDescriptor<Shape>) => Object
 /**
  * The sentence a refusal carries, when the server wrote one.
  *
- * `services/tasks.ts` refuses an undrawn move with "Triage does not lead to Done", which names the two
- * stages. `move_task` hands that sentence to the model. The envelope around it says `validation_failed`,
+ * `services/work-products.ts` refuses an undrawn move with "Draft cannot go straight to Published", which names
+ * the two stages. `move_work_product` hands that sentence to the model. The envelope around it says `validation_failed`,
  * which tells the model nothing about which move would have been allowed.
  */
 export function refusalSentence(err: unknown): string | null {
@@ -65,10 +65,32 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     return api("GET", company(env, `/tasks${p.size ? `?${p}` : ""}`));
   } }),
   define({ name: "get_task", title: "Get task", description: "A task with its parent, subtasks, relations, and checkout.", input: { taskId: Id }, claims: ["discovery:tasks:read"], sideEffect: "read", call: (a, api, env) => api("GET", company(env, `/tasks/${a.taskId}`)) }),
-  define({ name: "get_task_context", title: "Task context", description: "The bound task in one read: its type, its fields, its stage and its resolution, with its thread and documents.", input: { taskId: Id.optional() }, claims: ["discovery:tasks:read"], sideEffect: "read", call: async (a, api, env) => {
+  /**
+   * Spec 2026-11-03: a task is one step of its work product. The context names the work product, its stage now, its
+   * stages with their owners, and the stage the task served, so the agent reads no other record.
+   */
+  define({ name: "get_task_context", title: "Task context", description: "The bound task in one read: its status and resolution, its thread and documents, and its work product. The work product part names its type, its fields, its stage now, its stages with their owners, and the stage this task served.", input: { taskId: Id.optional() }, claims: ["discovery:tasks:read"], sideEffect: "read", call: async (a, api, env) => {
     const id = taskId(env, a.taskId);
     const [task, thread, documents] = await Promise.all([api("GET", company(env, `/tasks/${id}`)), api("GET", company(env, `/tasks/${id}/thread`)), api("GET", company(env, `/documents?ownerKind=task&ownerId=${id}`))]);
-    return { task, thread, documents };
+    const linked = (task as { workProductId?: string | null; workProductStageId?: string | null } | null) ?? {};
+    if (!linked.workProductId) return { task, workProduct: null, thread, documents };
+    const detail = (await api("GET", `/api/v1/agents/me/work-products/${linked.workProductId}`)) as { id: string; title: string; type: unknown; fields: unknown; stage: unknown; stages: Array<{ id: string; key: string; name: string; ownerAgentId: string | null; ownerAgentName: string | null }>; tasks: { done: number; total: number; open: number } };
+    const served = detail.stages.find((stage) => stage.id === linked.workProductStageId);
+    return {
+      task,
+      workProduct: {
+        id: detail.id,
+        title: detail.title,
+        type: detail.type,
+        fields: detail.fields,
+        stage: detail.stage,
+        stages: detail.stages.map((stage) => ({ key: stage.key, name: stage.name, owner: stage.ownerAgentId ? { id: stage.ownerAgentId, name: stage.ownerAgentName } : null })),
+        servedStage: served ? { key: served.key, name: served.name } : null,
+        tasks: { done: detail.tasks.done, total: detail.tasks.total, open: detail.tasks.open },
+      },
+      thread,
+      documents,
+    };
   } }),
   define({ name: "list_comments", title: "List comments", description: "The task's thread: comments and activity, oldest first.", input: { taskId: Id.optional() }, claims: ["discovery:tasks:read"], sideEffect: "read", call: (a, api, env) => api("GET", company(env, `/tasks/${taskId(env, a.taskId)}/thread`)) }),
   define({ name: "list_documents", title: "List documents", description: "Documents on a task, agent, the organization, or a business function's pipeline.", input: { ownerKind: z.enum(["task", "agent", "company", "pipeline"]).default("task"), ownerId: Id.optional() }, claims: [], sideEffect: "read", call: (a, api, env) => api("GET", company(env, `/documents?ownerKind=${a.ownerKind}&ownerId=${a.ownerKind === "task" ? taskId(env, a.ownerId) : a.ownerKind === "company" ? env.companyId : a.ownerKind === "agent" ? (a.ownerId ?? env.agentId) : a.ownerId}`)) }),
@@ -76,10 +98,12 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
   define({ name: "list_document_revisions", title: "Document revisions", description: "Revision history of a document.", input: { documentId: Id }, claims: [], sideEffect: "read", call: (a, api, env) => api("GET", company(env, `/documents/${a.documentId}/revisions`)) }),
   define({ name: "list_projects", title: "List projects", description: "The company's projects.", input: {}, claims: ["discovery:projects:read"], sideEffect: "read", call: (_a, api, env) => api("GET", company(env, "/projects")) }),
   define({ name: "get_project", title: "Get project", description: "One project.", input: { projectId: Id }, claims: ["discovery:projects:read"], sideEffect: "read", call: (a, api, env) => api("GET", company(env, `/projects/${a.projectId}`)) }),
-  define({ name: "create_task", title: "Create task", description: "Delegate: create a task (a subtask of yours by default) and optionally assign it to an agent; the assignee is woken. Give blockedByTaskIds when this work needs another task finished first. Give deliverableTypeId and fields when the task makes a deliverable: your prompt names each type, its id and its fields. Fill every required field. A deliverable with the same identity value already has a task. Then the answer is that task, and no new task is made. Give moves when you start top-level work nobody asked for: the key of the number your function reports that the work moves. Send parentTaskId null for it. Such a task without moves is refused. A deliverable starts in the first stage, with that stage's owner. Give forStage when the work belongs to a stage another agent owns. The owner of that stage gets it. Name in the description each input document by its key and each input task by its identifier. The plan task is never the parent of work that names no parent. File one task for the result first, then give its id as parentTaskId for the work under it.", input: { title: z.string().min(1).max(200), description: z.string().max(50000).nullish().default(""), assigneeAgentId: Id.nullish(), parentTaskId: Id.optional().nullable(), priority: z.number().int().min(0).max(4).nullish().default(0), projectId: Id.nullish(), blockedByTaskIds: z.array(Id).max(200).nullish().default([]), businessFunctionId: Id.nullish(), deliverableTypeId: Id.nullish(), fields: z.record(z.string(), z.unknown()).nullish().default({}), moves: z.string().min(1).max(64).nullish(), forStage: z.string().min(1).max(64).nullish() }, claims: ["delegation:tasks:create"], sideEffect: "write", call: (a, api) => api("POST", "/api/v1/agents/me/tasks", setOnly(a, ["parentTaskId"])) }),
-  // Done on a deliverable task sends it out, and a rule may hold that. The 409 says the act waits for a person.
-  define({ name: "update_task", title: "Update task", description: "Change a task's title, description, status (todo, in_progress, done), priority, or fields. Do not set in_review: to ask an agent to review a task, move it to the review stage with move_task, and to ask the person, use request_review. Give fields to change the field values of a deliverable task you filed or hold, such as after a person asks for a change. Send only the fields you change. The other values stay. The identity field does not change. The fields do not change while the task waits on the person's approval, or after it is done or cancelled. Give resolution with done: one sentence that names what you did and what the reader now has. Marking a deliverable task done sends it out. A rule may hold it for the person first. Then the refusal says so. The task then waits in review and shows the person the approval. You are woken when they approve. Do not block the task for it.", input: { taskId: Id.nullish(), title: z.string().nullish(), description: z.string().nullish(), status: z.enum(["todo", "in_progress", "in_review", "done"]).nullish(), priority: z.number().int().min(0).max(4).nullish(), resolution: z.string().min(1).max(5000).nullish(), fields: z.record(z.string(), z.unknown()).nullish() }, claims: [], sideEffect: "write", call: async (a, api, env) => {
-    const { taskId: given, ...patch } = setOnly(a);
+  define({ name: "create_task", title: "Create task", description: "Delegate: create a task (a subtask of yours by default) and optionally assign it to an agent; the assignee is woken. Give blockedByTaskIds when this work needs another task finished first. Give workProductId when the task is one more step of a work product. The work product then waits for this task before it moves on. A new deliverable is a work product. Create it with create_work_product. Give moves when you start top-level work nobody asked for: the key of the number your function reports that the work moves. Send parentTaskId null for it. Such a task without moves is refused. Name in the description each input document by its key and each input task by its identifier. The plan task is never the parent of work that names no parent. File one task for the result first, then give its id as parentTaskId for the work under it.", input: { title: z.string().min(1).max(200), description: z.string().max(50000).nullish().default(""), assigneeAgentId: Id.nullish(), parentTaskId: Id.optional().nullable(), priority: z.number().int().min(0).max(4).nullish().default(0), projectId: Id.nullish(), blockedByTaskIds: z.array(Id).max(200).nullish().default([]), businessFunctionId: Id.nullish(), workProductId: Id.nullish(), moves: z.string().min(1).max(64).nullish() }, claims: ["delegation:tasks:create"], sideEffect: "write", call: (a, api) => api("POST", "/api/v1/agents/me/tasks", setOnly(a, ["parentTaskId"])) }),
+  // Done on the last task before a work product's last stage sends it out, and a rule may hold that. The 409 says the act waits for a person.
+  define({ name: "update_task", title: "Update task", description: "Change a task's title, description, status (todo, in_progress, done), priority, or who outside the organization holds it. Do not set in_review: to ask the person, use request_review. Give resolution with done: one sentence that names what you did and what the reader now has. Done on the last open task of a work product's stage moves the work product to its next stage. When that next stage is the last one, the work product goes out. A rule may hold that done for the person first. Then the refusal says so. The task then waits in review and shows the person the approval. You are woken when they approve. Do not block the task for it. Give waitingOn when you hand the work to somebody outside this organization. Send waitingOn as an empty text when the work comes back. To change a work product's fields, use update_work_product.", input: { taskId: Id.nullish(), title: z.string().nullish(), description: z.string().nullish(), status: z.enum(["todo", "in_progress", "in_review", "done"]).nullish(), priority: z.number().int().min(0).max(4).nullish(), resolution: z.string().min(1).max(5000).nullish(), waitingOn: z.string().max(200).nullish() }, claims: [], sideEffect: "write", call: async (a, api, env) => {
+    // Codex sends null for each field it does not set, so null cannot end a wait. An empty text ends it.
+    const { taskId: given, waitingOn, ...rest } = setOnly(a);
+    const patch = waitingOn === undefined ? rest : { ...rest, waitingOn: waitingOn.trim() === "" ? null : waitingOn };
     try {
       return await api("PATCH", company(env, `/tasks/${taskId(env, given)}`), patch);
     } catch (err) {
@@ -90,20 +114,34 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     }
   } }),
   /**
-   * The move, and the one refusal this tool shapes.
-   *
-   * A task moves forward only along an edge somebody drew, and back to any earlier stage. The server refuses any other move with a sentence that names
-   * both stages. The tool throws that sentence, so the model reads what was refused.
+   * Spec 2026-11-03: the work product carries the stage, and a task is one step of it. Done on the last open task
+   * moves it, so these tools create it, send it back, let a stage owner choose, and read it.
    */
-  define({ name: "move_task", title: "Move a task", description: "Move a task to a stage of its business function. Name the stage by its key, its name or its id. A child task you hold enters the review stage from any stage, and its reviewer is woken. The reviewer sends it back with a move to the stage it was filed for, with a note, or approves it with update_task done and a resolution. Give the note that says what the stage you leave finished. A task moves forward only along an edge somebody drew, and any other forward move is refused with both stages named. To send a task back, move it to any earlier stage with a note that says what to change. The owner of the stage you move it to gets the task. To hand the task on, move it to the next stage. Only the owner of the stage the task is in, the team lead or a person moves it out. Moving it to the last stage does not finish it: mark it done with update_task. Give waitingOn when the move hands the work to somebody outside this organization. Send waitingOn as null on the move that takes it back.", input: { taskId: Id.nullish(), stageKey: z.string().min(1).max(64).nullish(), stageId: Id.nullish(), note: z.string().max(2000).nullish().default(""), waitingOn: z.string().max(200).optional().nullable() }, claims: [], sideEffect: "write", call: async (a, api, env) => {
-    const { taskId: given, note, ...move } = setOnly(a, ["waitingOn"]);
+  define({ name: "create_work_product", title: "Create a work product", description: "Create a work product: one new piece of what your team makes or tracks. Do this when the plan or a finding calls for a new deliverable. Give typeId, or typeKey with businessFunctionId. Your prompt names each type. Give a title that names the subject. Give the required fields, and only what you know now. The work product starts in the first stage of its type. That stage opens a task for its owner. When you own the first stage, that task is yours: do its work, then mark it done. When an open work product of the type has the same identity value, the answer is that work product, and no new one is made.", input: { businessFunctionId: Id.nullish(), typeId: Id.nullish(), typeKey: z.string().min(1).max(64).nullish(), title: z.string().min(1).max(200), fields: z.record(z.string(), z.unknown()).nullish() }, claims: [], sideEffect: "write", call: (a, api) => {
+    const { businessFunctionId, ...rest } = setOnly(a);
+    return api("POST", "/api/v1/agents/me/work-products", { ...rest, ...(businessFunctionId ? { functionId: businessFunctionId } : {}) });
+  } }),
+  define({ name: "move_work_product", title: "Move a work product", description: "Move a work product to another stage. Name the stage by stageKey (its key or its name) or by stageId. Use it for two things. To send it back: move it to an earlier stage, with a note that says what must change. The owner of that stage gets a new task. Send it back first, then mark your own task done. To choose: when a stage leads to two or more stages, its owner moves it to one of them. Do not move it forward when done on a task moves it. Only the owner of its stage, the team lead or an agent with an open task of it moves it. A move forward needs a transition, and any other forward move is refused with both stages named.", input: { workProductId: Id, stageKey: z.string().min(1).max(120).nullish(), stageId: Id.nullish(), note: z.string().max(5000).nullish() }, claims: [], sideEffect: "write", call: async (a, api) => {
+    const { workProductId, ...move } = setOnly(a);
     try {
-      return await api("POST", company(env, `/tasks/${taskId(env, given)}/move`), { ...move, note: note ?? "" });
+      return await api("POST", `/api/v1/agents/me/work-products/${workProductId}/move`, move);
     } catch (err) {
       const sentence = refusalSentence(err);
       if (sentence) throw new Error(sentence);
       throw err;
     }
+  } }),
+  define({ name: "list_work_products", title: "List work products", description: "The work products of your team, newest first. Each one names its type, its stage, its task counts, who works on it now and its newest readings. Give businessFunctionId, typeId or typeKey to narrow the list. Give open true for only the work products that are not out yet.", input: { businessFunctionId: Id.nullish(), typeId: Id.nullish(), typeKey: z.string().min(1).max(64).nullish(), open: z.boolean().nullish(), limit: z.number().int().min(1).max(200).nullish() }, claims: [], sideEffect: "read", call: (a, api) => {
+    const { businessFunctionId, ...rest } = setOnly(a);
+    const p = new URLSearchParams();
+    if (businessFunctionId) p.set("functionId", businessFunctionId);
+    for (const [k, v] of Object.entries(rest)) if (v !== undefined) p.set(k, String(v));
+    return api("GET", `/api/v1/agents/me/work-products${p.size ? `?${p}` : ""}`);
+  } }),
+  define({ name: "get_work_product", title: "Get work product", description: "One work product: its type's stages with their owners, its stage now, every task with the stage it served, what happened, its artifacts and its readings.", input: { workProductId: Id }, claims: [], sideEffect: "read", call: (a, api) => api("GET", `/api/v1/agents/me/work-products/${a.workProductId}`) }),
+  define({ name: "update_work_product", title: "Update a work product", description: "Change the title or the field values of a work product of your team, such as when its task reaches your stage or a person asks for a change. Send only the fields you change. The other values stay. The identity field does not change. A work product that is out does not change.", input: { workProductId: Id, title: z.string().min(1).max(200).nullish(), fields: z.record(z.string(), z.unknown()).nullish() }, claims: [], sideEffect: "write", call: (a, api) => {
+    const { workProductId, ...patch } = setOnly(a);
+    return api("PATCH", `/api/v1/agents/me/work-products/${workProductId}`, patch);
   } }),
   define({ name: "checkout_task", title: "Check out task", description: "Take a task: it becomes yours and in progress; another agent's checkout is refused.", input: { taskId: Id.optional() }, claims: [], sideEffect: "write", call: (a, api, env) => api("POST", `/api/v1/agents/me/tasks/${taskId(env, a.taskId)}/checkout`, {}) }),
   define({ name: "release_task", title: "Release task", description: "Give a task back: it returns to todo and is unassigned.", input: { taskId: Id.optional() }, claims: [], sideEffect: "write", call: (a, api, env) => api("POST", `/api/v1/agents/me/tasks/${taskId(env, a.taskId)}/release`, {}) }),
@@ -113,7 +151,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
   // The gallery is what the Boss opens to see what he got. Every document an agent wrote used to register
   // itself there, so one company's held 93 working notes and not the 31 MB guide it had made. Declaring is now
   // the whole of it, and a tool it cannot call is a tool it does not have: the prompt teaches this name.
-  define({ name: "hand_over", title: "Hand over a deliverable", description: "Hand over something the company made, so it appears in the person's gallery: the guide, the report, the deck, the video. Give exactly one of path (a file you built, in your own working directory or the company's shared directory), documentId (a document that is the deliverable), or body (short text). Your working notes are not this: if nobody outside the company would open it, leave it as a document on the task.", input: { title: z.string().min(1).max(200), path: z.string().min(1).max(1024).optional(), documentId: Id.optional(), body: z.string().max(50000).optional(), taskId: Id.optional() }, claims: [], sideEffect: "write", call: (a, api, env) => api("POST", "/api/v1/agents/me/artifacts", { ...a, taskId: a.taskId ?? env.taskId ?? undefined }) }),
+  define({ name: "hand_over", title: "Hand over a deliverable", description: "Hand over something the company made, so it appears in the person's gallery: the guide, the report, the deck, the video. Give exactly one of path (a file you built, in your own working directory or the company's shared directory), documentId (a document that is the deliverable), or body (short text). Your working notes are not this: if nobody outside the company would open it, leave it as a document on the task. The handover hangs on the work product of the task. Give workProductId only for another work product.", input: { title: z.string().min(1).max(200), path: z.string().min(1).max(1024).optional(), documentId: Id.optional(), body: z.string().max(50000).optional(), taskId: Id.optional(), workProductId: Id.optional() }, claims: [], sideEffect: "write", call: (a, api, env) => api("POST", "/api/v1/agents/me/artifacts", { ...a, taskId: a.taskId ?? env.taskId ?? undefined }) }),
   define({ name: "suggest_tasks", title: "Suggest tasks", description: "Propose follow-up tasks for the operator to accept; nothing is created until they do.", input: { taskId: Id.optional(), title: z.string().min(1).max(200).default("Suggested tasks"), suggestions: z.array(z.object({ title: z.string().min(1).max(200), description: z.string().max(5000).default("") })).min(1).max(20) }, claims: [], sideEffect: "write", call: (a, api, env) => api("POST", `/api/v1/agents/me/tasks/${taskId(env, a.taskId)}/interactions`, { kind: "suggested_tasks", title: a.title, payload: { tasks: a.suggestions.map((s, i) => ({ clientKey: `s${i + 1}`, title: s.title, description: s.description })) } }) }),
   define({ name: "request_review", title: "Request review", description: "The work is ready for a person. It moves the task to in review with your summary, and asks the person to approve it in Waiting on you. Their yes marks the task done. If they ask for a change, you are woken with their note. Make the change and call request_review again.", input: { taskId: Id.nullish(), summary: z.string().min(1).max(20000) }, claims: [], sideEffect: "write", call: (a, api, env) => api("POST", `/api/v1/agents/me/tasks/${taskId(env, a.taskId ?? undefined)}/request-review`, { summary: a.summary }) }),
   define({ name: "block_task", title: "Block task", description: "You cannot continue. Say why in one sentence. Name every task that must finish first in blockedByTaskIds. Then the task waits on that work and clears itself when the last one closes. If you are waiting on a colleague's output, find their task and name it. Set needsPerson to true only when the person must answer before you can go on. Then write the reason as the question for them. The person sees it in Waiting on you, and you are woken with the answer. Any other block wakes the lead of the task's business function, who clears it. Write the reason for the lead: what you need and from whom. The person does not see it in Waiting on you.", input: { taskId: Id.optional(), reason: z.string().min(1).max(2000), blockedByTaskIds: z.array(Id).max(200).default([]), needsPerson: z.boolean().default(false) }, claims: [], sideEffect: "write", call: (a, api, env) => api("POST", `/api/v1/agents/me/tasks/${taskId(env, a.taskId)}/block`, { reason: a.reason, blockedByTaskIds: a.blockedByTaskIds, needsPerson: a.needsPerson }) }),
@@ -124,7 +162,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
   define({ name: "ask_user_questions", title: "Ask the operator", description: "Ask the operator up to ten multiple-choice questions and stop until they answer. Ask in words the person uses. No status codes or tool names.", input: { taskId: Id.optional(), title: z.string().min(1).max(200), questions: z.array(z.object({ id: z.string().min(1).max(64), prompt: z.string().min(1).max(4000), selectionMode: z.enum(["single", "multi"]).default("single"), allowOther: z.boolean().default(false), options: z.array(z.object({ id: z.string().min(1).max(64), label: z.string().min(1).max(200) })).max(20) })).min(1).max(10) }, claims: [], sideEffect: "write", call: (a, api, env) => api("POST", `/api/v1/agents/me/tasks/${taskId(env, a.taskId)}/interactions`, { kind: "questions", title: a.title, payload: { questions: a.questions } }) }),
   // `subject` is the thing itself, so the operator decides from the card. `hire`, `budget_override`, and `unrenderable`
   // are not offered: the first two are the server's own, and the third is what an omitted subject becomes.
-  define({ name: "request_approval", title: "Ask for approval", description: "Ask the person to approve something before you do it. The request waits on your task in Waiting on you. Send the thing itself (the post, the document, the action) so they can decide from the request. You are woken when they decide. If they ask for a change, you are woken with their note. Make the change and call request_approval again on the same task. Do not use it to send out a deliverable. Mark the deliverable task done with update_task. When a rule holds it for the person, the server asks them, and their yes sends it out.", input: { title: z.string().min(1).max(200), rationale: z.string().max(2000).default(""), subject: z.discriminatedUnion("kind", [
+  define({ name: "request_approval", title: "Ask for approval", description: "Ask the person to approve something before you do it. The request waits on your task in Waiting on you. Send the thing itself (the post, the document, the action) so they can decide from the request. You are woken when they decide. If they ask for a change, you are woken with their note. Make the change and call request_approval again on the same task. Do not use it to send out a deliverable. Mark the task of its last step done with update_task. When a rule holds it for the person, the server asks them, and their yes sends it out.", input: { title: z.string().min(1).max(200), rationale: z.string().max(2000).default(""), subject: z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("post"), body: z.string().max(20000), imageUrl: z.url().optional(), account: z.string().min(1).max(200), scheduledAt: z.string().optional() }),
     z.object({ kind: z.literal("document"), title: z.string().min(1).max(200), body: z.string().max(500000), previousBody: z.string().max(500000).optional(), documentId: Id.optional() }),
     z.object({ kind: z.literal("task_action"), action: z.string().min(1).max(500), taskIdentifier: z.string().min(1).max(32), taskTitle: z.string().min(1).max(200) }),
@@ -233,18 +271,18 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     call: (a, api) => api("POST", "/api/v1/agents/me/connection-suggestions", setOnly(a)),
   }),
   /*
-   * Part 4: a number goes in as a reading, never as a table in a document. The server copies the deliverable's
+   * Part 4: a number goes in as a reading, never as a table in a document. The server copies the work product's
    * choices onto the reading, so a number splits by what the team chose.
    */
   define({
     name: "record_reading",
     title: "Record a reading",
     description:
-      "Record one number you read. Give measureKey: the key of a number your function reports. Give taskId: the deliverable task the number is about. Leave taskId out only for a number about the whole function. Give readAt: the time the number was true. Record one reading per deliverable per read time. A second reading of the same deliverable and number at the same time is refused. The server copies the deliverable's choices onto the reading. Record a number read in the browser while your browser is still on its page. Then the server records that the browser read it.",
-    input: { measureKey: z.string().min(1).max(64), value: z.number(), taskId: Id.optional(), readAt: z.iso.datetime(), sampleSize: z.number().int().min(0).optional() },
+      "Record one number you read. Give measureKey: the key of a number your function reports. Give workProductId: the work product the number is about. Or give taskId, and the reading takes the task's work product. Leave both out only for a number about the whole function. Give readAt: the time the number was true. Record one reading per work product per read time. The server copies the work product's choices onto the reading. Record a number read in the browser while your browser is still on its page. Then the server records that the browser read it.",
+    input: { measureKey: z.string().min(1).max(64), value: z.number(), taskId: Id.optional(), workProductId: Id.optional(), readAt: z.iso.datetime(), sampleSize: z.number().int().min(0).optional() },
     claims: [],
     sideEffect: "write",
-    call: (a, api) => api("POST", "/api/v1/agents/me/facts", { measureKey: a.measureKey, value: a.value, readAt: a.readAt, ...(a.taskId ? { taskId: a.taskId } : {}), ...(a.sampleSize !== undefined ? { sampleSize: a.sampleSize } : {}) }),
+    call: (a, api) => api("POST", "/api/v1/agents/me/facts", { measureKey: a.measureKey, value: a.value, readAt: a.readAt, ...(a.taskId ? { taskId: a.taskId } : {}), ...(a.workProductId ? { workProductId: a.workProductId } : {}), ...(a.sampleSize !== undefined ? { sampleSize: a.sampleSize } : {}) }),
   }),
   /*
    * Part 5, Task 5.3: a deliverable closed after a send-back or a failed review. The agent that worked it says
@@ -278,7 +316,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "list_deliverable_types",
     title: "List deliverable types",
     description:
-      "The deliverable types of your team's functions: each type's id, key, label, fields and the role that files one, with its businessFunctionId. Give these ids to create_task when you file or assign a deliverable.",
+      "The deliverable types of your team's functions: each type's id, key, label, fields and the role that creates one, with its businessFunctionId. Give these ids to create_work_product.",
     input: {},
     claims: [],
     sideEffect: "read",
@@ -293,7 +331,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "declare_deliverable_type",
     title: "Declare a deliverable type",
     description:
-      "Declare a kind of work your team makes. Only the team lead may do this. Give businessFunctionId for your team's function. Give key and label. Give each field the work needs. Mark one field as identity when it names which thing a task is about. Mark a field as choice when the team compares its values. Give completedBy when an act finishes one. Give the reason: what the person asked or what the work needs. Your prompt then names the type, its id and its fields.",
+      "Declare a kind of work your team makes. Only the team lead may do this. Give businessFunctionId for your team's function. Give key and label. Give each field the work needs. Mark one field as identity when it names which thing a work product is about. Mark a field as choice when the team compares its values. Give completedBy when an act finishes one. Give the reason: what the person asked or what the work needs. Your prompt then names the type, its id and its fields.",
     input: {
       businessFunctionId: Id,
       key: z.string().min(1).max(64),

@@ -1,7 +1,7 @@
 ---
 name: delegation-and-handoffs
 description: "When to hand work to somebody else, how to do it so it lands, and when not to."
-version: 5
+version: 6
 tags: [doctrine, delegation]
 requires: [operating-principles]
 ---
@@ -20,21 +20,21 @@ Create the task with `create_task` as a subtask of yours. The title names the re
 
 A step that another agent does on its own inputs is a child task. The child has its own assignee, status, thread and documents. Do not do that step yourself on the parent task. Do not ask for it in a comment.
 
-Give `forStage` when a stage of your function owns that kind of work. The child then goes to the owner of that stage. Name an assignee only for work that no stage owns. A child for the wrong agent is work nobody does.
+A step of a work product names the work product. Give `workProductId` when you create it. The work product waits for that step before it moves on. Name an assignee whose job the step is. A child for the wrong agent is work nobody does.
+
+The work of a stage is the stage's own task. Do not file a child task for the work a later stage does. The stage opens its task for its owner when the work product gets there.
 
 The description names the inputs. Name each input document by its key and the task that holds it by its identifier. Say what the step produces, and on which task the result goes. The assignee reads those inputs first.
 
-A review round stays on the task as a stage. Do not file a child task to review a deliverable. Move the deliverable to the review stage.
+A review is a stage of the work product. Do not file a child task to review a deliverable. When your stage's work is done, mark your task done. The done moves the work product to the review stage, and its owner gets the review task.
 
-## A child task's own review
+## The result of a child task
 
-A child task that needs review enters the review stage. When you hold the child and its step is done, move it with `move_task` to your function's review stage. Say in the note what you did and what the reviewer reads. The owner of the review stage gets the child and is woken. Do not set `in_review` by hand. It wakes nobody.
+A check that writes its own result closes with that result. Mark it done with `update_task`, and give the result in `resolution`. It needs no review. The agent that holds the parent is woken when its last child closes.
 
-The reviewer approves the child, or sends it back to you with a note. An approval closes the child. The agent that holds the parent is woken when its last child closes. A send-back returns the child to you. Make the change the note names, then move the child to the review stage again.
+A child whose result goes into a deliverable is a step of the work product. Its result goes into the work product. Then the stages after it review it.
 
-A check that writes its own result closes with that result. Mark it done with `update_task`, and give the result in `resolution`. It needs no review.
-
-Decide which kind of child you hold before you end the run. A child whose result goes into a deliverable needs review. A child that only confirms what is already there is a check.
+## The order of the steps
 
 When one piece needs another first, give `blockedByTaskIds` when you create it. The order then holds without you. The assignee starts when the last task it waits for is done. To change the order of a task that exists, use `set_dependencies`. Do not write "after X" in a description in place of an order.
 

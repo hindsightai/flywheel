@@ -136,7 +136,7 @@ describe("the stdio MCP server against a served app", () => {
    * The battlecards run on 2026-10-30 wrote three cards as documents and published nothing. Now the agent files
    * the card with create_task, and done on it is the act the rule holds for the person.
    */
-  it("an agent's done on the last task before Published waits for a person's approval, and create_task takes no type", async () => {
+  it("an agent's done on the last task before Published waits for a person's approval, and the work product tools replace move_task", async () => {
     const base = `/api/v1/companies/${companyId}`;
     const made = await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "Battlecards", variables: {} }, { kind: "user", id: ctx.operator.id });
     const types = (await (await ctx.request("GET", `${base}/business-functions/${made.businessFunctionId}`)).json()).deliverableTypes as Array<{ id: string; key: string }>;
@@ -153,10 +153,9 @@ describe("the stdio MCP server against a served app", () => {
       const tools = (await client.listTools()).tools.map((t) => t.name);
       for (const name of tools) expect(name).not.toMatch(/case/);
 
-      // A task has no type. The refusal names the tool that makes a work product.
-      const typed = await client.callTool({ name: "hos_create_task", arguments: { title: "Zep battlecard", businessFunctionId: made.businessFunctionId, deliverableTypeId: battlecard.id, fields: { competitor: "Zep" } } });
-      expect(typed.isError).toBe(true);
-      expect(text(typed)).toContain("create_work_product");
+      // A task has no type and no stage. The work product tools make and move a work product.
+      expect(tools).not.toContain("hos_move_task");
+      expect(tools).toEqual(expect.arrayContaining(["hos_create_work_product", "hos_move_work_product", "hos_list_work_products", "hos_get_work_product"]));
 
       // The rule of this entry holds every card for the person. The refusal says so in a sentence.
       const done = await client.callTool({ name: "hos_update_task", arguments: { taskId: cardId, status: "done", resolution: "The Mem0 card is ready for sellers." } });

@@ -23,7 +23,11 @@ export function shapeOf(path: string): string {
 export const AGENT_ACTION_SENTENCES = Object.freeze({
   "POST /agents/me/tasks": "createTask",
   "PATCH /companies/{id}/tasks/{id}": "updateTask",
+  // Spec 2026-11-03 dropped move_task and its route. The key stays, so old audit rows still read as a sentence.
   "POST /companies/{id}/tasks/{id}/move": "moveTask",
+  "POST /agents/me/work-products": "createWorkProduct",
+  "POST /agents/me/work-products/{id}/move": "moveWorkProduct",
+  "PATCH /agents/me/work-products/{id}": "updateWorkProduct",
   "POST /agents/me/tasks/{id}/checkout": "checkoutTask",
   "POST /agents/me/tasks/{id}/release": "releaseTask",
   "POST /companies/{id}/tasks/{id}/comments": "addComment",

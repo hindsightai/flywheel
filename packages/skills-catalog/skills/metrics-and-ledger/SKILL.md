@@ -1,7 +1,7 @@
 ---
 name: metrics-and-ledger
 description: "How to read a number the work reports, how to record one reading of it with record_reading, and where a number lives."
-version: 2
+version: 3
 tags: [doctrine, numbers]
 requires: [operating-principles]
 ---
@@ -32,9 +32,9 @@ Do not record a number you did not read. Do not infer one, do not carry last wee
 
 ## Recording a reading
 
-Call `record_reading` once per deliverable per read time. Give the measure key, the value, the deliverable task and the time the value was true.
+Call `record_reading` once per deliverable per read time. Give the measure key, the value, the work product and the time the value was true.
 
-Name the deliverable task when the number is about one deliverable. Leave the task out only when the number is about the whole function.
+Name the work product when the number is about one deliverable. A task of the work product names it too. Leave both out only when the number is about the whole function.
 
 Use the time the number was true. A reading of yesterday's total carries yesterday's time, whatever time you record it at.
 

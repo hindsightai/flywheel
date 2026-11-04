@@ -1,7 +1,7 @@
 ---
 name: writing-a-plan
 description: "How a team lead writes the plan of its business function: the measure, the measures that multiply into it, a process for each, the team, what is not known, what good looks like and where the work is delivered. Then the rules, the person's acceptance, the hires and the first tasks."
-version: 7
+version: 8
 tags: [doctrine, plan, rules]
 requires: [operating-principles]
 ---
@@ -123,7 +123,9 @@ Then file the work.
 
 First file one task for the result the plan promises. Name it for the result, in the words of the first section. Send `parentTaskId` as null. Give `moves`: the key of the number the result moves. Assign it to yourself.
 
-Then file the first task of each process with `create_task`, for the agent that owns it. Give its id as `parentTaskId` for each one. Give it to each deliverable you file, too.
+Then file the first task of each process with `create_task`, for the agent that owns it. Give its id as `parentTaskId` for each one.
+
+When a process makes a deliverable, create a work product for each piece with `create_work_product`. Do not file a task for it. The first stage of its type opens the task for that stage's owner. Each stage after it opens its own task.
 
 ### Few tasks for each result
 

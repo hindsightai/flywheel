@@ -1,0 +1,275 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { eq } from "drizzle-orm";
+import { artifacts, facts, measures, newId, workProductActivity } from "@hindsight-os/db";
+import type { Pipeline, Task, TaskDetail, WorkProductDetail, WorkProductList } from "@hindsight-os/shared";
+import { boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun } from "../test/fixtures";
+import { createTestContext, type TestContext } from "../test/harness";
+
+/**
+ * Spec 2026-11-03: an agent works a work product through its own door. A task has no type and no stage: the work
+ * product carries both. The agent creates a work product, sends it back, chooses its next stage, reads it and edits
+ * its fields. A task can be one more step of a work product. `in_review` by hand stays refused.
+ */
+type Agent = { id: string; apiKey: { token: string } };
+let ctx: TestContext;
+let companyId: string;
+let watcher: Agent;
+let writer: Agent;
+let analyst: Agent;
+let functionId: string;
+let cardTypeId: string;
+
+beforeAll(async () => {
+  ctx = await createTestContext({}, { runtime: "manual" });
+});
+beforeEach(async () => {
+  await ctx.reset();
+  companyId = (await createCompany(ctx)).id;
+  const hire = async (name: string) => (await hireAgent(ctx, companyId, { role: "engineer", name, claims: { extra: ["delegation:tasks:create"] } })) as Agent;
+  watcher = await hire("Watcher");
+  writer = await hire("Writer");
+  analyst = await hire("Analyst");
+  const made = await json<Pipeline>("POST", "/pipelines", {
+    key: "cards",
+    name: "Cards",
+    stages: [
+      { key: "watched", name: "Watched", position: 0, ownerAgentId: watcher.id },
+      { key: "drafted", name: "Drafted", position: 1, ownerAgentId: writer.id },
+      { key: "review", name: "Review", position: 2, ownerAgentId: analyst.id },
+      { key: "published", name: "Published", position: 3, isTerminal: true },
+    ],
+  });
+  const ordered = [...made.stages].sort((a, b) => a.position - b.position);
+  const transitions = ordered.slice(0, -1).map((from, index) => ({ fromStageId: from.id, toStageId: ordered[index + 1]!.id }));
+  await json<Pipeline>("PUT", `/pipelines/${made.id}/transitions`, { transitions });
+  const teamId = (await createTeam(ctx, companyId, { name: "Battlecards", slug: "battlecards-team", leadAgentId: analyst.id, agentIds: [watcher.id, writer.id, analyst.id] })).id;
+  const fn = await createBusinessFunction(ctx, companyId, {
+    teamId,
+    name: "Battlecards",
+    slug: "battlecards",
+    pipelineId: made.id,
+    deliverableTypes: [{ key: "battlecard", label: "Battlecard", isDeliverable: true, fields: [{ name: "competitor", kind: "text", required: true, identity: true }, { name: "where-we-win", kind: "text", required: false }] }],
+  });
+  functionId = fn.id;
+  cardTypeId = fn.deliverableTypes[0]!.id;
+  // The type's own stages, as install gives the lifecycle type its pipeline.
+  await stagesForType(ctx, companyId, cardTypeId, [
+    { key: "watched", name: "Watched", ownerAgentId: watcher.id },
+    { key: "drafted", name: "Drafted", ownerAgentId: writer.id },
+    { key: "review", name: "Review", ownerAgentId: analyst.id },
+    { key: "published", name: "Published" },
+  ]);
+});
+afterAll(() => ctx.close());
+
+const base = () => `/api/v1/companies/${companyId}`;
+const json = async <T>(method: string, path: string, body?: unknown) => (await (await ctx.request(method, `${base()}${path}`, body)).json()) as T;
+const messageOf = async (res: Response) => ((await res.json()) as { error: { message: string } }).error.message;
+
+/** The setup work task on the Writer, and a run of the Writer on it. */
+async function writerOnSetup(): Promise<{ setup: Task; key: Record<string, string> }> {
+  const setup = (await createTask(ctx, companyId, { title: "Write the first card for each competitor", businessFunctionId: functionId, assignee: { kind: "agent", id: writer.id } })) as Task;
+  const run = await startRun(ctx, companyId, writer.id, setup.id);
+  return { setup, key: boundAgent(writer.apiKey.token, run.id) };
+}
+
+/** The Writer's step on the Mem0 card, as a stage opens it. */
+async function aCardTask(): Promise<Task> {
+  return (await createTask(ctx, companyId, { title: "Drafted: Mem0", businessFunctionId: functionId, assignee: { kind: "agent", id: writer.id } })) as Task;
+}
+
+describe("a task has no type", () => {
+  it("refuses an agent's create_task with a deliverable type, and names create_work_product", async () => {
+    const { key } = await writerOnSetup();
+    const res = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Battlecard: Letta", deliverableTypeId: cardTypeId, fields: { competitor: "Letta" } }, key);
+    expect(res.status).toBe(400);
+    expect(await messageOf(res)).toContain("create_work_product");
+  });
+});
+
+/** The Watcher's run on its routine task, with no delegation claim. */
+async function watcherOnItsRoutine(): Promise<{ task: Task; key: Record<string, string> }> {
+  await ctx.services.trust.patch(companyId, watcher.id, { canAssignTasks: false });
+  const task = (await createTask(ctx, companyId, { title: "Watch the competitors", businessFunctionId: functionId, assignee: { kind: "agent", id: watcher.id } })) as Task;
+  return { task, key: boundAgent(watcher.apiKey.token, (await startRun(ctx, companyId, watcher.id, task.id)).id) };
+}
+
+const createCard = (key: Record<string, string>, competitor = "Mem0") => ctx.request("POST", "/api/v1/agents/me/work-products", { typeKey: "battlecard", title: `${competitor} battlecard`, fields: { competitor }, functionId: null, typeId: null }, key);
+
+/** A card in Review, with the Analyst's open review task, as the stages leave it. */
+async function aCardInReview(): Promise<{ card: WorkProductDetail; review: Task }> {
+  const { key } = await watcherOnItsRoutine();
+  const card = (await (await createCard(key)).json()) as WorkProductDetail;
+  // Done on the last open task of a stage moves the card on: Watched, then Drafted.
+  for (let step = 0; step < 2; step++) {
+    const now = (await (await ctx.request("GET", `${base()}/work-products/${card.id}`)).json()) as WorkProductDetail;
+    const open = now.tasks.items.find((task) => task.status === "todo")!;
+    expect((await ctx.request("PATCH", `${base()}/tasks/${open.id}`, { status: "done", resolution: "Done." })).status).toBe(200);
+  }
+  const detail = (await (await ctx.request("GET", `${base()}/work-products/${card.id}`)).json()) as WorkProductDetail;
+  expect(detail.stage?.key).toBe("review");
+  const open = detail.tasks.items.find((task) => task.status === "todo" && task.assignee?.id === analyst.id)!;
+  return { card: detail, review: (await json<Task>("GET", `/tasks/${open.id}`)) };
+}
+
+describe("create_work_product", () => {
+  it("makes a work product with no delegation claim, in its first stage, with that stage's task", async () => {
+    const { task, key } = await watcherOnItsRoutine();
+    const res = await createCard(key);
+    expect(res.status, await res.clone().text()).toBe(201);
+    const card = (await res.json()) as WorkProductDetail;
+    expect(card).toMatchObject({ title: "Mem0 battlecard", fields: { competitor: "Mem0" }, source: "agent", type: { id: cardTypeId, key: "battlecard" }, stage: { key: "watched", name: "Watched" } });
+    expect(card.stages.map((stage) => [stage.name, stage.ownerAgentName])).toEqual([["Watched", "Watcher"], ["Drafted", "Writer"], ["Review", "Analyst"], ["Published", null]]);
+    // The first stage opens a task for its owner. Here that is the Watcher itself.
+    expect(card.tasks.items).toEqual([expect.objectContaining({ title: "Watched: Mem0 battlecard", status: "todo", assignee: expect.objectContaining({ kind: "agent", id: watcher.id }) })]);
+    const [created] = await ctx.db.select().from(workProductActivity).where(eq(workProductActivity.workProductId, card.id));
+    expect(created).toMatchObject({ kind: "created", actorKind: "agent", actorId: watcher.id, taskId: task.id });
+  });
+
+  it("answers the open work product with the same identity value, and makes no second one", async () => {
+    const { key } = await watcherOnItsRoutine();
+    const first = (await (await createCard(key)).json()) as WorkProductDetail;
+    const again = await createCard(key);
+    expect(again.status).toBe(200);
+    expect(((await again.json()) as WorkProductDetail).id).toBe(first.id);
+    expect((await createCard(key, "Zep")).status).toBe(201);
+  });
+
+  it("refuses a work product of a function of another team, and a type the function does not have", async () => {
+    const outsider = (await hireAgent(ctx, companyId, { role: "engineer", name: "Outsider" })) as Agent;
+    const otherTeam = (await createTeam(ctx, companyId, { name: "Other", slug: "other-team", leadAgentId: outsider.id, agentIds: [outsider.id] })).id;
+    await createBusinessFunction(ctx, companyId, { teamId: otherTeam, name: "Other", slug: "other", deliverableTypes: [{ key: "note", label: "Note" }] });
+    const task = (await createTask(ctx, companyId, { title: "Goal", assignee: { kind: "agent", id: outsider.id } })) as Task;
+    const key = boundAgent(outsider.apiKey.token, (await startRun(ctx, companyId, outsider.id, task.id)).id);
+    const res = await ctx.request("POST", "/api/v1/agents/me/work-products", { typeId: cardTypeId, title: "Letta battlecard", fields: { competitor: "Letta" } }, key);
+    expect(res.status).toBe(403);
+    const { key: watcherKey } = await watcherOnItsRoutine();
+    const unknown = await ctx.request("POST", "/api/v1/agents/me/work-products", { typeKey: "brochure", title: "A brochure" }, watcherKey);
+    expect(unknown.status).toBe(400);
+    expect(await messageOf(unknown)).toBe("This function has no type brochure. Its types are battlecard.");
+  });
+});
+
+describe("move_work_product", () => {
+  it("sends a work product back to an earlier stage, with the note in the new task", async () => {
+    const { card, review } = await aCardInReview();
+    const key = boundAgent(analyst.apiKey.token, (await startRun(ctx, companyId, analyst.id, review.id)).id);
+    const res = await ctx.request("POST", `/api/v1/agents/me/work-products/${card.id}/move`, { stageKey: "Drafted", note: "Cite the pricing page.", stageId: null }, key);
+    expect(res.status, await res.clone().text()).toBe(200);
+    const moved = (await res.json()) as WorkProductDetail;
+    expect(moved.stage?.key).toBe("drafted");
+    expect(moved.activity[0]).toMatchObject({ kind: "sent_back", fromStage: { name: "Review" }, toStage: { name: "Drafted" }, note: "Cite the pricing page.", actor: expect.objectContaining({ kind: "agent", id: analyst.id }) });
+    const rework = moved.tasks.items.filter((task) => task.assignee?.id === writer.id && task.status === "todo");
+    expect(rework).toHaveLength(1);
+    expect((await json<TaskDetail>("GET", `/tasks/${rework[0]!.id}`)).description).toBe("Cite the pricing page.");
+  });
+
+  it("refuses a move by an agent that owns no stage of it and holds no task of it, and names the owner", async () => {
+    const { card } = await aCardInReview();
+    const task = (await createTask(ctx, companyId, { title: "Watch", businessFunctionId: functionId, assignee: { kind: "agent", id: watcher.id } })) as Task;
+    const key = boundAgent(watcher.apiKey.token, (await startRun(ctx, companyId, watcher.id, task.id)).id);
+    const res = await ctx.request("POST", `/api/v1/agents/me/work-products/${card.id}/move`, { stageKey: "drafted", note: "Redo it." }, key);
+    expect(res.status).toBe(403);
+    expect(await messageOf(res)).toBe("Review belongs to Analyst. Only Analyst, the team lead or an agent with an open task of it moves it.");
+  });
+
+  it("refuses a forward move along no transition, and names both stages", async () => {
+    const { key } = await watcherOnItsRoutine();
+    const card = (await (await createCard(key)).json()) as WorkProductDetail;
+    const res = await ctx.request("POST", `/api/v1/agents/me/work-products/${card.id}/move`, { stageKey: "published" }, key);
+    expect(res.status).toBe(400);
+    expect(await messageOf(res)).toBe("Watched cannot go straight to Published");
+  });
+});
+
+describe("the agent's reads and edits of a work product", () => {
+  it("lists the team's work products and reads one", async () => {
+    const { key } = await watcherOnItsRoutine();
+    const card = (await (await createCard(key)).json()) as WorkProductDetail;
+    const list = (await (await ctx.request("GET", "/api/v1/agents/me/work-products?open=true", undefined, key)).json()) as WorkProductList;
+    expect(list.items.map((item) => item.id)).toEqual([card.id]);
+    const one = await ctx.request("GET", `/api/v1/agents/me/work-products/${card.id}`, undefined, key);
+    expect(((await one.json()) as WorkProductDetail).stages).toHaveLength(4);
+  });
+
+  it("merges new field values over the ones it holds, and refuses a new identity value", async () => {
+    const { key } = await watcherOnItsRoutine();
+    const card = (await (await createCard(key)).json()) as WorkProductDetail;
+    const res = await ctx.request("PATCH", `/api/v1/agents/me/work-products/${card.id}`, { fields: { "where-we-win": "Recall across sessions." }, title: null }, key);
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(((await res.json()) as WorkProductDetail).fields).toEqual({ competitor: "Mem0", "where-we-win": "Recall across sessions." });
+    const renamed = await ctx.request("PATCH", `/api/v1/agents/me/work-products/${card.id}`, { fields: { competitor: "Zep" } }, key);
+    expect(renamed.status).toBe(400);
+  });
+});
+
+describe("a task as one step of a work product", () => {
+  it("adds a step for a teammate with no delegation claim, and refuses other work with none", async () => {
+    await ctx.services.trust.patch(companyId, writer.id, { canAssignTasks: false });
+    const { card } = await aCardInReview();
+    const task = await aCardTask();
+    const key = boundAgent(writer.apiKey.token, (await startRun(ctx, companyId, writer.id, task.id)).id);
+    const res = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Check the sources", assigneeAgentId: analyst.id, workProductId: card.id }, key);
+    expect(res.status, await res.clone().text()).toBe(201);
+    expect(((await res.json()) as Task).workProductId).toBe(card.id);
+    // Work no work product names is still delegation.
+    const plain = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Check the pricing page", parentTaskId: task.id }, key);
+    expect(plain.status).toBe(403);
+  });
+
+  /** Run five: Codex sends null for each optional field it does not set. Null means the field is not set. */
+  it("takes null for each optional field as not set", async () => {
+    const card = await aCardTask();
+    const onCard = boundAgent(analyst.apiKey.token, (await startRun(ctx, companyId, analyst.id, card.id)).id);
+    const res = await ctx.request(
+      "POST",
+      "/api/v1/agents/me/tasks",
+      { title: "Check the pricing page", description: null, priority: null, blockedByTaskIds: null, workProductId: null, assigneeAgentId: null, projectId: null, businessFunctionId: null, moves: null, parentTaskId: card.id, forStage: null, deliverableTypeId: null },
+      onCard,
+    );
+    expect(res.status, await res.clone().text()).toBe(201);
+    expect(((await res.json()) as Task).parentTaskId).toBe(card.id);
+  });
+
+  it("refuses a stage on create_task, and names the work product tools", async () => {
+    const { key } = await writerOnSetup();
+    const res = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Correct the pricing copy", forStage: "Drafted" }, key);
+    expect(res.status).toBe(400);
+    expect(await messageOf(res)).toBe("A task has no stage. For a new piece of work, use create_work_product. To send a work product back to a stage, use move_work_product.");
+  });
+});
+
+describe("what hangs on the work product of the task", () => {
+  it("hand_over and record_reading take the work product of the task when the agent names none", async () => {
+    const { card, review } = await aCardInReview();
+    const key = boundAgent(analyst.apiKey.token, (await startRun(ctx, companyId, analyst.id, review.id)).id);
+    const handed = await ctx.request("POST", "/api/v1/agents/me/artifacts", { title: "Mem0 battlecard", body: "Where we win: recall." }, key);
+    expect(handed.status, await handed.clone().text()).toBe(201);
+    const [artifact] = await ctx.db.select().from(artifacts).where(eq(artifacts.id, ((await handed.json()) as { id: string }).id));
+    expect(artifact?.workProductId).toBe(card.id);
+
+    await ctx.db.insert(measures).values({ id: newId(), companyId, businessFunctionId: functionId, key: "card-views", name: "Card views", source: "agent" });
+    const read = await ctx.request("POST", "/api/v1/agents/me/facts", { measureKey: "card-views", value: 12, taskId: review.id, readAt: new Date().toISOString() }, key);
+    expect(read.status, await read.clone().text()).toBe(201);
+    const [fact] = await ctx.db.select().from(facts).where(eq(facts.id, ((await read.json()) as { id: string }).id));
+    expect(fact?.workProductId).toBe(card.id);
+  });
+});
+
+describe("in_review set by hand", () => {
+  it("is refused for an agent, with the sentence that names the right way", async () => {
+    const task = (await createTask(ctx, companyId, { title: "Check the pages", businessFunctionId: functionId, assignee: { kind: "agent", id: watcher.id } })) as Task;
+    const key = boundAgent(watcher.apiKey.token, (await startRun(ctx, companyId, watcher.id, task.id)).id);
+    const res = await ctx.request("PATCH", `${base()}/tasks/${task.id}`, { status: "in_review" }, key);
+    expect(res.status).toBe(409);
+    expect(await messageOf(res)).toBe("Setting in_review by hand wakes no reviewer. To ask the person to review this task, use request_review.");
+  });
+
+  it("says the same for a task outside a function", async () => {
+    const task = (await createTask(ctx, companyId, { title: "Loose work", assignee: { kind: "agent", id: watcher.id } })) as Task;
+    const key = boundAgent(watcher.apiKey.token, (await startRun(ctx, companyId, watcher.id, task.id)).id);
+    const res = await ctx.request("PATCH", `${base()}/tasks/${task.id}`, { status: "in_review" }, key);
+    expect(res.status).toBe(409);
+    expect(await messageOf(res)).toBe("Setting in_review by hand wakes no reviewer. To ask the person to review this task, use request_review.");
+  });
+});

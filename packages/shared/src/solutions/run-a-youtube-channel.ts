@@ -343,7 +343,7 @@ const definition: SolutionInput = {
       cron: "0 7,19 * * *",
       timezone: "America/Chicago",
       ownerRole: "publisher",
-      instruction: "Read the lifetime numbers in Studio for each published video: views, average percent watched and engaged views. Record each one with record_reading, for its video task, at the time you read it.",
+      instruction: "Read the lifetime numbers in Studio for each published video: views, average percent watched and engaged views. Record each one with record_reading, for its video, at the time you read it.",
       /** The three numbers this run reads. The task names each key and the page, so the Publisher posts three facts. */
       reads: ["video-views", "watch-time", "video-engagement"],
     },

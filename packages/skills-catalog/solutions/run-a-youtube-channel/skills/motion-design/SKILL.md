@@ -1,7 +1,7 @@
 ---
 name: motion-design
 description: "How to build the pictures and the motion of a short explainer video: timing to the narration, what moves, readability on a phone, and the checks before a cut is handed over."
-version: 1
+version: 2
 tags: [solution, youtube, build]
 ---
 
@@ -49,4 +49,4 @@ Watch the whole cut at phone size with the sound on. Then check these.
 - Every picture matches the line it plays under.
 - The render finished, and the file plays from the start to the end.
 
-A cut that fails one of these has not left the build stage. Say which one, and fix it before handing over.
+A cut that fails one of these is not ready. Say which one, and fix it before you mark the build task done.

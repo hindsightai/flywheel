@@ -34,21 +34,29 @@ describe("the shipped skills", () => {
     expect(delegation?.files[0]?.body).toContain("blockedByTaskIds");
   });
 
-  /** A Writer in a live walk tried to reassign its cards for review and was refused. A move hands work on. */
-  it("tell an agent to hand a deliverable on by moving it, and never by reassigning it", () => {
+  /**
+   * Spec 2026-11-03: a work product moves through its type's stages, and a task is one step of it. The last done
+   * moves it. A send-back moves it to an earlier stage with a reason.
+   */
+  it("teach that a done task moves the work product, and that nobody reassigns a task to hand it on", () => {
     const deliverable = shippedSkills().find((skill) => skill.slug === "working-a-deliverable")!;
-    expect(String(deliverable.frontmatter.version)).toBe("11");
+    expect(String(deliverable.frontmatter.version)).toBe("12");
     const body = deliverable.files[0]!.body;
-    expect(body).toContain("Hand the work on by a move.");
-    expect(body).toContain("Do not reassign the task to hand it on.");
+    expect(body).toContain("A task is one step of a work product. A task has a status and no stage.");
+    expect(body).toContain("When your task is the last open task of the work product, done moves the work product.");
+    expect(body).toContain("Do not reassign your task to hand the work on.");
+    expect(body).toContain("A new work product starts in the first stage of its type. That stage opens a task for its owner.");
+    expect(body).toContain("Create a work product when the plan or a finding calls for a new deliverable.");
   });
 
-  /** Part 8: run five's Writer moved a card through the Watcher's stage. A stage holds until its owner moves it. */
-  it("teach that a stage holds until its owner moves the task on, and that a deliverable hangs under its goal", () => {
+  it("teach a send-back as a move to an earlier stage with a reason, before the agent's own done", () => {
     const body = shippedSkills().find((skill) => skill.slug === "working-a-deliverable")!.files[0]!.body;
-    expect(body).toContain("A stage holds until its owner moves the task on.");
-    expect(body).toContain("A new deliverable starts in the first stage, with that stage's owner.");
-    expect(body).toContain("Do not send `parentTaskId` as null for a deliverable.");
+    expect(body).toContain("To send a work product back, move it with `move_work_product` to an earlier stage.");
+    expect(body).toContain("Send it back first. Then mark your own task done");
+  });
+
+  it("name no removed tool or input in any shipped skill", () => {
+    for (const skill of shippedSkills()) for (const file of skill.files) expect(file.body, skill.slug).not.toMatch(/move_task|forStage|deliverableTypeId/);
   });
 
   /**
@@ -57,69 +65,68 @@ describe("the shipped skills", () => {
    */
   it("teach that a filer files with what it knows of the subject, and the drafting waits for its stage", () => {
     const body = shippedSkills().find((skill) => skill.slug === "working-a-deliverable")!.files[0]!.body;
-    expect(body).toContain("File it with what you know of its subject.");
+    expect(body).toContain("Create it with what you know of its subject.");
     expect(body).toContain("Write the result in the stage that writes it.");
     expect(body).not.toContain("When you finish one piece of that work, file it");
   });
 
   it("teach that the deliverable holds only what its reader receives, and team notes go elsewhere", () => {
     const body = shippedSkills().find((skill) => skill.slug === "working-a-deliverable")!.files[0]!.body;
-    expect(body).toContain("The description holds only what the reader receives.");
+    expect(body).toContain("The work product holds only what the reader receives.");
     expect(body).toMatch(/Notes for the team go in a comment or a document on the task\./);
   });
 
-  it("teach a refresh as a child task for the stage that does it", () => {
+  it("teach a new version of a subject that went out as a new work product with the same identity value", () => {
     const body = shippedSkills().find((skill) => skill.slug === "working-a-deliverable")!.files[0]!.body;
-    const refresh = body.slice(body.indexOf("A refresh of a deliverable"));
-    expect(refresh.slice(0, 400)).toContain("forStage");
+    expect(body).toContain("When its subject needs a new version, create a new work product with the same identity value.");
   });
 
   /** Run six, fault 8: a sweep with nothing to sweep asked the person to review its empty report. */
   it("teach that a check with nothing to do closes without a review", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "review-protocol")!;
-    expect(String(skill.frontmatter.version)).toBe("3");
+    expect(String(skill.frontmatter.version)).toBe("4");
     expect(skill.files[0]!.body).toContain("A check that found nothing to do needs no review.");
   });
 
   /** Part 8: a step another agent does on its own inputs is a child task, and the child names those inputs. */
-  it("teach a child task per step, with its inputs named, to the stage's owner", () => {
+  it("teach a child task per step, with its inputs named, and a step of a work product that names it", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "delegation-and-handoffs")!;
-    expect(String(skill.frontmatter.version)).toBe("5");
+    expect(String(skill.frontmatter.version)).toBe("6");
     const body = skill.files[0]!.body;
-    expect(body).toContain("forStage");
+    expect(body).toContain("Give `workProductId` when you create it.");
     expect(body).toContain("Name each input document by its key and the task that holds it by its identifier.");
-    expect(body).toContain("A review round stays on the task as a stage.");
+    expect(body).toContain("A review is a stage of the work product.");
     expect(body).not.toMatch(/```|example|for instance|such as|e\.g\./m);
     // The sample title an agent could copy is gone.
     expect(body).not.toContain("Landing page");
   });
 
   /**
-   * Run seven, fault N2: a child filed for a stage had no stage, and the agents set in_review by hand. Nobody woke
-   * to review it. A child's review is a stage on the child now.
+   * Run seven, fault N2: the agents set in_review by hand, and nobody woke to review. Spec 2026-11-03: a review is a
+   * stage of the work product, and a done task moves the work product into it.
    */
-  it("teach a child task's review as a move to the review stage, and a check as a close with its result", () => {
+  it("teach a review as a stage the done moves the work product into, and a check as a close with its result", () => {
     const delegation = shippedSkills().find((candidate) => candidate.slug === "delegation-and-handoffs")!.files[0]!.body;
-    expect(delegation).toContain("A child task that needs review enters the review stage.");
+    expect(delegation).toContain("The done moves the work product to the review stage, and its owner gets the review task.");
     expect(delegation).toContain("A check that writes its own result closes with that result.");
     const deliverable = shippedSkills().find((candidate) => candidate.slug === "working-a-deliverable")!.files[0]!.body;
     expect(deliverable).toContain("Do not set `in_review` by hand.");
     for (const body of [delegation, deliverable]) expect(body).not.toMatch(/```|example|for instance|such as|e\.g\./m);
   });
 
-  it("teach the reviewer of a child task to decide with a note, within three rounds", () => {
+  it("teach the reviewer of a work product to decide with a note, and to send it back before its own done", () => {
     const body = shippedSkills().find((candidate) => candidate.slug === "review-protocol")!.files[0]!.body;
-    expect(body).toContain("## Reviewing a child task");
-    expect(body).toContain("To approve it, mark it done with `update_task` and a `resolution`");
-    expect(body).toContain("To send it back, move it with `move_task` to the stage it was filed for");
-    expect(body).toContain("A child task has three rounds of review.");
+    expect(body).toContain("## Reviewing a work product in your stage");
+    expect(body).toContain("To approve it, mark your task done with `update_task` and a `resolution`");
+    expect(body).toContain("To send it back, move it with `move_work_product` to the earlier stage that must change it.");
+    expect(body).toContain("Send it back before you mark your task done.");
     expect(body).not.toMatch(/```|example|for instance|such as|e\.g\./m);
   });
 
-  /** Run seven, fault N4: the refreshed Letta card stayed in Published while its children did the work. */
-  it("teach that a deliverable opened again goes back through its stages", () => {
+  /** Run seven, fault N4: the refreshed card stayed in Published while its children did the work. A new version starts again. */
+  it("teach that a new version of a deliverable goes through every stage again", () => {
     const body = shippedSkills().find((candidate) => candidate.slug === "working-a-deliverable")!.files[0]!.body;
-    expect(body).toContain("A deliverable that went out and opens again goes back to the stage before review.");
+    expect(body).toContain("It goes through every stage again.");
   });
 
   /** Run seven, fault N5: the Watcher searched for customer pages, and the person's answer forbids customer claims. */
@@ -147,10 +154,10 @@ describe("the shipped skills", () => {
   /** The skill teaches the method. It holds no plan, no domain and no sample an agent could copy. */
   it("teach writing a plan as a method, step by step, with no sample to copy and no domain", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "writing-a-plan")!;
-    expect(String(skill.frontmatter.version)).toBe("7");
+    expect(String(skill.frontmatter.version)).toBe("8");
     const body = skill.files[0]!.body;
     for (const step of ["## 1. Find the measure", "## 2. Break the measure into the measures that multiply into it", "## 3. Choose a process for each measure", "## 4. Name the team", "## 5. Name what you do not know", "## 6. Say what good looks like", "## 7. Say where the work is delivered", "## 8. Propose the rules", "## 9. Ask the person to accept the plan", "## 10. Open the work"]) expect(body).toContain(step);
-    for (const tool of ["write_plan", "request_plan_approval", "propose_rule", "hire_agent", "create_task", "list_connections", "suggest_connection", "hand_over"]) expect(body).toContain(tool);
+    for (const tool of ["write_plan", "request_plan_approval", "propose_rule", "hire_agent", "create_task", "create_work_product", "list_connections", "suggest_connection", "hand_over"]) expect(body).toContain(tool);
     // UX fixes, Task 5: the lead names the function from its work, in one sentence. The skill gives no name.
     expect(body.match(/^.*`name`.*$/gm)).toHaveLength(1);
     expect(body).toContain("independent check");
@@ -224,7 +231,7 @@ describe("the shipped skills", () => {
    */
   it("teach the lead to learn each subject before it files the subject's task, and to name what to probe", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "writing-a-plan")!;
-    expect(String(skill.frontmatter.version)).toBe("7");
+    expect(String(skill.frontmatter.version)).toBe("8");
     const body = skill.files[0]!.body;
     expect(body).toContain("### One task for each subject");
     expect(body).toContain("learn what is particular about it");
@@ -254,7 +261,7 @@ describe("the shipped skills", () => {
   /** Part 4: a number goes in as a reading. A Watcher kept counts in its own document and reported 0 after 3. */
   it("teach that a number lives in a reading, never in a document table", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "metrics-and-ledger")!;
-    expect(String(skill.frontmatter.version)).toBe("2");
+    expect(String(skill.frontmatter.version)).toBe("3");
     const body = skill.files[0]!.body;
     expect(body).toContain("record_reading");
     expect(body).toContain("once per deliverable per read time");
@@ -269,7 +276,7 @@ describe("the shipped skills", () => {
    */
   it("teach testing a strategy as a method, with no sample to copy", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "testing-a-strategy")!;
-    expect(String(skill.frontmatter.version)).toBe("2");
+    expect(String(skill.frontmatter.version)).toBe("3");
     const body = skill.files[0]!.body;
     for (const tool of ["read_progress", "record_reading", "write_plan", "propose_rule"]) expect(body, tool).toContain(tool);
     expect(body).toContain("Keep everything else the same.");

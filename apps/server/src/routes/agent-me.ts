@@ -1,10 +1,10 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { AgentInbox, AgentMe, Artifact, CHARTER_DOCUMENT, CHARTER_MAX_CHARS, DocumentDetail, DocumentKey, DocumentOwnerKind, Id, MISSION_MAX_CHARS, PLAN_DOCUMENT, ORGANIZATION_MISSION_DOCUMENT, Slug, Task, TaskCheckout, TaskDetail, TaskPriority, WakeupResult } from "@hindsight-os/shared";
+import { AgentInbox, AgentMe, Artifact, CHARTER_DOCUMENT, CHARTER_MAX_CHARS, DocumentDetail, DocumentKey, DocumentOwnerKind, Id, MISSION_MAX_CHARS, PLAN_DOCUMENT, ORGANIZATION_MISSION_DOCUMENT, Slug, Task, TaskCheckout, TaskDetail, TaskPriority, WakeupResult, WorkProductDetail, WorkProductList } from "@hindsight-os/shared";
 import type { Database } from "@hindsight-os/db";
 import { requireAgentPrincipal, requireRun, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import { ForbiddenError, ValidationError } from "../errors";
-import { deliverableTypesOfTeam, filesTypeOfItsTeam, leadsATeam } from "../repos/function-of-task";
+import { deliverableTypesOfTeam, leadsATeam } from "../repos/function-of-task";
 import { assertPlanWrite, ONLY_THE_LEAD_WRITES_THE_PLAN } from "../services/plans";
 import type { AgentApiService } from "../services/agent-api";
 import { CHARTER_NEEDS_REASON, CHARTER_NOT_YOURS, CHARTER_TOO_LONG, ensureCharter } from "../services/charter";
@@ -30,7 +30,7 @@ const inboxRoute = createRoute({
   responses: { 200: { description: "Inbox", content: { "application/json": { schema: AgentInbox } } }, 401: errorResponse("No or invalid agent key") },
 });
 
-/** Part 9 pass test, M2: the types of the functions the agent's team owns, so the agent never has to guess a type's ID. */
+/** Part 9 pass test, M2: the types of the functions the agent's team owns, so the agent never has to guess a type's ID. create_work_product takes one. */
 const TeamDeliverableTypeList = z
   .object({
     items: z.array(
@@ -89,18 +89,34 @@ const CreateTaskBody = z.object({
   priority: unsetOr(TaskPriority, 0),
   projectId: unset(Id),
   blockedByTaskIds: unsetOr(z.array(Id).max(200), []),
-  /** Part 3: the function, the type and the field values of the work. */
   businessFunctionId: unset(Id),
-  deliverableTypeId: unset(Id),
-  fields: unsetOr(z.record(z.string(), z.unknown()), {}),
+  /** Spec 2026-11-03: the work product this task is one step of. */
+  workProductId: unset(Id),
   /** Part 4: the key of the measure this work moves. A root task nobody asked for needs one. */
   moves: unset(Slug),
-  /** Part 8: the key of the stage whose work this child does. The child goes to that stage's owner. */
-  forStage: unset(z.string().trim().min(1).max(64)),
+  /** Gone with spec 2026-11-03. Each is read only to refuse it with the tool that replaced it. */
+  deliverableTypeId: unset(Id),
+  forStage: unset(z.string().max(64)),
 });
+const StageOfWorkProduct = { stageId: unset(Id), stageKey: unset(z.string().trim().min(1).max(120)) };
+const CreateWorkProductBody = z.object({
+  functionId: unset(Id),
+  typeId: unset(Id),
+  typeKey: unset(z.string().trim().min(1).max(64)),
+  title: z.string().trim().min(1).max(200),
+  fields: unsetOr(z.record(z.string(), z.unknown()), {}),
+});
+const MoveWorkProductBody = z
+  .object({ ...StageOfWorkProduct, note: unset(z.string().trim().max(5000)) })
+  .refine((move) => (move.stageId === undefined) !== (move.stageKey === undefined), { message: "Send one of stageId and stageKey" });
+const UpdateWorkProductBody = z
+  .object({ title: unset(z.string().trim().min(1).max(200)), fields: unset(z.record(z.string(), z.unknown())) })
+  .refine((patch) => patch.title !== undefined || patch.fields !== undefined, { message: "Send a title or fields" });
+const QueryFlag = z.enum(["true", "false"]).transform((value) => value === "true");
+const ListWorkProductsQuery = z.object({ functionId: Id.optional(), typeId: Id.optional(), typeKey: z.string().trim().min(1).max(64).optional(), open: QueryFlag.optional(), limit: z.coerce.number().int().min(1).max(200).default(50) });
 const UpsertDocumentBody = z.object({ ownerKind: DocumentOwnerKind.default("task"), ownerId: Id.optional(), key: DocumentKey, title: z.string().trim().min(1).max(200), body: z.string().max(500000), summary: z.string().trim().max(500).optional() });
 /** Exactly one of path, documentId or body, which is the rule the artifacts table already enforces. */
-const HandOverBody = z.object({ title: z.string().trim().min(1).max(200), path: z.string().trim().min(1).max(1024).optional(), documentId: Id.optional(), body: z.string().max(50000).optional(), taskId: Id.optional() });
+const HandOverBody = z.object({ title: z.string().trim().min(1).max(200), path: z.string().trim().min(1).max(1024).optional(), documentId: Id.optional(), body: z.string().max(50000).optional(), taskId: Id.optional(), workProductId: Id.optional() });
 const ReviewBody = z.object({ summary: z.string().trim().min(1).max(20000) });
 /** `needsPerson`: only the person can unblock it. The reason becomes a request to answer in Waiting on you. */
 const BlockBody = z.object({ reason: z.string().trim().min(1).max(2000), blockedByTaskIds: z.array(Id).max(200).default([]), needsPerson: z.boolean().default(false) });
@@ -108,7 +124,14 @@ const DependenciesBody = z.object({ blockedByTaskIds: z.array(Id).max(200) });
 const ScheduleWakeBody = z.object({ delaySec: z.number().int().min(1).max(7 * 24 * 3600), note: z.string().max(500).nullable().default(null) });
 const ReassignBody = z.object({ assigneeAgentId: Id, reason: z.string().trim().min(1).max(20000) });
 
-const createTaskRoute = createRoute({ method: "post", path: "/api/v1/agents/me/tasks", tags, summary: "Delegate: create a task (a subtask of the bound task by default) and wake its assignee", request: { body: { required: true, content: { "application/json": { schema: CreateTaskBody } } } }, responses: { 200: { description: "The deliverable already has a home task: that task, and no new one", content: { "application/json": { schema: Task } } }, 201: { description: "Created", content: { "application/json": { schema: Task } } }, 400: errorResponse("Validation failed, a field the type does not declare, or a root task that names no number it moves"), 401: errorResponse("No agent key or no run"), 403: errorResponse("Missing claim, or the task is outside the agent's boundary"), 404: errorResponse("Assignee, parent, project, function or type not found") } });
+const createTaskRoute = createRoute({ method: "post", path: "/api/v1/agents/me/tasks", tags, summary: "Delegate: create a task (a subtask of the bound task by default) and wake its assignee", request: { body: { required: true, content: { "application/json": { schema: CreateTaskBody } } } }, responses: { 201: { description: "Created", content: { "application/json": { schema: Task } } }, 400: errorResponse("Validation failed, a deliverable type or a stage, or a root task that names no number it moves"), 401: errorResponse("No agent key or no run"), 403: errorResponse("Missing claim, or the task is outside the agent's boundary"), 404: errorResponse("Assignee, parent, project, function or work product not found") } });
+const wpTags = ["Agent (work products)"];
+const workProductJson = { "application/json": { schema: WorkProductDetail } };
+const createWorkProductRoute = createRoute({ method: "post", path: "/api/v1/agents/me/work-products", tags: wpTags, summary: "create_work_product: a work product of a type of the agent's team. It starts in the type's first stage, and that stage opens its task", request: { body: { required: true, content: { "application/json": { schema: CreateWorkProductBody } } } }, responses: { 200: { description: "An open work product already has this identity value: that one, and no new one", content: workProductJson }, 201: { description: "Created", content: workProductJson }, 400: errorResponse("A field the type does not declare, or no type named"), 401: errorResponse("No agent key or no run"), 403: errorResponse("The function belongs to another team"), 404: errorResponse("Type not found") } });
+const moveWorkProductRoute = createRoute({ method: "post", path: "/api/v1/agents/me/work-products/{id}/move", tags: wpTags, summary: "move_work_product: a later stage needs a transition. An earlier stage is a send-back, and the note says why", request: { params: IdParam, body: { required: true, content: { "application/json": { schema: MoveWorkProductBody } } } }, responses: { 200: { description: "Moved", content: workProductJson }, 400: errorResponse("No transition to that stage"), 401: errorResponse("No agent key or no run"), 403: errorResponse("Not the stage owner, the lead, or an agent with an open task of it"), 404: errorResponse("Work product or stage not found"), 409: errorResponse("The work product is out, or already in that stage") } });
+const listWorkProductsRoute = createRoute({ method: "get", path: "/api/v1/agents/me/work-products", tags: wpTags, summary: "list_work_products: the work products of the agent's team, newest first", request: { query: ListWorkProductsQuery }, responses: { 200: { description: "Work products", content: { "application/json": { schema: WorkProductList } } }, 401: errorResponse("No agent key"), 403: errorResponse("The function belongs to another team") } });
+const getWorkProductRoute = createRoute({ method: "get", path: "/api/v1/agents/me/work-products/{id}", tags: wpTags, summary: "get_work_product: one work product with its stages and their owners, its tasks, what happened, its artifacts and its facts", request: { params: IdParam }, responses: { 200: { description: "Work product", content: workProductJson }, 401: errorResponse("No agent key"), 404: errorResponse("Work product not found") } });
+const updateWorkProductRoute = createRoute({ method: "patch", path: "/api/v1/agents/me/work-products/{id}", tags: wpTags, summary: "update_work_product: a new title, or field values that merge over the ones it holds", request: { params: IdParam, body: { required: true, content: { "application/json": { schema: UpdateWorkProductBody } } } }, responses: { 200: { description: "Work product", content: workProductJson }, 400: errorResponse("A field the type does not declare, or a new identity value"), 401: errorResponse("No agent key or no run"), 403: errorResponse("The function belongs to another team"), 404: errorResponse("Work product not found"), 409: errorResponse("The work product is out") } });
 const upsertDocumentRoute = createRoute({ method: "post", path: "/api/v1/agents/me/documents", tags, summary: "Create or revise a document by owner and key", request: { body: { required: true, content: { "application/json": { schema: UpsertDocumentBody } } } }, responses: { 200: { description: "Current revision", content: { "application/json": { schema: DocumentDetail } } }, 400: errorResponse("A change of the plan, a mission or the charter with no reason, or one too long"), 401: errorResponse("No agent key or no run"), 403: errorResponse("The owner is outside the agent's boundary, the plan and not its lead, or another agent's charter"), 404: errorResponse("Owner not found") } });
 const handOverRoute = createRoute({ method: "post", path: "/api/v1/agents/me/artifacts", tags, summary: "Hand over something the company made: a file from this run's directories, a document, or a piece of text", request: { body: { required: true, content: { "application/json": { schema: HandOverBody } } } }, responses: { 201: { description: "In the gallery", content: { "application/json": { schema: Artifact } } }, 400: errorResponse("Not exactly one source, or a path outside this run's directories"), 401: errorResponse("No agent key or no run"), 403: errorResponse("The task is outside the agent's boundary"), 404: errorResponse("No file at that path, or the document was not found") } });
 const requestReviewRoute = createRoute({ method: "post", path: "/api/v1/agents/me/tasks/{id}/request-review", tags, summary: "The work is ready for a person: comment, move to in review, and ask the person to approve it", request: { params: IdParam, body: { required: true, content: { "application/json": { schema: ReviewBody } } } }, responses: { 200: { description: "In review", content: { "application/json": { schema: Task } } }, 401: errorResponse("No agent key or no run"), 403: errorResponse("Missing claim, or the task is outside the agent's boundary"), 404: errorResponse("Not found") } });
@@ -146,21 +169,38 @@ export function agentMeRoutes(deps: AgentMeRouteDeps) {
 
   app.openapi(createTaskRoute, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));
-    const body = c.req.valid("json");
-    // A filer files its own team's deliverable with no delegation claim. A task for another agent is delegation.
-    const forSelf = body.assigneeAgentId === undefined || body.assigneeAgentId === p.agentId;
-    const files = forSelf && body.deliverableTypeId !== undefined && (await filesTypeOfItsTeam(deps.db, p.companyId, p.agentId, body.deliverableTypeId));
-    // A child for a stage of its team's function goes to the owner the stage names. That is no delegation either.
-    const forStage = !files && (await deps.agentApi.filesForStageOfItsTeam(p, body));
-    if (!files && !forStage) await deps.trust.requireClaims(p, ["delegation:tasks:create"]);
+    const { deliverableTypeId, forStage, ...body } = c.req.valid("json");
+    // Spec 2026-11-03: a task has no type and no stage. The work product carries both.
+    if (deliverableTypeId) throw new ValidationError("A task has no deliverable type. Create the deliverable with create_work_product. Its first stage opens a task for the stage owner.", { field: "deliverableTypeId" });
+    if (forStage) throw new ValidationError("A task has no stage. For a new piece of work, use create_work_product. To send a work product back to a stage, use move_work_product.", { field: "forStage" });
+    // A step of a work product of its own team is no delegation: the work product names the work.
+    const step = body.workProductId !== undefined && (await deps.agentApi.stepOfItsTeam(p, body.workProductId, body.assigneeAgentId));
+    if (!step) await deps.trust.requireClaims(p, ["delegation:tasks:create"]);
     await deps.trust.assertInsideBoundary(p, { taskId: p.taskId });
     // The body says where the new task hangs, so every place it names is checked too: a subtask of a task the operator
     // never listed, or in another project, is outside the boundary however it was reached.
     if (body.parentTaskId) await deps.trust.assertInsideBoundary(p, { taskId: body.parentTaskId });
     if (body.projectId) await deps.trust.assertInsideBoundary(p, { projectId: body.projectId });
     for (const blockerId of body.blockedByTaskIds) await deps.trust.assertInsideBoundary(p, { taskId: blockerId });
-    const { reused, ...task } = await deps.agentApi.createTask(p, body);
-    return reused ? c.json(task, 200) : c.json(task, 201);
+    return c.json(await deps.agentApi.createTask(p, body), 201);
+  });
+  app.openapi(createWorkProductRoute, async (c) => {
+    const p = requireRun(await requireAgentPrincipal(deps.principal, c));
+    await deps.trust.assertInsideBoundary(p, { taskId: p.taskId });
+    const { workProduct, reused } = await deps.agentApi.createWorkProduct(p, c.req.valid("json"));
+    return reused ? c.json(workProduct, 200) : c.json(workProduct, 201);
+  });
+  app.openapi(moveWorkProductRoute, async (c) => {
+    const p = requireRun(await requireAgentPrincipal(deps.principal, c));
+    await deps.trust.assertInsideBoundary(p, { taskId: p.taskId });
+    return c.json(await deps.agentApi.moveWorkProduct(p, c.req.valid("param").id, c.req.valid("json")), 200);
+  });
+  app.openapi(listWorkProductsRoute, async (c) => c.json(await deps.agentApi.listWorkProducts(await requireAgentPrincipal(deps.principal, c), c.req.valid("query")), 200));
+  app.openapi(getWorkProductRoute, async (c) => c.json(await deps.agentApi.getWorkProduct(await requireAgentPrincipal(deps.principal, c), c.req.valid("param").id), 200));
+  app.openapi(updateWorkProductRoute, async (c) => {
+    const p = requireRun(await requireAgentPrincipal(deps.principal, c));
+    await deps.trust.assertInsideBoundary(p, { taskId: p.taskId });
+    return c.json(await deps.agentApi.updateWorkProduct(p, c.req.valid("param").id, c.req.valid("json")), 200);
   });
   app.openapi(upsertDocumentRoute, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));

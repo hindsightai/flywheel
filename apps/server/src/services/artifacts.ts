@@ -132,7 +132,8 @@ export function createArtifactService(deps: ArtifactServiceDeps) {
       return { items, groups: [...byTask.values()].sort((a, b) => b.newestAt.localeCompare(a.newestAt)), total: items.length };
     },
 
-    async create(companyId: string, input: ArtifactCreate, by: { runId: string | null; agentId: string | null }): Promise<Artifact> {
+    /** `workProductId`: the work product the artifact hangs on. Only the agent's hand-over names one. */
+    async create(companyId: string, input: ArtifactCreate & { workProductId?: string | null }, by: { runId: string | null; agentId: string | null }): Promise<Artifact> {
       await requireCompany(companyId);
       validateSource(input);
       if (input.assetId) {
@@ -153,6 +154,7 @@ export function createArtifactService(deps: ArtifactServiceDeps) {
         documentId: input.documentId,
         body: input.body,
         taskId: input.taskId,
+        workProductId: input.workProductId ?? null,
         producedByRunId: by.runId,
         producedByAgentId: by.agentId,
       });

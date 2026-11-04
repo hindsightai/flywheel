@@ -1,7 +1,7 @@
 ---
 name: testing-a-strategy
 description: "How a team tests two values of one choice of its deliverables, compares the medians from read_progress, and writes the result into the plan."
-version: 2
+version: 3
 tags: [doctrine, numbers, plan]
 requires: [operating-principles, metrics-and-ledger]
 ---
@@ -30,11 +30,11 @@ Keep everything else the same. Do not change the other choices. Do not change th
 
 ## 3. Set the value on each deliverable
 
-Set the choice field on the task before the deliverable goes out. The server copies the choices onto each reading. A deliverable with no value in the field does not count.
+Set the choice field on the work product before it goes out, with `update_work_product`. The server copies the choices onto each reading. A deliverable with no value in the field does not count.
 
 ## 4. Record a reading per deliverable
 
-Record each reading with `record_reading`. Give the deliverable's task.
+Record each reading with `record_reading`. Give the deliverable's work product.
 
 Read each deliverable at the same age. A number grows after the deliverable goes out. A comparison of an old deliverable with a new one compares their age, and not the choice.
 

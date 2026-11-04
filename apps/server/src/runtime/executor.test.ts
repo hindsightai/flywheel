@@ -425,7 +425,7 @@ describe("result contract", () => {
     expect(call!.prompt).toContain("Business history, one minute each.");
     expect(call!.prompt).not.toMatch(/work item|read_case_context|_case\b/);
   });
-  /** A Writer in a live walk tried to reassign its cards for review and was refused. The prompt says a move hands work on. */
+  /** Spec 2026-11-03: the prompt lists the stages and says a done task moves the work product on. */
   it("the prompt of a function's task lists its stages in order with their owners", async () => {
     const { made, begun } = await anOpenedTeam("Business history, one minute each.");
     await run();
@@ -439,7 +439,8 @@ describe("result contract", () => {
     expect(rows.some((row) => row.owner !== null)).toBe(true);
     const call = ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === begun.id);
     expect(call!.prompt).toContain(`- Stages: ${rows.map((row) => (row.owner ? `${row.name} (${row.owner})` : row.name)).join(" → ")}\n`);
-    expect(call!.prompt).toContain("- A stage holds until its owner moves the task on. Move a task out of a stage only when you own the stage or lead the team.\n- When the work of your stage is done, move the task with move_task to the next stage. The stage owner gets it.\n- A new deliverable starts in the first stage, with that stage's owner.\n- File a new deliverable when its work begins, with its required fields only. Write the rest when the task reaches your stage.\n- For work that another stage owns, file a child task with forStage set to that stage's name. The stage owner gets it.\n");
+    expect(call!.prompt).toContain("- A work product moves through these stages. Entering a stage opens a task for its owner. Done on the last open task of a stage moves the work product on.\n");
+    expect(call!.prompt).not.toMatch(/move_task|forStage|deliverableTypeId/);
   });
   /**
    * Part 9, Task 9.1: the plan leads every run of the function.

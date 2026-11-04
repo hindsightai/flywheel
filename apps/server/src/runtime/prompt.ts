@@ -1,13 +1,30 @@
 import { CHARTER_DOCUMENT, CHARTER_MAX_CHARS, HOW_YOU_WORK, MISSION_MAX_CHARS, ORGANIZATION_MISSION_DOCUMENT, PLAN_HEADINGS, PLAN_MAX_CHARS, emptyPlanSections, WRITING_STYLE_INSTRUCTION, type AgentAbilities, type InteractionKind, type MeasureUnit, type TaskStatus, type WakeReason } from "@hindsight-os/shared";
 
-/** What a deliverable task holds, as the prompt names it. */
-export interface TaskDeliverable {
+/** What done on the task does to its work product. The repo works it out from the type's stages and the open tasks. */
+export type TaskDone =
+  | { kind: "waits"; open: number }
+  | { kind: "moves"; to: string }
+  | { kind: "sends_out" }
+  | { kind: "closes" }
+  | { kind: "choice"; owner: string | null; options: string[] }
+  | { kind: "out" }
+  | { kind: "nothing" };
+
+/** The work product a task is one step of, as the prompt names it. */
+export interface TaskWorkProduct {
+  id: string;
+  title: string;
   typeId: string;
   label: string;
-  /** True when done on this task sends it out. A tracked type that goes nowhere is false. */
+  /** True for a type that goes out. A tracked type that goes nowhere is false. */
   sendsOut: boolean;
   fields: Record<string, unknown>;
+  /** The stage it is in now. */
   stage: string | null;
+  /** The stage it was in when the task was opened. */
+  servedStage: string | null;
+  stages: Array<{ name: string; owner: string | null }>;
+  done: TaskDone;
   resolution: string | null;
 }
 
@@ -74,8 +91,8 @@ export interface PromptInput {
     priority: number;
     parent: { identifier: string; title: string } | null;
     children: { identifier: string; title: string; status: TaskStatus }[];
-    /** Part 3: the deliverable this task is, when it has a type. Its fields, its stage and its resolution ride with it. */
-    deliverable?: TaskDeliverable | null | undefined;
+    /** Spec 2026-11-03: the work product this task is one step of. Its type, fields, stages and what done does ride with it. */
+    workProduct?: TaskWorkProduct | null | undefined;
     /** UX fixes, Task 10: what each finished child task produced. */
     childResults?: TaskResults | null | undefined;
     /** UX fixes, Task 10: what each finished task that blocks this task produced. These are the task's inputs. */
@@ -156,16 +173,41 @@ export interface PromptInput {
         name: string;
         functionId?: string;
         pipelineId: string | null;
-        deliverables?: Array<{ id: string; label: string; completedBy: string | null; filedBy?: string | null | undefined; fields: Array<{ name: string; required: boolean }> }>;
+        deliverables?: Array<{ id: string; key?: string | undefined; label: string; sendsOut?: boolean | undefined; completedBy: string | null; filedBy?: string | null | undefined; firstStageOwnerId?: string | null | undefined; fields: Array<{ name: string; required: boolean }> }>;
         /** Task 6.6: the function's count reports, as the server counted them for this run. */
         counts?: Array<{ name: string; value: number; unit: MeasureUnit }> | undefined;
-        /** The function's stages in order, each with its owner's name. A move to a stage hands the task to its owner. */
+        /** The function's stages in order, each with its owner's name. Entering a stage opens a task for its owner. */
         stages?: Array<{ key?: string | undefined; name: string; owner: string | null }> | undefined;
         /** Whether this agent leads the function's team. The lead assigns the deliverable work, so it reads every type's ID. */
         byLead?: boolean | undefined;
       }
     | null
     | undefined;
+}
+
+/**
+ * Spec 2026-11-03: the work product a task is one step of. The task has a status and no stage. The work product has
+ * the stage, and done on the last open task of a stage moves it on. So the prompt says what done does.
+ */
+function workProductLines(wp: TaskWorkProduct): string[] {
+  const flat = (text: string) => text.replace(/\s+/g, " ").trim();
+  const lines = [`- Work product: ${JSON.stringify(wp.title)}, a ${flat(wp.label)}, workProductId ${wp.id}, typeId ${wp.typeId}. This task is one step of it.`];
+  const values = Object.entries(wp.fields).filter(([, value]) => value !== undefined && value !== null && value !== "");
+  if (values.length > 0) lines.push(`- Fields: ${values.map(([name, value]) => `${name} ${JSON.stringify(value)}`).join("; ")}`);
+  if (wp.stage) lines.push(`- Stage now: ${JSON.stringify(wp.stage)}${wp.servedStage && wp.servedStage !== wp.stage ? `. This task was opened in ${JSON.stringify(wp.servedStage)}.` : ""}`);
+  if (wp.stages.length > 0) lines.push(`- Its stages: ${wp.stages.map((stage) => (stage.owner ? `${flat(stage.name)} (${flat(stage.owner)})` : flat(stage.name))).join(" → ")}`);
+  if (wp.resolution) lines.push(`- Resolution: ${JSON.stringify(wp.resolution)}`);
+  const done = wp.done;
+  if (done.kind === "waits") lines.push(`- When this task is done: ${done.open === 1 ? "1 other task of it is open" : `${done.open} other tasks of it are open`}, so it does not move. Done on the last open task moves it.`);
+  if (done.kind === "moves") lines.push(`- When this task is done: it moves to ${JSON.stringify(done.to)}. That stage opens a task for its owner.`);
+  if (done.kind === "sends_out") lines.push("- When this task is done: it goes out. A rule may hold the done for the person first. Then the person approves it, and their yes sends it out.");
+  if (done.kind === "closes") lines.push("- When this task is done: it closes.");
+  if (done.kind === "choice") lines.push(`- When this task is done: it does not move by itself. ${done.owner ? `${flat(done.owner)} chooses` : "The stage owner chooses"} the next stage with move_work_product: ${done.options.map(flat).join(" or ")}.`);
+  if (done.kind === "out") lines.push("- It is out. Done on this task does not move it.");
+  if (done.kind !== "out" && wp.stages.length > 0) {
+    lines.push("- To send it back, move it with move_work_product to an earlier stage. Give a note that says what must change. The owner of that stage gets a new task. Send it back first, then mark this task done.");
+  }
+  return lines;
 }
 
 export interface BuiltPrompt {
@@ -565,33 +607,12 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
   const sentBack = typeof payload.sentBack === "object" && payload.sentBack !== null ? (payload.sentBack as Record<string, unknown>) : null;
   // Part 5: a look-back run is about a deliverable that went out. A send-back on it is history, not a change to make.
   if (sentBack && input.wakeReason !== "look_back") {
-    // A deliverable task goes out when it is marked done.
+    // The work product goes out when the last task before its last stage is done.
     // Task 3.15: a request the agent made itself names the tool that asks again. A deliverable names none.
     const again = typeof sentBack.again === "string" && sentBack.again ? sentBack.again : null;
     if (again) lines.push("", "## A person asked for a change", `A person asked for a change to ${String(sentBack.identifier ?? "your task")}. Make the change, then call ${again} again. The person sees it again.`);
-    else lines.push("", "## A person sent a deliverable back", `A person asked for a change to ${String(sentBack.identifier ?? "a deliverable")} before it is published. Make the change, then mark the task done with update_task. The person sees it again.`);
+    else lines.push("", "## A person sent a deliverable back", `A person asked for a change to ${String(sentBack.identifier ?? "a deliverable")} before it goes out. Its work product is back in your stage. Make the change, then mark the task done with update_task. The work product then moves through its stages again, and the person sees it again.`);
     if (typeof sentBack.note === "string" && sentBack.note.trim()) lines.push("The person wrote:", fence(sentBack.note));
-  }
-  // A reviewer moved the deliverable back to an earlier stage. The reviewer's note is why the run exists.
-  const failedReview = typeof payload.failedReview === "object" && payload.failedReview !== null ? (payload.failedReview as Record<string, unknown>) : null;
-  if (failedReview && input.wakeReason !== "look_back") {
-    const stage = typeof failedReview.stage === "string" && failedReview.stage ? ` to ${failedReview.stage}` : "";
-    // Run seven, fault N2: a child task has no stage of its own to return to. Its owner hands it on for review again.
-    if (failedReview.childTask === true) lines.push("", "## A reviewer sent your task back", `A reviewer sent ${String(failedReview.identifier ?? "this task")} back to you. Make the change, then move it to the review stage again with move_task.`);
-    else lines.push("", "## A reviewer sent the deliverable back", `A reviewer moved ${String(failedReview.identifier ?? "this deliverable")} back${stage}. Make the change, then move it on again.`);
-    if (typeof failedReview.note === "string" && failedReview.note.trim()) lines.push("The reviewer wrote:", fence(failedReview.note));
-  }
-  // Run seven, fault N2: the owner of a child task handed it on for review. The reviewer decides, with a note.
-  const childReview = typeof payload.childReview === "object" && payload.childReview !== null ? (payload.childReview as Record<string, unknown>) : null;
-  if (childReview && input.wakeReason !== "look_back") {
-    const parent = typeof childReview.parent === "string" && childReview.parent ? `, under ${childReview.parent},` : "";
-    lines.push("", "## A child task waits for your review", `${String(childReview.identifier ?? "This task")}${parent} is in your review stage. This is round ${String(childReview.round ?? 1)} of ${String(childReview.maxRounds ?? 3)}.`);
-    if (typeof childReview.note === "string" && childReview.note.trim()) lines.push("The owner wrote:", fence(childReview.note));
-    lines.push(
-      "To approve it, mark it done with update_task. Give resolution with one sentence on what you checked and why it passes.",
-      "To send it back, move it with move_task to the stage it was filed for. Say in the note what must change.",
-      "In the last round, approve it or cancel it. A child that needs another round needs a new brief.",
-    );
   }
   // Spec 2026-11-03, rule 4: the last task of a stage with two or more next stages is done. The stage owner chooses.
   const choice = typeof payload.workProductChoice === "object" && payload.workProductChoice !== null ? (payload.workProductChoice as Record<string, unknown>) : null;
@@ -624,16 +645,8 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
   }
   if (t) {
     lines.push("", "## Task", `- Identifier: ${t.identifier}`, `- Title: ${JSON.stringify(t.title)}`, `- Status: ${t.status}`, `- Priority: ${["none", "urgent", "high", "medium", "low"][t.priority] ?? "none"}`);
-    const d = t.deliverable;
-    if (d) {
-      // Part 3: the task is the deliverable. Its type, fields and stage are on it, so the agent reads no other record.
-      lines.push(`- Deliverable: ${JSON.stringify(d.label)}, deliverableTypeId ${d.typeId}`);
-      const values = Object.entries(d.fields).filter(([, value]) => value !== undefined && value !== null && value !== "");
-      if (values.length > 0) lines.push(`- Fields: ${values.map(([name, value]) => `${name} ${JSON.stringify(value)}`).join("; ")}`);
-      if (d.stage) lines.push(`- Stage: ${JSON.stringify(d.stage)}`);
-      if (d.resolution) lines.push(`- Resolution: ${JSON.stringify(d.resolution)}`);
-      if (d.sendsOut) lines.push("- Mark this task done with update_task to send it out. A rule may hold it for the person first. A refresh of it is a child task under it.");
-    }
+    const wp = t.workProduct;
+    if (wp) lines.push(...workProductLines(wp));
     if (t.description.trim()) lines.push("", "Description:", fence(t.description));
     const fn = input.businessFunction;
     if (fn) {
@@ -652,35 +665,33 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
         // One line: a name with a line break in it cannot open a section.
         const flat = (text: string) => text.replace(/\s+/g, " ").trim();
         lines.push(`- Stages: ${stages.map((stage) => (stage.owner ? `${flat(stage.name)} (${flat(stage.owner)})` : flat(stage.name))).join(" → ")}`);
-        // Part 8: run five's Writer moved a card through the Watcher's stage. The server now refuses that move.
-        lines.push("- A stage holds until its owner moves the task on. Move a task out of a stage only when you own the stage or lead the team.");
-        lines.push("- When the work of your stage is done, move the task with move_task to the next stage. The stage owner gets it.");
-        lines.push("- A new deliverable starts in the first stage, with that stage's owner.");
-        // Run six: the Writer wrote each whole card before the Watcher's stage. The server refuses the extra fields.
-        lines.push("- File a new deliverable when its work begins, with its required fields only. Write the rest when the task reaches your stage.");
-        lines.push("- For work that another stage owns, file a child task with forStage set to that stage's name. The stage owner gets it.");
-        // Run seven, fault N2: the agents set in_review by hand on their children, and nobody woke to review them.
-        const review = stages.find((stage) => stage.key === "review");
-        if (review) lines.push(`- A child task you hold that needs review: move it to ${flat(review.name)} with move_task. Its owner reviews it. A check that needs no review: mark it done with its result.`);
+        // Spec 2026-11-03: a work product moves through the stages. A task is one step of it.
+        lines.push("- A work product moves through these stages. Entering a stage opens a task for its owner. Done on the last open task of a stage moves the work product on.");
+        lines.push("- A new work product starts in the first stage. The owner of that stage gets its task.");
+        // Run six: the Writer wrote each whole card before the Watcher's stage.
+        lines.push("- Create a new work product when its work begins, with its required fields only. Write the rest with update_work_product when its task reaches your stage.");
+        lines.push("- To send a work product back, move it with move_work_product to the earlier stage. Give a note that says what must change.");
       }
-      // A document is work product. Only a task of a declared type reaches Published work, and only done on one
-      // is the act a rule holds. So the prompt hands over the two ids that filing one takes.
-      // Only the role that files a type reads these lines. Run three's Watcher read them and filed its baseline
-      // as three Battlecards. An agent hired by hand has no role key and reads every line.
+      // A document is not a work product. Only a work product of a declared type reaches Published work, and only the
+      // done that sends it out is the act a rule holds. So the prompt hands over the ids that creating one takes.
+      // Only the role that creates a type reads these lines, and the owner of its first stage. Run three's Watcher read
+      // them and filed its baseline as three Battlecards. An agent hired by hand has no role key and reads every line.
       const role = input.agent.solutionRoleKey ?? null;
-      const files = (d: { filedBy?: string | null | undefined }) => !d.filedBy || role === null || d.filedBy === role;
+      const creates = (type: { filedBy?: string | null | undefined; firstStageOwnerId?: string | null | undefined }) =>
+        !type.filedBy || role === null || type.filedBy === role || (input.agent.id !== undefined && type.firstStageOwnerId === input.agent.id);
       for (const type of fn.functionId ? (fn.deliverables ?? []) : []) {
         const fields = type.fields.map((f) => (f.required ? `${f.name} (required)` : f.name)).join(", ");
-        // Part 9 pass test, M2: the lead assigns the work of a type another role files, so it needs the IDs.
-        if (!files(type)) {
+        const verb = type.sendsOut === false ? "tracks" : "sends out";
+        // Part 9 pass test, M2: the lead assigns the work of a type another role creates, so it needs the IDs.
+        if (!creates(type)) {
           if (!fn.byLead) continue;
-          lines.push(`- This function sends out ${JSON.stringify(type.label)}: businessFunctionId ${fn.functionId}, deliverableTypeId ${type.id}. The ${type.filedBy} role files one per piece. Give these IDs when you file or assign its work.`);
+          lines.push(`- This function ${verb} ${JSON.stringify(type.label)}: businessFunctionId ${fn.functionId}, typeId ${type.id}. The ${type.filedBy} role creates one per piece. Give these IDs when you create or assign its work.`);
           if (fields) lines.push(`  Fields: ${fields}.`);
           continue;
         }
-        lines.push(`- This function sends out ${JSON.stringify(type.label)}. File one per ${stages.length > 0 ? "piece" : "finished piece"} with create_task with businessFunctionId ${fn.functionId}, deliverableTypeId ${type.id} and its fields.`);
+        lines.push(`- This function ${verb} ${JSON.stringify(type.label)}. Create one per ${stages.length > 0 ? "piece" : "finished piece"} with create_work_product with businessFunctionId ${fn.functionId}, typeId ${type.id} and its fields.`);
         if (fields) lines.push(`  Fields: ${fields}.`);
-        lines.push(`  When it is ready to ${type.completedBy ?? "go out"}, mark its task done with update_task. A rule may hold it for the person first.`);
+        if (type.sendsOut !== false) lines.push("  It goes out when it reaches its last stage. A rule may hold the last done for the person first.");
       }
     }
     if (t.parent) lines.push("", "## Parent", `${t.parent.identifier}: ${JSON.stringify(t.parent.title)}`);
@@ -706,6 +717,7 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
       "- `report_progress` to post a comment on this task as you go (short, concrete).",
       "- `upsert_document` to write or update the task's documents (scripts, drafts, notes).",
       "- `create_task` to delegate a subtask; `set_dependencies` to mark what blocks what; `reassign_task` to hand a task to another agent.",
+      "- `create_work_product` when the plan or a finding calls for a new deliverable; `move_work_product` to send a work product back to an earlier stage, or to choose its next stage.",
       // The gallery is what the Boss opens to see what he got. It used to fill itself from every document an agent
       // wrote, so one company's held 93 working notes and not the 31 MB guide it had actually made, because no
       // agent had any way to hand a file over. Declaring is now the whole of it, so it has to be taught.

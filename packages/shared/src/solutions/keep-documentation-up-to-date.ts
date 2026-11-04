@@ -99,7 +99,7 @@ const definition: SolutionInput = {
     processes: [
       {
         measure: "Pages true to the current release",
-        delivers: "One child task per page that a merged change made wrong, with a link to the change.",
+        delivers: "One work product per page that a merged change made wrong, with a link to the change.",
         ownerRole: "watcher",
         how: "Read the releases, the merged changes and the open documentation issues. Read the code change itself, not only its title. Name each page the change makes wrong, and each change that no page covers.",
         often: "Each working day.",
@@ -132,7 +132,7 @@ const definition: SolutionInput = {
         role: "watcher",
         reason: "Reads every change, so no page falls behind the product unseen.",
         charter:
-          "You are the Watcher of the {{team_name}} team. You find the pages the product has outrun. Read the releases, the merged changes and the open documentation issues. Read the code change itself, not only its title. For each page a change makes wrong, file one child task with forStage set to Drafted. Link the change. File a page once per change. A change that no page covers is worth a child task too, with forStage set to Drafted. You never write a page and you never publish.",
+          "You are the Watcher of the {{team_name}} team. You find the pages the product has outrun. Read the releases, the merged changes and the open documentation issues. Read the code change itself, not only its title. For each page a change makes wrong, create one work product with create_work_product. Link the change. Create a page once per change. A change that no page covers is worth a work product too. Its first task is yours: name what the change made wrong, then mark it done. You never write a page and you never publish.",
       },
       {
         role: "writer",
@@ -233,7 +233,7 @@ const definition: SolutionInput = {
       cron: "0 7 * * 1-5",
       timezone: "America/Chicago",
       ownerRole: "watcher",
-      instruction: "Read the changes merged since your last run. For each page the change made wrong, file one child task with forStage set to Drafted, with a link to the change. Say which changes no page covers.",
+      instruction: "Read the changes merged since your last run. For each page the change made wrong, create one work product with create_work_product, with a link to the change. Say which changes no page covers.",
     },
     {
       key: "issue-sweep",

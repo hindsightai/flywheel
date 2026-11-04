@@ -1,14 +1,14 @@
-import { newId, pipelineStages, type Database, type Executor } from "@hindsight-os/db";
-import { asc, eq } from "drizzle-orm";
-import type { Actor, AgentInbox, AgentMe, Artifact, DocumentDetail, DocumentOwnerKind, QueuedComment, QueuedCommentCreate, Task, TaskCheckout, TaskComment, TaskDetail, WakeupResult } from "@hindsight-os/shared";
+import { businessFunctions, deliverableTypes, newId, workProducts, type Database, type Executor } from "@hindsight-os/db";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import type { Actor, AgentInbox, AgentMe, Artifact, DocumentDetail, DocumentOwnerKind, QueuedComment, QueuedCommentCreate, Task, TaskCheckout, TaskComment, TaskDetail, WakeupResult, WorkProductDetail, WorkProductList } from "@hindsight-os/shared";
 import type { AgentPrincipal, RequestActor } from "../auth/current-actor";
 import { toActor } from "../db/actors";
-import { ConflictError, NotFoundError, UnauthorizedError, ValidationError } from "../errors";
+import { ConflictError, ForbiddenError, NotFoundError, UnauthorizedError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
-import { findDeliverableType, findFunction } from "../repos/business-functions";
+import { findDeliverableType, type DeliverableTypeRow } from "../repos/business-functions";
 import { listMeasures } from "../repos/facts";
-import { functionOfTask, leadOfFunction, scopeOfCall } from "../repos/function-of-task";
+import { functionOfAgent, functionOfTask, leadOfFunction, scopeOfCall } from "../repos/function-of-task";
 import { findPendingForTask } from "../repos/interactions";
 import { deleteCheckout, findCheckout, isStaleCheckout, lockCheckout, toTaskCheckout, tryInsertCheckout, updateCheckoutRun } from "../repos/checkouts";
 import { discardQueued, insertQueuedComment, listQueuedForTask, markDelivered, nextPosition, setPositions, toQueuedComment } from "../repos/queued-comments";
@@ -16,6 +16,7 @@ import { findRunById, findRunningRunForTask, mergeMarks } from "../repos/runs";
 import { insertActivity } from "../repos/task-activity";
 import { listOpenBlockersForTask } from "../repos/task-relations";
 import { countOpenChildren, findTask, listChildren, listAssignedTasksForAgent, toTask, toTaskSummary, updateTask, type TaskChanges } from "../repos/tasks";
+import { findWorkProduct, openTasksOf, stagesOfPipeline as stagesOfType } from "../repos/work-products";
 import type { RunService } from "../runtime/runs";
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
@@ -27,9 +28,11 @@ import type { BlockerService } from "./blockers";
 import type { DocumentService } from "./documents";
 import type { InteractionService } from "./interactions";
 import { isPlanTask } from "./setup";
-import { findStageNamed, type TaskService } from "./tasks";
+import { identityFieldOf } from "./deliverable-fields";
+import type { TaskService } from "./tasks";
 import type { TrustService } from "./trust";
 import type { WakeService } from "./wakes";
+import type { WorkProductService } from "./work-products";
 
 /** An agent principal inside a running run: every action route requires it (`requireRun`). */
 export type BoundAgent = AgentPrincipal & { runId: string };
@@ -51,6 +54,8 @@ export interface AgentApiServiceDeps {
   config: Pick<Config, "instanceDir">;
   /** Task 3.15: a review is a request to approve, and a block that needs the person is a request to answer. */
   requests: Pick<InteractionService, "requestFromAgent" | "ask">;
+  /** Spec 2026-11-03: an agent creates, moves, reads and edits work products through its own door. */
+  workProducts: Pick<WorkProductService, "createWithin" | "moveWithin" | "list" | "get" | "patch">;
 }
 
 /** A Label in the request store is at most 200 characters. */
@@ -77,6 +82,8 @@ export interface HandOverInput {
   documentId?: string | undefined;
   body?: string | undefined;
   taskId?: string | undefined;
+  /** Omitted: the work product of the task, when it has one. */
+  workProductId?: string | undefined;
 }
 
 /** The `POST /agents/me/tasks` body as the route validates it (routes/agent-me.ts CreateTaskBody). */
@@ -90,12 +97,30 @@ export interface CreateTaskInput {
   projectId?: string | undefined;
   blockedByTaskIds: string[];
   businessFunctionId?: string | undefined;
-  deliverableTypeId?: string | undefined;
-  fields?: Record<string, unknown> | undefined;
+  /** Spec 2026-11-03: the work product this task is one step of. */
+  workProductId?: string | undefined;
   /** Part 4: the key of the measure this work moves, in the task's function. */
   moves?: string | undefined;
-  /** Part 8: the key of the stage whose work this child does. The child goes to that stage's owner. */
-  forStage?: string | undefined;
+}
+
+/** The `POST /agents/me/work-products` body (routes/agent-me.ts CreateWorkProductBody). */
+export interface CreateWorkProductInput {
+  /** Omitted: the function of the type, else the agent's own function. */
+  functionId?: string | undefined;
+  typeId?: string | undefined;
+  /** The type by its key, in the function. */
+  typeKey?: string | undefined;
+  title: string;
+  fields: Record<string, unknown>;
+}
+
+/** The `GET /agents/me/work-products` query. Omitted function: every function of the agent's team. */
+export interface ListWorkProductsInput {
+  functionId?: string | undefined;
+  typeId?: string | undefined;
+  typeKey?: string | undefined;
+  open?: boolean | undefined;
+  limit: number;
 }
 
 /** Part 4: the refusal a root task nobody asked for gets without `moves`. */
@@ -122,27 +147,11 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
    */
   async function functionOfNewTask(p: BoundAgent, input: CreateTaskInput, parentTaskId: string | null): Promise<string | null> {
     if (input.businessFunctionId) return input.businessFunctionId;
-    if (input.deliverableTypeId) return (await findDeliverableType(db, p.companyId, input.deliverableTypeId))?.businessFunctionId ?? null;
+    if (input.workProductId) return (await findWorkProduct(db, p.companyId, input.workProductId))?.businessFunctionId ?? null;
     // A routine's child names no function of its own. `functionOfTask` also follows the routine and the team.
     if (parentTaskId) return (await functionOfTask(db, p.companyId, parentTaskId))?.functionId ?? null;
     const scope = await scopeOfCall(db, p.companyId, { agentId: p.agentId, taskId: null });
     return scope.businessFunctionId ?? (scope.functionIds.length === 1 ? (scope.functionIds[0] ?? null) : null);
-  }
-
-  /**
-   * Part 8, Task 8.3: where a deliverable filed in a run hangs, when the agent names no parent.
-   *
-   * Codex sends every optional field, so a parent the agent never chose arrives as null. A unit hangs under the
-   * task the run works. A run on another deliverable files the new one beside it, under that one's parent. Null
-   * leaves it with no parent.
-   *
-   * UX fixes, Task 2: a unit filed in the plan run has no parent. The lead names the task for the result.
-   */
-  async function parentOfUnit(p: BoundAgent): Promise<string | null> {
-    if (!p.taskId) return null;
-    const runTask = await findTask(db, p.companyId, p.taskId);
-    if (!runTask || isPlanTask(runTask)) return null;
-    return runTask.deliverableTypeId ? runTask.parentTaskId : runTask.id;
   }
 
   /**
@@ -159,29 +168,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
 
   /** The parent a create gives the new task: the one the agent names, or the default for its kind. */
   async function parentOfNewTask(p: BoundAgent, input: CreateTaskInput): Promise<string | null> {
-    if (input.deliverableTypeId && !input.parentTaskId) return parentOfUnit(p);
     return input.parentTaskId === undefined ? defaultParentOf(p) : input.parentTaskId;
-  }
-
-  /**
-   * Part 8, Task 8.3: the owner of the stage a child task works for.
-   *
-   * A correction of the copy is the drafting stage's work, so it goes to that stage's owner. Run five sent one to
-   * the Watcher. An assignee that is not the owner is refused, and the refusal names the owner.
-   */
-  async function ownerOfStageFor(p: BoundAgent, input: CreateTaskInput, parentTaskId: string | null): Promise<string> {
-    const functionId = await functionOfNewTask(p, input, parentTaskId);
-    const fn = functionId ? await findFunction(db, p.companyId, functionId) : null;
-    if (!fn?.pipelineId) throw new ValidationError("This task is under no function with stages, so it names no stage.", { field: "forStage" });
-    const stages = await db.select().from(pipelineStages).where(eq(pipelineStages.pipelineId, fn.pipelineId)).orderBy(asc(pipelineStages.position), asc(pipelineStages.key));
-    const stage = findStageNamed(stages, input.forStage ?? "");
-    if (!stage) throw new ValidationError(`This function has no stage ${input.forStage}. Its stages are ${stages.map((candidate) => candidate.name).join(", ")}.`, { field: "forStage" });
-    if (!stage.ownerAgentId) throw new ValidationError(`${stage.name} has no owner. Name the assignee instead.`, { field: "forStage" });
-    if (input.assigneeAgentId && input.assigneeAgentId !== stage.ownerAgentId) {
-      const owner = (await findAgent(db, p.companyId, stage.ownerAgentId))?.name ?? "its owner";
-      throw new ValidationError(`${stage.name} belongs to ${owner}. Leave the assignee out, or name ${owner}.`, { field: "assigneeAgentId" });
-    }
-    return stage.ownerAgentId;
   }
 
   /**
@@ -189,12 +176,12 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
    *
    * A root task an agent starts on its own names the number it moves. The agent starts one in two cases: it
    * sends `parentTaskId: null`, or its run works a task and the new task has no parent. A run with no task,
-   * such as a timer or a check-in, files the work it was woken for, so its tasks need no number. A deliverable
-   * and a child need none. A function that reports no number cannot be named, so a task of it needs none.
+   * such as a timer or a check-in, files the work it was woken for, so its tasks need no number. A step of a
+   * work product and a child need none. A function that reports no number cannot be named, so a task of it needs none.
    */
   async function movesOf(p: BoundAgent, input: CreateTaskInput, parentTaskId: string | null): Promise<{ measureId: string; businessFunctionId: string } | null> {
     const startedOnItsOwn = input.parentTaskId === null || (p.taskId !== null && parentTaskId === null);
-    const initiative = startedOnItsOwn && !input.deliverableTypeId;
+    const initiative = startedOnItsOwn && !input.workProductId;
     if (!input.moves && !initiative) return null;
     const functionId = await functionOfNewTask(p, input, parentTaskId);
     const measures = functionId ? await listMeasures(db, p.companyId, functionId) : [];
@@ -206,6 +193,85 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     const measure = measures.find((candidate) => candidate.key === input.moves);
     if (!measure) throw new ValidationError(`Your function reports no number called ${input.moves}.`, { field: "moves", measureKeys: measures.map((candidate) => candidate.key) });
     return { measureId: measure.id, businessFunctionId: functionId };
+  }
+
+  /**
+   * Spec 2026-11-03: the functions whose work products an agent creates, moves and edits. An agent of one function
+   * works for that function, also in a team with two. An agent with no function works for every function of its team.
+   */
+  async function functionsOfItsTeam(p: AgentPrincipal): Promise<string[]> {
+    const agent = await findAgent(db, p.companyId, p.agentId);
+    if (!agent?.teamId) return [];
+    const own = await functionOfAgent(db, p.companyId, { id: agent.id, businessFunctionId: agent.businessFunctionId });
+    const ofTeam = await db.select({ id: businessFunctions.id }).from(businessFunctions).where(and(eq(businessFunctions.companyId, p.companyId), eq(businessFunctions.teamId, agent.teamId))).orderBy(asc(businessFunctions.id));
+    const ids = ofTeam.map((row) => row.id);
+    return own && ids.includes(own) ? [own] : ids;
+  }
+
+  async function assertItsTeam(p: AgentPrincipal, functionId: string): Promise<void> {
+    if (!(await functionsOfItsTeam(p)).includes(functionId)) throw new ForbiddenError("That work product belongs to a business function of another team.", { code: "forbidden", functionId });
+  }
+
+  /** The function a work product goes to when the agent names none: the run's task's function, else the agent's one function. */
+  async function functionOfRun(p: AgentPrincipal): Promise<string | null> {
+    const scope = await scopeOfCall(db, p.companyId, { agentId: p.agentId, taskId: p.taskId });
+    return scope.businessFunctionId;
+  }
+
+  /** The type by id or by key. With neither, the function's one type. A refusal names the types the function has. */
+  async function typeOfNewWorkProduct(p: AgentPrincipal, input: { functionId?: string | undefined; typeId?: string | undefined; typeKey?: string | undefined }): Promise<DeliverableTypeRow> {
+    if (input.typeId) {
+      const type = await findDeliverableType(db, p.companyId, input.typeId);
+      if (!type) throw new NotFoundError("Work product type not found in this organization", { field: "typeId", typeId: input.typeId });
+      if (input.functionId && type.businessFunctionId !== input.functionId) throw new ValidationError("That work product type belongs to another business function", { field: "typeId" });
+      return type;
+    }
+    const functionId = input.functionId ?? (await functionOfRun(p));
+    if (!functionId) throw new ValidationError("Name the business function, because you work for more than one.", { field: "functionId" });
+    const types = await db.select().from(deliverableTypes).where(and(eq(deliverableTypes.companyId, p.companyId), eq(deliverableTypes.businessFunctionId, functionId))).orderBy(asc(deliverableTypes.key));
+    const wanted = input.typeKey?.trim().toLowerCase();
+    const type = wanted ? types.find((candidate) => candidate.key.toLowerCase() === wanted || candidate.label.trim().toLowerCase() === wanted) : types.length === 1 ? types[0] : undefined;
+    if (!type) {
+      const keys = types.map((candidate) => candidate.key).join(", ") || "none";
+      throw new ValidationError(wanted ? `This function has no type ${input.typeKey}. Its types are ${keys}.` : `Name the type. This function's types are ${keys}.`, { field: "typeKey" });
+    }
+    return type;
+  }
+
+  /**
+   * One open work product per identity value. A second create with the same value answers the open one, so two
+   * agents that find the same subject do not make it twice. A work product that is out does not count: a new one
+   * starts the subject again.
+   */
+  async function openWithIdentity(tx: Executor, companyId: string, type: DeliverableTypeRow, fields: Record<string, unknown>): Promise<string | null> {
+    const identity = await identityFieldOf(tx, companyId, type);
+    const value = identity ? fields[identity] : undefined;
+    if (!identity || value === undefined || value === null || value === "") return null;
+    const [row] = await tx
+      .select({ id: workProducts.id })
+      .from(workProducts)
+      .where(and(eq(workProducts.companyId, companyId), eq(workProducts.typeId, type.id), isNull(workProducts.sentOutAt), isNull(workProducts.closedAt), sql`${workProducts.fields}->>${identity} = ${String(value)}`))
+      .limit(1);
+    return row?.id ?? null;
+  }
+
+  /**
+   * Who moves a work product: the owner of its stage, the lead of its function, or an agent that holds one of its
+   * open tasks. Run five's Writer moved a card through the Watcher's stage, so anybody else is refused.
+   */
+  async function assertMayMove(p: AgentPrincipal, workProduct: { id: string; companyId: string; businessFunctionId: string; stageId: string | null; typeId: string }): Promise<void> {
+    if ((await leadOfFunction(db, p.companyId, workProduct.businessFunctionId)) === p.agentId) return;
+    const type = await findDeliverableType(db, p.companyId, workProduct.typeId);
+    const stages = type?.pipelineId ? await stagesOfType(db, type.pipelineId) : [];
+    const stage = stages.find((candidate) => candidate.id === workProduct.stageId);
+    if (stage?.ownerAgentId === p.agentId) return;
+    const open = await openTasksOf(db, p.companyId, workProduct.id);
+    if (open.length > 0) {
+      const held = await Promise.all(open.map((task) => findTask(db, p.companyId, task.id)));
+      if (held.some((task) => task?.assigneeKind === "agent" && task.assigneeId === p.agentId)) return;
+    }
+    const owner = stage?.ownerAgentId ? ((await findAgent(db, p.companyId, stage.ownerAgentId))?.name ?? "its owner") : null;
+    throw new ForbiddenError(owner && stage ? `${stage.name} belongs to ${owner}. Only ${owner}, the team lead or an agent with an open task of it moves it.` : "Only the team lead or an agent with an open task of it moves it.", { code: "forbidden", workProductId: workProduct.id });
   }
 
   return {
@@ -363,28 +429,22 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     // ---- The action routes the MCP tools call (Task 12). Every write carries the run id, so the executor counts it as an effect. ----
 
     /**
-     * Run six, fault 3: whether this create files a child for a stage of a function the agent's team runs.
-     *
-     * The prompt tells every stage owner to file a child task with `forStage` for work another stage owns. A catalog
-     * worker role has no delegation claim, so the Writer's child for the Review stage was refused. The stage names
-     * the assignee, so the agent hands out no work of its own choice. The route asks no claim for such a child.
-     * An assignee other than the stage owner is still refused by `ownerOfStageFor`.
+     * Whether a create adds a step to a work product of the agent's team, for the agent itself or a teammate. The
+     * work product names the work, so the agent hands out no work of its own choice, and the route asks no claim.
      */
-    async filesForStageOfItsTeam(p: BoundAgent, input: CreateTaskInput): Promise<boolean> {
-      if (!input.forStage) return false;
-      const parentTaskId = await parentOfNewTask(p, input);
-      const functionId = await functionOfNewTask(p, input, parentTaskId);
-      const fn = functionId ? await findFunction(db, p.companyId, functionId) : null;
-      if (!fn?.pipelineId || !fn.teamId) return false;
-      const agent = await findAgent(db, p.companyId, p.agentId);
-      return agent?.teamId === fn.teamId;
+    async stepOfItsTeam(p: AgentPrincipal, workProductId: string, assigneeAgentId: string | undefined): Promise<boolean> {
+      const workProduct = await findWorkProduct(db, p.companyId, workProductId);
+      if (!workProduct || !(await functionsOfItsTeam(p)).includes(workProduct.businessFunctionId)) return false;
+      if (!assigneeAgentId || assigneeAgentId === p.agentId) return true;
+      const [me, assignee] = await Promise.all([findAgent(db, p.companyId, p.agentId), findAgent(db, p.companyId, assigneeAgentId)]);
+      return Boolean(me?.teamId && assignee?.teamId === me.teamId);
     },
 
-    async createTask(p: BoundAgent, input: CreateTaskInput): Promise<Task & { reused?: true }> {
+    async createTask(p: BoundAgent, input: CreateTaskInput): Promise<Task> {
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
       const parentTaskId = await parentOfNewTask(p, input);
       const moves = await movesOf(p, input, parentTaskId);
-      const assigneeAgentId = input.forStage ? await ownerOfStageFor(p, input, parentTaskId) : input.assigneeAgentId;
+      const assigneeAgentId = input.assigneeAgentId;
       const created = await deps.tasks.create(p.companyId, {
         title: input.title,
         description: input.description,
@@ -395,11 +455,8 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         parentTaskId,
         dueDate: null,
         businessFunctionId: input.businessFunctionId ?? moves?.businessFunctionId ?? null,
-        deliverableTypeId: input.deliverableTypeId ?? null,
-        fields: input.fields ?? {},
+        workProductId: input.workProductId ?? null,
       }, actor, moves ? { movesMeasureId: moves.measureId } : {});
-      // The home of a deliverable is answered as it is. Its relations are not changed by a second create.
-      if (created.reused) return created;
       for (const blockerId of input.blockedByTaskIds) await deps.tasks.addRelation(p.companyId, blockerId, { relatedTaskId: created.id, kind: "blocks" }, actor);
       return created;
     },
@@ -420,12 +477,15 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       const taskId = input.taskId ?? p.taskId ?? null;
       if (taskId) await deps.trust.assertInsideBoundary(p, { taskId });
       const by = { runId: p.runId, agentId: p.agentId };
+      // Spec 2026-11-03, rule 9: what is handed over hangs on the work product of the task, when the agent names none.
+      if (input.workProductId && !(await findWorkProduct(db, p.companyId, input.workProductId))) throw new NotFoundError("Work product not found", { field: "workProductId", workProductId: input.workProductId });
+      const workProductId = input.workProductId ?? (taskId ? ((await findTask(db, p.companyId, taskId))?.workProductId ?? null) : null);
 
       if (input.documentId !== undefined && input.documentId !== "") {
-        return deps.artifacts.create(p.companyId, { kind: "document", title: input.title, assetId: null, documentId: input.documentId, body: null, taskId }, by);
+        return deps.artifacts.create(p.companyId, { kind: "document", title: input.title, assetId: null, documentId: input.documentId, body: null, taskId, workProductId }, by);
       }
       if (input.body !== undefined && input.body !== "") {
-        return deps.artifacts.create(p.companyId, { kind: "text", title: input.title, assetId: null, documentId: null, body: input.body, taskId }, by);
+        return deps.artifacts.create(p.companyId, { kind: "text", title: input.title, assetId: null, documentId: null, body: input.body, taskId, workProductId }, by);
       }
 
       const full = resolveHandoverPath({ instanceDir: deps.config.instanceDir, companyId: p.companyId, taskId: p.taskId, path: input.path ?? "" });
@@ -437,7 +497,74 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       const extension = filename.includes(".") ? (filename.split(".").pop() ?? "").toLowerCase() : "";
       const contentType = CONTENT_TYPE_BY_EXTENSION[extension] ?? "application/octet-stream";
       const asset = await deps.attachments.upload(p.companyId, { filename, contentType, bytes, by: { kind: "agent", id: p.agentId }, as: "deliverable" });
-      return deps.artifacts.create(p.companyId, { kind: artifactKindFor(contentType), title: input.title, assetId: asset.id, documentId: null, body: null, taskId }, by);
+      return deps.artifacts.create(p.companyId, { kind: artifactKindFor(contentType), title: input.title, assetId: asset.id, documentId: null, body: null, taskId, workProductId }, by);
+    },
+
+    /**
+     * Spec 2026-11-03, rule 8: an agent creates a work product of a type of its team. It starts in the type's first
+     * stage, and that stage opens a task for its owner. `created_by_task_id` names the task the run works.
+     *
+     * The stage names the owner, so the agent hands out no work of its own choice, and the route asks no claim.
+     */
+    async createWorkProduct(p: BoundAgent, input: CreateWorkProductInput): Promise<{ workProduct: WorkProductDetail; reused: boolean }> {
+      const type = await typeOfNewWorkProduct(p, input);
+      await assertItsTeam(p, type.businessFunctionId);
+      const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
+      const outcome = await db.transaction(async (tx) => {
+        const open = await openWithIdentity(tx, p.companyId, type, input.fields);
+        if (open) return { id: open, reused: true };
+        const created = await deps.workProducts.createWithin(tx, { companyId: p.companyId, functionId: type.businessFunctionId, typeId: type.id, title: input.title, fields: input.fields, source: "agent", by: actor, createdByTaskId: p.taskId });
+        return { id: created.workProduct.id, reused: false };
+      });
+      return { workProduct: await deps.workProducts.get(p.companyId, outcome.id), reused: outcome.reused };
+    },
+
+    /** Rule 5: a move to a later stage needs a transition, and a move to an earlier stage is a send-back with its note. */
+    async moveWorkProduct(p: BoundAgent, id: string, input: { stageId?: string | undefined; stageKey?: string | undefined; note?: string | undefined }): Promise<WorkProductDetail> {
+      const workProduct = await findWorkProduct(db, p.companyId, id);
+      if (!workProduct) throw new NotFoundError("Work product not found", { workProductId: id });
+      await assertItsTeam(p, workProduct.businessFunctionId);
+      await assertMayMove(p, workProduct);
+      const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
+      await db.transaction((tx) =>
+        deps.workProducts.moveWithin(tx, { companyId: p.companyId, workProductId: id, ...(input.stageId ? { toStageId: input.stageId } : {}), ...(input.stageKey ? { toStageKey: input.stageKey } : {}), by: actor, note: input.note ?? null, taskId: p.taskId }),
+      );
+      return deps.workProducts.get(p.companyId, id);
+    },
+
+    /** The work products of the agent's team, or of one function of it. */
+    async listWorkProducts(p: AgentPrincipal, input: ListWorkProductsInput): Promise<WorkProductList> {
+      const mine = await functionsOfItsTeam(p);
+      if (input.functionId && !mine.includes(input.functionId)) throw new ForbiddenError("That business function belongs to another team.", { code: "forbidden", functionId: input.functionId });
+      const typeId = input.typeKey && !input.typeId ? (await typeOfNewWorkProduct(p, { functionId: input.functionId, typeKey: input.typeKey })).id : input.typeId;
+      const functionIds = input.functionId ? [input.functionId] : mine;
+      const lists = await Promise.all(functionIds.map((functionId) => deps.workProducts.list(p.companyId, { functionId, ...(typeId ? { typeId } : {}), ...(input.open !== undefined ? { open: input.open } : {}), limit: input.limit })));
+      const items = lists.flatMap((list) => list.items).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      return { items: items.slice(0, input.limit) };
+    },
+
+    async getWorkProduct(p: AgentPrincipal, id: string): Promise<WorkProductDetail> {
+      return deps.workProducts.get(p.companyId, id);
+    },
+
+    /**
+     * A new title or new field values. The values merge over the values the work product holds, so an agent sends
+     * only what it changes. The identity value names the work product, so it does not change.
+     */
+    async updateWorkProduct(p: BoundAgent, id: string, input: { title?: string | undefined; fields?: Record<string, unknown> | undefined }): Promise<WorkProductDetail> {
+      const workProduct = await findWorkProduct(db, p.companyId, id);
+      if (!workProduct) throw new NotFoundError("Work product not found", { workProductId: id });
+      await assertItsTeam(p, workProduct.businessFunctionId);
+      if (workProduct.sentOutAt || workProduct.closedAt) throw new ConflictError("That work product is finished. Its fields do not change.", { workProductId: id });
+      let fields: Record<string, unknown> | undefined;
+      if (input.fields) {
+        const type = await findDeliverableType(db, p.companyId, workProduct.typeId);
+        const identity = type ? await identityFieldOf(db, p.companyId, type) : undefined;
+        if (identity && identity in input.fields && input.fields[identity] !== workProduct.fields[identity]) throw new ValidationError("The identity field of a work product does not change.", { field: `fields.${identity}` });
+        fields = { ...workProduct.fields, ...input.fields };
+      }
+      const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
+      return deps.workProducts.patch(p.companyId, id, { ...(input.title !== undefined ? { title: input.title } : {}), ...(fields ? { fields } : {}) }, actor);
     },
 
     async upsertDocument(p: BoundAgent, input: UpsertDocumentInput): Promise<DocumentDetail> {

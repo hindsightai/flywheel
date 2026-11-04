@@ -1,5 +1,5 @@
-import { and, asc, eq, sql } from "drizzle-orm";
-import { agents, businessFunctions, deliverableTypes, kpis, measures, pipelineStages, routineRuns, routines, tasks, teams, workProducts, type Executor } from "@hindsight-os/db";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { agents, businessFunctions, deliverableTypes, kpis, measures, pipelineStages, pipelineTransitions, routineRuns, routines, tasks, teams, workProducts, type Executor } from "@hindsight-os/db";
 import { findSolution, type MeasureUnit } from "@hindsight-os/shared";
 import { COUNTS } from "./facts";
 
@@ -21,10 +21,15 @@ export interface FunctionCount {
 
 export interface FunctionDeliverable {
   id: string;
+  key: string;
   label: string;
+  /** True for a type that goes out. False for a type the function only tracks. */
+  sendsOut: boolean;
   completedBy: string | null;
-  /** The solution role that files one. Null when the solution names none, so every agent may file it. */
+  /** The solution role that creates one. Null when the solution names none, so every agent may create it. */
   filedBy: string | null;
+  /** The owner of the type's first stage. The owner creates one too: its own stage starts the work. */
+  firstStageOwnerId: string | null;
   fields: Array<{ name: string; required: boolean }>;
 }
 
@@ -72,45 +77,107 @@ export async function functionOfTask(db: Executor, companyId: string, taskId: st
     .limit(1);
   if (!fn) return null;
   const types = await db
-    .select({ id: deliverableTypes.id, key: deliverableTypes.key, label: deliverableTypes.label, completedBy: deliverableTypes.completedBy, fields: deliverableTypes.fields })
+    .select({ id: deliverableTypes.id, key: deliverableTypes.key, label: deliverableTypes.label, isDeliverable: deliverableTypes.isDeliverable, completedBy: deliverableTypes.completedBy, fields: deliverableTypes.fields, pipelineId: deliverableTypes.pipelineId })
     .from(deliverableTypes)
-    .where(and(eq(deliverableTypes.companyId, companyId), eq(deliverableTypes.businessFunctionId, functionId), eq(deliverableTypes.isDeliverable, true)));
+    .where(and(eq(deliverableTypes.companyId, companyId), eq(deliverableTypes.businessFunctionId, functionId)))
+    .orderBy(desc(deliverableTypes.isDeliverable), asc(deliverableTypes.key));
   // The filer is read from the catalog entry, which is a typed constant: a change to it reaches every function.
-  const produces = findSolution(fn.solutionKey)?.produces ?? [];
-  const filerOf = (key: string) => produces.find((type) => type.key === key)?.filedBy ?? null;
-  const deliverables = types.map((t) => ({ id: t.id, label: t.label, completedBy: t.completedBy, filedBy: filerOf(t.key), fields: t.fields.map((f) => ({ name: f.name, required: f.required === true })) }));
+  const solution = findSolution(fn.solutionKey);
+  const filerOf = (key: string) => solution?.produces.find((type) => type.key === key)?.filedBy ?? (solution?.tracks?.key === key ? solution.tracks.filedBy : null) ?? null;
+  const deliverables: FunctionDeliverable[] = [];
+  for (const t of types) {
+    // Spec 2026-11-03: only a type with stages makes work products an agent creates. A type with none is not listed.
+    if (!t.pipelineId && !t.isDeliverable) continue;
+    const [first] = t.pipelineId ? await db.select({ ownerAgentId: pipelineStages.ownerAgentId }).from(pipelineStages).where(eq(pipelineStages.pipelineId, t.pipelineId)).orderBy(asc(pipelineStages.position), asc(pipelineStages.key)).limit(1) : [];
+    deliverables.push({ id: t.id, key: t.key, label: t.label, sendsOut: t.isDeliverable, completedBy: t.completedBy, filedBy: filerOf(t.key), firstStageOwnerId: first?.ownerAgentId ?? null, fields: t.fields.map((f) => ({ name: f.name, required: f.required === true })) });
+  }
   const counts = await countsOf(db, companyId, functionId);
   return { functionId, functionName: fn.name, pipelineId: fn.pipelineId, deliverables, counts };
 }
 
-/** What a task of a declared type holds, for the prompt. */
-export interface DeliverableOfTask {
+/** What done on a task does to its work product, as the prompt says it. */
+export type DoneOnTask =
+  | { kind: "waits"; open: number }
+  | { kind: "moves"; to: string }
+  | { kind: "sends_out" }
+  | { kind: "closes" }
+  | { kind: "choice"; owner: string | null; options: string[] }
+  | { kind: "out" }
+  | { kind: "nothing" };
+
+/** The work product a task is one step of, for the prompt. */
+export interface WorkProductOfTask {
+  id: string;
+  title: string;
   typeId: string;
   label: string;
-  /** True when done on the task sends it out. A tracked type sends nothing out. */
+  /** True for a type that goes out. False for a type the function only tracks. */
   sendsOut: boolean;
   fields: Record<string, unknown>;
+  /** The stage the work product is in now. */
   stage: string | null;
+  /** The stage the work product was in when the task was opened. */
+  servedStage: string | null;
+  /** The type's stages in order, each with its owner's name. */
+  stages: Array<{ name: string; owner: string | null }>;
+  done: DoneOnTask;
   resolution: string | null;
 }
 
 /**
- * Spec 2026-11-03: the type, the fields and the stage of the task's work product, and the task's resolution. Null
- * for a task with no work product.
+ * Spec 2026-11-03: the work product of the task, its stages and what done on the task does to it, with the task's
+ * resolution. Null for a task with no work product.
  *
- * The prompt names these on the task, so the agent works the deliverable from the task alone.
+ * The rules are the work products service's rules 4 and 6. Done moves the work product when no other task of it is
+ * open and its stage has one forward transition. A stage with no forward transition is terminal.
  */
-export async function deliverableOfTask(db: Executor, companyId: string, taskId: string): Promise<DeliverableOfTask | null> {
+export async function workProductOfTask(db: Executor, companyId: string, taskId: string): Promise<WorkProductOfTask | null> {
   const [row] = await db
-    .select({ typeId: deliverableTypes.id, label: deliverableTypes.label, isDeliverable: deliverableTypes.isDeliverable, fields: workProducts.fields, stage: pipelineStages.name, resolution: tasks.resolution })
+    .select({ id: workProducts.id, title: workProducts.title, typeId: deliverableTypes.id, label: deliverableTypes.label, isDeliverable: deliverableTypes.isDeliverable, pipelineId: deliverableTypes.pipelineId, fields: workProducts.fields, stageId: workProducts.stageId, servedStageId: tasks.workProductStageId, out: sql<boolean>`${workProducts.sentOutAt} is not null or ${workProducts.closedAt} is not null`, resolution: tasks.resolution })
     .from(tasks)
     .innerJoin(workProducts, eq(workProducts.id, tasks.workProductId))
     .innerJoin(deliverableTypes, eq(deliverableTypes.id, workProducts.typeId))
-    .leftJoin(pipelineStages, eq(pipelineStages.id, workProducts.stageId))
     .where(and(eq(tasks.id, taskId), eq(tasks.companyId, companyId)))
     .limit(1);
   if (!row) return null;
-  return { typeId: row.typeId, label: row.label, sendsOut: row.isDeliverable, fields: row.fields as Record<string, unknown>, stage: row.stage ?? null, resolution: row.resolution };
+  const stages = row.pipelineId
+    ? await db.select({ id: pipelineStages.id, name: pipelineStages.name, isTerminal: pipelineStages.isTerminal, owner: agents.name }).from(pipelineStages).leftJoin(agents, eq(agents.id, pipelineStages.ownerAgentId)).where(eq(pipelineStages.pipelineId, row.pipelineId)).orderBy(asc(pipelineStages.position), asc(pipelineStages.key))
+    : [];
+  const edges = row.pipelineId ? await db.select({ fromStageId: pipelineTransitions.fromStageId, toStageId: pipelineTransitions.toStageId }).from(pipelineTransitions).where(eq(pipelineTransitions.pipelineId, row.pipelineId)) : [];
+  const at = stages.findIndex((stage) => stage.id === row.stageId);
+  const forwardOf = (index: number) => {
+    const targets = new Set(edges.filter((edge) => edge.fromStageId === stages[index]?.id).map((edge) => edge.toStageId));
+    return stages.filter((stage, later) => later > index && targets.has(stage.id));
+  };
+  const isTerminal = (index: number) => (edges.length === 0 ? stages[index]?.isTerminal === true : forwardOf(index).length === 0);
+  let done: DoneOnTask = { kind: "nothing" };
+  if (row.out) done = { kind: "out" };
+  else if (at >= 0) {
+    const [others] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(tasks)
+      .where(and(eq(tasks.companyId, companyId), eq(tasks.workProductId, row.id), sql`${tasks.id} <> ${taskId}`, sql`${tasks.status} not in ('done', 'cancelled')`));
+    const forward = forwardOf(at);
+    const next = forward[0];
+    if ((others?.count ?? 0) > 0) done = { kind: "waits", open: others?.count ?? 0 };
+    else if (forward.length > 1) done = { kind: "choice", owner: stages[at]?.owner ?? null, options: forward.map((stage) => stage.name) };
+    else if (next && isTerminal(stages.indexOf(next))) done = row.isDeliverable ? { kind: "sends_out" } : { kind: "closes" };
+    else if (next) done = { kind: "moves", to: next.name };
+  }
+  const nameOf = (stageId: string | null) => stages.find((stage) => stage.id === stageId)?.name ?? null;
+  return {
+    id: row.id,
+    title: row.title,
+    typeId: row.typeId,
+    label: row.label,
+    sendsOut: row.isDeliverable,
+    fields: row.fields as Record<string, unknown>,
+    stage: nameOf(row.stageId),
+    servedStage: nameOf(row.servedStageId),
+    stages: stages.map((stage) => ({ name: stage.name, owner: stage.owner ?? null })),
+    done,
+    resolution: row.resolution,
+  };
 }
 
 /**
@@ -297,31 +364,6 @@ export async function leadOfPipeline(db: Executor, companyId: string, pipelineId
 export async function leadsATeam(db: Executor, companyId: string, agentId: string): Promise<boolean> {
   const [row] = await db.select({ id: teams.id }).from(teams).where(and(eq(teams.companyId, companyId), eq(teams.leadAgentId, agentId))).limit(1);
   return row !== undefined;
-}
-
-/**
- * True when the agent may file a task of this type without `delegation:tasks:create`.
- *
- * A catalog role files its own deliverables. The Writer of the battlecards team has no delegation claim, but it
- * files every card. So the type must belong to a function the agent's team runs. A type that names `filedBy` also
- * needs that role key on the agent. An agent with no role key was hired by hand and may file every type of its team.
- */
-export async function filesTypeOfItsTeam(db: Executor, companyId: string, agentId: string, deliverableTypeId: string): Promise<boolean> {
-  const [row] = await db
-    .select({ key: deliverableTypes.key, solutionKey: businessFunctions.solutionKey, teamId: businessFunctions.teamId, functionId: businessFunctions.id })
-    .from(deliverableTypes)
-    .innerJoin(businessFunctions, eq(businessFunctions.id, deliverableTypes.businessFunctionId))
-    .where(and(eq(deliverableTypes.companyId, companyId), eq(deliverableTypes.id, deliverableTypeId), eq(businessFunctions.companyId, companyId)))
-    .limit(1);
-  if (!row?.teamId) return false;
-  const [agent] = await db.select({ teamId: agents.teamId, roleKey: agents.solutionRoleKey, businessFunctionId: agents.businessFunctionId }).from(agents).where(and(eq(agents.companyId, companyId), eq(agents.id, agentId))).limit(1);
-  if (!agent || agent.teamId !== row.teamId) return false;
-  // Two functions in one team can use the same role key. An agent of one function files only that function's types.
-  const own = await functionOfAgent(db, companyId, { id: agentId, businessFunctionId: agent.businessFunctionId });
-  if (own && own !== row.functionId) return false;
-  const solution = findSolution(row.solutionKey);
-  const filedBy = solution?.produces.find((type) => type.key === row.key)?.filedBy ?? (solution?.tracks?.key === row.key ? solution.tracks.filedBy : null) ?? null;
-  return filedBy === null || agent.roleKey === null || agent.roleKey === filedBy;
 }
 
 /** One deliverable type of a function of the agent's team, as `GET /agents/me/deliverable-types` returns it. */

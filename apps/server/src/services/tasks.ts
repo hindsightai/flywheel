@@ -125,11 +125,6 @@ const isClosed = (status: TaskStatus) => CLOSED.includes(status);
 /** Part 5: the most notes a look-back wake carries. The newest are kept. */
 export const LOOK_BACK_NOTES = 5;
 
-/** Run seven, fault N3: a stage named by its key or its name, in any case. */
-export function findStageNamed<T extends { key: string; name: string }>(stages: readonly T[], named: string): T | undefined {
-  const wanted = named.trim().toLowerCase();
-  return stages.find((stage) => stage.key.toLowerCase() === wanted || stage.name.trim().toLowerCase() === wanted);
-}
 
 interface WorkInput {
   businessFunctionId: string | null;

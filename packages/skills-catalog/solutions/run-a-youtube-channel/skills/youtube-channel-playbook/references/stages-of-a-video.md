@@ -1,6 +1,6 @@
 # The stages one video moves through
 
-Five stages. Each one has an owner, and each one hands over something the next owner can work from. A video moves only to the stage the pipeline allows.
+One video is one work product. Its type has four stages. Each stage has an owner, and each one hands over something the next owner can work from. Entering a stage opens a task for its owner.
 
 ## Fact sheet
 
@@ -8,25 +8,23 @@ The Researcher owns it. It leaves with the claims the script may use, and with t
 
 ## Script
 
-The Producer owns it. It leaves approved, with the opening and the narration settled.
+The Editor whose turn it is owns it. It leaves with the opening and the narration settled. The Producer reviews the script before anybody builds.
 
 A script that cannot be built as written comes back here, naming the line and the reason.
 
 ## Build
 
-An Editor owns it. It leaves as a finished cut at the channel's resolution: narration, images, motion and the render.
+The Editor owns it. It leaves as a finished cut at the channel's resolution: narration, images, motion and the render.
 
-The Editor checks the file before handing it over. A silent second, a mistimed caption or a wrong aspect ratio means it has not left this stage.
+The Editor checks the file before marking the build task done. A silent second, a mistimed caption or a wrong aspect ratio means the cut is not ready.
 
 The Editor does not change what the script says.
 
-## Review
+The Reviewer watches the cut end to end against the style rules and the fact sheet. The Producer watches it after the Reviewer. Each review is a task of the video. The video waits for every open task before it moves on.
 
-The Reviewer owns it. The cut is watched end to end against the style rules and the fact sheet.
+A review ends one of two ways, and the reviewer says which. The cut is ready, and the reviewer marks the review task done. Or the cut goes back, with the timestamps that have to change.
 
-It leaves one of two ways, and the Reviewer says which: back to the Editor with the timestamps that have to change, or on to the Publisher.
-
-## Scheduled
+## Upload
 
 The Publisher owns it. The cut is uploaded with the approved packaging and set for its slot.
 
@@ -34,4 +32,4 @@ One line goes in the release record for every publish. A slot that passed with n
 
 ## Moving a video
 
-Move it when the work of its stage is finished, with a note saying what finished. `working-a-deliverable` teaches the tools.
+Mark your task done when the work of its stage is finished, with a resolution that says what finished. The last done of a stage moves the video to the next stage. To send it back, move it with `move_work_product` to the stage that must change it, with the reason. `working-a-deliverable` teaches the tools.

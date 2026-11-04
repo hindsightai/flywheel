@@ -10,6 +10,7 @@ import * as repo from "../repos/facts";
 import { findDeliverableType, findFunction } from "../repos/business-functions";
 import { functionOfTask, scopeOfCall } from "../repos/function-of-task";
 import { findTask } from "../repos/tasks";
+import { findWorkProduct } from "../repos/work-products";
 import { choiceFieldsOf } from "./deliverable-fields";
 import { requireLeadWhenAgent } from "./team-lead";
 import type { MemoryService } from "./memory";
@@ -149,6 +150,14 @@ export function createFactService(deps: FactServiceDeps) {
     return FactDimensions.parse(dimensions);
   }
 
+  /** A reading of a work product named with no task belongs to the work product's function, on the agent's team. */
+  async function functionOfWorkProductReading(companyId: string, agentId: string, functionId: string): Promise<string> {
+    if (!(await findAgent(db, companyId, agentId))?.teamId) throw new ForbiddenError("Join a team before you record a reading on its work.", { field: "workProductId" });
+    const scope = await scopeOfCall(db, companyId, { agentId, taskId: null });
+    if (!scope.functionIds.includes(functionId)) throw new ValidationError("That work product belongs to another business function.", { field: "workProductId" });
+    return functionId;
+  }
+
   /**
    * Part 4: the function a reading belongs to, and the task it names.
    *
@@ -188,6 +197,7 @@ export function createFactService(deps: FactServiceDeps) {
       // The function comes from the measure, so a reading cannot be filed against the wrong one.
       businessFunctionId: measure.businessFunctionId,
       taskId: input.taskId,
+      workProductId: input.workProductId ?? null,
       value: String(input.value),
       dimensions: input.dimensions,
       sampleSize: input.sampleSize,
@@ -238,14 +248,20 @@ export function createFactService(deps: FactServiceDeps) {
       requireReadAtInRange(input.readAt);
       const task = input.taskId ? await findTask(db, companyId, input.taskId) : null;
       if (input.taskId && !task) throw new NotFoundError("Task not found", { field: "taskId", taskId: input.taskId });
-      const functionId = await functionOfReading(companyId, actor.id, input.taskId);
+      // Spec 2026-11-03, rule 9: a reading hangs on the work product of its task, when the agent names none.
+      const workProductId = input.workProductId ?? task?.workProductId ?? null;
+      const workProduct = workProductId ? await findWorkProduct(db, companyId, workProductId) : null;
+      if (workProductId && !workProduct) throw new NotFoundError("Work product not found", { field: "workProductId", workProductId });
+      if (task && workProduct && task.workProductId && task.workProductId !== workProduct.id) throw new ValidationError("That task is a step of another work product.", { field: "workProductId" });
+      const functionId = task || !workProduct ? await functionOfReading(companyId, actor.id, input.taskId) : await functionOfWorkProductReading(companyId, actor.id, workProduct.businessFunctionId);
       const [measure] = await repo.measuresByKeys(db, functionId, [input.measureKey]);
       if (!measure || measure.companyId !== companyId) {
         throw new NotFoundError(`This business function reports no number called ${input.measureKey}.`, { field: "measureKey", measureKey: input.measureKey });
       }
-      const dimensions = task ? await choicesOf(companyId, task) : {};
+      // The work product holds the type and the fields. A task of none holds its own.
+      const dimensions = workProduct ? await choicesOf(companyId, { deliverableTypeId: workProduct.typeId, fields: workProduct.fields }) : task ? await choicesOf(companyId, task) : {};
       const source = await sourceForAgent(companyId, actor, measure);
-      const record: FactRecord = { measureId: measure.id, taskId: input.taskId, value: input.value, dimensions, sampleSize: input.sampleSize, readAt: input.readAt };
+      const record: FactRecord = { measureId: measure.id, taskId: input.taskId, workProductId, value: input.value, dimensions, sampleSize: input.sampleSize, readAt: input.readAt };
       const fact = await db.transaction((tx) => recordWithin(tx, companyId, record, actor, source));
       if (deps.memory && fact.taskId) void deps.memory.retainReading({ companyId, fact, measure: { key: measure.key, name: measure.name, unit: measure.unit }, agentId: actor.id });
       return fact;

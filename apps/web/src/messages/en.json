@@ -2345,6 +2345,18 @@
         "done": "{agent} moved {task} to another stage",
         "tried": "{agent} tried to move {task} to another stage"
       },
+      "createWorkProduct": {
+        "done": "{agent} created a work product",
+        "tried": "{agent} tried to create a work product"
+      },
+      "moveWorkProduct": {
+        "done": "{agent} moved a work product to another stage",
+        "tried": "{agent} tried to move a work product to another stage"
+      },
+      "updateWorkProduct": {
+        "done": "{agent} updated a work product",
+        "tried": "{agent} tried to update a work product"
+      },
       "checkoutTask": {
         "done": "{agent} checked out {task}",
         "tried": "{agent} tried to check out {task}"

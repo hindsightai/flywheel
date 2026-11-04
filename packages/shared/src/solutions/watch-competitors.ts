@@ -222,7 +222,7 @@ const definition: SolutionInput = {
       cron: "0 6 * * 1,4",
       timezone: "America/Chicago",
       ownerRole: "watcher",
-      instruction: "Read what a seller may claim first. For each competitor with a card, read its documentation, changelog and release notes for what changed since the card's last check. For each change, file one child task under the competitor's card with forStage set to Drafted, with the page and the date you read it. Say which competitors changed nothing.",
+      instruction: "Read what a seller may claim first. For each competitor with a card, read its documentation, changelog and release notes for what changed since the card's last check. For each change, create one work product for the competitor's card with create_work_product, with the page and the date you read it. Say which competitors changed nothing.",
     },
     {
       key: "weekly-order",

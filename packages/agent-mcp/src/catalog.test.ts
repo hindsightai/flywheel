@@ -33,7 +33,7 @@ describe("tool catalog", () => {
   it("lists the P2 tool set with unique names, each with a declared claim set and a side-effect class", () => {
     expect(CATALOG.map((t) => t.name)).toEqual([
       "me", "inbox", "list_agents", "get_agent", "list_tasks", "get_task", "get_task_context", "list_comments", "list_documents", "get_document", "list_document_revisions", "list_projects", "get_project",
-      "create_task", "update_task", "move_task", "checkout_task", "release_task", "add_comment", "report_progress", "upsert_document", "hand_over", "suggest_tasks", "request_review", "block_task", "set_dependencies", "schedule_wake", "reassign_task", "hire_agent", "ask_user_questions", "request_approval",
+      "create_task", "update_task", "create_work_product", "move_work_product", "list_work_products", "get_work_product", "update_work_product", "checkout_task", "release_task", "add_comment", "report_progress", "upsert_document", "hand_over", "suggest_tasks", "request_review", "block_task", "set_dependencies", "schedule_wake", "reassign_task", "hire_agent", "ask_user_questions", "request_approval",
       "request_credential", "request_access", "list_connections",
       "company_status", "task_history", "run_transcript", "plan_tree", "supervisor_log",
       "wake_agent", "pause_agent", "resume_agent", "clear_agent_error", "cancel_run", "retry_run", "force_release", "raise_budget", "raise_agent_budget", "record_finding",
@@ -409,17 +409,15 @@ describe("the supervisor's act tools (P7)", () => {
 });
 
 /**
- * Part 3, Task 3.8: an agent works a deliverable as a task.
- *
- * There is no case tool any more. The task tools carry the type, the fields and the send-out.
+ * Spec 2026-11-03: a deliverable is a work product. A task is one step of it, and the work product carries the stage.
  */
-describe("deliverables as tasks", () => {
+describe("work products and their tasks", () => {
   const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
-  const record = () => {
+  const record = (answer: (path: string) => unknown = () => ({})) => {
     const calls: { method: string; path: string; body: unknown }[] = [];
     const api = (async (method: string, path: string, body?: unknown) => {
       calls.push({ method, path, body });
-      return {};
+      return answer(path);
     }) as Parameters<(typeof CATALOG)[number]["call"]>[1];
     return { calls, api };
   };
@@ -430,17 +428,64 @@ describe("deliverables as tasks", () => {
     for (const t of CATALOG) expect(t.description, t.name).not.toMatch(/\bcases?\b|_case\b|work item/i);
   });
 
-  it("files a deliverable with create_task, with its function, its type and its fields", async () => {
+  it("has no move_task, and no tool takes a deliverable type or a stage for a task", () => {
+    expect(CATALOG.find((t) => t.name === "move_task")).toBeUndefined();
+    const create = tool("create_task");
+    for (const key of ["deliverableTypeId", "fields", "forStage"]) expect(Object.keys(create.input), key).not.toContain(key);
+    expect(Object.keys(tool("update_task").input)).not.toContain("fields");
+    for (const t of CATALOG) expect(t.description, t.name).not.toMatch(/move_task|forStage|deliverableTypeId/);
+  });
+
+  it("creates a work product at the agent door, by type key and function, with its fields", async () => {
+    const { calls, api } = record();
+    const create = tool("create_work_product");
+    await create.call(z.object(create.input).parse({ title: "Mem0", businessFunctionId: "f1", typeKey: "battlecard", fields: { competitor: "Mem0" }, typeId: null }), api, env);
+    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/work-products", body: { title: "Mem0", functionId: "f1", typeKey: "battlecard", fields: { competitor: "Mem0" } } }]);
+    expect(create.sideEffect).toBe("write");
+    expect(create.description).toContain("That stage opens a task for its owner.");
+    expect(create.description).toContain("no new one is made");
+  });
+
+  it("creates a task as one more step of a work product", async () => {
     const { calls, api } = record();
     const create = tool("create_task");
-    await create.call(z.object(create.input).parse({ title: "Mem0 battlecard", businessFunctionId: "f1", deliverableTypeId: "d1", fields: { competitor: "Mem0" } }), api, env);
-    expect(calls).toEqual([
-      { method: "POST", path: "/api/v1/agents/me/tasks", body: expect.objectContaining({ title: "Mem0 battlecard", businessFunctionId: "f1", deliverableTypeId: "d1", fields: { competitor: "Mem0" } }) },
-    ]);
+    await create.call(z.object(create.input).parse({ title: "Check the sources", workProductId: "wp1" }), api, env);
+    expect(calls[0]?.body).toMatchObject({ title: "Check the sources", workProductId: "wp1" });
     // UX fixes, Task 2: the server picks the parent of work that names none. The tool sends none.
     expect(calls[0]?.body).not.toHaveProperty("parentTaskId");
-    // A second filing of the same identity answers the task that is already there.
-    expect(create.description).toContain("no new task is made");
+    expect(create.description).toContain("Create it with create_work_product.");
+  });
+
+  it("moves a work product by stage key with its note, and throws the server's sentence on a refusal", async () => {
+    const { calls, api } = record();
+    const move = tool("move_work_product");
+    await move.call(z.object(move.input).parse({ workProductId: "wp1", stageKey: "draft", stageId: null, note: "Cite the pricing page." }), api, env);
+    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/work-products/wp1/move", body: { stageKey: "draft", note: "Cite the pricing page." } }]);
+    expect(move.description).toContain("Send it back first, then mark your own task done.");
+    expect(move.description).toContain("Do not move it forward when done on a task moves it.");
+    const refused = new ApiCallError(400, { error: { code: "validation_failed", message: "Draft cannot go straight to Published", requestId: "r" } });
+    const failing = (async () => {
+      throw refused;
+    }) as unknown as Parameters<typeof move.call>[1];
+    await expect(move.call(z.object(move.input).parse({ workProductId: "wp1", stageKey: "published" }), failing, env)).rejects.toThrow("Draft cannot go straight to Published");
+  });
+
+  it("lists and reads work products at the agent door", async () => {
+    const { calls, api } = record();
+    const list = tool("list_work_products");
+    await list.call(z.object(list.input).parse({ businessFunctionId: "f1", open: true, typeKey: null }), api, env);
+    await list.call(z.object(list.input).parse({}), api, env);
+    await tool("get_work_product").call({ workProductId: "wp1" }, api, env);
+    expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual(["GET /api/v1/agents/me/work-products?functionId=f1&open=true", "GET /api/v1/agents/me/work-products", "GET /api/v1/agents/me/work-products/wp1"]);
+    expect(list.sideEffect).toBe("read");
+  });
+
+  it("merges field values into a work product, and sends only what is set", async () => {
+    const { calls, api } = record();
+    const update = tool("update_work_product");
+    await update.call(z.object(update.input).parse({ workProductId: "wp1", title: null, fields: { "where-we-win": "Recall across sessions." } }), api, env);
+    expect(calls).toEqual([{ method: "PATCH", path: "/api/v1/agents/me/work-products/wp1", body: { fields: { "where-we-win": "Recall across sessions." } } }]);
+    expect(update.description).toContain("The identity field does not change.");
   });
 
   /** Part 4: work nobody asked for names the number it moves. */
@@ -453,31 +498,24 @@ describe("deliverables as tasks", () => {
     expect(create.description).toContain("Such a task without moves is refused.");
   });
 
-  /** Part 8: a child for work that a stage owns names the stage, and its owner gets it. */
-  it("create_task sends forStage, and says the child names its inputs", async () => {
-    const { calls, api } = record();
+  it("says the child names its inputs, and the plan task is never its parent", () => {
     const create = tool("create_task");
-    await create.call(z.object(create.input).parse({ title: "Correct the copy", forStage: "Drafted" }), api, env);
-    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/tasks", body: expect.objectContaining({ title: "Correct the copy", forStage: "Drafted" }) }]);
-    expect(calls[0]?.body).not.toHaveProperty("parentTaskId");
-    expect(create.description).toContain("Give forStage when the work belongs to a stage another agent owns. The owner of that stage gets it.");
     expect(create.description).toContain("Name in the description each input document by its key and each input task by its identifier.");
-    expect(create.description).toContain("A deliverable starts in the first stage, with that stage's owner.");
     // UX fixes, Task 2: the plan task is never the parent of work by default.
     expect(create.description).toContain("The plan task is never the parent of work that names no parent.");
   });
 
   it("says that done on a deliverable sends it out, and that a rule may hold it", () => {
     const description = tool("update_task").description;
-    expect(description).toContain("Marking a deliverable task done sends it out.");
-    expect(description).toContain("A rule may hold it for the person first.");
+    expect(description).toContain("Done on the last open task of a work product's stage moves the work product to its next stage.");
+    expect(description).toContain("A rule may hold that done for the person first.");
     expect(description).toContain("Do not block the task for it.");
     expect(description).not.toContain("and stop");
   });
 
   /** The battlecards run on 2026-10-31: the Writer asked with request_approval, then resolved, and the person approved each card twice. */
   it("tells the agent to send out a deliverable by marking it done, not by asking for approval", () => {
-    expect(tool("request_approval").description).toContain("Do not use it to send out a deliverable. Mark the deliverable task done with update_task.");
+    expect(tool("request_approval").description).toContain("Do not use it to send out a deliverable. Mark the task of its last step done with update_task.");
   });
 
   /** Task 3.15: a person acts by approving or answering. Each tool says which, and where the person sees it. */
@@ -511,12 +549,41 @@ describe("deliverables as tasks", () => {
     ]);
   });
 
-  it("reads the bound task with its type, fields, stage and resolution in one call", async () => {
+  it("reads a plain task with its thread and documents, and no work product", async () => {
     const { calls, api } = record();
     const context = tool("get_task_context");
-    await context.call(z.object(context.input).parse({}), api, env);
+    const read = (await context.call(z.object(context.input).parse({}), api, env)) as { workProduct: unknown };
     expect(calls.map((call) => call.path)).toEqual(["/api/v1/companies/c1/tasks/t1", "/api/v1/companies/c1/tasks/t1/thread", "/api/v1/companies/c1/documents?ownerKind=task&ownerId=t1"]);
-    expect(context.description).toContain("its type, its fields, its stage and its resolution");
+    expect(read.workProduct).toBeNull();
+  });
+
+  it("reads the task's work product: its stage now, its stages with owners, and the stage the task served", async () => {
+    const detail = {
+      id: "wp1",
+      title: "Mem0",
+      type: { id: "ty1", key: "battlecard", label: "Battlecard", isDeliverable: true },
+      fields: { competitor: "Mem0" },
+      stage: { id: "s2", key: "review", name: "Review", position: 1, isTerminal: false },
+      stages: [
+        { id: "s1", key: "draft", name: "Draft", position: 0, isTerminal: false, ownerAgentId: "a1", ownerAgentName: "Writer" },
+        { id: "s2", key: "review", name: "Review", position: 1, isTerminal: false, ownerAgentId: "a2", ownerAgentName: "Editor" },
+        { id: "s3", key: "published", name: "Published", position: 2, isTerminal: true, ownerAgentId: null, ownerAgentName: null },
+      ],
+      tasks: { done: 1, total: 2, open: 1, items: [] },
+    };
+    const { calls, api } = record((path) => (path.endsWith("/tasks/t1") ? { id: "t1", workProductId: "wp1", workProductStageId: "s1" } : path.includes("/work-products/") ? detail : {}));
+    const context = tool("get_task_context");
+    const read = (await context.call(z.object(context.input).parse({}), api, env)) as { workProduct: Record<string, unknown> };
+    expect(calls.at(-1)?.path).toBe("/api/v1/agents/me/work-products/wp1");
+    expect(read.workProduct).toMatchObject({
+      id: "wp1",
+      title: "Mem0",
+      stage: { key: "review", name: "Review" },
+      stages: [{ key: "draft", name: "Draft", owner: { id: "a1", name: "Writer" } }, { key: "review", name: "Review", owner: { id: "a2", name: "Editor" } }, { key: "published", name: "Published", owner: null }],
+      servedStage: { key: "draft", name: "Draft" },
+      tasks: { done: 1, total: 2, open: 1 },
+    });
+    expect(context.description).toContain("the stage this task served");
   });
 });
 
@@ -525,8 +592,6 @@ describe("deliverables as tasks", () => {
  * fifth, and the server then refuses every proposal it writes.
  */
 
-
-/** Part 3, Task 3.2: the move of a task through its function's stages. */
 describe("record_reading", () => {
   const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
   const reading = CATALOG.find((t) => t.name === "record_reading")!;
@@ -544,7 +609,11 @@ describe("record_reading", () => {
     expect(reading.sideEffect).toBe("write");
     const { calls, api } = record();
     await reading.call(z.object(reading.input).parse({ measureKey: "video-views", value: 1200, taskId: "d1", readAt: "2026-11-01T12:00:00.000Z" }), api, env);
-    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/facts", body: { measureKey: "video-views", value: 1200, taskId: "d1", readAt: "2026-11-01T12:00:00.000Z" } }]);
+    await reading.call(z.object(reading.input).parse({ measureKey: "video-views", value: 1300, workProductId: "wp1", readAt: "2026-11-02T12:00:00.000Z" }), api, env);
+    expect(calls).toEqual([
+      { method: "POST", path: "/api/v1/agents/me/facts", body: { measureKey: "video-views", value: 1200, taskId: "d1", readAt: "2026-11-01T12:00:00.000Z" } },
+      { method: "POST", path: "/api/v1/agents/me/facts", body: { measureKey: "video-views", value: 1300, workProductId: "wp1", readAt: "2026-11-02T12:00:00.000Z" } },
+    ]);
   });
 
   it("sends no task for a number about the whole function, and passes the sample size", async () => {
@@ -553,44 +622,10 @@ describe("record_reading", () => {
     expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/facts", body: { measureKey: "watch-time", value: 3.5, readAt: "2026-11-01T12:00:00.000Z", sampleSize: 40 } }]);
   });
 
-  it("needs a read time, and says one reading per deliverable per read time", () => {
+  it("needs a read time, and says the reading takes the task's work product", () => {
     expect(z.object(reading.input).safeParse({ measureKey: "video-views", value: 1200 }).success).toBe(false);
-    expect(reading.description).toContain("Record one reading per deliverable per read time.");
-    expect(reading.description).toContain("The server copies the deliverable's choices onto the reading.");
-  });
-});
-
-describe("move_task", () => {
-  const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
-  const record = (fail?: unknown) => {
-    const calls: { method: string; path: string; body: unknown }[] = [];
-    const api = (async (method: string, path: string, body?: unknown) => {
-      calls.push({ method, path, body });
-      if (fail) throw fail;
-      return {};
-    }) as Parameters<(typeof CATALOG)[number]["call"]>[1];
-    return { calls, api };
-  };
-  const move = CATALOG.find((t) => t.name === "move_task")!;
-
-  it("moves the bound task by stage key on the company task route", async () => {
-    const { calls, api } = record();
-    await move.call(z.object(move.input).parse({ stageKey: "review", note: "The draft is sourced." }), api, env);
-    expect(calls).toEqual([{ method: "POST", path: "/api/v1/companies/c1/tasks/t1/move", body: { stageKey: "review", note: "The draft is sourced." } }]);
-    expect(move.sideEffect).toBe("write");
-  });
-
-  it("says the stage owner gets the task, so a move hands the work on", () => {
-    expect(move.description).toContain("The owner of the stage you move it to gets the task.");
-    expect(move.description).toContain("To hand the task on, move it to the next stage.");
-    // Part 8: a stage holds until its owner moves the task on.
-    expect(move.description).toContain("Only the owner of the stage the task is in, the team lead or a person moves it out.");
-  });
-
-  it("a refused move throws the server's sentence, which names both stages", async () => {
-    const refused = new ApiCallError(400, { error: { code: "validation_failed", message: "Draft does not lead to Published", requestId: "r" } });
-    const { api } = record(refused);
-    await expect(move.call(z.object(move.input).parse({ taskId: "t2", stageKey: "published" }), api, env)).rejects.toThrow("Draft does not lead to Published");
+    expect(reading.description).toContain("Or give taskId, and the reading takes the task's work product.");
+    expect(reading.description).toContain("The server copies the work product's choices onto the reading.");
   });
 });
 
@@ -607,18 +642,17 @@ describe("update_task", () => {
     await expect(update.call(z.object(update.input).parse({ status: "done", resolution: "The card is ready." }), failing(held), env)).rejects.toThrow("Send out the battlecard waits for a person.");
   });
 
-  /** Bug of 2026-11-01: the Writer reworked a sent-back card and could not change its field values. */
-  it("sends the fields an agent gives, and says who may change them", async () => {
+  /** Spec 2026-11-03: the wait on an outside party moved from move_task to update_task. An empty text ends it. */
+  it("sends who outside holds the work, and an empty text ends the wait", async () => {
     const calls: { method: string; path: string; body: unknown }[] = [];
     const api = (async (method: string, path: string, body?: unknown) => {
       calls.push({ method, path, body });
       return {};
     }) as Parameters<typeof update.call>[1];
-    await update.call(z.object(update.input).parse({ taskId: "t2", fields: { "where-we-win": "Recall across sessions." } }), api, env);
-    expect(calls).toEqual([{ method: "PATCH", path: "/api/v1/companies/c1/tasks/t2", body: { fields: { "where-we-win": "Recall across sessions." } } }]);
-    expect(z.object(update.input).safeParse({ fields: "where-we-win" }).success).toBe(false);
-    expect(update.description).toContain("Give fields to change the field values of a deliverable task you filed or hold");
-    expect(update.description).toContain("The identity field does not change.");
+    await update.call(z.object(update.input).parse({ taskId: "t2", waitingOn: "The printer" }), api, env);
+    await update.call(z.object(update.input).parse({ taskId: "t2", waitingOn: "" }), api, env);
+    expect(calls.map((call) => call.body)).toEqual([{ waitingOn: "The printer" }, { waitingOn: null }]);
+    expect(update.description).toContain("To change a work product's fields, use update_work_product.");
   });
 
   it("any other failure is passed on as it arrived", async () => {
@@ -800,39 +834,32 @@ describe("the task tools take null for a field that is not set", () => {
     }) as Parameters<(typeof CATALOG)[number]["call"]>[1];
     return { calls, api };
   };
-  const required: Record<string, string[]> = { create_task: ["title"], update_task: [], move_task: [], request_review: ["summary"] };
+  const required: Record<string, string[]> = { create_task: ["title"], update_task: [], create_work_product: ["title"], move_work_product: ["workProductId"], list_work_products: [], update_work_product: ["workProductId"], request_review: ["summary"] };
 
   it.each(Object.keys(required))("%s takes null for each field it does not require", (name) => {
     const t = tool(name);
-    const given: Record<string, unknown> = { title: "Check the pricing page", summary: "The card is ready." };
+    const given: Record<string, unknown> = { title: "Check the pricing page", summary: "The card is ready.", workProductId: "wp1" };
     const args = Object.fromEntries(Object.keys(t.input).map((key) => [key, required[name]!.includes(key) ? given[key] : null]));
     const parsed = z.object(t.input).safeParse(args);
     expect(parsed.success, JSON.stringify(parsed.error?.issues)).toBe(true);
   });
 
-  it("create_task sends no null forStage, and keeps the null parent of top-level work", async () => {
+  it("create_task sends no null work product, and keeps the null parent of top-level work", async () => {
     const { calls, api } = record();
     const create = tool("create_task");
-    await create.call(z.object(create.input).parse({ title: "Check the pricing page", forStage: null, assigneeAgentId: null, moves: null, description: null }), api, env);
-    expect(calls[0]?.body).toEqual({ title: "Check the pricing page", priority: 0, blockedByTaskIds: [], fields: {} });
+    await create.call(z.object(create.input).parse({ title: "Check the pricing page", workProductId: null, assigneeAgentId: null, moves: null, description: null }), api, env);
+    expect(calls[0]?.body).toEqual({ title: "Check the pricing page", priority: 0, blockedByTaskIds: [] });
     const root = record();
-    await create.call(z.object(create.input).parse({ title: "Try a new format", parentTaskId: null, moves: "video-views", forStage: null }), root.api, env);
+    await create.call(z.object(create.input).parse({ title: "Try a new format", parentTaskId: null, moves: "video-views", workProductId: null }), root.api, env);
     expect(root.calls[0]?.body).toMatchObject({ parentTaskId: null, moves: "video-views" });
-    expect(root.calls[0]?.body).not.toHaveProperty("forStage");
+    expect(root.calls[0]?.body).not.toHaveProperty("workProductId");
   });
 
   it("update_task sends only the fields that are set", async () => {
     const { calls, api } = record();
     const update = tool("update_task");
-    await update.call(z.object(update.input).parse({ taskId: null, title: null, description: null, status: "done", priority: null, resolution: "The card is out.", fields: null }), api, env);
+    await update.call(z.object(update.input).parse({ taskId: null, title: null, description: null, status: "done", priority: null, resolution: "The card is out.", waitingOn: null }), api, env);
     expect(calls).toEqual([{ method: "PATCH", path: "/api/v1/companies/c1/tasks/t1", body: { status: "done", resolution: "The card is out." } }]);
-  });
-
-  it("move_task sends no null stage, and keeps a null waitingOn, which takes the work back", async () => {
-    const { calls, api } = record();
-    const move = tool("move_task");
-    await move.call(z.object(move.input).parse({ taskId: null, stageKey: "review", stageId: null, note: null, waitingOn: null }), api, env);
-    expect(calls).toEqual([{ method: "POST", path: "/api/v1/companies/c1/tasks/t1/move", body: { stageKey: "review", note: "", waitingOn: null } }]);
   });
 
   it("request_review asks on the bound task when taskId is null", async () => {

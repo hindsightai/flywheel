@@ -765,7 +765,7 @@ describe("done on the last task of a deliverable", () => {
   });
 });
 
-describe("a filer files its team's deliverable without the delegation claim", () => {
+describe("a filer creates its team's work product without the delegation claim", () => {
   type Hired = { id: string; apiKey: { token: string } };
   let cardTypeId: string;
   let functionId: string;
@@ -806,21 +806,20 @@ describe("a filer files its team's deliverable without the delegation claim", ()
     expect((await res.json()).error.details).toMatchObject({ code: "missing_claim", claim: "delegation:tasks:create" });
   });
 
-  it("the filer files its type for another agent and gets 403", async () => {
-    const res = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Mem0 battlecard", deliverableTypeId: cardTypeId, fields: { competitor: "Mem0" }, assigneeAgentId: outsider.id }, await keyOf(writer));
-    expect(res.status).toBe(403);
+  /** Spec 2026-11-03: a task has no type. Every agent's typed create is refused first, and the refusal names the tool. */
+  it("refuses a task with a type for the filer and for an agent of another team, and names create_work_product", async () => {
+    for (const [agent, body] of [[writer, { assigneeAgentId: outsider.id }], [outsider, {}]] as const) {
+      const res = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Mem0 battlecard", deliverableTypeId: cardTypeId, fields: { competitor: "Mem0" }, ...body }, await keyOf(agent));
+      expect(res.status).toBe(400);
+      expect((await res.json()).error.message).toContain("create_work_product");
+    }
   });
 
-  it("an agent of another team files that type and gets 403", async () => {
-    const res = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Mem0 battlecard", deliverableTypeId: cardTypeId, fields: { competitor: "Mem0" } }, await keyOf(outsider));
-    expect(res.status).toBe(403);
-    expect((await res.json()).error.details).toMatchObject({ code: "missing_claim" });
-  });
-
-  it("an agent of the team with another role key files that type and gets 403", async () => {
-    await ctx.db.update(agentsTable).set({ solutionRoleKey: "watcher" }).where(eq(agentsTable.id, writer.id));
-    const res = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Mem0 battlecard", deliverableTypeId: cardTypeId, fields: { competitor: "Mem0" } }, await keyOf(writer));
-    expect(res.status).toBe(403);
+  it("lets the filer create the work product with no delegation claim, and refuses an agent of another team", async () => {
+    const mine = await ctx.request("POST", "/api/v1/agents/me/work-products", { typeId: cardTypeId, title: "Mem0 battlecard", fields: { competitor: "Mem0" } }, await keyOf(writer));
+    expect(mine.status, await mine.clone().text()).toBe(201);
+    const theirs = await ctx.request("POST", "/api/v1/agents/me/work-products", { typeId: cardTypeId, title: "Zep battlecard", fields: { competitor: "Zep" } }, await keyOf(outsider));
+    expect(theirs.status).toBe(403);
   });
 });
 

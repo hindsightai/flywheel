@@ -112,6 +112,8 @@ export const FactRecord = z
   .object({
     measureId: Id,
     taskId: Id.nullable().default(null),
+    /** The work product this number is about. Omitted: none. */
+    workProductId: Id.nullable().optional(),
     value: z.number(),
     dimensions: FactDimensions.default({}),
     sampleSize: z.number().int().nonnegative().max(1_000_000_000).nullable().default(null),
@@ -138,8 +140,10 @@ export const ReadingRecord = z
   .object({
     measureKey: Slug,
     value: z.number(),
-    /** The deliverable task the number is about. Leave it out for a number about the whole function. */
+    /** The task the number is about. Leave it out for a number about the whole function. */
     taskId: Id.nullable().default(null),
+    /** The work product the number is about. Omitted: the work product of the task, when it has one. */
+    workProductId: Id.nullable().default(null),
     readAt: z.iso.datetime(),
     sampleSize: z.number().int().nonnegative().max(1_000_000_000).nullable().default(null),
   })

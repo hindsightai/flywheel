@@ -1,7 +1,7 @@
 ---
 name: youtube-channel-playbook
 description: "How a team runs a YouTube channel: the registry it keeps, the style rules each channel decides, how a video is packaged, and the stages one video moves through."
-version: 2
+version: 3
 tags: [solution, youtube]
 ---
 
@@ -14,7 +14,7 @@ Four references sit beside this file. Read the one for the work in front of you.
 - `references/channel-registry.md`: what the registry records about a channel, and who may change it.
 - `references/style-rules.md`: what a channel decides about its own style before anybody writes.
 - `references/packaging.md`: the title, the thumbnail and the description, and how each is judged.
-- `references/stages-of-a-video.md`: the stages one video moves through, and what leaves each one.
+- `references/stages-of-a-video.md`: the stages one video moves through, what leaves each one, and how a video moves.
 
 ## The plan outranks this skill
 
@@ -30,7 +30,7 @@ Nothing is published late into a slot that has gone. Two videos are never publis
 
 Every claim in a video comes from the fact sheet.
 
-A claim that is not on the fact sheet is cut before the script leaves the script stage. A video the channel has to take down costs the time of everybody who made it.
+A claim that is not on the fact sheet is cut before the video leaves the script stage. A video the channel has to take down costs the time of everybody who made it.
 
 ## What one person decides
 
