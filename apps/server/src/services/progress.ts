@@ -44,6 +44,8 @@ export function median(values: readonly number[]): number {
 /** One reading, as this file uses it. */
 export interface ProgressReading {
   taskId: string | null;
+  /** The work product the reading is about. Two tasks of one work product read one deliverable. */
+  workProductId?: string | null;
   value: number;
   readAt: Date;
   dimensions: Record<string, string>;
@@ -58,7 +60,7 @@ export interface ProgressReading {
 export function newestPerDeliverable(readings: readonly ProgressReading[]): ProgressReading[] {
   const newest = new Map<string, ProgressReading>();
   for (const reading of readings) {
-    const key = reading.taskId === null ? `day:${dayOf(reading.readAt)}` : `task:${reading.taskId}`;
+    const key = reading.workProductId ? `work:${reading.workProductId}` : reading.taskId === null ? `day:${dayOf(reading.readAt)}` : `task:${reading.taskId}`;
     const held = newest.get(key);
     if (!held || held.readAt < reading.readAt) newest.set(key, reading);
   }
@@ -215,14 +217,14 @@ export function createProgressService(deps: ProgressServiceDeps) {
 
       const measureRows = await listMeasures(db, companyId, functionId);
       const factRows = await db
-        .select({ measureId: facts.measureId, taskId: facts.taskId, value: facts.value, readAt: facts.readAt, dimensions: facts.dimensions })
+        .select({ measureId: facts.measureId, taskId: facts.taskId, workProductId: facts.workProductId, value: facts.value, readAt: facts.readAt, dimensions: facts.dimensions })
         .from(facts)
         .where(and(eq(facts.companyId, companyId), eq(facts.businessFunctionId, functionId), gte(facts.readAt, start), lt(facts.readAt, end)));
 
       const measures = measureRows.map((measure) => {
         const readings: ProgressReading[] = factRows
           .filter((row) => row.measureId === measure.id)
-          .map((row) => ({ taskId: row.taskId, value: Number(row.value), readAt: row.readAt, dimensions: row.dimensions }));
+          .map((row) => ({ taskId: row.taskId, workProductId: row.workProductId, value: Number(row.value), readAt: row.readAt, dimensions: row.dimensions }));
         const byDay = new Map<string, ProgressReading[]>();
         for (const reading of readings) {
           const ofDay = byDay.get(dayOf(reading.readAt));

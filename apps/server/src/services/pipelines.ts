@@ -1,5 +1,5 @@
-import { and, asc, eq, inArray, isNotNull, notInArray, sql } from "drizzle-orm";
-import { agents, newId, pipelineStages, pipelineTransitions, pipelines, tasks, type Database, type Executor } from "@hindsight-os/db";
+import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { agents, newId, pipelineStages, pipelineTransitions, pipelines, tasks, workProducts, type Database, type Executor } from "@hindsight-os/db";
 import type {
   Actor,
   IntakeField,
@@ -11,7 +11,6 @@ import type {
   PipelineStageCreate,
   PipelineStagePatch,
   PipelineTransition,
-  TaskStatus,
 } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { isUniqueViolation } from "../db/errors";
@@ -21,8 +20,9 @@ import { findCompanyById } from "../repos/companies";
 /**
  * A function's stages and the moves between them.
  *
- * The rows keep the name pipeline. A task holds its stage, and the task service moves it along an edge and
- * assigns it to the stage's owner. This service edits the stages and the edges, and counts the tasks in each.
+ * The rows keep the name pipeline. A work product holds its stage, and the work products service moves it along
+ * an edge and opens a task for the stage's owner. This service edits the stages and the edges, and counts the open
+ * work products in each.
  */
 
 export interface PipelineServiceDeps {
@@ -32,8 +32,8 @@ export interface PipelineServiceDeps {
 
 type PipelineRow = typeof pipelines.$inferSelect;
 
-/** A task in one of these is not in a stage's count. */
-const CLOSED: TaskStatus[] = ["done", "cancelled"];
+/** A work product that went out or closed is not in a stage's count. */
+const stillOpen = () => and(isNull(workProducts.sentOutAt), isNull(workProducts.closedAt));
 
 export function createPipelineService(deps: PipelineServiceDeps) {
   const { db } = deps;
@@ -50,11 +50,11 @@ export function createPipelineService(deps: PipelineServiceDeps) {
     if (pipelineIds.length === 0) return byPipeline;
     const rows = await db.select().from(pipelineStages).where(inArray(pipelineStages.pipelineId, pipelineIds)).orderBy(asc(pipelineStages.position), asc(pipelineStages.key));
     const counts = await db
-      .select({ stageId: tasks.stageId, n: sql<number>`count(*)::int` })
-      .from(tasks)
-      .where(and(eq(tasks.companyId, companyId), isNotNull(tasks.stageId), notInArray(tasks.status, CLOSED)))
-      .groupBy(tasks.stageId);
-    const open = new Map(counts.map((row) => [row.stageId, Number(row.n)]));
+      .select({ stageId: workProducts.stageId, n: sql<number>`count(*)::int` })
+      .from(workProducts)
+      .where(and(eq(workProducts.companyId, companyId), isNotNull(workProducts.stageId), stillOpen()))
+      .groupBy(workProducts.stageId);
+    const openIn = new Map(counts.map((row) => [row.stageId, Number(row.n)]));
     const owners = await db.select({ id: agents.id, name: agents.name }).from(agents).where(eq(agents.companyId, companyId));
     const ownerName = new Map(owners.map((row) => [row.id, row.name]));
     for (const row of rows) {
@@ -68,7 +68,7 @@ export function createPipelineService(deps: PipelineServiceDeps) {
         ownerAgentName: row.ownerAgentId ? (ownerName.get(row.ownerAgentId) ?? null) : null,
         isTerminal: row.isTerminal,
         slaMinutes: row.slaMinutes,
-        openCount: open.get(row.id) ?? 0,
+        openCount: openIn.get(row.id) ?? 0,
       };
       byPipeline.set(row.pipelineId, [...(byPipeline.get(row.pipelineId) ?? []), stage]);
     }
@@ -82,11 +82,11 @@ export function createPipelineService(deps: PipelineServiceDeps) {
     const edges = await db.select().from(pipelineTransitions).where(inArray(pipelineTransitions.pipelineId, ids));
     const openCounts = await db
       .select({ pipelineId: pipelineStages.pipelineId, n: sql<number>`count(*)::int` })
-      .from(tasks)
-      .innerJoin(pipelineStages, eq(pipelineStages.id, tasks.stageId))
-      .where(and(eq(tasks.companyId, companyId), inArray(pipelineStages.pipelineId, ids), notInArray(tasks.status, CLOSED)))
+      .from(workProducts)
+      .innerJoin(pipelineStages, eq(pipelineStages.id, workProducts.stageId))
+      .where(and(eq(workProducts.companyId, companyId), inArray(pipelineStages.pipelineId, ids), stillOpen()))
       .groupBy(pipelineStages.pipelineId);
-    const open = new Map(openCounts.map((row) => [row.pipelineId, Number(row.n)]));
+    const openOf = new Map(openCounts.map((row) => [row.pipelineId, Number(row.n)]));
     return rows.map((row) => ({
       id: row.id,
       key: row.key,
@@ -96,7 +96,7 @@ export function createPipelineService(deps: PipelineServiceDeps) {
       intakeForm: (row.intakeForm as IntakeField[] | null) ?? [],
       stages: stages.get(row.id) ?? [],
       transitions: edges.filter((edge) => edge.pipelineId === row.id).map((edge) => ({ fromStageId: edge.fromStageId, toStageId: edge.toStageId })),
-      openTaskCount: open.get(row.id) ?? 0,
+      openTaskCount: openOf.get(row.id) ?? 0,
       createdBy: row.createdByKind && row.createdById ? ({ kind: row.createdByKind, id: row.createdById } as Actor) : null,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
@@ -283,16 +283,16 @@ export function createPipelineService(deps: PipelineServiceDeps) {
     /**
      * Removing a stage.
      *
-     * Refused while an open task is in it. Moving that work somewhere is a decision about somebody's work, and
-     * the person who removes a stage did not make it. A closed task in the stage loses its stage.
+     * Refused while an open work product is in it. Moving that work somewhere is a decision about somebody's work,
+     * and the person who removes a stage did not make it. A work product that went out loses its stage.
      */
     async removeStage(companyId: string, pipelineId: string, stageId: string): Promise<Pipeline> {
       const occupied = await db
-        .select({ id: tasks.id })
-        .from(tasks)
-        .where(and(eq(tasks.companyId, companyId), eq(tasks.stageId, stageId), notInArray(tasks.status, CLOSED)))
+        .select({ id: workProducts.id })
+        .from(workProducts)
+        .where(and(eq(workProducts.companyId, companyId), eq(workProducts.stageId, stageId), stillOpen()))
         .limit(1);
-      if (occupied.length > 0) throw new ConflictError("There are open tasks in that stage. Move them first", { field: "stageId" });
+      if (occupied.length > 0) throw new ConflictError("There are open work products in that stage. Move them first", { field: "stageId" });
       const deleted = await db
         .delete(pipelineStages)
         .where(and(eq(pipelineStages.companyId, companyId), eq(pipelineStages.pipelineId, pipelineId), eq(pipelineStages.id, stageId)))
@@ -314,9 +314,10 @@ export function createPipelineService(deps: PipelineServiceDeps) {
     },
 
     /**
-     * Per stage: how many open tasks are in it, when the oldest entered, how many are late and how many are blocked.
+     * Per stage: how many open work products are in it, when the oldest entered, how many are late and how many are
+     * blocked.
      *
-     * The function's settings page reads it. A task counts in the stage it holds, whatever its function.
+     * The function's settings page reads it. A work product counts in the stage it holds.
      */
     async health(companyId: string, pipelineId: string): Promise<PipelineHealth> {
       await loadPipelineRow(companyId, pipelineId);
@@ -326,9 +327,18 @@ export function createPipelineService(deps: PipelineServiceDeps) {
         ids.length === 0
           ? []
           : await db
-              .select({ stageId: tasks.stageId, status: tasks.status, enteredStageAt: tasks.enteredStageAt })
+              .select({ id: workProducts.id, stageId: workProducts.stageId, enteredStageAt: workProducts.enteredStageAt })
+              .from(workProducts)
+              .where(and(eq(workProducts.companyId, companyId), inArray(workProducts.stageId, ids), stillOpen()));
+      // A work product is blocked when one of its tasks is.
+      const blockedRows =
+        open.length === 0
+          ? []
+          : await db
+              .selectDistinct({ workProductId: tasks.workProductId })
               .from(tasks)
-              .where(and(eq(tasks.companyId, companyId), inArray(tasks.stageId, ids), notInArray(tasks.status, CLOSED)));
+              .where(and(eq(tasks.companyId, companyId), inArray(tasks.workProductId, open.map((row) => row.id)), eq(tasks.status, "blocked")));
+      const blocked = new Set(blockedRows.map((row) => row.workProductId));
       const at = now();
       return {
         pipelineId,
@@ -344,7 +354,7 @@ export function createPipelineService(deps: PipelineServiceDeps) {
             openCount: here.length,
             oldestEnteredAt: oldest?.toISOString() ?? null,
             overdueCount: overdue,
-            blockedCount: here.filter((row) => row.status === "blocked").length,
+            blockedCount: here.filter((row) => blocked.has(row.id)).length,
           };
         }),
       };

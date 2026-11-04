@@ -25,7 +25,7 @@ import type {
   ThreadItem,
   TenancySlot,
 } from "@hindsight-os/shared";
-import { SYSTEM_ACTOR, type CommentReaction, type DeliverableField, type SolutionConnection } from "@hindsight-os/shared";
+import { SYSTEM_ACTOR, type CommentReaction, type SolutionConnection } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { actorPair, sameActor, toActor } from "../db/actors";
 import { reach } from "./milestones";
@@ -34,7 +34,7 @@ import { isUniqueViolation, retryOnLockConflict } from "../db/errors";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent, findAgentBySlug, toApiStatus } from "../repos/agents";
-import { findDeliverableType, findFunction, type DeliverableTypeRow } from "../repos/business-functions";
+import { findFunction } from "../repos/business-functions";
 import { solutionOfTask } from "../repos/function-of-task";
 import { findMeasure } from "../repos/facts";
 import { findCheckout, toTaskCheckout } from "../repos/checkouts";
@@ -49,7 +49,7 @@ import * as comments from "../repos/task-comments";
 import * as relations from "../repos/task-relations";
 import * as repo from "../repos/tasks";
 import { validateActor } from "./actors";
-import { identityFieldOf, validateTaskFields } from "./deliverable-fields";
+import { validateTaskFields } from "./deliverable-fields";
 import { originOf } from "./task-origin";
 import type { BlockerService } from "./blockers";
 import type { TaskHold } from "./rule-holds";
@@ -128,7 +128,6 @@ export const LOOK_BACK_NOTES = 5;
 
 interface WorkInput {
   businessFunctionId: string | null;
-  deliverableTypeId: string | null;
   fields: Record<string, unknown>;
 }
 
@@ -715,26 +714,17 @@ export function createTaskService(deps: TaskServiceDeps) {
   }
 
   /**
-   * The function, the type and the field values of one task, checked together.
+   * The function and the field values of one task, checked together.
    *
-   * A type names its function, so a task given only a type gets the type's function. A type of another function
-   * is refused. The values are checked against the type's field list.
+   * Spec 2026-11-03: a task has no type. The work product carries the type and checks its fields.
    */
-  async function workOf(tx: Executor, companyId: string, input: WorkInput): Promise<WorkInput & { type: DeliverableTypeRow | null }> {
-    let businessFunctionId = input.businessFunctionId;
-    let type: DeliverableTypeRow | null = null;
-    if (input.deliverableTypeId) {
-      type = await findDeliverableType(tx, companyId, input.deliverableTypeId);
-      if (!type) throw new NotFoundError("Deliverable type not found in this organization", { field: "deliverableTypeId", deliverableTypeId: input.deliverableTypeId });
-      if (businessFunctionId && businessFunctionId !== type.businessFunctionId) {
-        throw new ValidationError("That deliverable type belongs to another business function", { field: "deliverableTypeId" });
-      }
-      businessFunctionId = type.businessFunctionId;
-    } else if (businessFunctionId && !(await findFunction(tx, companyId, businessFunctionId))) {
+  async function workOf(tx: Executor, companyId: string, input: WorkInput): Promise<WorkInput> {
+    const businessFunctionId = input.businessFunctionId;
+    if (businessFunctionId && !(await findFunction(tx, companyId, businessFunctionId))) {
       throw new NotFoundError("Business function not found in this organization", { field: "businessFunctionId", businessFunctionId });
     }
-    validateTaskFields((type?.fields as DeliverableField[] | null) ?? [], input.fields, type !== null);
-    return { businessFunctionId, deliverableTypeId: type?.id ?? null, fields: input.fields, type };
+    validateTaskFields([], input.fields, false);
+    return { businessFunctionId, fields: input.fields };
   }
 
   /**
@@ -742,7 +732,7 @@ export function createTaskService(deps: TaskServiceDeps) {
    *
    * Bug of 2026-11-01: the Writer reworked a battlecard after a send-back, and the server refused its new field
    * values. The agent that filed the task or holds it now changes them while the work is open. A task that waits on
-   * an approval keeps the values the person reads. The identity field names the deliverable, so it does not change.
+   * an approval keeps the values the person reads. The work product holds the identity field, not the task.
    */
   async function agentFieldsOf(tx: Executor, companyId: string, task: repo.TaskRow, given: Record<string, unknown>, agentId: string): Promise<Record<string, unknown>> {
     const filer = task.createdByKind === "agent" && task.createdById === agentId;
@@ -751,11 +741,6 @@ export function createTaskService(deps: TaskServiceDeps) {
     if (isClosed(task.status)) throw new ConflictError("This task is finished. Its fields do not change.", { taskId: task.id });
     if (await approvePendingOnTask(tx, companyId, task.id)) {
       throw new ConflictError("This task waits on the person's approval. Its fields do not change until they decide.", { taskId: task.id });
-    }
-    const type = task.deliverableTypeId ? await findDeliverableType(tx, companyId, task.deliverableTypeId) : null;
-    const identity = type ? await identityFieldOf(tx, companyId, type) : undefined;
-    if (identity && identity in given && given[identity] !== task.fields[identity]) {
-      throw new ValidationError("The identity field of a deliverable does not change.", { field: `fields.${identity}` });
     }
     return { ...task.fields, ...given };
   }
@@ -817,7 +802,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     const linkedFunctionId = joined?.businessFunctionId ?? null;
     // A child names no function of its own, so it works for its parent's function. A work product names its own function.
     const parentFunctionId = !input.businessFunctionId && !linkedFunctionId && input.parentTaskId ? ((await repo.findTask(tx, companyId, input.parentTaskId))?.businessFunctionId ?? null) : null;
-    const work = await workOf(tx, companyId, { businessFunctionId: input.businessFunctionId ?? linkedFunctionId ?? parentFunctionId, deliverableTypeId: null, fields: input.fields ?? {} });
+    const work = await workOf(tx, companyId, { businessFunctionId: input.businessFunctionId ?? linkedFunctionId ?? parentFunctionId, fields: input.fields ?? {} });
     const parentTaskId = input.parentTaskId ?? null;
     const assigneeActor: Actor | null = input.assignee;
     const identifier = await allocateIdentifier(tx, companyId, input.projectId);
@@ -889,10 +874,7 @@ export function createTaskService(deps: TaskServiceDeps) {
 
     async create(companyId: string, input: TaskCreateArgs, actor: RequestActor, options: { movesMeasureId?: string } = {}): Promise<Task & { reused?: true }> {
       await requireCompany(companyId);
-      const created = await db.transaction((tx) => createWithin(tx, companyId, input, actor, options));
-      // Part 5, Task 5.5: after the commit. The first deliverable for an identity value creates its model.
-      if (!created.reused && created.deliverableTypeId && deps.memory) void deps.memory.createEntityModel(companyId, created.id);
-      return created;
+      return db.transaction((tx) => createWithin(tx, companyId, input, actor, options));
     },
 
     async get(companyId: string, id: string): Promise<TaskDetail> {
@@ -985,12 +967,12 @@ export function createTaskService(deps: TaskServiceDeps) {
           changes.projectId = patch.projectId; // the identifier stays with the task (spec §5)
           events.push({ kind: "project_changed", data: { before: current.projectId, after: patch.projectId } });
         }
-        if (patch.deliverableTypeId !== undefined && patch.deliverableTypeId !== current.deliverableTypeId) {
+        if (patch.deliverableTypeId !== undefined && patch.deliverableTypeId !== null) {
           throw new ValidationError("A task has no deliverable type. The work product carries the type.", { field: "deliverableTypeId" });
         }
         if (patch.businessFunctionId !== undefined || patch.fields !== undefined) {
           const functionId = patch.businessFunctionId === undefined ? current.businessFunctionId : patch.businessFunctionId;
-          const work = await workOf(tx, companyId, { businessFunctionId: functionId, deliverableTypeId: current.deliverableTypeId, fields: patch.fields ?? current.fields });
+          const work = await workOf(tx, companyId, { businessFunctionId: functionId, fields: patch.fields ?? current.fields });
           if (work.businessFunctionId !== current.businessFunctionId) {
             // A task of a work product works for the work product's function.
             if (current.workProductId) throw new ValidationError("This task belongs to a work product of another business function", { field: "businessFunctionId" });
@@ -1058,7 +1040,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       // Part 5: after the commit, the review and the send-out go to memory. Neither can fail the patch.
       const passed = review as { task: repo.TaskRow; round: number } | null;
       if (passed) rememberReview(companyId, passed.task, { round: passed.round, passed: true, note: row.resolution ?? "" });
-      if (sentOut && row.status === "done" && deps.memory) void deps.memory.retainPublished(companyId, id);
+      if (sentOut && row.status === "done" && row.workProductId && deps.memory) void deps.memory.retainPublished(companyId, { workProductId: row.workProductId, taskId: id });
       if (held) {
         const hold: TaskHold = held;
         throw new ConflictError(hold.refusal, { code: "held", ruleId: hold.ruleId, requestId: hold.requestId, taskId: id });

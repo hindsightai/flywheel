@@ -1,6 +1,6 @@
-import { and, asc, count, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { agents, documents, routineRuns, routines, runs, taskRelations, tasks, type Executor } from "@hindsight-os/db";
+import { agents, documents, routineRuns, routines, runs, taskRelations, tasks, workProducts, type Executor } from "@hindsight-os/db";
 import type { Actor, ActorKind, BlockedReasonParams, Task, TaskStatus, TaskSummary } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
 import { toBlockedReason } from "../db/blocked";
@@ -26,10 +26,11 @@ export function toTask(row: TaskRow): Task {
     blockedReason: toBlockedReason(row.blockedReasonCode, row.blockedReasonParams, row.blockedSince),
     routineRunId: row.routineRunId,
     businessFunctionId: row.businessFunctionId,
-    deliverableTypeId: row.deliverableTypeId,
+    // Spec 2026-11-03: a task has no type and no stage. The work product carries both. Task 9 drops the keys.
+    deliverableTypeId: null,
     fields: row.fields,
-    stageId: row.stageId,
-    enteredStageAt: row.enteredStageAt ? row.enteredStageAt.toISOString() : null,
+    stageId: null,
+    enteredStageAt: null,
     workProductId: row.workProductId,
     workProductStageId: row.workProductStageId,
     waitingOn: row.waitingOn,
@@ -69,20 +70,12 @@ export interface TaskChanges {
   dueDate?: string | null;
   completedAt?: Date | null;
   businessFunctionId?: string | null;
-  deliverableTypeId?: string | null;
   fields?: Record<string, unknown>;
-  stageId?: string | null;
-  enteredStageAt?: Date | null;
   waitingOn?: string | null;
   waitingSince?: Date | null;
   resolution?: string | null;
 }
 
-/**
- * The lasting home of one deliverable: the task of this type whose identity field holds this value.
- *
- * A cancelled task is no home. The value is compared trimmed and in any case. Null when there is none.
- */
 /**
  * Part 8, Task 8.3: the key of the document that marks a function's standing task.
  *
@@ -104,23 +97,6 @@ export async function standingTasksOf(db: Executor, companyId: string, businessF
   // The oldest one.
   for (const row of rows) if (row.businessFunctionId && !out.has(row.businessFunctionId)) out.set(row.businessFunctionId, row.id);
   return out;
-}
-
-export async function findTaskOfIdentity(db: Executor, companyId: string, deliverableTypeId: string, field: string, value: string): Promise<TaskRow | null> {
-  const [row] = await db
-    .select()
-    .from(tasks)
-    .where(
-      and(
-        eq(tasks.companyId, companyId),
-        eq(tasks.deliverableTypeId, deliverableTypeId),
-        ne(tasks.status, "cancelled"),
-        sql`lower(btrim(${tasks.fields} ->> ${field})) = ${value.trim().toLowerCase()}`,
-      ),
-    )
-    .orderBy(asc(tasks.createdAt))
-    .limit(1);
-  return row ?? null;
 }
 
 /** The tasks of one work product, oldest first. */
@@ -240,7 +216,8 @@ export async function listTasks(db: Executor, companyId: string, filter: TaskFil
   if (filter.assignee) conditions.push(eq(tasks.assigneeKind, filter.assignee.kind), eq(tasks.assigneeId, filter.assignee.id));
   if (filter.projectId) conditions.push(eq(tasks.projectId, filter.projectId));
   if (filter.businessFunctionId) conditions.push(eq(tasks.businessFunctionId, filter.businessFunctionId));
-  if (filter.deliverableTypeId) conditions.push(eq(tasks.deliverableTypeId, filter.deliverableTypeId));
+  // A type names the work products of that type. Their tasks are the tasks of the type.
+  if (filter.deliverableTypeId) conditions.push(inArray(tasks.workProductId, db.select({ id: workProducts.id }).from(workProducts).where(and(eq(workProducts.companyId, companyId), eq(workProducts.typeId, filter.deliverableTypeId)))));
   if (filter.inFunction) conditions.push(isNotNull(tasks.businessFunctionId));
   if (filter.parentTaskId) conditions.push(eq(tasks.parentTaskId, filter.parentTaskId));
   if (filter.blocked) conditions.push(isNotNull(tasks.blockedReasonCode));

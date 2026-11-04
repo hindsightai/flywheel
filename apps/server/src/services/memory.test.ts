@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { agents as agentsTable, newId, taskActivity, tasks as tasksTable } from "@hindsight-os/db";
 import { HindsightError, type RetainItem } from "@hindsight-os/hindsight-client";
 import { DeliverableTypeCreate, MeasureDefine } from "@hindsight-os/shared";
-import { aTypedTask, aWorkProduct, stagesForType, asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun } from "../test/fixtures";
+import { aWorkProduct, stagesForType, asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../test/harness";
 
 // Spec §7a and Part 5, through the fake: recall at run start, and each event retained once with a stable id.
@@ -260,14 +260,14 @@ describe("events of a deliverable", () => {
   /**
    * The Draft task of a card the writer filed: the task's creator is the writer agent.
    *
-   * The memory readers still read the type and the fields on the task until Task 7 of the work products plan moves
-   * them to the work product, so the task carries them too.
+   * The work product holds the type and the fields. Its create makes the model of its identity value after the call,
+   * so the helper waits for it.
    */
   const aCard = async () => {
     const { task } = await aWorkProduct(ctx, companyId, { functionId, typeId: cardTypeId, title: "Mem0", fields: { competitor: "Mem0" } });
-    await ctx.db.update(tasksTable).set({ createdByKind: "agent", createdById: agentId, deliverableTypeId: cardTypeId, fields: { competitor: "Mem0" } }).where(eq(tasksTable.id, task!.id));
-    await ctx.services.memory.createEntityModel(companyId, task!.id);
-    return task! as { id: string; identifier: string };
+    await ctx.db.update(tasksTable).set({ createdByKind: "agent", createdById: agentId }).where(eq(tasksTable.id, task!.id));
+    await settle();
+    return task! as { id: string; identifier: string; workProductId: string };
   };
   const holdEveryCard = () => ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Hold every card for my approval before it goes out.", act: "send_out_deliverable" }, { kind: "user", id: ctx.operator.id });
   const asWriter = async (taskId: string) => boundAgent(agentKey, (await startRun(ctx, companyId, agentId, taskId)).id);
@@ -288,7 +288,7 @@ describe("events of a deliverable", () => {
 
   /** Part 5, Task 5.5: the models of a deliverable's identity value and of the person who decides. */
   describe("the team's models", () => {
-    it("a task with no deliverable type creates no entity model", async () => {
+    it("a task with no work product creates no entity model", async () => {
       await createTask(ctx, companyId, { title: "Plain work", businessFunctionId: functionId });
       await settle();
       expect([...(ctx.hindsight.banks.get(bankId)?.models.keys() ?? [])].filter((id) => id.startsWith("entity-"))).toEqual([]);
@@ -367,7 +367,7 @@ describe("events of a deliverable", () => {
     });
   });
 
-  it("a person sends a held card back, then approves it: verdict r1 and r2, then the card goes out as v1", async () => {
+  it("a person sends a held card back, then approves it: verdict r1 and r2, then the card goes out", async () => {
     await holdEveryCard();
     const card = await aCard();
     const held = await ctx.request("PATCH", `${base()}/tasks/${card.id}`, { status: "done", resolution: "The Mem0 card is ready." }, await asWriter(card.id));
@@ -387,11 +387,11 @@ describe("events of a deliverable", () => {
     expect(second?.content).toContain("Good.");
     expect(retainedWith(`verdict:${card.id}:`)).toHaveLength(2);
 
-    const published = await retainedAs(`deliverable:${card.id}:v1`);
+    const published = await retainedAs(`deliverable:${card.workProductId}`);
     expect(published).toMatchObject({ tags: expect.arrayContaining(["fn:battlecards", `task:${card.identifier}`, "kind:published"]), entities: ["competitor:mem0"] });
     expect(published?.content).toContain("competitor: Mem0");
     expect(published?.content).toContain("The Mem0 card is ready.");
-    expect(retainedWith(`deliverable:${card.id}:`)).toHaveLength(1);
+    expect(retainedWith(`deliverable:${card.workProductId}`)).toHaveLength(1);
   });
 
   it("a person refuses a held card: one verdict, nothing goes out", async () => {
@@ -406,17 +406,27 @@ describe("events of a deliverable", () => {
     expect(retainedWith("deliverable:")).toHaveLength(0);
   });
 
-  it("with no hold, the writer's done sends the card out as v1, and a done after a reopen sends nothing out again", async () => {
+  it("with no hold, the writer's done sends the card out, and a done after a reopen sends nothing out again", async () => {
     const card = await aCard();
     expect((await ctx.request("PATCH", `${base()}/tasks/${card.id}`, { status: "done" }, await asWriter(card.id))).status).toBe(200);
-    expect(await retainedAs(`deliverable:${card.id}:v1`)).toBeTruthy();
+    expect(await retainedAs(`deliverable:${card.workProductId}`)).toBeTruthy();
     // The writer filed it, so the writer's own done is not a review.
     expect(retainedWith("review:")).toHaveLength(0);
     expect((await ctx.request("PATCH", `${base()}/tasks/${card.id}`, { status: "todo" })).status).toBe(200);
     expect((await ctx.request("PATCH", `${base()}/tasks/${card.id}`, { status: "done" })).status).toBe(200);
     // The card is out. A work product goes out once.
     await settle();
-    expect(retainedWith(`deliverable:${card.id}:`)).toHaveLength(1);
+    expect(retainedWith(`deliverable:${card.workProductId}`)).toHaveLength(1);
+  });
+
+  /** A person moves the card straight to Published. No task sent it out, so the event carries the team and the card's identity value. */
+  it("a person's move into Published sends the card out, and memory keeps it", async () => {
+    const card = await aCard();
+    expect((await ctx.request("POST", `${base()}/work-products/${card.workProductId}/move`, { stageKey: "published" })).status).toBe(200);
+    const published = await retainedAs(`deliverable:${card.workProductId}`);
+    expect(published).toMatchObject({ tags: expect.arrayContaining(["company", "fn:battlecards", "competitor:mem0", "kind:published"]), entities: ["competitor:mem0"] });
+    expect(published?.content).toContain("Mem0 went out.");
+    expect(published?.content).toContain("competitor: Mem0");
   });
 
   it("an agent other than the filer marks the card done: review r1 passes, in the filer's scope", async () => {

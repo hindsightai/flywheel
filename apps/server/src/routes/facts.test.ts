@@ -1,5 +1,5 @@
 import { MeasureDefine } from "@hindsight-os/shared";
-import { aTypedTask, asAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, UNKNOWN_ID } from "../test/fixtures";
+import { aWorkProduct, asAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -108,6 +108,7 @@ describe("POST .../facts", () => {
  */
 describe("POST /api/v1/agents/me/facts", () => {
   let videoId: string;
+  let videoWorkProductId: string;
   let readerKey: Record<string, string>;
   let otherTaskId: string;
 
@@ -138,8 +139,9 @@ describe("POST /api/v1/agents/me/facts", () => {
       MeasureDefine.parse({ key: "video-views", name: "Video views", source: "browser", from: "YouTube Studio", origin: "https://studio.youtube.com", readAtClock: "07:00" }),
     );
     const typeId = fn.deliverableTypes[0]!.id;
-    const video = (await aTypedTask(ctx, companyId, { title: "Why the sky is blue", deliverableTypeId: typeId, fields: { title: "Why the sky is blue", hook: "A question", topic: "Light" } })) as { id: string };
-    videoId = video.id;
+    const video = await aWorkProduct(ctx, companyId, { functionId: fn.id, typeId, title: "Why the sky is blue", fields: { title: "Why the sky is blue", hook: "A question", topic: "Light" }, task: {} });
+    videoId = video.task!.id;
+    videoWorkProductId = video.workProduct.id;
     // The first describe's function belongs to another team. A task of it is not this agent's work.
     otherTaskId = ((await createTask(ctx, companyId, { title: "Another team's work", businessFunctionId: functionId })) as { id: string }).id;
   });
@@ -165,6 +167,14 @@ describe("POST /api/v1/agents/me/facts", () => {
     expect(again.body).toMatchObject({ error: { message: "That reading is already recorded." } });
     // A later read time is a new reading.
     expect((await record({ ...reading, readAt: ONE_DAY_AGO })).res.status).toBe(201);
+  });
+
+  /** Migration 0045: the reading is once per work product. A second task of the same video cannot count it again. */
+  it("refuses the same reading of the video from another task of the video", async () => {
+    expect((await record({ measureKey: "video-views", value: 1200, taskId: videoId, readAt: TWO_DAYS_AGO })).res.status).toBe(201);
+    const second = (await createTask(ctx, companyId, { title: "Read the views again", workProductId: videoWorkProductId })) as { id: string };
+    const again = await record({ measureKey: "video-views", value: 1200, taskId: second.id, readAt: TWO_DAYS_AGO });
+    expect(again.res.status).toBe(409);
   });
 
   it("refuses a task of another business function", async () => {

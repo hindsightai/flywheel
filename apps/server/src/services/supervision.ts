@@ -543,7 +543,7 @@ export function createSupervisionService(deps: SupervisionServiceDeps) {
           .where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.resolvedByKind, "user"), isNotNull(taskInteractions.resolvedAt), olderThan(taskInteractions.resolvedAt)))
           .orderBy(desc(taskInteractions.resolvedAt))
           .limit(take),
-        // A person moved a task to a stage, or marked a deliverable task done.
+        // A person moved a task to a stage, or marked a task of a work product done.
         db
           .select({ id: taskActivity.id, taskId: taskActivity.taskId, kind: taskActivity.kind, data: taskActivity.data, createdAt: taskActivity.createdAt })
           .from(taskActivity)
@@ -552,7 +552,7 @@ export function createSupervisionService(deps: SupervisionServiceDeps) {
             and(
               eq(taskActivity.companyId, companyId),
               eq(taskActivity.actorKind, "user"),
-              or(eq(taskActivity.kind, "transitioned"), and(eq(taskActivity.kind, "status_changed"), sql`${taskActivity.data}->>'after' = 'done'`, isNotNull(tasks.deliverableTypeId))),
+              or(eq(taskActivity.kind, "transitioned"), and(eq(taskActivity.kind, "status_changed"), sql`${taskActivity.data}->>'after' = 'done'`, isNotNull(tasks.workProductId))),
               olderThan(taskActivity.createdAt),
             ),
           )

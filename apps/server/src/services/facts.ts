@@ -131,18 +131,17 @@ export function createFactService(deps: FactServiceDeps) {
   }
 
   /**
-   * Part 4: the choices of a deliverable task, as dimensions.
+   * Part 4: the choices of a work product, as dimensions.
    *
-   * Each choice field the type declares, with the value the task holds. An empty value is left out. A value
-   * longer than a dimension holds is cut to fit.
+   * Each choice field the type declares, with the value the work product holds. An empty value is left out. A
+   * value longer than a dimension holds is cut to fit.
    */
-  async function choicesOf(companyId: string, task: { deliverableTypeId: string | null; fields: Record<string, unknown> }): Promise<FactDimensions> {
-    if (!task.deliverableTypeId) return {};
-    const type = await findDeliverableType(db, companyId, task.deliverableTypeId);
+  async function choicesOf(companyId: string, workProduct: { typeId: string; fields: Record<string, unknown> }): Promise<FactDimensions> {
+    const type = await findDeliverableType(db, companyId, workProduct.typeId);
     if (!type) return {};
     const dimensions: Record<string, string> = {};
     for (const name of await choiceFieldsOf(db, companyId, type)) {
-      const value = task.fields[name];
+      const value = workProduct.fields[name];
       if (value === undefined || value === null || value === "") continue;
       dimensions[name] = String(value).slice(0, 120);
     }
@@ -239,8 +238,8 @@ export function createFactService(deps: FactServiceDeps) {
     /**
      * Part 4: one reading an agent records, by measure key, for a deliverable or for the whole function.
      *
-     * The server copies the deliverable's choices into the dimensions. The agent sends no dimensions, so a
-     * number always splits by what the task holds. The source rule is the same as for `recordByAgent`.
+     * The server copies the work product's choices into the dimensions. The agent sends no dimensions, so a
+     * number always splits by what the work product holds. The source rule is the same as for `recordByAgent`.
      */
     async recordReading(companyId: string, input: ReadingRecord, actor: RequestActor): Promise<Fact> {
       await requireCompany(companyId);
@@ -258,8 +257,8 @@ export function createFactService(deps: FactServiceDeps) {
       if (!measure || measure.companyId !== companyId) {
         throw new NotFoundError(`This business function reports no number called ${input.measureKey}.`, { field: "measureKey", measureKey: input.measureKey });
       }
-      // The work product holds the type and the fields. A task of none holds its own.
-      const dimensions = workProduct ? await choicesOf(companyId, { deliverableTypeId: workProduct.typeId, fields: workProduct.fields }) : task ? await choicesOf(companyId, task) : {};
+      // The work product holds the type and the fields. A reading with no work product has no choices.
+      const dimensions = workProduct ? await choicesOf(companyId, workProduct) : {};
       const source = await sourceForAgent(companyId, actor, measure);
       const record: FactRecord = { measureId: measure.id, taskId: input.taskId, workProductId, value: input.value, dimensions, sampleSize: input.sampleSize, readAt: input.readAt };
       const fact = await db.transaction((tx) => recordWithin(tx, companyId, record, actor, source));

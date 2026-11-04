@@ -8,6 +8,7 @@ import type { TaskRow } from "../repos/tasks";
 import * as reads from "../repos/work-product-reads";
 import * as repo from "../repos/work-products";
 import { validateTaskFields } from "./deliverable-fields";
+import type { MemoryService } from "./memory";
 import { reach } from "./milestones";
 import type { TaskService } from "./tasks";
 
@@ -24,6 +25,8 @@ export interface WorkProductServiceDeps {
   log: Logger;
   /** The task create path, so a stage task gets its identifier, its `created` activity and its wake. */
   tasks: Pick<TaskService, "createWithin">;
+  /** Part 5: the model of an identity value, and the send-out. Neither can fail the write. */
+  memory?: Pick<MemoryService, "createEntityModel" | "retainPublished"> | undefined;
   now?: () => Date;
 }
 
@@ -360,10 +363,20 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
 
     /** A move through the company routes. Rule 5 decides whether it is allowed. */
     async move(companyId: string, id: string, input: WorkProductMove, by: RequestActor): Promise<WorkProductDetail> {
-      return deps.db.transaction(async (tx) => {
+      const detail = await deps.db.transaction(async (tx) => {
         await service.moveWithin(tx, { companyId, workProductId: id, ...(input.stageId ? { toStageId: input.stageId } : {}), ...(input.stageKey ? { toStageKey: input.stageKey } : {}), by, note: input.note ?? null });
         return detailWithin(tx, companyId, id);
       });
+      service.afterMove(companyId, detail.id, detail.sentOutAt, null);
+      return detail;
+    },
+
+    /**
+     * Part 5, after the commit of a move: a work product the move sent out goes to memory. A move into a terminal
+     * stage is the only move that sets `sentOutAt`, so a work product that was out already never moves here.
+     */
+    afterMove(companyId: string, workProductId: string, sentOutAt: string | Date | null, taskId: string | null): void {
+      if (sentOutAt && deps.memory) void deps.memory.retainPublished(companyId, { workProductId, taskId });
     },
 
     /**
@@ -397,6 +410,8 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       });
       await repo.insertWorkProductActivity(tx, { companyId: input.companyId, workProductId: workProduct.id, kind: "created", toStageId: first?.id ?? null, actor: by, taskId: input.createdByTaskId ?? null });
       log.info("work product created", { companyId: input.companyId, workProductId: workProduct.id, typeId: type.id });
+      // Part 5, Task 5.5: the first work product for an identity value creates its model. It reads only committed rows.
+      if (deps.memory) void deps.memory.createEntityModel(input.companyId, { functionId: input.functionId, typeId: type.id, fields });
       if (!graph || !first) return { workProduct, openedTask: null };
       return enter(tx, workProduct, type, graph, first, input.by, null, input.createdByTaskId ?? null);
     },

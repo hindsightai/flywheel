@@ -1,5 +1,5 @@
-import { and, asc, count, desc, eq, gte, inArray, sql } from "drizzle-orm";
-import { deliverableTypes, facts, kpis, measures, taskInteractions, tasks, type Executor } from "@hindsight-os/db";
+import { and, asc, count, desc, eq, gte, inArray, isNotNull, sql } from "drizzle-orm";
+import { deliverableTypes, facts, kpis, measures, workProductActivity, workProducts, type Executor } from "@hindsight-os/db";
 import { PUBLISHED_COUNT_KEYS, type Actor, type Fact, type Kpi, type Measure } from "@hindsight-os/shared";
 
 export type MeasureRow = typeof measures.$inferSelect;
@@ -129,73 +129,59 @@ export async function listFactsOfMeasure(db: Executor, companyId: string, measur
 }
 
 /**
- * The deliverable tasks a count of one function reads.
+ * The work products a count of one function reads: those of a PRODUCES type that went out.
  *
- * A deliverable task has a type the function declares as a deliverable. Setup questions and other work of
- * the function are tasks too, and they are not what it sends out. A function with no deliverable type counts
- * nothing.
+ * Spec 2026-11-03: "Published" is a work product with `sent_out_at`. Setup questions and other tasks of the
+ * function are not work products, so they do not count. A function with no PRODUCES type counts nothing.
  */
-function deliverablesOf(functionId: string) {
-  return sql`${tasks.deliverableTypeId} in (
-    select ${deliverableTypes.id} from ${deliverableTypes}
-    where ${deliverableTypes.businessFunctionId} = ${functionId} and ${deliverableTypes.isDeliverable}
-  )`;
+function sentOutOf(companyId: string, functionId: string) {
+  return and(
+    eq(workProducts.companyId, companyId),
+    eq(workProducts.businessFunctionId, functionId),
+    isNotNull(workProducts.sentOutAt),
+    sql`${workProducts.typeId} in (
+      select ${deliverableTypes.id} from ${deliverableTypes}
+      where ${deliverableTypes.businessFunctionId} = ${functionId} and ${deliverableTypes.isDeliverable}
+    )`,
+  );
 }
 
-/** The done deliverable tasks of one function. */
+/** The work products of one function that went out. */
 export async function countDoneDeliverables(db: Executor, companyId: string, functionId: string): Promise<number> {
-  const [row] = await db
-    .select({ n: count() })
-    .from(tasks)
-    .where(and(eq(tasks.companyId, companyId), eq(tasks.businessFunctionId, functionId), eq(tasks.status, "done"), deliverablesOf(functionId)));
+  const [row] = await db.select({ n: count() }).from(workProducts).where(sentOutOf(companyId, functionId));
   return row?.n ?? 0;
 }
 
 /**
- * The share of one function's sent-out deliverables a person approved with no change asked.
+ * The share of one function's sent-out work products that went out with no change asked.
  *
- * Read from the `approve` requests that send out a deliverable task of the function (Task 3.14). Only a request a
- * person or the overdue sweep approved is in the share. One sent back for a change and approved later is
- * approved, but not with no change. A function whose deliverables nobody has approved yet reads zero.
+ * A work product with a `sent_back` activity had a change asked, by a person or by a reviewer. A function that
+ * sent nothing out reads zero.
  */
 export async function percentApprovedWithNoChange(db: Executor, companyId: string, functionId: string): Promise<number> {
-  const rows = await db.execute<{ approved: string | number; clean: string | number }>(sql`
-    select
-      count(*) as approved,
-      count(*) filter (where ${taskInteractions.changesRequested} = 0) as clean
-    from ${taskInteractions}
-    join ${tasks} on ${tasks.id}::text = ${taskInteractions.payload}->'effect'->>'taskId'
-    where ${taskInteractions.companyId} = ${companyId}
-      and ${taskInteractions.kind} = 'approve'
-      and ${taskInteractions.status} = 'accepted'
-      and ${taskInteractions.payload}->'effect'->>'kind' = 'send_out'
-      and ${tasks.companyId} = ${companyId}
-      and ${tasks.businessFunctionId} = ${functionId}
-      and ${deliverablesOf(functionId)}`);
-  const approved = Number(rows[0]?.approved ?? 0);
-  const clean = Number(rows[0]?.clean ?? 0);
-  return approved === 0 ? 0 : Math.round((clean / approved) * 100);
+  const out = (await db.select({ id: workProducts.id }).from(workProducts).where(sentOutOf(companyId, functionId))).map((row) => row.id);
+  if (out.length === 0) return 0;
+  const [changed] = await db
+    .select({ n: sql<number>`count(distinct ${workProductActivity.workProductId})::int` })
+    .from(workProductActivity)
+    .where(and(inArray(workProductActivity.workProductId, out), eq(workProductActivity.kind, "sent_back")));
+  const clean = out.length - Number(changed?.n ?? 0);
+  return Math.round((clean / out.length) * 100);
 }
 
 /**
- * The median days from creating one deliverable task to marking it done.
+ * The median days from creating one work product to sending it out.
  *
- * Both dates are our own: `created_at` is when the function filed the work, and `completed_at` is when it
- * was done. The median, because one deal that took 180 days moves a mean too far for a reader to use. Zero
- * when the function has finished nothing.
+ * Both dates are our own: `created_at` is when the function started the work, and `sent_out_at` is when it went
+ * out. The median, because one deal that took 180 days moves a mean too far for a reader to use. Zero when the
+ * function has sent nothing out.
  */
 export async function medianDaysToDone(db: Executor, companyId: string, functionId: string): Promise<number> {
-  const rows = await db.execute<{ days: string | number | null }>(sql`
-    select percentile_cont(0.5) within group (
-      order by extract(epoch from (${tasks.completedAt} - ${tasks.createdAt})) / 86400
-    ) as days
-    from ${tasks}
-    where ${tasks.companyId} = ${companyId}
-      and ${tasks.businessFunctionId} = ${functionId}
-      and ${tasks.status} = 'done'
-      and ${tasks.completedAt} is not null
-      and ${deliverablesOf(functionId)}`);
-  const days = rows[0]?.days;
+  const [row] = await db
+    .select({ days: sql<string | number | null>`percentile_cont(0.5) within group (order by extract(epoch from (${workProducts.sentOutAt} - ${workProducts.createdAt})) / 86400)` })
+    .from(workProducts)
+    .where(sentOutOf(companyId, functionId));
+  const days = row?.days;
   return days === null || days === undefined ? 0 : Math.round(Number(days));
 }
 
@@ -203,7 +189,7 @@ export async function medianDaysToDone(db: Executor, companyId: string, function
  * Three counts over our own rows, and the measure keys each one serves.
  *
  * A solution names a number in its own words, and the measure key is the slug of that name. So one count
- * serves many keys: "Tickets resolved" and "Articles published" are both the done deliverable tasks of one
+ * serves many keys: "Tickets resolved" and "Articles published" are both the sent-out work products of one
  * function. The key lists are here rather than in the solutions, because the count is what this server can
  * really do and the name is what a reader of that function calls it.
  *
@@ -234,7 +220,7 @@ const APPROVED_WITH_NO_CHANGE = [
 ];
 
 const DAYS_TO_FINISH = [
-  // P4.3 named the first. Each is the median days from creating one deliverable task to marking it done.
+  // P4.3 named the first. Each is the median days from creating one work product to sending it out.
   "days-from-close-to-cash",
   "days-from-first-contact-to-a-meeting",
   "days-from-idea-to-published-post",

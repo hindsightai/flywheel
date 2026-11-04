@@ -388,7 +388,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const workProductsRef: TaskWorkProductSeam = { afterTaskDoneWithin: notBuiltYet, choiceAfterDoneWithin: notBuiltYet, wouldSendOut: notBuiltYet, sendBackWithin: notBuiltYet };
   const tasks = createTaskService({ db: deps.db, log: deps.log, tenancy: slots.TENANCY, blockers, governance, wakes, memory, channels: channelsRef, holds: holdsRef, setup: taskSetupRef, workProducts: workProductsRef });
   // Work products carry the stage. Entering a stage opens a task through the task create path.
-  const workProducts = createWorkProductService({ db: deps.db, log: deps.log, tasks });
+  const workProducts = createWorkProductService({ db: deps.db, log: deps.log, tasks, memory });
   Object.assign(workProductsRef, { afterTaskDoneWithin: workProducts.afterTaskDoneWithin, choiceAfterDoneWithin: workProducts.choiceAfterDoneWithin, wouldSendOut: workProducts.wouldSendOut, sendBackWithin: workProducts.sendBackWithin });
   tasksRef.current = tasks;
   /**

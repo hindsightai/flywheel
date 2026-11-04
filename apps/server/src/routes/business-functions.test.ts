@@ -1,7 +1,7 @@
 import type { CommitmentSlotRecord } from "@hindsight-os/shared";
 import { eq } from "drizzle-orm";
-import { deliverableTypes, teams } from "@hindsight-os/db";
-import { asAgent, createBusinessFunction, createCompany, createTeam, hireAgent, UNKNOWN_ID } from "../test/fixtures";
+import { deliverableTypes, pipelineStages, pipelineTransitions, pipelines, teams } from "@hindsight-os/db";
+import { aWorkProduct, asAgent, createBusinessFunction, createCompany, createTeam, hireAgent, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -238,6 +238,41 @@ describe("the lead of a team declares a deliverable type", () => {
     ]);
     const [row] = await ctx.db.select().from(deliverableTypes).where(eq(deliverableTypes.id, declared.id));
     expect(row).toMatchObject({ reason: "The person asked for one summary a week.", createdByKind: "agent", createdById: leadId });
+  });
+
+  /**
+   * Spec 2026-11-03, rule 1: a declared type gets the stages Open and Done, so its work products have a stage. The
+   * lead owns Open, so a new summary opens a task for the lead. Done is terminal.
+   */
+  it("gives the declared type the stages Open, owned by the lead, and Done, and a summary starts in Open", async () => {
+    const { made, leadId, lead } = await aTeamFromNothing(ctx, companyId);
+    const body = await (await ctx.request("POST", `${base()}/${made.businessFunctionId}/deliverable-types`, summaryType, lead)).json();
+    const declared = body.deliverableTypes.find((type: { key: string }) => type.key === "summary");
+    const [row] = await ctx.db.select().from(deliverableTypes).where(eq(deliverableTypes.id, declared.id));
+    expect(row!.pipelineId).not.toBeNull();
+    const [pipeline] = await ctx.db.select().from(pipelines).where(eq(pipelines.id, row!.pipelineId!));
+    expect(pipeline).toMatchObject({ businessFunctionId: made.businessFunctionId, name: "Summary" });
+    const stages = await ctx.db.select().from(pipelineStages).where(eq(pipelineStages.pipelineId, row!.pipelineId!)).orderBy(pipelineStages.position);
+    expect(stages.map((stage) => [stage.name, stage.ownerAgentId, stage.isTerminal])).toEqual([
+      ["Open", leadId, false],
+      ["Done", null, true],
+    ]);
+    expect(await ctx.db.select({ from: pipelineTransitions.fromStageId, to: pipelineTransitions.toStageId }).from(pipelineTransitions).where(eq(pipelineTransitions.pipelineId, row!.pipelineId!))).toEqual([{ from: stages[0]!.id, to: stages[1]!.id }]);
+    const { workProduct, task } = await aWorkProduct(ctx, companyId, { functionId: made.businessFunctionId, typeId: declared.id, title: "The week of 2 November", fields: { subject: "The week of 2 November" } });
+    expect(workProduct.stageId).toBe(stages[0]!.id);
+    expect(task).toMatchObject({ title: "Open: The week of 2 November", assignee: { kind: "agent", id: leadId } });
+  });
+
+  it("gives a type a person declares the stages too, with the function's lead on Open", async () => {
+    const { made, leadId } = await aTeamFromNothing(ctx, companyId);
+    const body = await (await ctx.request("POST", `${base()}/${made.businessFunctionId}/deliverable-types`, { key: "note", label: "Note" })).json();
+    const declared = body.deliverableTypes.find((type: { key: string }) => type.key === "note");
+    const [row] = await ctx.db.select().from(deliverableTypes).where(eq(deliverableTypes.id, declared.id));
+    const stages = await ctx.db.select().from(pipelineStages).where(eq(pipelineStages.pipelineId, row!.pipelineId!)).orderBy(pipelineStages.position);
+    expect(stages.map((stage) => [stage.key, stage.ownerAgentId])).toEqual([
+      ["open", leadId],
+      ["done", null],
+    ]);
   });
 
   it("answers 403 for an agent that does not lead the function's team", async () => {

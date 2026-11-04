@@ -1,8 +1,8 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
-import { tasks } from "@hindsight-os/db";
+import { newId, tasks, workProducts } from "@hindsight-os/db";
 import type { Pipeline, PipelineHealth, Task } from "@hindsight-os/shared";
-import { createCompany, createTask } from "../test/fixtures";
+import { createBusinessFunction, createCompany, createTask, createTeam } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -38,18 +38,34 @@ async function pipeline(overrides: Record<string, unknown> = {}) {
   return { pipeline: linked, stage: (key: string) => linked.stages.find((entry) => entry.key === key)! };
 }
 
+/** A function with one type, for the work products in the stages. One per test. */
+let ticketType: { functionId: string; typeId: string } | null = null;
+beforeEach(() => {
+  ticketType = null;
+});
+async function aType(): Promise<{ functionId: string; typeId: string }> {
+  if (ticketType) return ticketType;
+  const team = await createTeam(ctx, companyId, { name: "Support", slug: "support" });
+  const fn = await createBusinessFunction(ctx, companyId, { teamId: team.id, name: "Answer tickets", slug: "answer-tickets", deliverableTypes: [{ key: "ticket", label: "Ticket" }] });
+  ticketType = { functionId: fn.id, typeId: fn.deliverableTypes[0]!.id };
+  return ticketType;
+}
+
 /**
- * A task in a stage. Task 3.19: a task holds its stage, and the task routes move it (see `task-stages.test.ts`).
- * The stage is written here, so this file tests the counts and the stage editing only.
+ * A work product in a stage, and one task of it. Spec 2026-11-03: the work product holds the stage, and the work
+ * products service moves it (see `work-products.test.ts`). The stage is written here, so this file tests the counts
+ * and the stage editing only.
  */
-async function aTaskIn(stageId: string, title = "The printer is on fire"): Promise<Task> {
-  const task = (await createTask(ctx, companyId, { title })) as Task;
-  await ctx.db.update(tasks).set({ stageId, enteredStageAt: new Date() }).where(eq(tasks.id, task.id));
-  return task;
+async function aWorkProductIn(stageId: string, title = "The printer is on fire"): Promise<{ id: string; task: Task }> {
+  const { functionId, typeId } = await aType();
+  const id = newId();
+  await ctx.db.insert(workProducts).values({ id, companyId, businessFunctionId: functionId, typeId, title, stageId, enteredStageAt: new Date(), source: "person" });
+  const task = (await createTask(ctx, companyId, { title, workProductId: id })) as Task;
+  return { id, task };
 }
 
 describe("a pipeline", () => {
-  it("is created with its stages, in order, each counting the open tasks in it", async () => {
+  it("is created with its stages, in order, each counting the open work products in it", async () => {
     const { pipeline: made } = await pipeline();
     expect(made.stages.map((stage) => stage.key)).toEqual(["triage", "working", "done"]);
     expect(made.stages.map((stage) => stage.openCount)).toEqual([0, 0, 0]);
@@ -94,11 +110,11 @@ describe("a pipeline", () => {
    *
    * Moving that work somewhere is a decision about somebody's work. The person who removes a stage did not make it.
    */
-  it("refuses to remove a stage while an open task is in it, and allows it once the task is done", async () => {
+  it("refuses to remove a stage while an open work product is in it, and allows it once the work product is out", async () => {
     const { pipeline: made, stage } = await pipeline();
-    const task = await aTaskIn(stage("triage").id);
+    const ticket = await aWorkProductIn(stage("triage").id);
     expect((await ctx.request("DELETE", `${base()}/pipelines/${made.id}/stages/${stage("triage").id}`)).status).toBe(409);
-    expect((await ctx.request("PATCH", `${base()}/tasks/${task.id}`, { status: "done" })).status).toBe(200);
+    await ctx.db.update(workProducts).set({ closedAt: new Date() }).where(eq(workProducts.id, ticket.id));
     expect((await ctx.request("DELETE", `${base()}/pipelines/${made.id}/stages/${stage("triage").id}`)).status).toBe(200);
   });
 
@@ -109,14 +125,14 @@ describe("a pipeline", () => {
   });
 });
 
-/** Task 3.19: the counts read tasks. The function's settings page reads the health. */
+/** Spec 2026-11-03: the counts read work products. The function's settings page reads the health. */
 describe("how a function's stages are doing", () => {
-  it("counts the open tasks in each stage, and in the pipeline, and leaves a closed task out", async () => {
+  it("counts the open work products in each stage, and in the pipeline, and leaves one that went out", async () => {
     const { pipeline: made, stage } = await pipeline();
-    await aTaskIn(stage("triage").id, "One");
-    await aTaskIn(stage("triage").id, "Two");
-    const finished = await aTaskIn(stage("working").id, "Three");
-    await ctx.request("PATCH", `${base()}/tasks/${finished.id}`, { status: "done" });
+    await aWorkProductIn(stage("triage").id, "One");
+    await aWorkProductIn(stage("triage").id, "Two");
+    const finished = await aWorkProductIn(stage("working").id, "Three");
+    await ctx.db.update(workProducts).set({ sentOutAt: new Date() }).where(eq(workProducts.id, finished.id));
     const read = await json<Pipeline>("GET", `/pipelines/${made.id}`);
     expect(read.stages.map((entry) => [entry.key, entry.openCount])).toEqual([["triage", 2], ["working", 0], ["done", 0]]);
     expect(read.openTaskCount).toBe(2);
@@ -130,10 +146,11 @@ describe("how a function's stages are doing", () => {
       ],
     });
     const triageId = made.stages.find((entry) => entry.key === "triage")!.id;
-    const old = await aTaskIn(triageId, "Old");
-    const stuck = await aTaskIn(triageId, "Stuck");
-    await ctx.db.update(tasks).set({ enteredStageAt: sql`now() - interval '2 hours'` }).where(eq(tasks.id, old.id));
-    await ctx.db.update(tasks).set({ status: "blocked" }).where(eq(tasks.id, stuck.id));
+    const old = await aWorkProductIn(triageId, "Old");
+    const stuck = await aWorkProductIn(triageId, "Stuck");
+    await ctx.db.update(workProducts).set({ enteredStageAt: sql`now() - interval '2 hours'` }).where(eq(workProducts.id, old.id));
+    // A work product is blocked when one of its tasks is.
+    await ctx.db.update(tasks).set({ status: "blocked" }).where(eq(tasks.id, stuck.task.id));
     const health = await json<PipelineHealth>("GET", `/pipelines/${made.id}/health`);
     const triage = health.stages.find((entry) => entry.stageName === "Triage");
     expect(triage).toMatchObject({ openCount: 2, overdueCount: 1, blockedCount: 1 });

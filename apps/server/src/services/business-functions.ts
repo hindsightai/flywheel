@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { newId, pipelines, teams, type Database, type Executor } from "@hindsight-os/db";
+import { deliverableTypes, newId, pipelineStages, pipelineTransitions, pipelines, teams, type Database, type Executor } from "@hindsight-os/db";
 import type {
   BusinessFunction,
   BusinessFunctionCreate,
@@ -78,6 +78,40 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
     if (!row) throw new NotFoundError("Pipeline not found in this company", { field: "pipelineId", pipelineId });
   }
 
+  /**
+   * Spec 2026-11-03, rule 1: a type declared after the install gets two stages, Open and Done, so its work products
+   * have a stage. The owner of Open is the agent that declared it, else the lead of the function. Done is terminal.
+   * The person changes the stages on the "Change the stages" page.
+   */
+  async function stagesForDeclaredType(tx: Executor, companyId: string, functionId: string, typeId: string, input: DeliverableTypeCreate, actor: RequestActor | null): Promise<void> {
+    const fn = await repo.findFunction(tx, companyId, functionId);
+    if (!fn) throw new NotFoundError("Business function not found", { companyId, businessFunctionId: functionId });
+    const owner = actor?.kind === "agent" ? actor.id : fn.leadAgentId;
+    const key = `${fn.slug}-${input.key}`;
+    const [taken] = await tx.select({ id: pipelines.id }).from(pipelines).where(and(eq(pipelines.companyId, companyId), eq(pipelines.key, key))).limit(1);
+    const pipelineId = newId();
+    await tx.insert(pipelines).values({
+      id: pipelineId,
+      companyId,
+      // A key another pipeline holds gets the type's id after it.
+      key: taken ? `${key}-${typeId.slice(-8)}` : key,
+      name: input.label,
+      description: "",
+      intakeForm: [],
+      businessFunctionId: functionId,
+      createdByKind: actor?.kind ?? null,
+      createdById: actor?.id ?? null,
+    });
+    const openId = newId();
+    const doneId = newId();
+    await tx.insert(pipelineStages).values([
+      { id: openId, companyId, pipelineId, key: "open", name: "Open", description: "", position: 0, ownerAgentId: owner, isTerminal: false, slaMinutes: null },
+      { id: doneId, companyId, pipelineId, key: "done", name: "Done", description: "", position: 1, ownerAgentId: null, isTerminal: true, slaMinutes: null },
+    ]);
+    await tx.insert(pipelineTransitions).values({ companyId, pipelineId, fromStageId: openId, toStageId: doneId });
+    await tx.update(deliverableTypes).set({ pipelineId }).where(eq(deliverableTypes.id, typeId));
+  }
+
   const slugTaken = (slug: string) => new ConflictError(`A business function called ${slug} already exists in this company`, { field: "slug" });
 
   async function assemble(companyId: string, rows: repo.BusinessFunctionRow[]): Promise<BusinessFunction[]> {
@@ -115,12 +149,13 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
     return item;
   }
 
-  async function addType(tx: Executor, companyId: string, functionId: string, input: DeliverableTypeCreate, actor: RequestActor | null = null): Promise<void> {
+  async function addType(tx: Executor, companyId: string, functionId: string, input: DeliverableTypeCreate, actor: RequestActor | null = null): Promise<string> {
     const names = input.fields.map((field) => field.name);
     if (new Set(names).size !== names.length) throw new ValidationError("A type names each field once", { field: "deliverableTypes.fields" });
+    const id = newId();
     try {
       await repo.insertDeliverableType(tx, {
-        id: newId(),
+        id,
         companyId,
         businessFunctionId: functionId,
         key: input.key,
@@ -138,6 +173,7 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
       if (isUniqueViolation(err)) throw new ConflictError(`This function already has a type called ${input.key}`, { field: "deliverableTypes.key" });
       throw err;
     }
+    return id;
   }
 
   async function setCommitment(tx: Executor, companyId: string, functionId: string, input: CommitmentUpsert): Promise<void> {
@@ -243,7 +279,10 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
       await requireCompany(companyId);
       await one(companyId, functionId);
       await requireLeadWhenAgent(db, companyId, functionId, actor, input.reason);
-      await db.transaction((tx) => addType(tx, companyId, functionId, input, actor));
+      await db.transaction(async (tx) => {
+        const typeId = await addType(tx, companyId, functionId, input, actor);
+        await stagesForDeclaredType(tx, companyId, functionId, typeId, input, actor);
+      });
       return one(companyId, functionId);
     },
 

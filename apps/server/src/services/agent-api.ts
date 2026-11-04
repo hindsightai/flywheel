@@ -55,7 +55,7 @@ export interface AgentApiServiceDeps {
   /** Task 3.15: a review is a request to approve, and a block that needs the person is a request to answer. */
   requests: Pick<InteractionService, "requestFromAgent" | "ask">;
   /** Spec 2026-11-03: an agent creates, moves, reads and edits work products through its own door. */
-  workProducts: Pick<WorkProductService, "createWithin" | "moveWithin" | "list" | "get" | "patch">;
+  workProducts: Pick<WorkProductService, "createWithin" | "moveWithin" | "afterMove" | "list" | "get" | "patch">;
 }
 
 /** A Label in the request store is at most 200 characters. */
@@ -526,9 +526,10 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       await assertItsTeam(p, workProduct.businessFunctionId);
       await assertMayMove(p, workProduct);
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
-      await db.transaction((tx) =>
+      const moved = await db.transaction((tx) =>
         deps.workProducts.moveWithin(tx, { companyId: p.companyId, workProductId: id, ...(input.stageId ? { toStageId: input.stageId } : {}), ...(input.stageKey ? { toStageKey: input.stageKey } : {}), by: actor, note: input.note ?? null, taskId: p.taskId }),
       );
+      deps.workProducts.afterMove(p.companyId, id, moved.workProduct.sentOutAt, p.taskId);
       return deps.workProducts.get(p.companyId, id);
     },
 
@@ -593,10 +594,14 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
       /*
        * Run six: the stale card sweep ran on day one with no card, and asked the person to review an empty report.
-       * A routine's run that filed no work has nothing for the person to decide. It closes on its own.
+       * A routine's run that filed no work has nothing for the person to decide. It closes on its own. Work is a child
+       * task or a work product the run created.
        */
       const asked = await findTask(db, p.companyId, taskId);
-      if (asked?.routineRunId && !asked.deliverableTypeId && (await listChildren(db, p.companyId, asked.id)).length === 0) {
+      const filedWork = async (id: string) =>
+        (await listChildren(db, p.companyId, id)).length > 0 ||
+        (await db.select({ id: workProducts.id }).from(workProducts).where(and(eq(workProducts.companyId, p.companyId), eq(workProducts.createdByTaskId, id))).limit(1)).length > 0;
+      if (asked?.routineRunId && !asked.workProductId && !(await filedWork(asked.id))) {
         throw new ConflictError("This task is a routine's run, and it filed no work. Nothing waits on the person. Say what you checked in a comment, then mark the task done with update_task.", { code: "nothing_to_review", taskId });
       }
       await deps.tasks.addComment(p.companyId, taskId, { body: summary }, actor, { silent: true });

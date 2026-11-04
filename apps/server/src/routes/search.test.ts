@@ -1,4 +1,4 @@
-import { aTypedTask, asAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent } from "../test/fixtures";
+import { aWorkProduct, asAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -14,11 +14,11 @@ afterAll(() => ctx.close());
 
 const base = () => `/api/v1/companies/${companyId}`;
 
-/** A deliverable task: a task with a deliverable type. Search names it a work item. */
+/** A task of a work product. Search names it a work item. */
 async function aDeliverableTask(title: string): Promise<{ id: string; identifier: string }> {
   const team = await createTeam(ctx, companyId);
   const fn = await createBusinessFunction(ctx, companyId, { teamId: team.id, name: "Watch competitors", slug: "watch-competitors", deliverableTypes: [{ key: "battlecard", label: "Battlecard" }] });
-  return (await aTypedTask(ctx, companyId, { title, deliverableTypeId: fn.deliverableTypes[0]!.id })) as { id: string; identifier: string };
+  return (await aWorkProduct(ctx, companyId, { functionId: fn.id, typeId: fn.deliverableTypes[0]!.id, title, task: {} })).task!;
 }
 const search = async (q: string) => {
   const res = await ctx.request("GET", `${base()}/search?q=${encodeURIComponent(q)}`);

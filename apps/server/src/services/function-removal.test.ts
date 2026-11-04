@@ -1,8 +1,8 @@
 import { and, eq, inArray } from "drizzle-orm";
-import { agents, businessFunctions, connectorScopeTeams, connectorScopes, deliverableTypes, documents, facts, kpis, measures, pipelines, routines, rules, runs, taskInteractions, tasks, teams } from "@hindsight-os/db";
+import { agents, businessFunctions, connectorScopeTeams, connectorScopes, deliverableTypes, documents, facts, kpis, measures, pipelines, routines, rules, runs, taskInteractions, tasks, teams, workProductActivity, workProducts } from "@hindsight-os/db";
 import { HindsightError } from "@hindsight-os/hindsight-client";
 import type { Actor, SolutionInstantiated } from "@hindsight-os/shared";
-import { aConnection, createCompany, createTeam, hireAgent, startRun } from "../test/fixtures";
+import { aConnection, aWorkProduct, createCompany, createTeam, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -40,6 +40,18 @@ describe("delete one business function", () => {
     expect(await ctx.db.select().from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId))).toEqual([]);
     for (const table of [measures, kpis, rules, facts, deliverableTypes]) expect(await countWhere(table)).toBe(0);
     expect(await ctx.db.select().from(measures).where(inArray(measures.id, made.measureIds))).toEqual([]);
+  });
+
+  /** Spec 2026-11-03: a work product and its history belong to the function. Its tasks stay, with no work product. */
+  it("deletes its work products and their history, and keeps their tasks with no work product", async () => {
+    const [type] = await ctx.db.select().from(deliverableTypes).where(eq(deliverableTypes.businessFunctionId, made.businessFunctionId));
+    const { workProduct } = await aWorkProduct(ctx, companyId, { functionId: made.businessFunctionId, typeId: type!.id, title: "Agent memory", fields: Object.fromEntries((type!.fields ?? []).filter((field) => field.required).map((field) => [field.name, "agent memory"])), task: {} });
+    const [task] = await ctx.db.select().from(tasks).where(eq(tasks.workProductId, workProduct.id));
+    await remove();
+    expect(await ctx.db.select().from(workProducts).where(eq(workProducts.id, workProduct.id))).toEqual([]);
+    expect(await ctx.db.select().from(workProductActivity).where(eq(workProductActivity.workProductId, workProduct.id))).toEqual([]);
+    const [kept] = await ctx.db.select().from(tasks).where(eq(tasks.id, task!.id));
+    expect(kept).toMatchObject({ workProductId: null, businessFunctionId: null });
   });
 
   it("deletes its routines, so the routine sweep fires none of them", async () => {

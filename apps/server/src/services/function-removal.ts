@@ -13,6 +13,7 @@ import {
   rules,
   tasks,
   teams,
+  workProducts,
   type Database,
   type Executor,
 } from "@hindsight-os/db";
@@ -138,7 +139,7 @@ export function createFunctionRemovalService(deps: FunctionRemovalDeps) {
     return rows.map((row) => row.id);
   }
 
-  /** The function's pipeline: the one it points at, and any that points at it. */
+  /** The function's pipeline: the one it points at, and any that points at it. A type's own stages point at it too. */
   async function pipelineIdsOf(executor: Executor, companyId: string, fn: FunctionRow): Promise<string[]> {
     const rows = await executor
       .select({ id: pipelines.id })
@@ -230,12 +231,14 @@ export function createFunctionRemovalService(deps: FunctionRemovalDeps) {
    * Step 3, on the caller's transaction: delete the function's rows.
    *
    * The open tasks close through the task service, so their requests and blockers close the usual way. A pending
-   * sign-in request on such a task is declined. The agents retire after their tasks close. The cascades remove the
-   * measures, KPIs, facts, rules, deliverable types and the promise. Closed tasks stay, with no function.
+   * sign-in request on such a task is declined. The agents retire after their tasks close. The function's work
+   * products go, and their history with them. The cascades remove the measures, KPIs, facts, rules, deliverable
+   * types and the promise. Closed tasks stay, with no function and no work product.
    */
   async function removeFunctionWithin(tx: Executor, companyId: string, fn: FunctionRow, by: Actor): Promise<void> {
     const agentIds = await agentIdsOf(tx, companyId, fn);
     await closeWorkWithin(tx, companyId, [fn.id], agentIds, by);
+    await tx.delete(workProducts).where(and(eq(workProducts.companyId, companyId), eq(workProducts.businessFunctionId, fn.id)));
     await tx.delete(routines).where(and(eq(routines.companyId, companyId), eq(routines.businessFunctionId, fn.id)));
     for (const pipelineId of await pipelineIdsOf(tx, companyId, fn)) {
       const documentIds = await deleteDocumentsByOwner(tx, companyId, "pipeline", pipelineId);

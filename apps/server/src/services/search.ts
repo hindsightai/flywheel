@@ -20,7 +20,7 @@ function likePattern(q: string): string {
 /**
  * Search over the four things a person looks for by name: tasks, deliverables, documents and agents.
  *
- * A deliverable is a task with a deliverable type. Its result kind is `work_item`. Every other task is a task. Each kind
+ * A task of a work product is a deliverable. Its result kind is `work_item`. Every other task is a task. Each kind
  * matches on its title or name, and on its identifier when it has one. A document also matches on its
  * key and its current body. A document carries its owner, because the page that shows a document is the page of
  * its owner.
@@ -38,13 +38,13 @@ export function createSearchService(deps: SearchServiceDeps) {
       db
         .select({ id: tasks.id, title: tasks.title, identifier: tasks.identifier })
         .from(tasks)
-        .where(and(eq(tasks.companyId, companyId), isNull(tasks.deliverableTypeId), matches))
+        .where(and(eq(tasks.companyId, companyId), isNull(tasks.workProductId), matches))
         .orderBy(sql`${tasks.id} desc`)
         .limit(PER_KIND),
       db
         .select({ id: tasks.id, title: tasks.title, identifier: tasks.identifier })
         .from(tasks)
-        .where(and(eq(tasks.companyId, companyId), isNotNull(tasks.deliverableTypeId), matches))
+        .where(and(eq(tasks.companyId, companyId), isNotNull(tasks.workProductId), matches))
         .orderBy(sql`${tasks.id} desc`)
         .limit(PER_KIND),
       db

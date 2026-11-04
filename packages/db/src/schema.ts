@@ -4536,7 +4536,7 @@ export const deliverableTypes = hos.table(
      * The progress route lists a type with a reason as a change to the team.
      */
     reason: text("reason"),
-    /** The stages one of this type moves through. Null for a type with no stages, such as one declared later. */
+    /** The stages one of this type moves through. Null for a type with no stages, such as one the install did not give a lifecycle. */
     pipelineId: uuid("pipeline_id").references((): AnyPgColumn => pipelines.id, { onDelete: "set null" }),
     createdByKind: actorKind("created_by_kind"),
     createdById: uuid("created_by_id"),
@@ -4783,8 +4783,12 @@ export const facts = hos.table(
     index("facts_measure_read_at_idx").on(t.measureId, t.readAt.desc()),
     index("facts_function_read_at_idx").on(t.businessFunctionId, t.readAt.desc()),
     actorPair("facts_recorded_by_pair", t.recordedByKind, t.recordedById),
-    /** Part 4: one reading per deliverable, measure and read time. A retry of the same reading is refused. */
-    uniqueIndex("facts_task_measure_read_at_unique").on(t.taskId, t.measureId, t.readAt).where(sql`${t.taskId} IS NOT NULL`),
+    /**
+     * Part 4: one reading per work product, measure and read time. A retry of the same reading is refused, from
+     * any task of the work product. A reading of a task with no work product is one per task.
+     */
+    uniqueIndex("facts_work_product_measure_read_at_unique").on(t.workProductId, t.measureId, t.readAt).where(sql`${t.workProductId} IS NOT NULL`),
+    uniqueIndex("facts_task_measure_read_at_unique").on(t.taskId, t.measureId, t.readAt).where(sql`${t.taskId} IS NOT NULL AND ${t.workProductId} IS NULL`),
   ],
 );
 

@@ -1,6 +1,6 @@
 import { and, asc, eq } from "drizzle-orm";
-import { agents, businessFunctions, newId, pipelineStages, rules, tasks } from "@hindsight-os/db";
-import { TaskCreate, TaskPatch } from "@hindsight-os/shared";
+import { agents, businessFunctions, newId, pipelineStages, rules, tasks, workProducts } from "@hindsight-os/db";
+import { TaskCreate } from "@hindsight-os/shared";
 import { aWorkProduct, createCompany, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 import { deliverableTypesOfTeam, functionOfTask, scopeOfCall, workProductOfTask } from "./function-of-task";
@@ -82,7 +82,7 @@ describe("the function a task works for", () => {
   /**
    * Task 6.6, B14: the function's counts, as the server takes them.
    *
-   * Three battlecard tasks are done. The setup tasks of the install are not battlecards, so the count is three.
+   * Three battlecards went out. The setup tasks of the install are not battlecards, so the count is three.
    */
   it("carries the counts the server takes for the function", async () => {
     const operator = { kind: "user", id: ctx.operator.id } as const;
@@ -90,16 +90,16 @@ describe("the function a task works for", () => {
     const [fn] = await ctx.db.select().from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
     const found = await functionOfTask(ctx.db, companyId, (await firstTaskOf(made.businessFunctionId))!);
     const battlecard = found!.deliverables[0]!.id;
-    // The counts still read the type on the task until Task 7 of the work products plan moves them to work products.
+    // The send-out is written on the row. The moves that send a card out are tested in `work-products.test.ts`.
     for (const title of ["Paperclip", "Letta", "Zep"]) {
-      const card = await ctx.services.tasks.create(companyId, TaskCreate.parse({ title, businessFunctionId: fn!.id }), operator);
-      await ctx.db.update(tasks).set({ deliverableTypeId: battlecard, fields: { competitor: title, "what-changed": "Pricing" } }).where(eq(tasks.id, card.id));
-      await ctx.services.tasks.patch(companyId, card.id, TaskPatch.parse({ status: "done" }), operator);
+      const { workProduct } = await aWorkProduct(ctx, companyId, { functionId: fn!.id, typeId: battlecard, title, fields: { competitor: title, "what-changed": "Pricing" } });
+      await ctx.db.update(workProducts).set({ sentOutAt: new Date() }).where(eq(workProducts.id, workProduct.id));
     }
     const again = await functionOfTask(ctx.db, companyId, (await firstTaskOf(made.businessFunctionId))!);
     expect(again?.counts).toEqual([
       { name: "Battlecards published", value: 3, unit: "count" },
-      { name: "Battlecards approved with no change", value: 0, unit: "percent" },
+      // None of the three went back a stage, so all three went out with no change asked.
+      { name: "Battlecards approved with no change", value: 100, unit: "percent" },
       { name: "Days from a change to a published card", value: 0, unit: "count" },
     ]);
   });

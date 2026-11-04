@@ -9,9 +9,9 @@ import { findDeliverableType, findFunction } from "../repos/business-functions";
 import { findCompanyById, type CompanyRow } from "../repos/companies";
 import type { DocumentRow, RevisionRow } from "../repos/documents";
 import { agentRanOnTask } from "../repos/runs";
-import { countActivityMarked } from "../repos/task-activity";
 import { findTask, type TaskRow } from "../repos/tasks";
 import { findUserById } from "../repos/users";
+import { findWorkProduct } from "../repos/work-products";
 import type { OrganizationBanks } from "../slots/banks";
 import { identityFieldOf } from "./deliverable-fields";
 
@@ -162,19 +162,25 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     return fn ? [`fn:${fn.slug}`] : [];
   }
 
-  /** The identity field of a deliverable task and the value it holds, or null. `tag` is `<field>:<value lowercased>`. */
-  async function identityOf(companyId: string, task: TaskRow): Promise<{ field: string; value: string; tag: string } | null> {
-    if (!task.deliverableTypeId) return null;
-    const type = await findDeliverableType(db, companyId, task.deliverableTypeId);
+  /** The identity field of a work product and the value it holds, or null. `tag` is `<field>:<value lowercased>`. */
+  async function identityOfWork(companyId: string, work: { typeId: string; fields: Record<string, unknown> }): Promise<{ field: string; value: string; tag: string } | null> {
+    const type = await findDeliverableType(db, companyId, work.typeId);
     if (!type) return null;
     const field = await identityFieldOf(db, companyId, type);
-    const value = field ? task.fields[field] : undefined;
+    const value = field ? work.fields[field] : undefined;
     if (!field || (typeof value !== "string" && typeof value !== "number") || String(value).trim() === "") return null;
     const text = String(value).trim();
     return { field, value: text, tag: `${field}:${text.toLowerCase()}` };
   }
 
-  /** `<identity field>:<value lowercased>` for a deliverable task whose identity field holds a value. */
+  /** The identity of the work product a task works on, or null for a task of none. */
+  async function identityOf(companyId: string, task: TaskRow): Promise<{ field: string; value: string; tag: string } | null> {
+    if (!task.workProductId) return null;
+    const workProduct = await findWorkProduct(db, companyId, task.workProductId);
+    return workProduct ? identityOfWork(companyId, workProduct) : null;
+  }
+
+  /** `<identity field>:<value lowercased>` for a task whose work product's identity field holds a value. */
   async function entityOf(companyId: string, task: TaskRow): Promise<string[]> {
     const identity = await identityOf(companyId, task);
     return identity ? [identity.tag] : [];
@@ -311,18 +317,18 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     },
 
     /**
-     * Part 5, Task 5.5: the first deliverable for an identity value creates "What we know about <value>".
+     * Part 5, Task 5.5: the first work product for an identity value creates "What we know about <value>".
      *
      * The id is `entity-<function id>-<value>`. The tags are `fn:<function slug>` and `<field>:<value>`, and each
-     * event of a deliverable carries both. A later deliverable for the same value finds the model and creates
-     * nothing. A Hindsight failure is logged and never fails the task.
+     * event of a task of the work product carries both. A later work product for the same value finds the model
+     * and creates nothing. A Hindsight failure is logged and never fails the create.
+     *
+     * The work product create calls this inside its transaction, so this reads only the type and the function.
      */
-    async createEntityModel(companyId: string, taskId: string): Promise<void> {
+    async createEntityModel(companyId: string, work: { functionId: string; typeId: string; fields: Record<string, unknown> }): Promise<void> {
       try {
-        const [company, task] = await Promise.all([findCompanyById(db, companyId), findTask(db, companyId, taskId)]);
-        if (!company || !task?.businessFunctionId) return;
-        const [identity, fn] = await Promise.all([identityOf(companyId, task), findFunction(db, companyId, task.businessFunctionId)]);
-        if (!identity || !fn) return;
+        const [company, identity, fn] = await Promise.all([findCompanyById(db, companyId), identityOfWork(companyId, work), findFunction(db, companyId, work.functionId)]);
+        if (!company || !identity || !fn) return;
         await ensureModel(company, {
           id: entityModelId(fn.id, identity.value),
           name: `What we know about ${identity.value}`,
@@ -332,7 +338,7 @@ export function createMemoryService(deps: MemoryServiceDeps) {
           trigger: { refreshAfterConsolidation: true },
         });
       } catch (err) {
-        log.warn("the entity model was not created", { companyId, taskId, error: errorOf(err) });
+        log.warn("the entity model was not created", { companyId, functionId: work.functionId, typeId: work.typeId, error: errorOf(err) });
       }
     },
 
@@ -473,23 +479,35 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     },
 
     /**
-     * A deliverable went out: `deliverable:<task id>:v<n>`, where n counts the times this task went out.
+     * A work product went out: `deliverable:<work product id>`. A work product goes out once.
      *
-     * The content is the task's title, its fields and its resolution. It runs after the commit, so the count
-     * includes this send-out.
+     * The content is the work product's title and fields, and the resolution of the task that sent it out. With a
+     * task, the event carries the task's tags. With none, it carries the function's tag and the identity value. It
+     * runs after the commit. `taskId` alone names the work product of that task.
      */
-    async retainPublished(companyId: string, taskId: string): Promise<void> {
+    async retainPublished(companyId: string, ref: { workProductId?: string; taskId?: string | null }): Promise<void> {
       try {
-        const task = await findTask(db, companyId, taskId);
-        if (!task) return;
-        const n = Math.max(1, await countActivityMarked(db, companyId, taskId, "sentOut"));
-        const fields = Object.entries(task.fields)
+        const task = ref.taskId ? await findTask(db, companyId, ref.taskId) : null;
+        const workProductId = ref.workProductId ?? task?.workProductId ?? null;
+        const workProduct = workProductId ? await findWorkProduct(db, companyId, workProductId) : null;
+        if (!workProduct?.sentOutAt) return;
+        const fields = Object.entries(workProduct.fields)
           .filter(([, value]) => value !== null && value !== undefined && value !== "")
           .map(([name, value]) => `${name}: ${typeof value === "string" ? cut(value, 500) : JSON.stringify(value)}`);
-        const content = [`${task.identifier} went out: ${task.title}`, ...fields, ...(task.resolution ? ["", cut(task.resolution)] : [])].join("\n");
-        await retainTaskEvent({ companyId, taskId, documentId: `deliverable:${taskId}:v${n}`, kind: "published", content, context: `deliverable ${task.identifier} went out (version ${n})` });
+        const content = [`${workProduct.title} went out${task ? ` with ${task.identifier}` : ""}.`, ...fields, ...(task?.resolution ? ["", cut(task.resolution)] : [])].join("\n");
+        const event = { documentId: `deliverable:${workProduct.id}`, kind: "published" as const, content, context: `${workProduct.title} went out` };
+        if (task) {
+          await retainTaskEvent({ companyId, taskId: task.id, ...event });
+          return;
+        }
+        const company = await findCompanyById(db, companyId);
+        if (!company) return;
+        const team = await teamTagOf(db, companyId, workProduct.businessFunctionId);
+        const identity = await identityOfWork(companyId, workProduct);
+        const entities = identity ? [identity.tag] : [];
+        await retainEvent({ company, ...event, tags: ["company", ...team, ...entities], scopes: [["company"], ...team.map((tag) => [tag])], entities, timestamp: workProduct.sentOutAt.toISOString() });
       } catch (err) {
-        log.warn("retain published skipped", { companyId, taskId, error: errorOf(err) });
+        log.warn("retain published skipped", { companyId, ...ref, error: errorOf(err) });
       }
     },
 

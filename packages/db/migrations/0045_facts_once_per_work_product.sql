@@ -1,0 +1,4 @@
+-- A reading is once per work product, measure and read time. A task with no work product keeps its own rule.
+DROP INDEX "hindsight_os"."facts_task_measure_read_at_unique";--> statement-breakpoint
+CREATE UNIQUE INDEX "facts_work_product_measure_read_at_unique" ON "hindsight_os"."facts" USING btree ("work_product_id","measure_id","read_at") WHERE "hindsight_os"."facts"."work_product_id" IS NOT NULL;--> statement-breakpoint
+CREATE UNIQUE INDEX "facts_task_measure_read_at_unique" ON "hindsight_os"."facts" USING btree ("task_id","measure_id","read_at") WHERE "hindsight_os"."facts"."task_id" IS NOT NULL AND "hindsight_os"."facts"."work_product_id" IS NULL;

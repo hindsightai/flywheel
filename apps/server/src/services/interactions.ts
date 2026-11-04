@@ -523,7 +523,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         void deps.memory.createPersonModel(companyId, by.id);
       }
       const effect = (row.payload as unknown as ApprovePayload).effect;
-      if (outcome.sentOut && effect?.kind === "send_out") void deps.memory.retainPublished(companyId, effect.taskId);
+      if (outcome.sentOut && effect?.kind === "send_out") void deps.memory.retainPublished(companyId, { taskId: effect.taskId });
     }
     return decided;
   }

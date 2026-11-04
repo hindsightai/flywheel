@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
-import { deliverableTypes, facts, tasks } from "@hindsight-os/db";
+import { facts, newId, workProductActivity, workProducts } from "@hindsight-os/db";
 import { MeasureDefine, TaskCreate, TaskPatch, type MeasureDefineInput } from "@hindsight-os/shared";
-import { createBusinessFunction, createCompany, createTeam, hireAgent, UNKNOWN_ID } from "../test/fixtures";
+import { aWorkProduct, createBusinessFunction, createCompany, createTeam, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -36,19 +36,23 @@ const videoViews = (over: Partial<MeasureDefineInput> = {}): MeasureDefineInput 
 /** Through the shape the route parses, so a test gets the defaults a request would get. */
 const define = (over: Partial<MeasureDefineInput> = {}) => ctx.services.facts.define(companyId, functionId, MeasureDefine.parse(videoViews(over)));
 
-/** One task, for the count `recount` takes from our own rows. A type alone names its function. */
-const taskIn = (title: string, work: { businessFunctionId?: string; deliverableTypeId?: string }) => TaskCreate.parse({ title, ...work });
+/** One task of a function, for the counts that leave it out. */
+const taskIn = (title: string, work: { businessFunctionId?: string }) => TaskCreate.parse({ title, ...work });
+
+/** One work product of a type. Its type has no stages here, so it opens no task. */
+const aCard = async (functionId: string, typeId: string, title: string) => (await aWorkProduct(ctx, companyId, { functionId, typeId, title })).workProduct;
 
 /**
- * One task that carries a type, as tasks did before work products. The counts still read the type on the task until
- * Task 7 of the work products plan moves them, and a task create refuses a type, so the row is written here.
+ * The work product went out. The moves that send one out are tested in `work-products.test.ts`, so the counts here
+ * write the row. `days` puts the create that many days before the send-out.
  */
-async function typedTask(title: string, typeId: string, actor: Parameters<typeof ctx.services.tasks.create>[2]) {
-  const [type] = await ctx.db.select({ functionId: deliverableTypes.businessFunctionId }).from(deliverableTypes).where(eq(deliverableTypes.id, typeId));
-  const task = await ctx.services.tasks.create(companyId, taskIn(title, { businessFunctionId: type!.functionId }), actor);
-  await ctx.db.update(tasks).set({ deliverableTypeId: typeId }).where(eq(tasks.id, task.id));
-  return task;
+async function sendOut(id: string, days = 0) {
+  const sentOutAt = new Date();
+  await ctx.db.update(workProducts).set({ sentOutAt, createdAt: new Date(sentOutAt.getTime() - days * 86_400_000) }).where(eq(workProducts.id, id));
 }
+
+/** A change asked: the work product went back a stage once. */
+const sendBack = (id: string) => ctx.db.insert(workProductActivity).values({ id: newId(), companyId, workProductId: id, kind: "sent_back", note: "Name the price." });
 
 /** A function with one deliverable type, and the type's id. */
 async function aFunctionWithADeliverable(key: string, label: string) {
@@ -145,20 +149,20 @@ describe("recording a fact", () => {
       shorts.functionId,
       MeasureDefine.parse({ key: "work-items-resolved", name: "Work items resolved", unit: "count", source: "count", from: "our own work items", origin: null, readAtClock: null }),
     );
-    const first = await typedTask("Publish the Tuesday short", shorts.typeId, operator);
-    await typedTask("Publish the Wednesday short", shorts.typeId, operator);
-    await markDone(first.id, operator);
+    const first = await aCard(shorts.functionId, shorts.typeId, "The Tuesday short");
+    await aCard(shorts.functionId, shorts.typeId, "The Wednesday short");
+    await sendOut(first.id);
     const fact = await ctx.services.facts.recount(companyId, measure.id);
-    // One of the two deliverable tasks is done, and nobody is behind the number: the server counted it.
+    // One of the two work products went out, and nobody is behind the number: the server counted it.
     expect(fact).toMatchObject({ measureId: measure.id, value: 1, source: "count", recordedBy: null });
   });
 
   /**
-   * A function that declares a deliverable type counts only tasks of that type.
+   * A function counts only the work products of a type it sends out.
    *
-   * Setup questions are done tasks of the function too. They are not battlecards, so they do not count.
+   * Setup questions are done tasks of the function. They are not battlecards, so they do not count.
    */
-  it("counts only the done tasks of a declared deliverable type", async () => {
+  it("counts only the work products of a deliverable type that went out", async () => {
     const team = await createTeam(ctx, companyId, { name: "Sales", slug: "sales" });
     const watching = await createBusinessFunction(ctx, companyId, {
       teamId: team.id,
@@ -176,23 +180,20 @@ describe("recording a fact", () => {
       const question = await ctx.services.tasks.create(companyId, taskIn(title, { businessFunctionId: watching.id }), operator);
       await markDone(question.id, operator);
     }
-    for (const title of ["Paperclip", "Acme", "Globex"]) {
-      const card = await typedTask(title, battlecard, operator);
-      await markDone(card.id, operator);
-    }
+    for (const title of ["Paperclip", "Acme", "Globex"]) await sendOut((await aCard(watching.id, battlecard, title)).id);
     // A battlecard still open is not counted.
-    await typedTask("Initech", battlecard, operator);
+    await aCard(watching.id, battlecard, "Initech");
     expect(await ctx.services.facts.recount(companyId, measure.id)).toMatchObject({ value: 3, source: "count" });
   });
 
   /**
-   * The share of the type's send-out requests a person approved with no change asked.
+   * The share of the type's sent-out work products that went out with no change asked.
    *
-   * Three cards go to the person. One is approved at once. One is sent back for a change and then approved.
-   * One still waits, so it is not in the share. One of the two approvals had no change asked: the share is half.
+   * Three cards are out. One went out at once. One was sent back for a change and then went out. One went back and
+   * still waits, so it is not in the share. One of the two that went out had no change asked: the share is half.
    * The old "no human touch" key reads the same count, so a function picked before the rename still counts.
    */
-  it("counts the share of approvals a person approved with no change asked", async () => {
+  it("counts the share of sent-out work products that went out with no change asked", async () => {
     const team = await createTeam(ctx, companyId, { name: "Sales", slug: "sales" });
     const watching = await createBusinessFunction(ctx, companyId, {
       teamId: team.id,
@@ -205,44 +206,33 @@ describe("recording a fact", () => {
       ctx.services.facts.define(companyId, watching.id, MeasureDefine.parse({ key, name, unit: "percent", source: "count", from: "battlecard rows", origin: null, readAtClock: null }));
     const renamed = await share("battlecards-approved-with-no-change", "Battlecards approved with no change");
     const old = await share("battlecards-published-with-no-human-touch", "Battlecards published with no human touch");
-    const hired = (await hireAgent(ctx, companyId, { role: "general", name: "Writer" })) as { id: string };
-    const writer = { kind: "agent", id: hired.id } as const;
-    const sendToThePerson = async (title: string) => {
-      const card = await typedTask(title, battlecard, writer);
-      return ctx.db.transaction((tx) => ctx.services.interactions.requestApprovalWithin(tx, companyId, card.id, { title: `Send out: ${card.identifier}`, effect: { kind: "send_out", taskId: card.id } }, writer));
-    };
-    const clean = await sendToThePerson("Paperclip");
-    const changed = await sendToThePerson("Acme");
-    await sendToThePerson("Globex");
-    await ctx.services.interactions.accept(companyId, clean.id, {}, operator);
-    await ctx.services.interactions.requestChange(companyId, changed.id, { note: "Name the price." }, operator);
-    await ctx.db.transaction((tx) => ctx.services.interactions.reopenWithin(tx, companyId, changed.id));
-    await ctx.services.interactions.accept(companyId, changed.id, {}, operator);
+    const clean = await aCard(watching.id, battlecard, "Paperclip");
+    const changed = await aCard(watching.id, battlecard, "Acme");
+    const waiting = await aCard(watching.id, battlecard, "Globex");
+    await sendOut(clean.id);
+    await sendBack(changed.id);
+    await sendOut(changed.id);
+    await sendBack(waiting.id);
     expect(await ctx.services.facts.recount(companyId, renamed.id)).toMatchObject({ value: 50, source: "count", recordedBy: null });
     expect(await ctx.services.facts.recount(companyId, old.id)).toMatchObject({ value: 50, source: "count" });
   });
 
   /**
-   * The median days from creating a deliverable task to marking it done. One deal that took a month leaves it
-   * where it is.
+   * The median days from creating a work product to sending it out. One deal that took a month leaves it where it is.
    *
    * The dates are written straight onto the rows, because the service stamps both of them with the clock and a
    * test cannot wait two days.
    */
-  it("counts the median days from creating a deliverable task to marking it done", async () => {
+  it("counts the median days from creating a work product to sending it out", async () => {
     const invoices = await aFunctionWithADeliverable("invoice", "Invoice");
     const measure = await ctx.services.facts.define(
       companyId,
       invoices.functionId,
       MeasureDefine.parse({ key: "days-from-close-to-cash", name: "Days from close to cash", unit: "count", source: "count", from: "deal rows", origin: null, readAtClock: null }),
     );
-    const day = 86_400_000;
-    for (const [index, days] of [2, 10, 30].entries()) {
-      const filed = await typedTask(`Invoice 204${index}`, invoices.typeId, operator);
-      await markDone(filed.id, operator);
-      const createdAt = new Date(Date.now() - days * day);
-      await ctx.db.update(tasks).set({ createdAt, completedAt: new Date(createdAt.getTime() + days * day) }).where(eq(tasks.id, filed.id));
-    }
+    for (const [index, days] of [2, 10, 30].entries()) await sendOut((await aCard(invoices.functionId, invoices.typeId, `Invoice 204${index}`)).id, days);
+    // A work product still open has no send-out, so it is not in the median.
+    await aCard(invoices.functionId, invoices.typeId, "Invoice 2049");
     expect(await ctx.services.facts.recount(companyId, measure.id)).toMatchObject({ value: 10, source: "count" });
   });
 

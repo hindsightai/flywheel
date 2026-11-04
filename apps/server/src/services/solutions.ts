@@ -638,7 +638,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     // Every agent the install hires works for this function. A team may hold several functions.
     if (agentIds.length > 0) await tx.update(agentRows).set({ businessFunctionId }).where(and(eq(agentRows.companyId, companyId), inArray(agentRows.id, agentIds)));
     await deps.pipelines.setPipelineFunctionWithin(tx, companyId, pipeline.id, businessFunctionId);
-    // The lifecycle type moves through the steps. A type declared later has no stages until somebody gives it some.
+    // The lifecycle type moves through the steps. A type declared later gets its own stages, Open and Done.
     const lifecycleKey = lifecycleTypeKeyOf(solution);
     if (lifecycleKey) await tx.update(typeRows).set({ pipelineId: pipeline.id }).where(and(eq(typeRows.companyId, companyId), eq(typeRows.businessFunctionId, businessFunctionId), eq(typeRows.key, lifecycleKey)));
 
