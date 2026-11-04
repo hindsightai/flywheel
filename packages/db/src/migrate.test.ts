@@ -364,8 +364,10 @@ describe("0001 teams, business functions, their types and their promises", () =>
     expect(await columnNames("deliverable_types")).toEqual(expect.arrayContaining(["key", "label", "fields", "completed_by", "max_bytes", "is_deliverable"]));
   });
 
-  it("links a task to its function, its type and its stage", async () => {
-    expect(await columnNames("tasks")).toEqual(expect.arrayContaining(["business_function_id", "deliverable_type_id", "stage_id"]));
+  it("links a task to its function and its work product, and the work product carries the stage", async () => {
+    expect(await columnNames("tasks")).toEqual(expect.arrayContaining(["business_function_id", "work_product_id", "work_product_stage_id"]));
+    for (const gone of ["deliverable_type_id", "stage_id", "entered_stage_at"]) expect(await columnNames("tasks")).not.toContain(gone);
+    expect(await columnNames("work_products")).toEqual(expect.arrayContaining(["type_id", "stage_id", "entered_stage_at"]));
     expect(await columnNames("pipelines")).toEqual(expect.arrayContaining(["business_function_id"]));
     expect(await columnNames("pipelines")).not.toContain("next_case_number");
     expect(await columnNames("companies")).not.toContain("next_case_number");

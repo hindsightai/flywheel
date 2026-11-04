@@ -506,7 +506,8 @@ describe("a task and its work product", () => {
     const { workProduct } = await aCard();
     const { res, body } = await post({ title: "Check the Mem0 pricing", workProductId: workProduct.id });
     expect(res.status, JSON.stringify(body)).toBe(201);
-    expect(body).toMatchObject({ workProductId: workProduct.id, workProductStageId: stages.get("draft"), businessFunctionId: functionId, deliverableTypeId: null, stageId: null });
+    expect(body).toMatchObject({ workProductId: workProduct.id, workProductStageId: stages.get("draft"), businessFunctionId: functionId });
+    for (const key of ["deliverableTypeId", "stageId", "enteredStageAt"]) expect(body).not.toHaveProperty(key);
     const read = await (await ctx.request("GET", `${base()}/${body.id}`)).json();
     expect(read).toMatchObject({ workProductId: workProduct.id, workProductStageId: stages.get("draft") });
   });

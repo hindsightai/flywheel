@@ -52,13 +52,8 @@ const taskShape = {
   routineRunId: Id.nullable(),
   /** Part 3: the business function this work belongs to. Null for a task under no function. */
   businessFunctionId: Id.nullable(),
-  /** Retired: the work product carries the type. Null on every new task. Task 9 drops it. */
-  deliverableTypeId: Id.nullable(),
   /** The values of the type's fields. Empty for a task with no type. */
   fields: TaskFields,
-  /** Retired: the work product carries the stage. Null on every new task. Task 9 drops it. */
-  stageId: Id.nullable(),
-  enteredStageAt: z.iso.datetime().nullable(),
   /** The work product this task is a step of. Null for a one-off task. */
   workProductId: Id.nullable(),
   /** The stage the work product was in when this task was created: the stage the task serves. */
@@ -210,7 +205,7 @@ export const TaskListQuery = z.object({
    */
   hideRoutineRuns: z.coerce.boolean().optional(),
   routineRunsOnly: z.coerce.boolean().optional(),
-  /** Part 3: only the tasks of one function, or of one deliverable type. */
+  /** Part 3: only the tasks of one function, or the tasks of the work products of one deliverable type. */
   businessFunctionId: Id.optional(),
   deliverableTypeId: Id.optional(),
   /** Only the tasks that belong to a business function. The team screens read every one of them. */

@@ -496,13 +496,8 @@ export const tasks = hos.table(
     routineRunId: uuid("routine_run_id"),
     /** Part 3: the business function this work belongs to. Null for a task under no function. */
     businessFunctionId: uuid("business_function_id").references((): AnyPgColumn => businessFunctions.id, { onDelete: "set null" }),
-    /** Part 3: the declared type of this work. A task whose type is a deliverable type is a deliverable. */
-    deliverableTypeId: uuid("deliverable_type_id").references((): AnyPgColumn => deliverableTypes.id, { onDelete: "set null" }),
     /** The values of the type's fields. Checked against the type's field list on every write. */
     fields: jsonb("fields").$type<Record<string, unknown>>().notNull().default({}),
-    /** The stage of the function's pipeline the task is in. Null for a task in no stage. */
-    stageId: uuid("stage_id").references((): AnyPgColumn => pipelineStages.id, { onDelete: "set null" }),
-    enteredStageAt: tz("entered_stage_at"),
     /** The party outside the organization this work waits on, and when the wait began. */
     waitingOn: text("waiting_on"),
     waitingSince: tz("waiting_since"),
@@ -538,7 +533,6 @@ export const tasks = hos.table(
     unique("tasks_company_identifier_unique").on(t.companyId, t.identifier),
     index("tasks_company_work_product_idx").on(t.companyId, t.workProductId),
     index("tasks_company_function_idx").on(t.companyId, t.businessFunctionId),
-    index("tasks_company_type_idx").on(t.companyId, t.deliverableTypeId),
     /** A party and a time, or neither. A party with no time cannot be sorted by how long it waited. */
     check("tasks_waiting_shape", sql`(${t.waitingOn} is null) = (${t.waitingSince} is null)`),
     index("tasks_company_status_idx").on(t.companyId, t.status),

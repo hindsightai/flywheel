@@ -26,11 +26,7 @@ export function toTask(row: TaskRow): Task {
     blockedReason: toBlockedReason(row.blockedReasonCode, row.blockedReasonParams, row.blockedSince),
     routineRunId: row.routineRunId,
     businessFunctionId: row.businessFunctionId,
-    // Spec 2026-11-03: a task has no type and no stage. The work product carries both. Task 9 drops the keys.
-    deliverableTypeId: null,
     fields: row.fields,
-    stageId: null,
-    enteredStageAt: null,
     workProductId: row.workProductId,
     workProductStageId: row.workProductStageId,
     waitingOn: row.waitingOn,
@@ -116,7 +112,7 @@ export interface TaskFilter {
   /** P6b W10: leave out, or keep only, the tasks a routine materialised. */
   hideRoutineRuns?: boolean;
   routineRunsOnly?: boolean;
-  /** Part 3: only the tasks of one function, or of one deliverable type. */
+  /** Part 3: only the tasks of one function, or the tasks of the work products of one deliverable type. */
   businessFunctionId?: string;
   deliverableTypeId?: string;
   /** Only the tasks that belong to a business function. */

@@ -223,8 +223,6 @@ export const invoice = (overrides: Partial<Task> = {}): Task =>
     identifier: "CASH-114",
     title: "Invoice 2041 to Trellis Foods",
     businessFunctionId: functionIds.invoices,
-    deliverableTypeId: typeIds.invoice,
-    enteredStageAt: "2026-10-21T09:00:00.000Z",
     waitingOn: "Trellis Foods accounts payable",
     waitingSince: "2026-10-20T09:00:00.000Z",
     ...overrides,
@@ -237,14 +235,13 @@ export const deliverable = (overrides: Partial<Task> = {}): Task =>
     identifier: "MEDA-387",
     title: "Ford's $5 day came with home inspectors",
     businessFunctionId: functionIds.shorts,
-    deliverableTypeId: typeIds.shortVideo,
     status: "done",
     completedAt: at,
     ...overrides,
   });
 
 export const workProduct = (overrides: Partial<Task> = {}): Task =>
-  workTask({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f32", identifier: "MEDA-388", title: "Fact sheet for the Ford video", businessFunctionId: functionIds.shorts, deliverableTypeId: typeIds.factSheet, ...overrides });
+  workTask({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f32", identifier: "MEDA-388", title: "Fact sheet for the Ford video", businessFunctionId: functionIds.shorts, ...overrides });
 
 /** The `approve` request a rule opened to hold the Ford video before it goes out. Still pending. */
 export const sendOutRequest = (overrides: Partial<TaskInteraction> = {}): TaskInteraction =>
