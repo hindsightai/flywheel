@@ -98,6 +98,7 @@ import { connectionReachRoutes } from "./routes/connection-reach";
 import { secretRoutes } from "./routes/secrets";
 import { supervisorRoutes } from "./routes/supervisor";
 import { taskRoutes } from "./routes/tasks";
+import { workProductRoutes } from "./routes/work-products";
 import { toolApplicationRoutes } from "./routes/tool-applications";
 import { toolActionRequestRoutes } from "./routes/tool-action-requests";
 import { toolAuditRoutes } from "./routes/tool-audit";
@@ -804,7 +805,7 @@ function selfHostedBrowserHost(config: Config, log: Logger, dataDir: string): Lo
 }
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, waiting, teams, businessFunctions, functionRemoval, progress, facts, memory, kpis, rules, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, trust, interactions, bus, runs, costs, budgets, agents, agentApi, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime } = services;
+  const { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, waiting, teams, businessFunctions, functionRemoval, progress, facts, memory, kpis, rules, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, trust, interactions, bus, runs, costs, budgets, agents, agentApi, projects, tasks, workProducts, documents, environments, inbox, overview, activity, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -882,6 +883,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", routineRoutes({ routines, currentActor, fireLimit: routineFireLimit }));
   app.route("/", annotationRoutes({ annotations, currentActor, principal }));
   app.route("/", pipelineRoutes({ pipelines, currentActor, principal }));
+  app.route("/", workProductRoutes({ workProducts, currentActor }));
   app.route("/", waitingRoutes({ waiting, principal }));
   app.route("/", skillRoutes({ skills: skillsService, currentActor, principal }));
   app.route("/", pluginRoutes({ db: deps.db, plugins: pluginsService, principal }));

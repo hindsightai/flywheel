@@ -1,10 +1,11 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
-import type { Actor, DeliverableField, Task } from "@hindsight-os/shared";
+import type { Actor, DeliverableField, Task, WorkProductCreate, WorkProductDetail, WorkProductFact, WorkProductListItem, WorkProductListQuery, WorkProductMove, WorkProductPatch } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findDeliverableType, type DeliverableTypeRow } from "../repos/business-functions";
 import type { TaskRow } from "../repos/tasks";
+import * as reads from "../repos/work-product-reads";
 import * as repo from "../repos/work-products";
 import { validateTaskFields } from "./deliverable-fields";
 import { reach } from "./milestones";
@@ -70,6 +71,14 @@ const TITLE_MAX = 200;
 const actorOf = (by: RequestActor | null): Actor | null => (by ? { kind: by.kind, id: by.id } : null);
 
 const isOut = (row: repo.WorkProductRow) => row.sentOutAt !== null || row.closedAt !== null;
+
+const iso = (at: Date | null) => (at ? at.toISOString() : null);
+
+type FactRow = Awaited<ReturnType<typeof reads.factsOfWorkProducts>>[number];
+const toFact = (row: FactRow): WorkProductFact => ({ id: row.id, measureId: row.measureId, measureKey: row.measureKey, measureName: row.measureName, value: row.value, readAt: row.readAt.toISOString(), taskId: row.taskId });
+
+/** How many facts a list item carries. */
+const LATEST_FACTS = 3;
 
 /** The stages that follow `stageId` along a transition, later in the order. An edge to an earlier stage is a send-back. */
 function forwardOf(graph: Graph, stageId: string): repo.StageRow[] {
@@ -188,7 +197,175 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
     return { workProduct: step.workProduct, type: step.type, graph: step.graph, next: step.forward[0]! };
   }
 
-  return {
+  /**
+   * The list items for these rows: task counts, the task worked on now, the flags and the newest facts. A fixed
+   * number of queries for any number of rows.
+   */
+  async function itemsOf(tx: Executor, companyId: string, rows: reads.WorkProductListRow[], factsPer: number | null) {
+    const ids = rows.map((row) => row.workProduct.id);
+    const taskRows = await reads.tasksOfWorkProducts(tx, companyId, ids);
+    const openTasks = taskRows.filter((task) => reads.isOpen(task.status));
+    const [waiting, running, factRows] = await Promise.all([
+      reads.tasksWaitingOnPerson(tx, companyId, openTasks),
+      reads.runningOnTasks(tx, companyId, openTasks.map((task) => task.id)),
+      reads.factsOfWorkProducts(tx, companyId, ids, factsPer),
+    ]);
+    const taskById = new Map(taskRows.map((task) => [task.id, task]));
+    const items = rows.map((row): WorkProductListItem => {
+      const wp = row.workProduct;
+      const mine = taskRows.filter((task) => task.workProductId === wp.id);
+      const open = mine.filter((task) => reads.isOpen(task.status));
+      // Newest run first, so the first one of this work product is the one that started last.
+      const run = running.find((entry) => entry.taskId !== null && taskById.get(entry.taskId)?.workProductId === wp.id);
+      const runTask = run?.taskId ? taskById.get(run.taskId) : undefined;
+      return {
+        id: wp.id,
+        companyId: wp.companyId,
+        title: wp.title,
+        fields: wp.fields,
+        function: row.fn,
+        type: { id: row.type.id, key: row.type.key, label: row.type.label, isDeliverable: row.type.isDeliverable },
+        stage: row.stage,
+        enteredStageAt: iso(wp.enteredStageAt),
+        sentOutAt: iso(wp.sentOutAt),
+        closedAt: iso(wp.closedAt),
+        source: wp.source as WorkProductListItem["source"],
+        createdAt: wp.createdAt.toISOString(),
+        updatedAt: wp.updatedAt.toISOString(),
+        tasks: { done: mine.filter((task) => task.status === "done").length, total: mine.length, open: open.length },
+        workingNow:
+          run && runTask
+            ? { agent: { id: run.agentId, name: run.agentName }, task: { id: runTask.id, identifier: runTask.identifier, title: runTask.title }, since: (run.startedAt ?? run.createdAt).toISOString() }
+            : null,
+        flags: { waitingOnYou: open.some((task) => waiting.has(task.id)), blocked: open.some((task) => task.status === "blocked") },
+        latestFacts: factRows.filter((fact) => fact.workProductId === wp.id).slice(0, LATEST_FACTS).map(toFact),
+      };
+    });
+    return { items, taskRows, waiting, factRows };
+  }
+
+  async function detailWithin(tx: Executor, companyId: string, id: string): Promise<WorkProductDetail> {
+    const [row] = await reads.listWorkProductRows(tx, companyId, {}, 1, id);
+    if (!row) throw new NotFoundError("Work product not found", { workProductId: id });
+    const { items, taskRows, waiting, factRows } = await itemsOf(tx, companyId, [row], null);
+    const item = items[0]!;
+    const activityRows = await repo.listWorkProductActivity(tx, id);
+    const stageIds = [...new Set(activityRows.flatMap((entry) => [entry.fromStageId, entry.toStageId]).filter((stageId): stageId is string => stageId !== null))];
+    const actors = [
+      ...taskRows.flatMap((task) => (task.assigneeKind && task.assigneeId ? [{ kind: task.assigneeKind, id: task.assigneeId }] : [])),
+      ...activityRows.flatMap((entry) => (entry.actorKind && entry.actorId ? [{ kind: entry.actorKind, id: entry.actorId }] : [])),
+    ];
+    const [stages, names, people, artifactRows] = await Promise.all([
+      row.type.pipelineId ? reads.stagesWithOwners(tx, row.type.pipelineId) : Promise.resolve([]),
+      reads.stageNames(tx, stageIds),
+      reads.actorNames(tx, companyId, actors),
+      reads.artifactsOfWorkProduct(tx, companyId, id, taskRows.map((task) => task.id)),
+    ]);
+    const taskById = new Map(taskRows.map((task) => [task.id, task]));
+    const named = (kind: Actor["kind"] | null, actorId: string | null) => (kind && actorId ? { kind, id: actorId, name: people.get(`${kind}:${actorId}`) ?? null } : null);
+    const stageRef = (stageId: string | null) => (stageId ? { id: stageId, name: names.get(stageId) ?? "" } : null);
+    return {
+      ...item,
+      stages,
+      tasks: {
+        ...item.tasks,
+        items: taskRows.map((task) => ({
+          id: task.id,
+          identifier: task.identifier,
+          title: task.title,
+          status: task.status,
+          assignee: named(task.assigneeKind, task.assigneeId),
+          stageId: task.workProductStageId,
+          createdAt: task.createdAt.toISOString(),
+          completedAt: iso(task.completedAt),
+          waitsOnPerson: waiting.has(task.id),
+        })),
+      },
+      activity: [...activityRows].reverse().map((entry) => {
+        const task = entry.taskId ? taskById.get(entry.taskId) : undefined;
+        return {
+          id: entry.id,
+          kind: entry.kind as WorkProductDetail["activity"][number]["kind"],
+          fromStage: stageRef(entry.fromStageId),
+          toStage: stageRef(entry.toStageId),
+          actor: named(entry.actorKind, entry.actorId),
+          task: task ? { id: task.id, identifier: task.identifier } : null,
+          note: entry.note,
+          createdAt: entry.createdAt.toISOString(),
+        };
+      }),
+      artifacts: artifactRows.map((artifact) => ({ id: artifact.id, kind: artifact.kind, title: artifact.title, createdAt: artifact.createdAt.toISOString(), taskId: artifact.taskId })),
+      facts: factRows.map(toFact),
+    };
+  }
+
+  /** A person's or an agent's write through the company routes. The source says which. */
+  const sourceOf = (by: RequestActor): WorkProductSource => (by.kind === "agent" ? "agent" : by.kind === "system" ? "routine" : "person");
+
+  const service = {
+    /** The Work page: work products with their type, stage, task counts, who works on one now, flags and newest facts. */
+    async list(companyId: string, query: WorkProductListQuery): Promise<{ items: WorkProductListItem[] }> {
+      return deps.db.transaction(
+        async (tx) => {
+          const filter: reads.WorkProductFilter = {};
+          if (query.teamId) filter.teamId = query.teamId;
+          if (query.functionId) filter.functionId = query.functionId;
+          if (query.typeId) filter.typeId = query.typeId;
+          if (query.open !== undefined) filter.open = query.open;
+          if (query.sentOut !== undefined) filter.sentOut = query.sentOut;
+          const rows = await reads.listWorkProductRows(tx, companyId, filter, query.limit);
+          return { items: (await itemsOf(tx, companyId, rows, LATEST_FACTS)).items };
+        },
+        { isolationLevel: "repeatable read", accessMode: "read only" },
+      );
+    },
+
+    /** The work product page: the list item, the type's stages, every task, what happened, artifacts and facts. */
+    async get(companyId: string, id: string): Promise<WorkProductDetail> {
+      return deps.db.transaction((tx) => detailWithin(tx, companyId, id), { isolationLevel: "repeatable read", accessMode: "read only" });
+    },
+
+    /** A work product made through the company routes. It starts in its first stage. */
+    async create(companyId: string, input: WorkProductCreate, by: RequestActor): Promise<WorkProductDetail> {
+      return deps.db.transaction(async (tx) => {
+        const { workProduct } = await service.createWithin(tx, { companyId, functionId: input.functionId, typeId: input.typeId, title: input.title, fields: input.fields, source: sourceOf(by), by });
+        return detailWithin(tx, companyId, workProduct.id);
+      });
+    },
+
+    /** A new title or new field values. The fields are checked against the type, as on create. */
+    async patch(companyId: string, id: string, input: WorkProductPatch, by: RequestActor): Promise<WorkProductDetail> {
+      return deps.db.transaction(async (tx) => {
+        const workProduct = await repo.findWorkProduct(tx, companyId, id, { lock: true });
+        if (!workProduct) throw new NotFoundError("Work product not found", { workProductId: id });
+        const changes: repo.WorkProductChanges = {};
+        if (input.title !== undefined) {
+          const title = input.title.trim();
+          if (title === "") throw new ValidationError("A work product needs a title", { field: "title" });
+          if (title !== workProduct.title) changes.title = title;
+        }
+        if (input.fields !== undefined) {
+          const type = await typeOf(tx, companyId, workProduct.typeId);
+          validateTaskFields((type.fields as DeliverableField[] | null) ?? [], input.fields, true);
+          if (JSON.stringify(input.fields) !== JSON.stringify(workProduct.fields)) changes.fields = input.fields;
+        }
+        if (Object.keys(changes).length > 0) {
+          await repo.updateWorkProduct(tx, companyId, id, changes);
+          const changed = [...(changes.title !== undefined ? ["title"] : []), ...(changes.fields !== undefined ? ["fields"] : [])];
+          await repo.insertWorkProductActivity(tx, { companyId, workProductId: id, kind: "fields_changed", toStageId: workProduct.stageId, actor: actorOf(by), note: `Changed ${changed.join(" and ")}` });
+        }
+        return detailWithin(tx, companyId, id);
+      });
+    },
+
+    /** A move through the company routes. Rule 5 decides whether it is allowed. */
+    async move(companyId: string, id: string, input: WorkProductMove, by: RequestActor): Promise<WorkProductDetail> {
+      return deps.db.transaction(async (tx) => {
+        await service.moveWithin(tx, { companyId, workProductId: id, ...(input.stageId ? { toStageId: input.stageId } : {}), ...(input.stageKey ? { toStageKey: input.stageKey } : {}), by, note: input.note ?? null });
+        return detailWithin(tx, companyId, id);
+      });
+    },
+
     /**
      * Rule 8: a new work product. Its fields are checked against its type. It starts in the first stage of the
      * type, and that stage opens its task.
@@ -299,6 +476,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       return step !== null && step.type.isDeliverable && isTerminal(step.graph, step.next);
     },
   };
+  return service;
 }
 
 export type WorkProductService = ReturnType<typeof createWorkProductService>;

@@ -1,0 +1,86 @@
+import { createRoute, OpenAPIHono, type z } from "@hono/zod-openapi";
+import { WorkProductCreate, WorkProductDetail, WorkProductList, WorkProductListQuery, WorkProductMove, WorkProductPatch } from "@hindsight-os/shared";
+import type { CurrentActorResolver } from "../auth/current-actor";
+import type { AppEnv } from "../env";
+import type { WorkProductService } from "../services/work-products";
+import { CompanyIdParam, CompanyScopedIdParam } from "./params";
+import { errorResponse } from "./responses";
+
+export interface WorkProductRouteDeps {
+  workProducts: WorkProductService;
+  currentActor: CurrentActorResolver;
+}
+
+/** Work products: what a function delivers or works. Each one is in one stage of its type. Its tasks are its steps. */
+const tags = ["Work products"];
+const json = <T extends z.ZodType>(description: string, schema: T) => ({ description, content: { "application/json": { schema } } });
+const body = <T extends z.ZodType>(schema: T) => ({ body: { required: true, content: { "application/json": { schema } } } });
+const notFound = errorResponse("Not found");
+
+const r = {
+  list: createRoute({
+    method: "get",
+    path: "/api/v1/companies/{companyId}/work-products",
+    tags,
+    summary: "Work products, newest first, with their type, stage, task counts, the task worked on now, flags and newest facts",
+    request: { params: CompanyIdParam, query: WorkProductListQuery },
+    responses: { 200: json("Work products", WorkProductList), 400: errorResponse("Malformed filter"), 404: notFound },
+  }),
+  get: createRoute({
+    method: "get",
+    path: "/api/v1/companies/{companyId}/work-products/{id}",
+    tags,
+    summary: "One work product with its type's stages, its tasks, what happened, its artifacts and its facts",
+    request: { params: CompanyScopedIdParam },
+    responses: { 200: json("Work product", WorkProductDetail), 404: notFound },
+  }),
+  create: createRoute({
+    method: "post",
+    path: "/api/v1/companies/{companyId}/work-products",
+    tags,
+    summary: "A new work product. It starts in its type's first stage, and that stage opens its task",
+    request: { params: CompanyIdParam, ...body(WorkProductCreate) },
+    responses: { 201: json("Work product", WorkProductDetail), 400: errorResponse("A field the type does not declare, or a type of another function"), 404: notFound },
+  }),
+  patch: createRoute({
+    method: "patch",
+    path: "/api/v1/companies/{companyId}/work-products/{id}",
+    tags,
+    summary: "A new title or new field values. The fields are checked against the type",
+    request: { params: CompanyScopedIdParam, ...body(WorkProductPatch) },
+    responses: { 200: json("Work product", WorkProductDetail), 400: errorResponse("A field the type does not declare"), 404: notFound },
+  }),
+  move: createRoute({
+    method: "post",
+    path: "/api/v1/companies/{companyId}/work-products/{id}/move",
+    tags,
+    summary: "Move the work product to a stage. A later stage needs a transition. An earlier stage is a send-back",
+    request: { params: CompanyScopedIdParam, ...body(WorkProductMove) },
+    responses: {
+      200: json("Work product", WorkProductDetail),
+      400: errorResponse("No transition to that stage, or the type has no stages"),
+      404: errorResponse("Work product or stage not found"),
+      409: errorResponse("The work product is finished, or already in that stage"),
+    },
+  }),
+};
+
+export function workProductRoutes(deps: WorkProductRouteDeps) {
+  const app = new OpenAPIHono<AppEnv>();
+  const { workProducts } = deps;
+  app.openapi(r.list, async (c) => c.json(await workProducts.list(c.req.valid("param").companyId, c.req.valid("query")), 200));
+  app.openapi(r.get, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await workProducts.get(companyId, id), 200);
+  });
+  app.openapi(r.create, async (c) => c.json(await workProducts.create(c.req.valid("param").companyId, c.req.valid("json"), await deps.currentActor(c)), 201));
+  app.openapi(r.patch, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await workProducts.patch(companyId, id, c.req.valid("json"), await deps.currentActor(c)), 200);
+  });
+  app.openapi(r.move, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await workProducts.move(companyId, id, c.req.valid("json"), await deps.currentActor(c)), 200);
+  });
+  return app;
+}

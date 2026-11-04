@@ -23,6 +23,8 @@ const task = {
   fields: {},
   stageId: null,
   enteredStageAt: null,
+  workProductId: null,
+  workProductStageId: null,
   waitingOn: null,
   waitingSince: null,
   resolution: null,

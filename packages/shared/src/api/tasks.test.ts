@@ -24,6 +24,7 @@ describe("TaskCreate", () => {
       businessFunctionId: null,
       deliverableTypeId: null,
       fields: {},
+      workProductId: null,
     });
   });
 

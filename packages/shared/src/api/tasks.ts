@@ -83,6 +83,27 @@ const taskShape = {
 export const Task = z.object(taskShape).meta({ id: "Task" });
 export type Task = z.infer<typeof Task>;
 
+/** The work product a task is a step of, named, with the stage it is in now. */
+export const TaskWorkProduct = z
+  .object({ id: Id, title: z.string(), typeLabel: z.string(), stageId: Id.nullable(), stageName: z.string().nullable() })
+  .meta({ id: "TaskWorkProduct" });
+export type TaskWorkProduct = z.infer<typeof TaskWorkProduct>;
+
+/**
+ * What a task read adds to the task: its work product, and whether it waits on a person.
+ *
+ * `waitsOnPerson` is true for an `in_review` task with a pending request to a person, or with a person as the
+ * assignee. The board puts it under "Waiting on you". The defaults let a client parse an older answer.
+ */
+const taskReadShape = {
+  workProduct: TaskWorkProduct.nullable().default(null),
+  waitsOnPerson: z.boolean().default(false),
+};
+
+/** One task in a task list. */
+export const TaskListItem = z.object({ ...taskShape, ...taskReadShape }).meta({ id: "TaskListItem" });
+export type TaskListItem = z.infer<typeof TaskListItem>;
+
 /** The slice of a task other resources embed (parent and children, inbox-free feeds). */
 /**
  * A conversation with one agent, which is a task that happens to be one (P6b W7).
@@ -200,7 +221,7 @@ export const TaskListQuery = z.object({
 });
 export type TaskListQuery = z.infer<typeof TaskListQuery>;
 
-export const TaskList = z.object({ items: z.array(Task), nextCursor: z.string().nullable() }).meta({ id: "TaskList" });
+export const TaskList = z.object({ items: z.array(TaskListItem), nextCursor: z.string().nullable() }).meta({ id: "TaskList" });
 export type TaskList = z.infer<typeof TaskList>;
 
 export const TaskRelationKind = z.enum(["blocks", "relates_to", "duplicates"]);
@@ -253,6 +274,7 @@ export type TaskOrigin = z.infer<typeof TaskOrigin>;
 export const TaskDetail = z
   .object({
     ...taskShape,
+    ...taskReadShape,
     parent: TaskSummary.nullable(),
     children: z.array(TaskChild),
     relations: z.array(TaskRelation),

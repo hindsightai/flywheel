@@ -1,0 +1,163 @@
+import { z } from "zod";
+import { Id } from "../domain/slug";
+import { ActorKind } from "./actors";
+import { ArtifactKind } from "./artifacts";
+import { TaskIdentifier, TaskStatus } from "./tasks";
+
+/**
+ * Work products: what a function delivers or works, such as an article or a ticket. Spec 2026-11-03.
+ *
+ * A work product is in one stage of its type's stages. A task is one step of it. The Work page, the work product
+ * page and the Task Board read these shapes.
+ */
+
+/** A query flag. `z.coerce.boolean()` reads "false" as true, so the two words are spelled out. */
+const QueryFlag = z.enum(["true", "false"]).transform((value) => value === "true");
+
+const WorkProductTitle = z.string().trim().min(1).max(200);
+/** The type's field values, by field name. The server checks them against the type's field list. */
+const WorkProductFields = z.record(z.string(), z.unknown());
+
+export const WORK_PRODUCT_SOURCES = ["agent", "person", "routine", "external"] as const;
+export const WorkProductSource = z.enum(WORK_PRODUCT_SOURCES);
+export type WorkProductSource = z.infer<typeof WorkProductSource>;
+
+export const WORK_PRODUCT_ACTIVITY_KINDS = ["created", "moved", "sent_back", "sent_out", "closed", "fields_changed"] as const;
+export const WorkProductActivityKind = z.enum(WORK_PRODUCT_ACTIVITY_KINDS);
+export type WorkProductActivityKind = z.infer<typeof WorkProductActivityKind>;
+
+export const WorkProductStageRef = z.object({ id: Id, key: z.string(), name: z.string(), position: z.number().int(), isTerminal: z.boolean() }).meta({ id: "WorkProductStageRef" });
+export type WorkProductStageRef = z.infer<typeof WorkProductStageRef>;
+
+/** A named thing: an agent, or a person, by id and name. */
+const Named = z.object({ id: Id, name: z.string() });
+
+/** The open task of the work product that has a running run, the agent of that run, and when the run started. */
+export const WorkProductWorkingNow = z
+  .object({ agent: Named, task: z.object({ id: Id, identifier: TaskIdentifier, title: z.string() }), since: z.iso.datetime() })
+  .meta({ id: "WorkProductWorkingNow" });
+export type WorkProductWorkingNow = z.infer<typeof WorkProductWorkingNow>;
+
+/** One reading about the work product. */
+export const WorkProductFact = z
+  .object({ id: Id, measureId: Id, measureKey: z.string(), measureName: z.string(), value: z.number(), readAt: z.iso.datetime(), taskId: Id.nullable() })
+  .meta({ id: "WorkProductFact" });
+export type WorkProductFact = z.infer<typeof WorkProductFact>;
+
+export const WorkProductListItem = z
+  .object({
+    id: Id,
+    companyId: Id,
+    title: z.string(),
+    fields: WorkProductFields,
+    function: z.object({ id: Id, name: z.string(), slug: z.string() }),
+    type: z.object({ id: Id, key: z.string(), label: z.string(), isDeliverable: z.boolean() }),
+    /** Null for a work product of a type with no stages. */
+    stage: WorkProductStageRef.nullable(),
+    enteredStageAt: z.iso.datetime().nullable(),
+    sentOutAt: z.iso.datetime().nullable(),
+    closedAt: z.iso.datetime().nullable(),
+    source: WorkProductSource,
+    createdAt: z.iso.datetime(),
+    updatedAt: z.iso.datetime(),
+    /** The tasks of the work product so far. `open` counts the tasks that are not done and not cancelled. */
+    tasks: z.object({ done: z.number().int().nonnegative(), total: z.number().int().nonnegative(), open: z.number().int().nonnegative() }),
+    workingNow: WorkProductWorkingNow.nullable(),
+    flags: z.object({
+      /** An open task of it waits on a person: the same test as a task's `waitsOnPerson`. */
+      waitingOnYou: z.boolean(),
+      /** An open task of it is blocked. */
+      blocked: z.boolean(),
+    }),
+    /** The newest readings, at most three, newest first. */
+    latestFacts: z.array(WorkProductFact),
+  })
+  .meta({ id: "WorkProductListItem" });
+export type WorkProductListItem = z.infer<typeof WorkProductListItem>;
+
+export const WorkProductList = z.object({ items: z.array(WorkProductListItem) }).meta({ id: "WorkProductList" });
+export type WorkProductList = z.infer<typeof WorkProductList>;
+
+export const WorkProductListQuery = z.object({
+  teamId: Id.optional(),
+  functionId: Id.optional(),
+  typeId: Id.optional(),
+  /** true: only the work products not sent out and not closed. false: only those sent out or closed. */
+  open: QueryFlag.optional(),
+  /** true: only the sent-out work products, newest sent out first. false: only those not sent out. */
+  sentOut: QueryFlag.optional(),
+  limit: z.coerce.number().int().min(1).max(500).default(200),
+});
+export type WorkProductListQuery = z.infer<typeof WorkProductListQuery>;
+
+/** One stage of the type, in order, with its owner. */
+export const WorkProductStage = WorkProductStageRef.extend({ ownerAgentId: Id.nullable(), ownerAgentName: z.string().nullable() }).meta({ id: "WorkProductStage" });
+export type WorkProductStage = z.infer<typeof WorkProductStage>;
+
+const NamedActor = z.object({ kind: ActorKind, id: Id, name: z.string().nullable() });
+
+export const WorkProductTask = z
+  .object({
+    id: Id,
+    identifier: TaskIdentifier,
+    title: z.string(),
+    status: TaskStatus,
+    assignee: NamedActor.nullable(),
+    /** The stage the work product was in when the task was created: the stage the task serves. */
+    stageId: Id.nullable(),
+    createdAt: z.iso.datetime(),
+    completedAt: z.iso.datetime().nullable(),
+    waitsOnPerson: z.boolean(),
+  })
+  .meta({ id: "WorkProductTask" });
+export type WorkProductTask = z.infer<typeof WorkProductTask>;
+
+export const WorkProductActivity = z
+  .object({
+    id: Id,
+    kind: WorkProductActivityKind,
+    fromStage: Named.nullable(),
+    toStage: Named.nullable(),
+    actor: NamedActor.nullable(),
+    task: z.object({ id: Id, identifier: TaskIdentifier }).nullable(),
+    note: z.string().nullable(),
+    createdAt: z.iso.datetime(),
+  })
+  .meta({ id: "WorkProductActivity" });
+export type WorkProductActivity = z.infer<typeof WorkProductActivity>;
+
+export const WorkProductArtifact = z.object({ id: Id, kind: ArtifactKind, title: z.string(), createdAt: z.iso.datetime(), taskId: Id.nullable() }).meta({ id: "WorkProductArtifact" });
+export type WorkProductArtifact = z.infer<typeof WorkProductArtifact>;
+
+export const WorkProductDetail = WorkProductListItem.extend({
+  /** The type's stages, first stage first. Empty for a type with no stages. */
+  stages: z.array(WorkProductStage),
+  /** Every task of the work product, oldest first. */
+  tasks: z.object({ done: z.number().int().nonnegative(), total: z.number().int().nonnegative(), open: z.number().int().nonnegative(), items: z.array(WorkProductTask) }),
+  /** What happened, newest first. */
+  activity: z.array(WorkProductActivity),
+  /** The artifacts of the work product and of its tasks, newest first. */
+  artifacts: z.array(WorkProductArtifact),
+  /** Every reading about the work product, newest first. */
+  facts: z.array(WorkProductFact),
+}).meta({ id: "WorkProductDetail" });
+export type WorkProductDetail = z.infer<typeof WorkProductDetail>;
+
+export const WorkProductCreate = z
+  .object({ functionId: Id, typeId: Id, title: WorkProductTitle, fields: WorkProductFields.default({}) })
+  .meta({ id: "WorkProductCreate" });
+export type WorkProductCreate = z.infer<typeof WorkProductCreate>;
+
+/** A new title, new field values, or both. `fields` replaces the whole set and is checked against the type. */
+export const WorkProductPatch = z
+  .object({ title: WorkProductTitle.optional(), fields: WorkProductFields.optional() })
+  .refine((patch) => patch.title !== undefined || patch.fields !== undefined, { message: "Send a title or fields" })
+  .meta({ id: "WorkProductPatch" });
+export type WorkProductPatch = z.infer<typeof WorkProductPatch>;
+
+/** The stage by id, or by key or name. A move to an earlier stage is a send-back, and the note says why. */
+export const WorkProductMove = z
+  .object({ stageId: Id.optional(), stageKey: z.string().trim().min(1).max(120).optional(), note: z.string().trim().max(5000).optional() })
+  .refine((move) => (move.stageId === undefined) !== (move.stageKey === undefined), { message: "Send a stageId or a stageKey, not both" })
+  .meta({ id: "WorkProductMove" });
+export type WorkProductMove = z.infer<typeof WorkProductMove>;

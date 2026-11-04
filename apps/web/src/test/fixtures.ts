@@ -291,6 +291,8 @@ export function taskSummary(t: Task = task()): TaskSummary {
 export function taskDetail(overrides: Partial<TaskDetail> = {}): TaskDetail {
   return {
     ...task(),
+    workProduct: null,
+    waitsOnPerson: false,
     parent: null,
     children: [],
     relations: [],

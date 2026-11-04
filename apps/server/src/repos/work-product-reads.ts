@@ -1,0 +1,221 @@
+import { and, asc, desc, eq, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
+import { agents, artifacts, businessFunctions, deliverableTypes, facts, measures, pipelineStages, runs, taskInteractions, tasks, users, workProducts, type Executor } from "@hindsight-os/db";
+import type { ActorKind, TaskStatus, TaskWorkProduct } from "@hindsight-os/shared";
+
+/**
+ * The reads behind the Work page, the work product page and the Task Board. Each one is a batch: a list of fifty
+ * work products or fifty tasks is a fixed number of queries.
+ */
+
+const CLOSED: TaskStatus[] = ["done", "cancelled"];
+const isOpen = (status: TaskStatus) => !CLOSED.includes(status);
+
+export interface WorkProductFilter {
+  teamId?: string;
+  functionId?: string;
+  typeId?: string;
+  /** true: not sent out and not closed. false: sent out or closed. */
+  open?: boolean;
+  /** true: sent out. false: not sent out. */
+  sentOut?: boolean;
+}
+
+/** A work product with its function, its type and its stage, as one row. */
+export async function listWorkProductRows(db: Executor, companyId: string, filter: WorkProductFilter, limit: number, onlyId?: string) {
+  const where: SQL[] = [eq(workProducts.companyId, companyId)];
+  if (onlyId) where.push(eq(workProducts.id, onlyId));
+  if (filter.teamId) where.push(eq(businessFunctions.teamId, filter.teamId));
+  if (filter.functionId) where.push(eq(workProducts.businessFunctionId, filter.functionId));
+  if (filter.typeId) where.push(eq(workProducts.typeId, filter.typeId));
+  if (filter.open === true) where.push(isNull(workProducts.sentOutAt), isNull(workProducts.closedAt));
+  if (filter.open === false) where.push(or(isNotNull(workProducts.sentOutAt), isNotNull(workProducts.closedAt))!);
+  if (filter.sentOut === true) where.push(isNotNull(workProducts.sentOutAt));
+  if (filter.sentOut === false) where.push(isNull(workProducts.sentOutAt));
+  // Published work reads the newest sent out first. Every other list reads the newest first.
+  const order = filter.sentOut === true ? [desc(workProducts.sentOutAt), desc(workProducts.id)] : [desc(workProducts.createdAt), desc(workProducts.id)];
+  return db
+    .select({
+      workProduct: workProducts,
+      fn: { id: businessFunctions.id, name: businessFunctions.name, slug: businessFunctions.slug },
+      type: { id: deliverableTypes.id, key: deliverableTypes.key, label: deliverableTypes.label, isDeliverable: deliverableTypes.isDeliverable, pipelineId: deliverableTypes.pipelineId },
+      stage: { id: pipelineStages.id, key: pipelineStages.key, name: pipelineStages.name, position: pipelineStages.position, isTerminal: pipelineStages.isTerminal },
+    })
+    .from(workProducts)
+    .innerJoin(businessFunctions, eq(businessFunctions.id, workProducts.businessFunctionId))
+    .innerJoin(deliverableTypes, eq(deliverableTypes.id, workProducts.typeId))
+    .leftJoin(pipelineStages, eq(pipelineStages.id, workProducts.stageId))
+    .where(and(...where))
+    .orderBy(...order)
+    .limit(limit);
+}
+export type WorkProductListRow = Awaited<ReturnType<typeof listWorkProductRows>>[number];
+
+export interface WorkProductTaskRow {
+  id: string;
+  identifier: string;
+  title: string;
+  status: TaskStatus;
+  assigneeKind: ActorKind | null;
+  assigneeId: string | null;
+  workProductId: string;
+  workProductStageId: string | null;
+  createdAt: Date;
+  completedAt: Date | null;
+}
+
+/** Every task of these work products, oldest first. */
+export async function tasksOfWorkProducts(db: Executor, companyId: string, workProductIds: readonly string[]): Promise<WorkProductTaskRow[]> {
+  if (workProductIds.length === 0) return [];
+  const rows = await db
+    .select({
+      id: tasks.id,
+      identifier: tasks.identifier,
+      title: tasks.title,
+      status: tasks.status,
+      assigneeKind: tasks.assigneeKind,
+      assigneeId: tasks.assigneeId,
+      workProductId: tasks.workProductId,
+      workProductStageId: tasks.workProductStageId,
+      createdAt: tasks.createdAt,
+      completedAt: tasks.completedAt,
+    })
+    .from(tasks)
+    .where(and(eq(tasks.companyId, companyId), inArray(tasks.workProductId, [...workProductIds])))
+    .orderBy(asc(tasks.createdAt), asc(tasks.id));
+  return rows.map((row) => ({ ...row, workProductId: row.workProductId! }));
+}
+
+/**
+ * The tasks of these that a person owes: an `in_review` task with a pending request, or with a person as the assignee.
+ *
+ * Every request on a task asks a person (see `services/waiting.ts`). An optional request is not owed, so it is not here.
+ */
+export async function tasksWaitingOnPerson(db: Executor, companyId: string, rows: ReadonlyArray<{ id: string; status: TaskStatus; assigneeKind: ActorKind | null }>): Promise<Set<string>> {
+  const inReview = rows.filter((row) => row.status === "in_review");
+  const waiting = new Set(inReview.filter((row) => row.assigneeKind === "user").map((row) => row.id));
+  const rest = inReview.filter((row) => !waiting.has(row.id)).map((row) => row.id);
+  if (rest.length === 0) return waiting;
+  const pending = await db
+    .selectDistinct({ taskId: taskInteractions.taskId })
+    .from(taskInteractions)
+    .where(and(eq(taskInteractions.companyId, companyId), inArray(taskInteractions.taskId, rest), eq(taskInteractions.status, "pending"), sql`coalesce(${taskInteractions.payload}->>'optional', '') <> 'true'`));
+  for (const row of pending) waiting.add(row.taskId);
+  return waiting;
+}
+
+/** The running run on each of these tasks, newest first, with its agent. */
+export async function runningOnTasks(db: Executor, companyId: string, taskIds: readonly string[]) {
+  if (taskIds.length === 0) return [];
+  return db
+    .select({ taskId: runs.taskId, agentId: agents.id, agentName: agents.name, startedAt: runs.startedAt, createdAt: runs.createdAt })
+    .from(runs)
+    .innerJoin(agents, eq(agents.id, runs.agentId))
+    .where(and(eq(runs.companyId, companyId), inArray(runs.taskId, [...taskIds]), eq(runs.status, "running")))
+    .orderBy(desc(sql`coalesce(${runs.startedAt}, ${runs.createdAt})`));
+}
+
+/**
+ * The readings about these work products, newest first. A reading is about a work product when it names the work
+ * product, or when it names one of its tasks. `perWorkProduct` keeps that many of each.
+ */
+export async function factsOfWorkProducts(db: Executor, companyId: string, workProductIds: readonly string[], perWorkProduct: number | null) {
+  if (workProductIds.length === 0) return [];
+  const ids = [...workProductIds];
+  const owner = sql<string>`coalesce(${facts.workProductId}, ${tasks.workProductId})`;
+  const ranked = db
+    .select({
+      id: facts.id,
+      workProductId: owner.as("owner_id"),
+      measureId: facts.measureId,
+      measureKey: measures.key,
+      measureName: measures.name,
+      value: facts.value,
+      readAt: facts.readAt,
+      taskId: facts.taskId,
+      rank: sql<number>`row_number() over (partition by ${owner} order by ${facts.readAt} desc, ${facts.id} desc)`.as("rank"),
+    })
+    .from(facts)
+    .innerJoin(measures, eq(measures.id, facts.measureId))
+    .leftJoin(tasks, eq(tasks.id, facts.taskId))
+    .where(and(eq(facts.companyId, companyId), or(inArray(facts.workProductId, ids), inArray(tasks.workProductId, ids))))
+    .as("ranked");
+  const rows = await db
+    .select()
+    .from(ranked)
+    .where(perWorkProduct === null ? undefined : sql`${ranked.rank} <= ${perWorkProduct}`)
+    .orderBy(desc(ranked.readAt), desc(ranked.id));
+  return rows.map((row) => ({ ...row, value: Number(row.value), readAt: row.readAt instanceof Date ? row.readAt : new Date(String(row.readAt)) }));
+}
+
+/** The artifacts of a work product: those that name it, and those of its tasks. Newest first. */
+export async function artifactsOfWorkProduct(db: Executor, companyId: string, workProductId: string, taskIds: readonly string[]) {
+  const mine = taskIds.length > 0 ? or(eq(artifacts.workProductId, workProductId), inArray(artifacts.taskId, [...taskIds])) : eq(artifacts.workProductId, workProductId);
+  return db
+    .select({ id: artifacts.id, kind: artifacts.kind, title: artifacts.title, createdAt: artifacts.createdAt, taskId: artifacts.taskId })
+    .from(artifacts)
+    .where(and(eq(artifacts.companyId, companyId), mine))
+    .orderBy(desc(artifacts.createdAt), desc(artifacts.id));
+}
+
+/** The stages of a pipeline, first stage first, with the owner's name. */
+export async function stagesWithOwners(db: Executor, pipelineId: string) {
+  return db
+    .select({ id: pipelineStages.id, key: pipelineStages.key, name: pipelineStages.name, position: pipelineStages.position, isTerminal: pipelineStages.isTerminal, ownerAgentId: pipelineStages.ownerAgentId, ownerAgentName: agents.name })
+    .from(pipelineStages)
+    .leftJoin(agents, eq(agents.id, pipelineStages.ownerAgentId))
+    .where(eq(pipelineStages.pipelineId, pipelineId))
+    .orderBy(asc(pipelineStages.position), asc(pipelineStages.key));
+}
+
+/** The stage names by id, for the activity's from and to. */
+export async function stageNames(db: Executor, stageIds: readonly string[]): Promise<Map<string, string>> {
+  if (stageIds.length === 0) return new Map();
+  const rows = await db.select({ id: pipelineStages.id, name: pipelineStages.name }).from(pipelineStages).where(inArray(pipelineStages.id, [...stageIds]));
+  return new Map(rows.map((row) => [row.id, row.name]));
+}
+
+/** The names of these agents and people, keyed `kind:id`. A system actor has no name. */
+export async function actorNames(db: Executor, companyId: string, actors: ReadonlyArray<{ kind: ActorKind; id: string }>): Promise<Map<string, string>> {
+  const names = new Map<string, string>();
+  const agentIds = [...new Set(actors.filter((actor) => actor.kind === "agent").map((actor) => actor.id))];
+  const userIds = [...new Set(actors.filter((actor) => actor.kind === "user").map((actor) => actor.id))];
+  const [agentRows, userRows] = await Promise.all([
+    agentIds.length > 0 ? db.select({ id: agents.id, name: agents.name }).from(agents).where(and(eq(agents.companyId, companyId), inArray(agents.id, agentIds))) : Promise.resolve([]),
+    userIds.length > 0 ? db.select({ id: users.id, name: users.displayName }).from(users).where(inArray(users.id, userIds)) : Promise.resolve([]),
+  ]);
+  for (const row of agentRows) names.set(`agent:${row.id}`, row.name);
+  for (const row of userRows) names.set(`user:${row.id}`, row.name);
+  return names;
+}
+
+/**
+ * What every task read adds: the work product of each task, and whether it waits on a person. Two queries for a
+ * page of any size.
+ */
+export async function taskReadsOf(
+  db: Executor,
+  companyId: string,
+  rows: ReadonlyArray<{ id: string; status: TaskStatus; assigneeKind: ActorKind | null; workProductId: string | null }>,
+): Promise<Map<string, { workProduct: TaskWorkProduct | null; waitsOnPerson: boolean }>> {
+  const workProductIds = [...new Set(rows.flatMap((row) => (row.workProductId ? [row.workProductId] : [])))];
+  const [waiting, named] = await Promise.all([
+    tasksWaitingOnPerson(db, companyId, rows),
+    workProductIds.length > 0
+      ? db
+          .select({ id: workProducts.id, title: workProducts.title, typeLabel: deliverableTypes.label, stageId: workProducts.stageId, stageName: pipelineStages.name })
+          .from(workProducts)
+          .innerJoin(deliverableTypes, eq(deliverableTypes.id, workProducts.typeId))
+          .leftJoin(pipelineStages, eq(pipelineStages.id, workProducts.stageId))
+          .where(and(eq(workProducts.companyId, companyId), inArray(workProducts.id, workProductIds)))
+      : Promise.resolve([]),
+  ]);
+  const byId = new Map(named.map((row) => [row.id, row]));
+  return new Map(
+    rows.map((row) => {
+      const workProduct = row.workProductId ? byId.get(row.workProductId) : undefined;
+      return [row.id, { workProduct: workProduct ? { id: workProduct.id, title: workProduct.title, typeLabel: workProduct.typeLabel, stageId: workProduct.stageId, stageName: workProduct.stageName } : null, waitsOnPerson: waiting.has(row.id) }];
+    }),
+  );
+}
+
+export { isOpen };

@@ -309,6 +309,10 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["PUT", "tasks/{id}/queued-comments/order", "tasks:write"],
   ["PUT", "tasks/{id}/read", "company:read"],
   ["POST", "tasks/{id}/relations", "tasks:write"],
+  /** A work product is work, like a task. Making one, editing it and moving it are `tasks:write`. */
+  ["POST", "work-products", "tasks:write"],
+  ["PATCH", "work-products/{id}", "tasks:write"],
+  ["POST", "work-products/{id}/move", "tasks:write"],
   ["POST", "tool-action-requests/{id}/approve", "approvals:decide"],
   ["POST", "tool-action-requests/{id}/reject", "approvals:decide"],
   ["POST", "tool-applications", "tools:configure"],

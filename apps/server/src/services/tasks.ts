@@ -59,6 +59,7 @@ import { extractMentions } from "./mentions";
 import { wouldCreateCycle } from "./tree";
 import type { WakeService } from "./wakes";
 import type { WorkProductService } from "./work-products";
+import { taskReadsOf } from "../repos/work-product-reads";
 import * as workProductRepo from "../repos/work-products";
 
 /**
@@ -617,8 +618,10 @@ export function createTaskService(deps: TaskServiceDeps) {
         const waitingOnSomething = row.status === "blocked" || row.blockedReasonCode !== null;
         const chain = waitingOnSomething ? await relations.listBlockingChain(tx, companyId, row.id) : [];
         const fromSolution = row.createdByKind === "system" ? await solutionOfTask(tx, companyId, row.id) : null;
+        const extra = (await taskReadsOf(tx, companyId, [row])).get(row.id) ?? { workProduct: null, waitsOnPerson: false };
         return {
           ...repo.toTask(row),
+          ...extra,
           parent: parent ? repo.toTaskSummary(parent) : null,
           children: children.map((child) => ({ ...repo.toTaskSummary(child), waitsFor: childBlockers.filter((pair) => pair.taskId === child.id).map((pair) => pair.blockerId) })),
           relations: relationRows.map(relations.toTaskRelation),
@@ -883,7 +886,8 @@ export function createTaskService(deps: TaskServiceDeps) {
       const rows = await repo.listTasks(db, companyId, filter, query.limit + 1, beforeId);
       const page = rows.slice(0, query.limit);
       const last = page[page.length - 1];
-      return { items: page.map(repo.toTask), nextCursor: rows.length > query.limit && last ? encodeCursor(last.id) : null };
+      const extra = await taskReadsOf(db, companyId, page);
+      return { items: page.map((row) => ({ ...repo.toTask(row), ...(extra.get(row.id) ?? { workProduct: null, waitsOnPerson: false }) })), nextCursor: rows.length > query.limit && last ? encodeCursor(last.id) : null };
     },
 
     createWithin,
