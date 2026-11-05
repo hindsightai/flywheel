@@ -311,7 +311,7 @@
     "supervisor_reconciled": "A run was left behind by a restart; it was tidied up and will be tried again.",
     "supervisor_released": "{agent} was stuck holding this task, so it was handed back and started again.",
     "supervisor_quota_cleared": "The model provider's rate limit has passed and the run was started again.",
-    "tool_approval_pending": "{agent} is waiting for you to approve a {tool} call.",
+    "tool_approval_pending": "{agent} waits for your approval: {tool}.",
     "secret_proposal_pending": "{agent} is waiting for a credential: {key}.",
     "instance_draining": "This instance is finishing what is running and starting nothing new; {agent} will pick this up when it is admitting work again.",
     "supervisor_finding": "{agent} looked at this: {summary}.",
@@ -866,7 +866,10 @@
       "connectTool": "Connect {tool}",
       "connectedIt": "I connected it",
       "notNow": "Not now",
-      "notAgain": "The team will not ask again for 30 days."
+      "notAgain": "The team will not ask again for 30 days.",
+      "signInStep": "{provider} is connected. Sign in to {tool} to finish.",
+      "signInTool": "Sign in to {tool}",
+      "waitingForTool": "Waiting for the sign-in to {tool}. This page updates when it is done."
     },
     "partOf": {
       "label": "Part of",
@@ -1606,6 +1609,7 @@
       "latency": "{ms} ms",
       "noLatency": "Never started",
       "noArguments": "None",
+      "details": "Details",
       "unknownAgent": "An agent"
     },
     "newRule": {
@@ -3478,7 +3482,6 @@
       "connector": "Read from {from} at {at}.",
       "browser": "Read from the {from} page at {at}.",
       "count": "Counted from {from} at {at}.",
-      "agent": "An agent read {from} and reported it at {at}.",
       "agentOwn": "An agent reported it at {at}."
     },
     "neverRead": {
@@ -3489,8 +3492,8 @@
       "agent": "Never read. An agent reads {from} to fill it."
     },
     "unverified": {
-      "agent": "An agent reported this number. Nothing checked it.",
-      "agentInstead": "An agent reported this number. Nothing proved it came from {from}.",
+      "agent": "Nothing checked it.",
+      "agentInstead": "Nothing proved it came from {from}.",
       "dependency": "A number this one rests on is an agent's word, or nothing has read it."
     },
     "agents": "Agents",
@@ -3667,7 +3670,7 @@
       "outside_tool_write": "A write with an outside tool",
       "message_many": "A message to many outside people",
       "spend": "A payment or a paid plan",
-      "delete_outside": "A delete outside Hotsauce",
+      "delete_outside": "A delete outside Hindsight OS",
       "account_change": "A change to an account",
       "accept_terms": "Terms or an agreement",
       "new_kind_of_act": "The first outside act of a kind",
@@ -3909,7 +3912,7 @@
       "open": "Copy setup prompt",
       "title": "Set up a team with your assistant",
       "detail": "Paste this into an assistant that can run commands, such as Claude Code or Codex. It asks you each setup question and sends your answers. You still pick the team and connect each tool.",
-      "sentence": "Set up Hotsauce for me. Follow the steps at {url}. Ask me each question and send only my answers. I connect each tool myself.",
+      "sentence": "Set up Hindsight OS for me. Follow the steps at {url}. Ask me each question and send only my answers. I connect each tool myself.",
       "copy": "Copy",
       "copied": "Copied. Paste it into your assistant.",
       "copyFailed": "The browser did not allow the copy. Select the text and copy it."

@@ -54,6 +54,14 @@ describe("a pending connect", () => {
     expect((await ctx.request("GET", `/api/v1/companies/${other}/pending-connects/${id}`)).status).toBe(404);
   });
 
+  it("reads as not connected while the organization has no account on the aggregator", async () => {
+    const id = ((await (await create({ provider: "composio", identity: "googlesearchconsole", returnPath: RETURN })).json()) as { id: string }).id;
+    const read = await ctx.request("GET", `/api/v1/companies/${companyId}/pending-connects/${id}`);
+    expect(read.status).toBe(200);
+    expect(await read.json()).toMatchObject({ id, provider: "composio", identity: "googlesearchconsole", status: "not_connected" });
+    expect(await rows()).toHaveLength(1);
+  });
+
   it("refuses a return path that leaves the app, and a tool the aggregator does not offer", async () => {
     expect((await create({ provider: "arcade", identity: "github", returnPath: "https://evil.example/x" })).status).toBe(400);
     expect((await create({ provider: "arcade", identity: "github", returnPath: "//evil.example/x" })).status).toBe(400);

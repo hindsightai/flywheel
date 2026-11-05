@@ -169,7 +169,7 @@ function AccountCard({ companyId, account, onSigningInChange, pending }: { compa
  * autocomplete off so a browser does not keep a copy, and the value is dropped from state the moment the dialog
  * closes — the key's home is the vault, which the server writes before it checks anything.
  */
-function ConnectDialog({
+export function ConnectDialog({
   companyId,
   provider,
   name,

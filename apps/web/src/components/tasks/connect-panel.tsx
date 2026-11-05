@@ -4,13 +4,15 @@ import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { ArrowRight, CheckCircle2, Globe, Plug } from "lucide-react";
-import type { ConnectWay, TaskDetail } from "@hindsight-os/shared";
+import type { ConnectWay, PendingConnect, TaskDetail } from "@hindsight-os/shared";
 import { Button, Label, RadioGroup, RadioGroupItem, SectionLabel } from "@hindsight-os/ui";
-import { useConnectTask, usePickConnectTool } from "@/lib/api/connector-ways";
+import { useAggregators } from "@/lib/api/aggregators";
+import { useConnectTask, useFinishPendingConnect, usePickConnectTool } from "@/lib/api/connector-ways";
 import { useAccessRequests, useSignInForAccessRequest } from "@/lib/api/access-requests";
 import { useAcceptInteraction, useRejectInteraction, useTaskInteractions } from "@/lib/api/interactions";
 import { useRouter } from "@/i18n/navigation";
 import { queryKeys } from "@/lib/api/keys";
+import { ConnectDialog } from "@/components/connectors/aggregator-accounts";
 import { ConnectionScope } from "@/components/connectors/connection-scope";
 import { ConnectorLogo } from "@/components/connectors/connector-logo";
 import { useConnectWay } from "@/components/connectors/use-connect-way";
@@ -33,13 +35,25 @@ const wayKey = (way: ConnectWay, at: number) => `${wayTestId(way)}-${at}`;
  * sign-in request that names the task. "Sign in" starts that request's sign-in and opens the Browser tab. A task
  * with no sign-in request cannot start one, so its "Sign in" is off.
  *
+ * An aggregator the organization does not hold is set up here, in its own dialog. The dialog then connects the tool.
+ * When the tool needs its own sign-in, the panel shows one button that opens it in a new tab, and reads the task
+ * until the tool is connected.
+ *
  * Part 1: an optional connect task holds nothing. Its foot has "Not now", which declines the setup request. The
  * task closes, and the team does not ask for the same kind of tool for 30 days.
  */
 export function ConnectPanel({ companyId, slug, task }: { companyId: string; slug: string; task: TaskDetail }) {
   const t = useTranslations("task.connect");
   const ways = useTranslations("connectors.ways");
-  const connectWay = useConnectWay(companyId, slug, `/c/${slug}/tasks/${task.identifier}`);
+  const accounts = useTranslations("connectors.accounts");
+  // The connect that waits on an aggregator setup. While it is set, the setup dialog is open on this page.
+  const [setup, setSetup] = useState<PendingConnect | null>(null);
+  // The aggregator is set up and the tool needs its own sign-in. The person opens it with one click.
+  const [toolSignIn, setToolSignIn] = useState<{ url: string; provider: PendingConnect["provider"] } | null>(null);
+  const [signingIn, setSigningIn] = useState(false);
+  const aggregators = useAggregators(companyId, { poll: signingIn });
+  const finish = useFinishPendingConnect(companyId);
+  const connectWay = useConnectWay(companyId, slug, `/c/${slug}/tasks/${task.identifier}`, { onSetUp: setSetup });
   // While the person signs in on the aggregator's page, the panel reads the task every 3 seconds.
   const view = useConnectTask(companyId, task.id, connectWay.awaiting !== null);
   const pick = usePickConnectTool(companyId, task.id);
@@ -88,8 +102,17 @@ export function ConnectPanel({ companyId, slug, task }: { companyId: string; slu
   const setupRequest = (interactions.data ?? []).find((interaction) => interaction.status === "pending" && interaction.kind === "confirmation") ?? null;
   // The sign-in request that setup raised for this task.
   const signInRequest = (accessRequests.data?.items ?? []).find((request) => request.status === "pending" && request.taskId === task.id) ?? null;
-  const busy = connectWay.busy || signIn.isPending || decline.isPending;
-  const showsConnect = picked !== null && !picked.connected && way !== null && way.kind !== "connected";
+  const busy = connectWay.busy || signIn.isPending || decline.isPending || finish.isPending;
+  const showsConnect = picked !== null && !picked.connected && way !== null && way.kind !== "connected" && toolSignIn === null;
+  const setupAccount = setup ? (aggregators.data ?? []).find((account) => account.provider === setup.provider) ?? null : null;
+  // The aggregator took the key. Connect the tool through it now.
+  const finishSetup = (pending: PendingConnect) =>
+    finish.mutate(pending.id, {
+      onSuccess: (result) => {
+        if (result.authorizationUrl) setToolSignIn({ url: result.authorizationUrl, provider: pending.provider });
+        else void view.refetch();
+      },
+    });
   // Only an optional task with its request still open can be declined here.
   const showsNotNow = view.data.optional && setupRequest !== null && !declined;
   // The connection the picked tool is connected on. A browser sign-in holds no scope of its own here.
@@ -180,6 +203,46 @@ export function ConnectPanel({ companyId, slug, task }: { companyId: string; slu
           </div>
         ) : null}
       </div>
+      {picked && toolSignIn ? (
+        <div data-testid="connect-tool-sign-in" className="flex flex-wrap items-center gap-3 border-t border-border/60 bg-muted/40 px-5 py-3">
+          <p role="status" className="min-w-0 flex-1 text-[13px] text-foreground">
+            {connectWay.awaiting === picked.identity
+              ? t("waitingForTool", { tool: picked.name })
+              : t("signInStep", { provider: accounts(`provider.${toolSignIn.provider}`), tool: picked.name })}
+          </p>
+          <Button
+            onClick={() => {
+              // Opened in the click's own handler, so the browser does not block the new tab.
+              window.open(toolSignIn.url, "_blank", "noopener,noreferrer");
+              connectWay.awaitTool(picked.identity);
+            }}
+          >
+            {t("signInTool", { tool: picked.name })}
+            <ArrowRight className="size-4" aria-hidden />
+          </Button>
+        </div>
+      ) : null}
+      {setup && setupAccount ? (
+        <ConnectDialog
+          companyId={companyId}
+          provider={setupAccount.provider}
+          name={accounts(`provider.${setupAccount.provider}`)}
+          currentUrl={setupAccount.url}
+          currentUserId={setupAccount.userId}
+          supportsOAuth={setupAccount.supportsOAuth}
+          status={setupAccount.status}
+          pending={setup}
+          onKeySaved={() => finishSetup(setup)}
+          onSigningInChange={(next) => {
+            setSigningIn(next);
+            // The aggregator sign-in carries the pending connect, so its callback goes on to the tool's sign-in.
+            if (next) connectWay.awaitTool(setup.identity);
+          }}
+          onOpenChange={(open) => {
+            if (!open) setSetup(null);
+          }}
+        />
+      ) : null}
       {declined ? (
         <div className="border-t border-border/60 bg-muted/40 px-5 py-3">
           <p role="status" className="text-[13px] text-muted-foreground">

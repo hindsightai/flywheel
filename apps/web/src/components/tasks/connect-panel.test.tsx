@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ConnectTaskView } from "@hindsight-os/shared";
+import type { AggregatorAccount, ConnectTaskView } from "@hindsight-os/shared";
 import { useRouter } from "@/i18n/navigation";
 import { accessRequest, api, company, ids, interaction, taskDetail } from "@/test/fixtures";
 import { apiError, mockFetch, type MockRoute } from "@/test/mock-fetch";
@@ -25,6 +25,23 @@ const view = (over: Partial<ConnectTaskView> = {}): ConnectTaskView => ({
   suggested: "googleanalytics",
   tools: { kind: "web-analytics", label: "Web analytics", tools: [analytics, plausible] },
   optional: false,
+  ...over,
+});
+
+const GOOGLE_SIGN_IN = "https://accounts.google.com/o/oauth2/auth?state=test";
+const composio = (over: Partial<AggregatorAccount> = {}): AggregatorAccount => ({
+  provider: "composio",
+  status: "not_connected",
+  authKind: "api_key",
+  supportsOAuth: false,
+  secretKey: "COMPOSIO_API_KEY",
+  url: "https://connect.composio.dev/mcp",
+  userId: null,
+  toolCount: null,
+  messageCode: "not_connected",
+  messageParams: {},
+  checkedAt: null,
+  updatedAt: null,
   ...over,
 });
 
@@ -82,11 +99,38 @@ describe("ConnectPanel", () => {
     await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url.endsWith(`/interactions/${ids.interaction}/accept`))).toBe(true));
   });
 
-  it("saves a pending connect and opens the aggregator setup when Composio is not held", async () => {
-    const { calls } = renderPanel();
-    await userEvent.click(await screen.findByRole("button", { name: "Connect Google Analytics" }));
-    await waitFor(() => expect(calls.find((call) => call.url.endsWith("/pending-connects"))?.body).toEqual({ provider: "composio", identity: "googleanalytics", returnPath: "/c/acme/tasks/ACME-3" }));
-    await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith(`/c/acme/connectors?pending=${PENDING_ID}`));
+  it("sets Composio up in a dialog on the task when it is not held, then offers the tool's own sign-in", async () => {
+    const opened: string[] = [];
+    const original = window.open;
+    window.open = ((url: string) => {
+      opened.push(url);
+      return null;
+    }) as typeof window.open;
+    try {
+      const { calls } = renderPanel({}, [
+        { path: `${base}/aggregators`, body: { items: [composio()] } },
+        { method: "PUT", path: `${base}/aggregators/composio`, body: composio({ status: "connected", messageCode: "connected" }) },
+        {
+          method: "POST",
+          path: `${base}/pending-connects/${PENDING_ID}/finish`,
+          body: { identity: "googleanalytics", provider: "composio", toolkit: "googleanalytics", status: "authorization_required", authorizationUrl: GOOGLE_SIGN_IN, accounts: [], messageCode: "authorization_required", messageParams: {} },
+        },
+      ]);
+      await userEvent.click(await screen.findByRole("button", { name: "Connect Google Analytics" }));
+      await waitFor(() => expect(calls.find((call) => call.url.endsWith("/pending-connects"))?.body).toEqual({ provider: "composio", identity: "googleanalytics", returnPath: "/c/acme/tasks/ACME-3" }));
+      const dialog = await screen.findByRole("dialog");
+      expect(useRouter().push).not.toHaveBeenCalled();
+      await userEvent.type(within(dialog).getByLabelText("Composio API key"), "ak_test");
+      await userEvent.click(within(dialog).getByRole("button", { name: /connect/i }));
+      await waitFor(() => expect(calls.some((call) => call.url.endsWith(`/pending-connects/${PENDING_ID}/finish`))).toBe(true));
+      expect(await screen.findByText("Composio is connected. Sign in to Google Analytics to finish.")).toBeInTheDocument();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      await userEvent.click(screen.getByRole("button", { name: "Sign in to Google Analytics" }));
+      expect(opened).toEqual([GOOGLE_SIGN_IN]);
+      expect(screen.getByText("Waiting for the sign-in to Google Analytics. This page updates when it is done.")).toBeInTheDocument();
+    } finally {
+      window.open = original;
+    }
   });
 
   it("connects through Composio when the organization holds it, opens the sign-in in a new tab, and shows the tool connected when the person is back", async () => {

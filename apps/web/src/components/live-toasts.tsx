@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { usePathname } from "next/navigation";
 import { toast } from "sonner";
 import { RunEvent, TERMINAL_RUN_STATUSES } from "@hindsight-os/shared";
+import { queryKeys } from "@/lib/api/keys";
 
 /**
  * A toast when a run stops badly, from whatever page the operator is on.
@@ -38,6 +40,7 @@ export function LiveToasts({ companyId, slug }: { companyId: string; slug: strin
   const here = useRef(pathname);
   here.current = pathname;
   const seen = useRef(new Set<string>());
+  const queryClient = useQueryClient();
 
   useEffect(() => {
     if (!companyId) return;
@@ -56,6 +59,14 @@ export function LiveToasts({ companyId, slug }: { companyId: string; slug: strin
       // A frame we cannot read is a frame we say nothing about; the stream is not a place to surface a parse error.
       if (!parsed.success) return;
       const event = parsed.data;
+      /*
+       * Every status frame refreshes its task: the thread, the runs and the task itself. A comment woke an agent
+       * 0.2 seconds after the comment's own refresh, so the task page never saw the run start or its reply land
+       * until the person loaded the page again.
+       */
+      const taskId = typeof event.data.taskId === "string" ? event.data.taskId : null;
+      if (taskId) void queryClient.invalidateQueries({ queryKey: queryKeys.task(companyId, taskId) });
+      if (typeof event.data.taskIdentifier === "string") void queryClient.invalidateQueries({ queryKey: queryKeys.taskByIdentifier(companyId, event.data.taskIdentifier) });
       const status = String(event.data.status ?? "");
       if (!TERMINAL_RUN_STATUSES.includes(status) || status === "completed") return;
       if (seen.current.has(event.runId)) return;
@@ -78,7 +89,7 @@ export function LiveToasts({ companyId, slug }: { companyId: string; slug: strin
       source.removeEventListener("status", onStatus as EventListener);
       source.close();
     };
-  }, [companyId, slug, t]);
+  }, [companyId, slug, t, queryClient]);
 
   return null;
 }

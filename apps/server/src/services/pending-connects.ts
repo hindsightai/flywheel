@@ -2,7 +2,7 @@ import catalogue from "@hindsight-os/shared/connectors/catalogue.json" with { ty
 import { and, eq, lt } from "drizzle-orm";
 import { newId, pendingConnects, type Executor } from "@hindsight-os/db";
 import type { ConnectAggregator, ConnectorConnectResult, ConnectorDefinition, PendingConnect, PendingConnectCreate } from "@hindsight-os/shared";
-import { NotFoundError, ValidationError } from "../errors";
+import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import type { ConnectTasksService } from "./connect-tasks";
 import type { ConnectorConnectService } from "./connector-connect";
@@ -87,10 +87,21 @@ export function createPendingConnectsService(deps: PendingConnectsServiceDeps) {
       return result;
     },
 
-    /** The row and the tool's status now. On `connected` the tasks close and the row goes. */
+    /**
+     * The row and the tool's status now. On `connected` the tasks close and the row goes.
+     *
+     * A row exists because the organization has no account on the aggregator yet. While that holds, the status
+     * read refuses with a conflict, and the tool is not connected.
+     */
     async read(companyId: string, id: string): Promise<PendingConnect> {
       const row = await rowOf(companyId, id);
-      const result = await deps.connectorConnect.status(companyId, row.userId, row.identity, row.provider as ConnectAggregator);
+      let result: ConnectorConnectResult;
+      try {
+        result = await deps.connectorConnect.status(companyId, row.userId, row.identity, row.provider as ConnectAggregator);
+      } catch (error) {
+        if (error instanceof ConflictError) return toPending(row, "not_connected");
+        throw error;
+      }
       if (result.status === "connected") {
         await closeTasks(row);
         await remove(row.id);

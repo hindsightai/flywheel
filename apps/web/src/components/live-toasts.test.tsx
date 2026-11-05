@@ -2,6 +2,7 @@ import { act } from "@testing-library/react";
 import { toast } from "sonner";
 import { ids } from "@/test/fixtures";
 import { renderWithProviders } from "@/test/render";
+import { queryKeys } from "@/lib/api/keys";
 import { LiveToasts } from "./live-toasts";
 
 const mockPathname = jest.fn(() => "/c/acme/documents");
@@ -141,6 +142,23 @@ describe("the toasts an operator gets from another page", () => {
   it("renders harmlessly where the browser has no EventSource", () => {
     delete (globalThis as { EventSource?: unknown }).EventSource;
     expect(() => open()).not.toThrow();
+    expect(toast.warning).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * WORKPR-5: a comment woke an agent 0.2 seconds after the comment's own refresh. The task page did not hear the run
+ * start or end, so the agent's reply showed only after the person loaded the page again.
+ */
+describe("the task a run works on", () => {
+  it("refreshes on every status frame, the run starting included", () => {
+    const { listeners } = fakeEventSource();
+    const { client } = open();
+    const refresh = jest.spyOn(client, "invalidateQueries");
+    push(listeners, { status: "running", taskId: ids.task1 });
+    expect(refresh).toHaveBeenCalledWith({ queryKey: queryKeys.task(ids.company, ids.task1) });
+    push(listeners, { status: "completed", taskId: ids.task1, taskIdentifier: "ACME-1" });
+    expect(refresh).toHaveBeenCalledWith({ queryKey: queryKeys.taskByIdentifier(ids.company, "ACME-1") });
     expect(toast.warning).not.toHaveBeenCalled();
   });
 });

@@ -158,7 +158,8 @@ export function TaskConversation({ companyId, task, slug, onOpenDocument }: { co
   const entries = mergeEntries(thread.data.items, runItems, artifacts.data?.items ?? [], elsewhere.data?.items ?? []);
   const liveRun = runItems.some((run) => isLiveStatus(run.status));
   const own = (comment: TaskComment) => comment.author?.kind === "user" && comment.author.id === me.data?.user.id;
-  const assigneeName = task.assignee ? label(task.assignee) : null;
+  // Who answers a comment. With no agent assigned, a person's comment wakes the agent that made the task.
+  const assigneeName = task.assignee ? label(task.assignee) : task.createdBy?.kind === "agent" ? label(task.createdBy) : null;
 
   return (
     <div className="flex flex-col gap-4">

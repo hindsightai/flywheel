@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { ConnectWay, ToolWays } from "@hindsight-os/shared";
+import type { ConnectWay, PendingConnect, ToolWays } from "@hindsight-os/shared";
 import { useRouter } from "@/i18n/navigation";
 import { useCreatePendingConnect } from "@/lib/api/connector-ways";
 import { useConnectConnector } from "@/lib/api/connectors";
@@ -12,14 +12,14 @@ import { useErrorToast } from "@/lib/api/errors";
  * signs in its own way.
  *
  * - An aggregator the organization holds: connect the tool through it, and open its sign-in in a new tab.
- * - An aggregator it does not hold: save a pending connect, and open the aggregator setup on the Connectors page.
- *   After the setup, that page finishes the connect and goes back to `returnPath`.
+ * - An aggregator it does not hold: save a pending connect. With `onSetUp`, the caller opens the aggregator setup on
+ *   its own page. Without it, the Connectors page opens the setup, finishes the connect and goes back to `returnPath`.
  * - A direct way: open the tool in the connector browse, where its own dialog connects it.
  *
  * `awaiting` is the tool whose sign-in page opened, until the caller reads it as connected. The caller polls
  * while it is set.
  */
-export function useConnectWay(companyId: string, slug: string, returnPath: string) {
+export function useConnectWay(companyId: string, slug: string, returnPath: string, options: { onSetUp?: (pending: PendingConnect) => void } = {}) {
   const router = useRouter();
   const toastError = useErrorToast();
   const connect = useConnectConnector(companyId);
@@ -41,10 +41,10 @@ export function useConnectWay(companyId: string, slug: string, returnPath: strin
         },
       );
     } else if (way.kind === "aggregator") {
-      createPending.mutate({ provider: way.provider, identity: tool.identity, returnPath }, { onSuccess: (pending) => router.push(`/c/${slug}/connectors?pending=${pending.id}`) });
+      createPending.mutate({ provider: way.provider, identity: tool.identity, returnPath }, { onSuccess: (pending) => (options.onSetUp ? options.onSetUp(pending) : router.push(`/c/${slug}/connectors?pending=${pending.id}`)) });
     } else if (way.kind === "direct") {
       router.push(`/c/${slug}/connectors?section=browse&q=${encodeURIComponent(tool.name)}`);
     }
   };
-  return { run, busy: connect.isPending || createPending.isPending, awaiting, stopAwaiting: () => setAwaiting(null) };
+  return { run, busy: connect.isPending || createPending.isPending, awaiting, awaitTool: setAwaiting, stopAwaiting: () => setAwaiting(null) };
 }
