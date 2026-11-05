@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { agentWakeupRequests } from "@hindsight-os/db";
 import { countActionableTasksForAgent } from "../repos/tasks";
+import { claimDueWakes } from "../repos/wakes";
 import { boundAgent, createCompany, createTask, finishRun, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -87,6 +88,29 @@ describe("scheduler tick", () => {
     expect(second).toMatchObject({ admitted: 1 });
     // And the parked wake is not even claimed again: it is no longer due.
     expect(second.claimed).toBe(1);
+  });
+
+  /**
+   * A slot_full refusal keeps its wake with no time on it, because the finalizer's kick starts it. The claim took
+   * the oldest due wakes, so one busy agent's parked wakes sat at the head of the queue on every tick. On a live
+   * instance 50 of them hid 1,085 wakes, and a task its blocker had just cleared waited with no run at all.
+   */
+  it("claims each agent's oldest wake first and parked wakes last, so one busy agent never hides another agent's work", async () => {
+    const busy = await hireAgent(ctx, companyId, { name: "Busy", title: "Busy" });
+    const busyWakes = [];
+    for (const title of ["One", "Two", "Three", "Four"]) {
+      const task = await createTask(ctx, companyId, { title, assignee: { kind: "agent", id: busy.id }, status: "todo" });
+      const [wake] = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, task.id));
+      busyWakes.push(wake!);
+    }
+    // The two oldest are parked behind the agent's full slot.
+    for (const wake of busyWakes.slice(0, 2)) await ctx.db.update(agentWakeupRequests).set({ refusedCode: "slot_full" }).where(eq(agentWakeupRequests.id, wake.id));
+    const other = await hireAgent(ctx, companyId, { name: "Other", title: "Other" });
+    const later = await createTask(ctx, companyId, { title: "Later", assignee: { kind: "agent", id: other.id }, status: "todo" });
+    const [otherWake] = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, later.id));
+
+    const claimed = await ctx.db.transaction((tx) => claimDueWakes(tx, 2, new Date()));
+    expect(claimed.map((wake) => wake.id).sort()).toEqual([busyWakes[2]!.id, otherWake!.id].sort());
   });
 
   it("holds a second task behind a full slot with slot_full, then admits it when the first run ends", async () => {

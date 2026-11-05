@@ -91,13 +91,32 @@ export async function updateWake(db: Executor, id: string, changes: Partial<Pick
 }
 
 /** Due pending wakes, oldest first, locked for this tick only (Decisions: one SQL claim). */
+/**
+ * The due wakes one tick admits: each agent's oldest wake first, and a wake parked by an earlier refusal last.
+ *
+ * A slot_full refusal keeps its wake with no time on it. Taken oldest first, one busy agent's parked wakes filled
+ * every claim, and the wakes behind them were never read. On a live instance 50 of them hid 1,085 others.
+ * Postgres refuses a window function beside `FOR UPDATE`, so the order is read first and the rows are locked next.
+ */
 export async function claimDueWakes(tx: Executor, limit: number, now: Date): Promise<WakeRow[]> {
+  const due = and(eq(agentWakeupRequests.status, "pending"), or(isNull(agentWakeupRequests.notBefore), lte(agentWakeupRequests.notBefore, now)));
+  const ranked = tx
+    .select({
+      id: agentWakeupRequests.id,
+      createdAt: agentWakeupRequests.createdAt,
+      parked: sql<boolean>`${agentWakeupRequests.refusedCode} is not null`.as("parked"),
+      place: sql<number>`row_number() over (partition by ${agentWakeupRequests.agentId} order by ${agentWakeupRequests.createdAt})`.as("place"),
+    })
+    .from(agentWakeupRequests)
+    .where(due)
+    .as("ranked");
+  const picked = await tx.select({ id: ranked.id }).from(ranked).orderBy(ranked.parked, ranked.place, ranked.createdAt).limit(limit);
+  if (picked.length === 0) return [];
   return tx
     .select()
     .from(agentWakeupRequests)
-    .where(and(eq(agentWakeupRequests.status, "pending"), or(isNull(agentWakeupRequests.notBefore), lte(agentWakeupRequests.notBefore, now))))
+    .where(and(inArray(agentWakeupRequests.id, picked.map((row) => row.id)), due))
     .orderBy(asc(agentWakeupRequests.createdAt))
-    .limit(limit)
     .for("update", { skipLocked: true });
 }
 
