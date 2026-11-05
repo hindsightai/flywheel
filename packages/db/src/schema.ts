@@ -1635,6 +1635,12 @@ export const toolInvocations = hos.table(
     argumentsSummary: jsonb("arguments_summary").$type<{ keys: string[]; bytes: number }>(),
     catalogVersionHash: text("catalog_version_hash"),
     resultBytes: integer("result_bytes"),
+    /**
+     * What a succeeded call read, kept so the fact store can prove where an agent's reading came from: the names
+     * the call went through (the connection, the tool, an aggregator's inner tools) and the numbers in the result.
+     * Never the result's text. Null for a call whose result held no number.
+     */
+    readingEvidence: jsonb("reading_evidence").$type<{ from: string[]; numbers: number[] }>(),
     errorCode: text("error_code"),
     latencyMs: integer("latency_ms"),
     startedAt: tz("started_at"),

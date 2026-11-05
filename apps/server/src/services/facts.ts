@@ -10,8 +10,10 @@ import * as repo from "../repos/facts";
 import { findDeliverableType, findFunction } from "../repos/business-functions";
 import { functionOfTask, scopeOfCall } from "../repos/function-of-task";
 import { findTask } from "../repos/tasks";
+import { readingEvidenceSince } from "../repos/tool-invocations";
 import { findWorkProduct } from "../repos/work-products";
 import { choiceFieldsOf } from "./deliverable-fields";
+import { proves } from "./reading-evidence";
 import { requireLeadWhenAgent } from "./team-lead";
 import type { MemoryService } from "./memory";
 
@@ -31,6 +33,9 @@ export interface FactServiceDeps {
   memory?: Pick<MemoryService, "retainReading"> | undefined;
 }
 
+/** How long after a tool call its numbers prove a reading. A reading is recorded in the run that read it. */
+const CONNECTOR_READ_WINDOW_MS = 60 * 60 * 1000;
+
 /** The counts this server can take from its own rows, by measure key. `repos/facts.ts` holds the lists. */
 const COUNTS = repo.COUNTS;
 
@@ -45,8 +50,8 @@ const COUNTS = repo.COUNTS;
  *
  * The server decides a fact's source. The caller says what the number is and when it was true; what read it
  * comes from who wrote it and from what the server can prove. An agent writing through the API gets `agent`
- * whatever its body says, unless its browser is open on the page the measure names: then the fact says
- * `browser`. `recount` counts our own rows and writes `count`.
+ * whatever its body says, unless a tool result it just got held the number (`connector`) or its browser is
+ * open on the page the measure names (`browser`). `recount` counts our own rows and writes `count`.
  */
 export function createFactService(deps: FactServiceDeps) {
   const { db, log } = deps;
@@ -105,19 +110,34 @@ export function createFactService(deps: FactServiceDeps) {
   /**
    * What an agent's reading records.
    *
-   * `agent`, unless the server can prove better. A measure that declares `browser` names the page it is read
-   * on. The browser service then says whether this agent holds a live browser on that page now. It answers
-   * from the session rows and from the browser, never from the request.
+   * `agent`, unless the server can prove better. Two things prove a reading. A tool call of this agent through
+   * the measure's source returned the value: then the fact says `connector`. Or the measure declares `browser`,
+   * and this agent holds a live browser on the page it names now. Both answer from what the server saw, never
+   * from the request.
    *
-   * Three answers record `agent`: a measure that declares another source, a writer that is not an agent, and
-   * a browser that is somewhere else. `report_key_result` took `source: "platform"` from its caller and
+   * Three answers record `agent`: a measure an agent reads or the server counts, a writer that is not an agent,
+   * and a reading that neither a tool result nor the browser shows. `report_key_result` took `source: "platform"` from its caller and
    * checked nothing. This is the check.
    */
-  async function sourceForAgent(companyId: string, actor: RequestActor, measure: repo.MeasureRow): Promise<ReportSource> {
-    if (measure.source !== "browser" || !measure.origin) return "agent";
+  async function sourceForAgent(companyId: string, actor: RequestActor, measure: repo.MeasureRow, value: number): Promise<ReportSource> {
     if (actor.kind !== "agent") return "agent";
-    if (!deps.browsers) return "agent";
+    if (measure.source === "agent" || measure.source === "count") return "agent";
+    if (await readThroughConnector(companyId, actor.id, measure.fromName, value)) return "connector";
+    if (measure.source !== "browser" || !measure.origin || !deps.browsers) return "agent";
     return (await deps.browsers.readsOrigin(companyId, actor.id, measure.origin)) ? "browser" : "agent";
+  }
+
+  /**
+   * Whether a tool call of this agent, in the last hour, went through the measure's source and returned the value.
+   *
+   * The server kept the numbers of each result when it passed the result to the agent, so this answers from what
+   * the tool said and never from the agent. A measure read on a page proves the same way when the team has a
+   * connection to the same source: "Search Console" is read on a page or through its connector.
+   */
+  async function readThroughConnector(companyId: string, agentId: string, source: string, value: number): Promise<boolean> {
+    const since = new Date(now().getTime() - CONNECTOR_READ_WINDOW_MS);
+    const evidence = await readingEvidenceSince(db, companyId, agentId, since);
+    return evidence.some((one) => proves(one, source, value));
   }
 
   /** Part 4: a second reading of one deliverable, measure and read time is refused. A retry must not count twice. */
@@ -231,7 +251,7 @@ export function createFactService(deps: FactServiceDeps) {
       requireReadAtInRange(input.readAt);
       const measure = await repo.findMeasure(db, companyId, input.measureId);
       if (!measure) throw new NotFoundError("Measure not found in this company", { field: "measureId", measureId: input.measureId });
-      const source = await sourceForAgent(companyId, actor, measure);
+      const source = await sourceForAgent(companyId, actor, measure, input.value);
       return db.transaction((tx) => recordWithin(tx, companyId, input, actor, source));
     },
 
@@ -259,7 +279,7 @@ export function createFactService(deps: FactServiceDeps) {
       }
       // The work product holds the type and the fields. A reading with no work product has no choices.
       const dimensions = workProduct ? await choicesOf(companyId, workProduct) : {};
-      const source = await sourceForAgent(companyId, actor, measure);
+      const source = await sourceForAgent(companyId, actor, measure, input.value);
       const record: FactRecord = { measureId: measure.id, taskId: input.taskId, workProductId, value: input.value, dimensions, sampleSize: input.sampleSize, readAt: input.readAt };
       const fact = await db.transaction((tx) => recordWithin(tx, companyId, record, actor, source));
       if (deps.memory && fact.taskId) void deps.memory.retainReading({ companyId, fact, measure: { key: measure.key, name: measure.name, unit: measure.unit }, agentId: actor.id });

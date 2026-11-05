@@ -11,6 +11,7 @@ import { scopeOfCall } from "../repos/function-of-task";
 import { findEntryByNameWithApplication, findEntryWithApplication } from "../repos/tool-catalog-entries";
 import { findInvocation, insertInvocation, listInvocations, updateInvocation, type InvocationFilter, type NewToolInvocationRow, type ToolInvocationView } from "../repos/tool-invocations";
 import { applicationKeyOf, composioCallRisk, refusalOfCall, toolCallLabel } from "./connection-reach";
+import { evidenceOf } from "./reading-evidence";
 import { holdsToolCall, type ToolCallHold } from "./rule-holds";
 import { sanitizeFailure, type ToolConnectionsService } from "./tool-connections";
 import type { ToolPoliciesService } from "./tool-policies";
@@ -252,10 +253,12 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
       if (session) await session.close().catch(() => undefined);
     }
 
-    // 6. Redact, record, answer. The result goes back to the agent and is never stored — only its size is.
+    // 6. Redact, record, answer. The result goes back to the agent and is never stored. Its size is, and so are
+    //    the numbers in it, which prove where a reading the agent records next came from.
     const latencyMs = Date.now() - startedAt.getTime();
     const resultBytes = bytesOf(result);
-    await finish({ status: "succeeded", resultBytes, latencyMs });
+    const readingEvidence = evidenceOf({ toolName: t.upstreamToolName, connectionName: t.connectionName, args, result });
+    await finish({ status: "succeeded", resultBytes, latencyMs, readingEvidence });
     await step("upstream_finished", { resultBytes, latencyMs });
     await audit({ companyId: t.companyId, type: "call_completed", outcome: "success", ...actor, connectionId: t.connectionId, toolName: t.name, invocationId: t.invocationId, details: { latencyMs, resultBytes } });
     // One thread entry per call that changed something outside this company, so a person reading the task can see

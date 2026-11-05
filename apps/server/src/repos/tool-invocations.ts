@@ -1,4 +1,4 @@
-import { and, desc, eq, type SQL } from "drizzle-orm";
+import { and, desc, eq, gte, isNotNull, type SQL } from "drizzle-orm";
 import { agents, toolConnections, toolInvocations, type Executor } from "@hindsight-os/db";
 
 export type ToolInvocationRow = typeof toolInvocations.$inferSelect;
@@ -65,4 +65,15 @@ export async function findInvocation(db: Executor, companyId: string, id: string
     .where(and(eq(toolInvocations.companyId, companyId), eq(toolInvocations.id, id)))
     .limit(1);
   return r ? { row: r.row, connectionName: r.connectionName, agentName: r.agentName } : null;
+}
+
+/** The evidence of this agent's succeeded calls since a time, newest first. The fact store reads it. */
+export async function readingEvidenceSince(db: Executor, companyId: string, agentId: string, since: Date): Promise<Array<NonNullable<ToolInvocationRow["readingEvidence"]>>> {
+  const rows = await db
+    .select({ evidence: toolInvocations.readingEvidence })
+    .from(toolInvocations)
+    .where(and(eq(toolInvocations.companyId, companyId), eq(toolInvocations.agentId, agentId), eq(toolInvocations.status, "succeeded"), gte(toolInvocations.createdAt, since), isNotNull(toolInvocations.readingEvidence)))
+    .orderBy(desc(toolInvocations.createdAt))
+    .limit(50);
+  return rows.flatMap((row) => (row.evidence ? [row.evidence] : []));
 }

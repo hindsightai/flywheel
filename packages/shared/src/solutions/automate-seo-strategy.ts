@@ -63,10 +63,9 @@ const definition: SolutionInput = {
   /**
    * Three numbers, and they come from two places.
    *
-   * The first two are read on a page. No connector can serve them: Search Console is not in
-   * `connectors/catalogue.json` at all, and the Google Analytics entry carries `methods: []`. So the Editor
-   * opens Search Console in the browser this product runs. Each line names that page, and the server records
-   * `browser` only while the agent's browser is on that origin.
+   * The first two come from Search Console. Each line names its page. The server records `connector` when a
+   * tool call of the agent through Search Console returned the number, and `browser` while the agent's
+   * browser is on that page. Any other reading records `agent`.
    *
    * The third is counted from our own rows. A published article is a resolved work item of this function, and
    * `COUNTS` in `apps/server/src/services/facts.ts` holds the count.

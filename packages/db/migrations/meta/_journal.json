@@ -344,6 +344,13 @@
       "when": 1793761957836,
       "tag": "0048_revision_task",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1793903701247,
+      "tag": "0049_tool_reading_evidence",
+      "breakpoints": true
     }
   ]
 }

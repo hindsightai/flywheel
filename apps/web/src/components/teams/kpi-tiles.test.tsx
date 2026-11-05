@@ -77,13 +77,17 @@ describe("KpiTiles", () => {
 
   it("marks a number an agent supplied, and says the page did not supply it", async () => {
     render([readBy("agent")], [measure()]);
-    expect(await screen.findByTestId("kpi-unverified")).toHaveTextContent("An agent reported this number. Nothing proved it came from YouTube Studio.");
+    const tile = await screen.findByTestId("kpi-tile");
+    // One account of the number: who reported it, then what nothing proved. Never "an agent read YouTube Studio".
+    expect(within(tile).getByText("An agent reported it at Oct 28, 2026, 11:45 AM.")).toBeInTheDocument();
+    expect(screen.getByTestId("kpi-unverified")).toHaveTextContent("Nothing proved it came from YouTube Studio.");
+    expect(tile).not.toHaveTextContent(/read YouTube Studio/);
   });
 
   /** The same number from a measure an agent reads. Nothing checked it, and the mark claims no source. */
   it("marks an agent's own number, and names no other source", async () => {
     render([readBy("agent")], [measure({ source: "agent", origin: null })]);
-    expect(await screen.findByTestId("kpi-unverified")).toHaveTextContent("An agent reported this number. Nothing checked it.");
+    expect(await screen.findByTestId("kpi-unverified")).toHaveTextContent("Nothing checked it.");
   });
 
   /** Task 11: a measure an agent reads holds the agent's instructions. The tile does not show them. */
