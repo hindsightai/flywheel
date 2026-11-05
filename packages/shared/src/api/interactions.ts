@@ -38,7 +38,8 @@ export const Question = z
     options: z.array(QuestionOption).max(20),
   })
   .refine((q) => q.options.length > 0 || q.allowOther, "A question needs options or free text");
-export const QuestionsPayload = z.object({ questions: z.array(Question).min(1).max(10) });
+/** `fromBlock`: the server made this from an agent's block. The agent's next question on the task replaces it. */
+export const QuestionsPayload = z.object({ questions: z.array(Question).min(1).max(10), fromBlock: z.boolean().optional() });
 
 export const ConfirmationPayload = z.object({
   prompt: Prompt,

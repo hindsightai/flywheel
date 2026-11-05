@@ -47,6 +47,28 @@ describe("InteractionCard", () => {
     await waitFor(() => expect(calls.find((c) => c.url === verb("respond"))?.body).toEqual({ answers: [{ questionId: "name", optionIds: ["acme"] }, { questionId: "channels", optionIds: ["li"] }] }));
   });
 
+  /**
+   * WORKPR-14: a block's question had no options. The card showed one radio, "Something else", and its title was
+   * the prompt cut at 200 characters, so the same words showed twice and the person had to pick the only choice.
+   */
+  it("shows a question with no options as a text box, and a title that repeats the prompt once", async () => {
+    const prompt = `Can you connect Google Search Console again? ${"The team needs read access only. ".repeat(8)}`.trim();
+    const calls = open(
+      interaction({
+        kind: "questions",
+        title: `${prompt.slice(0, 120)}\u2026`,
+        payload: { questions: [{ id: "answer", prompt, selectionMode: "single", required: true, allowOther: true, options: [] }] },
+      }),
+    );
+    expect(screen.queryByRole("radio")).toBeNull();
+    expect(screen.getByRole("heading", { name: prompt })).toBeInTheDocument();
+    // Shown once. The group keeps its label for a screen reader.
+    expect(screen.getAllByText(prompt).filter((element) => !element.classList.contains("sr-only"))).toHaveLength(1);
+    await userEvent.type(screen.getByRole("textbox", { name: "Your answer" }), "Done");
+    await userEvent.click(screen.getByRole("button", { name: "Submit" }));
+    await waitFor(() => expect(calls.find((c) => c.url === verb("respond"))?.body).toEqual({ answers: [{ questionId: "answer", optionIds: [], otherText: "Done" }] }));
+  });
+
   /** P29: four questions stacked with no numbers read as one wall. Each question carries its number. */
   it("numbers the questions", () => {
     open(questions());

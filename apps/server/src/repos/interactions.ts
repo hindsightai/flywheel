@@ -97,6 +97,28 @@ export async function withdrawPendingForTask(db: Executor, companyId: string, ta
   return rows.length;
 }
 
+/**
+ * Withdraws the agent's own pending question that its block on this task made. A block that needs the person turns
+ * its reason into a question with no options. When the same agent then asks properly, the person saw two cards
+ * about one problem, and the first offered only "Something else".
+ */
+export async function withdrawBlockQuestion(db: Executor, companyId: string, taskId: string, agentId: string): Promise<number> {
+  const rows = await db
+    .update(taskInteractions)
+    .set({ status: "withdrawn", resolvedAt: new Date(), resolvedByKind: null, resolvedById: null, updatedAt: new Date() })
+    .where(
+      and(
+        eq(taskInteractions.companyId, companyId),
+        eq(taskInteractions.taskId, taskId),
+        eq(taskInteractions.requestedByAgentId, agentId),
+        eq(taskInteractions.status, "pending"),
+        sql`${taskInteractions.payload}->>'fromBlock' = 'true'`,
+      ),
+    )
+    .returning({ id: taskInteractions.id });
+  return rows.length;
+}
+
 /** True when the person still owes an answer on this task: a pending `approve` request or a pending setup request. */
 export async function personOwesOnTask(db: Executor, companyId: string, taskId: string): Promise<boolean> {
   const [row] = await db

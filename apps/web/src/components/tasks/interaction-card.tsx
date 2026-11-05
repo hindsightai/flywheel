@@ -24,9 +24,18 @@ function Shell({ title, children }: { title: string; children: React.ReactNode }
   );
 }
 
+/**
+ * True when the title only repeats the prompt. The server cuts a long prompt to make the title, so a title can be
+ * the prompt's first 200 characters and an ellipsis.
+ */
+function repeats(title: string, prompt: string): boolean {
+  const head = title.trim().replace(/(\u2026|\.\.\.)$/u, "").trim();
+  return head !== "" && prompt.trim().startsWith(head);
+}
+
 /** Agents often send the same words as the title and the prompt; the operator should read them once. */
 function Prompt({ title, prompt }: { title: string; prompt: string }) {
-  if (prompt.trim() === title.trim()) return null;
+  if (repeats(title, prompt)) return null;
   return <p className="text-[13px] leading-[19px] text-foreground">{prompt}</p>;
 }
 
@@ -185,10 +194,14 @@ function QuestionsForm({ interaction, companyId }: { interaction: TaskInteractio
   if (!parsed.success) return <Shell title={interaction.title}>{null}</Shell>;
   const { questions } = parsed.data;
 
-  const answerFor = (id: string) => ({ optionIds: picked[id] ?? [], otherText: otherOn[id] ? (other[id] ?? "").trim() : "" });
+  // A question with no options takes words only, so its text box shows at once.
+  const wordsOnly = (id: string) => questions.some((question) => question.id === id && question.options.length === 0 && question.allowOther);
+  const answerFor = (id: string) => ({ optionIds: picked[id] ?? [], otherText: otherOn[id] || wordsOnly(id) ? (other[id] ?? "").trim() : "" });
   const answered = (id: string) => answerFor(id).optionIds.length > 0 || answerFor(id).otherText !== "";
   const ready = questions.every((question) => !question.required || answered(question.id));
   const numbered = questions.length > 1;
+  // One question whose title only repeats it: the card shows the whole question once, as its heading.
+  const asHeading = !numbered && repeats(interaction.title, questions[0]!.prompt);
 
   const submit = () => {
     const answers = questions
@@ -201,14 +214,14 @@ function QuestionsForm({ interaction, companyId }: { interaction: TaskInteractio
   };
 
   return (
-    <Shell title={interaction.title}>
+    <Shell title={asHeading ? questions[0]!.prompt : interaction.title}>
       {questions.map((question, index) => {
         const prompt = numbered ? `${index + 1}. ${question.prompt}` : question.prompt;
         const otherId = `${question.id}-${OTHER}`;
         return (
           <fieldset key={question.id} className="flex flex-col gap-2 border-t border-border/60 pt-3 first-of-type:border-t-0 first-of-type:pt-0">
-            <legend className="pb-1 text-[13px] leading-[19px] text-foreground">{prompt}</legend>
-            {question.selectionMode === "single" ? (
+            <legend className={asHeading ? "sr-only" : "pb-1 text-[13px] leading-[19px] text-foreground"}>{prompt}</legend>
+            {wordsOnly(question.id) ? null : question.selectionMode === "single" ? (
               <RadioGroup
                 aria-label={prompt}
                 value={otherOn[question.id] ? OTHER : (picked[question.id]?.[0] ?? "")}
@@ -252,11 +265,11 @@ function QuestionsForm({ interaction, companyId }: { interaction: TaskInteractio
                 ) : null}
               </>
             )}
-            {question.allowOther && otherOn[question.id] ? (
+            {question.allowOther && (otherOn[question.id] || wordsOnly(question.id)) ? (
               <Textarea
                 aria-label={t("otherAnswer")}
                 rows={2}
-                autoFocus
+                autoFocus={!wordsOnly(question.id)}
                 placeholder={t("otherPlaceholder")}
                 value={other[question.id] ?? ""}
                 onChange={(event) => setOther((current) => ({ ...current, [question.id]: event.target.value }))}

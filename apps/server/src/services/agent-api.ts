@@ -735,7 +735,8 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         await deps.requests.ask(p.companyId, p.agentId, taskId, p.runId, {
           kind: "questions",
           title: clip(detail || "The agent needs you", LABEL_200),
-          payload: { questions: [{ id: "answer", prompt: clip(reason.trim(), 4000), selectionMode: "single", required: true, allowOther: true, options: [] }] },
+          // `fromBlock`: a later question of this agent on this task replaces this one.
+          payload: { questions: [{ id: "answer", prompt: clip(reason.trim(), 4000), selectionMode: "single", required: true, allowOther: true, options: [] }], fromBlock: true },
         });
       }
       const heldByRequest = (await findPendingForTask(db, p.companyId, taskId)) !== null;

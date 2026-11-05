@@ -559,6 +559,9 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     async ask(companyId: string, agentId: string, taskId: string, runId: string | null, input: InteractionCreate): Promise<TaskInteraction> {
       if (!(await findTask(db, companyId, taskId))) throw new NotFoundError("Task not found", { taskId });
       return db.transaction(async (tx) => {
+        // The agent asks properly now, so the question its own block made on this task goes.
+        const fromBlock = (input.payload as { fromBlock?: unknown }).fromBlock === true;
+        if (!fromBlock) await repo.withdrawBlockQuestion(tx, companyId, taskId, agentId);
         const row = await repo.insertInteraction(tx, {
           id: newId(),
           companyId,
