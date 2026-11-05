@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { useTranslations } from "next-intl";
-import type { ApprovalSubject as ApprovalSubjectData } from "@hindsight-os/shared";
+import { toolDisplayName, type ApprovalSubject as ApprovalSubjectData } from "@hindsight-os/shared";
 import { Badge, Card } from "@hindsight-os/ui";
 import { approvalAct } from "@/lib/approval-act";
 import { formatDateTime } from "@/lib/format";
@@ -95,23 +95,29 @@ export function RequestSubject({ subject, compact = false }: { subject: Approval
       */}
       {subject.kind === "tool_call" ? (
         <Card className="flex flex-col gap-2 p-[17px]">
+          {/* What the call does comes first, in words. The tool's own name and its arguments are behind Details. */}
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-[13px] text-foreground">{subject.toolName}</span>
+            <span className="text-[14px] font-medium text-foreground">{subject.label ?? toolDisplayName(subject.toolName)}</span>
             <Badge variant={subject.riskLevel === "destructive" ? "destructive" : subject.riskLevel === "write" ? "warning" : "neutral"}>{ta(`risk.${subject.riskLevel}`)}</Badge>
           </div>
           <p className="text-[12px] text-muted-foreground">{subject.connectionName}</p>
-          {subject.argumentsPreview.length === 0 ? (
-            <p className="text-[12px] text-muted-foreground">{tt("audit.noArguments")}</p>
-          ) : (
-            <dl className="flex flex-col gap-1 text-[12px]">
-              {subject.argumentsPreview.map((argument) => (
-                <div key={argument.key} className="flex flex-wrap gap-2">
-                  <dt className="font-mono text-muted-foreground">{argument.key}</dt>
-                  <dd className="min-w-0 break-all text-foreground">{argument.value}</dd>
-                </div>
-              ))}
-            </dl>
-          )}
+          <details className="text-[12px]">
+            <summary className="cursor-pointer text-muted-foreground">{tt("audit.details")}</summary>
+            <div className="mt-2 flex flex-col gap-1">
+              {subject.argumentsPreview.length === 0 ? (
+                <p className="text-muted-foreground">{tt("audit.noArguments")}</p>
+              ) : (
+                <dl className="flex flex-col gap-1">
+                  {subject.argumentsPreview.map((argument) => (
+                    <div key={argument.key} className="flex flex-wrap gap-2">
+                      <dt className="font-mono text-muted-foreground">{argument.key}</dt>
+                      <dd className="min-w-0 break-all text-foreground">{argument.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+            </div>
+          </details>
         </Card>
       ) : null}
     </div>

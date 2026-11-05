@@ -195,7 +195,8 @@ describe("LiveRunBlock", () => {
       const details = step.closest("details") as HTMLDetailsElement;
       // The result comes out of its wrapper as readable text.
       expect(details).toHaveTextContent('"identifier": "BATTLE-11"');
-      expect(details).toHaveTextContent("hos_get_task_context");
+      expect(details).toHaveTextContent("Get task context");
+      expect(details).not.toHaveTextContent("hos_get_task_context");
     });
 
     it("names a web search by its words and links the pages it found", async () => {
@@ -222,7 +223,8 @@ describe("LiveRunBlock", () => {
       const step = await within(block).findByText("Used count rivals");
       await user.click(step);
       const details = step.closest("details") as HTMLDetailsElement;
-      expect(details).toHaveTextContent("count_rivals");
+      expect(details).toHaveTextContent("Count rivals");
+      expect(details).not.toHaveTextContent("count_rivals");
       expect(details).toHaveTextContent('"market": "memory"');
       expect(details).toHaveTextContent("No result was recorded.");
     });

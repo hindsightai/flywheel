@@ -17,7 +17,8 @@ describe("the audit table", () => {
   it("shows what was called, by whom, what was decided, and how long it took — and no arguments", async () => {
     mockFetch(withCalls([toolInvocation({ toolName: "notion__search_pages", status: "succeeded", decision: "allow", latencyMs: 142, argumentsSummary: { keys: ["q"], bytes: 18 } })]));
     renderWithProviders(<AuditTable />, { company: co });
-    expect(await screen.findByText("notion__search_pages")).toBeInTheDocument();
+    expect(await screen.findByText("Search pages")).toBeInTheDocument();
+    expect(screen.queryByText("notion__search_pages")).toBeNull();
     expect(screen.getByText("Wren Ito")).toBeInTheDocument();
     expect(screen.getByText("Allowed")).toBeInTheDocument();
     expect(screen.getByText("142 ms")).toBeInTheDocument();

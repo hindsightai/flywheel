@@ -47,7 +47,8 @@ describe("a call that needs the operator", () => {
     expect(ctx.fakeMcp.calls).toHaveLength(0);
     // Task 3.16: the call waits on an `approve` request, on a task of its own, and the request shows the call itself.
     const { request, task: own } = await theHeldRequest(company.id);
-    expect(own.title).toMatch(/^Approve notion__create_page for /);
+    // The person reads what the call does, with the connection it runs on.
+    expect(own.title).toBe(`Approve ${connection.name}: create page for Acme`);
     expect(own.id).not.toBe(task!.id);
     expect(request).toMatchObject({ status: "pending", taskId: own.id });
     expect(request.payload).toMatchObject({
@@ -56,6 +57,7 @@ describe("a call that needs the operator", () => {
       subject: {
         kind: "tool_call",
         toolName: "notion__create_page",
+        label: `${connection.name}: create page`,
         connectionName: connection.name,
         riskLevel: "write",
         argumentsPreview: [
@@ -65,7 +67,8 @@ describe("a call that needs the operator", () => {
       },
     });
     const read = await (await ctx.request("GET", `/api/v1/companies/${company.id}/tasks/${task!.id}`)).json();
-    expect(read.blockedReason).toMatchObject({ code: "tool_approval_pending", params: { tool: "notion__create_page" } });
+    // The sentence names what the call does, from its approval.
+    expect(read.blockedReason).toMatchObject({ code: "tool_approval_pending", params: { tool: `${connection.name}: create page` } });
   });
 
   it("a long argument is truncated on the card and the call still sends the whole thing", async () => {

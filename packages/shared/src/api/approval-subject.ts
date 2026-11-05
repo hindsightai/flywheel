@@ -40,7 +40,7 @@ export const ApprovalSubject = z
     /** A hire: Paperclip's HireAgentPayload fields, in this product's vocabulary. */
     z.object({ kind: z.literal("hire"), name: z.string().trim().min(1).max(120), role: z.string().trim().min(1).max(32), title: z.string().trim().min(1).max(120), charter: z.string().max(20000).default("") }),
     /** A tool call: what would be called, through which connection, and the arguments the operator will read. */
-    z.object({ kind: z.literal("tool_call"), toolName: z.string().min(1).max(200), connectionName: z.string().min(1).max(120), argumentsPreview: z.array(z.object({ key: z.string().max(64), value: z.string().max(500) })).max(20), riskLevel: z.enum(["read", "write", "destructive"]) }),
+    z.object({ kind: z.literal("tool_call"), toolName: z.string().min(1).max(200), label: z.string().min(1).max(200).optional(), connectionName: z.string().min(1).max(120), argumentsPreview: z.array(z.object({ key: z.string().max(64), value: z.string().max(500) })).max(20), riskLevel: z.enum(["read", "write", "destructive"]) }),
     /** The honest fallback: the requester sent nothing renderable, and the card says so. */
     z.object({ kind: z.literal("unrenderable") }),
   ])

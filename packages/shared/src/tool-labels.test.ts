@@ -1,4 +1,4 @@
-import { bareToolName, describeToolCall } from "./tool-labels";
+import { bareToolName, describeToolCall, toolDisplayName, toolNamesInWords } from "./tool-labels";
 
 describe("tool call labels", () => {
   it("strips the MCP server and product prefixes the model sees", () => {
@@ -42,4 +42,28 @@ it("names the Codex research and work items", () => {
   expect(describeToolCall("web_find_in_page").label).toBe("Searched in a web page");
   expect(describeToolCall("command_execution").label).toBe("Ran a command");
   expect(describeToolCall("file_change").label).toBe("Edited files");
+});
+
+describe("a tool's name as a person reads it", () => {
+  it("names Composio's own tools in words", () => {
+    expect(toolDisplayName("composio__COMPOSIO_MANAGE_CONNECTIONS")).toBe("Manage Composio connections");
+    expect(toolDisplayName("composio__COMPOSIO_MULTI_EXECUTE_TOOL")).toBe("Run Composio tools");
+  });
+
+  it("drops the connection and the harness prefixes, and writes the rest as words", () => {
+    expect(toolDisplayName("notion__create_page")).toBe("Create page");
+    expect(toolDisplayName("mcp__hindsight_os__hos_update_task")).toBe("Update task");
+    expect(toolDisplayName("GOOGLE_SEARCH_CONSOLE_LIST_SITES")).toBe("Google search console list sites");
+    expect(toolDisplayName("listMcpServers")).toBe("List MCP servers");
+    expect(toolDisplayName("Bash")).toBe("Bash");
+    expect(toolDisplayName("Google Search Console: list sites")).toBe("Google Search Console: list sites");
+  });
+});
+
+describe("tool names inside stored text", () => {
+  it("writes each tool name in a title or a sentence in words, and leaves the rest alone", () => {
+    expect(toolNamesInWords("Approve composio__COMPOSIO_MANAGE_CONNECTIONS for Marketing team")).toBe("Approve Manage Composio connections for Marketing team");
+    expect(toolNamesInWords("Editor used mcp__hindsight_os__hos_update_task and COMPOSIO_SEARCH_TOOLS.")).toBe("Editor used Update task and Find Composio tools.");
+    expect(toolNamesInWords("Write the post for the team")).toBe("Write the post for the team");
+  });
 });

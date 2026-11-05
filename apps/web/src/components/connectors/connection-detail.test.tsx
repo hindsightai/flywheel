@@ -52,7 +52,7 @@ describe("a connection's detail page", () => {
     const calls = mockFetch(routes([{ method: "PATCH", path: `${connection}/catalog/${ids.catalogEntry}`, status: 200, body: toolCatalogEntry({ riskLevel: "destructive" }) }]));
     open();
     await screen.findByRole("table");
-    await selectOption("What notion__search_pages does", "Deletes");
+    await selectOption("What Search pages does", "Deletes");
     await waitFor(() => expect(calls.some((c) => c.method === "PATCH" && c.url === `${connection}/catalog/${ids.catalogEntry}`)).toBe(true));
     expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ riskLevel: "destructive" });
   });

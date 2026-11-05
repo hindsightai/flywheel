@@ -72,7 +72,7 @@ describe("the rules page", () => {
     open();
     await userEvent.click(await screen.findByRole("button", { name: "Try it" }));
     await selectOption("Agent", "CTO");
-    await selectOption("Tool", "notion__create_page");
+    await selectOption("Tool", "Search pages");
     await userEvent.click(screen.getByRole("button", { name: "Check" }));
     // The same pure decision the real call runs, named by the rule that made it — not a sentence about a code.
     expect(await screen.findByText("Blocked by No deletes.")).toBeInTheDocument();

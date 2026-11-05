@@ -155,3 +155,58 @@ export function describeToolCall(raw: string): ToolCallDescription {
   }
   return { label: `Used ${humanize(name)}`, known: false, raw };
 }
+
+/**
+ * A tool's name as a person reads it, as a noun phrase: "Manage Composio connections", "Create page". Every screen
+ * that names a tool shows this or the server's own label, and never the tool's name. `describeToolCall` is the
+ * sentence for a call that happened; this is the name for a call that waits, a rule, or a row.
+ *
+ * Tool names are written for programs: `composio__COMPOSIO_MANAGE_CONNECTIONS`, `mcp__hindsight_os__hos_update_task`,
+ * `GOOGLE_SEARCH_CONSOLE_LIST_SITES`. The person saw them on task titles, approvals, sentences and the thread.
+ */
+/** Composio's own tools, which run or manage other tools. Their names say nothing a person can use. */
+const COMPOSIO_TOOLS: Readonly<Record<string, string>> = {
+  COMPOSIO_MULTI_EXECUTE_TOOL: "Run Composio tools",
+  COMPOSIO_EXECUTE_TOOL: "Run a Composio tool",
+  COMPOSIO_MANAGE_CONNECTIONS: "Manage Composio connections",
+  COMPOSIO_SEARCH_TOOLS: "Find Composio tools",
+  COMPOSIO_GET_TOOL_SCHEMAS: "Read Composio tool details",
+};
+
+/** Words that keep their capitals. */
+const KEEP = new Map(["api", "cms", "crm", "csv", "id", "json", "mcp", "pdf", "seo", "sql", "url", "ui"].map((word) => [word, word.toUpperCase()]));
+
+/** `GOOGLE_SEARCH_CONSOLE_LIST_SITES` or `createPage` as "Google search console list sites" or "Create page". */
+function words(name: string): string {
+  const parts = name
+    .replace(/([a-z0-9])([A-Z])/gu, "$1 $2")
+    .split(/[\s_\-.]+/u)
+    .filter(Boolean)
+    .map((part) => part.toLowerCase())
+    .map((part) => KEEP.get(part) ?? part);
+  const text = parts.join(" ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+export function toolDisplayName(name: string): string {
+  let bare = name.trim();
+  if (bare === "") return "a tool";
+  // A label the server already wrote, such as "Google Search Console: list sites". A tool name has no space.
+  if (/\s/u.test(bare)) return bare;
+  bare = bareToolName(bare);
+  // `<connection>__<tool>`: the agent-facing name of a connector tool.
+  if (bare.includes("__")) bare = bare.slice(bare.lastIndexOf("__") + 2);
+  return COMPOSIO_TOOLS[bare.toUpperCase()] ?? words(bare);
+}
+
+/** A tool name inside text: `composio__COMPOSIO_MANAGE_CONNECTIONS`, `mcp__hindsight_os__hos_update_task`, `COMPOSIO_SEARCH_TOOLS`. */
+const TOOL_NAME_IN_TEXT = /\b(?:mcp__[A-Za-z0-9_-]+|[A-Za-z0-9-]+__[A-Za-z0-9_.-]+|COMPOSIO_[A-Z0-9_]+)\b/gu;
+
+/**
+ * Text with every tool name in it written in words. A title or a sentence that was stored with a tool name in it,
+ * such as "Approve composio__COMPOSIO_MANAGE_CONNECTIONS for Marketing team", reads "Approve Manage Composio
+ * connections for Marketing team". Every screen runs stored text through this before it shows it.
+ */
+export function toolNamesInWords(text: string): string {
+  return text.replace(TOOL_NAME_IN_TEXT, (name) => toolDisplayName(name));
+}

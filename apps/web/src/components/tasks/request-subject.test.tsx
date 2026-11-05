@@ -18,7 +18,7 @@ describe("RequestSubject", () => {
     renderWithProviders(
       <RequestSubject subject={{ kind: "tool_call", toolName: "notion__delete_page", connectionName: "Notion (team)", argumentsPreview: [], riskLevel: "destructive" }} />,
     );
-    expect(screen.getByTestId("approval-act")).toHaveTextContent("Run notion__delete_page through Notion (team), against the real account. This cannot be undone.");
+    expect(screen.getByTestId("approval-act")).toHaveTextContent("Run Delete page through Notion (team), against the real account. This cannot be undone.");
   });
 
   it("renders a document, and marks the lines a revision changes", () => {
@@ -58,11 +58,26 @@ describe("RequestSubject", () => {
     renderWithProviders(
       <RequestSubject subject={{ kind: "tool_call", toolName: "notion__create_page", connectionName: "Notion (team)", riskLevel: "write", argumentsPreview: [{ key: "title", value: "Q4 plan" }] }} />,
     );
-    expect(screen.getByText("notion__create_page")).toBeInTheDocument();
+    // The tool is named in words. Its own name never shows.
+    expect(screen.getByText("Create page")).toBeInTheDocument();
+    expect(screen.queryByText("notion__create_page")).toBeNull();
     expect(screen.getByText("Notion (team)")).toBeInTheDocument();
     expect(screen.getByText("Writes")).toBeInTheDocument();
     expect(screen.getByText("title")).toBeInTheDocument();
     expect(screen.getByText("Q4 plan")).toBeInTheDocument();
+  });
+
+  // WORKPR-31: the card led with composio__COMPOSIO_MULTI_EXECUTE_TOOL and a JSON dump. It leads with what the call does.
+  it("leads with what the call does, keeps the arguments under Details, and never shows the tool's own name", () => {
+    renderWithProviders(
+      <RequestSubject
+        subject={{ kind: "tool_call", toolName: "composio__COMPOSIO_MULTI_EXECUTE_TOOL", label: "Google Search Console: list sites", connectionName: "Composio", riskLevel: "read", argumentsPreview: [{ key: "thought", value: "List properties." }] }}
+      />,
+    );
+    expect(screen.getByTestId("approval-act")).toHaveTextContent("Run Google Search Console: list sites through Composio, against the real account.");
+    expect(screen.getByText("Google Search Console: list sites")).toBeInTheDocument();
+    expect(screen.getByText("Details").closest("details")).not.toHaveAttribute("open");
+    expect(screen.queryByText(/COMPOSIO_MULTI_EXECUTE_TOOL/)).toBeNull();
   });
 
   it("a tool call with no arguments says so rather than showing an empty list", () => {

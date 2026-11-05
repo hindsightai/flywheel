@@ -1,4 +1,4 @@
-import type { ApprovalSubject } from "@hindsight-os/shared";
+import { toolDisplayName, type ApprovalSubject } from "@hindsight-os/shared";
 
 /**
  * The act an approval commits the company to, in one sentence: the verb, the thing, and the time.
@@ -42,7 +42,7 @@ export function approvalAct(subject: ApprovalSubject, formatAt: (iso: string) =>
     case "tool_call":
       // A destructive call gets its own sentence, because "cannot be undone" is the whole of what the operator
       // needs and a badge in a card is not a sentence.
-      return { key: subject.riskLevel === "destructive" ? "act.toolCallDestructive" : "act.toolCall", values: { tool: subject.toolName, connection: subject.connectionName } };
+      return { key: subject.riskLevel === "destructive" ? "act.toolCallDestructive" : "act.toolCall", values: { tool: subject.label ?? toolDisplayName(subject.toolName), connection: subject.connectionName } };
     case "unrenderable":
       return null;
   }

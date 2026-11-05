@@ -1,4 +1,4 @@
-import type { ToolPolicyType, ToolRateWindowKind, ToolRiskLevel, ToolSelector } from "@hindsight-os/shared";
+import { toolDisplayName, type ToolPolicyType, type ToolRateWindowKind, type ToolRiskLevel, type ToolSelector } from "@hindsight-os/shared";
 
 /**
  * The placeholders a rule's sentence needs. `risk` and `window` are returned as the stored value, not as English:
@@ -61,7 +61,7 @@ export function describePolicy(policy: DescribablePolicy, names: PolicyNames = {
   }
 
   const prefix = `rule.${policy.policyType}`;
-  if (toolName !== undefined) return { key: `${prefix}.tool`, params: { tool: toolName } };
+  if (toolName !== undefined) return { key: `${prefix}.tool`, params: { tool: toolDisplayName(toolName) } };
   if (connection !== undefined) return { key: `${prefix}.connection`, params: { connection } };
   if (agent !== undefined) return { key: `${prefix}.agent`, params: { agent } };
   if (riskLevel !== undefined) return { key: `${prefix}.risk`, params: { risk: riskLevel } };

@@ -1,4 +1,4 @@
-import type { BlockedReason } from "@hindsight-os/shared";
+import { toolDisplayName, toolNamesInWords, type BlockedReason } from "@hindsight-os/shared";
 import messages from "@/messages/en.json";
 import { formatDateTime } from "./format";
 
@@ -30,7 +30,10 @@ export function renderBlockedSentence(reason: BlockedReason): string {
     if (value === undefined) return catalog.blockedFallback[key] ?? "";
     // The time of a scheduled retry reaches the params as an instant; a sentence names a clock time, the way a run's own line does.
     if (key === "retryAt" && typeof value === "string" && ISO_INSTANT.test(value)) return formatDateTime(value);
-    return String(value);
+    // A tool is named in words, never by its own name.
+    if (key === "tool" && typeof value === "string") return toolDisplayName(value);
+    // A title stored with a tool name in it reads in words too.
+    return toolNamesInWords(String(value));
   });
   // Every sentence in the catalogue ends in a full stop, and some of them end with a value that brought its own
   // punctuation. An agent's question titled "Which product should the pilot point at?" rendered as "…point at?."

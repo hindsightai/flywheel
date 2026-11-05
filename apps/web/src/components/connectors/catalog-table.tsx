@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { TOOL_RISK_LEVELS, type ToolCatalogEntry, type ToolRiskLevel } from "@hindsight-os/shared";
+import { TOOL_RISK_LEVELS, toolDisplayName, type ToolCatalogEntry, type ToolRiskLevel } from "@hindsight-os/shared";
 import { Badge, Select, SelectContent, SelectItem, SelectTrigger, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@hindsight-os/ui";
 import { usePatchCatalogEntry } from "@/lib/api/tool-access";
 import { useErrorToast } from "@/lib/api/errors";
@@ -36,8 +36,7 @@ export function CatalogTable({ companyId, connectionId, entries }: { companyId: 
           {entries.map((entry) => (
             <TableRow key={entry.id}>
               <TableCell className="text-[13px]">
-                <span className="block text-foreground">{entry.title ?? entry.toolName}</span>
-                <span className="block font-mono text-[12px] text-muted-foreground">{entry.name}</span>
+                <span className="block text-foreground">{entry.title ?? toolDisplayName(entry.toolName)}</span>
               </TableCell>
               <TableCell className="text-[13px] text-muted-foreground">{entry.description}</TableCell>
               <TableCell>
@@ -50,7 +49,7 @@ export function CatalogTable({ companyId, connectionId, entries }: { companyId: 
                     patch.mutate({ entryId: entry.id, riskLevel: next }, { onError: (err) => toastError(err) });
                   }}
                 >
-                  <SelectTrigger aria-label={t("catalog.riskLabel", { tool: entry.name })} className="w-auto gap-2 border-transparent bg-transparent px-1">
+                  <SelectTrigger aria-label={t("catalog.riskLabel", { tool: entry.title ?? toolDisplayName(entry.toolName) })} className="w-auto gap-2 border-transparent bg-transparent px-1">
                     <Badge variant={RISK_TONE[entry.riskLevel]}>{t(`risk.${entry.riskLevel}`)}</Badge>
                   </SelectTrigger>
                   <SelectContent>

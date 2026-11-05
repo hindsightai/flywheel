@@ -1,4 +1,4 @@
-import type { BlockedReasonParams, InboxSentenceKey } from "@hindsight-os/shared";
+import { toolDisplayName, toolNamesInWords, type BlockedReasonParams, type InboxSentenceKey } from "@hindsight-os/shared";
 import messages from "@/messages/en.json";
 
 type Catalog = { decisions: { sentence: Record<string, string>; agedYesterday: string; agedDays: string }; blockedFallback: Record<string, string> };
@@ -12,7 +12,9 @@ export function renderDecisionSentence(decision: { sentence: InboxSentenceKey | 
   const template = catalog.decisions.sentence[decision.sentence] ?? decision.sentence;
   const sentence = template.replace(/\{(\w+)\}/g, (_match, key: string) => {
     const value = decision.params[key];
-    if (value !== undefined) return String(value);
+    // A tool is named in words, never by its own name.
+    if (key === "tool" && typeof value === "string") return toolDisplayName(value);
+    if (value !== undefined) return toolNamesInWords(String(value));
     return catalog.blockedFallback[key] ?? "";
   });
   const days = typeof decision.params.days === "number" ? decision.params.days : 0;

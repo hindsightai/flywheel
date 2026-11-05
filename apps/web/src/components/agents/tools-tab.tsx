@@ -2,7 +2,7 @@
 
 import { Wrench } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { ToolCatalogEntry, ToolRiskLevel } from "@hindsight-os/shared";
+import { toolDisplayName, type ToolCatalogEntry, type ToolRiskLevel } from "@hindsight-os/shared";
 import { Badge } from "@hindsight-os/ui";
 import { useToolConnections, useToolsForAgent } from "@/lib/api/tool-access";
 import { useAgentTrust } from "@/lib/api/trust";
@@ -63,7 +63,7 @@ export function ToolsTab({ companyId, agentId }: { companyId: string; agentId: s
             {entries.map((entry) => (
               <li key={entry.id} className="flex flex-wrap items-center gap-3 border-b border-border/40 px-[21px] py-3 last:border-b-0">
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="truncate font-mono text-[12px] text-foreground">{entry.name}</span>
+                  <span className="truncate text-[13px] text-foreground">{entry.title ?? toolDisplayName(entry.toolName)}</span>
                   <span className="text-[12px] leading-[17px] text-muted-foreground">{entry.description}</span>
                 </div>
                 <Badge variant={RISK_TONE[entry.riskLevel]}>{ta(`risk.${entry.riskLevel}`)}</Badge>

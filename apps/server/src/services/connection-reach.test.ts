@@ -3,7 +3,7 @@ import type { AgentConnections } from "@hindsight-os/shared";
 import { agents, connectorAgentOff, connectorAppSnapshots, connectorScopeTeams, connectorScopes, newId } from "@hindsight-os/db";
 import { aGrantedCatalog, aPolicy, createCompany, createTeam, onlyActionRequest, onlyInvocation, type AGrantedCatalogOptions } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
-import { composioSlugsOf, composioToolkitNamesOf, connectorReach, identityOfTool } from "./connection-reach";
+import { composioCallRisk, composioSlugsOf, composioToolkitNamesOf, connectorReach, identityOfTool, toolCallLabel } from "./connection-reach";
 
 let ctx: TestContext;
 beforeAll(async () => { ctx = await createTestContext({}, { databaseSuffix: "reach" }); }, 120_000);
@@ -99,6 +99,47 @@ describe("who can use a Composio tool", () => {
     const w = await world([EXECUTE], { applicationKey: "composio", connectionName: "Composio" });
     await w.off("gmail");
     expect((await w.call(EXECUTE, { toolSlug: "GMAIL_SEND_EMAIL" })).status).toBe("denied");
+  });
+});
+
+/**
+ * The Composio execute meta-tool runs any Composio tool, so its catalog entry is stored as destructive. A read
+ * through it went to the person as "Deletes ... cannot be undone", under the rule about deletes.
+ */
+describe("the risk and the words of one Composio call", () => {
+  const listSites = { tools: JSON.stringify([{ tool_slug: "GOOGLE_SEARCH_CONSOLE_LIST_SITES", arguments: {} }]), thought: "List properties.", session_id: "deep" };
+
+  it("reads a call that only names read tools as a read", () => {
+    expect(composioCallRisk("COMPOSIO_MULTI_EXECUTE_TOOL", listSites, "destructive")).toBe("read");
+  });
+
+  it("takes the worst tool a call names", () => {
+    const mixed = { tools: [{ tool_slug: "GOOGLE_SEARCH_CONSOLE_LIST_SITES" }, { tool_slug: "GMAIL_SEND_EMAIL" }] };
+    expect(composioCallRisk("COMPOSIO_MULTI_EXECUTE_TOOL", mixed, "destructive")).toBe("write");
+    expect(composioCallRisk("COMPOSIO_MULTI_EXECUTE_TOOL", { tools: [...mixed.tools, { tool_slug: "GMAIL_DELETE_MESSAGE" }] }, "destructive")).toBe("destructive");
+  });
+
+  it("keeps the stored risk when it cannot read a tool, and for any other tool", () => {
+    expect(composioCallRisk("COMPOSIO_MULTI_EXECUTE_TOOL", { tools: [{ tool_slug: "NOBODY_KNOWS_LIST_THINGS" }] }, "destructive")).toBe("destructive");
+    expect(composioCallRisk("COMPOSIO_MULTI_EXECUTE_TOOL", {}, "destructive")).toBe("destructive");
+    expect(composioCallRisk("GMAIL_LIST_MESSAGES", {}, "write")).toBe("write");
+  });
+
+  /**
+   * WORKPR-35: an Ahrefs keyword read waited on the person. WORKPR-5: a manage call with the action "list" made two
+   * new pending connections in Composio, so a manage call keeps its stored risk whatever action it names.
+   */
+  it("reads an explore call as a read, and keeps a manage call at its stored risk", () => {
+    const listGithub = { toolkits: ["github", "github_mcp"], action: "list" };
+    expect(composioCallRisk("COMPOSIO_MANAGE_CONNECTIONS", listGithub, "write")).toBe("write");
+    expect(composioCallRisk("COMPOSIO_MULTI_EXECUTE_TOOL", { tools: [{ tool_slug: "AHREFS_EXPLORE_KEYWORDS_OVERVIEW" }] }, "destructive")).toBe("read");
+    expect(toolCallLabel("composio__COMPOSIO_MANAGE_CONNECTIONS", listGithub, "Composio")).toBe("Composio: list connections for GitHub, GitHub MCP");
+  });
+
+  it("says what the call does in words", () => {
+    expect(toolCallLabel("COMPOSIO_MULTI_EXECUTE_TOOL", listSites, "Composio")).toBe("Google Search Console: list sites");
+    expect(toolCallLabel("notion__create_page", {}, "Notion")).toBe("Notion: create page");
+    expect(toolCallLabel("COMPOSIO_MULTI_EXECUTE_TOOL", {}, "Composio")).toBeNull();
   });
 });
 

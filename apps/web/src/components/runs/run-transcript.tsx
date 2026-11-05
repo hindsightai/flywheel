@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
-import { bareToolName, describeToolCall, type BlockedReason, type Run, type RunEvent } from "@hindsight-os/shared";
+import { bareToolName, describeToolCall, toolDisplayName, type BlockedReason, type Run, type RunEvent } from "@hindsight-os/shared";
 import { Button } from "@hindsight-os/ui";
 import { isLiveStatus, useRunEvents } from "@/lib/api/runs";
 import { formatCount, formatMoney } from "@/lib/format";
@@ -228,13 +228,13 @@ function ToolStep({ tool, bare = false }: { tool: ToolBlock; bare?: boolean }) {
   return (
     <details className={bare ? undefined : "rounded-[10px] border border-border/60"}>
       {/* The sentence, not the name the model used: "Listed the goals", with the raw name one hover away. */}
-      <summary className="cursor-pointer px-3 py-2 text-[12px] text-muted-foreground" title={tool.tool}>
+      <summary className="cursor-pointer px-3 py-2 text-[12px] text-muted-foreground">
         {label(tool)}
         {tool.isError ? ` · ${t("toolFailed")}` : ""}
       </summary>
       <dl className="flex flex-col gap-1 px-3 pb-3 text-[12px]">
         <dt className="text-muted-foreground">{t("stepTool")}</dt>
-        <dd className="font-mono">{tool.tool}</dd>
+        <dd>{toolDisplayName(tool.tool)}</dd>
         {pages.length > 0 ? (
           <>
             <dt className="text-muted-foreground">{t("stepPages")}</dt>

@@ -82,7 +82,9 @@ describe("activity line", () => {
     const cases: [string, Record<string, unknown>, string][] = [
       ["approval_requested", { title: "Spend $200 on ads" }, "Spend $200 on ads"],
       ["question_asked", { title: "Which headline?" }, "Which headline?"],
-      ["tool_call", { toolName: "slack.post_message", connectionName: "Slack" }, "slack.post_message"],
+      // WORKPR-38: a title stored with a tool name in it reads in words.
+      ["approval_requested", { title: "Approve composio__COMPOSIO_MANAGE_CONNECTIONS for Marketing team" }, "Approve Manage Composio connections for Marketing team"],
+      ["tool_call", { toolName: "slack.post_message", connectionName: "Slack" }, "Slack post message"],
       // The key's name is what the Secrets page shows too; the vault never gives a value back to anyone.
       ["secret_proposal", { key: "STRIPE_API_KEY", value: "sk-live-should-never-appear" }, "STRIPE_API_KEY"],
     ];

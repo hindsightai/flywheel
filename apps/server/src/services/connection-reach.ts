@@ -24,6 +24,7 @@ import {
   type KindTools,
   type ReachedConnection,
   type ToolScope,
+  type ToolRiskLevel,
   type ToolScopePut,
 } from "@hindsight-os/shared";
 import { NotFoundError, ValidationError } from "../errors";
@@ -161,6 +162,101 @@ export function composioSlugsOf(args: unknown): { slugs: string[]; unparseable: 
   };
   visit(args, 0, false, false);
   return { slugs: [...slugs], unparseable };
+}
+
+/** The first word after the toolkit in a Composio tool slug that only reads: `GOOGLE_SEARCH_CONSOLE_LIST_SITES`. */
+const READ_VERBS = new Set(["LIST", "GET", "FETCH", "SEARCH", "READ", "QUERY", "RETRIEVE", "FIND", "DESCRIBE", "COUNT", "LOOKUP", "VIEW", "EXPLORE"]);
+/** Every value under a key named `action` in a manage call, at any depth, lower-cased. A string that holds JSON is read too. */
+function manageActionsOf(args: unknown): string[] {
+  const actions: string[] = [];
+  const visit = (value: unknown, depth: number): void => {
+    if (depth > MAX_DEPTH) return;
+    if (typeof value === "string") {
+      const json = jsonIn(value);
+      if (json) visit(json.parsed, depth + 1);
+      return;
+    }
+    if (Array.isArray(value)) return value.forEach((item) => visit(item, depth + 1));
+    if (value === null || typeof value !== "object") return;
+    for (const [key, inner] of Object.entries(value)) {
+      if (key.toLowerCase() === "action" && typeof inner === "string") actions.push(inner.toLowerCase());
+      else visit(inner, depth + 1);
+    }
+  };
+  visit(args, 0);
+  return actions;
+}
+/** The first word after the toolkit in a Composio tool slug that removes something. */
+const DELETE_VERBS = new Set(["DELETE", "REMOVE", "DESTROY", "TRASH", "PURGE", "ERASE", "CLEAR", "REVOKE"]);
+
+/** A Composio tool slug as its toolkit's name and its words. Null for a slug of no known toolkit. */
+function slugParts(slug: string): { toolkit: string; words: string[] } | null {
+  const upper = slug.toUpperCase();
+  const toolkit = CATALOGUE_TOOLKITS.find((entry) => upper.startsWith(entry.prefix));
+  if (!toolkit) return null;
+  const words = upper.slice(toolkit.prefix.length).split("_").filter(Boolean);
+  return words.length === 0 ? null : { toolkit: BY_IDENTITY.get(toolkit.identity)?.name ?? toolkit.identity, words };
+}
+
+/**
+ * The risk of one call of a Composio execute meta-tool, from the tools its arguments name.
+ *
+ * The meta-tool runs any Composio tool, so its catalog entry carries the worst risk. A call is as risky as the
+ * worst tool it names. A read verb reads, a delete verb destroys, and any other verb writes. A call whose tools
+ * this cannot read keeps the stored risk. Any other tool keeps the stored risk.
+ */
+export function composioCallRisk(toolName: string, args: unknown, stored: ToolRiskLevel): ToolRiskLevel {
+  /*
+   * A manage call keeps its stored risk, whatever action it names. On 2026-11-05 a call with the action "list" for
+   * GitHub made two new pending connections in Composio. Its action words do not say what it does.
+   */
+  if (toolName.toUpperCase() === COMPOSIO_MANAGE) return stored;
+  if (!COMPOSIO_EXECUTE.has(toolName.toUpperCase())) return stored;
+  const { slugs, unparseable } = composioSlugsOf(args);
+  if (unparseable || slugs.length === 0) return stored;
+  let risk: ToolRiskLevel = "read";
+  for (const slug of slugs) {
+    const parts = slugParts(slug);
+    if (!parts) return stored;
+    const verb = parts.words[0]!;
+    if (DELETE_VERBS.has(verb)) return "destructive";
+    if (!READ_VERBS.has(verb)) risk = "write";
+  }
+  return risk;
+}
+
+/**
+ * What one tool call does, in words a person reads: "Google Search Console: list sites".
+ *
+ * A Composio execute call names the tools it runs. Each one becomes its toolkit and its words. Any other tool
+ * gives its connection and its own name, without the connection prefix. Null when the call names no tool this
+ * can read.
+ */
+export function toolCallLabel(toolName: string, args: unknown, connectionName: string): string | null {
+  const bare = toolName.includes("__") ? toolName.slice(toolName.lastIndexOf("__") + 2) : toolName;
+  const words = (value: string[]) => value.join(" ").toLowerCase();
+  if (COMPOSIO_EXECUTE.has(bare.toUpperCase())) {
+    const { slugs, unparseable } = composioSlugsOf(args);
+    if (unparseable || slugs.length === 0) return null;
+    const labels: string[] = [];
+    for (const slug of slugs) {
+      const parts = slugParts(slug);
+      if (!parts) return null;
+      labels.push(`${parts.toolkit}: ${words(parts.words)}`);
+    }
+    return labels.join("; ").slice(0, 200);
+  }
+  if (bare.toUpperCase() === COMPOSIO_MANAGE) {
+    const { names, unparseable } = composioToolkitNamesOf(args);
+    const actions = [...new Set(manageActionsOf(args))];
+    if (unparseable || names.length === 0 || actions.length === 0) return null;
+    const tools = names.map((name) => BY_IDENTITY.get(toolkitIdentity(name, CATALOGUE_TOOLKITS) ?? "")?.name ?? name);
+    const what = actions.length === 1 && actions[0] === "list" ? "list connections" : `${actions.join(", ")} connections`;
+    return `${connectionName}: ${what} for ${[...new Set(tools)].join(", ")}`.slice(0, 200);
+  }
+  if (bare.toUpperCase().startsWith("COMPOSIO_")) return null;
+  const label = words(bare.split(/[_\s]+/u).filter(Boolean));
+  return label ? `${connectionName}: ${label}`.slice(0, 200) : null;
 }
 
 /**

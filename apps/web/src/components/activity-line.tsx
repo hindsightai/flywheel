@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import { ArrowRight } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { BlockedReason, RunBilling, RunOutcome, TaskStatus, type TaskActivity } from "@hindsight-os/shared";
+import { BlockedReason, RunBilling, RunOutcome, TaskStatus, toolDisplayName, toolNamesInWords, type TaskActivity } from "@hindsight-os/shared";
 import { Badge } from "@hindsight-os/ui";
 import { activityChange, asActor, asNumber, asString } from "@/lib/activity";
 import { renderBlockedSentence } from "@/lib/blocked-reason";
@@ -104,7 +104,7 @@ export function ActivityLine({ activity, companyId, projectKeys, time = "absolut
     case "approval_requested":
     case "question_asked": {
       const title = asString(activity.data.title);
-      detail = title ? <span className="text-foreground">{title}</span> : null;
+      detail = title ? <span className="text-foreground">{toolNamesInWords(title)}</span> : null;
       break;
     }
     case "tool_call": {
@@ -115,7 +115,7 @@ export function ActivityLine({ activity, companyId, projectKeys, time = "absolut
         break;
       }
       const tool = asString(activity.data.toolName);
-      detail = tool ? <span className="font-mono text-foreground">{tool}</span> : null;
+      detail = tool ? <span className="text-foreground">{toolDisplayName(tool)}</span> : null;
       break;
     }
     case "secret_proposal": {

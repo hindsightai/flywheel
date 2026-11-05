@@ -10,7 +10,7 @@ import { insertCallEvent, listCallEvents, type ToolCallEventKind } from "../repo
 import { scopeOfCall } from "../repos/function-of-task";
 import { findEntryByNameWithApplication, findEntryWithApplication } from "../repos/tool-catalog-entries";
 import { findInvocation, insertInvocation, listInvocations, updateInvocation, type InvocationFilter, type NewToolInvocationRow, type ToolInvocationView } from "../repos/tool-invocations";
-import { applicationKeyOf, refusalOfCall } from "./connection-reach";
+import { applicationKeyOf, composioCallRisk, refusalOfCall, toolCallLabel } from "./connection-reach";
 import { holdsToolCall, type ToolCallHold } from "./rule-holds";
 import { sanitizeFailure, type ToolConnectionsService } from "./tool-connections";
 import type { ToolPoliciesService } from "./tool-policies";
@@ -37,6 +37,8 @@ export interface OpenApprovalInput {
   versionHash: string;
   upstreamToolName: string;
   riskLevel: ToolRiskLevel;
+  /** What the call does in a person's words, such as "Google Search Console: list sites". Null when unknown. */
+  label: string | null;
   arguments: Record<string, unknown>;
   /**
    * The rule that holds the call, when a rule holds it. The approval names it.
@@ -348,7 +350,9 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
         catalogVersionHash: found.row.versionHash,
         status: "pending",
       });
-      const riskLevel = found.row.riskLevel as ToolRiskLevel;
+      // A Composio execute meta-tool is stored at its worst risk. Its call is as risky as the tools it names, so a
+      // read through it is not held as a delete.
+      const riskLevel = found.applicationKey === "composio" ? composioCallRisk(found.row.toolName, input.arguments, found.row.riskLevel as ToolRiskLevel) : (found.row.riskLevel as ToolRiskLevel);
       const target = {
         entry: { id: found.row.id, connectionId: found.row.connectionId, applicationKey: found.applicationKey, toolName: found.row.toolName, riskLevel },
         agent: { id: input.agentId },
@@ -449,6 +453,7 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
           versionHash: found.row.versionHash,
           upstreamToolName: found.row.toolName,
           riskLevel,
+          label: toolCallLabel(found.row.toolName, input.arguments, found.connectionName),
           arguments: input.arguments,
           rule: rule ? { ...rule, changedDecision: heldByRule } : undefined,
         });

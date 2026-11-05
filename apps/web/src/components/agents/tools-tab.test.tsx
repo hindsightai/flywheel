@@ -27,7 +27,8 @@ describe("the agent's Tools tab", () => {
     mockFetch(routes([toolCatalogEntry({ name: "notion__search_pages", riskLevel: "read" })]));
     open();
     expect(await screen.findByText("Notion (team)")).toBeInTheDocument();
-    expect(screen.getByText("notion__search_pages")).toBeInTheDocument();
+    expect(screen.getByText("Search pages")).toBeInTheDocument();
+    expect(screen.queryByText("notion__search_pages")).toBeNull();
     expect(screen.getByText("Reads")).toBeInTheDocument();
   });
 

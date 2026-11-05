@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import type { Agent, ToolPolicy, ToolPolicyTestResult, ToolProfile } from "@hindsight-os/shared";
+import { toolDisplayName, type Agent, type ToolPolicy, type ToolPolicyTestResult, type ToolProfile } from "@hindsight-os/shared";
 import { Badge, Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@hindsight-os/ui";
 import { useTestToolPolicies, useToolsForAgent } from "@/lib/api/tool-access";
 
@@ -60,7 +60,7 @@ export function PolicyTestPanel({ companyId, agents, policies, profiles, onClose
           <SelectContent>
             {(tools.data ?? []).map((entry) => (
               <SelectItem key={entry.id} value={entry.id}>
-                {entry.name}
+                {entry.title ?? toolDisplayName(entry.toolName)}
               </SelectItem>
             ))}
           </SelectContent>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { ToolInvocationSummary, ToolPolicyDecision } from "@hindsight-os/shared";
+import { toolDisplayName, type ToolInvocationSummary, type ToolPolicyDecision } from "@hindsight-os/shared";
 import { Badge, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@hindsight-os/ui";
 import { useAgents } from "@/lib/api/agents";
 import { useToolInvocations, useToolPolicies } from "@/lib/api/tool-access";
@@ -62,7 +62,7 @@ function AuditRow({ call, agentName, policyName }: { call: ToolInvocationSummary
   return (
     <TableRow>
       <TableCell className="text-[13px]">
-        <span className="block font-mono text-[12px] text-foreground">{call.toolName}</span>
+        <span className="block text-[13px] text-foreground">{toolDisplayName(call.toolName)}</span>
         {call.connectionName ? <span className="block text-[12px] text-muted-foreground">{call.connectionName}</span> : null}
       </TableCell>
       <TableCell className="text-[13px] text-muted-foreground">{agentName}</TableCell>

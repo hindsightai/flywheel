@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { agents, newId, teams, type Database, type Executor } from "@hindsight-os/db";
-import type { Actor, ApprovePayload, ToolActionApprove, ToolActionRequest, ToolSelector } from "@hindsight-os/shared";
+import { toolDisplayName, type Actor, type ApprovePayload, type ToolActionApprove, type ToolActionRequest, type ToolSelector } from "@hindsight-os/shared";
 import { createSecretBox, type SecretBox } from "../crypto/secret-box";
 import { canonicalArgumentsHash } from "../crypto/tool-hashes";
 import { ConflictError, DomainError, NotFoundError } from "../errors";
@@ -11,6 +11,7 @@ import { findCompanyById } from "../repos/companies";
 import { scopeOfCall } from "../repos/function-of-task";
 import { findRequestOfToolAction } from "../repos/interactions";
 import { insertActivity } from "../repos/task-activity";
+import { findTask } from "../repos/tasks";
 import * as repo from "../repos/tool-action-requests";
 import { insertAuditEvent } from "../repos/tool-audit-events";
 import { findInvocation, updateInvocation } from "../repos/tool-invocations";
@@ -82,12 +83,22 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
   const { db } = deps;
   const box: SecretBox | null = deps.instanceKey ? createSecretBox(deps.instanceKey) : null;
 
-  /** The oldest call still waiting on this task, as one sentence the operator owes an answer to. */
+  /**
+   * The oldest call still waiting on this task, as one sentence the operator owes an answer to.
+   *
+   * The sentence names what the call does, from its approval: "Google Search Console: list sites", and not
+   * `composio__COMPOSIO_MANAGE_CONNECTIONS`. A closed task waits on nobody, so it carries no sentence.
+   */
   const provider = async (tx: Executor, companyId: string, taskId: string) => {
     const view = await repo.findPendingForTask(tx, companyId, taskId);
     if (!view) return null;
+    const task = await findTask(tx, companyId, taskId);
+    if (task?.status === "done" || task?.status === "cancelled") return null;
     const agent = view.agentId ? await findAgent(tx, companyId, view.agentId) : null;
-    return { code: "tool_approval_pending" as const, params: { agent: agent?.name ?? "The agent", tool: view.toolName }, since: view.row.createdAt };
+    const request = await findRequestOfToolAction(tx, companyId, view.row.id);
+    const label = (request?.payload as ApprovePayload | undefined)?.subject;
+    const tool = label && label.kind === "tool_call" && label.label ? label.label : toolDisplayName(view.toolName);
+    return { code: "tool_approval_pending" as const, params: { agent: agent?.name ?? "The agent", tool }, since: view.row.createdAt };
   };
   deps.governance.register(provider);
 
@@ -193,12 +204,14 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
          */
         const scope = input.rule ? { businessFunctionId: input.rule.businessFunctionId } : await scopeOfCall(tx, input.companyId, { agentId: input.agentId, taskId: input.taskId });
         const team = await teamNameOf(tx, input.companyId, input.agentId);
+        // The person reads what the call does. The tool's own name is the fallback.
+        const what = input.label ?? toolDisplayName(input.name);
         const payload: ApprovePayload = {
-          title: `Approve ${input.name} for ${team}`.slice(0, 200),
-          detail: input.rule ? `The rule says: ${input.rule.text}` : `${input.name} needs your approval before it runs.`,
+          title: `Approve ${what} for ${team}`.slice(0, 200),
+          detail: input.rule ? `The rule says: ${input.rule.text}` : `${what} needs your approval before it runs.`,
           effect: { kind: "run_tool_call", toolActionRequestId: id },
           ...(input.rule ? { ruleId: input.rule.ruleId } : {}),
-          subject: { kind: "tool_call", toolName: input.name, connectionName: input.connectionName, argumentsPreview: preview, riskLevel: input.riskLevel },
+          subject: { kind: "tool_call", toolName: input.name, ...(input.label ? { label: input.label } : {}), connectionName: input.connectionName, argumentsPreview: preview, riskLevel: input.riskLevel },
           call: {
             catalogEntryId: input.catalogEntryId,
             versionHash: input.versionHash,
@@ -211,6 +224,8 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
           },
         };
         await deps.requests.requestOnNewTaskWithin(tx, input.companyId, { title: payload.title, description: payload.detail ?? "", businessFunctionId: scope.businessFunctionId }, payload, { kind: "agent", id: input.agentId });
+        // Again, now that the request exists: the sentence names the call by the request's label.
+        if (input.taskId) await deps.governance.recompute(tx, input.companyId, input.taskId);
       });
       deps.log.info("tool call waiting on the operator", { companyId: input.companyId, invocationId: input.invocationId, toolName: input.name });
       return { ok: true };
@@ -267,7 +282,7 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
         const selector: ToolSelector = { agentId: v.agentId, connectionId: v.connectionId, toolName: v.upstreamToolName };
         const agent = await findAgent(db, companyId, v.agentId);
         const policy = await deps.toolPolicies.remember(companyId, {
-          name: `${agent?.name ?? "An agent"} · ${v.toolName}`,
+          name: `${agent?.name ?? "An agent"} · ${toolDisplayName(v.toolName)}`,
           selector,
           // The shape the operator actually said yes to, as the approval recorded it. When the tool changes, the
           // rule stops applying and the next call asks again.
