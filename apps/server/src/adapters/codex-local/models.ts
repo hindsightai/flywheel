@@ -15,7 +15,7 @@ export const CODEX_MODELS = [
 ];
 
 /**
- * What a hire runs on unless somebody picks otherwise. Paperclip ran battlecards on `gpt-6-astra`, so Hotsauce
+ * What a hire runs on unless somebody picks otherwise. Paperclip ran battlecards on `gpt-6-astra`, so Hindsight OS
  * uses the same model. A catalog role names `opus` or `sonnet`, which Codex does not list, so every role of a
  * catalog install on Codex gets this model (services/harness-model.ts).
  */

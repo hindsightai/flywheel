@@ -87,7 +87,7 @@ const definition: SolutionInput = {
    * The function sends out no deliverable, so each rule is in the prompt only.
    */
   rules: [
-    { text: "Ask me before you make any change outside Hotsauce." },
+    { text: "Ask me before you make any change outside Hindsight OS." },
     { text: "Ask me before you send the first message to a person outside the organization." },
   ],
   /**

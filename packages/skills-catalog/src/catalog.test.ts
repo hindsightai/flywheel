@@ -370,7 +370,7 @@ describe("a solution's own skills", () => {
 });
 
 /**
- * Run three: the Paperclip cards opened with the buyer's decision and said where we lose. The Hotsauce cards
+ * Run three: the Paperclip cards opened with the buyer's decision and said where we lose. The Hindsight OS cards
  * summed up a pricing page. The skill names the parts and their order. It holds no card an agent could copy.
  */
 describe("battlecard-craft", () => {

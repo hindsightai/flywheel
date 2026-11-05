@@ -1,253 +1,252 @@
+<div align="center">
+
 # Hindsight OS
 
-Hindsight OS runs a company of AI agents on your own computer. You name your organization, it hires a CEO on the
-coding agent you already use, and the CEO proposes the rest of the team, one approval each. Work happens in goals,
-projects, and tasks: assign a task to an agent and it wakes up, reads the thread, does the work, and comments back.
-Your company's data stays on your machine.
+**A memory-first agentic OS.**
 
-## Install
+Agents that own a business function, run it for months, and get better at it every week.
+
+Built on [Hindsight](https://github.com/vectorize-io/hindsight), the agent memory engine.
 
 ```bash
 npx hindsight-os onboard
 ```
 
-Node 22.19 or newer is the only prerequisite. No clone, no Docker, no database to install, no configuration file to
-write.
+</div>
 
-The command sets up everything itself and tells you what it is doing:
+---
 
-- a database of its own, under `~/.hindsight-os/default/`;
-- the memory your agents share. The first start downloads a few gigabytes and can take several minutes; later starts
-  take seconds. If you already run one on `http://localhost:8888` it is used as it is, never replaced;
-- the keys that encrypt what you connect, generated on this machine and never printed;
-- a background service that keeps your company running and starts it again after every login;
-- your browser, on the setup wizard.
+Most agent frameworks run a task and forget it. Hindsight OS runs a **business function**: a YouTube channel, an SEO
+program, a sales pipeline, a support queue. A team of agents owns the outcome. They write the plan, do the work,
+read the numbers, test what they do not know, and change the plan when the numbers say so.
 
-The wizard is one field and three clicks: **Name your organization**, **Connect a model** (the coding agent on this
-computer is pre-selected and, if you have signed in to it already, says so — otherwise sign in right there or paste an
-API key), and **Review**. Finish hires your CEO and opens its first task, `ONB-1`, where it introduces itself,
-proposes a team, and asks what you want done first. Each proposed hire arrives in your inbox with Approve and Decline.
+Memory makes that possible. Every review, every send-back, every reading and every plan change goes into Hindsight.
+Before each run, the agent gets back what worked, what failed, and what you corrected last time. The tenth week
+starts from what the first nine weeks taught.
+
+You pick the function and answer a few setup questions. The team does the rest.
+
+## A month on one channel
+
+Here is the loop on the **Run a YouTube channel** entry. The roles, the routines, the fields and the tools below are
+in the code today. The numbers are an example.
+
+**Day 1. Setup.** You pick the entry. Hindsight OS asks one question: what is the channel about, and in what format?
+Then you connect the video host. The Producer, who leads the team, starts work.
+
+**Day 1. The plan.** The Producer writes the plan under seven fixed headings. When you accept it, the Producer hires
+the rest of the team: a Researcher, an Editor, a Reviewer and a Publisher. One heading is the target, broken into
+measures that multiply:
+
+```
+Views a day = videos published a day × views per video
+Views per video = impressions × click-through rate × share of viewers who stay
+```
+
+Another heading is **What we do not know yet**. On a new channel, that is the list of things worth testing:
+which hooks, which lengths, which topics hold viewers.
+
+**Every day. The work.** The Researcher ranks topics by evidence. The Editor writes the script and builds the video.
+The Reviewer watches every cut end to end and sends it back with timestamps when something is wrong. The Publisher
+uploads at the slot.
+
+On each video, the Editor sets four **choices**: `hook`, `topic`, `duration-seconds` and `thumbnail-style`. Those
+fields are what makes a test possible.
+
+**Twice a day. The numbers.** At 07:00 and 19:00 the Publisher reads views, watch time and engagement in YouTube
+Studio. It records each number against its video with `record_reading`. The server copies the video's choices onto
+the reading.
+
+**Week 1. A test.** The plan says seven in ten videos repeat what works and three in ten test one choice. The
+Producer picks one: the hook. Half of the test videos open on a question. Half open on a bold claim. Everything
+else stays the same. The plan records the choice, the two values, the measure, the dates and the sample size each
+side needs.
+
+**Sunday 14:40. The weekly review.** The Producer calls `read_progress` with `choice: "hook"`. The server returns
+the median of each measure for each value, with its sample size:
+
+```
+views per video, by hook        median   videos
+  question                       1,840       9
+  bold claim                       610       8
+```
+
+Each side has enough videos. One outlier does not change the order. The Producer calls the result.
+
+**Week 2. The plan changes.** The Producer moves "question hooks" from **What we do not know yet** into the plan
+proper. It writes the reason with the evidence. The server keeps every revision of the plan, with its reason.
+The next test starts: video length.
+
+**Week 3. Memory changes how the team works.** The result, the plan change, and every send-back from the Reviewer
+are now in Hindsight. A **What works** model for the channel refreshes after each consolidation. The Editor's next
+run starts with it in the brief. The Editor does not search for the lesson. It is already there.
+
+You also teach it. When you send a script back with "too slow in the first five seconds", that goes into memory too.
+Agents keep a model of what each person sends back, and why. The same correction is not needed twice.
+
+**Week 4.** Four tests are settled. The plan has four fewer unknowns. Every change has a reason you can read, and
+every reason points at the numbers.
+
+## Why memory first
+
+An agent that runs for months needs to remember three kinds of thing. Hindsight OS stores each kind where it belongs.
+
+| What | Where it lives | Who writes it |
+| --- | --- | --- |
+| **Facts**: readings, tasks, work products, plan revisions | Postgres | The server, the same way every time |
+| **Arithmetic**: medians, sample sizes, change per day | The server | Code, never an agent |
+| **Experience**: what worked, what failed, what a person corrected | Hindsight | Code retains it. Hindsight consolidates it. |
+
+The OS keeps the facts and does the arithmetic. Memory keeps the experience and the reasons.
+
+Agents never manage memory. There is no "remember this" step for an agent to skip. The server retains each review,
+each verdict, each answer you give, each published work product and each plan change. When an agent's work is sent
+back, it records a look-back: what went wrong, why, and what it does next time. Before each run, the server recalls
+what bears on that task and puts it in the brief.
+
+## Agents that own outcomes
+
+A Hindsight OS team owns a measure. It does not wait for a task from you.
+
+- **A plan with a target.** Each function has one plan, written by the team lead under seven headings. Every write
+  needs a reason. Every revision is kept.
+- **Routines.** Work that repeats runs on a schedule. The YouTube team has seven, from the 07:00 Studio reading to
+  the Sunday review. Each routine run is a card on the Task Board, beside the rest of the work.
+- **Review before it goes out.** The agent that made a thing does not judge it. A Reviewer does, and a send-back
+  names what to change.
+- **You stay in charge.** Your rules say what needs your approval. Requests that need you wait in one list. The
+  rest of the work does not stop for them.
+- **Work products.** Each video, article or memo is a work product with typed fields, its own document and its own
+  readings. You see what the team made and what each one did.
+
+## The catalog
+
+Each entry is a complete team: the roles, the plan, the routines, the measures and the tools it needs.
+
+| Entry | What the team does |
+| --- | --- |
+| Run a YouTube channel | Publishes short videos on a schedule and reports how they performed. |
+| Automate SEO strategy | Writes pages people find in search and reports what search sent. |
+| Get recommended in AI tools | Finds the questions buyers ask AI tools, and writes the pages that get you cited. |
+| Publish long-form content | Researches what buyers search for, and writes articles and explainer videos each month. |
+| Run social media | Writes the posts, reads each one before it goes out, and publishes at the slot. |
+| Distribute content on social | Makes a channel version of each piece you published, and schedules it. |
+| Write and send the newsletter | Writes one issue a week, reads it before it goes, and sends it to the list. |
+| Turn visitors into customers | Runs one test at a time on the pages people land on, and keeps what wins. |
+| Book qualified meetings | Finds the people worth talking to, writes to them, and books the meeting. |
+| Watch competitors | Reads what each competitor changed and keeps one current battlecard per competitor. |
+| Answer support tickets | Answers every ticket inside the window and says what the answers keep being about. |
+| Keep documentation up to date | Watches what the product changed, rewrites the pages it made wrong, and publishes them. |
+| Send invoices and collect payment | Watches the CRM for closed deals and runs each one until the money arrives. |
+| Process vendor invoices | Reads every vendor invoice, matches it, gets it approved, and schedules the payment. |
+| Screen and schedule job applicants | Reads every application against the written bar, answers it, and books the interview. |
+| Onboard new employees | Gets the accounts, the equipment and the first week ready before a new person starts. |
+| Look for investment opportunities | Finds businesses worth a look, screens each one against your rules, and writes the memo. |
+| Build your own | One agent and an empty plan. It writes the plan and hires the team the plan names. |
+
+## Quick start
 
 ```bash
-hindsight-os doctor      # one line per check, and the one thing to do about anything that is wrong
-hindsight-os test-drive  # a throwaway company in its own directory, with no questions at all
+npx hindsight-os onboard
 ```
+
+You need Node 22.19 or newer. You do not need Docker, a database or a configuration file.
+
+The command:
+
+1. Starts a Postgres of its own under `~/.hindsight-os/default/`.
+2. Starts Hindsight. The first start downloads a few gigabytes. If Hindsight already runs on
+   `http://localhost:8888`, Hindsight OS uses it.
+3. Makes the keys that encrypt the tools you connect. They stay on this computer.
+4. Installs a background service that starts Hindsight OS at login.
+5. Opens the web app on `http://localhost:3200`.
+
+Agents run on the coding agent you already use. Hindsight OS finds `claude` or `codex` on your `PATH` and uses its
+sign-in. An API key is optional.
+
+### Or let your assistant set it up
+
+Open the catalog and press **Copy setup prompt**. Paste the sentence into Claude Code or Codex. The assistant reads
+`http://localhost:4800/setup.md`, installs the entry you pick, asks you each setup question, and sends your answers.
+You connect each tool yourself. The assistant never types a password.
 
 ### Commands
 
 | Command | What it does |
 | --- | --- |
-| `onboard` | Set up this computer and open the wizard. Safe to run again. |
-| `start` | Run this instance in this terminal (database, memory, API, web app). |
-| `stop` | Stop an instance started with `start`. |
-| `service install \| uninstall \| start \| stop \| restart \| status \| logs` | The background service that starts your company at login. |
-| `doctor` | Check this computer and this instance, with a fix for anything wrong. |
-| `update` | Install the newest version and restart the background service. |
-| `uninstall [--purge]` | Remove the service and the program. Your data stays unless you add `--purge`. |
-| `test-drive` | A throwaway instance with a company and its Chief of Staff, opened on her conversation. |
+| `onboard` | Set up this computer and open the web app. Safe to run again. |
+| `start` / `stop` | Run an instance in this terminal, or stop it. |
+| `service install \| uninstall \| start \| stop \| restart \| status \| logs` | The background service. |
+| `doctor` | Check this computer and this instance. Gives one fix for each fault. |
+| `update` | Install the newest version and restart the service. |
+| `test-drive` | A throwaway instance in its own directory, with no questions. |
+| `uninstall [--purge]` | Remove the service and the program. `--purge` also removes your data. |
 
-Every command takes `--instance <id>` (default `default`), so a second, separate company can live on the same
-computer.
+Each command takes `--instance <id>`, so two separate installs can run on one computer.
 
-### Where things live
+### Use your own Postgres or your own Hindsight
 
-```
-~/.hindsight-os/
-  bin/hindsight-os           the program the background service runs
-  default/config.json        ports, database, memory service — written by onboard
-  default/secrets.key        the key your connected models are encrypted with (mode 0600)
-  default/.env               your overrides, if you want any (see .env.example)
-  default/postgres/          your company's database
-  default/logs/              one log per part; `service logs` prints the supervisor's
-~/.pg0/instances/hindsight-os-default/   where the memory keeps its own data
-```
-
-`uninstall --purge` removes the instance's own directory and the memory service's data; it leaves the two download
-caches other programs share (`~/.cache/uv`, `~/.cache/huggingface`) alone. `doctor` prints where everything is.
-
-### Use your own Postgres or your own memory service
-
-Two variables in `~/.hindsight-os/<instance>/.env` (or in your shell before `onboard`):
+Set these in `~/.hindsight-os/<instance>/.env`. With either one set, Hindsight OS does not start its own.
 
 ```bash
 HOS_DATABASE_URL=postgresql://user:password@localhost:5432/hindsight_os
 HOS_HINDSIGHT_URL=http://localhost:8888
 ```
 
-With either set, nothing of that kind is started or downloaded. `.env.example` lists the rest of the overrides; all of
-them have defaults that `onboard` chooses.
+## Where agents run
 
-## How the company runs
+- **Harness.** Each agent runs on a coding agent CLI: Claude Code or Codex. The agent page shows which one, and
+  **Test setup** checks it.
+- **Environment.** Every organization starts with `Local`, this computer. Add `ssh` for a machine you own, or a
+  `sandbox` from Kubernetes ([docs](docs/environments/kubernetes.md)) or Modal ([docs](docs/environments/modal.md)).
+- **Secrets.** Connected tools and keys stay in the organization's vault. The server gives them to the provider. No
+  agent sees the value.
+- **Network.** Both servers listen on loopback only. Nothing on your network can reach them.
 
-Assigning a task to an agent is all it takes: the API server runs a scheduler of its own, so the agent wakes, reads
-the task and its thread, works, comments back, and hands the task on. There is no second process to start and nothing
-to install beyond the coding agent you already use.
+## Architecture
 
-**How an agent runs.** An agent runs on a *harness* — a coding agent on this computer. Hiring picks one for you: the
-first CLI found on `PATH` (`claude`, then `codex`; the local install at `~/.claude/local/claude` wins over `PATH`).
-Sign in once, in the wizard or in a terminal with `claude auth login` (or `codex login`); the agent uses that sign-in,
-and an API key is only ever an alternative, never a requirement. The agent page's Harness section shows what was
-detected, lets you change it, and has a "Test setup" button that reports in sentences. The agent calls back into
-Hindsight OS over its own API key and a small tool set, which is how its comments, status changes, documents, and
-subtasks arrive attributed to it.
+```
+apps/
+  server/          Hono API, the scheduler, the agent runtime, the memory service      :4800
+  web/             Next.js web app                                                      :3200
+packages/
+  agent-mcp/       The tools agents call: record_reading, read_progress, write_plan, …
+  cli/             hindsight-os onboard, start, doctor, service, …
+  db/              Drizzle schema and migrations
+  hindsight-client/  A typed wrapper over the Hindsight client
+  shared/          Zod schemas and the catalog entries
+  skills-catalog/  The skills agents load: testing-a-strategy, review-protocol, …
+  ui/              Shared React components
+```
 
-**Where an agent runs.** An *environment* is a named place work happens, and every company gets one called `Local`
-the moment it is created — the machine the server runs on, which is what happened before environments existed. Add
-another on `/c/<slug>/environments` and point an agent at it with "Where it runs" on the agent page; an agent with no
-environment of its own runs in the company's default, so nothing changes until you choose otherwise.
-
-There are three drivers. `local` runs the command here. `ssh` runs it on a machine you already have. `sandbox` asks a
-provider to make one on demand, and two providers ship: **Kubernetes** (`docs/environments/kubernetes.md`), which
-needs no vendor account, and **Modal** (`docs/environments/modal.md`), which you can point at your own account and
-watch work. A provider declares what it supports and the page offers only that, so there is never a button for
-something the provider cannot do. Credentials are stored in the company vault and an environment holds only the key:
-nothing anywhere returns the value behind one, and the provider is handed it server-side, never the agent.
-
-Today only the **Command** harness runs off this machine, because a coding-agent CLI has to be on the PATH of
-wherever it runs and nothing here puts it there yet; the agent page says so in one sentence rather than failing a
-run. A run takes a lease on its environment and gives it back when it ends — the environment page lists them, and a
-lease a provider refused to tear down stays on that list, with the provider's own words, until somebody ends it.
-
-**The sentence on a task.** When work is not moving, the task says why in one plain sentence — on the task, the board
-card, the agents table, and the Inbox. "Wren Ito is paused. Resume the agent to continue." is something only you can
-clear, and those group under **Needs you**. "Wren Ito is busy with another task; this one is queued behind it." is the
-runtime's own business, and those group under **Waiting** — they clear themselves. Which of the two it is never
-requires reading run output: every cause is stored as data, and the sentence names it.
-
-**Where run output lives.** Each run is a row in the thread where it happened: who worked, for how long, what it did,
-what it cost, and its comments. The raw output of the coding tool is behind a collapsed "Run output" on that row and
-on the run's own page (an agent's Runs tab lists them). The sentence is meant to be enough for deciding what to do
-next; the output is there for when you want to see exactly what the coding tool did, and it is nobody's job to tell
-you not to look.
-
-**The web app.** The browser calls the API same-origin at `/api/v1/*`, which the web app forwards to the API server at
-request time, so there is no CORS and no port baked into the build. `/` opens the last company you used (remembered in
-a cookie), or the wizard on a fresh install. Company pages live under `/c/<slug>/`: Inbox (tasks assigned to you and
-tasks in review, unread until you open them, dismissable, with the unread count in the sidebar), Overview (live counts
-and the activity feed), Agents (hired by role; the name, title, charter, and manager are filled in) and Org chart,
-Tasks (list and board, filters, task pages with the thread, documents, relations, and subtasks), Projects, Goals
-(tree, goal pages with stage tasks grouped by status), and Settings (company name, description, and mission;
-documents; delete). Press ⌘K for the command palette: pages, agents, tasks (search by title or identifier), and
-companies.
-
-Both servers listen on loopback only, so nothing on your network can reach your company. `HOS_SERVER_HOST` exists for
-the unusual case of publishing the API deliberately (a container, say), as do `HOS_PUBLIC_URL` (what agents are told
-to call back on) and `HOS_RUN_LOG_MAX_BYTES` (the cap on stored run output).
+The OpenAPI document is at `http://localhost:4800/openapi.json`.
 
 ## Develop
-
-Clone this repository, then:
 
 ```bash
 pnpm install
 pnpm dev
 ```
 
-`pnpm dev` is `hindsight-os onboard --yes --dev --no-service --no-browser` under the instance `dev`: the same
-supervisor the installed product runs, with hot reload for the API and the web app instead of the bundles. It starts
-its own Postgres under `~/.hindsight-os/dev/`, and the memory service from PyPI unless `HOS_HINDSIGHT_URL` answers.
-Nothing is registered to start at login. The web app comes up on `:3200` and the API on `:4800`, or the next free
-ports above them; `~/.hindsight-os/dev/config.json` records what it chose.
-
-Three variables are worth knowing while developing (all optional, all with sensible defaults):
+`pnpm dev` runs the same supervisor as the installed product, with hot reload, under the instance `dev`. The web app
+is on `:3200` and the API on `:4800`, or the next free ports. `~/.hindsight-os/dev/config.json` records the ports.
 
 ```bash
-HOS_RUNTIME=on              # `off` serves the API with no scheduler: nothing wakes and nothing runs
-HOS_RUNTIME_TICK_MS=30000   # how often due work is picked up (minimum 10000); assignments kick a tick at once anyway
-HOS_FAKE_ADAPTER=0          # `1` adds a fake harness that echoes the task back as a comment (CI and the e2e flow)
+pnpm typecheck   # read the exit code. It prints nothing when it fails.
+pnpm test
+pnpm lint:words
+pnpm check       # every check, then the build
 ```
 
-Prefer a Postgres you control? `pnpm db:up` starts one in Docker on host port 5440, and `HOS_DATABASE_URL` in `.env`
-points `pnpm dev` at it. `docker/compose.yaml` is optional and is only there for that.
+`docs/superpowers/README.md` lists the live plan and specs. Read it before you change behavior.
 
-`HOS_HINDSIGHT_MODE` selects the memory client: `real` (default) provisions in the memory service and answers
-`502 hindsight_unavailable` while it is unreachable; `fake` simulates it in memory, which is what CI and offline work
-on the web app use — `onboard` writes it into the instance's configuration, so nothing is downloaded.
+## Status
 
-### Database
+Hindsight OS is in active development. Here is what is not built yet:
 
-Control-plane tables live in Postgres schema `hindsight_os`, defined with Drizzle in `packages/db/src/schema.ts` and
-applied from the SQL migrations committed under `packages/db/migrations`.
-
-```bash
-pnpm db:migrate             # apply pending migrations and seed the local operator user; every start does this too
-pnpm db:seed                # seed only
-pnpm db:generate --name x   # after editing packages/db/src/schema.ts: write packages/db/migrations/000N_x.sql
-```
-
-Tests never touch your development database. The names below derive from `HOS_DATABASE_URL`. The server suite runs
-files in parallel, one Vitest worker for every two cores. Before a run, it migrates `hindsight_os_test_template` from
-empty. Each worker copies the template to `hindsight_os_test_<worker id>` and empties it between tests. The run drops
-these databases when it ends. The next run drops any that a crashed run left. Run one server Vitest process at a time:
-a second one drops the first one's databases. `packages/db` tests use `hindsight_os_test` and run their files one at a
-time.
-
-### Checks
-
-```bash
-pnpm check                  # typecheck, lint, token lint, unit tests, script tests, build
-pnpm verify:install         # builds, then installs the packed CLI into an empty home and drives it to a first task
-```
-
-`pnpm verify:install` is the one that proves a release: it runs `npm pack`, installs that tarball into a directory of
-its own the way `npx` would, and then onboards, starts, creates a company, finishes onboarding, and waits for the
-CEO's first run to complete — with memory simulated and agents on the fake harness, so it needs no model and no
-download. CI runs it on every push to main.
-
-Two tests need a live memory service and are skipped otherwise: the client contract test and the server's live route
-test. Run them with the URL in the shell (the `.env` value is not read by vitest):
-
-```bash
-HOS_HINDSIGHT_URL=http://localhost:8889 pnpm --filter @hindsight-os/hindsight-client test
-HOS_HINDSIGHT_URL=http://localhost:8889 pnpm --filter @hindsight-os/server test hindsight-live
-```
-
-One more is skipped unless you ask for it: the live harness test, which hires an agent on `claude_local`, assigns it a
-task, and waits for the real CLI to comment back. It needs `claude` installed and signed in (it spends a few cents):
-
-```bash
-HOS_LIVE_CLAUDE=1 pnpm --filter @hindsight-os/server exec vitest run src/routes/claude-live.test.ts
-```
-
-And one beside it: the live Modal test, which makes a real sandbox on your own Modal account, runs a command in it,
-and terminates it. It needs both halves of a Modal token (`modal token new`, or **Settings → API tokens** in the
-dashboard) and costs a few sandbox starts. `MODAL_ENVIRONMENT` is only for an account whose workspace has a named
-environment that is not its profile default. `docs/environments/modal.md` §6 has the whole of it:
-
-```bash
-HOS_LIVE_MODAL=1 MODAL_TOKEN_ID=ak-... MODAL_TOKEN_SECRET=as-... \
-  pnpm --filter @hindsight-os/server exec vitest run src/environments/providers/modal-live.test.ts
-```
-
-### End to end
-
-```bash
-pnpm e2e:install            # once: downloads Chromium for Playwright
-pnpm e2e                    # the spec §11 flow against a private server on :4810 and web app on :3210
-HOS_HINDSIGHT_MODE=fake pnpm e2e   # the same flow with provisioning simulated (what CI runs)
-```
-
-Five specs run, one per shipped sub-project: the P0 flow (company, agents, project, task, thread, documents, inbox),
-the runtime flow (assign a task to an agent, watch its run and comment arrive, then pause the agent and read the
-sentence it leaves on the task and in the Inbox), the governance flow (an approval, a question, a budget hard stop),
-the tool-access flow (a credential, a connection, the rules, an approval, a call), and the environments flow (add a
-sandbox, test it before saving, point an agent at it, and read the lease the run took and gave back). The private
-server runs with `HOS_RUNTIME=on` and `HOS_FAKE_ADAPTER=1`, so agents run on the fake harness — it calls the agent API
-over HTTP exactly as a real one does, and no `claude` or `codex` on the machine is ever spawned. The same flag
-registers a fake sandbox provider, so the environments flow opens no network connection to anybody.
-
-`pnpm e2e` needs Postgres (compose) and, in the default `real` mode, a reachable memory service at
-`HOS_HINDSIGHT_URL`. It migrates the development database, creates a company named `E2E <stamp>`, and deletes it at
-the end. A running `pnpm dev` is never touched. Traces and screenshots of a failed run land in
-`apps/web/test-results/`.
-
-### Layout
-
-`apps/server` is the API (Hono, services per resource, the scheduler, the adapters that run coding agents).
-`apps/web` is the Next.js app. `packages/cli` is the published `hindsight-os` program: the commands above, the
-supervisor, and the bundles `npx hindsight-os` runs. `packages/db` is the schema and migrations, `packages/shared` the
-API schemas both sides share, `packages/ui` the design system, `packages/agent-mcp` the tools agents call back with,
-and `packages/hindsight-client` the memory client. `/dev/design` in the web app shows every design-system primitive in
-the current theme; it exists in development builds only.
-
-Design decisions live in `docs/superpowers/specs/`. Implementation plans live in `docs/superpowers/plans/`.
+- **Imports from connectors.** Today an agent reads the numbers, often in a browser. Nothing imports rows from a
+  source on a schedule.
+- **An experiment ledger.** A test lives in the plan and in `read_progress`. Nothing yet opens an experiment per
+  action, schedules its check, or compares it with the rest of the channel over the same days.
+  The design is in `docs/superpowers/specs/2026-11-03-a-function-that-learns-from-its-numbers.md`.
+- **A hosted version.** Hindsight OS runs on your own computer.

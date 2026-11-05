@@ -95,7 +95,7 @@ describe("the setup page for an assistant", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/html");
     const body = await res.text();
-    expect(body).toContain("Set up Hotsauce for a person");
+    expect(body).toContain("Set up Hindsight OS for a person");
     expect(body).toContain("&quot;questionId&quot;");
   });
 

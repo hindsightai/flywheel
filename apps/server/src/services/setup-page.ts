@@ -1,7 +1,7 @@
 /**
  * The setup page for an assistant: `GET /setup.md`, and the same steps as HTML at `GET /setup`.
  *
- * A person runs Hotsauce on their own computer and asks an assistant, such as Claude Code, to set it up. The page
+ * A person runs Hindsight OS on their own computer and asks an assistant, such as Claude Code, to set it up. The page
  * gives the assistant the order of the calls. The person still picks the entry, gives every answer and connects
  * every tool. Spec: `docs/superpowers/specs/2026-11-04-setup-from-an-assistant.md`.
  *
@@ -37,10 +37,10 @@ function call(name: keyof typeof SETUP_PAGE_ROUTES, api: string): string {
 /** The page as Markdown. Each line follows the writing rules in `CLAUDE.md`, because an assistant copies its voice. */
 export function setupMarkdown({ api, web }: SetupPageUrls): string {
   return [
-    "# Set up Hotsauce for a person",
+    "# Set up Hindsight OS for a person",
     "",
     "These are instructions for an assistant that can send HTTP requests, such as Claude Code or Codex.",
-    "The person asked you to set up a team in Hotsauce. This page gives the steps in order.",
+    "The person asked you to set up a team in Hindsight OS. This page gives the steps in order.",
     "This page gives no access. On one computer, the API needs no sign-in.",
     "",
     "The person makes every decision. You ask the questions and send the person's answers.",
@@ -56,7 +56,7 @@ export function setupMarkdown({ api, web }: SetupPageUrls): string {
     "## 1. Check the server",
     "",
     `Send ${call("health", api)}. A 200 with \`status\` \`ok\` means the server is ready.`,
-    "When the request fails, tell the person that Hotsauce is not running. Ask them to start it. Then stop.",
+    "When the request fails, tell the person that Hindsight OS is not running. Ask them to start it. Then stop.",
     "",
     "## 2. Ask the person what to run",
     "",
@@ -132,7 +132,7 @@ const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (c) => ({ "&": "&a
 
 /** The same steps for a person who opens the link in a browser. The Markdown is the source; this shows it as text. */
 export function setupHtml(urls: SetupPageUrls): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Set up Hotsauce for a person</title></head><body><main>
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Set up Hindsight OS for a person</title></head><body><main>
 <p>These steps are for an assistant. Copy the link to this page into your assistant, or open <a href="${escapeHtml(`${urls.api}/setup.md`)}">the Markdown version</a>.</p>
 <pre style="white-space:pre-wrap">${escapeHtml(setupMarkdown(urls))}</pre>
 </main></body></html>`;

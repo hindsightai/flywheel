@@ -45,7 +45,7 @@ export const STANDARD_GUARDRAILS: readonly StandardGuardrail[] = [
     setting: { recipientsOver: 10 },
   },
   { key: "spend", text: "Ask me before you spend money or start a paid plan.", act: "spend" },
-  { key: "delete-outside", text: "Ask me before you delete or overwrite anything outside Hotsauce.", act: "delete_outside" },
+  { key: "delete-outside", text: "Ask me before you delete or overwrite anything outside Hindsight OS.", act: "delete_outside" },
   { key: "account-change", text: "Ask me before you change an account's settings, access or sign-in.", act: "account_change" },
   { key: "accept-terms", text: "Ask me before you accept terms or sign an agreement.", act: "accept_terms" },
   { key: "new-kind-of-act", text: "Ask me the first time the team does a new kind of outside act.", act: "new_kind_of_act" },
