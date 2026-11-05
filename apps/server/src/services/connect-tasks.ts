@@ -31,7 +31,8 @@ export async function slotOfTask(executor: Executor, row: Pick<TaskRow, "company
   if (row.businessFunctionId) {
     const [fn] = await executor.select({ solutionKey: businessFunctions.solutionKey }).from(businessFunctions).where(and(eq(businessFunctions.id, row.businessFunctionId), eq(businessFunctions.companyId, row.companyId)));
     const fromEntry = fn?.solutionKey ? findSolution(fn.solutionKey)?.startingWork.connections.find((connection) => connection.key === row.setupSlotKey) : undefined;
-    if (fromEntry) return fromEntry;
+    // The lead may have named the tool the work needs. The stored slot keeps it.
+    if (fromEntry) return row.setupSlot?.key === fromEntry.key && row.setupSlot.suggested ? { ...fromEntry, suggested: row.setupSlot.suggested } : fromEntry;
   }
   return row.setupSlot ?? null;
 }

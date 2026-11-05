@@ -43,6 +43,8 @@ export const ConnectionSuggestion = z
     businessFunctionId: Id,
     slotKey: z.string().min(1).max(64).optional(),
     kind: ConnectorKindKey.optional(),
+    /** The tool of the kind the lead knows the work needs, such as `github`. The connect task picks it first. */
+    tool: z.string().trim().min(1).max(64).optional(),
     why: z.string().trim().min(1).max(500),
     cost: z.string().trim().min(1).max(500),
   })

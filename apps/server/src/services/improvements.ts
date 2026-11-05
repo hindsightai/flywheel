@@ -88,6 +88,17 @@ export function createImprovementService(deps: ImprovementServiceDeps) {
    * when it has one. Otherwise the slot is built from the kind, and the lead's reason says what it unlocks.
    */
   function slotFor(solutionKey: string | null, input: ConnectionSuggestion): SolutionConnection {
+    const slot = slotOfSuggestion(solutionKey, input);
+    if (!input.tool) return slot;
+    const tools = findKind(slot.kind)?.tools ?? [];
+    if (!tools.some((tool) => tool.identity === input.tool)) {
+      throw new ValidationError(`${slot.label} lists no tool called ${input.tool}. Give one of: ${tools.map((tool) => tool.identity).join(", ")}.`, { field: "tool", tool: input.tool });
+    }
+    return { ...slot, suggested: input.tool };
+  }
+
+  /** The slot a suggestion names, before the lead's tool is applied. */
+  function slotOfSuggestion(solutionKey: string | null, input: ConnectionSuggestion): SolutionConnection {
     const connections = solutionKey ? (findSolution(solutionKey)?.startingWork.connections ?? []) : [];
     if (input.slotKey) {
       const slot = connections.find((connection) => connection.key === input.slotKey);

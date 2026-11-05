@@ -110,6 +110,13 @@ describe("suggest_connection", () => {
     expect(view.tools.kind).toBe("crm");
   });
 
+  it("picks the tool the lead names first, and refuses a tool the kind does not list", async () => {
+    const raised = await suggest({ kind: "code", tool: "github" });
+    const view = await ctx.services.connectTasks.view(companyId, raised.taskId);
+    expect(view).toMatchObject({ suggested: "github", picked: null });
+    await expect(suggest({ kind: "crm", tool: "github" })).rejects.toMatchObject({ status: 400 });
+  });
+
   it("uses the entry's slot of that kind when the lead names the kind", async () => {
     const raised = await suggest({ kind: "keyword-research" });
     expect(raised).toMatchObject({ label: "Keyword research", fallback: "The team estimates demand from web search and Search Console impressions." });

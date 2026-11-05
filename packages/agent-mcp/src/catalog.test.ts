@@ -127,7 +127,7 @@ describe("tool catalog", () => {
     const tool = CATALOG.find((t) => t.name === "suggest_connection")!;
     expect(tool.sideEffect).toBe("write");
     expect(tool.claims).toEqual([]);
-    expect(tool.description).toBe("Tell the person a tool would make this work better. Say what you could not do without it, and what it cost. It never blocks your work. Do not wait for it.");
+    expect(tool.description).toBe("Tell the person a tool would make this work better. Say what you could not do without it, and what it cost. Name the tool when you know which one the work needs. It never blocks your work. Do not wait for it.");
     const fn = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50";
     expect(z.object(tool.input).safeParse({ businessFunctionId: fn, slotKey: "keyword-data", why: "", cost: "x" }).success).toBe(false);
     const calls: { method: string; path: string; body: unknown }[] = [];
