@@ -19,6 +19,7 @@ import type { Principal } from "../auth/current-actor";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent, setAgentPermissions } from "../repos/agents";
+import { leadsATeam } from "../repos/function-of-task";
 import { findCompanyById } from "../repos/companies";
 import { countWriteEntries } from "../repos/tool-catalog-entries";
 import { CLAIM_VERBS, sentences } from "./sentences";
@@ -42,6 +43,20 @@ export interface TrustServiceDeps {
 
 /** The column is `not null` with the standard preset as its default, so this only fills in a row written before the column existed. */
 const stored = (permissions: AgentPermissions | null): AgentPermissions => permissions ?? { ...DEFAULT_AGENT_PERMISSIONS, extraClaims: [], revokedClaims: [] };
+
+/**
+ * The claims an agent holds: its preset and grants, less its revocations.
+ *
+ * A team lead also holds `tools:request`, so the lead can ask the person to connect a tool the plan needs. No preset
+ * grants it, and no catalog entry granted it per agent, so a lead that asked for GitHub was refused and filed a
+ * suggestion instead. A person who revoked `tools:request` for the lead keeps it revoked.
+ */
+export async function grantedClaims(executor: Executor, companyId: string, agent: { id: string; permissions: AgentPermissions | null }): Promise<Claim[]> {
+  const permissions = stored(agent.permissions);
+  const claims = effectiveClaims(permissions);
+  if (claims.includes("tools:request") || permissions.revokedClaims.includes("tools:request")) return claims;
+  return (await leadsATeam(executor, companyId, agent.id)) ? [...claims, "tools:request"] : claims;
+}
 
 export function createTrustService(deps: TrustServiceDeps) {
   const { db } = deps;
@@ -103,7 +118,7 @@ export function createTrustService(deps: TrustServiceDeps) {
     async requireClaims(p: Extract<Principal, { kind: "agent" }>, required: readonly Claim[]): Promise<void> {
       if (required.length === 0) return;
       const agent = await load(db, p.companyId, p.agentId);
-      const granted = new Set<Claim>(capClaims(effectiveClaims(stored(agent.permissions)), p.claims));
+      const granted = new Set<Claim>(capClaims(await grantedClaims(db, p.companyId, agent), p.claims));
       const missing = required.find((claim) => !granted.has(claim));
       if (missing) throw new ForbiddenError(sentences.notAllowed(agent.name, CLAIM_VERBS[missing] ?? missing), { code: "missing_claim", claim: missing });
     },

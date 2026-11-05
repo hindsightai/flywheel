@@ -5,6 +5,8 @@ export interface AgentMcpEnv {
   agentId: string;
   runId: string | null;
   taskId: string | null;
+  /** The claims the agent holds, from `HOS_AGENT_CLAIMS`. Null when the run sent none: then every tool is offered. */
+  claims?: readonly string[] | null;
 }
 /** The adapters set these on the child (Task 9 executor env); the same names Paperclip's server uses, under the product prefix. */
 export function readEnv(source: NodeJS.ProcessEnv = process.env): AgentMcpEnv {
@@ -13,5 +15,5 @@ export function readEnv(source: NodeJS.ProcessEnv = process.env): AgentMcpEnv {
     if (!v) throw new Error(`${k} is required`);
     return v;
   };
-  return { apiUrl: need("HOS_API_URL").replace(/\/+$/, ""), apiKey: need("HOS_API_KEY"), companyId: need("HOS_COMPANY_ID"), agentId: need("HOS_AGENT_ID"), runId: source.HOS_RUN_ID ?? null, taskId: source.HOS_TASK_ID ?? null };
+  return { apiUrl: need("HOS_API_URL").replace(/\/+$/, ""), apiKey: need("HOS_API_KEY"), companyId: need("HOS_COMPANY_ID"), agentId: need("HOS_AGENT_ID"), runId: source.HOS_RUN_ID ?? null, taskId: source.HOS_TASK_ID ?? null, claims: source.HOS_AGENT_CLAIMS === undefined ? null : source.HOS_AGENT_CLAIMS.split(",").filter(Boolean) };
 }

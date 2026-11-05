@@ -7,10 +7,21 @@ import type { AgentMcpEnv } from "./env";
 
 export const TOOL_PREFIX = "hos_";
 
+/**
+ * The built-in tools this agent may call. A tool whose claims the agent lacks is left out: the server refuses it on
+ * every call, and an agent that sees it uses it. The Editor asked for GitHub with `request_access`, was refused for a
+ * missing claim, and spent its run on the refusal.
+ */
+export const toolsFor = (env: Pick<AgentMcpEnv, "claims">, options: { includeStubs?: boolean } = {}) => {
+  const tools = options.includeStubs ? CATALOG : liveTools();
+  const held = env.claims ?? null;
+  return held === null ? tools : tools.filter((tool) => tool.claims.every((claim) => held.includes(claim)));
+};
+
 export function createAgentMcpServer(env: AgentMcpEnv, fetchImpl: typeof fetch = fetch, options: { includeStubs?: boolean } = {}): McpServer {
   const server = new McpServer({ name: "hindsight-os", version: "0.0.0" });
   const api = createApiClient(env, fetchImpl);
-  for (const tool of options.includeStubs ? CATALOG : liveTools()) {
+  for (const tool of toolsFor(env, options)) {
     server.registerTool(`${TOOL_PREFIX}${tool.name}`, { title: tool.title, description: tool.description, inputSchema: tool.input, annotations: { readOnlyHint: tool.sideEffect === "read", destructiveHint: false, openWorldHint: false } }, async (args: Record<string, unknown>) => {
       try {
         const parsed = z.object(tool.input).parse(args ?? {});
@@ -36,7 +47,7 @@ export function createAgentMcpServer(env: AgentMcpEnv, fetchImpl: typeof fetch =
  */
 export async function createAgentMcpServerAsync(env: AgentMcpEnv, fetchImpl: typeof fetch = fetch, options: { includeStubs?: boolean } = {}): Promise<McpServer> {
   const server = createAgentMcpServer(env, fetchImpl, options);
-  const taken = new Set((options.includeStubs ? CATALOG : liveTools()).map((t) => `${TOOL_PREFIX}${t.name}`));
+  const taken = new Set(toolsFor(env, options).map((t) => `${TOOL_PREFIX}${t.name}`));
   for (const tool of await dynamicTools(env, fetchImpl)) {
     const name = toolNameOf(tool);
     if (taken.has(name)) continue;

@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { PLAN_HEADINGS } from "@hindsight-os/shared";
 import { generateAgentKey } from "../auth/agent-keys";
-import { agentApiKeys, agents, teams } from "@hindsight-os/db";
+import { agentApiKeys, agents, tasks, teams } from "@hindsight-os/db";
 import { asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -171,6 +171,24 @@ describe("blocking a task", () => {
     await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/block`, { reason: "Which plan?", needsPerson: true }, key);
     await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/block`, { reason: "Which plan, please?", needsPerson: true }, key);
     expect(await requestsOf(task.id)).toHaveLength(1);
+  });
+
+  /** WORKPR-14: the block made one question and the agent asked a second about the same problem. The person saw two cards. */
+  it("withdraws the block's question when the agent then asks on the same task", async () => {
+    const { task, key } = await anAgentOnATask();
+    await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/block`, { reason: "Search Console refuses the read.", needsPerson: true }, key);
+    const asked = await ctx.request(
+      "POST",
+      `/api/v1/agents/me/tasks/${task.id}/interactions`,
+      { kind: "questions", title: "Search Console refuses the team's read", payload: { questions: [{ id: "next", prompt: "What do you want to do?", selectionMode: "single", required: true, allowOther: true, options: [{ id: "again", label: "I connected it again." }] }] } },
+      key,
+    );
+    expect(asked.status).toBe(201);
+    const requests = await requestsOf(task.id);
+    expect(requests.map((request) => [request.title, request.status]).sort()).toEqual([
+      ["Search Console refuses the read", "withdrawn"],
+      ["Search Console refuses the team's read", "pending"],
+    ]);
   });
 
   it("without needsPerson, keeps the agent's sentence on the task and makes no request", async () => {
@@ -395,5 +413,45 @@ describe("an agent changes its own charter with a reason", () => {
     const doc = await res.json();
     expect(doc.currentRevision.revisionNumber).toBe(2);
     expect((await ctx.services.documents.revision(companyId, doc.id, 1)).body).toBe("Write short.");
+  });
+});
+
+/**
+ * WORKPR-5: the Editor led the team, asked for GitHub with request_access, and was refused for a missing claim. Then
+ * it learned the site needs no website tool and could not cancel its own "Connect website and CMS" task.
+ */
+describe("a team lead asks for access, and an agent cancels a connect task it made", () => {
+  async function theTeam() {
+    await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "GG", variables: {}, harness: { kind: "fake", model: null } }, { kind: "user", id: ctx.operator.id });
+    const [team] = await ctx.db.select({ leadAgentId: teams.leadAgentId }).from(teams).where(eq(teams.companyId, companyId));
+    const lead = team!.leadAgentId!;
+    const generated = generateAgentKey();
+    await ctx.db.insert(agentApiKeys).values({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f63", companyId, agentId: lead, name: "run", purpose: "run", keyPrefix: generated.prefix, keyHash: generated.hash, claims: ["*"] });
+    const connect = await createTask(ctx, companyId, { title: "Connect website and CMS", assignee: { kind: "agent", id: lead } });
+    await ctx.db.update(tasks).set({ setupSlotKey: "raised-website", createdByKind: "agent", createdById: lead }).where(eq(tasks.id, connect.id));
+    const leadRun = await startRun(ctx, companyId, lead, connect.id);
+    const other = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" });
+    const plain = await createTask(ctx, companyId, { title: "Draft", assignee: { kind: "agent", id: other.id } });
+    const otherRun = await startRun(ctx, companyId, other.id, plain.id);
+    return { connect, plain, asLead: boundAgent(generated.token, leadRun.id), asOther: boundAgent(other.apiKey.token, otherRun.id) };
+  }
+  const ask = { account: "GitHub", purpose: "The team opens one pull request for each approved page.", origins: ["https://github.com"] };
+
+  it("lets the team lead ask the person for access, and refuses an agent that leads no team", async () => {
+    const { asLead, asOther } = await theTeam();
+    expect((await ctx.request("POST", "/api/v1/agents/me/access-requests", ask, asLead)).status).toBe(201);
+    const refused = await ctx.request("POST", "/api/v1/agents/me/access-requests", ask, asOther);
+    expect(refused.status).toBe(403);
+    expect((await refused.json()).error.details).toMatchObject({ claim: "tools:request" });
+  });
+
+  it("lets an agent cancel a connect task it made, with a reason, and no other task", async () => {
+    const { connect, plain, asLead, asOther } = await theTeam();
+    const path = (id: string) => `/api/v1/companies/${companyId}/tasks/${id}`;
+    expect((await ctx.request("PATCH", path(connect.id), { status: "cancelled" }, asLead)).status).toBe(400);
+    const cancelled = await ctx.request("PATCH", path(connect.id), { status: "cancelled", resolution: "The pages live in GitHub, so no website tool is needed." }, asLead);
+    expect(cancelled.status).toBe(200);
+    expect((await cancelled.json()).status).toBe("cancelled");
+    expect((await ctx.request("PATCH", path(plain.id), { status: "cancelled", resolution: "Not needed." }, asOther)).status).toBe(403);
   });
 });

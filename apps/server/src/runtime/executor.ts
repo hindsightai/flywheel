@@ -30,7 +30,7 @@ import type { EnvironmentService, Placement } from "../services/environments";
 import { RUN_RESOLVED_CODES, type GovernanceBlockers } from "../services/governance-blockers";
 import type { SecretsService } from "../services/secrets";
 import type { TaskService } from "../services/tasks";
-import type { TrustService } from "../services/trust";
+import { grantedClaims, type TrustService } from "../services/trust";
 import type { WakeService } from "../services/wakes";
 import { detailParam, operatorDetail } from "./detail";
 import { buildRunPrompt, RESULTS_MAX_TASKS, type AnsweredInteraction, type PlanOfRun, type TaskResults } from "./prompt";
@@ -178,6 +178,8 @@ export function createExecutor(deps: ExecutorDeps) {
         HOS_API_KEY: key.token,
         HOS_COMPANY_ID: run.companyId,
         HOS_AGENT_ID: agent.id,
+        // The tool server offers only the tools these claims allow, so an agent is never handed a tool it is refused.
+        HOS_AGENT_CLAIMS: (await grantedClaims(db, run.companyId, agent)).join(","),
         HOS_RUN_ID: runId,
         ...(run.taskId ? { HOS_TASK_ID: run.taskId } : {}),
         HOS_WAKE_REASON: run.invocationSource,

@@ -156,3 +156,27 @@ describe("the server registers both kinds of tool", () => {
     expect((await loose.listTools()).tools.map((t) => t.name)).toContain("hos_notion__anything");
   });
 });
+
+/**
+ * The Editor saw `request_access`, used it, and was refused for a missing claim. A tool the agent may not call is
+ * left out of its list.
+ */
+describe("the tools an agent is offered", () => {
+  it("leaves out a tool whose claims the agent lacks, and offers every tool when the run sent no claims", async () => {
+    const without = await toolNames({ ...env, claims: ["tools:read", "tools:use"] });
+    expect(without).not.toContain("hos_request_access");
+    expect(without).toContain("hos_list_connections");
+    expect(await toolNames({ ...env, claims: ["tools:read", "tools:use", "tools:request"] })).toContain("hos_request_access");
+    expect(await toolNames(env)).toContain("hos_request_access");
+  });
+});
+
+async function toolNames(withEnv: typeof env & { claims?: string[] }): Promise<string[]> {
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+  await createAgentMcpServer(withEnv, async () => new Response("{}")).connect(serverSide);
+  const client = new Client({ name: "test", version: "0" });
+  await client.connect(clientSide);
+  const names = (await client.listTools()).tools.map((tool) => tool.name);
+  await client.close();
+  return names;
+}

@@ -25,7 +25,7 @@ import type {
   ThreadItem,
   TenancySlot,
 } from "@hindsight-os/shared";
-import { SYSTEM_ACTOR, type CommentReaction, type SolutionConnection } from "@hindsight-os/shared";
+import { SYSTEM_ACTOR, toolNamesInWords, type CommentReaction, type SolutionConnection } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { actorPair, sameActor, toActor } from "../db/actors";
 import { reach } from "./milestones";
@@ -33,6 +33,7 @@ import { decodeCursor, encodeCursor } from "../db/cursor";
 import { isUniqueViolation, retryOnLockConflict } from "../db/errors";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
+import { decideAccessRequest, lockPendingByTask } from "../repos/access-requests";
 import { findAgent, findAgentBySlug, toApiStatus } from "../repos/agents";
 import { findFunction } from "../repos/business-functions";
 import { solutionOfTask } from "../repos/function-of-task";
@@ -253,6 +254,12 @@ export function createTaskService(deps: TaskServiceDeps) {
     if ((await withdrawPendingForTask(tx, companyId, closed.id)) > 0) {
       await deps.governance.release(tx, { companyId, taskId: closed.id, codes: ["question_pending", "confirmation_pending", "approval_pending"], resolvedBy: "superseded" });
     }
+    /*
+     * Its sign-in request goes too. Setup raises one for each connect task. A task connected through Composio closed,
+     * and Connectors still asked for the same tool under "What your agents asked for", beside it marked Connected.
+     */
+    const signIn = await lockPendingByTask(tx, companyId, closed.id);
+    if (signIn) await decideAccessRequest(tx, signIn.id, closed.status === "done" ? "connected" : "declined", actor, null);
     // A cancelled setup task owes nothing. Done goes through the setup service, which starts the function itself.
     if (closed.status === "cancelled" && deps.setup) await deps.setup.startFunctionIfNothingOwed(tx, companyId, closed.businessFunctionId);
     if (closed.parentTaskId) {
@@ -813,7 +820,8 @@ export function createTaskService(deps: TaskServiceDeps) {
       companyId,
       projectId: input.projectId,
       identifier,
-      title: input.title,
+      // An agent's title names a tool in words: the person reads it on every list.
+      title: actor?.kind === "agent" ? toolNamesInWords(input.title) : input.title,
       description: input.description,
       status: input.status,
       priority: input.priority,
@@ -923,13 +931,22 @@ export function createTaskService(deps: TaskServiceDeps) {
           held = await deps.holds.guardTaskWithin(tx, companyId, current, actor);
           if (held) patch = { ...patch, status: "in_review" };
         }
+        /*
+         * An agent cancels one kind of task: a connect task it made, when the tool is not needed. It says why in the
+         * resolution. The Editor raised "Connect website and CMS", learned the pages live in GitHub, and could not
+         * close the task, so it sat open with its card. Its own card goes with the task.
+         */
+        const agentCancels = actor.kind === "agent" && patch.status === "cancelled" && !isClosed(asked.status);
+        const cancelsOwnConnect = agentCancels && asked.setupSlotKey !== null && asked.createdByKind === "agent" && asked.createdById === actor.id;
+        if (cancelsOwnConnect && !patch.resolution?.trim()) throw new ValidationError("Say in resolution why the tool is not needed.", { field: "resolution" });
         // An agent cannot close a task while the person still owes an answer on it. The hold above keeps a held deliverable open.
-        if (actor.kind === "agent" && patch.status !== undefined && isClosed(patch.status) && !isClosed(asked.status) && (await personOwesOnTask(tx, companyId, id))) {
+        if (actor.kind === "agent" && !cancelsOwnConnect && patch.status !== undefined && isClosed(patch.status) && !isClosed(asked.status) && (await personOwesOnTask(tx, companyId, id))) {
           throw new ConflictError("This task waits on the person. You cannot close it.", { code: "waits_on_person", taskId: id });
         }
+        if (agentCancels && !cancelsOwnConnect) throw new ForbiddenError("An agent cancels only a connect task it made, when the tool is not needed.", { code: "cancel_not_allowed", taskId: id });
         const changes: repo.TaskChanges = {};
         const events: ActivityEvent[] = [];
-        if (patch.title !== undefined && patch.title !== current.title) changes.title = patch.title;
+        if (patch.title !== undefined && patch.title !== current.title) changes.title = actor.kind === "agent" ? toolNamesInWords(patch.title) : patch.title;
         if (patch.description !== undefined && patch.description !== current.description) changes.description = patch.description;
         if (patch.dueDate !== undefined && patch.dueDate !== current.dueDate) changes.dueDate = patch.dueDate;
         if (patch.status !== undefined && patch.status !== current.status) {

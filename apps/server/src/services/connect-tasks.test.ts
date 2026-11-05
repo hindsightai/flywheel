@@ -1,5 +1,5 @@
 import { and, eq, isNull } from "drizzle-orm";
-import { tasks } from "@hindsight-os/db";
+import { accessRequests, tasks } from "@hindsight-os/db";
 import type { Actor } from "@hindsight-os/shared";
 import { createCompany } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -53,6 +53,17 @@ describe("a connect task", () => {
   it("closes the connect task when its tool connects through a connector", async () => {
     await ctx.services.connectTasks.connectedWithin(ctx.db, companyId, "googleanalytics", actor);
     expect(await statusOf(task.id)).toBe("done");
+  });
+
+  /**
+   * Setup raises a sign-in request for each connect task. The task closed through Composio, and Connectors still
+   * asked for the same tool under "What your agents asked for", beside the same tool marked Connected.
+   */
+  it("settles the task's sign-in request when the tool connects another way", async () => {
+    const signIn = async () => (await ctx.db.select().from(accessRequests).where(eq(accessRequests.taskId, task.id)))[0];
+    expect((await signIn())?.status).toBe("pending");
+    await ctx.services.connectTasks.connectedWithin(ctx.db, companyId, "googleanalytics", actor);
+    expect((await signIn())?.status).toBe("connected");
   });
 
   it("leaves the task open when the person picked another tool of the kind", async () => {
