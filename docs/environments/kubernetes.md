@@ -1,8 +1,8 @@
 # The Kubernetes environment
 
 A Kubernetes environment is a namespace in a cluster you already have. Each command becomes one `batch/v1` Job;
-when the command finishes, the Job is deleted. Nothing is installed in your cluster — no operator, no custom
-resource, no agent on your nodes. If you can `kubectl create job` in a namespace, this works.
+when the command finishes, the Job is deleted. Nothing is installed in your cluster: no operator, no custom
+resource, no agent on your nodes. If you can create Jobs and Secrets in a namespace, this works.
 
 Everything below is the whole of what the product needs from your cluster. There is no second page.
 
@@ -33,6 +33,9 @@ rules:
   - apiGroups: [""]
     resources: ["pods/log"]
     verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create", "delete"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -49,9 +52,25 @@ subjects:
     namespace: hindsight
 ```
 
-That is a `Role`, not a `ClusterRole`, and it is deliberately the smallest one that works: create, get and
-delete Jobs in one namespace, list and get the pods those Jobs make, and read their logs. Nothing else in the
-cluster is reachable with it.
+This `Role` works in one namespace. It lets the Service Account do these things:
+
+- create, get and delete Jobs
+- get and list the pods of those Jobs, and read their logs
+- create and delete Secrets, because each command keeps its script in a Secret until the command ends
+
+Kubernetes cannot limit `create` on a Secret to one name, and this `Role` does not limit `delete`. The Service
+Account can therefore delete any Secret in the namespace. Use a namespace that holds only this product's work.
+
+**An upgrade needs the `secrets` rule.** A Role without it gives this start failure on every command, and on the
+probe panel:
+
+```
+The Service Account cannot create the Secret for a command in namespace hindsight. Add secrets: create, delete to its Role. Kubernetes answered 403: ...
+```
+
+**A browser needs more.** The Role above runs commands only. A browser session also needs `create`, `delete` and
+`patch` on `pods`. A browser pool also needs `get` on `secrets`, because the pool keeps its relay token in one
+Secret per environment. That Secret is read through the API each time a warm pod is claimed.
 
 ## 2. The token and the API server address
 
@@ -74,22 +93,68 @@ no field for it, because a CA bundle is a property of the machine the server is 
 
 ## 3. The image
 
-The default is `node:24`. Whatever you choose needs, on its `PATH`:
+The default is `node:24`. Whatever you choose must meet these rules.
 
-- `sh` — every command is handed to `sh -c` as one script
-- `mkdir` — the working directory is created before the command starts
+**On its `PATH`:**
+
+- `sh`, because the container's command is `sh /run/hos/script`
+- `mkdir`, because the script creates the working directory if it is missing
 - whatever the command itself needs
 
-The working directory is `/workspace`, and the provider makes it: the container is given `workingDir:
-/workspace` and the script begins with `mkdir -p /workspace && cd /workspace`. Your image does not have to ship
-that directory, and `node:24` does not.
+**It must work as uid 1000.** The provider sets these on every agent pod, and no field turns them off:
 
-`/workspace` is **not** persistent. A Job gets a fresh container, so nothing written during one command is
-there for the next one. That is the honest shape of a Job-per-command backend; a persistent workspace arrives
-with the workspace model, not here.
+- `runAsNonRoot: true`, `runAsUser: 1000`, `runAsGroup: 1000`, `fsGroup: 1000`
+- `seccompProfile: RuntimeDefault`
+- `allowPrivilegeEscalation: false`, and `capabilities: { drop: ["ALL"] }`
+- `automountServiceAccountToken: false`, so the pod has no token for the Kubernetes API
+- `enableServiceLinks: false`, so the pod has no variables for other services. Kubernetes still sets
+  `KUBERNETES_SERVICE_HOST` and `KUBERNETES_SERVICE_PORT`
 
-If your namespace needs a pull secret, put its name in **Image pull secrets** — the secret must already exist
-in the namespace. If it needs a particular identity, put it in **Service account name**.
+The pod satisfies the `restricted` Pod Security Standard. A test namespace with
+`pod-security.kubernetes.io/enforce=restricted` accepted these pods on k3s v1.33.5.
+
+An image that must run as root, or that must write to a path owned by another user, does not work here.
+
+**The root filesystem is read-only.** Only these paths are writable. Each is an `emptyDir` volume:
+
+| Path | Limit | Use |
+| --- | --- | --- |
+| `/workspace` | 10Gi | The working directory |
+| `/home/hos` | 2Gi | `HOME`, for example the npm cache |
+| `/tmp` | 4Gi | `TMPDIR` |
+
+The provider sets `HOME=/home/hos` and `TMPDIR=/tmp` in the container's env. These two values are the only env
+on the pod. A command that writes anywhere else gets an error. `/workspace`, `/home/hos` and `/tmp` do not need
+to exist in your image.
+
+The kubelet evicts a pod that goes over a limit. The eviction fails the command. Nothing here tested an eviction.
+
+These volumes are **not** persistent. A Job gets a fresh container, so nothing written during one command is
+there for the next one. A persistent workspace does not exist yet.
+
+**Secrets are in a Secret, for one command.** A command's environment and its standard input can hold the run's
+API key, harness secrets and the prompt. The provider does these things:
+
+1. It creates the Job. The Job holds the path `/run/hos/script` and no script text.
+2. It creates the Secret `<job name>-script`. The Secret holds the whole script. Its owner is the Job.
+3. The kubelet mounts the Secret read-only at `/run/hos`, with mode `0440`.
+4. When the command ends, the provider deletes the Secret and the Job.
+
+The pod can start before the Secret exists. The kubelet retries the mount. The gap between the two creates was 5
+to 13 ms on k3s v1.33.5. With the image already on the node, the command started about 450 ms after the Job create. A Job whose Secret create
+fails is deleted, and the command gets a start failure. A server that stops during a command leaves both objects.
+The cluster then removes the Job after its TTL, and garbage collection removes the Secret.
+
+One Secret can hold 1 MiB. A larger script gets the cluster's refusal as a start failure. A single command-line
+argument has a separate Linux limit of 128 KiB. The sandbox backend passes the prompt as one argument, so a prompt
+over that limit exits 126 with `Argument list too long`.
+
+If your namespace needs a pull secret, put its name in **Image pull secrets**. The secret must already exist in
+the namespace. If it needs a particular identity, put it in **Service account name**. The pod still gets no token
+for that identity.
+
+**A stronger sandbox.** Put the name of a `RuntimeClass` in **Runtime class name**, for example `gvisor`. The
+provider sets it on agent pods only. It sets no default, and the `RuntimeClass` must already exist in your cluster.
 
 ## 4. Output comes back on one stream
 
@@ -130,33 +195,64 @@ several minutes later with the pods already collected and no log left to read.
 
 ## 6. What a run leaves behind
 
-Every Job is labelled, so you can always find what this product made:
+Every Job and every script Secret has labels, so you can find what this product made:
 
 ```sh
-kubectl get jobs -n hindsight -l hindsight-os/company=<company id>
-kubectl get jobs -n hindsight -l hindsight-os/environment=<environment id>
+kubectl get jobs,secrets -n hindsight -l hindsight-os/company=<company id>
+kubectl get jobs,secrets -n hindsight -l hindsight-os/environment=<environment id>
 ```
 
-The Job is deleted when the command finishes. `ttlSecondsAfterFinished` (900 by default) is the backstop for a
-delete that did not happen because the server was restarted mid-command: the cluster collects it on its own.
+The provider deletes the Secret and the Job when the command finishes, and the Job's delete removes its pod.
+`ttlSecondsAfterFinished` (900 by default) is the backstop for a delete that did not happen, for example when the
+server restarted during a command. The cluster removes the Job, and garbage collection then removes the Secret
+through its owner reference.
 
-A lease on the environment page is a logical handle, not a running pod. Nothing is held open between commands,
-which is also why this provider declares that it does not do reusable leases — there is nothing to reuse.
+Each pod has the label `hindsight-os/role: agent`. `deploy/kubernetes/agent-networkpolicy.yaml` selects that label.
 
-## 7. What this provider does not do
+A lease on the environment page is a logical handle and does not name a running pod. Nothing stays open between
+commands, so this provider declares that it does not do reusable leases.
 
-This list is the point of the page, so read it before you decide this environment is a boundary:
+## 7. What this provider does and does not contain
 
-- **No namespace creation.** The namespace is yours and must exist.
-- **No NetworkPolicy, no egress control, no CIDR allowlist.** A command can reach whatever your cluster lets a
-  pod in that namespace reach.
-- **No per-tenant namespaces, no resource quotas, no RuntimeClass, no image allowlist.**
+**What the provider sets on every agent pod:** section 3 lists it. The settings limit what a command can do to the
+node and to the Kubernetes API. CPU and memory are also set.
+
+**What the operator must apply.** Apply the network policy to each namespace:
+
+```sh
+kubectl apply -n hindsight -f deploy/kubernetes/agent-networkpolicy.yaml
+```
+
+It denies all ingress and allows DNS and public addresses. It blocks the cluster, private networks and the
+metadata server. **A namespace without it allows everything.** The provider does not create it and does not check
+that it exists. Your network plugin must enforce NetworkPolicy, and nothing here checks that either.
+
+**What is still not done:**
+
+- **No limit on public hostnames.** With the policy, an agent can reach any public address. Nothing limits
+  egress by hostname.
+- **A delay before the policy applies to a new pod.** A network plugin can install the rules after the pod starts.
+  On k3s v1.33.5, a command reached the API server's service address for the first 64 to 943 ms of its life. A
+  command that connects at once can reach internal addresses in that time, even with the policy applied. Test your
+  own plugin before you depend on this policy.
+- **A server with a private address.** If the server's public URL resolves to a private address, an agent cannot
+  reach it under the policy. Add one more egress rule for that address.
+- **The script is readable while the command runs.** Anyone who can read Secrets in the namespace can read it, and
+  so can anyone who can exec into the pod. Every process in the pod can read `/run/hos/script`, including a process
+  whose environment was cleared. The Secret is stored as your cluster stores any Secret. Nothing here turns on
+  encryption of Secrets at rest.
+- **A pod the cluster refuses reads as a timeout.** A missing `RuntimeClass` stops the Job's controller from
+  creating the pod. The cause is only in the Job's events, and the Role cannot read events. The provider reports a
+  timeout when the deadline ends. `kubectl describe job` shows the cause.
+- **`runtimeClassName` was tested with the `runc` handler only.** Nothing here tested gVisor or Kata.
+- **Browser pods have only one of these settings.** Browser pods and pool pods get
+  `automountServiceAccountToken: false` and nothing else from section 3. `browser-networkpolicy.yaml` covers them.
+- **No namespace creation.** The namespace must exist.
+- **No per-tenant namespaces, no resource quotas, no image allowlist.**
 - **No persistent workspace, no custom image templates, no interactive setup, no login terminal.** The provider
   declares all four as unsupported, so the operator's surface does not offer a button for them.
 - **No pod exec.** One Job per command, and no second command inside a running pod.
 
-**Isolating a sandbox from your cluster and your hosts is the cluster owner's job, and nothing here verifies
-it.** CPU and memory are set, and that is the extent of the containment this provider configures. If you need a
-command to be unable to reach the rest of your cluster, apply a `NetworkPolicy` to the namespace, give it a
-`RuntimeClass` with a stronger sandbox, and keep the Role as small as the one above. A control that looks like
-a boundary and is not one is worse than no control, which is why there are no fields here pretending otherwise.
+**Isolating a sandbox from your cluster and your hosts stays the cluster owner's job.** These settings do not
+replace a `RuntimeClass` with a stronger sandbox, and the kernel is still shared without one. Keep the Role as small
+as the one above.
