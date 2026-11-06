@@ -238,6 +238,15 @@ describe("the flow on the fake harness", () => {
     expect((await done(waiting.id, engineerKey)).status).toBe(409);
     expect((await workProductRow(id)).sentOutAt).toBeNull();
 
+    // A review comment wakes the engineer on the later task. The new commit goes to the same pull request.
+    expect(await ctx.services.pullRequests.wakeWaitingTask(companyId, id, { detail: "comment:1" })).toBe(true);
+    ctx.fakeAdapter.behave({ commit: { file: "fix.md" }, script: [{ method: "POST", path: "/api/v1/agents/me/pull-requests", body: { taskId: waiting.id, title: "Add a page", body: "This adds a page and the fix." } }] });
+    await drive();
+    expect(ctx.fakeGithub.pulls).toHaveLength(1);
+    expect(ctx.fakeGithub.pulls[0]!.body).toBe("This adds a page and the fix.");
+    expect(await ctx.db.select().from(pullRequests).where(eq(pullRequests.workProductId, id))).toHaveLength(1);
+    expect((await ctx.db.select().from(tasks).where(eq(tasks.id, waiting.id)))[0]).toMatchObject({ waitingOn: "The pull request on GitHub", blockedReasonCode: null });
+
     await ctx.services.workProducts.moveByServer(companyId, id, { resolution: "The pull request merged." });
     const out = await workProductRow(id);
     expect(out.sentOutAt).toBeInstanceOf(Date);

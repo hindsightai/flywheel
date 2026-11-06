@@ -78,6 +78,7 @@ export const PULL_REQUEST_WAIT = "The pull request on GitHub";
 
 const MERGE_MOVES_THIS = "A merge moves this forward. Nothing else can.";
 const NO_PULL_REQUEST = "This work has no pull request. Commit your change and call open_pull_request first.";
+const NO_PULL_REQUEST_FOR_PERSON = "This work has no pull request yet. The engineer opens it, and then this stage can move on.";
 const PUSH_RUNS = "The push is still running. Read the result with get_pull_request, then try again.";
 const PREVIEW_BUILDS = "The preview is still building. A person must see the finished work. End your run. The server wakes you when the preview is ready.";
 const PERSON_APPROVES = "A person approves this work on its preview before it moves on. Mark your task done to ask the person.";
@@ -507,7 +508,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       if (!backward && from?.advancedByServer) throw new ConflictError(MERGE_MOVES_THIS, { workProductId: workProduct.id });
       if (!backward && to.advancedByServer) {
         if (input.by?.kind === "agent") throw new ConflictError(PERSON_APPROVES, { workProductId: workProduct.id });
-        if (!canReview(await repo.pullRequestOfWorkProduct(tx, input.companyId, workProduct.id))) throw new ConflictError(NO_PULL_REQUEST, { workProductId: workProduct.id });
+        if (!canReview(await repo.pullRequestOfWorkProduct(tx, input.companyId, workProduct.id))) throw new ConflictError(NO_PULL_REQUEST_FOR_PERSON, { workProductId: workProduct.id });
       }
       /*
        * A move back out of a stage that a pull request serves ends that stage's task. An agent cannot close a task in a
@@ -530,7 +531,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       const step = await nextAfterDone(tx, task);
       if (!step) return null;
       // An approval or another close path reaches this too. Each one needs a pull request to wait on.
-      if (step.next.advancedByServer && !canReview(await repo.pullRequestOfWorkProduct(tx, task.companyId, step.workProduct.id))) throw new ConflictError(NO_PULL_REQUEST, { workProductId: step.workProduct.id });
+      if (step.next.advancedByServer && !canReview(await repo.pullRequestOfWorkProduct(tx, task.companyId, step.workProduct.id))) throw new ConflictError(by?.kind === "agent" ? NO_PULL_REQUEST : NO_PULL_REQUEST_FOR_PERSON, { workProductId: step.workProduct.id });
       return moveTo(tx, step.workProduct, step.type, step.graph, step.next, false, by, null, task.id);
     },
 
@@ -598,7 +599,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       if (!step?.next.advancedByServer) return null;
       const pull = await repo.pullRequestOfWorkProduct(tx, task.companyId, step.workProduct.id);
       if (pull?.state === "pushing") return PUSH_RUNS;
-      if (!canReview(pull)) return NO_PULL_REQUEST;
+      if (!canReview(pull)) return by.kind === "agent" ? NO_PULL_REQUEST : NO_PULL_REQUEST_FOR_PERSON;
       return by.kind === "agent" && pull!.previewState === "building" ? PREVIEW_BUILDS : null;
     },
 
