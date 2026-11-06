@@ -74,6 +74,8 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   folder_items: "runtime",
   folders: "runtime",
   /** When a function first reached each milestone. A record of what happened here. */
+  /** The delivery a function chose. It points at a repository bound to this instance, so it stays. */
+  function_deliveries: "runtime",
   function_milestones: "runtime",
   hindsight_links: "runtime",
   instance_database_backups: "instance",
@@ -109,7 +111,11 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   public_mcp_grants: "secret",
   public_mcp_requests: "runtime",
   public_mcp_tokens: "secret",
+  /** GitHub state for a work product. It ties to a pull request that exists only on this instance's GitHub App. */
+  pull_requests: "runtime",
   queued_comments: "runtime",
+  /** A binding of a repository to an installation id and a chat endpoint. The endpoint holds a key and never travels, so the binding stays. */
+  repositories: "runtime",
   routine_revisions: "derived",
   routine_runs: "runtime",
   routine_triggers: "exported",

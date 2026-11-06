@@ -528,6 +528,8 @@ export const tasks = hos.table(
     workProductId: uuid("work_product_id").references((): AnyPgColumn => workProducts.id, { onDelete: "set null" }),
     /** The stage of the work product this task served. Null for a task added outside a stage, and for a one-off. */
     workProductStageId: uuid("work_product_stage_id").references((): AnyPgColumn => pipelineStages.id, { onDelete: "set null" }),
+    /** The repository this task changes. Null for a task that changes no code. */
+    repositoryId: uuid("repository_id").references((): AnyPgColumn => repositories.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -3674,6 +3676,8 @@ export const pipelineStages = hos.table(
     position: integer("position").notNull().default(0),
     ownerAgentId: uuid("owner_agent_id").references(() => agents.id, { onDelete: "set null" }),
     isTerminal: boolean("is_terminal").notNull().default(false),
+    /** True when the server moves a work product out of this stage, for example when a pull request merges. */
+    advancedByServer: boolean("advanced_by_server").notNull().default(false),
     /** A task that has sat here longer than this needs somebody. Null is a stage with no expectation. */
     slaMinutes: integer("sla_minutes"),
     createdAt: createdAt(),
@@ -4882,5 +4886,97 @@ export const rules = hos.table(
     index("rules_company_function_idx").on(t.companyId, t.businessFunctionId),
     /** One row replaces a row once. A second row would split the history in two. */
     uniqueIndex("rules_replaces_uq").on(t.replacesRuleId),
+  ],
+);
+
+/**
+ * A code repository a team may change.
+ *
+ * `installationId` and `endpointId` say which GitHub App installation reaches it. The endpoint holds the App's
+ * private key. The key is never in this row.
+ */
+export const repositories = hos.table(
+  "repositories",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    provider: text("provider").notNull(),
+    owner: text("owner").notNull(),
+    name: text("name").notNull(),
+    defaultBranch: text("default_branch").notNull(),
+    installationId: text("installation_id").notNull(),
+    /** The chat endpoint that holds the App's private key. */
+    endpointId: uuid("endpoint_id")
+      .notNull()
+      .references(() => chatEndpoints.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check("repositories_provider", sql`${t.provider} in ('github')`),
+    /** GitHub ignores case in owner and name, so the index does too. */
+    uniqueIndex("repositories_provider_owner_name_uq").on(t.companyId, t.provider, sql`lower(${t.owner})`, sql`lower(${t.name})`),
+  ],
+);
+
+/**
+ * The delivery a business function chose, by key. One key names one delivery for one function.
+ */
+export const functionDeliveries = hos.table(
+  "function_deliveries",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    businessFunctionId: uuid("business_function_id")
+      .notNull()
+      .references(() => businessFunctions.id, { onDelete: "cascade" }),
+    deliveryKey: text("delivery_key").notNull(),
+    kind: text("kind").notNull(),
+    repositoryId: uuid("repository_id").references(() => repositories.id, { onDelete: "set null" }),
+  },
+  (t) => [uniqueIndex("function_deliveries_function_key_uq").on(t.businessFunctionId, t.deliveryKey)],
+);
+
+/**
+ * The pull request of one work product.
+ *
+ * Each stage of a work product opens a new task, so the pull request belongs to the work product and not to a task.
+ * The row exists before the push, so `number` and `url` start null.
+ */
+export const pullRequests = hos.table(
+  "pull_requests",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    repositoryId: uuid("repository_id")
+      .notNull()
+      .references(() => repositories.id, { onDelete: "cascade" }),
+    /** One work product has one pull request. Unique. */
+    workProductId: uuid("work_product_id")
+      .notNull()
+      .references(() => workProducts.id, { onDelete: "cascade" }),
+    /** Null until GitHub has answered. The row exists before the push, so `last_pushed_sha` survives a failed call. */
+    number: integer("number"),
+    url: text("url"),
+    state: text("state").notNull(),
+    /** The commit the server last pushed. Written directly after the push. The poll never writes it, so a person's commit cannot move the lease. */
+    lastPushedSha: text("last_pushed_sha"),
+    /** The branch's tip on GitHub, as the poll last read it. */
+    headSha: text("head_sha"),
+    /** `none` means the host recorded no deployment. */
+    previewState: text("preview_state").notNull().default("building"),
+    previewUrl: text("preview_url"),
+    previewPath: text("preview_path"),
+    /** The last review comment the poll read, so a comment wakes the agent once. */
+    lastCommentId: text("last_comment_id"),
+    failedCheckWakes: integer("failed_check_wakes").notNull().default(0),
+    lastPolledAt: tz("last_polled_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check("pull_requests_state", sql`${t.state} in ('pushing', 'draft', 'ready', 'merged', 'closed')`),
+    check("pull_requests_preview_state", sql`${t.previewState} in ('building', 'ready', 'none')`),
+    uniqueIndex("pull_requests_work_product_uq").on(t.workProductId),
+    index("pull_requests_repository_idx").on(t.repositoryId),
   ],
 );
