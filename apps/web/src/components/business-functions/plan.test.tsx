@@ -165,7 +165,7 @@ describe("The plan on the business function page", () => {
     const state = await screen.findByTestId("plan-state");
     expect(state).toHaveAttribute("data-state", "waiting");
     expect(state).toHaveTextContent("It waits for your approval.");
-    expect(await within(state).findByRole("link", { name: "Open the request" })).toHaveAttribute("href", "/c/acme/tasks/ACME-1");
+    expect(await within(state).findByRole("link", { name: "Open the request" })).toHaveAttribute("href", `/c/acme/tasks/ACME-1?document=${planId}`);
   });
 
   it("names the accepted revision when the lead revised the plan after it", async () => {
@@ -318,6 +318,23 @@ describe("The plan on the team pages", () => {
     const line = await screen.findByTestId("plan-line");
     expect(await within(line).findByText("Grow the channel to 100,000 views a day. Measured by the views of the last 7 days.")).toBeInTheDocument();
     expect(within(line).getByRole("link", { name: "Read the plan" })).toHaveAttribute("href", "/c/acme/f/generated-genius-ai/plan");
+  });
+
+  it("opens the task on the plan from every Read the plan link while the plan request waits", async () => {
+    const waiting = { request: planRequest({ status: "pending" }), acceptedAt: null, acceptedRevisionNumber: null };
+    mockFetch(withTeam(planRoutes({ plan: waiting }).routes));
+    renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
+    const line = await screen.findByTestId("plan-line");
+    await waitFor(() => expect(within(line).getByRole("link", { name: "Read the plan" })).toHaveAttribute("href", `/c/acme/tasks/ACME-1?document=${planId}`));
+  });
+
+  it("opens the task on the plan from the function page while the plan request waits", async () => {
+    const waiting = { request: planRequest({ status: "pending" }), acceptedAt: null, acceptedRevisionNumber: null };
+    mockFetch(withTeam(planRoutes({ plan: waiting }).routes));
+    renderWithProviders(<BusinessFunctionPage functionSlug="generated-genius-ai" />, { company: company() });
+    const block = await screen.findByTestId("plan-block");
+    await waitFor(() => expect(within(block).getByRole("link", { name: "Read the plan" })).toHaveAttribute("href", `/c/acme/tasks/ACME-1?document=${planId}`));
+    expect(within(block).getByRole("link", { name: "Open the request" })).toHaveAttribute("href", `/c/acme/tasks/ACME-1?document=${planId}`);
   });
 
   it("links the plan from team Settings, under the name Plan, with no second copy", async () => {

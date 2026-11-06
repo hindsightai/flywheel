@@ -46,6 +46,20 @@ export function planSummary(body: string, headings: readonly string[]): string {
   return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), SUMMARY_CHARS / 2)).trimEnd()}…`;
 }
 
+/**
+ * Where "Read the plan" goes. While a plan request waits, it opens the request's task on the plan, where the
+ * decision bar is. Every other time, it opens the plan page. One rule for every link to the plan.
+ */
+export function usePlanReadHref(fn: Pick<BusinessFunction, "slug">, plan: BusinessFunctionPlan | undefined): string {
+  const company = useCompany();
+  const request = plan?.request ?? null;
+  const pending = request?.status === "pending";
+  // The request carries its task's id. The task page opens by identifier.
+  const task = useTask(company.id, request?.taskId ?? "", { enabled: pending });
+  if (pending && task.data && plan?.document) return `/c/${company.slug}/tasks/${task.data.identifier}?document=${plan.document.id}`;
+  return planHref(company.slug, fn.slug);
+}
+
 /** Who wrote a revision: the agent's name, "You" for the person who reads the page. */
 export function useAuthorLabel(companyId: string) {
   const t = useTranslations("plan");
@@ -78,7 +92,7 @@ export function PlanState({ plan }: { plan: BusinessFunctionPlan }) {
       <p data-testid="plan-state" data-state="waiting" className="text-[12.5px] text-warning">
         {t("waiting")}{" "}
         {task.data ? (
-          <Link href={`/c/${company.slug}/tasks/${task.data.identifier}`} className="text-primary hover:underline">
+          <Link href={plan.document ? `/c/${company.slug}/tasks/${task.data.identifier}?document=${plan.document.id}` : `/c/${company.slug}/tasks/${task.data.identifier}`} className="text-primary hover:underline">
             {t("openRequest")}
           </Link>
         ) : null}
@@ -133,6 +147,7 @@ export function PlanBlock({ fn, label = true }: { fn: BusinessFunction; label?: 
   const t = useTranslations("plan");
   const errorMessage = useApiErrorMessage();
   const plan = usePlan(company.id, fn.id);
+  const readHref = usePlanReadHref(fn, plan.data);
 
   return (
     <section className="flex flex-col gap-3" data-testid="plan-block">
@@ -157,7 +172,7 @@ export function PlanBlock({ fn, label = true }: { fn: BusinessFunction; label?: 
             <PlanState plan={plan.data} />
             <div className="flex flex-wrap items-end justify-between gap-3 border-t border-border pt-2">
               <LastRevision plan={plan.data} />
-              <Link href={planHref(company.slug, fn.slug)} className="shrink-0 text-[12.5px] font-medium text-primary hover:underline">
+              <Link href={readHref} className="shrink-0 text-[12.5px] font-medium text-primary hover:underline">
                 {t("read")}
               </Link>
             </div>
@@ -180,6 +195,7 @@ export function PlanHero({ fn }: { fn: BusinessFunction }) {
   const t = useTranslations("plan");
   const errorMessage = useApiErrorMessage();
   const plan = usePlan(company.id, fn.id);
+  const readHref = usePlanReadHref(fn, plan.data);
   const revision = plan.data?.document?.currentRevision ?? null;
 
   return (
@@ -215,7 +231,7 @@ export function PlanHero({ fn }: { fn: BusinessFunction }) {
               <LastRevision plan={plan.data} />
             </div>
             <div className="flex justify-end">
-              <Link href={planHref(company.slug, fn.slug)} className="text-[12.5px] font-medium text-primary hover:underline">
+              <Link href={readHref} className="text-[12.5px] font-medium text-primary hover:underline">
                 {t("read")}
               </Link>
             </div>
@@ -231,6 +247,7 @@ export function PlanLine({ fn }: { fn: BusinessFunction }) {
   const company = useCompany();
   const t = useTranslations("plan");
   const plan = usePlan(company.id, fn.id);
+  const readHref = usePlanReadHref(fn, plan.data);
   if (!plan.data) return null;
   const summary = plan.data.document ? planSummary(plan.data.document.currentRevision.body, plan.data.headings) : "";
   return (
@@ -238,7 +255,7 @@ export function PlanLine({ fn }: { fn: BusinessFunction }) {
       <span className="shrink-0 text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground">{t("title")}</span>
       <span className="min-w-0 flex-1 truncate text-foreground">{plan.data.document ? summary || t("noSummary") : t("writing")}</span>
       {plan.data.document ? (
-        <Link href={planHref(company.slug, fn.slug)} className="shrink-0 text-primary hover:underline">
+        <Link href={readHref} className="shrink-0 text-primary hover:underline">
           {t("read")}
         </Link>
       ) : null}
