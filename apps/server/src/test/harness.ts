@@ -128,6 +128,8 @@ export interface TestContext {
    * a rejected key, and read `replies` back to see what the agent actually wrote on a pull request.
    */
   fakeGithub: ReturnType<typeof createFakeGithub>;
+  /** The remote of each repository a test made, by `owner/name`. A test names a local path, so no call leaves the machine. */
+  repositoryRemotes: Map<string, string>;
   /** The terminal the Claude sign-in would run on; replaced by reset(). */
   claudePty: FakePty;
   /** Put a CLI on the machine the harness probes see (nothing else is found); reset() clears it. */
@@ -250,6 +252,7 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     return user;
   };
   // The fake adapter calls the agent API the way a real harness does, through HTTP against this very app (no port needed).
+  const repositoryRemotes = new Map<string, string>();
   const appRef: { app: App | null } = { app: null };
   const fakeAdapter = createFakeAdapter(
     async (input, init) => {
@@ -301,6 +304,7 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     teams: fakeTeams.client,
     teamsKeys: fakeTeams.keys,
     github: fakeGithub.client,
+    repositoryUrl: (repository: { owner: string; name: string }) => repositoryRemotes.get(`${repository.owner}/${repository.name}`) ?? `/nonexistent/${repository.owner}/${repository.name}.git`,
     pingPostgres: async () => ({ ok: true as const, latencyMs: 1 }),
     pingHindsight: async () => ({ ok: true as const, latencyMs: 1 }),
     skillGit: options.skillGit ?? createSkillGit({ git: { run: async () => { throw new Error("no git in tests"); } }, rootDir: join(tmpdir(), `hos-skills-${randomUUID()}`) }),
@@ -345,6 +349,7 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     runtime: services.runtime,
     services,
     fakeAdapter,
+    repositoryRemotes,
     fakeMcp,
     fakeProvider,
     fakeSlack,
@@ -370,6 +375,7 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     async reset() {
       await settle();
       fakeAdapter.behave({});
+      repositoryRemotes.clear();
       // The record of what agents saw belongs to the test that drove them. It accumulated across a whole file
       // before P4a, which made `calls[0]` the first run of the *suite* and `toHaveLength(0)` unwritable — a test
       // asserting that no adapter was reached would read the previous test's runs and fail for the wrong reason.

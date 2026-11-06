@@ -15,6 +15,8 @@ function git(cwd: string, ...args: string[]): string {
 
 const companyId = "01a15b19-adc6-7561-b70f-444cd9e328f7";
 const workProductId = "01a15b19-c7d5-778a-8296-d53517e31b6a";
+/** Another test file also makes these directories, so this file looks in a temporary directory of its own. */
+process.env.TMPDIR = mkdtempSync(join(tmpdir(), "hos-pubfile-"));
 const leftovers = (): string[] => readdirSync(tmpdir()).filter((name) => name.startsWith("hos-publish-") || name.startsWith("hos-fetch-"));
 
 describe("the server pushes an agent's branch", () => {

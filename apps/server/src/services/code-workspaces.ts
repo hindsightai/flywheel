@@ -180,6 +180,12 @@ export function prepareClone(input: PrepareInput): Promise<{ cwd: string; branch
   });
 }
 
+/** The clone's working directory, or null when no prepare finished for this work product. */
+export function readyClone(input: { instanceDir: string | undefined; companyId: string; workProductId: string }): string | null {
+  const root = cloneRoot(input.instanceDir, input.companyId, input.workProductId);
+  return existsSync(join(root, ".clone-ready")) ? join(root, "repo") : null;
+}
+
 /** Waits for a prepare of the same work product to finish. */
 export function removeClone(input: { instanceDir: string | undefined; companyId: string; workProductId: string }): Promise<void> {
   const root = cloneRoot(input.instanceDir, input.companyId, input.workProductId);

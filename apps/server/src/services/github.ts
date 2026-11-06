@@ -219,6 +219,8 @@ export interface GithubClient {
   /** Open a draft pull request. */
   createPullRequest(input: GithubRepositoryCall & { head: string; base: string; title: string; body: string }): Promise<GithubPullRequest>;
   updatePullRequest(input: GithubRepositoryCall & { pullNumber: number; title?: string; body?: string; state?: "open" | "closed" }): Promise<GithubPullRequest>;
+  /** The open pull request from a branch of this repository, or null. A create that lost its answer finds its result here. */
+  findOpenPullRequest(input: GithubRepositoryCall & { head: string }): Promise<GithubPullRequest | null>;
   /** Take a pull request out of draft. REST has no call for it, so this sends the GraphQL mutation `markPullRequestReadyForReview`. */
   markReadyForReview(input: GithubRepositoryCall & { pullNumber: number }): Promise<void>;
   getPullRequest(input: GithubRepositoryCall & { pullNumber: number }): Promise<GithubPullRequest>;
@@ -479,6 +481,13 @@ export function createGithubClient(deps: { fetch?: typeof fetch; now?: () => Dat
         body: { ...(title === undefined ? {} : { title }), ...(body === undefined ? {} : { body }), ...(state === undefined ? {} : { state }) },
       });
       return toPullRequest(raw);
+    },
+
+    async findOpenPullRequest({ app, installationId, owner, repo, head }) {
+      const authorization = await asInstallation(app, installationId, repo);
+      const query = new URLSearchParams({ state: "open", head: `${owner}:${head}` });
+      const raw = await call<RawPull[]>(`${repoPath(owner, repo)}/pulls?${query}`, { method: "GET", authorization });
+      return raw[0] ? toPullRequest(raw[0]) : null;
     },
 
     async markReadyForReview({ app, installationId, owner, repo, pullNumber }) {

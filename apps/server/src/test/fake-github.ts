@@ -1,4 +1,14 @@
-import { GithubApiError, type GithubAppRegistration, type GithubClient, type GithubInstallation, type GithubRepository } from "../services/github";
+import { GithubApiError, type GithubAppRegistration, type GithubCheckRun, type GithubClient, type GithubCommitStatus, type GithubInstallation, type GithubIssueComment, type GithubPullRequest, type GithubPullRequestReview, type GithubRepository, type GithubReviewComment } from "../services/github";
+
+/** A pull request the fake holds, with what the server last wrote on it. */
+export interface FakePull extends GithubPullRequest {
+  owner: string;
+  repo: string;
+  head: string;
+  base: string;
+  title: string;
+  body: string;
+}
 
 /**
  * GitHub, answered in-process.
@@ -37,7 +47,32 @@ export function createFakeGithub() {
   let replyFailure: number | null = null;
   let nextCommentId = 500_000;
 
-  /** The code calls have no fake answer yet. A test of the code path adds one with the service that calls it. */
+  const pulls: FakePull[] = [];
+  /** Every token this fake gave out. A test looks for each of them where a token must not be. */
+  const minted: string[] = [];
+  const reviewComments: GithubReviewComment[] = [];
+  const issueComments: GithubIssueComment[] = [];
+  const reviews: GithubPullRequestReview[] = [];
+  const checkRuns: GithubCheckRun[] = [];
+  const commitStatuses: GithubCommitStatus[] = [];
+  let mintFailure: number | null = null;
+  let createFailure: number | null = null;
+  let updateFailure: number | null = null;
+  let readFailure: number | null = null;
+  /** A create waits for this promise. A test holds it to make a slow call. */
+  let createGate: Promise<void> | null = null;
+  let nextPull = 1;
+
+  const stored = (pullNumber: number): FakePull => {
+    const pull = pulls.find((candidate) => candidate.number === pullNumber);
+    if (!pull) throw new GithubApiError(404, "http_404");
+    return pull;
+  };
+  const failing = (status: number | null): void => {
+    if (status) throw new GithubApiError(status, `http_${status}`);
+  };
+
+  /** No test reads a deployment yet. The poll adds the answer. */
   const notFaked = async (): Promise<never> => {
     throw new Error("the fake GitHub does not answer this call");
   };
@@ -54,16 +89,54 @@ export function createFakeGithub() {
     async listRepositories() {
       return { selection: installations[0]?.repositorySelection ?? "selected", items: repositories };
     },
-    mintRepositoryToken: notFaked,
-    createPullRequest: notFaked,
-    updatePullRequest: notFaked,
-    markReadyForReview: notFaked,
-    getPullRequest: notFaked,
-    listReviewComments: notFaked,
-    listIssueComments: notFaked,
-    listPullRequestReviews: notFaked,
-    listCheckRuns: notFaked,
-    listCommitStatuses: notFaked,
+    async mintRepositoryToken({ repo }) {
+      failing(mintFailure);
+      const token = `ghs_fake_token_${minted.length + 1}_${repo}`;
+      minted.push(token);
+      return token;
+    },
+    async createPullRequest({ owner, repo, head, base, title, body }) {
+      if (createGate) await createGate;
+      failing(createFailure);
+      if (pulls.some((pull) => pull.head === head && pull.state === "open")) throw new GithubApiError(422, "http_422");
+      const number = nextPull++;
+      const pull: FakePull = { number, url: `https://github.com/${owner}/${repo}/pull/${number}`, nodeId: `PR_${number}`, state: "open", merged: false, draft: true, headSha: "fake-head", owner, repo, head, base, title, body };
+      pulls.push(pull);
+      return pull;
+    },
+    async updatePullRequest({ pullNumber, title, body, state }) {
+      failing(updateFailure);
+      const pull = stored(pullNumber);
+      if (title !== undefined) pull.title = title;
+      if (body !== undefined) pull.body = body;
+      if (state !== undefined) pull.state = state;
+      return pull;
+    },
+    async findOpenPullRequest({ head }) {
+      return pulls.find((pull) => pull.head === head && pull.state === "open") ?? null;
+    },
+    async markReadyForReview({ pullNumber }) {
+      stored(pullNumber).draft = false;
+    },
+    async getPullRequest({ pullNumber }) {
+      failing(readFailure);
+      return stored(pullNumber);
+    },
+    async listReviewComments() {
+      return reviewComments;
+    },
+    async listIssueComments() {
+      return issueComments;
+    },
+    async listPullRequestReviews() {
+      return reviews;
+    },
+    async listCheckRuns() {
+      return checkRuns;
+    },
+    async listCommitStatuses() {
+      return commitStatuses;
+    },
     latestDeployment: notFaked,
     async replyToReviewComment({ installationId, owner, repo, pullNumber, commentId, body }) {
       replies.push({ owner, repo, pullNumber, commentId, body, installationId });
@@ -77,6 +150,40 @@ export function createFakeGithub() {
     /** Every review-comment reply this channel made, in order. The outbound half of a conversation. */
     replies,
     conversions,
+    /** The pull requests on GitHub, with the last title and body the server wrote. */
+    pulls,
+    /** Every token GitHub gave out. */
+    minted,
+    /** What GitHub holds for a pull request. A test pushes rows here, and the read tool returns them. */
+    reviewComments,
+    issueComments,
+    reviews,
+    checkRuns,
+    commitStatuses,
+    /** Make the next token calls fail with an HTTP status (403 is an App with no access). */
+    failMints(status: number | null) {
+      mintFailure = status;
+    },
+    failCreates(status: number | null) {
+      createFailure = status;
+    },
+    failUpdates(status: number | null) {
+      updateFailure = status;
+    },
+    failReads(status: number | null) {
+      readFailure = status;
+    },
+    /** Hold every create until the returned function runs. */
+    holdCreates(): () => void {
+      let release = (): void => {};
+      createGate = new Promise((resolve) => {
+        release = () => {
+          createGate = null;
+          resolve();
+        };
+      });
+      return release;
+    },
     /** What the App GitHub "creates" looks like. */
     registerAs(next: Partial<GithubAppRegistration>) {
       registration = { ...registration, ...next };
@@ -104,6 +211,19 @@ export function createFakeGithub() {
     reset() {
       replies.length = 0;
       conversions.length = 0;
+      pulls.length = 0;
+      minted.length = 0;
+      reviewComments.length = 0;
+      issueComments.length = 0;
+      reviews.length = 0;
+      checkRuns.length = 0;
+      commitStatuses.length = 0;
+      mintFailure = null;
+      createFailure = null;
+      updateFailure = null;
+      readFailure = null;
+      createGate = null;
+      nextPull = 1;
       registration = {
         appId: "4242",
         slug: "acme-review",

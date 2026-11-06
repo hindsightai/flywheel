@@ -2423,6 +2423,10 @@
         "done": "{agent} suggested a tool",
         "tried": "{agent} tried to suggest a tool"
       },
+      "openPullRequest": {
+        "done": "{agent} opened or updated the pull request",
+        "tried": "{agent} tried to open or update the pull request"
+      },
       "handOver": {
         "done": "{agent} handed over a deliverable",
         "tried": "{agent} tried to hand over a deliverable"

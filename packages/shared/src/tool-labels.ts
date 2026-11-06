@@ -36,6 +36,8 @@ const COMPANY: Record<string, string> = {
   write_plan: "Wrote the plan",
   request_plan_approval: "Asked the person to accept the plan",
   suggest_connection: "Suggested a tool",
+  open_pull_request: "Opened or updated the pull request",
+  get_pull_request: "Read the pull request",
   declare_deliverable_type: "Declared a deliverable type",
   declare_measure: "Declared a number to report",
   create_routine: "Created a routine",

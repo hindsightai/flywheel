@@ -50,6 +50,18 @@ describe("the GitHub client, code calls", () => {
     expect(sent.body).toEqual({ title: "T", body: "B", head: "work/1", base: "main", draft: true });
   });
 
+  it("findOpenPullRequest asks for the open pull request of one branch in this repository", async () => {
+    const { fetch, seen } = fakeFetch([["/pulls?", [pull]]]);
+    const found = await createGithubClient({ fetch }).findOpenPullRequest({ ...base, head: "hos/wp-1" });
+    expect(found).toMatchObject({ number: 5 });
+    expect(seen.find((r) => r.url.includes("/pulls?"))!.url).toContain("state=open&head=acme%3Ahos%2Fwp-1");
+  });
+
+  it("findOpenPullRequest answers null when the branch has no open pull request", async () => {
+    const { fetch } = fakeFetch([["/pulls?", []]]);
+    expect(await createGithubClient({ fetch }).findOpenPullRequest({ ...base, head: "hos/wp-1" })).toBeNull();
+  });
+
   it("updatePullRequest sends only the fields it is given", async () => {
     const { fetch, seen } = fakeFetch([["/pulls/5", pull]]);
     await createGithubClient({ fetch }).updatePullRequest({ ...base, pullNumber: 5, title: "New" });

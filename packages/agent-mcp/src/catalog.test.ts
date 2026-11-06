@@ -42,6 +42,8 @@ describe("tool catalog", () => {
       "write_plan",
       "request_plan_approval",
       "suggest_connection",
+      "open_pull_request",
+      "get_pull_request",
       "record_reading",
       "record_lookback",
       "read_progress",
@@ -119,6 +121,28 @@ describe("tool catalog", () => {
       { method: "POST", path: "/api/v1/agents/me/plan", body: { businessFunctionId: fn, body: "# Plan", reason: "Named.", name: "Field sales" } },
       { method: "POST", path: "/api/v1/agents/me/plan/approval", body: { businessFunctionId: fn } },
       { method: "POST", path: "/api/v1/agents/me/hires", body: { role: "researcher", rationale: "Parallel work.", charter: "# Researcher", taskId: "t1" } },
+    ]);
+  });
+
+  /** An agent pushes through one tool. It holds no credential. */
+  it("open_pull_request and get_pull_request reach the agent routes and need no claim", async () => {
+    const calls: Array<{ method: string; path: string; body?: unknown }> = [];
+    const open = CATALOG.find((t) => t.name === "open_pull_request")!;
+    const read = CATALOG.find((t) => t.name === "get_pull_request")!;
+    const api = (async (method: string, path: string, body?: unknown) => {
+      calls.push({ method, path, body });
+      return {};
+    }) as Parameters<typeof open.call>[1];
+    expect(open.claims).toEqual([]);
+    expect(read.claims).toEqual([]);
+    expect(open.sideEffect).toBe("write");
+    expect(read.sideEffect).toBe("read");
+    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof open.call>[2];
+    await open.call({ taskId: "t1", title: "T", body: "B", previewPath: null }, api, env);
+    await read.call({ taskId: "t1" }, api, env);
+    expect(calls).toEqual([
+      { method: "POST", path: "/api/v1/agents/me/pull-requests", body: { taskId: "t1", title: "T", body: "B" } },
+      { method: "GET", path: "/api/v1/agents/me/pull-requests/t1", body: undefined },
     ]);
   });
 

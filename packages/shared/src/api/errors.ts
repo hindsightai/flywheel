@@ -47,6 +47,7 @@ export const ApiErrorCode = z.enum([
   "environment_invalid_config",     // 422: a provider's validateConfig refused, or a secret field held a value
   "environment_unsupported_driver", // 422: an agent pointed at an environment its harness cannot run under
   "environment_lease_unavailable",  // 502: the provider would not give a lease to a probe or a run
+  "github_unavailable",             // 502: GitHub or the repository did not answer a pull request call
   /**
    * P6b W1. The person-side gate (`apps/server/src/auth/capabilities.ts`). 403, with `details.capability` and
    * `details.role` naming what was needed and what the person has, so the web can render one sentence that
