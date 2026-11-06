@@ -128,6 +128,18 @@ export const NEEDS_YOU_CODES: readonly BlockedReasonCode[] = [
   "tool_approval_pending", "secret_proposal_pending",
   "supervisor_finding",
 ];
+
+/** The codes that only say a request on this task waits on a person. The task shows the request, so the sentence repeats it. */
+const REQUEST_WAIT_CODES: readonly BlockedReasonCode[] = ["approval_pending", "question_pending", "confirmation_pending", "tool_approval_pending"];
+export const isRequestWait = (code: BlockedReasonCode): boolean => REQUEST_WAIT_CODES.includes(code);
+
+/**
+ * The codes of a normal wait: a person has a request, or the work waits its turn. Nothing failed.
+ * Every other code keeps the sentence that says the work could not continue.
+ */
+const NORMAL_WAIT_CODES: readonly BlockedReasonCode[] = [...REQUEST_WAIT_CODES, "secret_proposal_pending", "hire_pending_approval", "awaiting_reply", "dependency", "waiting_on_children", "slot_full", "coalesced", "deferred", "nothing_actionable", "instance_draining", "supervisor_paged"];
+export const isNormalWait = (code: BlockedReasonCode): boolean => NORMAL_WAIT_CODES.includes(code);
+
 export function isNeedsYou(reason: { code: BlockedReasonCode; params: Record<string, string | number>; since?: string | undefined }): boolean {
   if (reason.code === "inactivity") return reason.params.level === "critical";
   return NEEDS_YOU_CODES.includes(reason.code);

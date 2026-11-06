@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import { ArrowRight } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { BlockedReason, RunBilling, RunOutcome, TaskStatus, toolDisplayName, toolNamesInWords, type TaskActivity } from "@hindsight-os/shared";
+import { BlockedReason, isNormalWait, RunBilling, RunOutcome, TaskStatus, toolDisplayName, toolNamesInWords, type TaskActivity } from "@hindsight-os/shared";
 import { Badge } from "@hindsight-os/ui";
 import { activityChange, asActor, asNumber, asString } from "@/lib/activity";
 import { renderBlockedSentence } from "@/lib/blocked-reason";
@@ -47,6 +47,9 @@ export function ActivityLine({ activity, companyId, projectKeys, time = "absolut
 
   let detail: React.ReactNode = null;
   const verb: string = t(activity.kind);
+  // A normal wait is no failure. The sentence says who waits and for what, so the line drops "could not continue".
+  const blockedCode = activity.kind === "blocked" ? BlockedReason.shape.code.safeParse(activity.data.code) : null;
+  const sentenceOnly = blockedCode?.success === true && isNormalWait(blockedCode.data);
   switch (activity.kind) {
     case "status_changed": {
       const before = TaskStatus.safeParse(change.before);
@@ -130,8 +133,8 @@ export function ActivityLine({ activity, companyId, projectKeys, time = "absolut
 
   return (
     <div data-activity-kind={activity.kind} className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12px] leading-[17px] text-muted-foreground">
-      <span className="font-medium text-foreground">{actor}</span>
-      <span>{verb}</span>
+      {sentenceOnly ? null : <span className="font-medium text-foreground">{actor}</span>}
+      {sentenceOnly ? null : <span>{verb}</span>}
       {detail}
       {time === "absolute" ? (
         <time dateTime={activity.createdAt} className="ml-auto tabular-nums">

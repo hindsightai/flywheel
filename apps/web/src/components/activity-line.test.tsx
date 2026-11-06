@@ -60,6 +60,18 @@ describe("activity line", () => {
    * is charged. The ledger books such a run as `included` at zero. The Overview tile and the task rail already say
    * the plan covered it. P22: the feed says nothing about the cost of such a run.
    */
+  it("shows a wait on a person as the sentence alone, and calls no wait a failure", () => {
+    renderWithProviders(<ActivityLine activity={line("blocked", { code: "approval_pending", params: { agent: "Editor", title: "Accept the plan" } })} companyId={ids.company} projectKeys={new Map()} />);
+    expect(screen.getByText("Editor is waiting for you to approve: Accept the plan.")).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain("could not continue");
+    expect(document.body.textContent).not.toContain("The runtime");
+  });
+
+  it("keeps could not continue for a real failure", () => {
+    renderWithProviders(<ActivityLine activity={line("blocked", { code: "agent_error", params: { agent: "Editor", detail: "no tool" } })} companyId={ids.company} projectKeys={new Map()} />);
+    expect(screen.getByText("could not continue")).toBeInTheDocument();
+  });
+
   it("says nothing about the cost of a subscription run and never prints its list price", () => {
     renderWithProviders(<ActivityLine activity={line("run_finished", { outcome: "needs_followup", costCents: 41, billing: "subscription" })} companyId={ids.company} projectKeys={new Map()} />);
     expect(screen.getByText("asked for a follow-up")).toBeInTheDocument();

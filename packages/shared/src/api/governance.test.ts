@@ -1,5 +1,5 @@
 import { ApprovalSubject } from "./approval-subject";
-import { BLOCKED_REASON_CODES, isNeedsYou } from "./blockers";
+import { BLOCKED_REASON_CODES, isNeedsYou, isNormalWait, isRequestWait } from "./blockers";
 import { BudgetPolicyUpsert } from "./budgets";
 import { Inbox, InboxDecision } from "./inbox";
 import { InteractionCreate, InteractionRespond } from "./interactions";
@@ -40,6 +40,18 @@ describe("budgets, blockers, inbox, trust", () => {
     expect(isNeedsYou({ code: "approval_pending", params: {}, since: at })).toBe(true);
     expect(isNeedsYou({ code: "supervisor_retried", params: {}, since: at })).toBe(false);
     expect(isNeedsYou({ code: "supervisor_retried_failed", params: {}, since: at })).toBe(true);
+  });
+  it("names a wait on a person as a normal wait, and a failure as no wait", () => {
+    for (const code of ["approval_pending", "tool_approval_pending", "question_pending", "confirmation_pending"] as const) {
+      expect(isRequestWait(code)).toBe(true);
+      expect(isNormalWait(code)).toBe(true);
+    }
+    // These have no request on the task, so their sentence says what the person must do.
+    for (const code of ["secret_proposal_pending", "hire_pending_approval", "dependency"] as const) {
+      expect(isRequestWait(code)).toBe(false);
+      expect(isNormalWait(code)).toBe(true);
+    }
+    for (const code of ["adapter_failed", "retry_exhausted", "agent_error", "budget_hard_stop", "run_incomplete"] as const) expect(isNormalWait(code)).toBe(false);
   });
   it("accepts a decision row next to the task items and rejects an unknown decision kind", () => {
     const parsed = Inbox.parse({ items: [], unreadCount: 0, decisions: [{ kind: "secret_proposal", sentence: "secret_proposal", params: {}, since: at, actions: ["answer", "decline"], proposal: proposalFixture }] });

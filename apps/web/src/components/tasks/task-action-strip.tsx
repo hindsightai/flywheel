@@ -3,7 +3,7 @@
 import { useTranslations } from "next-intl";
 import { useCheckNow } from "@/lib/api/supervision";
 import { toast } from "sonner";
-import type { BlockedReason, Task } from "@hindsight-os/shared";
+import { isRequestWait, type BlockedReason, type Task } from "@hindsight-os/shared";
 import { Button } from "@hindsight-os/ui";
 import { useClearAgentError, useResumeAgent } from "@/lib/api/agents";
 import { BlockedReasonLine } from "@/components/blocked-reason";
@@ -12,7 +12,7 @@ import { BlockedReasonLine } from "@/components/blocked-reason";
  * The one place on a task where the operator acts, and it does not scroll.
  *
  * What currently stops this task lives here: a banner for a stop whose remedy is a single call we already
- * have. The request waiting for the person's answer sits at the top of the conversation, in `TaskDecisions`. On a task with nothing to act on there is no
+ * have. The request waiting for the person's answer sits at the end of the conversation, in `TaskRequests`. On a task with nothing to act on there is no
  * strip at all, which is the property that makes a pinned element tolerable.
  *
  * Why pinned. Before this, a task's sentence sat in the header and the decision sat above the description, so on
@@ -39,7 +39,8 @@ const REMEDY_FOR: Partial<Record<BlockedReason["code"], Remedy>> = {
 };
 
 export function TaskActionStrip({ task, companyId, taskId }: { task: Task; companyId: string; taskId: string }) {
-  const reason = task.blockedReason;
+  // A wait on a request on this task repeats the request, which sits right here.
+  const reason = task.blockedReason && !isRequestWait(task.blockedReason.code) ? task.blockedReason : null;
   const agentId = task.assignee?.kind === "agent" ? task.assignee.id : null;
   const remedy = reason ? REMEDY_FOR[reason.code] : undefined;
 
