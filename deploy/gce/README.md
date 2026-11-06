@@ -47,10 +47,13 @@ Copy `deploy/gce/Caddyfile` to the VM first. Then:
 sudo apt-get install -y caddy
 sudo cp Caddyfile /etc/caddy/Caddyfile
 echo 'HOS_HOST=<your host name>' | sudo tee /etc/default/caddy
-sudo systemctl restart caddy
+sudo mkdir -p /etc/systemd/system/caddy.service.d
+printf '[Service]\nEnvironmentFile=/etc/default/caddy\n' | sudo tee /etc/systemd/system/caddy.service.d/env.conf
+sudo systemctl daemon-reload && sudo systemctl enable --now caddy && sudo systemctl restart caddy
 ```
 
-The package's service starts Caddy after a reboot and reads `/etc/default/caddy`. Caddy gets and renews the certificate.
+The package's service does not read `/etc/default/caddy`, so the drop-in file adds it. Caddy returns after a reboot, and gets
+and renews the certificate.
 
 ## 4. Install Hindsight OS
 
