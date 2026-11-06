@@ -8,12 +8,15 @@ The SEO team on Work Products Walk writes a page and Chris approves it. Today th
 code", says each approved page needs one manual change in `vectorize-io/vectorize-marketing-site`, and the page earns
 no clicks until a person makes that change.
 
-After this work, an approved page goes to a coding agent. The agent adds the page to a clone of the repository, runs
-the site's build and opens a pull request. A person merges the pull request. The merge marks the work product Published.
+After this work, a page the Reviewer passed goes to a coding agent. The agent adds the page to a clone of the repository,
+runs the site's build and opens a draft pull request. The site's host builds a preview. Chris approves the page by looking
+at the finished page on that preview, not at markdown. The pull request then leaves draft, and a person merges it. The merge
+marks the work product Published.
 
-The test: one approved page on Work Products Walk becomes one pull request that passes the site's checks. A person reviews
-it, asks for one change, and the agent makes that change on the same pull request. The merge publishes the work product.
-The same scenario then passes on each harness that claims the ability.
+The test: one page on Work Products Walk becomes one draft pull request with a live preview. The approval request links to
+the page on that preview. Chris asks for one change, and the agent makes it on the same pull request, and the preview updates.
+Chris approves. A person merges. The work product is Published. The same scenario then passes on each harness that claims the
+ability.
 
 ## 2. Decisions
 
@@ -24,7 +27,8 @@ The same scenario then passes on each harness that claims the ability.
 | 3 | GitHub is first. The `code` kind also lists GitLab and Bitbucket, and those come later. | Proposed |
 | 4 | Each task gets a full clone. It does not get a git worktree. See section 5. | Proposed |
 | 5 | The agent gets no GitHub credential from the product. The server pushes and opens the pull request. This stops mistakes. It does not stop a hostile agent on the `local` driver. See sections 6 and 9. | Proposed |
-| 6 | Page approval and pull request review are both kept. See section 12. | Open |
+| 6 | Two reviews stay: the person approves the finished page on a preview, then a person merges the pull request. | Chris, 2026-11-05 |
+| 7 | One page goes in one pull request. | Chris, 2026-11-05 |
 
 A review against the code on 2026-11-05 found 18 faults in the first draft. This version answers them. The reviewer ran the
 git and Codex steps marked "tested" below on macOS with codex-cli 0.166.0. Nobody has run them on Linux, or against GitHub.
@@ -50,6 +54,15 @@ git and Codex steps marked "tested" below on macOS with codex-cli 0.166.0. Nobod
 - `work-products.ts:175-178`: entering a terminal stage sets `sentOutAt`. An agent reaches that with `update_task` done, or
   with `move_work_product`, which applies no hold (`agent-api.ts:604-608`).
 - `deliveries` reaches only prompt text. Nothing stores which home a function chose.
+
+What `vectorize-io/vectorize-marketing-site` holds, read from GitHub on 2026-11-05:
+
+- It is a private Next.js site on Vercel, with `next build`, `next lint` and `vitest run`. It has `CLAUDE.md` and `DESIGN.md`.
+- Vercel records a GitHub deployment for each commit. Its status holds the preview's `environment_url`.
+- `main` has no branch protection. Section 9 relies on protection, so this must change before the first run.
+- `postbuild` runs `scripts/ping-indexnow.mjs`. See section 9.
+- A preview answers with a 302 to Vercel's sign-in, and with `x-frame-options: DENY`. A person signed in to Vercel can open it.
+  The product cannot embed it, so it links to it. An agent cannot read it.
 - `automate-seo-strategy.ts`: one delivery, kind `website`. The steps are Term picked, Outline, Draft, Review, Published.
 - `roles.ts` already has an `engineer` charter.
 
@@ -131,7 +144,8 @@ that says so.
 
 ## 6. Pushing and opening the pull request
 
-The agent has one new tool, `open_pull_request`, with a title and a body. It works the same on every harness, because it
+The agent has one new tool, `open_pull_request`, with a title, a body and `previewPath`, the path of the page the person must
+see. It works the same on every harness, because it
 is a Hindsight tool and it needs no `gh` CLI.
 
 The server does this, under the mirror's lock:
@@ -145,7 +159,7 @@ The server does this, under the mirror's lock:
 4. Mints a token limited to the one repository, and pushes that one branch to the explicit URL, with hooks off. The push uses
    `--force-with-lease` against the last commit the server pushed, so an agent's amend works, and a person's commit on that
    branch is never lost. A lease failure tells the agent to fetch again.
-5. Deletes the temporary repository, and opens the pull request or updates the one the task has.
+5. Deletes the temporary repository, and opens the pull request as a draft, or updates the one the task has.
 6. Stores the pull request on the work product, and returns its URL and number.
 
 **Why the server pushes, and from a new directory.** Tested: from the clone, the agent can write to the mirror, and a
@@ -156,13 +170,14 @@ hooks. Only the mirror's fetch and the bundle run near agent-written files, and 
 **What this gives.** A working agent has no token and no way to merge, and it can push only its own branch. Section 9 says
 what this does not stop.
 
-**Reading the result.** A second tool, `get_pull_request`, returns the state, the check results and the review comments.
+**Reading the result.** A second tool, `get_pull_request`, returns the state, the check results, the review comments and the
+preview URL.
 On a large repository a bundle can take longer than a tool call may wait, so the tool answers "pushing" and the agent reads
 the outcome with `get_pull_request`.
 
 **The GitHub App.**
 
-- `GITHUB_APP_PERMISSIONS` adds `contents: write`, `checks: read` and `statuses: read`. Some site deploy tools post through
+- `GITHUB_APP_PERMISSIONS` adds `contents: write`, `checks: read`, `statuses: read` and `deployments: read`. Some site deploy tools post through
   the older status API. The comment on that constant says the App has no `contents`, so that comment changes.
 - It does not add `workflows: write`. GitHub then rejects a push that changes `.github/workflows/`, and the tool says so in
   one sentence. A person makes that change.
@@ -199,30 +214,52 @@ claims the ability. Other roles keep their current access.
 **The skill.** A new skill, `changing-a-repository`, teaches the method: read the repository's own conventions, make the
 smallest change, run its build and checks, open the pull request, then answer the review. It names no product and no domain.
 
-**The stage.** The function gets one more stage before Published, "In pull request", owned by the engineer. It has a new
-flag, `advancedByServer`. This changes three rules:
+**The stages.** The function gets two more stages before Published.
 
-1. **The approval moves with it.** The hold fires today only on a move into a terminal stage. With the new stage, a done on
-   Review would skip the person's approval. So the hold fires on a move into a stage with `advancedByServer`, or into a terminal
-   stage. `sendOutOverdue` may approve the first of these, as it does today.
-2. **Only the merge leaves the stage forward.** Every agent's `update_task` done and `move_work_product` out of this stage
-   toward Published is refused. Only the server moves it, and no timer does. Otherwise an agent could publish with no merge.
-3. **The wait is a state.** While a person reviews, the engineer's task waits with `waitingOn`, so the run does not end as
-   `no_progress` (`executor.ts:117-124`).
+| Stage | Owner | What it means |
+| --- | --- | --- |
+| Preview | engineer | The page is built on a draft pull request, and the person looks at the finished page. |
+| In pull request | engineer | The person approved the page. The pull request waits for a merge. It has a new flag, `advancedByServer`. |
+
+**The preview.** The server reads the GitHub deployments of the pull request's head commit, and it takes `environment_url`
+from the latest successful status. This works with any host that records deployments, such as Vercel and Netlify. The preview
+link is that URL plus `previewPath`. It opens in a new tab, because a host can refuse to be embedded, as Vercel does here.
+
+A site whose host records no deployment gets no preview. The approval request then says so and links to the pull request.
+Screenshots from the agent could fill this gap later, and they are not in this design.
+
+**The rules.**
+
+1. **The approval sits on Preview.** Today the hold fires on a done that moves into a terminal stage. It now also fires on a
+   done that moves into a stage with `advancedByServer`. So Preview's done raises the same `approve` request as today, and the
+   same send-back works. A Review done no longer raises it.
+2. **A done on Preview needs a pull request.** The server refuses that done unless the head commit is pushed, and the preview is
+   ready or the host records no deployment.
+3. **Only the merge leaves In pull request forward.** Every agent's `update_task` done and `move_work_product` toward Published is
+   refused. Only the server moves it, and no timer does. `sendOutOverdue` can approve Preview after `publishAfterHours`, as
+   it can approve any hold today. That moves the page only as far as In pull request, and a person must still merge.
+4. **The wait is a state.** While a preview builds or a person reviews, the engineer's task waits with `waitingOn`, so the run
+   does not end as `no_progress` (`executor.ts:117-124`).
 
 **The path of a page.**
 
-1. The person approves the page in Review. The work product moves to In pull request. A task goes to the engineer.
-2. The engineer changes the clone, runs the build and calls `open_pull_request`.
-3. A person reviews the pull request on GitHub.
-4. A review comment wakes the engineer on the same task. A failed check does the same. The engineer commits, and calls
-   `open_pull_request` again.
-5. A merge sets `sentOutAt`, moves the work product to Published and closes the engineer's task.
-6. A pull request closed with no merge sends the work product back to Review with the person's last comment, and closes
-   the engineer's task.
+1. The Reviewer passes the page. The work product moves to Preview, and a task goes to the engineer.
+2. The engineer changes the clone, runs the checks and calls `open_pull_request`. One page goes in one pull request.
+3. The host builds the preview. The poll sees it and wakes the engineer, who marks Preview done.
+4. The hold raises the approval. The request and the review page link to the finished page.
+5. **If the person asks for a change,** the send-back wakes the engineer on the same task. The engineer commits and calls
+   `open_pull_request` again, and the preview updates. A change to the words themselves may send the work product back to Draft,
+   through `move_work_product`, as a send-back does today.
+6. **If the person approves,** the server marks the pull request ready for review, and the work product moves to In pull request.
+7. A person reviews the pull request on GitHub. A review comment or a failed check wakes the engineer. The engineer commits and
+   calls `open_pull_request` again.
+8. A merge sets `sentOutAt`, moves the work product to Published and closes the engineer's task.
+9. A pull request closed with no merge sends the work product back to Review with the person's last comment, and closes the
+   engineer's task.
 
 **Finding out what GitHub did.** Webhooks work where GitHub can reach the server. The VM's firewall admits one IP, so
-webhooks do not reach it. The server therefore polls each open pull request every 5 minutes. On a known pull request, a webhook
+webhooks do not reach it. The server therefore polls each open pull request every 5 minutes, and every minute while a preview is
+building. On a known pull request, a webhook
 only makes the poll run sooner: `handleGithubRequest` skips `conversationFor`, and it stops dropping `pull_request` and
 `check_suite` as `unsupported_event` (`chat-channels.ts:926`).
 
@@ -259,14 +296,20 @@ This is acceptable on Chris's own VM with one organization. It is not acceptable
 cloud needs the sandbox driver or a separate OS user for this feature, and it needs the agent's environment reduced to what a
 build needs.
 
+**A build can have side effects.** A site's scripts run with the agent's build. The marketing site's `postbuild` runs
+`scripts/ping-indexnow.mjs`, which skips itself unless `INDEXNOW_API_KEY` is set. That key lives in Vercel, and the run does not
+get it. Other sites may differ, so the `changing-a-repository` skill tells the agent to read a build's scripts before it runs them.
+
 **The repository's own files run.** `--setting-sources project` loads the repository's settings and hooks. An agent's pull
 request can change those files, so a reviewer must read such a change.
 
 ## 10. Screens
 
 - The agent page gets one switch, "Can change code", on a harness that claims the ability.
-- The task page shows the pull request: its number, its state, its checks and a link.
-- The work product page shows the same, and its In pull request stage.
+- The task page shows the pull request: its number, its state, its checks, a link and the preview link.
+- The approval request and the review page lead with "Open the finished page", which opens the preview at `previewPath`. They
+  are the first place a person sees the page as readers will.
+- The work product page shows the same, and its Preview and In pull request stages.
 - The setup for the delivery home lists repositories, and it says when the default branch has no protection rule.
 
 ## 11. Tests
@@ -276,7 +319,10 @@ request can change those files, so a reviewer must read such a change.
   in the mirror must not run during the push, and it must not change where the token goes.
 - Force: an amended commit pushes. A commit a person added to the branch fails the lease and loses nothing.
 - Refusals: no repository, no commits, another task's branch, a non-local driver, a change to `.github/workflows/`.
-- Stage: Review needs the approval. No agent call moves the work product out of In pull request to Published. A merge does.
+- Stage: a Review done raises no approval. A Preview done with no pushed commit or no ready preview is refused. A Preview done
+  raises the approval. No agent call moves the work product from In pull request to Published. A merge does.
+- Preview: the URL comes from the head commit's latest successful deployment, an older commit's preview is never shown, and a
+  host with no deployment gives a request that says so.
 - Filters: a bot's comment, a stranger's comment and a comment already seen wake nobody.
 - Tokens: each mint names one repository. No token appears in a log, an event or the environment of a run.
 - Flow: the `fake` adapter takes a work product from Review to Published in the server harness.
@@ -284,12 +330,9 @@ request can change those files, so a reviewer must read such a change.
 
 ## 12. Open questions
 
-1. **Two reviews or one?** Today a person approves the page, then would review the pull request as well. I recommend
-   keeping both, because the first judges the words and the second judges the change to the site. If one person does both
-   on a small site, a later rule can drop the first.
-2. **The sandbox.** Section 5 waits on the result of the test on 2026-11-09.
-3. **Pull request volume.** The SEO entry promises 3 pages a week. Should the engineer put each page in its own pull
-   request? I recommend yes, because a send-back then touches one page.
+1. **The sandbox.** Section 5 waits on the result of the test on 2026-11-09.
+2. **A preview behind a login.** The person who approves must be signed in to the host. Chris is on Vercel's `vectorize` team, I
+   expect, but I have not opened this preview as Chris. The walk in section 1 tests it.
 
 ## 13. Not in this design
 
