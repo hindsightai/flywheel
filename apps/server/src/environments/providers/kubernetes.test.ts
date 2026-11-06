@@ -35,6 +35,11 @@ const ctx = (over: Record<string, unknown> = {}) => ({
   log: silentLog,
 });
 
+const JOB_CREATED = { status: 201, body: { metadata: { name: "j", uid: "job-uid" } } };
+const SECRET_CREATED = { status: 201, body: {} };
+/** The script a recorded Secret create carried, decoded. */
+const scriptIn = (body: unknown): string => Buffer.from((body as { data: { script: string } }).data.script, "base64").toString("utf8");
+
 describe("the kubernetes provider", () => {
   it("declares a Job backend: run execution, no reusable leases, a browser pod, and none of the other P4b surfaces", () => {
     expect(createKubernetesProvider().capabilities).toEqual({
@@ -75,31 +80,33 @@ describe("the kubernetes provider", () => {
     // run in a freshly configured cluster fails with a message about a directory nobody chose. Belt and braces:
     // `workingDir` on the container (which the kubelet creates) and `mkdir -p` in the script (which does not
     // depend on that being true of every runtime).
-    const k = recordedKube({ "POST /apis/batch/v1/namespaces/hos/jobs": [{ status: 201, body: { metadata: { name: "j" } } }] });
+    const k = recordedKube({ "POST /apis/batch/v1/namespaces/hos/jobs": [JOB_CREATED], "POST /api/v1/namespaces/hos/secrets": [SECRET_CREATED] });
     const provider = createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 });
     const lease = await provider.acquire(ctx(), { runId: null, leasePolicy: "ephemeral" });
     await provider.exec(ctx(), lease, { command: "true", args: [], stdin: null, cwd: "/workspace", env: {}, timeoutMs: 1000, signal: new AbortController().signal }).catch(() => undefined);
-    const container = (k.calls[0]!.body as { spec: { template: { spec: { containers: Array<{ workingDir: string; args: string[] }> } } } }).spec.template.spec.containers[0]!;
+    const container = (k.calls[0]!.body as { spec: { template: { spec: { containers: Array<{ workingDir: string }> } } } }).spec.template.spec.containers[0]!;
     expect(container.workingDir).toBe("/workspace");
-    expect(container.args[0]).toMatch(/^mkdir -p '\/workspace' && cd '\/workspace' && exec /);
+    expect(scriptIn(k.calls[1]!.body)).toMatch(/^mkdir -p '\/workspace' && cd '\/workspace' && exec /);
   });
 
   it("runs a command as a Job, waits for it, reads the pod log, and deletes the Job", async () => {
     const k = recordedKube({
-      "POST /apis/batch/v1/namespaces/hos/jobs": [{ status: 201, body: { metadata: { name: "hos-abc" } } }],
+      "POST /apis/batch/v1/namespaces/hos/jobs": [{ status: 201, body: { metadata: { name: "hos-abc", uid: "job-uid" } } }],
+      "POST /api/v1/namespaces/hos/secrets": [SECRET_CREATED],
       "GET /apis/batch/v1/namespaces/hos/jobs/hos-abc": [{ body: { status: {} } }, { body: { status: { succeeded: 1, conditions: [{ type: "Complete", status: "True" }] } } }],
       "GET /api/v1/namespaces/hos/pods": [{ body: { items: [{ metadata: { name: "hos-abc-9xk2" }, status: { phase: "Succeeded", containerStatuses: [{ state: { terminated: { exitCode: 0 } } }] } }] } }],
       "GET /api/v1/namespaces/hos/pods/hos-abc-9xk2/log": [{ text: "hello\n" }],
       "DELETE /apis/batch/v1/namespaces/hos/jobs/hos-abc": [{ body: {} }],
+      "DELETE /api/v1/namespaces/hos/secrets/hos-abc-script": [{ body: {} }],
     });
     const provider = createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 });
-    const lease = await provider.acquire(ctx(), { runId: null, leasePolicy: "ephemeral" });
+    const lease = { providerLeaseId: "hos-abc", metadata: { jobName: "hos-abc" } };
     const r = await provider.exec(ctx(), lease, { command: "echo", args: ["hello"], stdin: null, cwd: "/workspace", env: {}, timeoutMs: 60_000, signal: new AbortController().signal });
     expect(r).toMatchObject({ exitCode: 0, stdout: "hello\n", timedOut: false, startFailure: null });
-    // POST the Job, then per poll: the Job, then the pod (the pod read is what makes step 4's early bail-out
-    // possible; a pod that is Pending-and-waiting ends the call, a Succeeded one does not). Then the log, then
-    // the delete. The pod answer is a one-element queue, so `recordedKube` replays it for both polls.
-    expect(k.calls.map((c) => `${c.method} ${new URL(c.url).pathname.split("/").at(-1)}`)).toEqual(["POST jobs", "GET hos-abc", "GET pods", "GET hos-abc", "GET pods", "GET log", "DELETE hos-abc"]);
+    // POST the Job, POST its Secret, then per poll: the Job, then the pod (the pod read is what makes step 4's
+    // early bail-out possible; a pod that is Pending-and-waiting ends the call, a Succeeded one does not). Then
+    // the log, then both deletes. The pod answer is a one-element queue, so `recordedKube` replays it for both polls.
+    expect(k.calls.map((c) => `${c.method} ${new URL(c.url).pathname.split("/").at(-1)}`)).toEqual(["POST jobs", "POST secrets", "GET hos-abc", "GET pods", "GET hos-abc", "GET pods", "GET log", "DELETE hos-abc-script", "DELETE hos-abc"]);
   });
 
   it("puts the Service Account token in the Authorization header and never in a manifest or an argument", async () => {
@@ -111,15 +118,15 @@ describe("the kubernetes provider", () => {
     expect(JSON.stringify(post.body)).not.toContain("sa-token-value");
   });
 
-  it("passes the command through sh -c with its environment, and never on the Job's own command line", async () => {
-    const k = recordedKube({ "POST /apis/batch/v1/namespaces/hos/jobs": [{ status: 201, body: { metadata: { name: "j" } } }] });
+  it("runs the script from the Secret volume, so the Job holds the command path and no script text", async () => {
+    const k = recordedKube({ "POST /apis/batch/v1/namespaces/hos/jobs": [JOB_CREATED], "POST /api/v1/namespaces/hos/secrets": [SECRET_CREATED] });
     const provider = createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 });
     const lease = await provider.acquire(ctx(), { runId: null, leasePolicy: "ephemeral" });
     await provider.exec(ctx(), lease, { command: "node", args: ["-v"], stdin: null, cwd: "/workspace", env: { SECRET_ISH: "v" }, timeoutMs: 1000, signal: new AbortController().signal }).catch(() => undefined);
-    const container = (k.calls[0]!.body as { spec: { template: { spec: { containers: Array<{ command: string[]; args: string[]; env: Array<{ name: string; value: string }> }> } } } }).spec.template.spec.containers[0]!;
-    expect(container.command).toEqual(["sh", "-c"]);
-    expect(container.args[0]).toContain(`exec env SECRET_ISH='v' 'node' '-v'`);
-    expect(container.env).toEqual([]); // the script carries it, so nothing lands in the Job spec where kubectl describe would print it
+    const container = (k.calls[0]!.body as { spec: { template: { spec: { containers: Array<Record<string, unknown>> } } } }).spec.template.spec.containers[0]!;
+    expect(container.command).toEqual(["sh", "/run/hos/script"]);
+    expect(container).not.toHaveProperty("args");
+    expect(scriptIn(k.calls[1]!.body)).toContain(`exec env SECRET_ISH='v' 'node' '-v'`);
   });
 
   it("gives the deadline a startup budget, because it is measured from Job start and not from container start", async () => {
@@ -142,7 +149,8 @@ describe("the kubernetes provider", () => {
     // pods already garbage-collected, an empty pod list and no log. A provider whose own documentation shows a
     // message it cannot produce is the defect this slice exists to catch.
     const k = recordedKube({
-      "POST /apis/batch/v1/namespaces/hos/jobs": [{ status: 201, body: { metadata: { name: "j" } } }],
+      "POST /apis/batch/v1/namespaces/hos/jobs": [{ status: 201, body: { metadata: { name: "j", uid: "job-uid" } } }],
+      "POST /api/v1/namespaces/hos/secrets": [SECRET_CREATED],
       "GET /apis/batch/v1/namespaces/hos/jobs/j": [{ body: { status: { active: 1 } } }],
       "GET /api/v1/namespaces/hos/pods": [{ body: { items: [{ metadata: { name: "j-1" }, status: { phase: "Pending", containerStatuses: [{ state: { waiting: { reason: "ImagePullBackOff", message: "manifest for node:24 not found" } } }] } }] } }],
       "DELETE /apis/batch/v1/namespaces/hos/jobs/j": [{ body: {} }],
@@ -157,7 +165,8 @@ describe("the kubernetes provider", () => {
 
   it("a pod nothing will schedule says so too, rather than waiting out the deadline", async () => {
     const k = recordedKube({
-      "POST /apis/batch/v1/namespaces/hos/jobs": [{ status: 201, body: { metadata: { name: "j" } } }],
+      "POST /apis/batch/v1/namespaces/hos/jobs": [{ status: 201, body: { metadata: { name: "j", uid: "job-uid" } } }],
+      "POST /api/v1/namespaces/hos/secrets": [SECRET_CREATED],
       "GET /apis/batch/v1/namespaces/hos/jobs/j": [{ body: { status: { active: 1 } } }],
       "GET /api/v1/namespaces/hos/pods": [
         { body: { items: [{ metadata: { name: "j-1" }, status: { phase: "Pending", conditions: [{ type: "PodScheduled", status: "False", reason: "Unschedulable", message: "0/3 nodes are available: insufficient cpu" }] } }] } },
@@ -192,7 +201,8 @@ describe("the kubernetes provider", () => {
 
   it("a Job that runs past its deadline comes back timedOut rather than hanging the run", async () => {
     const k = recordedKube({
-      "POST /apis/batch/v1/namespaces/hos/jobs": [{ status: 201, body: { metadata: { name: "j" } } }],
+      "POST /apis/batch/v1/namespaces/hos/jobs": [{ status: 201, body: { metadata: { name: "j", uid: "job-uid" } } }],
+      "POST /api/v1/namespaces/hos/secrets": [SECRET_CREATED],
       "GET /apis/batch/v1/namespaces/hos/jobs/j": [{ body: { status: { failed: 1, conditions: [{ type: "Failed", status: "True", reason: "DeadlineExceeded" }] } } }],
       "GET /api/v1/namespaces/hos/pods": [{ body: { items: [] } }],
       "DELETE /apis/batch/v1/namespaces/hos/jobs/j": [{ body: {} }],
@@ -204,7 +214,8 @@ describe("the kubernetes provider", () => {
 
   it("probe runs one Job and says what the cluster said", async () => {
     const k = recordedKube({
-      "POST /apis/batch/v1/namespaces/hos/jobs": [{ status: 201, body: { metadata: { name: "p" } } }],
+      "POST /apis/batch/v1/namespaces/hos/jobs": [{ status: 201, body: { metadata: { name: "p", uid: "job-uid" } } }],
+      "POST /api/v1/namespaces/hos/secrets": [SECRET_CREATED],
       "GET /apis/batch/v1/namespaces/hos/jobs/p": [{ body: { status: { succeeded: 1, conditions: [{ type: "Complete", status: "True" }] } } }],
       "GET /api/v1/namespaces/hos/pods": [{ body: { items: [{ metadata: { name: "p-1" }, status: { phase: "Succeeded", containerStatuses: [{ state: { terminated: { exitCode: 0 } } }] } }] } }],
       "GET /api/v1/namespaces/hos/pods/p-1/log": [{ text: "hos-probe" }],
@@ -230,6 +241,209 @@ describe("the kubernetes provider", () => {
     const k = recordedKube({ "DELETE /apis/batch/v1/namespaces/hos/jobs/orphan": [{ body: {} }] });
     const reaped = { ...ctx(), environmentId: null };
     await expect(createKubernetesProvider({ fetchImpl: k.fetchImpl }).destroy(reaped, { providerLeaseId: "lease", metadata: { jobName: "orphan", namespace: "hos" } })).resolves.toBeUndefined();
+  });
+});
+
+/**
+ * The script of one command holds the run's API key, the harness secrets and the prompt. It lives in one Secret
+ * for the time of one command. The Job holds only the path to it.
+ */
+describe("the kubernetes provider's script Secret", () => {
+  const API_KEY = "hos-run-api-key-value";
+  const PROMPT = "the prompt text for this run";
+  const JOB = "/apis/batch/v1/namespaces/hos/jobs";
+  const SECRETS = "/api/v1/namespaces/hos/secrets";
+  const lease = { providerLeaseId: "hos-abc", metadata: { jobName: "hos-abc" } };
+  const request = (signal = new AbortController().signal) => ({ command: "node", args: ["-e", "work"], stdin: PROMPT, cwd: "/workspace", env: { HOS_API_KEY: API_KEY }, timeoutMs: 60_000, signal });
+  const finished = {
+    [`GET ${JOB}/hos-abc`]: [{ body: { status: { succeeded: 1, conditions: [{ type: "Complete", status: "True" }] } } }],
+    "GET /api/v1/namespaces/hos/pods": [{ body: { items: [{ metadata: { name: "hos-abc-1" }, status: { phase: "Succeeded", containerStatuses: [{ state: { terminated: { exitCode: 0 } } }] } }] } }],
+    "GET /api/v1/namespaces/hos/pods/hos-abc-1/log": [{ text: "done\n" }],
+    [`DELETE ${JOB}/hos-abc`]: [{ body: {} }],
+    [`DELETE ${SECRETS}/hos-abc-script`]: [{ body: {} }],
+  };
+  const created = { status: 201, body: { metadata: { name: "hos-abc", uid: "job-uid" } } };
+  const recordingLog = () => {
+    const lines: string[] = [];
+    const push = (m: string, meta?: unknown) => void lines.push(JSON.stringify({ m, meta }));
+    const log: Logger = { debug: push, info: push, warn: push, error: push };
+    return { lines, log };
+  };
+  const paths = (k: ReturnType<typeof recordedKube>) => k.calls.map((c) => `${c.method} ${new URL(c.url).pathname.split("/").at(-1)}`);
+
+  it("mounts the Secret read-only at /run/hos with mode 0440, under the name the Secret gets", async () => {
+    const k = recordedKube({ [`POST ${JOB}`]: [created], [`POST ${SECRETS}`]: [SECRET_CREATED], ...finished });
+    await createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 }).exec(ctx(), lease, request());
+    const pod = (k.calls[0]!.body as { spec: { template: { spec: { volumes: Array<Record<string, unknown>>; containers: Array<{ volumeMounts: Array<Record<string, unknown>> }> } } } }).spec.template.spec;
+    expect(pod.volumes).toContainEqual({ name: "script", secret: { secretName: "hos-abc-script", defaultMode: 0o440 } });
+    expect(pod.containers[0]!.volumeMounts).toContainEqual({ name: "script", mountPath: "/run/hos", readOnly: true });
+  });
+
+  it("keeps the script text, the env value and the prompt out of the Job manifest", async () => {
+    const k = recordedKube({ [`POST ${JOB}`]: [created], [`POST ${SECRETS}`]: [SECRET_CREATED], ...finished });
+    await createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 }).exec(ctx(), lease, request());
+    const job = JSON.stringify(k.calls[0]!.body);
+    expect(k.calls[0]!.url).toContain(JOB);
+    const script = scriptIn(k.calls[1]!.body);
+    expect(job).not.toContain(API_KEY);
+    expect(job).not.toContain(PROMPT);
+    expect(job).not.toContain("HOS_API_KEY");
+    expect(job).not.toContain("exec ");
+    expect(job).not.toContain(script);
+    expect(job).not.toContain((k.calls[1]!.body as { data: { script: string } }).data.script);
+  });
+
+  it("puts the whole script in the Secret, owned by the Job through the uid of the create response", async () => {
+    const k = recordedKube({ [`POST ${JOB}`]: [created], [`POST ${SECRETS}`]: [SECRET_CREATED], ...finished });
+    await createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 }).exec(ctx(), lease, request());
+    const secret = k.calls[1]!.body as { kind: string; type: string; metadata: { name: string; labels: Record<string, string>; ownerReferences: unknown[] } };
+    expect(secret).toMatchObject({ kind: "Secret", type: "Opaque", metadata: { name: "hos-abc-script" } });
+    expect(secret.metadata.labels).toMatchObject({ "hindsight-os/company": "11111111-1111-7111-8111-111111111111", "hindsight-os/lease": "hos-abc" });
+    // No `blockOwnerDeletion`: with it, the create needs a permission on the Job's finalizers.
+    expect(secret.metadata.ownerReferences).toEqual([{ apiVersion: "batch/v1", kind: "Job", name: "hos-abc", uid: "job-uid" }]);
+    const script = scriptIn(secret);
+    expect(script).toContain(`exec env HOS_API_KEY='${API_KEY}' 'node' '-e' 'work'`);
+    expect(script).toContain(PROMPT);
+  });
+
+  it("creates the Job, then the Secret, then deletes the Secret and the Job after the command", async () => {
+    const k = recordedKube({ [`POST ${JOB}`]: [created], [`POST ${SECRETS}`]: [SECRET_CREATED], ...finished });
+    const r = await createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 }).exec(ctx(), lease, request());
+    expect(r).toMatchObject({ exitCode: 0, stdout: "done\n", startFailure: null });
+    expect(paths(k)).toEqual(["POST jobs", "POST secrets", "GET hos-abc", "GET pods", "GET log", "DELETE hos-abc-script", "DELETE hos-abc"]);
+    // Background removes the Job's pods too. An orphan policy leaves the pod and its logs behind.
+    expect(k.calls.at(-1)!.url).toContain("propagationPolicy=Background");
+  });
+
+  it("a Secret create that fails deletes the Job and gives the cluster's words, with no secret value and no script text", async () => {
+    const { lines, log } = recordingLog();
+    // The worst cluster: the refusal repeats the value, the plain script and the encoded script.
+    const answers: Record<string, Array<{ status?: number; body?: unknown }>> = { [`POST ${JOB}`]: [created], [`DELETE ${JOB}/hos-abc`]: [{ status: 500, body: { message: `refused ${API_KEY}` } }] };
+    const k = recordedKube(answers);
+    const fetchImpl: KubeFetch = async (url, init = {}) => {
+      if ((init.method ?? "GET") === "POST" && url.endsWith("/secrets")) {
+        const sent = JSON.parse(String(init.body)) as { data: { script: string } };
+        const plain = Buffer.from(sent.data.script, "base64").toString("utf8");
+        return new Response(JSON.stringify({ message: `admission webhook "scan" denied: ${plain} ${sent.data.script} ${API_KEY} ${PROMPT}` }), { status: 422 });
+      }
+      return k.fetchImpl(url, init);
+    };
+    const r = await createKubernetesProvider({ fetchImpl, pollMs: 0 }).exec({ ...ctx(), log }, lease, request());
+    expect(r).toMatchObject({ exitCode: null, stdout: "", timedOut: false });
+    expect(r.startFailure).toContain("Kubernetes answered 422");
+    expect(r.startFailure).toContain(`admission webhook "scan" denied`);
+    expect(k.calls.some((c) => c.method === "DELETE" && new URL(c.url).pathname === `${JOB}/hos-abc`)).toBe(true);
+    for (const text of [r.startFailure!, lines.join("\n")]) {
+      expect(text).not.toContain(API_KEY);
+      expect(text).not.toContain(PROMPT);
+      expect(text).not.toContain("exec env");
+    }
+    expect(lines.length).toBeGreaterThan(0); // the refused Job delete is a warning
+  });
+
+  it("a Secret create that throws deletes the Job and any Secret, with the secret values taken out of the failure", async () => {
+    const { lines, log } = recordingLog();
+    const k = recordedKube({ [`POST ${JOB}`]: [created], [`DELETE ${JOB}/hos-abc`]: [{ body: {} }], [`DELETE ${SECRETS}/hos-abc-script`]: [{ body: {} }] });
+    const fetchImpl: KubeFetch = async (url, init = {}) => {
+      if ((init.method ?? "GET") === "POST" && url.endsWith("/secrets")) throw new Error(`socket hang up after ${API_KEY}`);
+      return k.fetchImpl(url, init);
+    };
+    const r = await createKubernetesProvider({ fetchImpl, pollMs: 0 }).exec({ ...ctx(), log }, lease, request());
+    expect(r.startFailure).toContain("socket hang up");
+    expect(r.startFailure).not.toContain(API_KEY);
+    expect(paths(k)).toEqual(["POST jobs", "DELETE hos-abc-script", "DELETE hos-abc"]);
+    expect(lines.join("\n")).not.toContain(API_KEY);
+  });
+
+  it("a 403 on the Secret names the missing permission and deletes the Job", async () => {
+    const k = recordedKube({ [`POST ${JOB}`]: [created], [`POST ${SECRETS}`]: [{ status: 403, body: { message: 'secrets is forbidden: User "system:serviceaccount:hos:hos" cannot create resource "secrets"' } }], [`DELETE ${JOB}/hos-abc`]: [{ body: {} }] });
+    const r = await createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 }).exec(ctx(), lease, request());
+    expect(r.startFailure).toContain("secrets: create, delete");
+    expect(r.startFailure).toContain("hos");
+    expect(r.startFailure).toContain("Kubernetes answered 403");
+    expect(paths(k)).toEqual(["POST jobs", "POST secrets", "DELETE hos-abc"]);
+  });
+
+  it("a 403 on the Secret is what the probe panel says", async () => {
+    const answer = { status: 403, body: { message: "secrets is forbidden" } };
+    const fetchImpl: KubeFetch = async (url, init = {}) => {
+      const method = init.method ?? "GET";
+      if (method === "POST" && url.endsWith("/jobs")) return new Response(JSON.stringify({ metadata: { uid: "job-uid", name: JSON.parse(String(init.body)).metadata.name } }), { status: 201 });
+      if (method === "POST" && url.endsWith("/secrets")) return new Response(JSON.stringify(answer.body), { status: answer.status });
+      return new Response("{}", { status: 200 });
+    };
+    const verdict = await createKubernetesProvider({ fetchImpl, pollMs: 0 }).probe(ctx());
+    expect(verdict.ok).toBe(false);
+    expect(verdict.message).toContain("secrets: create, delete");
+  });
+
+  it("a create response with no uid deletes the Job, makes no Secret and says why", async () => {
+    const k = recordedKube({ [`POST ${JOB}`]: [{ status: 201, body: { metadata: { name: "hos-abc" } } }], [`DELETE ${JOB}/hos-abc`]: [{ body: {} }] });
+    const r = await createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 }).exec(ctx(), lease, request());
+    expect(r.startFailure).toContain("uid");
+    expect(r.startFailure).not.toContain(API_KEY);
+    expect(paths(k)).toEqual(["POST jobs", "DELETE hos-abc"]);
+  });
+
+  it("deletes the Secret and the Job when the pod cannot start", async () => {
+    const k = recordedKube({
+      [`POST ${JOB}`]: [created],
+      [`POST ${SECRETS}`]: [SECRET_CREATED],
+      [`GET ${JOB}/hos-abc`]: [{ body: { status: { active: 1 } } }],
+      "GET /api/v1/namespaces/hos/pods": [{ body: { items: [{ metadata: { name: "p" }, status: { phase: "Pending", containerStatuses: [{ state: { waiting: { reason: "ErrImagePull", message: `pull failed ${API_KEY}` } } }] } }] } }],
+      [`DELETE ${JOB}/hos-abc`]: [{ body: {} }],
+      [`DELETE ${SECRETS}/hos-abc-script`]: [{ body: {} }],
+    });
+    const r = await createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 }).exec(ctx(), lease, request());
+    expect(r.startFailure).toContain("ErrImagePull");
+    expect(r.startFailure).not.toContain(API_KEY);
+    expect(paths(k).slice(-2)).toEqual(["DELETE hos-abc-script", "DELETE hos-abc"]);
+  });
+
+  it("deletes the Secret and the Job when the run is aborted", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const k = recordedKube({
+      [`POST ${JOB}`]: [created],
+      [`POST ${SECRETS}`]: [SECRET_CREATED],
+      [`GET ${JOB}/hos-abc`]: [{ body: { status: { active: 1 } } }],
+      "GET /api/v1/namespaces/hos/pods": [{ body: { items: [] } }],
+      [`DELETE ${JOB}/hos-abc`]: [{ body: {} }],
+      [`DELETE ${SECRETS}/hos-abc-script`]: [{ body: {} }],
+    });
+    await createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 }).exec(ctx(), lease, request(controller.signal));
+    expect(paths(k).slice(-2)).toEqual(["DELETE hos-abc-script", "DELETE hos-abc"]);
+  });
+
+  it("deletes the Secret and the Job when a poll fails, and the failure carries no secret value", async () => {
+    const k = recordedKube({
+      [`POST ${JOB}`]: [created],
+      [`POST ${SECRETS}`]: [SECRET_CREATED],
+      [`GET ${JOB}/hos-abc`]: [{ status: 500, body: { message: `etcd lost ${API_KEY}` } }],
+      [`DELETE ${JOB}/hos-abc`]: [{ body: {} }],
+      [`DELETE ${SECRETS}/hos-abc-script`]: [{ body: {} }],
+    });
+    const failure = await createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 }).exec(ctx(), lease, request()).then(() => null, (err: Error) => err);
+    expect(failure?.message).toContain("Kubernetes answered 500");
+    expect(failure?.message).not.toContain(API_KEY);
+    expect(paths(k).slice(-2)).toEqual(["DELETE hos-abc-script", "DELETE hos-abc"]);
+  });
+
+  it("a Secret delete the cluster refuses is a warning and the Job is still deleted", async () => {
+    const { lines, log } = recordingLog();
+    const k = recordedKube({ [`POST ${JOB}`]: [created], [`POST ${SECRETS}`]: [SECRET_CREATED], ...finished, [`DELETE ${SECRETS}/hos-abc-script`]: [{ status: 403, body: { message: `secrets is forbidden ${API_KEY}` } }] });
+    const r = await createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 }).exec({ ...ctx(), log }, lease, request());
+    expect(r).toMatchObject({ exitCode: 0, startFailure: null });
+    expect(paths(k).at(-1)).toBe("DELETE hos-abc");
+    expect(lines.join("\n")).toContain("hos-abc-script");
+    expect(lines.join("\n")).not.toContain(API_KEY);
+  });
+
+  it("a Secret delete that answers 404 is done and writes no warning", async () => {
+    const { lines, log } = recordingLog();
+    const k = recordedKube({ [`POST ${JOB}`]: [created], [`POST ${SECRETS}`]: [SECRET_CREATED], ...finished, [`DELETE ${SECRETS}/hos-abc-script`]: [{ status: 404, body: { message: "not found" } }] });
+    await createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 }).exec({ ...ctx(), log }, lease, request());
+    expect(lines).toEqual([]);
   });
 });
 

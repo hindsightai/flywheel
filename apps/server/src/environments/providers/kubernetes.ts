@@ -48,6 +48,14 @@ const WATCH_GRACE_SECONDS = 30;
 const CONTAINER_NAME = "hos";
 const BROWSER_CONTAINER_NAME = "browser";
 
+/** Where the Secret of one command is mounted in the agent's container. */
+const SCRIPT_DIR = "/run/hos";
+/** The key in that Secret. The kubelet writes it as a file with this name. */
+const SCRIPT_KEY = "script";
+/** Owner and group can read the file. The pod's `fsGroup` sets the group. */
+const SCRIPT_FILE_MODE = 0o440;
+const scriptSecretName = (jobName: string): string => `${jobName}-script`;
+
 /** A `state.waiting.reason` that means the work will never begin, whatever the Job's status still says. */
 const BLOCKED_WAITING_REASONS = new Set(["ImagePullBackOff", "ErrImagePull", "InvalidImageName", "CreateContainerConfigError", "CreateContainerError"]);
 
@@ -79,7 +87,7 @@ export const KUBERNETES_CONFIG_FIELDS: EnvironmentConfigField[] = [
     kind: "secret",
     required: true,
     derivedSecretKey: KUBERNETES_TOKEN_KEY,
-    hint: "From kubectl create token, for a Service Account allowed to create Jobs in that namespace.",
+    hint: "From kubectl create token, for a Service Account allowed to create Jobs and Secrets in that namespace.",
   },
   { key: "image", label: "Image", kind: "text", required: true, default: DEFAULT_IMAGE, hint: "Needs sh and mkdir on its PATH, plus whatever the command itself needs." },
   { key: "imagePullSecrets", label: "Image pull secrets", kind: "stringList", required: false, hint: "Names of secrets that already exist in the namespace." },
@@ -341,18 +349,37 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
     throw new Error(phrase(readApiMessage(res.status, await readBody(res), ctx.credentials)));
   }
 
-  /** Never throws: a teardown is a best effort and the `ttlSecondsAfterFinished` is the backstop. */
-  async function deleteQuietly(ctx: ProviderContext, settings: Settings, name: string): Promise<void> {
+  /** Never throws. It writes a warning on any answer but success or 404, with the values in `redact` taken out. */
+  async function deleteQuietly(ctx: ProviderContext, settings: Settings, path: string, kind: "Job" | "Secret", name: string, redact: Record<string, string>): Promise<void> {
+    const warn = (message: string) => ctx.log.warn(`a kubernetes ${kind} could not be deleted`, { namespace: settings.namespace, name, message: sanitize(message, redact) });
     try {
-      await call(ctx, settings, "DELETE", `${jobPath(settings.namespace, name)}?propagationPolicy=Background`);
+      const res = await call(ctx, settings, "DELETE", path);
+      if (!res.ok && res.status !== 404) warn(phrase(readApiMessage(res.status, await readBody(res), redact)));
     } catch (err) {
-      ctx.log.warn("a kubernetes Job could not be deleted", { namespace: settings.namespace, job: name, message: err instanceof Error ? err.message : String(err) });
+      warn(err instanceof Error ? err.message : String(err));
     }
   }
 
-  function manifest(ctx: ProviderContext, settings: Settings, lease: ProviderLeaseRef, name: string, script: string, cwd: string, deadlineSeconds: number): Record<string, unknown> {
+  /** Background removes the Job's pods as well. The `ttlSecondsAfterFinished` is the backstop for a delete that fails. */
+  const deleteJobQuietly = (ctx: ProviderContext, settings: Settings, name: string, redact: Record<string, string>): Promise<void> =>
+    deleteQuietly(ctx, settings, `${jobPath(settings.namespace, name)}?propagationPolicy=Background`, "Job", name, redact);
+
+  /** The owner reference is the backstop: the cluster collects the Secret when the Job goes. */
+  const deleteScriptSecretQuietly = (ctx: ProviderContext, settings: Settings, name: string, redact: Record<string, string>): Promise<void> =>
+    deleteQuietly(ctx, settings, secretPath(settings.namespace, name), "Secret", name, redact);
+
+  const labelsOf = (ctx: ProviderContext, lease: ProviderLeaseRef): Record<string, string> => {
     const labels: Record<string, string> = { "hindsight-os/company": ctx.companyId, "hindsight-os/lease": lease.providerLeaseId };
     if (ctx.environmentId !== null) labels["hindsight-os/environment"] = ctx.environmentId;
+    return labels;
+  };
+
+  /**
+   * The Job holds the path to the script and no script text. The script is in a Secret that exists for one command.
+   * Job reads and pod reads therefore show no env value and no prompt.
+   */
+  function manifest(ctx: ProviderContext, settings: Settings, lease: ProviderLeaseRef, name: string, cwd: string, deadlineSeconds: number): Record<string, unknown> {
+    const labels = labelsOf(ctx, lease);
     return {
       apiVersion: "batch/v1",
       kind: "Job",
@@ -369,18 +396,19 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
             restartPolicy: "Never",
             ...(settings.serviceAccountName === null ? {} : { serviceAccountName: settings.serviceAccountName }),
             ...(settings.imagePullSecrets.length === 0 ? {} : { imagePullSecrets: settings.imagePullSecrets.map((n) => ({ name: n })) }),
+            // The Secret does not exist until the Job has a uid. The kubelet retries the mount until it exists.
+            volumes: [{ name: "script", secret: { secretName: scriptSecretName(name), defaultMode: SCRIPT_FILE_MODE } }],
             containers: [
               {
                 name: CONTAINER_NAME,
                 image: settings.image,
-                command: ["sh", "-c"],
-                args: [script],
+                command: ["sh", `${SCRIPT_DIR}/${SCRIPT_KEY}`],
+                volumeMounts: [{ name: "script", mountPath: SCRIPT_DIR, readOnly: true }],
                 // Both, deliberately. The kubelet creates `workingDir`, and the script's `mkdir -p` does not
                 // depend on that being true of every runtime — and the default image has no /workspace at all.
                 workingDir: cwd,
-                // Empty on purpose: `kubectl describe pod` prints a container's env, and a command's environment
-                // carries the run's own API key. The script carries it instead, as `exec env K=V`, which lands
-                // in the pod's process table and nowhere durable.
+                // No secret value goes here: `kubectl describe pod` prints a container's env. The script in the
+                // Secret carries the command's environment, as `exec env K=V`.
                 env: [],
                 resources: { requests: { cpu: settings.cpu, memory: settings.memory }, limits: { cpu: settings.cpu, memory: settings.memory } },
               },
@@ -424,6 +452,25 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
     return errors.length > 0 ? { ok: false, errors } : { ok: true };
   }
 
+  /**
+   * Makes the Secret for a Job that exists. It answers null on success, and the start failure otherwise. The caller
+   * deletes the Job on a failure: a pod with no Secret cannot start, and the Job has no other use.
+   */
+  async function createScriptSecret(ctx: ProviderContext, settings: Settings, lease: ProviderLeaseRef, job: { name: string; uid: string | null }, secretName: string, script: string, redact: Record<string, string>): Promise<string | null> {
+    if (job.uid === null) return `Kubernetes answered the create of Job ${job.name} with no uid, so its Secret cannot have an owner.`;
+    const owner = { apiVersion: "batch/v1", kind: "Job", name: job.name, uid: job.uid };
+    const made = await readJson(ctx, settings, "POST", `/api/v1/namespaces/${encodeURIComponent(settings.namespace)}/secrets`, {
+      apiVersion: "v1",
+      kind: "Secret",
+      metadata: { name: secretName, labels: labelsOf(ctx, lease), ownerReferences: [owner] },
+      type: "Opaque",
+      data: { [SCRIPT_KEY]: Buffer.from(script, "utf8").toString("base64") },
+    });
+    if (made.ok) return null;
+    const said = phrase(readApiMessage(made.status, made.body, redact));
+    return made.status === 403 ? `The Service Account cannot create the Secret for a command in namespace ${settings.namespace}. Add secrets: create, delete to its Role. ${said}` : said;
+  }
+
   async function acquire(ctx: ProviderContext, _input: { runId: string | null; leasePolicy: LeasePolicy }): Promise<ProviderLease> {
     // Nothing is called. A Job backend holds nothing open between commands, so a lease is a name and a namespace
     // — and an acquire that made a pod here would be a pod billed for the whole of a lease nobody is using yet.
@@ -450,10 +497,35 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
     const commandSeconds = Math.ceil((request.timeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS) / 1000);
     const deadlineSeconds = commandSeconds + settings.startupBudgetSeconds;
     const requested = text(lease.metadata.jobName) ?? lease.providerLeaseId;
+    const secretName = scriptSecretName(requested);
 
-    const created = await readJson(ctx, settings, "POST", `/apis/batch/v1/namespaces/${encodeURIComponent(settings.namespace)}/jobs`, manifest(ctx, settings, lease, requested, script, cwd, deadlineSeconds));
-    if (!created.ok) return nothing(phrase(readApiMessage(created.status, created.body, ctx.credentials)));
-    const name = text((created.body as { metadata?: { name?: unknown } })?.metadata?.name) ?? requested;
+    // Every sentence from the cluster passes through this. The script comes first, because it contains the others.
+    const redact: Record<string, string> = {
+      "script:text": script,
+      "script:encoded": Buffer.from(script, "utf8").toString("base64"),
+      ...(request.stdin === null ? {} : { "script:stdin": request.stdin }),
+      ...Object.fromEntries(request.args.map((value, i) => [`arg:${i}`, value])),
+      ...Object.fromEntries(Object.entries(request.env).map(([key, value]) => [`env:${key}`, value])),
+      ...ctx.credentials,
+    };
+
+    const created = await readJson(ctx, settings, "POST", `/apis/batch/v1/namespaces/${encodeURIComponent(settings.namespace)}/jobs`, manifest(ctx, settings, lease, requested, cwd, deadlineSeconds));
+    if (!created.ok) return nothing(phrase(readApiMessage(created.status, created.body, redact)));
+    const createdMeta = (created.body as { metadata?: { name?: unknown; uid?: unknown } })?.metadata;
+    const name = text(createdMeta?.name) ?? requested;
+
+    let refused: string | null;
+    try {
+      refused = await createScriptSecret(ctx, settings, lease, { name, uid: text(createdMeta?.uid) }, secretName, script, redact);
+    } catch (err) {
+      // The request may have reached the cluster, so the Secret may exist.
+      refused = sanitize(err instanceof Error ? err.message : String(err), redact);
+      await deleteScriptSecretQuietly(ctx, settings, secretName, redact);
+    }
+    if (refused !== null) {
+      await deleteJobQuietly(ctx, settings, name, redact);
+      return nothing(refused);
+    }
 
     const watchUntil = Date.now() + (deadlineSeconds + WATCH_GRACE_SECONDS) * 1000;
     try {
@@ -461,11 +533,11 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
       let timedOut = false;
       for (;;) {
         const job = await readJson(ctx, settings, "GET", jobPath(settings.namespace, name));
-        if (!job.ok) throw new Error(phrase(readApiMessage(job.status, job.body, ctx.credentials)));
+        if (!job.ok) throw new Error(phrase(readApiMessage(job.status, job.body, redact)));
         const view = readJob(job.body);
 
         const pods = await readJson(ctx, settings, "GET", `/api/v1/namespaces/${encodeURIComponent(settings.namespace)}/pods?labelSelector=${encodeURIComponent(`job-name=${name}`)}`);
-        if (!pods.ok) throw new Error(phrase(readApiMessage(pods.status, pods.body, ctx.credentials)));
+        if (!pods.ok) throw new Error(phrase(readApiMessage(pods.status, pods.body, redact)));
         pod = readPod(pods.body);
 
         if (view.finished) {
@@ -474,7 +546,7 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
         }
         // Read before waiting: with `backoffLimit: 0` the Job never notices a pod that cannot start, so this is
         // the only place the cluster's real reason is ever available.
-        const blocked = startFailureOf(pod, ctx.credentials);
+        const blocked = startFailureOf(pod, redact);
         if (blocked !== null) return nothing(blocked);
         if (request.signal.aborted) return { exitCode: null, stdout: "", stderr: "", timedOut: false, startFailure: null };
         if (Date.now() >= watchUntil) {
@@ -494,7 +566,8 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
       // One stream. A pod log merges stdout and stderr and nothing can separate them afterwards.
       return { exitCode: timedOut ? null : (pod?.exitCode ?? null), stdout, stderr: "", timedOut, startFailure: null };
     } finally {
-      await deleteQuietly(ctx, settings, name);
+      await deleteScriptSecretQuietly(ctx, settings, secretName, redact);
+      await deleteJobQuietly(ctx, settings, name, redact);
     }
   }
 
@@ -713,8 +786,8 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
    * back through the API when it claims a pod, so a replica that did not make the pool can still drive its
    * browsers. One Secret per pool rather than per pod because a per-pod Secret is a second object to reap for
    * every pod, for the same exposure; and a Secret rather than a pod annotation because an annotation is readable
-   * by anyone who can read pods, which is a wider audience than one who can read Secrets. The control plane's
-   * Service Account needs `get` and `create` on secrets in the namespace and nothing more; to rotate, delete the
+   * by anyone who can read pods, which is a wider audience than one who can read Secrets. For the pool, the control
+   * plane's Service Account needs `get` and `create` on secrets in the namespace; to rotate, delete the
    * Secret and the pool's pods, and the next sweep makes both afresh. One token per pool means one token for
    * every pod in it: a session's stored endpoint carries the pool token, so anything that reads one session's
    * endpoint can reach every relay in that pool — which is why the endpoint lives in the vault and nowhere else,
@@ -801,7 +874,7 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
       if (r.exitCode !== 0) return { ok: false, message: `The Job exited ${r.exitCode ?? "without a status"}. ${r.stdout}`.trim() };
       return { ok: true, message: r.stdout.trim() === "" ? "The Job finished." : r.stdout.trim() };
     } catch (err) {
-      // No teardown here on purpose: `exec` deletes the Job it created in its own `finally`, and a lease holds
+      // No teardown here on purpose: `exec` deletes the Job and the Secret it created, and a lease holds
       // nothing else. A probe that called `destroy` as well would delete a name it never used.
       return { ok: false, message: sanitize(err instanceof Error ? err.message : String(err), ctx.credentials) };
     }
