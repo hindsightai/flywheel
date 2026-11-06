@@ -669,6 +669,76 @@ describe("the kubernetes provider's script Secret", () => {
     expect(failure?.message).toBe("connect failed [redacted]");
   });
 
+  describe("redaction of what the cluster says", () => {
+    const CANARY_ARG = "canary-argument-value";
+    const start = { [`POST ${JOB}`]: [created], [`POST ${SECRETS}`]: [SECRET_CREATED], [`DELETE ${JOB}/hos-abc`]: [{ body: {} }], [`DELETE ${SECRETS}/hos-abc-script`]: [{ body: {} }] };
+    const withArg = () => ({ ...request(), args: [CANARY_ARG] });
+    const failing = (p: Promise<unknown>) => p.then(() => { throw new Error("expected a failure"); }, (err: Error) => err.message);
+
+    it("takes the encoded script out of a read failure", async () => {
+      // The encoded script is known only once the Secret create has sent it, so the answer is built from that request.
+      const k = recordedKube({ ...start });
+      let encoded = "";
+      const fetchImpl: KubeFetch = async (url, init = {}) => {
+        if (init.method === "POST" && url.endsWith("/secrets")) encoded = (JSON.parse(String(init.body)) as { data: { script: string } }).data.script;
+        if ((init.method ?? "GET") === "GET" && url.endsWith("/jobs/hos-abc")) return new Response(JSON.stringify({ message: `echo ${encoded}` }), { status: 404 });
+        return k.fetchImpl(url, init);
+      };
+      const message = await failing(createKubernetesProvider({ fetchImpl, pollMs: 0 }).exec(ctx(), lease, request()));
+      expect(encoded).not.toBe("");
+      expect(message).toBe("Kubernetes answered 404: echo [redacted]");
+    });
+
+    it("takes an argument's value out of a read failure", async () => {
+      const k = recordedKube({ ...start, [`GET ${JOB}/hos-abc`]: [{ status: 404, body: { message: `echo ${CANARY_ARG}` } }] });
+      const message = await failing(createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 }).exec(ctx(), lease, withArg()));
+      expect(message).toBe("Kubernetes answered 404: echo [redacted]");
+    });
+
+    it("takes the provider's credentials out of a read failure", async () => {
+      const k = recordedKube({ ...start, [`GET ${JOB}/hos-abc`]: [{ status: 404, body: { message: "echo sa-token-value" } }] });
+      const message = await failing(createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 }).exec(ctx(), lease, request()));
+      expect(message).toBe("Kubernetes answered 404: echo [redacted]");
+    });
+
+    it("takes the env value, the argument and the credential out of a refused Job create", async () => {
+      const k = recordedKube({ [`POST ${JOB}`]: [{ status: 422, body: { message: `denied ${API_KEY} ${CANARY_ARG} sa-token-value` } }] });
+      const r = await createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 }).exec(ctx(), lease, withArg());
+      expect(r.startFailure).toBe("Kubernetes answered 422: denied [redacted] [redacted] [redacted]");
+    });
+
+    it("takes the env value out of a pod list that answers 404", async () => {
+      const k = recordedKube({ ...start, [`GET ${JOB}/hos-abc`]: [{ body: { status: { active: 1 } } }], "GET /api/v1/namespaces/hos/pods": [{ status: 404, body: { message: `namespace gone ${API_KEY}` } }] });
+      const message = await failing(createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 }).exec(ctx(), lease, request()));
+      expect(message).toBe("Kubernetes answered 404: namespace gone [redacted]");
+    });
+
+    it("takes the env value out of a warning about a delete that throws", async () => {
+      const { lines, log } = recordingLog();
+      const k = recordedKube({ [`POST ${JOB}`]: [created], [`POST ${SECRETS}`]: [SECRET_CREATED], ...finished });
+      const fetchImpl: KubeFetch = async (url, init = {}) => {
+        if (init.method === "DELETE") throw new Error(`socket closed ${API_KEY}`);
+        return k.fetchImpl(url, init);
+      };
+      await createKubernetesProvider({ fetchImpl, pollMs: 0 }).exec({ ...ctx(), log }, lease, request());
+      expect(lines.filter((line) => line.includes("socket closed"))).toHaveLength(2);
+      expect(lines.join("\n")).not.toContain(API_KEY);
+    });
+  });
+
+  it("destroy deletes a Job with the Background policy, because that removes the pod", async () => {
+    const k = recordedKube({ [`DELETE ${JOB}/gone`]: [{ body: {} }] });
+    await createKubernetesProvider({ fetchImpl: k.fetchImpl }).destroy(ctx(), { providerLeaseId: "lease", metadata: { jobName: "gone", namespace: "hos" } });
+    expect(new URL(k.calls[0]!.url).searchParams.get("propagationPolicy")).toBe("Background");
+  });
+
+  it("the probe panel gets no credential from an error that a create throws", async () => {
+    const fetchImpl: KubeFetch = async () => {
+      throw new Error("connect failed sa-token-value");
+    };
+    expect(await createKubernetesProvider({ fetchImpl, pollMs: 0 }).probe(ctx())).toEqual({ ok: false, message: "connect failed [redacted]" });
+  });
+
   it("a Secret delete that answers 404 is done and writes no warning", async () => {
     const { lines, log } = recordingLog();
     const k = recordedKube({ [`POST ${JOB}`]: [created], [`POST ${SECRETS}`]: [SECRET_CREATED], ...finished, [`DELETE ${SECRETS}/hos-abc-script`]: [{ status: 404, body: { message: "not found" } }] });
