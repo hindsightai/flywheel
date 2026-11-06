@@ -85,7 +85,8 @@ test("servicePath dedupes PATH, resolves symlinked entries, and drops directorie
   assert.ok(!path.includes(join(home, "gone")));
   assert.ok(!path.includes("node_modules"), "a checkout's binaries are not what a login service should resolve");
   assert.equal(parts.filter((p) => p === "/usr/bin").length, 1, "the standard directories are appended once");
-  assert.ok(parts.includes("/bin"));
+  // On Ubuntu /bin is a symlink to /usr/bin, so it collapses into that entry.
+  assert.ok(parts.includes(realpathSync("/bin")));
 });
 
 test("detectServiceManager picks launchd on darwin, systemd on linux with a user manager, and nothing elsewhere", async () => {

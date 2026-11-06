@@ -36,7 +36,7 @@ test("managed mode builds a uvx child with pg0 and the LLM provider from the con
   const config = { ...defaultConfig("default"), hindsight: { ...defaultConfig("default").hindsight, port: 8890, llmProvider: "claude-code" as const } };
   const result = await ensureHindsight(
     { paths, config, env: { PATH: "/usr/bin" }, ...quiet },
-    { healthy: async () => false, exec: fakeExec({ "uv --version": { stdout: "uv 0.9.3\n" }, "uvx --version": { stdout: "uvx 0.9.3\n" } }) },
+    { healthy: async () => false, ensureUv: async () => ({ uv: "uv", version: "0.9.3", source: "path" }), exec: fakeExec({ "uv --version": { stdout: "uv 0.9.3\n" }, "uvx --version": { stdout: "uvx 0.9.3\n" } }) },
   );
   assert.equal(result.source, "uvx");
   assert.equal(result.url, "http://127.0.0.1:8890");
