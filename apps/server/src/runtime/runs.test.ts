@@ -53,6 +53,27 @@ describe("run records", () => {
     await expect(ctx.runtime.runs.start(run.id)).rejects.toThrow(/cannot move from cancelled to running/);
   });
 
+  it("stores output with a NUL byte, because Postgres refuses 0x00 in text", async () => {
+    const run = await ctx.runtime.runs.create(null, { companyId, agentId, taskId: null, wakeId: null, invocationSource: "manual", harness: "fake" });
+    await ctx.runtime.runs.start(run.id);
+    await ctx.runtime.runs.appendLog(run.id, "stdout", "before\u0000after\n");
+    const chunk = await ctx.runtime.runs.readLog(companyId, run.id, 0, 1000);
+    expect(chunk.content).toBe("beforeafter\n");
+  });
+
+  it("ignores output that is only NUL bytes", async () => {
+    const run = await ctx.runtime.runs.create(null, { companyId, agentId, taskId: null, wakeId: null, invocationSource: "manual", harness: "fake" });
+    await ctx.runtime.runs.appendLog(run.id, "stdout", "\u0000\u0000");
+    expect((await ctx.runtime.runs.readLog(companyId, run.id, 0, 1000)).content).toBe("");
+  });
+
+  it("finishes a run whose summary and failure message hold a NUL byte", async () => {
+    const run = await ctx.runtime.runs.create(null, { companyId, agentId, taskId: null, wakeId: null, invocationSource: "manual", harness: "fake" });
+    await ctx.runtime.runs.start(run.id);
+    await ctx.runtime.runs.finish(run.id, { status: "failed", exitCode: 1, signal: null, usage: null, costCents: null, summary: "tail\u0000end", outcome: "failed", effects: null, failureCode: "adapter_failed", failureMessage: "bad\u0000exit", result: {} });
+    expect(await ctx.runtime.runs.get(companyId, run.id)).toMatchObject({ status: "failed", summary: "tailend", failureMessage: "badexit" });
+  });
+
   it("appends numbered events and publishes them on the bus", async () => {
     const run = await ctx.runtime.runs.create(null, { companyId, agentId, taskId: null, wakeId: null, invocationSource: "manual", harness: "fake" });
     const seen: number[] = [];

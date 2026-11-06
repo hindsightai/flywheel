@@ -50,9 +50,12 @@ export function createSandboxBackend(input: SandboxBackendInput): ExecutionBacke
         .exec(ctx, { providerLeaseId: lease.providerLeaseId, metadata: lease.metadata }, { command: "sh", args: ["-c", script], stdin: null, cwd, env, timeoutMs: request.timeoutMs, signal: request.signal })
         .catch((err: unknown) => ({ exitCode: null, stdout: "", stderr: "", timedOut: false, startFailure: err instanceof Error ? err.message : String(err) }));
       // Replayed in order once the call settles: a provider buffers, so there is no interleaving to preserve and
-      // pretending otherwise would be a stream that is not one.
-      if (settled.stdout !== "") await request.onStdout(settled.stdout);
-      if (settled.stderr !== "") await request.onStderr(settled.stderr);
+      // pretending otherwise would be a stream that is not one. A handler that fails loses that output and keeps
+      // the exit code, as it does in `spawnWithStreams`.
+      const deliver = (handler: (chunk: string) => Promise<void>, chunk: string): Promise<void> =>
+        chunk === "" ? Promise.resolve() : handler(chunk).catch((err: unknown) => ctx.log.warn("a sandbox output handler failed", { message: err instanceof Error ? err.message : String(err) }));
+      await deliver(request.onStdout, settled.stdout);
+      await deliver(request.onStderr, settled.stderr);
       return {
         exitCode: settled.exitCode,
         signal: null,

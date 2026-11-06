@@ -66,6 +66,9 @@ const encoder = new TextEncoder();
 const ADAPTER_EVENT_KINDS: ReadonlySet<RunEventKind> = new Set<RunEventKind>(["assistant", "tool_use", "tool_result", "stderr", "usage", "adapter"]);
 
 /** Everything that writes a run row goes through here, so status transitions, activity, and the bus stay consistent. */
+/** Postgres refuses the byte 0x00 in a text column, and a command's output can hold any byte. */
+const withoutNul = (text: string): string => text.replaceAll("\u0000", "");
+
 export function createRunService(deps: RunServiceDeps) {
   const { db, log, bus } = deps;
   /**
@@ -198,11 +201,11 @@ export function createRunService(deps: RunServiceDeps) {
           signal: input.signal,
           usage: input.usage,
           costCents: input.costCents,
-          summary: input.summary,
+          summary: input.summary === null ? null : withoutNul(input.summary),
           outcome: input.outcome,
           effects: input.effects,
           failureCode: input.failureCode,
-          failureMessage: input.failureMessage,
+          failureMessage: input.failureMessage === null ? null : withoutNul(input.failureMessage),
           result: input.result,
           retryAt: input.retryAt ?? null,
           executionControlDeadlineAt: null,
@@ -305,7 +308,8 @@ export function createRunService(deps: RunServiceDeps) {
     },
 
     /** Chunks are split at 64 KiB on byte boundaries (never inside a UTF-8 sequence or a surrogate pair); past the cap the marker is written once and nothing more. */
-    async appendLog(runId: string, stream: "stdout" | "stderr" | "system", text: string): Promise<void> {
+    async appendLog(runId: string, stream: "stdout" | "stderr" | "system", output: string): Promise<void> {
+      const text = withoutNul(output);
       if (!text) return;
       const run = await load(runId);
       // The silence clock moves on every byte the adapter produces, stored or not: a run past the log cap is not a stalled run.
