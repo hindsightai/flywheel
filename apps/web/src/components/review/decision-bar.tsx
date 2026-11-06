@@ -48,7 +48,7 @@ export function DecisionBar({
       aria-label={t("decision")}
       className="sticky bottom-0 z-20 -mx-6 -mb-6 mt-auto flex flex-col gap-2 border-t border-border bg-background px-6 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_12px_rgba(0,0,0,0.06)]"
     >
-      {note === null ? null : <Textarea aria-label={t("changeNote")} autoFocus rows={2} value={note} placeholder={t("changeNotePlaceholder")} onChange={(event) => setNote(event.target.value)} />}
+      {note === null ? null : <Textarea aria-label={t("changeNote")} autoFocus rows={2} className="min-h-14" value={note} placeholder={t("changeNotePlaceholder")} onChange={(event) => setNote(event.target.value)} />}
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="min-w-0 flex-1 basis-[240px]">
           <p className="line-clamp-2 break-words text-[13px] font-medium leading-[18px] text-foreground">{title}</p>

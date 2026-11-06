@@ -82,11 +82,16 @@ function threadItemAt(item: ThreadItem): string {
   return item.interaction.createdAt;
 }
 
-/** True when a thread item says only that a request waits, or waits no more. The request and its answer say the same. */
+/**
+ * True when a thread item says only that a request waits, or waits no more. The request and its answer say the same.
+ *
+ * A line that says the agent is in the middle of a run goes too. The run's own block shows the run, and the line
+ * stays in the record after the run ends, where it reads as false.
+ */
 function repeatsARequest(item: ThreadItem): boolean {
   if (item.type !== "activity" || (item.activity.kind !== "blocked" && item.activity.kind !== "unblocked")) return false;
   const code = BlockedReason.shape.code.safeParse(item.activity.data.code);
-  return code.success && isRequestWait(code.data);
+  return code.success && (isRequestWait(code.data) || code.data === "deferred");
 }
 
 /**

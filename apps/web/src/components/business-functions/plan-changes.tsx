@@ -42,19 +42,7 @@ export function PlanChangesView({ body, previous, testId = "plan-changes" }: { b
             {section.change === "same" ? null : (
               <p className={cn("whitespace-pre-wrap break-words text-[13px] leading-[20px]", section.change === "removed" ? "text-muted-foreground line-through" : "text-foreground")}>
                 {section.change === "changed"
-                  ? section.words.map((part, at) =>
-                      part.change === "added" ? (
-                        <ins key={at} className="rounded-[3px] bg-success/15 text-foreground underline decoration-success-text decoration-2 underline-offset-2">
-                          {part.text}
-                        </ins>
-                      ) : part.change === "removed" ? (
-                        <del key={at} className="text-muted-foreground line-through decoration-danger-text">
-                          {part.text}
-                        </del>
-                      ) : (
-                        <span key={at}>{part.text}</span>
-                      ),
-                    )
+                  ? section.words.map((part, at) => <WordRun key={at} text={part.text} change={part.change} />)
                   : section.text}
               </p>
             )}
@@ -62,5 +50,28 @@ export function PlanChangesView({ body, previous, testId = "plan-changes" }: { b
         );
       })}
     </div>
+  );
+}
+
+/**
+ * One run of words. Only the words carry the mark: the space and the line breaks around them stay plain, so an
+ * underline does not run across a gap or an empty line.
+ */
+function WordRun({ text, change }: { text: string; change: "same" | "added" | "removed" }) {
+  if (change === "same") return <span>{text}</span>;
+  const [, lead = "", core = "", tail = ""] = /^(\s*)([\s\S]*?)(\s*)$/.exec(text) ?? [];
+  if (core === "") return <span>{text}</span>;
+  const mark =
+    change === "added" ? (
+      <ins className="rounded-[3px] bg-success/15 text-foreground underline decoration-success-text decoration-2 underline-offset-2">{core}</ins>
+    ) : (
+      <del className="text-muted-foreground line-through decoration-danger-text">{core}</del>
+    );
+  return (
+    <>
+      {lead}
+      {mark}
+      {tail}
+    </>
   );
 }

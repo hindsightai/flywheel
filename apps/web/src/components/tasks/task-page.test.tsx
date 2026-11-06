@@ -785,6 +785,15 @@ describe("TaskPage", () => {
       expect(screen.queryByText(/waiting for you to approve/)).toBeNull();
       expect(screen.queryByText(/is moving again/)).toBeNull();
     });
+
+    it("keeps no line that says the agent is mid-run, which is false once the run ends", async () => {
+      const queued = activity({ id: ids.comment, actor: null, kind: "blocked", data: { code: "deferred", params: { agent: "Editor" } } });
+      const failed = activity({ id: ids.task2, actor: null, kind: "blocked", data: { code: "adapter_failed", params: { detail: "no tool", retryAt: "noon" } } });
+      mockFetch(thread([queued, failed].map((row) => ({ type: "activity", activity: row })), []));
+      open();
+      expect(await screen.findByText(/The last run could not start: no tool\./)).toBeInTheDocument();
+      expect(screen.queryByText(/in the middle of a run/)).toBeNull();
+    });
   });
 
   /** P9 W4: the task reads as a conversation — the description opens it, each turn carries its author, the rail is grouped. */
