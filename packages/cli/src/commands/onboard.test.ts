@@ -2,7 +2,7 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { tempHome } from "../../test/helpers";
-import { readConfig } from "../config";
+import { defaultConfig, readConfig, writeConfig } from "../config";
 import { instancePaths } from "../home";
 import { planOnboard, runOnboard } from "./onboard";
 import { WEB_HOSTNAME } from "./start";
@@ -235,6 +235,42 @@ test("--yes skips the harness step", async () => {
       },
     );
     assert.equal(asked, false);
+  } finally {
+    done();
+  }
+});
+
+test("onboard on a running instance still offers the harness step, and restarts the service when a sign-in changed", async () => {
+  const { home: own, cleanup: done } = tempHome();
+  try {
+    const paths = instancePaths(own, "default");
+    const config = defaultConfig("default");
+    writeConfig(paths, config);
+    mkdirSync(paths.run, { recursive: true });
+    writeFileSync(paths.pidFile, `${process.pid}\n`);
+    const said: string[] = [];
+    let restarted = 0;
+    await runOnboard(
+      { instanceId: "default", yes: false, service: true, browser: false, start: true, env: {} },
+      { paths, interactive: true, harnessLogin: async () => "claude-code", setUpHarnesses: async () => true, restartService: async () => void (restarted += 1), say: (l) => said.push(l) },
+    );
+    assert.equal(restarted, 1);
+    assert.equal(readConfig(paths)?.hindsight.llmProvider, "claude-code");
+    assert.ok(said.some((l) => l.includes("Already running")));
+  } finally {
+    done();
+  }
+});
+
+test("with no terminal and no sign-in, onboard says agents cannot run yet", async () => {
+  const { home: own, cleanup: done } = tempHome();
+  try {
+    const said: string[] = [];
+    await runOnboard(
+      { instanceId: "default", yes: true, service: false, browser: false, start: false, env: {} },
+      { paths: instancePaths(own, "default"), isPortFree: async () => true, healthy: async () => false, harnessLogin: async () => null, say: (l) => said.push(l) },
+    );
+    assert.ok(said.some((l) => l.includes("agents cannot run yet")));
   } finally {
     done();
   }

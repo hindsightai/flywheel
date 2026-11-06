@@ -47,6 +47,7 @@ export interface OnboardDeps {
   interactive?: boolean | undefined;
   /** The harness step. Answers whether it changed any sign-in. */
   setUpHarnesses?: (() => Promise<boolean>) | undefined;
+  restartService?: (() => Promise<void>) | undefined;
 }
 
 /** `claude auth status` → claude-code; `codex login status` → openai-codex; else null (openai with a key from .env). */
@@ -137,6 +138,18 @@ export async function runOnboard(options: OnboardOptions, deps: OnboardDeps = {}
   const exec = deps.exec ?? realExec;
   const interactive = !options.yes && (deps.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY));
   printBanner(VERSION, say);
+
+  /** Which harnesses agents use, and their sign-in. A sign-in made here must reach the memory service, or its writes fail while its health stays green. */
+  const harnessStep = async (current: InstanceConfig): Promise<{ config: InstanceConfig; changed: boolean }> => {
+    const changed = await (deps.setUpHarnesses ?? (() => setUpHarnesses(paths.envFile, terminalHarnessDeps(exec, say))))();
+    if (!changed || current.hindsight.mode !== "managed") return { config: current, changed };
+    const login = await (deps.harnessLogin ?? detectHarnessLogin)(exec);
+    if (!login || login === current.hindsight.llmProvider) return { config: current, changed };
+    const next = { ...current, hindsight: { ...current.hindsight, llmProvider: login } };
+    writeConfig(paths, next);
+    say(`memory model: ${login === "claude-code" ? "Claude Code sign-in" : "Codex sign-in"}`);
+    return { config: next, changed };
+  };
   say(pc.dim(`home ${paths.home} · instance ${paths.instanceId}`));
 
   /**
@@ -151,6 +164,12 @@ export async function runOnboard(options: OnboardOptions, deps: OnboardDeps = {}
   const running = options.start === false ? null : readPid(paths);
   if (running !== null) {
     const started = readConfig(paths);
+    if (started && interactive && (await harnessStep(started)).changed) {
+      const manager = await detectServiceManager({ instanceId: paths.instanceId, userHome: options.env.HOME ?? process.env.HOME ?? "", cli: paths.managedCli, hosHome: paths.home, logDir: paths.logs, exec });
+      const restart = deps.restartService ?? (manager && (await manager.status()).installed ? () => manager.restart() : null);
+      if (restart) await restart();
+      else say(`Restart it so the new sign-in is used: ${pc.cyan("hindsight-os stop")}, then ${pc.cyan("hindsight-os start")}.`);
+    }
     say(started ? `Already running at ${pc.cyan(webUrl(started.web.port))} (pid ${running}). Nothing to start.` : `Instance ${paths.instanceId} is already running (pid ${running}). Nothing to start.`);
     return;
   }
@@ -173,18 +192,8 @@ export async function runOnboard(options: OnboardOptions, deps: OnboardDeps = {}
   }
   const key = ensureSecretsKey(paths);
   say(key.created ? `Generated the secrets key at ${pc.dim(key.path)}` : pc.dim("Secrets key present"));
-  if (interactive) {
-    const changed = await (deps.setUpHarnesses ?? (() => setUpHarnesses(paths.envFile, terminalHarnessDeps(exec, say))))();
-    // planOnboard looked before this step. A sign-in made here must reach the memory service, or its writes fail while its health stays green.
-    if (changed && config.hindsight.mode === "managed") {
-      const login = await (deps.harnessLogin ?? detectHarnessLogin)(exec);
-      if (login && login !== config.hindsight.llmProvider) {
-        config = { ...config, hindsight: { ...config.hindsight, llmProvider: login } };
-        writeConfig(paths, config);
-        say(`memory model: ${login === "claude-code" ? "Claude Code sign-in" : "Codex sign-in"}`);
-      }
-    }
-  }
+  if (interactive) config = (await harnessStep(config)).config;
+  else if (!(await (deps.harnessLogin ?? detectHarnessLogin)(exec))) say(`No harness is signed in, so agents cannot run yet. Run ${pc.cyan("hindsight-os onboard")} in a terminal, or sign in from the web app.`);
   if (config.hindsight.mode === "managed") say(pc.dim("The memory service downloads several GB on its first start; later starts take seconds."));
 
   // The service runs a managed copy, never an npx cache path.
