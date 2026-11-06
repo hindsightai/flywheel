@@ -739,7 +739,8 @@ Also modify `apps/server/src/services/tasks.ts` (`:315` look-back, `:510` and `s
 - a merge moves the work product to Published through `moveByServer`, sets `sentOutAt`, closes the task and removes the clone.
 - a work product that is cancelled removes the clone. A send-back that cancels one task does not.
 - a pull request closed with no merge sends the work product back to Review, with the last comment, closes the task and removes the clone.
-- a linked person's comment wakes the engineer once, and the next poll does not wake it again.
+- a linked person's comment wakes the engineer once, and the next poll does not wake it again. This holds for each of the three kinds: an inline comment (`listReviewComments`), a general comment (`listIssueComments`) and a review's summary (`listPullRequestReviews`). `lastCommentId` then holds one value for each kind, or the poll uses a time, so change the column in this task if one id cannot do it.
+- removing a function closes its open pull requests on GitHub before `function-removal.ts:241` deletes the work products. Otherwise the pull request and its branch stay on GitHub with no row.
 - a bot's comment and an unlinked person's comment wake nobody.
 - comment text reaches the task marked untrusted.
 - a failed check wakes the engineer. The fourth failure in a row on one commit does not. A new commit starts the count again.
