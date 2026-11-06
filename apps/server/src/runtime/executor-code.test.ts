@@ -1,10 +1,11 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
-import { agents, agentTaskSessions, newId, pipelineStages, pullRequests, tasks } from "@hindsight-os/db";
+import { agents, agentTaskSessions, newId, pipelineStages, pullRequests, runs, tasks } from "@hindsight-os/db";
 import { aClone, aCodeRepository, aCodeWorkProduct, commitIn, giveCodeAccess, git, nameRepository, type CodeRepository } from "../test/code-repository";
-import { createTestContext, type TestContext } from "../test/harness";
+import { GitError } from "../services/git-run";
+import { createTestContext, silentLog, type TestContext } from "../test/harness";
 import { aSandboxEnvironment, createTask, lastRun, wakesFor } from "../test/fixtures";
 import { agentWorkDir } from "./workdir";
 
@@ -255,5 +256,88 @@ describe("the executor prepares the clone", () => {
     await ctx.runtime.runs.setSession(run.id, SESSION, "fake-1");
     await ctx.runtime.recovery.reconcileOrphans();
     expect((await sessionRow())!.cwd).toBe("/kept");
+  });
+});
+
+describe("a cancel and a prepare", () => {
+  /** The prepare asks for the token. This holds it there until the run's cancel poll has seen the cancel. */
+  const cancelDuringPrepare = (outcome: "fail" | "pass") => {
+    const real = ctx.services.pullRequests.repositoryForRun;
+    return vi.spyOn(ctx.services.pullRequests, "repositoryForRun").mockImplementation(async (companyId, repositoryId) => {
+      await ctx.db.update(runs).set({ cancelRequestedAt: new Date() }).where(eq(runs.companyId, companyId));
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      if (outcome === "fail") throw new Error("the prepare failed");
+      return real(companyId, repositoryId);
+    });
+  };
+  const wakesAfter = async () => (await ctx.db.select().from(runs).where(eq(runs.companyId, setup.company.id))).filter((row) => row.status === "scheduled_retry");
+
+  it.each(["fail", "pass"] as const)("a cancel during a prepare that would %s ends as cancelled, with no retry and no adapter", async (outcome) => {
+    const spy = cancelDuringPrepare(outcome);
+    try {
+      await drive();
+      expect(await lastRun(ctx, setup.company.id)).toMatchObject({ failureCode: "cancelled" });
+      expect(await wakesAfter()).toHaveLength(0);
+      expect(ctx.fakeAdapter.calls).toHaveLength(0);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("a secret in the text of a git error reaches no log line of a prepare", async () => {
+    const secret = "ghs_known_secret_value";
+    const spy = vi.spyOn(ctx.services.pullRequests, "repositoryForRun").mockRejectedValue(new GitError(["fetch"], `fatal: https://x-access-token:${secret}@github.com/acme/site`));
+    const lines: string[] = [];
+    const logs = (["info", "warn", "error", "debug"] as const).map((level) => vi.spyOn(silentLog, level).mockImplementation((...args: unknown[]) => void lines.push(JSON.stringify(args))));
+    try {
+      await drive();
+      expect(lines.some((line) => line.includes("a clone could not be prepared"))).toBe(true);
+      expect(lines.join("\n")).not.toContain(secret);
+      const run = await lastRun(ctx, setup.company.id);
+      expect(JSON.stringify(run)).not.toContain(secret);
+    } finally {
+      spy.mockRestore();
+      for (const log of logs) log.mockRestore();
+    }
+  });
+});
+
+describe("M9 and M10: the prepare", () => {
+  it("M9: a clone of another repository fails with a code that does not retry, and a true sentence", async () => {
+    const marker = join(agentWorkDir({ instanceDir, companyId: setup.company.id, taskId: `wp-${setup.workProduct.id}` }), ".clone-ready");
+    await aClone({ instanceDir }, setup.company.id, setup.workProduct.id, repository);
+    writeFileSync(marker, "someone/else");
+    await drive();
+    expect(await lastRun(ctx, setup.company.id)).toMatchObject({ status: "failed", failureCode: "coding_other_repository" });
+    expect((await lastRun(ctx, setup.company.id)).failureMessage).toContain("clone holds another repository");
+    expect((await taskRow()).blockedReasonCode).toBe("coding_other_repository");
+    expect(ctx.fakeAdapter.calls).toHaveLength(0);
+  });
+
+  it("M10: a prepare touches the clock the watchdog reads, also when the run prints nothing", async () => {
+    const seen: Array<Date | null> = [];
+    const real = ctx.services.pullRequests.repositoryForRun;
+    const spy = vi.spyOn(ctx.services.pullRequests, "repositoryForRun").mockImplementation(async (companyId, repositoryId) => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      seen.push((await ctx.db.select().from(runs).where(eq(runs.companyId, companyId)))[0]!.lastOutputAt);
+      return real(companyId, repositoryId);
+    });
+    try {
+      await drive();
+    } finally {
+      spy.mockRestore();
+    }
+    expect(seen[0]).toBeInstanceOf(Date);
+  });
+});
+
+describe("a run with no repository", () => {
+  it("a waiting party changes nothing: the task still gets the sentence that nothing is next", async () => {
+    await nameRepository(ctx, setup.task.id, null);
+    await ctx.db.update(tasks).set({ waitingOn: "A supplier", waitingSince: new Date() }).where(eq(tasks.id, setup.task.id));
+    ctx.fakeAdapter.behave({ script: [{ method: "POST", path: `/api/v1/companies/${setup.company.id}/tasks/${setup.task.id}/comments`, body: { body: "A note." } }] });
+    await drive();
+    expect((await lastRun(ctx, setup.company.id)).outcome).toBe("advanced");
+    expect((await taskRow()).blockedReasonCode).toBe("awaiting_reply");
   });
 });

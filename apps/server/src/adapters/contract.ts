@@ -52,7 +52,7 @@ export interface AdapterExecutionContext {
  * This union is narrower than the shared `FailureCode`: `deadline`, `orphaned` and `watchdog_killed` are the
  * runtime's own verdicts and are never an adapter's.
  */
-export type AdapterFailureCode = "adapter_failed" | "auth_required" | "provider_quota" | "transient_upstream" | "environment_unavailable" | "coding_needs_local" | "coding_needs_work_product" | "configuration" | "setup_invalid" | "max_turns" | "cancelled";
+export type AdapterFailureCode = "adapter_failed" | "auth_required" | "provider_quota" | "transient_upstream" | "environment_unavailable" | "coding_needs_local" | "coding_needs_work_product" | "coding_other_repository" | "configuration" | "setup_invalid" | "max_turns" | "cancelled";
 
 export interface AdapterExecutionResult {
   exitCode: number | null;

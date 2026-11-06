@@ -27,7 +27,7 @@ import type { AgentKeyService } from "../services/agent-keys";
 import type { AgentService } from "../services/agents";
 import type { BlockerService } from "../services/blockers";
 import type { EnvironmentService, Placement } from "../services/environments";
-import { prepareClone } from "../services/code-workspaces";
+import { CloneOfOtherRepository, prepareClone } from "../services/code-workspaces";
 import { RUN_RESOLVED_CODES, type GovernanceBlockers } from "../services/governance-blockers";
 import { prepareFailure, type PullRequestService } from "../services/pull-requests";
 import type { SecretsService } from "../services/secrets";
@@ -103,6 +103,7 @@ export async function loadHarnessSecrets(secrets: Pick<SecretsService, "readValu
 
 export const MAX_CONTINUATIONS = 2;
 const FINALIZE_DEADLINE_MS = 60_000;
+const PREPARE_BEAT_MS = 60_000;
 const CANCEL_POLL_MS = 200;
 const PATCH_KINDS = new Set(["status_changed", "assigned", "priority_changed", "parent_changed"]);
 
@@ -218,13 +219,27 @@ export function createExecutor(deps: ExecutorDeps) {
       }
       let cloneCwd: string | null = null;
       if (repositoryId && built.task?.workProductId) {
+        // A prepare prints nothing, and a first fetch can take many minutes. The watchdog must not read that as silence.
+        const stillPreparing = () => void updateRun(db, runId, { lastOutputAt: new Date() }).catch(() => undefined);
+        stillPreparing();
+        const beat = setInterval(stillPreparing, PREPARE_BEAT_MS);
+        beat.unref();
         try {
           const { repository, token } = await deps.pullRequests.repositoryForRun(run.companyId, repositoryId);
-          cloneCwd = (await prepareClone({ instanceDir: deps.config.instanceDir, companyId: run.companyId, workProductId: built.task.workProductId, agentName: agent.name, repository, token })).cwd;
+          cloneCwd = (await prepareClone({ instanceDir: deps.config.instanceDir, companyId: run.companyId, workProductId: built.task.workProductId, agentName: agent.name, repository, token, signal: controller.signal })).cwd;
         } catch (err) {
           // Only the class is logged. The text of a git error can hold a URL. The adapter is never reached.
           log.warn("a clone could not be prepared", { runId, kind: err instanceof Error ? err.constructor.name : "unknown" });
-          await finalize(runId, failed("environment_unavailable", prepareFailure(err)), producedOutput, false, environmentName);
+          const code = err instanceof CloneOfOtherRepository ? "coding_other_repository" : "environment_unavailable";
+          await finalize(runId, failed(code, prepareFailure(err)), producedOutput, controller.signal.aborted, environmentName);
+          return;
+        } finally {
+          clearInterval(beat);
+          stillPreparing();
+        }
+        // A cancel can land after the last git command. The adapter is never reached.
+        if (controller.signal.aborted) {
+          await finalize(runId, failed("environment_unavailable", "A person cancelled the run during its prepare."), producedOutput, true, environmentName);
           return;
         }
       }
@@ -265,7 +280,7 @@ export function createExecutor(deps: ExecutorDeps) {
       });
       // The session holds this charter after the run: a new session got it first, and a resume got it when it changed.
       // `finalize` has no `defaultCwd`, so the directory the run used goes with the result.
-      const result = { ...executed, result: { ...executed.result, systemPromptHash, cwd: defaultCwd } };
+      const result = { ...executed, result: { ...executed.result, systemPromptHash, ...(cloneCwd ? { cwd: cloneCwd } : {}) } };
       // The deadline is now + 60 s once the provider has settled; finalize must commit before it.
       await deps.runs.setDeadline(runId, new Date(Date.now() + FINALIZE_DEADLINE_MS));
       await finalize(runId, result, producedOutput, controller.signal.aborted, environmentName);
@@ -562,7 +577,7 @@ export function createExecutor(deps: ExecutorDeps) {
         // times in a row… change its setup", and neither clause is true of a restart: the agent did not fail and
         // its setup is not the reason. The operator sent to the agent page finds nothing there to change.
         const cause: BlockedReasonCode =
-          failureCode === "coding_needs_local" || failureCode === "coding_needs_work_product" ? failureCode : failureCode === "setup_invalid" ? setupCause : plan.reason === "orphan_once" ? "restart_stopped" : plan.reason === "exhausted" ? "retry_exhausted" : failureCode === "configuration" ? "no_harness" : "run_incomplete";
+          failureCode === "coding_needs_local" || failureCode === "coding_needs_work_product" || failureCode === "coding_other_repository" ? failureCode : failureCode === "setup_invalid" ? setupCause : plan.reason === "orphan_once" ? "restart_stopped" : plan.reason === "exhausted" ? "retry_exhausted" : failureCode === "configuration" ? "no_harness" : "run_incomplete";
         if (task) await deps.blockers.block(null, { companyId: run.companyId, taskId: task.id, cause, params: { agent: agent.name, ...detailParam(result.failureMessage), attempts: run.attempt }, runId });
         // A harness that cannot start is a setup problem, not an agent error: the agent card says "Choose how it runs" and no error has to be cleared.
         if (failureCode === "configuration") await deps.blockers.blockAgent(null, { companyId: run.companyId, agentId: agent.id, cause: "no_harness", params: { agent: agent.name, ...detailParam(result.failureMessage) }, mirrorToTasks: true });
@@ -593,8 +608,8 @@ export function createExecutor(deps: ExecutorDeps) {
     if (!fresh || fresh.status === "done" || fresh.status === "cancelled") return;
     if (fresh.assigneeKind !== "agent" || fresh.assigneeId !== agent.id) return;
     if (fresh.blockedReasonCode) return;
-    // The task names who holds the work, such as a pull request on GitHub. The person owes nothing here.
-    if (fresh.waitingOn) return;
+    // A task with a repository names who holds the work: its pull request on GitHub. The person owes nothing here.
+    if (fresh.waitingOn && fresh.repositoryId) return;
     if (await findPendingWakeForTask(db, run.companyId, agent.id, task.id)) return;
     await deps.blockers.block(null, { companyId: run.companyId, taskId: task.id, cause: "awaiting_reply", params: { agent: agent.name }, runId: run.id });
   }

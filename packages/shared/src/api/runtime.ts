@@ -177,6 +177,8 @@ export const FailureCode = z.enum([
   "coding_needs_local",
   /** The task names a repository and has no work product, so it has no clone and no branch. */
   "coding_needs_work_product",
+  /** The work product's clone holds another repository than the task names. A retry cannot change that. */
+  "coding_other_repository",
   "configuration",
   "setup_invalid",
   "deadline",
