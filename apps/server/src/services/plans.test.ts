@@ -171,6 +171,20 @@ describe("the lead writes the plan first", () => {
     expect(planTask!.description).toContain("Where sellers read (kind team-chat): Publish the card where the people who sell will see it.");
   });
 
+  it("says that a person picks a repository, only for a home that accepts one", async () => {
+    const sentence = "A person picks the repository. Do not pick one, and do not wait for the pick.";
+    const description = async (key: string, name: string, variables: Record<string, string>) => {
+      const made = await ctx.services.solutions.instantiate(companyId, key, { name, variables, harness: { kind: "fake", model: null } }, { kind: "user", id: ctx.operator.id });
+      await settleSetup(ctx, companyId, made.businessFunctionId);
+      const rows = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.businessFunctionId, made.businessFunctionId), eq(tasks.title, PLAN_TASK_TITLE)));
+      return rows[0]!.description;
+    };
+    expect(await description(WATCH_COMPETITORS.key, "Battlecards", {})).not.toContain(sentence);
+    const seo = await description("automate-seo-strategy", "Search", { team_name: "Search team" });
+    expect(seo).toContain("(kind website or code)");
+    expect(seo).toContain(sentence);
+  }, 60_000);
+
   /**
    * Spec sections 7.1 and 8: make do, and suggest, never ask. A browser walk saw the lead ask the person which
    * system they publish with. With no tool of a kind, the home is "handed over" and the lead suggests the tool.

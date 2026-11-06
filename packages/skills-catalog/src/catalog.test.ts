@@ -153,6 +153,12 @@ describe("the shipped skills", () => {
   });
 
   /** Part 9, Task 9.2: the lead writes the plan first. Every entry gives its lead the skill that teaches how. */
+  it("teach the lead that a person picks a repository, and name no product", () => {
+    const body = shippedSkills().find((candidate) => candidate.slug === "writing-a-plan")!.files[0]!.body;
+    expect(body).toContain("A person picks the repository. Do not pick one, and do not wait for the pick.");
+    expect(body).not.toMatch(/\b(GitHub|GitLab|Bitbucket)\b/);
+  });
+
   it("give writing-a-plan to the lead of every catalog entry, and to nobody else", () => {
     for (const solution of Object.values(SOLUTIONS)) {
       const lead = solution.roles.find((role) => role.lead)?.key;
@@ -165,7 +171,7 @@ describe("the shipped skills", () => {
   /** The skill teaches the method. It holds no plan, no domain and no sample an agent could copy. */
   it("teach writing a plan as a method, step by step, with no sample to copy and no domain", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "writing-a-plan")!;
-    expect(String(skill.frontmatter.version)).toBe("8");
+    expect(String(skill.frontmatter.version)).toBe("9");
     const body = skill.files[0]!.body;
     for (const step of ["## 1. Find the measure", "## 2. Break the measure into the measures that multiply into it", "## 3. Choose a process for each measure", "## 4. Name the team", "## 5. Name what you do not know", "## 6. Say what good looks like", "## 7. Say where the work is delivered", "## 8. Propose the rules", "## 9. Ask the person to accept the plan", "## 10. Open the work"]) expect(body).toContain(step);
     for (const tool of ["write_plan", "request_plan_approval", "propose_rule", "hire_agent", "create_task", "create_work_product", "list_connections", "suggest_connection", "hand_over"]) expect(body).toContain(tool);
@@ -242,7 +248,7 @@ describe("the shipped skills", () => {
    */
   it("teach the lead to learn each subject before it files the subject's task, and to name what to probe", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "writing-a-plan")!;
-    expect(String(skill.frontmatter.version)).toBe("8");
+    expect(String(skill.frontmatter.version)).toBe("9");
     const body = skill.files[0]!.body;
     expect(body).toContain("### One task for each subject");
     expect(body).toContain("learn what is particular about it");
