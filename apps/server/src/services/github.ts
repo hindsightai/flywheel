@@ -568,9 +568,9 @@ export function createGithubClient(deps: { fetch?: typeof fetch; now?: () => Dat
       const deployments = await call<Array<{ id?: number; environment?: string }>>(`${repoPath(owner, repo)}/deployments?sha=${encodeURIComponent(sha)}&per_page=1`, { method: "GET", authorization });
       const newest = deployments?.[0];
       if (!newest || newest.id === undefined) return null;
-      const statuses = await call<Array<{ state?: string; environment_url?: string | null; target_url?: string | null }>>(`${repoPath(owner, repo)}/deployments/${newest.id}/statuses?per_page=1`, { method: "GET", authorization });
+      const statuses = await call<Array<{ state?: string; environment_url?: string | null }>>(`${repoPath(owner, repo)}/deployments/${newest.id}/statuses?per_page=1`, { method: "GET", authorization });
       const status = statuses?.[0];
-      return { id: String(newest.id), environment: newest.environment ?? "", state: status?.state ?? null, url: status?.environment_url || status?.target_url || null };
+      return { id: String(newest.id), environment: newest.environment ?? "", state: status?.state ?? null, url: status?.environment_url || null };
     },
 
     async replyToReviewComment({ app, installationId, owner, repo, pullNumber, commentId, body }) {

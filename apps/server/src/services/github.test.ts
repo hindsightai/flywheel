@@ -143,12 +143,12 @@ describe("the GitHub client, code calls", () => {
     await expect(createGithubClient({ fetch }).getPullRequest({ ...base, pullNumber: 5 })).rejects.toMatchObject({ status: 504, githubCode: "timeout" });
   });
 
-  it("latestDeployment falls back to target_url when the host sets no environment_url", async () => {
+  it("latestDeployment ignores target_url, because GitHub documents it as a log link", async () => {
     const { fetch } = fakeFetch([
       ["/deployments/42/statuses", [{ state: "success", target_url: "https://t.example.com" }]],
       ["/deployments?", [{ id: 42, environment: "Preview" }]],
     ]);
-    expect((await createGithubClient({ fetch }).latestDeployment({ ...base, sha: "abc" }))!.url).toBe("https://t.example.com");
+    expect((await createGithubClient({ fetch }).latestDeployment({ ...base, sha: "abc" }))!.url).toBeNull();
   });
 
   it("listCheckRuns reads name, status and conclusion for the commit", async () => {
