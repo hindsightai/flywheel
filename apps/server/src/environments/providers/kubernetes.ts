@@ -102,7 +102,7 @@ export const KUBERNETES_CONFIG_FIELDS: EnvironmentConfigField[] = [
     derivedSecretKey: KUBERNETES_TOKEN_KEY,
     hint: "From kubectl create token, for a Service Account allowed to create Jobs and Secrets in that namespace.",
   },
-  { key: "image", label: "Image", kind: "text", required: true, default: DEFAULT_IMAGE, hint: "Runs as uid 1000 with a read-only root. Needs sh and mkdir on its PATH, plus whatever the command itself needs." },
+  { key: "image", label: "Image", kind: "text", required: true, default: DEFAULT_IMAGE, hint: "Must work as uid 1000 with a read-only root. Needs sh and mkdir on its PATH, plus whatever the command itself needs." },
   { key: "imagePullSecrets", label: "Image pull secrets", kind: "stringList", required: false, hint: "Names of secrets that already exist in the namespace." },
   { key: "cpu", label: "CPU", kind: "text", required: false, default: DEFAULT_CPU, hint: "A Kubernetes quantity, asked for and capped at the same value." },
   { key: "memory", label: "Memory", kind: "text", required: false, default: DEFAULT_MEMORY, hint: "A Kubernetes quantity, asked for and capped at the same value." },
@@ -116,7 +116,7 @@ export const KUBERNETES_CONFIG_FIELDS: EnvironmentConfigField[] = [
     hint: "Added to each command's own ceiling, because the cluster's deadline starts before the image is pulled.",
   },
   { key: "serviceAccountName", label: "Service account name", kind: "text", required: false, hint: "The pod's identity, if the namespace wants one." },
-  { key: "runtimeClassName", label: "Runtime class name", kind: "text", required: false, hint: "The RuntimeClass for agent pods, for example gvisor. It must already exist in the cluster." },
+  { key: "runtimeClassName", label: "Runtime class name", kind: "text", required: false, hint: "The RuntimeClass for command pods, for example gvisor. It must already exist in the cluster." },
   {
     key: "browserImage",
     label: "Browser image",
@@ -435,8 +435,7 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
                 command: ["sh", `${SCRIPT_DIR}/${SCRIPT_KEY}`],
                 securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } },
                 volumeMounts: [{ name: "script", mountPath: SCRIPT_DIR, readOnly: true }, ...writable.map((volume) => ({ name: volume.name, mountPath: volume.path }))],
-                // Both, deliberately. The kubelet creates `workingDir`, and the script's `mkdir -p` does not
-                // depend on that being true of every runtime — and the default image has no /workspace at all.
+                // The `work` volume is mounted at this path, so the directory exists before the script's `mkdir -p`.
                 workingDir: cwd,
                 // No secret value goes here: `kubectl describe pod` prints a container's env. The script in the
                 // Secret carries the command's environment, as `exec env K=V`.
@@ -663,8 +662,8 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
           {
             name: BROWSER_CONTAINER_NAME,
             image: settings.browserImage,
-            // Unlike a Job's, this env is not empty: the relay's bearer token has to reach the container somehow,
-            // and the manifest is the only channel a Pod create has. A session's pod gets it by value — it guards
+            // Unlike a Job's, this env holds a secret value: the relay's bearer token has to reach the container
+            // somehow, and the manifest is the only channel a Pod create has. A session's pod gets it by value: it guards
             // one pod for the life of one session and nothing else, and `kubectl describe pod` showing it is the
             // cost accepted; a pool pod gets it from the pool Secret, see `ensureBrowserPool` for why.
             env: [env],
