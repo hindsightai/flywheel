@@ -6,7 +6,7 @@ import { createSecretBox, newId } from "@hindsight-os/db";
 import { tempHome } from "../test/helpers";
 import { defaultConfig } from "./config";
 import { instancePaths } from "./home";
-import { chooseMemoryProvider, createSecretReader, credentialSignal, resolveMemoryCredential, watchCredentialSignal } from "./memory-credential";
+import { chooseMemoryProvider, createSecretReader, credentialSignal, memoryHasModel, resolveMemoryCredential, watchCredentialSignal } from "./memory-credential";
 import { migrateAndSeed } from "./migrate";
 import { findFreePort } from "./ports";
 import { EmbeddedCluster } from "./postgres";
@@ -83,4 +83,15 @@ test("the supervisor opens the sign-in the wizard stored, with the key the serve
   } finally {
     await cluster.stop();
   }
+});
+
+test("the memory service waits only when its provider needs a key and has none", () => {
+  assert.equal(memoryHasModel({ provider: "openai", env: {} }, {}), false);
+  assert.equal(memoryHasModel({ provider: "gemini", env: {} }, {}), false);
+  assert.equal(memoryHasModel({ provider: "openai", env: { OPENAI_API_KEY: "k" } }, {}), true);
+  assert.equal(memoryHasModel({ provider: "openai", env: {} }, { OPENAI_API_KEY: "k" }), true);
+  assert.equal(memoryHasModel({ provider: "openai", env: {} }, { HINDSIGHT_API_LLM_API_KEY: "k" }), true);
+  assert.equal(memoryHasModel({ provider: "claude-code", env: {} }, {}), true);
+  assert.equal(memoryHasModel({ provider: "openai-codex", env: {} }, {}), true);
+  assert.equal(memoryHasModel({ provider: "ollama", env: {} }, {}), true);
 });

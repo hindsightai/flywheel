@@ -27,6 +27,15 @@ test("restarts a child that exits and gives up after the restart budget", async 
   await sup.stop();
 });
 
+test("add starts one more child after the others, and stop still covers it", async () => {
+  const sup = new Supervisor({ log: () => {} });
+  await sup.start([sleeper("web")]);
+  await sup.add(sleeper("memory"));
+  assert.deepEqual(sup.status().map((c) => [c.name, c.state]), [["web", "running"], ["memory", "running"]]);
+  await sup.stop();
+  assert.deepEqual(sup.status().map((c) => c.state), ["stopped", "stopped"]);
+});
+
 test("a child whose readiness check never passes fails start()", async () => {
   const sup = new Supervisor({ log: () => {} });
   const never: ChildSpec = { ...sleeper("never"), ready: async () => false, readyTimeoutMs: 200 };

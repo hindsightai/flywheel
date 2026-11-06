@@ -46,6 +46,17 @@ export interface MemoryCredential {
   env: Record<string, string>;
 }
 
+/**
+ * Whether the memory service can start. It refuses to start with no model. A provider that signs in from the user's home
+ * or needs no credential cannot be checked from here, so it counts as ready.
+ */
+export function memoryHasModel(credential: MemoryCredential, env: NodeJS.ProcessEnv): boolean {
+  if (credential.provider === "claude-code") return true;
+  const key = PROVIDER_SECRET_KEY[credential.provider];
+  if (key === null) return true;
+  return Boolean(credential.env[key] || env[key] || env.HINDSIGHT_API_LLM_API_KEY);
+}
+
 export interface SecretReader {
   keys(): Promise<string[]>;
   value(key: string): Promise<string | null>;

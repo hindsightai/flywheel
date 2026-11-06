@@ -140,6 +140,14 @@ export class Supervisor extends EventEmitter {
     throw new Error(`${managed.spec.name} was not ready within ${timeout / 1000}s`);
   }
 
+  /** Starts one more child after the others are up, and waits until it is ready. */
+  async add(spec: ChildSpec): Promise<void> {
+    const managed: Managed = { spec, child: null, state: "starting", restarts: 0, restartTimes: [], lastExitCode: null };
+    this.children.push(managed);
+    this.spawn(managed);
+    await this.awaitReady(managed);
+  }
+
   /**
    * Replaces one running child, optionally with a new environment: what a sign-in captured after the stack is up
    * needs, since a process reads its environment once. It is not a crash, so it costs nothing from the restart
