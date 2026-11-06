@@ -141,7 +141,7 @@ API key, harness secrets and the prompt. The provider does these things:
 4. When the command ends, the provider deletes the Secret and the Job.
 
 The pod can start before the Secret exists. The kubelet retries the mount. The gap between the two creates was 5
-to 13 ms on k3s v1.33.5. With the image already on the node, the command started about 450 ms after the Job create. A Job whose Secret create
+to 17 ms on k3s v1.33.5. With the image already on the node, the command started about 450 ms after the Job create. A Job whose Secret create
 fails is deleted, and the command gets a start failure. A server that stops during a command leaves both objects.
 The cluster then removes the Job after its TTL, and garbage collection removes the Secret.
 
