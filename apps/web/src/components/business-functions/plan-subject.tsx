@@ -3,7 +3,6 @@
 import { useId, useState } from "react";
 import { useTranslations } from "next-intl";
 import type { ApprovalSubject } from "@hindsight-os/shared";
-import { Card } from "@hindsight-os/ui";
 import { useRevisions } from "@/lib/api/documents";
 import { planSections } from "@/lib/plan-sections";
 import { useCompany } from "@/components/company-context";
@@ -40,7 +39,8 @@ export function PlanSubject({ subject, act = null }: { subject: PlanSubjectData;
   );
 
   return (
-    <Card className="flex flex-col gap-3 p-[17px]" data-testid="plan-subject">
+    // No card of its own: the panel or the request card around it is the surface, and a card in a card is noise.
+    <div className="flex min-w-0 flex-col gap-3" data-testid="plan-subject">
       <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
         <div className="flex min-w-0 flex-col gap-0.5">
           <h3 className="text-[13px] font-semibold text-foreground">{t("subjectTitle", { n: subject.revisionNumber })}</h3>
@@ -63,7 +63,7 @@ export function PlanSubject({ subject, act = null }: { subject: PlanSubjectData;
         </p>
       ) : null}
       {changes ? <PlanChangesView testId="plan-subject-diff" body={subject.body} previous={subject.previousBody!} /> : <PlanBody body={subject.body} />}
-    </Card>
+    </div>
   );
 }
 
@@ -80,8 +80,9 @@ function PlanBody({ body }: { body: string }) {
   return (
     <div className="flex flex-col gap-4">
       {named.length >= 3 ? (
-        <nav aria-label={t("headingsIndex")} className="sticky top-12 z-10 -mx-[17px] border-y border-border bg-card/95 px-[17px] py-1.5 backdrop-blur">
-          <ul className="flex gap-1 overflow-x-auto whitespace-nowrap [scrollbar-width:none]">
+        <nav aria-label={t("headingsIndex")} className="sticky top-12 z-10 border-y border-border bg-card/95 py-1.5 backdrop-blur">
+          {/* The fade at the right edge says the row scrolls when the headings do not fit. */}
+          <ul className="flex gap-1 overflow-x-auto whitespace-nowrap [mask-image:linear-gradient(to_right,black_88%,transparent)] [scrollbar-width:none]">
             {named.map((section) => (
               <li key={section.id}>
                 <a href={`#${section.id}`} className="block rounded-md px-2 py-1 text-[12px] text-muted-foreground hover:bg-accent hover:text-foreground">

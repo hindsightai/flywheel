@@ -50,7 +50,7 @@ import { ErrorState } from "@/components/error-state";
 import { PageSkeleton } from "@/components/page-skeleton";
 import { PriorityBadge, TaskStatusBadge } from "@/components/task-status-badge";
 import { TaskAttachments } from "@/components/tasks/task-attachments";
-import { DocumentDecisionBar } from "@/components/tasks/document-decision-bar";
+import { DECISION_APPROVE_ID, DocumentDecisionBar } from "@/components/tasks/document-decision-bar";
 import { TaskBrowserPanel } from "@/components/tasks/task-browser-panel";
 import { TaskConversation } from "@/components/tasks/task-conversation";
 import { SubtasksTab } from "@/components/tasks/subtasks-tab";
@@ -140,6 +140,8 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
   // The right column sticks under the 56 px header, or with its foot at the window's foot when it is taller. One scrollbar.
   const sideRef = useRef<HTMLDivElement>(null);
   const sideTop = useStickyTop(sideRef, 56, 16);
+  const mainRef = useRef<HTMLDivElement>(null);
+  const mainTop = useStickyTop(mainRef, 56, readFirst ? 88 : 16);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const remove = useDeleteTask(companyId, task.id, task.identifier);
   const { mutate: markRead } = useMarkTaskRead(companyId);
@@ -169,6 +171,12 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
 
   return (
     <PageContainer className={readFirst ? "min-h-full" : undefined}>
+      {/* The decision bar is last on the page. A keyboard reaches it from here in one step. */}
+      {readFirst ? (
+        <button type="button" onClick={() => document.getElementById(DECISION_APPROVE_ID)?.focus()} className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-2 focus:z-50 focus:rounded-md focus:bg-card focus:px-3 focus:py-2 focus:text-[13px] focus:font-medium focus:shadow-md">
+          {t("goToDecision")}
+        </button>
+      ) : null}
       <PageHeader
         title={tn("tasks")}
         titleHref={`/c/${slug}/tasks`}
@@ -268,7 +276,11 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
       </div>
 
       <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
-        <div className="flex min-w-0 flex-1 flex-col gap-6">
+        {/*
+          While a document is open, the thread stays in view beside it. A long plan left an empty column on the left at
+          1280 px. The foot keeps clear of the decision bar.
+        */}
+        <div ref={mainRef} style={panel === "documents" ? { top: mainTop } : undefined} className={cn("flex min-w-0 flex-1 flex-col gap-6", panel === "documents" && "lg:sticky")}>
           {/* Part 8: the steps under this task, with who holds each and where it is. The rail's tab shows the same. */}
           {task.children.length > 0 ? (
             <section aria-labelledby="task-children-heading" className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3">

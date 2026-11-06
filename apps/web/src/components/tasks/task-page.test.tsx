@@ -671,6 +671,26 @@ describe("TaskPage", () => {
       expect(within(subject).getByRole("heading", { name: "The team" })).toBeInTheDocument();
     });
 
+    it("lets a keyboard reach Accept the plan from the top of the page in one step", async () => {
+      mockFetch(routes());
+      const user = userEvent.setup();
+      open();
+      await screen.findByTestId("plan-subject");
+      await user.click(screen.getByRole("button", { name: "Go to the decision" }));
+      expect(within(screen.getByTestId("decision-bar")).getByRole("button", { name: "Accept the plan" })).toHaveFocus();
+    });
+
+    it("drops the hire line while the note is open, so the note covers less of the plan", async () => {
+      mockFetch(routes());
+      const user = userEvent.setup();
+      open();
+      const bar = await screen.findByTestId("decision-bar");
+      await within(bar).findByText(/Next the team lead hires/);
+      await user.click(within(bar).getByRole("button", { name: "Ask for a change" }));
+      expect(within(bar).queryByText(/Next the team lead hires/)).toBeNull();
+      expect(within(bar).getByRole("textbox", { name: "What to change" })).toHaveAttribute("rows", "2");
+    });
+
     it("shows the revision the request asks about, and no second copy of the buttons", async () => {
       mockFetch(routes());
       open();

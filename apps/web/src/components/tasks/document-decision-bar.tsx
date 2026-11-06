@@ -34,6 +34,9 @@ function usePlanDetail(requested: RequestedDocument, companyId: string): string 
   return `${revision} ${hires} ${held ? t("eachHireAsks") : t("noRuleAsks")}`;
 }
 
+/** The id of the bar's approve button. The task page's skip link moves the focus to it. */
+export const DECISION_APPROVE_ID = "decision-approve";
+
 /**
  * The one answer surface of a request to read a document, such as a plan. The person reads the document in the
  * documents panel, and this bar holds the foot of the window. The thread draws no form for this request.
@@ -68,6 +71,7 @@ export function DocumentDecisionBar({
       title={request.title}
       detail={detail ?? undefined}
       approveLabel={isPlan ? t("acceptThePlan") : t("approve")}
+      approveId={DECISION_APPROVE_ID}
       busy={accept.isPending || change.isPending}
       onApprove={() => accept.mutate({ interactionId: request.id, body: {} }, { onSuccess: () => after(request.id, t("approvedToast", { title: request.title })) })}
       onAskForAChange={(note) => change.mutate({ interactionId: request.id, body: { note } }, { onSuccess: () => after(request.id, t("changeToast", { title: request.title })) })}

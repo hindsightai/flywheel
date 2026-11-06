@@ -746,6 +746,7 @@
     "tabDocuments": "Documents",
     "closeDocuments": "Close the document panel",
     "waitingOnYou": "Waiting on you",
+    "goToDecision": "Go to the decision",
     "storedStatus": "The task status is {status}. A request on it waits for you.",
     "tabFiles": "Files",
     "tabBrowser": "Browser",
