@@ -610,7 +610,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
      */
     async wouldHoldForApproval(tx: Executor, task: Pick<TaskRow, "id" | "companyId" | "workProductId">): Promise<boolean> {
       const step = await nextAfterDone(tx, task);
-      return step !== null && step.type.isDeliverable && (isTerminal(step.graph, step.next) || step.next.advancedByServer);
+      return step !== null && (step.next.advancedByServer || (step.type.isDeliverable && isTerminal(step.graph, step.next)));
     },
 
     /** True when this task belongs to a stage with `advancedByServer`, so no done can close it. */

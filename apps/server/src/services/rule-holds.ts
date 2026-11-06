@@ -319,7 +319,7 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
    * and answers the refusal after its transaction commits.
    */
   async function guardTaskWithin(tx: Executor, companyId: string, task: TaskRow, actor: RequestActor | null): Promise<TaskHold | null> {
-    if (actor?.kind !== "agent" || !task.businessFunctionId || !task.workProductId) return null;
+    if (actor?.kind !== "agent" || !task.workProductId) return null;
     // Only a done that sends a work product out is held. Other work stays inside the organization.
     if (!(await deps.workProducts.wouldHoldForApproval(tx, task))) return null;
     const [type] = await tx
@@ -330,6 +330,7 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
       .limit(1);
     const label = type?.label ?? null;
     if (!(await deps.workProducts.wouldSendOut(tx, task))) return holdOnPreview(tx, companyId, task, label, actor);
+    if (!task.businessFunctionId) return null;
     const rule = await holdOf(tx, companyId, task.businessFunctionId);
     if (!rule) return null;
     // A second try waits for the request the first opened. Two requests for one act ask the person twice.

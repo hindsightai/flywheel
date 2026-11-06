@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, isNotNull, isNull, notInArray, or, sql } from "drizzle-orm";
 import { agents, chatEndpoints, newId, pipelineStages, pullRequests, repositories, tasks, workProducts, type Database, type Executor } from "@hindsight-os/db";
-import { SYSTEM_ACTOR, type AgentPullRequest, type PullRequestComment, type PullRequestOpen, type PullRequestState, type PullRequestSummary, type PullRequestView } from "@hindsight-os/shared";
+import { SYSTEM_ACTOR, type AgentPullRequest, type PullRequestComment, type PullRequestOpen, type PullRequestState, type PullRequestSummary, type PullRequestView, type SourceTrust } from "@hindsight-os/shared";
 import { DomainError, ConflictError, ForbiddenError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import { mergeMarks } from "../repos/runs";
@@ -113,6 +113,9 @@ const webAddress = (url: string | null): string | null => {
     return null;
   }
 };
+
+/** The stamp on text from GitHub. `bodyForAgent` puts a sentence before it that says it is data. */
+const externalTo = (agentId: string): SourceTrust => ({ state: "external", sourceAgentId: agentId, sourceRunId: null, promotedBy: null, promotedAt: null });
 
 /** GitHub's ids are numbers that outgrow a double, and text sorts 100 before 99. */
 const isNewer = (id: string, seen: string | undefined): boolean => seen === undefined || BigInt(id) > BigInt(seen);
@@ -359,11 +362,11 @@ export function createPullRequestService(deps: PullRequestServiceDeps) {
   }
 
   /** The poll tells the engineer about an event. The sentence goes on the task first, and the wake puts it in the prompt. */
-  async function tellEngineer(row: PullRequestRow, sentence: string, detail: string): Promise<void> {
+  async function tellEngineer(row: PullRequestRow, sentence: string, detail: string, options: { outsideText?: boolean } = {}): Promise<void> {
     const task = await engineerTaskOf(db, row.companyId, row.workProductId);
     if (!task) return;
     try {
-      const comment = deps.comments ? await deps.comments.addComment(row.companyId, task.id, { body: sentence }, SYSTEM_ACTOR, { silent: true }) : null;
+      const comment = deps.comments ? await deps.comments.addComment(row.companyId, task.id, { body: sentence }, SYSTEM_ACTOR, options.outsideText ? { sourceTrust: externalTo(task.assigneeId) } : { silent: true }) : null;
       await wakeWaitingTask(row.companyId, row.workProductId, { detail, ...(comment ? { commentIds: [comment.id] } : {}) });
     } catch (err) {
       log.warn("an event on a pull request reached nobody", { companyId: row.companyId, workProductId: row.workProductId, kind: err instanceof Error ? err.constructor.name : "unknown" });
@@ -403,7 +406,7 @@ export function createPullRequestService(deps: PullRequestServiceDeps) {
         const { userId } = await githubPersonOf(tx, endpoint, { providerAccountId, externalId: comment.authorId, login: comment.login });
         if (!userId || !task || !deps.comments) continue;
         const body = fromGithub(`${comment.heading}\n\n${comment.body}`);
-        const made = await deps.comments.addCommentInTx(tx, row.companyId, task.id, { body }, { kind: "user", id: userId }, { sourceTrust: { state: "external", sourceAgentId: task.assigneeId, sourceRunId: null, promotedBy: null, promotedAt: null } });
+        const made = await deps.comments.addCommentInTx(tx, row.companyId, task.id, { body }, { kind: "user", id: userId }, { sourceTrust: externalTo(task.assigneeId) });
         written.push(made.id);
       }
       await tx.update(pullRequests).set({ lastCommentIds: newest, updatedAt: new Date() }).where(eq(pullRequests.id, row.id));
@@ -446,7 +449,7 @@ export function createPullRequestService(deps: PullRequestServiceDeps) {
     if (taskId && words && deps.comments) {
       const task = moved?.openedTask;
       const reader = task?.assignee?.kind === "agent" ? task.assignee.id : null;
-      if (reader) await db.transaction((tx) => deps.comments!.addCommentInTx(tx, row.companyId, taskId, { body: words.body }, { kind: "user", id: words.userId }, { sourceTrust: { state: "external", sourceAgentId: reader, sourceRunId: null, promotedBy: null, promotedAt: null } }));
+      if (reader) await db.transaction((tx) => deps.comments!.addCommentInTx(tx, row.companyId, taskId, { body: words.body }, { kind: "user", id: words.userId }, { sourceTrust: externalTo(reader) }));
     }
     await write(row.id, { state: "closed", headSha, lastPolledAt: new Date() });
     await dropClone(row.companyId, row.workProductId);
@@ -518,7 +521,8 @@ export function createPullRequestService(deps: PullRequestServiceDeps) {
     await takeInComments(row, endpointRow, repository.installationId, comments);
     // Nobody acts on a preview once the person has approved, so that stage wakes nobody for it.
     if (preview.tell && !inServerStage) await tellEngineer(row, preview.tell.sentence, preview.tell.detail);
-    if (checks.tell) await tellEngineer(row, checks.tell.sentence, checks.tell.detail);
+    // Anybody with access to the repository can name a check, so this sentence holds text from outside.
+    if (checks.tell) await tellEngineer(row, checks.tell.sentence, checks.tell.detail, { outsideText: true });
     liveReads.delete(row.workProductId);
     await removeCloneOfIdleWork(row);
   }

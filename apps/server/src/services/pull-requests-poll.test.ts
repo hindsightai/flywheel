@@ -524,7 +524,8 @@ describe("checks", () => {
     ctx.fakeGithub.checkRuns.push(failing("build"));
     await poll();
     expect(await wakesOf(serverTask.id)).toHaveLength(1);
-    expect((await commentsOf(serverTask.id)).some((row) => row.body.includes("build"))).toBe(true);
+    const said = (await commentsOf(serverTask.id)).find((row) => row.body.includes("build"));
+    expect(said!.sourceTrust).toMatchObject({ state: "external" });
     await poll();
     expect(await wakesOf(serverTask.id)).toHaveLength(1);
   });
