@@ -524,6 +524,30 @@ describe("the kubernetes provider's agent pod", () => {
     expect(r.startFailure).toContain("/run/hos");
   });
 
+  it("omits runtimeClassName when none is set, and sets it on the agent's Job when one is", async () => {
+    expect((await template()).spec).not.toHaveProperty("runtimeClassName");
+    expect((await template(ctx({ runtimeClassName: "gvisor" }))).spec.runtimeClassName).toBe("gvisor");
+    expect((await template(ctx({ runtimeClassName: "" }))).spec).not.toHaveProperty("runtimeClassName");
+  });
+
+  it("declares runtimeClassName as an optional text field with no default", () => {
+    const field = createKubernetesProvider().configFields.find((f) => f.key === "runtimeClassName");
+    expect(field).toMatchObject({ kind: "text", required: false });
+    expect(field).not.toHaveProperty("default");
+  });
+
+  it("accepts a runtimeClassName that is an RFC 1123 DNS subdomain and refuses any other", () => {
+    const base = { apiServerUrl: "https://k8s.test", namespace: "hos", image: "node:24", token: { secretKey: "K8S_API_TOKEN" } };
+    const provider = createKubernetesProvider();
+    for (const good of ["gvisor", "kata-qemu", "runsc.gke.io", "a", "0a", undefined, "", `${"a".repeat(63)}.${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(61)}`]) {
+      expect(provider.validateConfig({ ...base, runtimeClassName: good }), String(good)).toEqual({ ok: true });
+    }
+    for (const bad of ["Gvisor", "-gvisor", "gvisor-", "a..b", ".a", "a.", "under_score", "has space", 5, `${"a".repeat(254)}`]) {
+      const r = provider.validateConfig({ ...base, runtimeClassName: bad });
+      expect(r.ok, String(bad)).toBe(false);
+      expect((r as { errors: string[] }).errors).toEqual(["Runtime class name must be lowercase letters, digits, dashes and dots, 253 characters at most."]);
+    }
+  });
 });
 
 /**

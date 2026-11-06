@@ -71,6 +71,8 @@ const TMP_SIZE_LIMIT = "4Gi";
 const BLOCKED_WAITING_REASONS = new Set(["ImagePullBackOff", "ErrImagePull", "InvalidImageName", "CreateContainerConfigError", "CreateContainerError"]);
 
 const DNS_LABEL = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/;
+const DNS_SUBDOMAIN = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$/;
+const DNS_SUBDOMAIN_MAX = 253;
 
 const text = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
 const secretKeyOf = (value: unknown): string | null =>
@@ -114,6 +116,7 @@ export const KUBERNETES_CONFIG_FIELDS: EnvironmentConfigField[] = [
     hint: "Added to each command's own ceiling, because the cluster's deadline starts before the image is pulled.",
   },
   { key: "serviceAccountName", label: "Service account name", kind: "text", required: false, hint: "The pod's identity, if the namespace wants one." },
+  { key: "runtimeClassName", label: "Runtime class name", kind: "text", required: false, hint: "The RuntimeClass for agent pods, for example gvisor. It must already exist in the cluster." },
   {
     key: "browserImage",
     label: "Browser image",
@@ -172,6 +175,7 @@ interface Settings {
   startupBudgetSeconds: number;
   imagePullSecrets: string[];
   serviceAccountName: string | null;
+  runtimeClassName: string | null;
   browserPoolSize: number;
 }
 
@@ -188,6 +192,7 @@ function readSettings(config: Record<string, unknown>): Settings {
     startupBudgetSeconds: positiveInt(config.startupBudgetSeconds, DEFAULT_STARTUP_BUDGET_SECONDS),
     imagePullSecrets: pullSecrets,
     serviceAccountName: text(config.serviceAccountName),
+    runtimeClassName: text(config.runtimeClassName),
     browserPoolSize: Math.min(positiveInt(config.browserPoolSize, 0), MAX_BROWSER_POOL_SIZE),
   };
 }
@@ -413,6 +418,7 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
             restartPolicy: "Never",
             ...(settings.serviceAccountName === null ? {} : { serviceAccountName: settings.serviceAccountName }),
             ...(settings.imagePullSecrets.length === 0 ? {} : { imagePullSecrets: settings.imagePullSecrets.map((n) => ({ name: n })) }),
+            ...(settings.runtimeClassName === null ? {} : { runtimeClassName: settings.runtimeClassName }),
             // These settings satisfy the `restricted` Pod Security Standard. No config field changes them.
             automountServiceAccountToken: false,
             enableServiceLinks: false,
@@ -472,6 +478,10 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
     }
     if (config.imagePullSecrets !== undefined && (!Array.isArray(config.imagePullSecrets) || config.imagePullSecrets.some((entry) => typeof entry !== "string"))) {
       errors.push("Image pull secrets must be a list of names.");
+    }
+    const runtimeClass = config.runtimeClassName;
+    if (runtimeClass !== undefined && runtimeClass !== "" && (typeof runtimeClass !== "string" || runtimeClass.length > DNS_SUBDOMAIN_MAX || !DNS_SUBDOMAIN.test(runtimeClass))) {
+      errors.push(`Runtime class name must be lowercase letters, digits, dashes and dots, ${DNS_SUBDOMAIN_MAX} characters at most.`);
     }
     const pool = config.browserPoolSize;
     if (pool !== undefined && (typeof pool !== "number" || !Number.isInteger(pool) || pool < 0 || pool > MAX_BROWSER_POOL_SIZE)) {
