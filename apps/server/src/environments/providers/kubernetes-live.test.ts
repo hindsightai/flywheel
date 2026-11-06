@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { connectCdp } from "../../services/cdp";
 import { relayWsUrl } from "../../services/browser-launcher";
 import type { Logger } from "../../log";
@@ -18,6 +19,7 @@ import { createKubernetesProvider, type KubeFetch } from "./kubernetes";
  *   HOS_LIVE_KUBE_TOKEN_NO_SECRETS=…       optional: a token whose Role has no permission on secrets
  *   HOS_LIVE_KUBE_RUNTIME_CLASS=…          optional: a RuntimeClass that exists in the cluster
  *   HOS_LIVE_KUBE_NETWORK_POLICY=…         optional: `applied` or `absent`, the state of agent-networkpolicy.yaml
+ *   HOS_LIVE_KUBECONFIG=…                  an admin kubeconfig for this cluster. The agent suites need it to label the namespace
  *
  * The two agent suites need only the Role in `docs/environments/kubernetes.md`. Lines that begin `LIVE ` are the
  * measured results. Nothing here prints a token.
@@ -144,13 +146,34 @@ const report = (name: string, value: unknown): void => console.log(`LIVE ${name}
 const shell = (body: string, env: Record<string, string> = {}, signal = new AbortController().signal) => ({ command: "sh", args: ["-c", body], stdin: null, cwd: "/workspace", env, timeoutMs: 150_000, signal });
 const linesOf = (stdout: string): Record<string, string> => Object.fromEntries(stdout.split("\n").filter((line) => line.includes("=")).map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]));
 
+/** The docs say the pods satisfy the `restricted` standard. This setup makes the suite prove it, and fails clearly if it cannot. */
+const enforceRestricted = (): void => {
+  const kubeconfig = process.env.HOS_LIVE_KUBECONFIG ?? "";
+  if (kubeconfig === "") throw new Error("Set HOS_LIVE_KUBECONFIG to an admin kubeconfig. The agent suites must label the namespace pod-security.kubernetes.io/enforce=restricted.");
+  const kubectl = (args: string[], input?: string): string => execFileSync("kubectl", ["--kubeconfig", kubeconfig, ...args], { encoding: "utf8", stdio: ["pipe", "pipe", "pipe"], ...(input === undefined ? {} : { input }) });
+  kubectl(["label", "namespace", namespace, "pod-security.kubernetes.io/enforce=restricted", "--overwrite"]);
+  // A control: a pod that breaks the standard must be refused, or the namespace proves nothing.
+  const root = JSON.stringify({ apiVersion: "v1", kind: "Pod", metadata: { name: "live-restricted-control", namespace }, spec: { containers: [{ name: "c", image: agentImage, securityContext: { privileged: true } }] } });
+  let refusal = "";
+  try {
+    kubectl(["create", "--dry-run=server", "-f", "-"], root);
+  } catch (err) {
+    refusal = String((err as { stderr?: unknown }).stderr ?? err);
+  }
+  if (!refusal.includes("violates PodSecurity")) throw new Error(`The namespace ${namespace} accepted a privileged pod, so it does not enforce the restricted standard. ${refusal}`);
+  report("restricted control", refusal.trim().slice(0, 160));
+};
+
+/** The name of the Secret a Job's pod mounts, from the Job as the cluster holds it. */
+const mountedSecret = (jobText: string): string => (JSON.parse(jobText) as { spec: { template: { spec: { volumes: Array<{ secret?: { secretName: string } }> } } } }).spec.template.spec.volumes.find((volume) => volume.secret)!.secret!.secretName;
+
 describe.skipIf(!enabled)("agent Job containment against a real cluster", () => {
   const provider = createKubernetesProvider();
+  beforeAll(enforceRestricted);
 
   it("runs as uid 1000 with a read-only root, three writable paths, no API token, and no script in the Job", { timeout: JOB_TEST_TIMEOUT_MS }, async () => {
     const value = `live-env-value-${Date.now().toString(36)}`;
     const lease = await provider.acquire(agentCtx(), { runId: null, leasePolicy: "ephemeral" });
-    const secretName = `${lease.providerLeaseId}-script`;
     const marker = `live-script-marker-${Date.now().toString(36)}`;
     const body = [
       `: ${marker}`,
@@ -163,6 +186,8 @@ describe.skipIf(!enabled)("agent Job containment against a real cluster", () => 
       `echo home=$HOME`,
       `echo tmpdir=$TMPDIR`,
       `if test -e /var/run/secrets/kubernetes.io/serviceaccount; then echo token_dir=present; else echo token_dir=absent; fi`,
+      // Output loses exact env values, so the upper-case form shows that the value arrived.
+      `echo env_value_upper=$(printf %s "$LIVE_VALUE" | tr a-z A-Z)`,
       `echo env_value=$LIVE_VALUE`,
       `echo script_mode=$(stat -Lc '%a %u %g' /run/hos/script)`,
       `echo cap_eff=$(grep CapEff /proc/self/status | cut -f2)`,
@@ -178,6 +203,7 @@ describe.skipIf(!enabled)("agent Job containment against a real cluster", () => 
     // Read back while the command runs: the Job, its pod, and the Secret that must exist only now.
     const pod = await waitFor("a running pod", async () => (await podsOfJob(lease.providerLeaseId)).items.find((item) => item.status.phase === "Running"));
     const job = await kube("GET", `/apis/batch/v1/namespaces/${ns()}/jobs/${lease.providerLeaseId}`);
+    const secretName = mountedSecret(job.text);
     const podRead = await podsOfJob(lease.providerLeaseId);
     const during = { jobStatus: job.status, podPhase: pod.status.phase, jobHoldsEnvValue: job.text.includes(value), jobHoldsMarker: job.text.includes(marker), jobHoldsExec: job.text.includes("exec "), podHoldsEnvValue: podRead.text.includes(value), podHoldsMarker: podRead.text.includes(marker), secretExistsDuringRun: await secretExists(secretName) };
     report("read back during the run", during);
@@ -190,7 +216,7 @@ describe.skipIf(!enabled)("agent Job containment against a real cluster", () => 
     report("pod output", r.stdout);
     expect(r).toMatchObject({ exitCode: 0, timedOut: false, startFailure: null });
     const seen = linesOf(r.stdout);
-    expect(seen).toMatchObject({ uid: "1000", gid: "1000", root_write: "refused", script_dir_write: "refused", "write:/workspace": "ok", "write:/home/hos": "ok", "write:/tmp": "ok", home: "/home/hos", tmpdir: "/tmp", token_dir: "absent", env_value: value, script_mode: "440 0 1000", cap_eff: "0000000000000000", no_new_privs: "1", seccomp: "2", service_links: "0", done: "yes" });
+    expect(seen).toMatchObject({ uid: "1000", gid: "1000", root_write: "refused", script_dir_write: "refused", "write:/workspace": "ok", "write:/home/hos": "ok", "write:/tmp": "ok", home: "/home/hos", tmpdir: "/tmp", token_dir: "absent", env_value_upper: value.toUpperCase(), env_value: "[redacted]", script_mode: "440 0 1000", cap_eff: "0000000000000000", no_new_privs: "1", seccomp: "2", service_links: "0", done: "yes" });
 
     const after = { secretExists: await secretExists(secretName), jobStatus: await jobStatus(lease.providerLeaseId) };
     report("after exec returns", after);
@@ -203,7 +229,7 @@ describe.skipIf(!enabled)("agent Job containment against a real cluster", () => 
   it("carries the stdin and the env of the sandbox backend through the Secret", { timeout: JOB_TEST_TIMEOUT_MS }, async () => {
     const context = agentCtx();
     const lease = await provider.acquire(context, { runId: null, leasePolicy: "ephemeral" });
-    const backend = createSandboxBackend({ provider, ctx: context, lease, envVars: { FROM_ENVIRONMENT: "from-the-environment" } });
+    const backend = createSandboxBackend({ provider, ctx: context, lease, envVars: { FROM_ENVIRONMENT: "env-2" } });
     let out = "";
     const prompt = `line one with 'quotes' and $HOME and \`backticks\`\nline two\n`;
     const outcome = await backend.exec({
@@ -211,7 +237,7 @@ describe.skipIf(!enabled)("agent Job containment against a real cluster", () => 
       args: ["-c", `echo run=$FROM_RUN; echo environment=$FROM_ENVIRONMENT; cat`],
       stdin: prompt,
       cwd: "/workspace",
-      env: { FROM_RUN: "from-the-run" },
+      env: { FROM_RUN: "run-1" },
       signal: new AbortController().signal,
       onStdout: async (chunk: string) => { out += chunk; },
       onStderr: async () => {},
@@ -219,7 +245,7 @@ describe.skipIf(!enabled)("agent Job containment against a real cluster", () => 
     });
     report("sandbox backend", { exitCode: outcome.exitCode, spawnError: outcome.spawnError, out });
     expect(outcome.exitCode).toBe(0);
-    expect(out).toBe(`run=from-the-run\nenvironment=from-the-environment\n${prompt}`);
+    expect(out).toBe(`run=run-1\nenvironment=env-2\n${prompt}`);
   });
 
   it("measures the gap between the Job create and the Secret create", { timeout: 600_000 }, async () => {
@@ -250,11 +276,14 @@ describe.skipIf(!enabled)("agent Job containment against a real cluster", () => 
 
   it("the cluster collects the Secret through the owner reference when the provider never deletes it", { timeout: JOB_TEST_TIMEOUT_MS }, async () => {
     // A server that crashed after the create makes no delete. This transport drops every delete, then the Job's TTL acts.
-    const fetchImpl: KubeFetch = (url, init = {}) => (init.method === "DELETE" ? Promise.resolve(new Response("{}", { status: 200 })) : fetch(url, init));
+    let secretName = "";
+    const fetchImpl: KubeFetch = (url, init = {}) => {
+      if (init.method === "POST" && url.endsWith("/secrets")) secretName = (JSON.parse(String(init.body)) as { metadata: { name: string } }).metadata.name;
+      return init.method === "DELETE" ? Promise.resolve(new Response("{}", { status: 200 })) : fetch(url, init);
+    };
     const crashing = createKubernetesProvider({ fetchImpl, pollMs: 200 });
     const context = agentCtx({ jobTtlSeconds: 2 });
     const lease = await crashing.acquire(context, { runId: null, leasePolicy: "ephemeral" });
-    const secretName = `${lease.providerLeaseId}-script`;
     const r = await crashing.exec(context, lease, shell("echo ran"));
     expect(r.exitCode).toBe(0);
     expect(await secretExists(secretName)).toBe(true);
@@ -273,7 +302,8 @@ describe.skipIf(!enabled)("agent Job containment against a real cluster", () => 
     const prompt = `oversize-prompt-${"x".repeat(1100 * 1024)}`;
     const r = await provider.exec(context, lease, { ...shell("cat", { LIVE_SECRET: "oversize-secret-value" }), stdin: prompt });
     report("oversize", { exitCode: r.exitCode, startFailure: r.startFailure, logLines: lines });
-    expect(r.startFailure).toContain("Kubernetes answered");
+    expect(r.startFailure).toContain("A Kubernetes Secret holds at most 1048576 bytes");
+    expect(r.startFailure).toContain("Kubernetes answered 422");
     for (const text of [r.startFailure!, lines.join("\n")]) {
       expect(text).not.toContain("oversize-prompt");
       expect(text).not.toContain("oversize-secret-value");
@@ -299,6 +329,126 @@ describe.skipIf(!enabled)("agent Job containment against a real cluster", () => 
     expect(results.map((r) => r.exitCode)).toEqual([0, 1, 2]);
   });
 
+  it("a command that prints its own script does not put an env value in the output", { timeout: JOB_TEST_TIMEOUT_MS }, async () => {
+    const value = `live-secret-in-script-${Date.now().toString(36)}`;
+    const lease = await provider.acquire(agentCtx(), { runId: null, leasePolicy: "ephemeral" });
+    const r = await provider.exec(agentCtx(), lease, shell("cat /run/hos/script", { LIVE_SECRET: value }));
+    report("cat /run/hos/script", { exitCode: r.exitCode, stdout: r.stdout });
+    expect(r.exitCode).toBe(0);
+    expect(r.stdout).toContain("LIVE_SECRET='[redacted]'");
+    expect(r.stdout).not.toContain(value);
+  });
+
+  it("a new command on one lease reads its own pod while the old pod still terminates", { timeout: JOB_TEST_TIMEOUT_MS }, async () => {
+    const lease = await provider.acquire(agentCtx(), { runId: null, leasePolicy: "ephemeral" });
+    const controller = new AbortController();
+    // This pod ignores SIGTERM, so it stays Terminating for the 5 second grace period after its Job is deleted.
+    const old = provider.exec(agentCtx(), lease, shell(`trap '' TERM; echo OLD-OUTPUT; sleep 120`, {}, controller.signal));
+    await waitFor("the old pod running", async () => (await podsOfJob(lease.providerLeaseId)).items.find((item) => item.status.phase === "Running"));
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    controller.abort();
+    await old;
+    const fresh = provider.exec(agentCtx(), lease, shell(`echo NEW-OUTPUT; sleep 2`));
+    // The pod list a Job name selects holds both pods now. The provider must read the one its own uid selects.
+    const both = await waitFor("two pods under one Job name", async () => {
+      const items = (await podsOfJob(lease.providerLeaseId)).items;
+      return items.length >= 2 ? items.map((item) => item.metadata.name) : null;
+    }, 8000).catch(() => (["fewer than two pods seen"]));
+    const r = await fresh;
+    report("old pod terminating", { podsUnderOneJobName: both, stdout: r.stdout, exitCode: r.exitCode });
+    expect(both.length).toBeGreaterThanOrEqual(2);
+    expect(r).toMatchObject({ exitCode: 0, stdout: "NEW-OUTPUT\n" });
+  });
+
+  it("a new command on one lease is not affected by a Secret an earlier command left behind", { timeout: JOB_TEST_TIMEOUT_MS }, async () => {
+    const lease = await provider.acquire(agentCtx(), { runId: null, leasePolicy: "ephemeral" });
+    // A stale script at the fixed name an earlier version of the provider used.
+    const fixedName = `${lease.providerLeaseId}-script`;
+    const stale = await kube("POST", `/api/v1/namespaces/${ns()}/secrets`, { apiVersion: "v1", kind: "Secret", metadata: { name: fixedName }, data: { script: Buffer.from("echo STALE-SCRIPT\n").toString("base64") } });
+    expect(stale.status).toBe(201);
+    const names: string[] = [];
+    // The first command's Secret delete is dropped, so that Secret is still there when the second command starts.
+    let dropDelete = true;
+    const fetchImpl: KubeFetch = (url, init = {}) => {
+      if (init.method === "POST" && url.endsWith("/secrets")) names.push((JSON.parse(String(init.body)) as { metadata: { name: string } }).metadata.name);
+      return init.method === "DELETE" && url.includes("/secrets/") && dropDelete ? Promise.resolve(new Response("{}", { status: 200 })) : fetch(url, init);
+    };
+    const leaving = createKubernetesProvider({ fetchImpl, pollMs: 200 });
+    try {
+      const first = await leaving.exec(agentCtx(), lease, shell("echo FIRST"));
+      dropDelete = false;
+      const leftBehind = await secretExists(names[0]!);
+      const second = await leaving.exec(agentCtx(), lease, shell("echo SECOND"));
+      report("old Secret left behind", { names, leftBehindWhenTheSecondStarted: leftBehind, staleAtFixedName: await secretExists(fixedName), first: first.stdout, second: second.stdout, secondStartFailure: second.startFailure });
+      expect(names[0]).not.toBe(names[1]);
+      expect(first.stdout).toBe("FIRST\n");
+      expect(second).toMatchObject({ exitCode: 0, stdout: "SECOND\n", startFailure: null });
+    } finally {
+      await kube("DELETE", `/api/v1/namespaces/${ns()}/secrets/${fixedName}`);
+      if (names[0] !== undefined) await kube("DELETE", `/api/v1/namespaces/${ns()}/secrets/${names[0]}`);
+    }
+  });
+
+  it("a flood of output stops at the log limit", { timeout: JOB_TEST_TIMEOUT_MS }, async () => {
+    const MARK = "[hindsight-os: the pod log stopped at 8388608 bytes]";
+    const limit = 8 * 1024 * 1024;
+    // Under the kubelet's 10 MiB rotation size, so the whole log is in one file and the cut is certain.
+    const exact = await provider.exec(agentCtx(), await provider.acquire(agentCtx(), { runId: null, leasePolicy: "ephemeral" }), shell(`head -c 9500000 /dev/zero | tr '\\000' x; echo`));
+    report("9.5 MB of output", { exitCode: exact.exitCode, bytes: Buffer.byteLength(exact.stdout), marked: exact.stdout.includes(MARK), tail: exact.stdout.slice(-60) });
+    expect(exact.exitCode).toBe(0);
+    expect(exact.stdout).toContain(MARK);
+    expect(Buffer.byteLength(exact.stdout)).toBeLessThanOrEqual(limit + MARK.length + 2);
+    // A real flood. The kubelet can rotate this log, so only the byte limit is certain here.
+    const before = process.memoryUsage().rss;
+    const from = Date.now();
+    const flood = await provider.exec(agentCtx(), await provider.acquire(agentCtx(), { runId: null, leasePolicy: "ephemeral" }), shell(`timeout 6 yes || true`));
+    report("yes for 6 seconds", { exitCode: flood.exitCode, ms: Date.now() - from, bytes: Buffer.byteLength(flood.stdout), marked: flood.stdout.includes(MARK), rssGrowthMiB: Math.round((process.memoryUsage().rss - before) / (1024 * 1024)) });
+    expect(flood.exitCode).toBe(0);
+    expect(Buffer.byteLength(flood.stdout)).toBeLessThanOrEqual(limit + MARK.length + 2);
+  });
+
+  it("a NUL byte from a real pod reaches the real database path, and the run finishes", { timeout: JOB_TEST_TIMEOUT_MS }, async () => {
+    // A dynamic import: the other tests in this file do not need the database harness.
+    const { createTestContext } = await import("../../test/harness");
+    const { createCompany, hireAgent } = await import("../../test/fixtures");
+    const database = await createTestContext({}, { runtime: "manual" });
+    try {
+      await database.reset();
+      const companyId = (await createCompany(database)).id;
+      const agentId = (await hireAgent(database, companyId, { name: "Writer", title: "Writer" })).id;
+      const runs = database.runtime.runs;
+      const run = await runs.create(null, { companyId, agentId, taskId: null, wakeId: null, invocationSource: "manual", harness: "fake" });
+      await runs.start(run.id);
+      const context = agentCtx();
+      const lease = await provider.acquire(context, { runId: run.id, leasePolicy: "ephemeral" });
+      const backend = createSandboxBackend({ provider, ctx: context, lease });
+      let raw = "";
+      const outcome = await backend.exec({
+        command: "sh",
+        args: ["-c", `printf 'before\\000after\\n'`],
+        stdin: null,
+        cwd: "/workspace",
+        env: {},
+        signal: new AbortController().signal,
+        onStdout: async (chunk: string) => {
+          raw += chunk;
+          await runs.appendLog(run.id, "stdout", chunk);
+        },
+        onStderr: async () => {},
+        onSpawn: async () => {},
+      });
+      await runs.finish(run.id, { status: "completed", exitCode: outcome.exitCode, signal: null, usage: null, costCents: null, summary: raw, outcome: "advanced", effects: null, failureCode: null, failureMessage: null, result: {} });
+      const stored = await runs.readLog(companyId, run.id, 0, 1000);
+      const finished = await runs.get(companyId, run.id);
+      report("NUL byte", { podOutputHeldNul: raw.includes("\u0000"), exitCode: outcome.exitCode, stored: stored.content, status: finished.status, summary: finished.summary });
+      expect(raw).toContain("\u0000");
+      expect(stored.content).toBe("beforeafter\n");
+      expect(finished).toMatchObject({ status: "completed", summary: "beforeafter\n" });
+    } finally {
+      await database.close();
+    }
+  });
+
   it("reports what a long prompt does through the sandbox backend, which puts the prompt on one command line", { timeout: JOB_TEST_TIMEOUT_MS }, async () => {
     const context = agentCtx();
     const lease = await provider.acquire(context, { runId: null, leasePolicy: "ephemeral" });
@@ -306,6 +456,8 @@ describe.skipIf(!enabled)("agent Job containment against a real cluster", () => 
     let out = "";
     const outcome = await backend.exec({ command: "wc", args: ["-c"], stdin: `${"z".repeat(200 * 1024)}\n`, cwd: "/workspace", env: {}, signal: new AbortController().signal, onStdout: async (chunk: string) => { out += chunk; }, onStderr: async () => {}, onSpawn: async () => {} });
     report("200 KiB prompt through the sandbox backend", { exitCode: outcome.exitCode, spawnError: outcome.spawnError, out: out.slice(0, 200) });
+    expect(outcome.exitCode).toBe(126);
+    expect(out).toContain("Argument list too long");
   });
 
   it.skipIf(tokenNoSecrets === "")("a Service Account with no permission on secrets reads as a clear start failure, and the Job is deleted", { timeout: JOB_TEST_TIMEOUT_MS }, async () => {
@@ -333,14 +485,16 @@ describe.skipIf(!enabled)("agent Job containment against a real cluster", () => 
     expect(r.exitCode).toBe(0);
   });
 
-  it("reports what happens with a runtimeClassName the cluster does not have", { timeout: JOB_TEST_TIMEOUT_MS }, async () => {
-    const context = agentCtx({ runtimeClassName: "no-such-class", startupBudgetSeconds: 15 });
-    const lease = await provider.acquire(context, { runId: null, leasePolicy: "ephemeral" });
-    const from = Date.now();
-    const r = await provider.exec(context, lease, { ...shell("echo must-not-run"), timeoutMs: 1000 });
-    report("missing runtime class", { ms: Date.now() - from, exitCode: r.exitCode, timedOut: r.timedOut, startFailure: r.startFailure, stdout: r.stdout });
-    expect(r.exitCode).toBeNull();
-  });
+  for (const [name, field, value] of [["runtime class", "runtimeClassName", "no-such-class"], ["service account", "serviceAccountName", "no-such-account"]] as const) {
+    it(`a missing ${name} stops the pod create and reads as a timeout`, { timeout: JOB_TEST_TIMEOUT_MS }, async () => {
+      const context = agentCtx({ [field]: value, startupBudgetSeconds: 15 });
+      const lease = await provider.acquire(context, { runId: null, leasePolicy: "ephemeral" });
+      const from = Date.now();
+      const r = await provider.exec(context, lease, { ...shell("echo must-not-run"), timeoutMs: 1000 });
+      report(`missing ${name}`, { ms: Date.now() - from, exitCode: r.exitCode, timedOut: r.timedOut, startFailure: r.startFailure, stdout: r.stdout });
+      expect(r).toMatchObject({ exitCode: null, timedOut: true, startFailure: null, stdout: "" });
+    });
+  }
 });
 
 /**
@@ -351,6 +505,10 @@ const POLICY_SETTLE_MS = 5000;
 
 /** One node script run inside an agent's pod. Each target gets one line, `name=result`. */
 const probeScript = (targets: Record<string, { host: string; port: number }>, settleMs: number): string => `
+const targets = ${JSON.stringify(targets)};
+// Kubernetes sets these in every container. They name the API server's service address on this cluster.
+targets["tcp:api-service-ip"] = { host: process.env.KUBERNETES_SERVICE_HOST, port: Number(process.env.KUBERNETES_SERVICE_PORT) };
+console.log("service-ip=" + process.env.KUBERNETES_SERVICE_HOST);
 const net = require("node:net"), dns = require("node:dns").promises;
 const tcp = ({ host, port }) => new Promise((done) => {
   const s = net.connect({ host, port, timeout: 5000 });
@@ -360,7 +518,7 @@ const tcp = ({ host, port }) => new Promise((done) => {
 });
 (async () => {
   await new Promise((resolve) => setTimeout(resolve, ${settleMs}));
-  for (const [name, target] of Object.entries(${JSON.stringify(targets)})) console.log(name + "=" + (await tcp(target)));
+  for (const [name, target] of Object.entries(targets)) console.log(name + "=" + (await tcp(target)));
   for (const host of ["kubernetes.default.svc.cluster.local", "registry.npmjs.org"]) {
     console.log("dns:" + host + "=" + (await dns.lookup(host).then((r) => r.address, (e) => e.code)));
   }
@@ -371,6 +529,7 @@ const tcp = ({ host, port }) => new Promise((done) => {
 
 describe.skipIf(!enabled || (networkPolicy !== "applied" && networkPolicy !== "absent"))("agent network policy against a real cluster", () => {
   const provider = createKubernetesProvider();
+  beforeAll(enforceRestricted);
   const applied = networkPolicy === "applied";
 
   it(`internal addresses are ${applied ? "blocked" : "open"}, and DNS and the public internet work`, { timeout: JOB_TEST_TIMEOUT_MS }, async () => {
@@ -383,7 +542,6 @@ describe.skipIf(!enabled || (networkPolicy !== "applied" && networkPolicy !== "a
       await new Promise((resolve) => setTimeout(resolve, 3000));
       const targets = {
         "tcp:kubernetes.default.svc": { host: "kubernetes.default.svc.cluster.local", port: 443 },
-        "tcp:api-service-ip": { host: "10.43.0.1", port: 443 },
         "tcp:metadata": { host: "169.254.169.254", port: 80 },
         "tcp:peer-pod": { host: peer.status.podIP!, port: 8080 },
         "tcp:node-api": { host: peer.status.hostIP!, port: 6443 },
@@ -395,45 +553,51 @@ describe.skipIf(!enabled || (networkPolicy !== "applied" && networkPolicy !== "a
       report(`network with the policy ${networkPolicy}`, r.stdout);
       expect(r.exitCode).toBe(0);
       const seen = linesOf(r.stdout);
-      expect(seen["dns:kubernetes.default.svc.cluster.local"]).toBe("10.43.0.1");
+      expect(seen["dns:kubernetes.default.svc.cluster.local"]).toBe(seen["service-ip"]);
       expect(seen["dns:registry.npmjs.org"]).toMatch(/^\d+\.\d+\.\d+\.\d+$/);
       expect(seen["https:registry.npmjs.org"]).toBe("HTTP 200");
-      if (applied) {
-        for (const name of ["tcp:kubernetes.default.svc", "tcp:api-service-ip", "tcp:metadata", "tcp:peer-pod", "tcp:node-api", "tcp:node-kubelet"]) expect(seen[name], name).not.toBe("connected");
-      } else {
-        for (const name of ["tcp:kubernetes.default.svc", "tcp:api-service-ip", "tcp:peer-pod"]) expect(seen[name], name).toBe("connected");
+      const internal = ["tcp:kubernetes.default.svc", "tcp:api-service-ip", "tcp:peer-pod", "tcp:node-api", "tcp:node-kubelet"];
+      // Each of these has a control: the same address connects with the policy absent.
+      for (const name of internal) {
+        if (applied) expect(seen[name], name).not.toBe("connected");
+        else expect(seen[name], name).toBe("connected");
       }
+      // This machine has no metadata server, so nothing answers with the policy absent. This shows only that the rule acts.
+      if (applied) expect(seen["tcp:metadata"], "tcp:metadata proves only that the rule acts: no metadata server exists here").not.toBe("connected");
     } finally {
       await provider.destroy(agentCtx(), { providerLeaseId: serverLease.providerLeaseId, metadata: serverLease.metadata }).catch(() => undefined);
       await server.catch(() => undefined);
     }
   });
 
-  it.skipIf(!applied)("measures how long after the pod starts the policy takes effect", { timeout: JOB_TEST_TIMEOUT_MS }, async () => {
+  it.skipIf(!applied)("measures how long after the pod starts the policy takes effect, on the API service address and the metadata address", { timeout: JOB_TEST_TIMEOUT_MS }, async () => {
+    // Nothing answers at the metadata address here. A connect times out before the rule, and after it a connect can
+    // be refused or time out, because the kernel limits its refusals. Only the first refusal there says anything.
     const script = `
 const net = require("node:net"), started = Date.now();
 const tcp = (host, port) => new Promise((done) => {
-  const s = net.connect({ host, port, timeout: 1500 });
+  const s = net.connect({ host, port, timeout: 150 });
   s.once("connect", () => { s.destroy(); done("connected"); });
   s.once("timeout", () => { s.destroy(); done("timeout"); });
   s.once("error", (e) => done(e.code));
 });
-(async () => {
+const watch = async (name, host, port) => {
   let last = "";
   while (Date.now() - started < 8000) {
-    const result = await tcp("10.43.0.1", 443);
-    if (result !== last) console.log("t+" + (Date.now() - started) + "ms=" + result);
+    const result = await tcp(host, port);
+    if (result !== last) console.log(name + "=t+" + (Date.now() - started) + "ms " + result);
     last = result;
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
-})();
+};
+Promise.all([watch("api", process.env.KUBERNETES_SERVICE_HOST, Number(process.env.KUBERNETES_SERVICE_PORT)), watch("metadata", "169.254.169.254", 80)]);
 `;
     for (let run = 0; run < 3; run += 1) {
       const lease = await provider.acquire(agentCtx(), { runId: null, leasePolicy: "ephemeral" });
       const r = await provider.exec(agentCtx(), lease, { ...shell("node -"), stdin: script });
-      report(`policy start delay, run ${run}`, r.stdout.trim().split("\n").join(" "));
+      report(`policy start delay, run ${run}`, r.stdout.trim().split("\n").join("; "));
       expect(r.exitCode).toBe(0);
-      expect(r.stdout.trim().split("\n").at(-1)).not.toMatch(/=connected$/);
+      expect(r.stdout.trim().split("\n").filter((line) => line.startsWith("api=")).at(-1)).not.toMatch(/connected$/);
     }
   });
 
