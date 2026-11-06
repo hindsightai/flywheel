@@ -1,4 +1,5 @@
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { createLocalChromiumLauncher, createRelayLauncher, relayWsUrl, type BrowserEndpoint, type RelayFetch } from "./browser-launcher";
@@ -8,8 +9,7 @@ import type { ChromiumLauncher } from "./chromium";
  * The two launchers a control plane can have without a sandbox: a Chromium on this machine, and the relay in the
  * browser image. Chromium is a fake that records what it was asked; the relay is a recording fetch.
  */
-const SCRATCH = "/private/tmp/claude-501/-Users-christopher-repos-hindsight-os/33add895-381a-49ee-9f94-65e351c6b8c4/scratchpad";
-const dataDir = mkdtempSync(join(SCRATCH, "hos-launcher-"));
+const dataDir = mkdtempSync(join(tmpdir(), "hos-launcher-"));
 afterAll(() => rmSync(dataDir, { recursive: true, force: true }));
 
 function fakeChromium() {
