@@ -392,11 +392,11 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // The setup service is built after the tasks. Until then a cancelled task starts no function.
   const taskSetupRef: TaskSetupSeam = { startFunctionIfNothingOwed: async () => false };
   // The work product service needs the task create path, so it is built after the tasks and fills this seam in.
-  const workProductsRef: TaskWorkProductSeam = { afterTaskDoneWithin: notBuiltYet, choiceAfterDoneWithin: notBuiltYet, wouldSendOut: notBuiltYet, sendBackWithin: notBuiltYet, serverMovesOut: notBuiltYet, previewRefusal: notBuiltYet };
+  const workProductsRef: TaskWorkProductSeam = { afterTaskDoneWithin: notBuiltYet, choiceAfterDoneWithin: notBuiltYet, wouldSendOut: notBuiltYet, sendBackWithin: notBuiltYet, serverMovesOut: notBuiltYet, previewRefusal: notBuiltYet, approvalRefusal: notBuiltYet };
   const tasks = createTaskService({ db: deps.db, log: deps.log, tenancy: slots.TENANCY, blockers, governance, wakes, memory, channels: channelsRef, holds: holdsRef, setup: taskSetupRef, workProducts: workProductsRef });
   // Work products carry the stage. Entering a stage opens a task through the task create path.
-  const workProducts = createWorkProductService({ db: deps.db, log: deps.log, tasks, memory });
-  Object.assign(workProductsRef, { afterTaskDoneWithin: workProducts.afterTaskDoneWithin, choiceAfterDoneWithin: workProducts.choiceAfterDoneWithin, wouldSendOut: workProducts.wouldSendOut, sendBackWithin: workProducts.sendBackWithin, serverMovesOut: workProducts.serverMovesOut, previewRefusal: workProducts.previewRefusal });
+  const workProducts = createWorkProductService({ db: deps.db, log: deps.log, tasks, memory, instanceDir: config.instanceDir });
+  Object.assign(workProductsRef, { afterTaskDoneWithin: workProducts.afterTaskDoneWithin, choiceAfterDoneWithin: workProducts.choiceAfterDoneWithin, wouldSendOut: workProducts.wouldSendOut, sendBackWithin: workProducts.sendBackWithin, serverMovesOut: workProducts.serverMovesOut, previewRefusal: workProducts.previewRefusal, approvalRefusal: workProducts.approvalRefusal });
   tasksRef.current = tasks;
   /**
    * Recurring work, and the clock or the webhook that starts it.

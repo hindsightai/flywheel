@@ -1,5 +1,5 @@
 import { and, asc, eq, isNotNull, notInArray, sql } from "drizzle-orm";
-import { agents, functionDeliveries, newId, pipelineStages, pipelineTransitions, pullRequests, tasks, workProductActivity, workProducts, type Executor } from "@hindsight-os/db";
+import { agents, functionDeliveries, newId, pipelineStages, pipelineTransitions, pullRequests, repositories, tasks, workProductActivity, workProducts, type Executor } from "@hindsight-os/db";
 import type { Actor, TaskStatus } from "@hindsight-os/shared";
 
 export type WorkProductRow = typeof workProducts.$inferSelect;
@@ -87,6 +87,15 @@ export async function pullRequestOfWorkProduct(db: Executor, companyId: string, 
     .select()
     .from(pullRequests)
     .where(and(eq(pullRequests.companyId, companyId), eq(pullRequests.workProductId, workProductId)));
+  return row ?? null;
+}
+
+/** The repository a pull request is on. */
+export async function repositoryOfPullRequest(db: Executor, pull: Pick<PullRequestRow, "companyId" | "repositoryId">): Promise<{ owner: string; name: string } | null> {
+  const [row] = await db
+    .select({ owner: repositories.owner, name: repositories.name })
+    .from(repositories)
+    .where(and(eq(repositories.companyId, pull.companyId), eq(repositories.id, pull.repositoryId)));
   return row ?? null;
 }
 

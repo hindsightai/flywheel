@@ -38,7 +38,7 @@ export interface InteractionServiceDeps {
    * `createWithin` and not `create`: the suggested tasks the operator ticked must commit with the accept. A held
    * tool call or hire gets a task of its own, and its decision closes that task with `doneWithin` or `cancelWithin`.
    */
-  tasks: Pick<TaskService, "createWithin" | "doneWithin" | "cancelWithin" | "unblockStatus" | "reworkWithin" | "reworkerOf" | "sendBackWithin">;
+  tasks: Pick<TaskService, "createWithin" | "doneWithin" | "cancelWithin" | "unblockStatus" | "reworkWithin" | "reworkerOf" | "sendBackWithin" | "approvalRefusalWithin">;
   governance: GovernanceBlockers;
   /**
    * Part 3: an answer to a setup request closes its task and may start the function. The setup service is built
@@ -363,6 +363,12 @@ export function createInteractionService(deps: InteractionServiceDeps) {
    * Task 3.16: a request with no task of its own (a held tool call, a held hire) gets one, on the caller's
    * transaction. The task names the act. The decision closes it.
    */
+  /** Writes the words of a request that still waits, on the caller's transaction. Its wait does not start again. */
+  async function refreshApprovalWithin(tx: Executor, companyId: string, id: string, payload: ApprovePayload): Promise<void> {
+    const row = await repo.lockInteraction(tx, companyId, id);
+    if (row?.status === "pending") await repo.updateInteraction(tx, id, { title: payload.title, payload: payload as unknown as Record<string, unknown> });
+  }
+
   async function requestOnNewTaskWithin(tx: Executor, companyId: string, task: { title: string; description: string; businessFunctionId: string | null }, input: ApproveRequestInput, requestedBy: Actor): Promise<TaskInteraction> {
     const args: TaskCreateArgs = { title: task.title, description: task.description, status: "todo", priority: 0, assignee: null, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: task.businessFunctionId };
     const made = await deps.tasks.createWithin(tx, companyId, args, requestedBy);
@@ -446,6 +452,11 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       if (options.onlyIfPending && row.status !== "pending") return null;
       if (row.status !== "pending" && row.status !== "change_requested") throw new ConflictError(`This was already ${row.status}`, { status: row.status });
       const payload = row.payload as unknown as ApprovePayload;
+      // A person approves the page the request names. The page can change while the request waits, and a throw here changes nothing.
+      if (next === "approved" && payload.effect?.kind === "send_out") {
+        const refusal = await deps.tasks.approvalRefusalWithin(tx, companyId, payload.effect.taskId, payload.previewCommit ?? null);
+        if (refusal) throw new ConflictError(refusal, { code: "preview_changed", interactionId: id });
+      }
       const settled = await deps.effects.settleRequestWithin(tx, companyId, { id, effect: payload.effect ?? null, ruleId: payload.ruleId ?? null, action: actionOf(payload), note: note || null }, next, by);
       const status = next === "approved" ? "accepted" : next === "rejected" ? "rejected" : "change_requested";
       const result = { ...(note ? { note } : {}), effectState: settled.effectState, effectError: settled.effectError };
@@ -531,6 +542,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
   return {
     requestApprovalWithin,
     reopenWithin,
+    refreshApprovalWithin,
     requestOnNewTaskWithin,
     settleHeldCallWithin,
     settleHireWithin,

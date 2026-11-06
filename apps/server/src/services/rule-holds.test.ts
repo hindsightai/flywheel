@@ -642,6 +642,7 @@ describe("an agent marking a deliverable task done", () => {
         requests: {
           requestApprovalWithin: real.requestApprovalWithin,
           reopenWithin: real.reopenWithin,
+          refreshApprovalWithin: real.refreshApprovalWithin,
           approveIfStillPending: async (...args) => {
             await real.requestChange(companyId, requestId, { note: "Cut the first ten seconds." }, person());
             return real.approveIfStillPending(...args);

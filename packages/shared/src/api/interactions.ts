@@ -126,6 +126,8 @@ export const ApprovePayload = z.object({
   effect: RequestEffect.optional(),
   /** The rule that held the act. A decision on the request counts on this rule. */
   ruleId: Id.optional(),
+  /** The commit a person approves on a preview. The server refuses the approval when the branch has moved since. */
+  previewCommit: z.string().max(100).optional(),
   subject: ApprovalSubject.optional(),
   /** Only on a held tool call. */
   call: HeldCall.optional(),

@@ -1,6 +1,9 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { eq } from "drizzle-orm";
-import { agentWakeupRequests, newId, pipelineStages, pullRequests, taskActivity, taskInteractions, tasks, workProductActivity, workProducts } from "@hindsight-os/db";
-import { aCodeRepository, type CodeRepository } from "../test/code-repository";
+import { agentWakeupRequests, newId, pipelineStages, pullRequests, rules, taskActivity, taskInteractions, tasks, workProductActivity, workProducts } from "@hindsight-os/db";
+import { aClone, aCodeRepository, commitIn, type CodeRepository } from "../test/code-repository";
 import { asAgent, aWorkProduct, boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -15,6 +18,7 @@ const MERGE = "A merge moves this forward. Nothing else can.";
 const PREVIEW_URL = "https://site-abc.example.test";
 
 let ctx: TestContext;
+let instanceDir: string;
 let companyId: string;
 let functionId: string;
 let typeId: string;
@@ -26,7 +30,8 @@ let stages: Map<string, string>;
 let repository: CodeRepository;
 
 beforeAll(async () => {
-  ctx = await createTestContext({}, { runtime: "manual" });
+  instanceDir = mkdtempSync(join(tmpdir(), "hos-wp-instance-"));
+  ctx = await createTestContext({ instanceDir }, { runtime: "manual" });
 }, 120_000);
 beforeEach(async () => {
   await ctx.reset();
@@ -51,7 +56,10 @@ beforeEach(async () => {
   repository = await aCodeRepository(ctx, companyId, engineer.id);
 });
 afterEach(() => repository.remove());
-afterAll(() => ctx.close());
+afterAll(async () => {
+  await ctx.close();
+  rmSync(instanceDir, { recursive: true, force: true });
+});
 
 const base = () => `/api/v1/companies/${companyId}`;
 const person = () => ({ kind: "user" as const, id: ctx.operator.id });
@@ -225,7 +233,7 @@ describe("the person's answer on Preview", () => {
     expect(after[0]).toMatchObject({ id: request!.id, status: "pending" });
   });
 
-  it("sendOutOverdue moves the work product to In pull request and says so, and Published stays out of reach", async () => {
+  it("sendOutOverdue leaves the approval on Preview, because a person must approve the finished work", async () => {
     const { workProductId, previewTask } = await inPreview();
     const rule = (await ctx.services.rules.list(companyId, functionId)).find((row) => row.act === "send_out_deliverable")!;
     await ctx.services.rules.change(companyId, rule.id, { setting: { publishAfterHours: 24 } }, person());
@@ -233,12 +241,168 @@ describe("the person's answer on Preview", () => {
     await done(previewTask.id, asEngineer());
     const [request] = await requests();
     await ctx.db.update(taskInteractions).set({ pendingSince: new Date(Date.now() - 25 * 60 * 60 * 1000) }).where(eq(taskInteractions.id, request!.id));
-    expect(await ctx.services.ruleHolds.sendOutOverdue(new Date())).toBe(1);
-    expect(await workProductRow(workProductId)).toMatchObject({ stageId: stages.get("in-pull-request"), sentOutAt: null });
-    const [decided] = await requests();
-    const note = (decided!.result as { note: string }).note;
-    expect(note).toContain("A person must still merge");
-    expect(note).not.toContain("went out");
+    expect(await ctx.services.ruleHolds.sendOutOverdue(new Date())).toBe(0);
+    expect((await workProductRow(workProductId)).stageId).toBe(stages.get("preview"));
+    expect((await requests())[0]).toMatchObject({ status: "pending" });
+  });
+});
+
+describe("the approval on Preview does not depend on a rule", () => {
+  const heldOnPreview = async () => {
+    const { workProductId, previewTask } = await inPreview();
+    await aPullRequest(workProductId, "ready");
+    const res = await done(previewTask.id, asEngineer());
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("held");
+    const [request] = await requests();
+    expect(request).toMatchObject({ kind: "approve", status: "pending", taskId: previewTask.id });
+    expect((await workProductRow(workProductId)).stageId).toBe(stages.get("preview"));
+    return request!;
+  };
+
+  it("holds when the function has no rule", async () => {
+    await ctx.db.delete(rules).where(eq(rules.companyId, companyId));
+    const request = await heldOnPreview();
+    expect((request.payload as { ruleId?: string }).ruleId).toBeUndefined();
+    expect((request.payload as { detail: string }).detail).toContain(`${PREVIEW_URL}/pages/new`);
+  });
+
+  it("holds when the rule is dropped", async () => {
+    await ctx.db.update(rules).set({ status: "dropped" }).where(eq(rules.companyId, companyId));
+    await heldOnPreview();
+  });
+
+  it("holds each one when the rule holds a sample", async () => {
+    const rule = (await ctx.services.rules.list(companyId, functionId)).find((row) => row.act === "send_out_deliverable")!;
+    await ctx.services.rules.change(companyId, rule.id, { setting: { sampleOneIn: 1000 } }, person());
+    await heldOnPreview();
+  });
+
+  it("does not count on the rule, because no rule made this hold", async () => {
+    const before = (await ctx.services.rules.list(companyId, functionId)).find((row) => row.act === "send_out_deliverable")!;
+    const request = await heldOnPreview();
+    expect((await decide(request.id, "accept")).status).toBe(200);
+    const after = (await ctx.services.rules.list(companyId, functionId)).find((row) => row.act === "send_out_deliverable")!;
+    expect(after.cleanInARow).toBe(before.cleanInARow);
+  });
+
+  it("says that the merge is still to come, and names no rule", async () => {
+    const request = await heldOnPreview();
+    const detail = (request.payload as { detail: string }).detail;
+    expect(detail).toContain("A person approves");
+    expect(detail).not.toContain("The rule says");
+  });
+});
+
+describe("the Preview done and the clone", () => {
+  const aCloneOnThePullRequest = async (workProductId: string) => {
+    const clone = (await aClone({ instanceDir }, companyId, workProductId, repository)).cwd;
+    const pushed = commitIn(clone, "page.md");
+    await aPullRequest(workProductId, "ready", { lastPushedSha: pushed, headSha: pushed });
+    return clone;
+  };
+
+  it("by an agent with a commit it has not pushed is refused, and the sentence tells it to call open_pull_request", async () => {
+    const { workProductId, previewTask } = await inPreview();
+    const clone = await aCloneOnThePullRequest(workProductId);
+    commitIn(clone, "later.md");
+    const res = await done(previewTask.id, asEngineer());
+    expect(res.status).toBe(409);
+    const body = (await res.json()) as { error: { message: string; code: string } };
+    expect(body.error.code).toBe("preview_not_ready");
+    expect(body.error.message).toContain("open_pull_request");
+    expect(await requests()).toHaveLength(0);
+  });
+
+  it("by an agent whose clone holds the pushed commit raises the approval", async () => {
+    const { workProductId, previewTask } = await inPreview();
+    await aCloneOnThePullRequest(workProductId);
+    const res = await done(previewTask.id, asEngineer());
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("held");
+    expect(await requests()).toHaveLength(1);
+  });
+
+  it("by an agent whose clone was removed raises the approval, because no commit can be missing", async () => {
+    const { workProductId, previewTask } = await inPreview();
+    await aPullRequest(workProductId, "ready");
+    const res = await done(previewTask.id, asEngineer());
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("held");
+  });
+});
+
+describe("an approval on a page that changed", () => {
+  const held = async () => {
+    const { workProductId, previewTask } = await inPreview();
+    await aPullRequest(workProductId, "ready", { lastPushedSha: "first", headSha: "first" });
+    await done(previewTask.id, asEngineer());
+    const [request] = await requests();
+    return { workProductId, previewTask, request: request! };
+  };
+  const pullSet = (workProductId: string, set: Partial<typeof pullRequests.$inferInsert>) => ctx.db.update(pullRequests).set(set).where(eq(pullRequests.workProductId, workProductId));
+
+  it("is stored with the commit the request holds", async () => {
+    const { request } = await held();
+    expect((request.payload as { previewCommit?: string }).previewCommit).toBe("first");
+  });
+
+  it("is refused while the preview builds, and the sentence says why, and nothing moves", async () => {
+    const { workProductId, previewTask, request } = await held();
+    await pullSet(workProductId, { previewState: "building", previewUrl: null, lastPushedSha: "second", headSha: "second" });
+    const res = await decide(request.id, "accept");
+    expect(res.status).toBe(409);
+    const body = (await res.json()) as { error: { message: string; code: string } };
+    expect(body.error.code).toBe("preview_changed");
+    expect(body.error.message).toContain("still building");
+    expect((await requests())[0]).toMatchObject({ status: "pending" });
+    expect((await workProductRow(workProductId)).stageId).toBe(stages.get("preview"));
+    expect((await taskRow(previewTask.id)).status).toBe("in_review");
+  });
+
+  it("is refused when the commit changed after the hold, also with a ready preview", async () => {
+    const { workProductId, request } = await held();
+    await pullSet(workProductId, { lastPushedSha: "second", headSha: "second", previewUrl: `${PREVIEW_URL}-2` });
+    const res = await decide(request.id, "accept");
+    expect(res.status).toBe(409);
+    expect(await message(res)).toContain("changed");
+    expect((await workProductRow(workProductId)).stageId).toBe(stages.get("preview"));
+  });
+
+  it("is refused when a person's commit moved the branch and the agent's push did not", async () => {
+    const { workProductId, request } = await held();
+    await pullSet(workProductId, { headSha: "a-person" });
+    expect((await decide(request.id, "accept")).status).toBe(409);
+  });
+
+  it("works after the agent asks again, and the request holds the new commit and the new link", async () => {
+    const { workProductId, previewTask, request } = await held();
+    await pullSet(workProductId, { lastPushedSha: "second", headSha: "second", previewUrl: `${PREVIEW_URL}-2` });
+    expect((await done(previewTask.id, asEngineer())).status).toBe(409);
+    const after = await requests();
+    expect(after).toHaveLength(1);
+    const payload = after[0]!.payload as { previewCommit: string; detail: string };
+    expect(payload.previewCommit).toBe("second");
+    expect(payload.detail).toContain(`${PREVIEW_URL}-2/pages/new`);
+    expect((await decide(request.id, "accept")).status).toBe(200);
+    expect((await workProductRow(workProductId)).stageId).toBe(stages.get("in-pull-request"));
+  });
+
+  it("is refused when a push runs now", async () => {
+    const { workProductId, request } = await held();
+    await pullSet(workProductId, { state: "pushing" });
+    expect((await decide(request.id, "accept")).status).toBe(409);
+  });
+
+  it("is refused when a person closed the pull request", async () => {
+    const { workProductId, request } = await held();
+    await pullSet(workProductId, { state: "closed" });
+    expect((await decide(request.id, "accept")).status).toBe(409);
+    expect((await requests())[0]).toMatchObject({ status: "pending" });
+  });
+
+  it("does not stop a change asked while the preview builds", async () => {
+    const { workProductId, request } = await held();
+    await pullSet(workProductId, { previewState: "building", previewUrl: null });
+    expect((await decide(request.id, "request-change", { note: "Shorter." })).status).toBe(200);
   });
 });
 

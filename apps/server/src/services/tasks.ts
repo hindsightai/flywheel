@@ -105,6 +105,7 @@ export interface TaskWorkProductSeam {
   sendBackWithin: WorkProductService["sendBackWithin"];
   serverMovesOut: WorkProductService["serverMovesOut"];
   previewRefusal: WorkProductService["previewRefusal"];
+  approvalRefusal: WorkProductService["approvalRefusal"];
 }
 
 /** The one thing the task service asks of the setup service: start the function if nothing is owed. */
@@ -1114,6 +1115,11 @@ export function createTaskService(deps: TaskServiceDeps) {
     },
     unblockStatus,
     sendOutWithin,
+    /** Why a person cannot approve this task's page now, or null. */
+    async approvalRefusalWithin(tx: Executor, companyId: string, taskId: string, heldCommit: string | null): Promise<string | null> {
+      const task = await repo.findTask(tx, companyId, taskId);
+      return task && deps.workProducts ? deps.workProducts.approvalRefusal(tx, task, heldCommit) : null;
+    },
     doneWithin,
     cancelWithin,
     releaseFromBacklogWithin,

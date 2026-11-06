@@ -9,7 +9,9 @@ import { findDocumentByOwnerKey, findRevisionById, listRevisions } from "../repo
 import type { TaskRow } from "../repos/tasks";
 import * as reads from "../repos/work-product-reads";
 import * as repo from "../repos/work-products";
+import { readyClone } from "./code-workspaces";
 import { validateTaskFields } from "./deliverable-fields";
+import { runGit } from "./git-run";
 import type { MemoryService } from "./memory";
 import { reach } from "./milestones";
 import type { TaskService } from "./tasks";
@@ -29,6 +31,8 @@ export interface WorkProductServiceDeps {
   tasks: Pick<TaskService, "createWithin" | "cancelWithin" | "doneByServerWithin" | "lookBackWithin">;
   /** Part 5: the model of an identity value, and the send-out. Neither can fail the write. */
   memory?: Pick<MemoryService, "createEntityModel" | "retainPublished"> | undefined;
+  /** Where the clones are. A Preview done reads the clone's HEAD. */
+  instanceDir?: string | undefined;
   now?: () => Date;
 }
 
@@ -81,10 +85,18 @@ const NO_PULL_REQUEST = "This work has no pull request. Commit your change and c
 const NO_PULL_REQUEST_FOR_PERSON = "This work has no pull request yet. The engineer opens it, and then this stage can move on.";
 const PUSH_RUNS = "The push is still running. Read the result with get_pull_request, then try again.";
 const PREVIEW_BUILDS = "The preview is still building. A person must see the finished work. End your run. The server wakes you when the preview is ready.";
+const NOT_PUSHED = "Your clone holds a commit that the pull request does not hold. Call open_pull_request to push it, then end your run. The server wakes you when the preview is ready.";
+const APPROVE_BUILDS = "The preview is still building, so the page you see may be an older one. Approve when the new preview is ready.";
+const APPROVE_PUSHING = "A new commit is on its way to the pull request, so the page you see may be an older one. Approve when the new preview is ready.";
+const APPROVE_CHANGED = "The work changed after this request was made. The engineer asks you again when the new preview is ready.";
+const APPROVE_NO_PULL_REQUEST = "This work has no open pull request now. Send it back to the engineer, or read the pull request on GitHub.";
 const PERSON_APPROVES = "A person approves this work on its preview before it moves on. Mark your task done to ask the person.";
 
 /** A pull request that a person can review now. */
 const canReview = (pull: repo.PullRequestRow | null): boolean => pull !== null && pull.number !== null && (pull.state === "draft" || pull.state === "ready");
+
+/** The commit a person reads now: the branch's tip as the poll last read it, or else the last push. */
+const commitOf = (pull: repo.PullRequestRow): string | null => pull.headSha ?? pull.lastPushedSha;
 
 const actorOf = (by: RequestActor | null): Actor | null => (by ? { kind: by.kind, id: by.id } : null);
 
@@ -136,6 +148,23 @@ function stageTaskDescription(stage: repo.StageRow, note: string | null): string
 export function createWorkProductService(deps: WorkProductServiceDeps) {
   const { log } = deps;
   const now = deps.now ?? (() => new Date());
+
+  /**
+   * True when the clone's HEAD is not the commit the server last pushed, so the preview does not show the agent's work.
+   * A work product with no clone holds nothing unpushed. A clone that git cannot read counts as more, and the next
+   * open_pull_request says what is wrong with it.
+   */
+  async function cloneHoldsMore(tx: Executor, pull: repo.PullRequestRow): Promise<boolean> {
+    const repository = await repo.repositoryOfPullRequest(tx, pull);
+    if (!repository) return false;
+    try {
+      const clone = readyClone({ instanceDir: deps.instanceDir, companyId: pull.companyId, workProductId: pull.workProductId, repository });
+      if (!clone) return false;
+      return (await runGit(["rev-parse", "HEAD"], { cwd: clone })).stdout.trim() !== pull.lastPushedSha;
+    } catch {
+      return true;
+    }
+  }
 
   async function typeOf(tx: Executor, companyId: string, typeId: string): Promise<DeliverableTypeRow> {
     const type = await findDeliverableType(tx, companyId, typeId);
@@ -601,7 +630,32 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       // A row in `pushing` with a failure holds a push that ended, so nothing runs.
       if (pull?.state === "pushing" && !pull.lastFailure) return PUSH_RUNS;
       if (!canReview(pull)) return by.kind === "agent" ? NO_PULL_REQUEST : NO_PULL_REQUEST_FOR_PERSON;
-      return by.kind === "agent" && pull!.previewState === "building" ? PREVIEW_BUILDS : null;
+      if (by.kind !== "agent") return null;
+      if (pull!.previewState === "building") return PREVIEW_BUILDS;
+      return (await cloneHoldsMore(tx, pull!)) ? NOT_PUSHED : null;
+    },
+
+    /** The commit the approval on this task names. Null when the next stage does not need one. */
+    async previewCommit(tx: Executor, task: Pick<TaskRow, "id" | "companyId" | "workProductId">): Promise<string | null> {
+      const step = await nextAfterDone(tx, task);
+      if (!step?.next.advancedByServer) return null;
+      const pull = await repo.pullRequestOfWorkProduct(tx, task.companyId, step.workProduct.id);
+      return pull ? commitOf(pull) : null;
+    },
+
+    /**
+     * Why a person cannot approve this page now, or null. A push during a pending approval starts a new build, and the
+     * link in the request can then show an older page. The approval names the commit of its hold, so a later commit
+     * also refuses it, also with a ready preview. The engineer asks again, and that writes the new commit.
+     */
+    async approvalRefusal(tx: Executor, task: Pick<TaskRow, "id" | "companyId" | "workProductId">, heldCommit: string | null): Promise<string | null> {
+      const step = await nextAfterDone(tx, task);
+      if (!step?.next.advancedByServer) return null;
+      const pull = await repo.pullRequestOfWorkProduct(tx, task.companyId, step.workProduct.id);
+      if (pull?.state === "pushing" && !pull.lastFailure) return APPROVE_PUSHING;
+      if (!pull || !canReview(pull)) return APPROVE_NO_PULL_REQUEST;
+      if (pull.previewState === "building") return APPROVE_BUILDS;
+      return heldCommit !== null && commitOf(pull) !== heldCommit ? APPROVE_CHANGED : null;
     },
 
     /** What the approval says about the finished work: the link to read it at, or that it has no preview. Null on any other hold. */
