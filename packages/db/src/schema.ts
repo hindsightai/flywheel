@@ -333,7 +333,7 @@ export const agents = hos.table(
     blockedReasonParams: jsonb("blocked_reason_params").$type<BlockedReasonParams>(),
     blockedSince: tz("blocked_since"),
     lastRunAt: tz("last_run_at"),
-    /** Paperclip's agents.lastHeartbeatAt: the last timer consideration; the next check-in is derived as lastCheckInAt + intervalSec. */
+    /** The last timer consideration; the next check-in is derived as lastCheckInAt + intervalSec. */
     lastCheckInAt: tz("last_check_in_at"),
     /**
      * P10c R20: a temporary agent. The company hires it for one project and retires it when that project closes.
@@ -477,7 +477,7 @@ export const tasks = hos.table(
     /**
      * P6b W7: a task that *is* a conversation.
      *
-     * Three columns rather than a parallel message store, which is how Paperclip models both a direct chat
+     * Three columns rather than a parallel message store, for both a direct chat
      * with one agent and the board-room chat. The reason is the thread: a conversation needs comments, read
      * state, attachments, a run that answers and a blocked sentence when nobody does — all of which a task
      * already has, and all of which a second store would have to grow and keep in step.
@@ -676,7 +676,7 @@ export const agentApiKeys = hos.table(
     name: text("name").notNull(),
     purpose: text("purpose").notNull().default("standing"),
     keyPrefix: text("key_prefix").notNull(),
-    /** sha256 hex of the plaintext; the plaintext is returned once at issue and never stored (Paperclip agent-records.ts:14-20). */
+    /** sha256 hex of the plaintext; the plaintext is returned once at issue and never stored. */
     keyHash: text("key_hash").notNull().unique(),
     claims: jsonb("claims").$type<string[]>().notNull(),
     lastUsedAt: tz("last_used_at"),
@@ -754,7 +754,7 @@ export const runs = hos.table(
     /** Written during the run by the agent action routes and the watchdog (blocked, reviewRequested, wakeScheduled, watchdogKill); its own column so finish() can never overwrite it. */
     marks: jsonb("marks").$type<RunMarks>().notNull().default(sql`'{}'::jsonb`),
     logBytes: bigint("log_bytes", { mode: "number" }).notNull().default(0),
-    /** Paperclip heartbeat_runs.next_event_seq: the allocator for run_events.seq (Task 5). */
+    /** The allocator for run_events.seq (Task 5). */
     nextEventSeq: integer("next_event_seq").notNull().default(1),
     watchdog: text("watchdog").notNull().default("ok"),
     watchdogSnoozedUntil: tz("watchdog_snoozed_until"),
@@ -864,7 +864,7 @@ export const taskBlockers = hos.table(
   (t) => [index("task_blockers_task_idx").on(t.taskId, t.since), index("task_blockers_open_idx").on(t.companyId, t.resolvedAt)],
 );
 
-/** The harness session an agent keeps per task, so a second run on the same task resumes the conversation (Paperclip sessionParams). */
+/** The harness session an agent keeps per task, so a second run on the same task resumes the conversation. */
 export const agentTaskSessions = hos.table(
   "agent_task_sessions",
   {
@@ -1288,9 +1288,9 @@ export const toolConnections = hos.table(
     id: uuid("id").primaryKey(),
     companyId: companyId(),
     /**
-     * `restrict`, so the database itself refuses to delete an application that still has connections. Paperclip
-     * uses `no action` to let a company cascade past it; our `companies` cascade reaches both tables in one
-     * statement too, and `restrict` is checked per row — so the application delete route deletes the connections
+     * `restrict`, so the database itself refuses to delete an application that still has connections. Our
+     * `companies` cascade reaches both tables in one statement, and `restrict` is checked per row, so the
+     * application delete route deletes the connections
      * first, inside its own transaction, and the constraint is the backstop rather than the mechanism.
      */
     applicationId: uuid("application_id")
@@ -1692,8 +1692,7 @@ export const toolActionRequests = hos.table(
      * beside a table the operator browses. Opened once at execution and set back to null the moment the request
      * reaches `executed`, `rejected` or `expired`: an approved call's arguments do not outlive the call.
      * Task 10 needs this column and cannot add it without a second migration, so it ships in 0008.
-     * Paperclip calls its equivalent `signedArguments`; ours is literally the sealed arguments, and the signature
-     * is the separate `signature` column below.
+     * This column holds the sealed arguments. The signature is the separate `signature` column below.
      */
     sealedArguments: text("sealed_arguments"),
     /** HMAC over the canonical hash with the instance key, written at approval and verified before the call. */
@@ -1912,7 +1911,7 @@ export const toolMcpGatewaySessions = hos.table(
 // 0009 therefore adds no enum label at all.
 
 /**
- * A named place work runs. Company-scoped, unlike Paperclip's instance-level `environments`, because instance
+ * A named place work runs. Scoped to one organization, because instance
  * admins need real users (P6) and company-scoping now means P6 adds a nullable column rather than re-parenting.
  */
 export const environments = hos.table(
@@ -2387,7 +2386,7 @@ export const chatMessageLinks = hos.table(
 // A card in the catalogue has to say whether *this service* is connected, and the only thing that knows is the
 // aggregator. Asking it per card would be fifteen hundred round trips per page; asking it never is the bug these
 // two tables fix. So the answer is recorded: a sweep asks in batches and writes what it heard, and the catalogue
-// reads rows. Paperclip reaches the same conclusion with `tool_connection_app_snapshots` and `_syncs`.
+// reads rows.
 
 /**
  * One observation: at `checkedAt`, this aggregator account held these accounts for this service.
@@ -3041,8 +3040,8 @@ export const artifacts = hos.table(
  * A card that watches some work and says what changed.
  *
  * `query` is a structured filter over tasks — statuses, an assignee, labels, a project — and it is what makes
- * the card work with no model at all. Paperclip starts from an English "interest prompt" and compiles it into
- * the same shape; `interest_prompt` is kept for that, and is advisory until there is something to compile it
+ * the card work with no model at all. `interest_prompt` holds an English prompt to compile into the same shape.
+ * It is advisory until there is something to compile it
  * with (see D5 in the plan: a surface that needs a model degrades to the part that does not).
  *
  * `fingerprint` is how "what changed" is answered without storing a copy of every task: a digest per watched
@@ -3602,7 +3601,7 @@ export const skillTestRuns = hos.table(
 /**
  * The company's rule about which skills an agent may be given.
  *
- * Paperclip's `company-skill-policy`: a list of allowed origins and an optional allowlist of slugs. An empty
+ * A list of allowed origins and an optional allowlist of slugs. An empty
  * policy allows everything, which is the default — the policy exists for the company that wants to say
  * "only what we wrote ourselves" and must not be a step for the one that does not.
  */
@@ -3759,7 +3758,7 @@ export const routines = hos.table(
     /**
      * Off is a first-class state, not a deletion.
      *
-     * Every row in Paperclip's list carries this toggle, because the common act is "stop this for now" and a
+     * Every row carries this toggle, because the common act is "stop this for now" and a
      * routine somebody deleted to stop it is a routine they have to write again.
      */
     enabled: boolean("enabled").notNull().default(true),
@@ -3908,9 +3907,8 @@ export const routineRuns = hos.table(
 /**
  * A comment anchored to a passage of a document.
  *
- * Written here rather than only for routines because it is a property of documents: Paperclip's annotation
- * threads hang off its keyed documents, and routines are simply the first owner in this product that needs
- * them. A thread names the revision it was made against and quotes the passage, so it still reads correctly
+ * Written here rather than only for routines because it is a property of documents. Routines are the
+ * first owner in this product that needs them. A thread names the revision it was made against and quotes the passage, so it still reads correctly
  * after the document has moved on — the quote is what the reader sees, not an offset into text that changed.
  */
 export const documentAnnotations = hos.table(
@@ -4515,8 +4513,7 @@ export const functionMilestones = hos.table(
  * vendor, an amount and a due date. Neither table could hold the other, and a column per field would mean a
  * migration per type somebody invents.
  *
- * `maxBytes` is per type. One global number cannot be right for both a 58-second video and a PDF invoice, and
- * the one number Paperclip has is why each of its finished videos is a file path typed into a description.
+ * `maxBytes` is per type. One global number cannot be right for both a 58-second video and a PDF invoice.
  */
 export const deliverableTypes = hos.table(
   "deliverable_types",

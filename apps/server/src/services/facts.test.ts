@@ -180,7 +180,7 @@ describe("recording a fact", () => {
       const question = await ctx.services.tasks.create(companyId, taskIn(title, { businessFunctionId: watching.id }), operator);
       await markDone(question.id, operator);
     }
-    for (const title of ["Paperclip", "Acme", "Globex"]) await sendOut((await aCard(watching.id, battlecard, title)).id);
+    for (const title of ["Umbrella", "Acme", "Globex"]) await sendOut((await aCard(watching.id, battlecard, title)).id);
     // A battlecard still open is not counted.
     await aCard(watching.id, battlecard, "Initech");
     expect(await ctx.services.facts.recount(companyId, measure.id)).toMatchObject({ value: 3, source: "count" });
@@ -206,7 +206,7 @@ describe("recording a fact", () => {
       ctx.services.facts.define(companyId, watching.id, MeasureDefine.parse({ key, name, unit: "percent", source: "count", from: "battlecard rows", origin: null, readAtClock: null }));
     const renamed = await share("battlecards-approved-with-no-change", "Battlecards approved with no change");
     const old = await share("battlecards-published-with-no-human-touch", "Battlecards published with no human touch");
-    const clean = await aCard(watching.id, battlecard, "Paperclip");
+    const clean = await aCard(watching.id, battlecard, "Initech");
     const changed = await aCard(watching.id, battlecard, "Acme");
     const waiting = await aCard(watching.id, battlecard, "Globex");
     await sendOut(clean.id);

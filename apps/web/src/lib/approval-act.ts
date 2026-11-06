@@ -3,9 +3,7 @@ import { toolDisplayName, type ApprovalSubject } from "@hindsight-os/shared";
 /**
  * The act an approval commits the company to, in one sentence: the verb, the thing, and the time.
  *
- * Paperclip asks "Publish "Carnegie Gave Away Libraries." at Wed, 2026-10-28, 08:00 CT?" above the agent's
- * evidence. This product rendered the thing being approved and left the operator to work out what pressing
- * Approve would do. A post card showed a body, an account chip and "Goes out Oct 22", and never the verb.
+ * The operator must not have to work out what pressing Approve would do. A post card showed a body, an account chip and "Goes out Oct 22", and never the verb.
  *
  * The sentence is built from the typed subject, never from the requester's `title`, because the title is prose an
  * agent wrote and the subject is what the server will act on.

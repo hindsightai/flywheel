@@ -18,7 +18,7 @@ export interface AdmissionSnapshot {
   /** `retryAt` is the end of the window the policy counts in: when it is worth asking again without a raise. */
   budget: { code: Extract<BlockedReasonCode, "budget_hard_stop" | "budget_would_exceed" | "budget_unpriced">; params: BlockedReasonParams; retryAt: Date } | null;
   task: { id: string; identifier: string; status: TaskStatus; assigneeAgentId: string | null; /** The agent that wrote the task, when one did: a person's answer on it reaches them. */ authorAgentId: string | null; openBlockers: string[]; openChildren: number; checkout: { agentId: string; agentName: string; forced: boolean } | null; /** A queued or running run on the task (findRunningRunForTask). */ runningRunId: string | null } | null;
-  /** Timer wakes only: assigned todo/in_progress tasks (Paperclip's hasActionableTimerWork). */
+  /** Timer wakes only: the count of tasks the agent can act on. */
   actionableTasks?: number | undefined;
   noProgressStreak: number;
   lastRunFinishedAt: Date | null;
@@ -47,13 +47,12 @@ export const REWAKE_BASE_COOLDOWN_MS = 120_000;
 export const REWAKE_MAX_COOLDOWN_MS = 30 * 60_000;
 export const REWAKE_STREAK_THRESHOLD = 2;
 
-/** Paperclip issue-rewake-throttle.ts:148-153. */
 export function rewakeCooldownMs(streak: number): number {
   return Math.min(REWAKE_BASE_COOLDOWN_MS * 2 ** Math.min(streak - REWAKE_STREAK_THRESHOLD, 16), REWAKE_MAX_COOLDOWN_MS);
 }
 
 /**
- * The gates, in Paperclip's order where it has one (enqueue checks → claim checks → slot), pure over a snapshot
+ * The gates, in order (enqueue checks → claim checks → slot), pure over a snapshot
  * the scheduler loads under its claim lock. `keep: true` leaves the wake pending for a later tick.
  */
 export function decideAdmission(s: AdmissionSnapshot): AdmissionDecision {
@@ -112,7 +111,7 @@ export function decideAdmission(s: AdmissionSnapshot): AdmissionDecision {
     if (s.task.runningRunId) return { kind: "refuse", code: "deferred", params: agentParams, keep: true, silent: true };
     if (s.task.checkout && s.task.checkout.agentId !== s.agent.id) return { kind: "refuse", code: "task_locked", params: { ...agentParams, other: s.task.checkout.agentName }, keep: false };
     if (s.task.openBlockers.length > 0) {
-      // Paperclip's issue_dependencies_blocked leaves the issue `blocked`; an already-blocked task keeps its status.
+      // Open blockers move an open task to `blocked`; an already-blocked task keeps its status.
       const open = s.task.status === "todo" || s.task.status === "in_progress";
       return { kind: "refuse", code: "dependency", params: { ...agentParams, blocker: s.task.openBlockers.join(", ") }, keep: false, ...(open ? { setStatus: "blocked" as const } : {}) };
     }

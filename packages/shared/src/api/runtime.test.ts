@@ -1,7 +1,7 @@
 import { HeartbeatPolicy, DEFAULT_HEARTBEAT_POLICY, WakeReason, RunStatus, RunListQuery, WakeupCreate, RunLogRange, runStartedBy } from "./runtime";
 
 describe("HeartbeatPolicy", () => {
-  /** UX fixes, Task 10: work waited 33 to 52 minutes for a busy agent. Paperclip's Researcher ran five tasks at once. */
+  /** UX fixes, Task 10: work waited 33 to 52 minutes for a busy agent. The default is now five runs at a time. */
   it("fills the defaults: enabled, no timer, on demand, five runs at a time on different tasks, skip idle timers, no caps", () => {
     expect(HeartbeatPolicy.parse({})).toEqual(DEFAULT_HEARTBEAT_POLICY);
     expect(DEFAULT_HEARTBEAT_POLICY).toEqual({

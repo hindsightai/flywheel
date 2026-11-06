@@ -47,7 +47,7 @@ const CODE_TOOLS = ["Bash", "Read", "Edit", "Write", "Glob", "Grep"];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Resume only a UUID session recorded in this cwd (or before cwds were recorded); the conversation's files live there (Paperclip codex execute.ts:1098-1101, applied to both CLIs). */
+/** Resume only a UUID session recorded in this cwd (or before cwds were recorded); the conversation's files live there. */
 export function shouldResumeClaude(session: AdapterExecutionContext["session"], cwd: string, forceFreshSession: boolean): boolean {
   return !forceFreshSession && session !== null && UUID.test(session.id) && (session.cwd === null || session.cwd === cwd);
 }
@@ -70,7 +70,7 @@ export function buildClaudeArgs(input: { config: ClaudeConfig; mcpConfigPath: st
   if (config.effort) args.push("--effort", config.effort);
   if (config.maxTurns && config.maxTurns > 0) args.push("--max-turns", String(config.maxTurns));
   if (config.maxBudgetUsd && config.maxBudgetUsd > 0) args.push("--max-budget-usd", String(config.maxBudgetUsd));
-  // Paperclip skips the system prompt on resume to save tokens (execute.ts:871-876); the conversation already has it.
+  // A resume skips the system prompt to save tokens. The conversation already has it.
   // A changed charter reaches a resumed session in its message instead (adapters/charter.ts).
   if (input.systemPrompt && !resume) args.push("--append-system-prompt", input.systemPrompt);
   // Everything the agent is meant to reach has to be named here: in print mode there is nobody to answer a prompt,

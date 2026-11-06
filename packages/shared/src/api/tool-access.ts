@@ -135,7 +135,7 @@ export const ConnectionGrantCreate = z
   .refine((v) => (v.kind === "agent") === (v.agentId !== undefined), { path: ["agentId"], message: "An agent grant names its agent; an organization grant names none" })
   .meta({ id: "ConnectionGrantCreate" });
 export type ConnectionGrantCreate = z.infer<typeof ConnectionGrantCreate>;
-/** One agent may use another's grant. Paperclip also delegates to a named user list; that needs P6's real users. */
+/** One agent may use another's grant. Delegation to a named user list needs P6's real users. */
 export const ConnectionGrantDelegationCreate = z.object({ agentId: Id }).meta({ id: "ConnectionGrantDelegationCreate" });
 export type ConnectionGrantDelegationCreate = z.infer<typeof ConnectionGrantDelegationCreate>;
 

@@ -41,7 +41,7 @@ export interface SchedulerDeps {
   instanceDraining?: (() => Promise<boolean>) | undefined;
   executor: RunExecutor;
   harnessConfigured: (harness: AgentHarness | null) => boolean;
-  /** HOS_RUNTIME_TICK_MS; Paperclip's default 30 s, floor 10 s. */
+  /** HOS_RUNTIME_TICK_MS; default 30 s, floor 10 s. */
   tickMs: number;
   claimLimit?: number;
   /** `SET LOCAL lock_timeout` for the claim transaction; a held row errors (55P03) instead of stalling the tick. Tests shorten it. */
@@ -68,7 +68,7 @@ export interface TickResult {
   lockContention: number;
 }
 
-/** Paperclip gives up on lock contention at once (queue.ts:231); this plan keeps the wake pending (and silent) for three ticks, then refuses it with admission_lock. */
+/** Lock contention keeps the wake pending (and silent) for three ticks, then refuses it with admission_lock. */
 export const MAX_CLAIM_ATTEMPTS = 3;
 export const DEFAULT_CLAIM_LOCK_TIMEOUT_MS = 2000;
 const LOCK_ERRORS = new Set(["55P03", "40P01"]);
@@ -92,7 +92,7 @@ export function createScheduler(deps: SchedulerDeps) {
     for (const agent of await listTimerCandidates(db)) {
       const policy = parseHeartbeatPolicy(agent.heartbeat);
       if (!isTimerDue(policy, agent.lastCheckInAt, agent.createdAt, now)) continue;
-      // Paperclip's claimDueTimerHeartbeat: the conditional UPDATE is the claim; a second server instance loses it.
+      // The conditional UPDATE is the claim; a second server instance loses it.
       const claimed = await updateAgent(db, agent.companyId, agent.id, { lastCheckInAt: now }, { onlyIfLastCheckInBefore: new Date(now.getTime() - policy.intervalSec * 1000) });
       if (!claimed) continue;
       const slot = new Date(Math.floor(now.getTime() / 60_000) * 60_000).toISOString();

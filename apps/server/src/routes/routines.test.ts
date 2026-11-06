@@ -190,9 +190,8 @@ describe("what a firing produces", () => {
 /**
  * The reason the stamp exists.
  *
- * Paperclip's task list has a `Hide routine runs` control because in a company that leans on routines most of
- * the list is their output. Without the filter the list is unusable; without the stamp the filter is
- * impossible.
+ * In an organization that leans on routines, most of the task list is their output. Without the filter the list
+ * is unusable; without the stamp the filter is impossible.
  */
 describe("telling routine output from work somebody asked for", () => {
   it("leaves routine output out when asked, and keeps only it when asked the other way", async () => {

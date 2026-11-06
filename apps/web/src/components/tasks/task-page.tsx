@@ -251,10 +251,8 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
           <TaskConversation companyId={companyId} task={task} slug={slug} onOpenDocument={openDocument} />
         </div>
         {/*
-          A deliverable is read beside the work that made it. Paperclip keeps the conversation on the left and
-          opens the document in a panel on the right; this opened a sheet over the whole page, so the Boss could
-          read the thing or the thread it came out of, never both. The document takes the right column, which is
-          where the rail was, and closing it gives the rail back.
+          A deliverable is read beside the work that made it. The conversation stays on the left. The document
+          takes the right column, which is where the rail was, and closing it gives the rail back.
         */}
         <div ref={sideRef} data-testid="task-side" style={{ top: sideTop }} className={cn("min-w-0 lg:sticky", panel !== "documents" && !railOpen && "lg:hidden")}>
         {panel === "documents" ? (

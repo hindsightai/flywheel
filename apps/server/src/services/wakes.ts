@@ -37,7 +37,7 @@ export type EnqueueOutcome =
   | { kind: "deferred"; wake: WakeupRequest }
   | { kind: "duplicate" }
   | { kind: "refused"; code: BlockedReasonCode; reason: BlockedReason | null; wake: WakeupRequest | null }
-  /** Recorded for the diagnostics, explains nothing: a mention of a non-assignee (Paperclip drops it silently). */
+  /** Recorded for the diagnostics, explains nothing: a mention of a non-assignee. */
   | { kind: "ignored"; why: "mention_only"; wake: WakeupRequest | null };
 
 /** A timed wake (schedule_wake) is keyed on its minute too, like the timer: the same run may ask for several wake times, and asking twice for the same one is one wake. */
@@ -46,7 +46,7 @@ export const idempotencyKey = (input: Pick<EnqueueInput, "reason" | "agentId" | 
 
 /**
  * The wake queue. Admission (concurrency, caps, locks) is the scheduler's job in Task 6; this service decides only
- * what Paperclip decides at enqueue time: refuse for a paused/retired/disabled agent, coalesce into a pending wake
+ * what to do at enqueue time: refuse for a paused/retired/disabled agent, coalesce into a pending wake
  * on the same task, defer behind a running run on the same task, otherwise insert pending.
  */
 export function createWakeService(deps: WakeServiceDeps) {
@@ -88,7 +88,7 @@ export function createWakeService(deps: WakeServiceDeps) {
       const agent = await findAgent(tx, input.companyId, input.agentId);
       // A retired or missing agent has no code of its own (admission drops its wakes as `agent_gone`); `agent_paused` is the nearest sentence and no receipt is written.
       if (!agent || agent.status === "retired") return { kind: "refused", code: "agent_paused", reason: reasonFor("agent_paused", agent, {}), wake: null };
-      // Paperclip drops issue_comment_mentioned before anything else (queue.ts:2134); the receipt keeps it visible.
+      // A mention is dropped before anything else; the receipt keeps it visible.
       if (input.reason === "mentioned") return ignore(tx, input, "mention_only");
       const refusal = refusalFor(agent, input.reason);
       if (refusal) return refuse(tx, input, agent, refusal.code, refusal.params);
@@ -176,7 +176,7 @@ export function createWakeService(deps: WakeServiceDeps) {
     async list(companyId: string, agentId: string) {
       return { items: (await listWakesForAgent(db, companyId, agentId)).map(toWakeupRequest) };
     },
-    /** Deferred → pending once the run that held them ends (Paperclip's releaseIssueExecutionAndPromote). */
+    /** Deferred → pending once the run that held them ends. */
     /**
      * The run that was holding the task has ended, so what was waiting behind it can go — as **one** wake.
      *

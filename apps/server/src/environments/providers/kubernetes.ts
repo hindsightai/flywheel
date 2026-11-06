@@ -274,10 +274,10 @@ const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
 /**
  * Kubernetes, over the REST API, with one `batch/v1` Job per command.
  *
- * Paperclip's default backend is the `kubernetes-sigs/agent-sandbox` CRD, which gives a long-lived pod and
- * multi-command exec over the pod-exec websocket. That needs an alpha CRD installed in the operator's cluster and
- * a SPDY/`v4.channel.k8s.io` implementation here. This provider is Paperclip's own documented stable fallback:
- * plain REST, nothing to install, and therefore something an operator can verify against whatever cluster they
+ * The `kubernetes-sigs/agent-sandbox` CRD gives a long-lived pod and multi-command exec over the pod-exec
+ * websocket. That needs an alpha CRD installed in the operator's cluster and a SPDY/`v4.channel.k8s.io`
+ * implementation here. This provider uses plain REST instead. An operator installs nothing and can verify it
+ * against the cluster they
  * already have. The cost is declared rather than hidden — `reusableLeases: false`, and a lease is a logical
  * handle, not a running pod.
  *

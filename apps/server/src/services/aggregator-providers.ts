@@ -107,8 +107,8 @@ export function classifyProbeFailure(error: unknown): Extract<AggregatorMessageC
  * The first build checked `GET /api/v3.1/toolkits` with an `x-api-key`, because that is what Composio's REST
  * reference documents. It refuses the key an operator actually has: the one on Composio's own "Sessions & API
  * Key" page is a *consumer* key for MCP clients, sent as `x-consumer-api-key`, and the REST backend does not
- * recognise that header at all — it answers `Auth_NoAuthProvided`, as if nothing had been sent. Paperclip has
- * always treated Composio as a remote MCP connector. Reading that first would have saved the round trip.
+ * recognise that header at all. It answers `Auth_NoAuthProvided`, as if nothing had been sent. This descriptor
+ * treats Composio as a remote MCP connector.
  */
 const composio: AggregatorProviderDescriptor = {
   provider: "composio",
@@ -128,8 +128,7 @@ const composio: AggregatorProviderDescriptor = {
 };
 
 /**
- * Arcade, as Paperclip sets it up: an API key and a user id, which is the whole of `arcadeDiscoverySetupSchema`
- * there. Three differences from Composio, all of them load-bearing:
+ * Arcade: an API key and a user id. Three differences from Composio, all of them load-bearing:
  *
  * - a bearer token rather than a named header;
  * - no default address, because a gateway is created by the operator with the tools they chose on it;
@@ -138,7 +137,7 @@ const composio: AggregatorProviderDescriptor = {
  *
  * Arcade's own setup screen offers OAuth first and API-key headers as the alternative for "an MCP client without
  * OAuth". The OAuth choices there decide how *people* sign in to a gateway; this is a server opening a session on
- * a company's behalf, which is the case the header option exists for, and the case Paperclip uses.
+ * an organization's behalf, which is the case the header option exists for.
  */
 const arcade: AggregatorProviderDescriptor = {
   provider: "arcade",
@@ -162,9 +161,8 @@ const arcade: AggregatorProviderDescriptor = {
  * Zapier. The only provider whose credential is its address.
  *
  * There is no key and no sign-in: an operator builds a server in Zapier's console, choosing which of their
- * connected apps it exposes, and Zapier hands back a URL with the token inside it. Paperclip's own definition
- * says the same thing in one line — *"Use the complete provider-generated MCP URL from Zapier"*, auth `none`,
- * risk S3 — and S3 is the right tier precisely because the address is the secret.
+ * connected apps it exposes, and Zapier hands back a URL with the token inside it. The address is the
+ * secret.
  *
  * Which is why `publicUrl` is the origin. Everything our own pages display about this connection is
  * `https://mcp.zapier.com`; the string that can open it never leaves the vault.
@@ -190,8 +188,8 @@ const zapier: AggregatorProviderDescriptor = {
 /**
  * Executor. An MCP server the operator hosts or is given, reached by signing in to it.
  *
- * Unlike Zapier its address carries nothing secret, and unlike Composio there is no key to paste: Paperclip
- * offers it as a URL plus dynamic client registration, which is the OAuth path this product already has. So
+ * Unlike Zapier its address carries nothing secret, and unlike Composio there is no key to paste: it takes
+ * a URL plus dynamic client registration, which is the OAuth path this product already has. So
  * this descriptor is the plainest of the four — an address the operator supplies and a sign-in.
  */
 const executor: AggregatorProviderDescriptor = {

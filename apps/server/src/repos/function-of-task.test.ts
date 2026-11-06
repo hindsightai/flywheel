@@ -91,7 +91,7 @@ describe("the function a task works for", () => {
     const found = await functionOfTask(ctx.db, companyId, (await firstTaskOf(made.businessFunctionId))!);
     const battlecard = found!.deliverables[0]!.id;
     // The send-out is written on the row. The moves that send a card out are tested in `work-products.test.ts`.
-    for (const title of ["Paperclip", "Letta", "Zep"]) {
+    for (const title of ["Initech", "Letta", "Zep"]) {
       const { workProduct } = await aWorkProduct(ctx, companyId, { functionId: fn!.id, typeId: battlecard, title, fields: { competitor: title, "what-changed": "Pricing" } });
       await ctx.db.update(workProducts).set({ sentOutAt: new Date() }).where(eq(workProducts.id, workProduct.id));
     }

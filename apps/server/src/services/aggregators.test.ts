@@ -93,7 +93,7 @@ describe("connecting an aggregator account", () => {
   });
 
   /**
-   * Arcade as Paperclip sets it up: a key and a user. The user id is not decoration — every app authorization
+   * Arcade: a key and a user. The user id matters: every app authorization
    * Arcade holds belongs to someone, so a gateway told nobody resolves nobody's accounts and reports success.
    */
   it("opens an Arcade gateway with a bearer token and the acting user", async () => {
@@ -423,8 +423,7 @@ describe("reading a failed handshake", () => {
 /**
  * Zapier, whose credential is its address.
  *
- * Paperclip's own definition is one line — *"Use the complete provider-generated MCP URL from Zapier"*, auth
- * `none`, risk tier S3 — and S3 is right because the token is inside the URL. There is no key to paste and no
+ * The token is inside the URL. There is no key to paste and no
  * sign-in to complete; an operator builds a server in Zapier's console, chooses which of their connected apps it
  * exposes, and is handed one string that opens it.
  *
@@ -490,7 +489,7 @@ describe("connecting Zapier, whose address is its credential", () => {
 /**
  * Executor: an address the operator supplies and a sign-in, which is the plainest of the four.
  *
- * Nothing secret is in its URL and there is no key to paste — Paperclip offers it as a URL plus dynamic client
+ * Nothing secret is in its URL and there is no key to paste. It takes a URL plus dynamic client
  * registration, which is the OAuth path this product already had for Arcade.
  */
 describe("connecting Executor", () => {

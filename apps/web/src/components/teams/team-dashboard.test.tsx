@@ -214,8 +214,7 @@ describe("TeamDashboard", () => {
   /**
    * One true reason, and one fix.
    *
-   * Paperclip says "All agents in this organization are paused: nothing will run" and offers the one button. The
-   * dashboard says the first reason that holds, in the order a person would check them, and nothing else.
+   * The dashboard says the first reason that holds, in the order a person would check them, and nothing else.
    */
   describe("why nothing is running", () => {
     it("says the function is still setting up, and counts what waits on the person", async () => {

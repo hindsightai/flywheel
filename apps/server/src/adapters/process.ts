@@ -23,7 +23,7 @@ export const isExecutableFile = (p: string): boolean => {
 const exists = isExecutableFile;
 const asStrings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 
-/** Prompt on stdin, output on stdout; the last 2000 characters of stdout are the summary. Paperclip's process adapter passes no prompt at all; this one does, so a shell script can be an agent. */
+/** Prompt on stdin, output on stdout; the last 2000 characters of stdout are the summary. The adapter passes the prompt, so a shell script can be an agent. */
 export function createProcessAdapter(): AdapterModule {
   return {
     kind: "process",

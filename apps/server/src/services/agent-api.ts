@@ -347,7 +347,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       return { id: agent.id, companyId: agent.companyId, slug: agent.slug, name: agent.name, title: agent.title, charter: agent.charter, status: agent.status, runId: p.runId, taskId: p.taskId, claims: p.claims };
     },
     /**
-     * Paperclip inbox-lite: assigned, status in (todo, in_progress), newest first; `blocked` has no status here,
+     * The inbox: assigned, status in (todo, in_progress), newest first; `blocked` has no status here,
      * the reason carries it. Plus what is in review by somebody who reports to this agent, because reading that
      * is its work: a reviewer that cannot see its own queue wakes, finds an empty inbox and ends the run.
      */
@@ -369,8 +369,8 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     },
 
     /**
-     * Paperclip's checkout (services/issues.ts:11657-11911) as one transaction: the caller must be bound to a running
-     * run (401 otherwise, Paperclip's requireAgentRunId), the task must be open, and the task_checkouts primary key is
+     * Checkout as one transaction: the caller must be bound to a running
+     * run (401 otherwise), the task must be open, and the task_checkouts primary key is
      * the lock — a second agent's insert conflicts and is answered 409 with who holds it. Checkout assigns the task to
      * the agent and moves it to in_progress; an agent checking itself out inside its own run wakes nobody.
      */
@@ -386,7 +386,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         const existing = await lockCheckout(tx, taskId);
         if (existing && existing.agentId !== p.agentId) {
           if (!(await isStaleCheckout(tx, existing))) throw new ConflictError("Task is checked out by another agent", { checkedOutBy: existing.agentId, runId: existing.runId });
-          await deleteCheckout(tx, taskId); // Paperclip's adoptStaleCheckoutRun
+          await deleteCheckout(tx, taskId);
         }
         if (existing && existing.agentId === p.agentId) return toTaskCheckout(existing.runId === runId ? existing : ((await updateCheckoutRun(tx, taskId, runId)) ?? existing));
         const row = await tryInsertCheckout(tx, { taskId, companyId: p.companyId, agentId: p.agentId, runId, forced: false });
@@ -409,7 +409,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       });
     },
 
-    /** Paperclip release (services/issues.ts:12066-12121): assignee-only, in_progress → todo, assignee cleared unless terminal. */
+    /** Release: assignee-only, in_progress → todo, assignee cleared unless terminal. */
     async release(p: AgentPrincipal, taskId: string): Promise<Task> {
       return db.transaction(async (tx) => {
         const task = await findTask(tx, p.companyId, taskId);
@@ -432,7 +432,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       });
     },
 
-    /** Operator only: clears the lock without ownership checks (Paperclip adminForceRelease); optionally the assignee too. */
+    /** Operator only: clears the lock without ownership checks; optionally the assignee too. */
     /** `actor` is null when the supervisor releases a stranded task (Task 9); the activity row's actor columns are nullable, as the blocker service's own rows already are. */
     async forceRelease(companyId: string, taskId: string, actor: Actor | null, clearAssignee: boolean): Promise<Task> {
       const { task, cancelRunId } = await db.transaction(async (tx) => {
@@ -455,10 +455,9 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     },
 
     /**
-     * Queued comments. Paperclip steers a live session in-process and cannot with `claude -p`/`codex exec`, so here:
+     * Queued comments. `claude -p` and `codex exec` cannot take steering during a live session, so here:
      * no active run → post as a plain comment (delivered now); active run + steer → queued, delivered in the next run's
-     * prompt; active run + interrupt → queued, the run is cancelled, and the successor run carries the queue
-     * (Paperclip's interrupt route: cancelRun then resumeQueuedCommentInterrupt).
+     * prompt; active run + interrupt → queued, the run is cancelled, and the successor run carries the queue.
      */
     async queueComment(companyId: string, taskId: string, actor: Actor, input: QueuedCommentCreate): Promise<QueuedComment> {
       const task = await findTask(db, companyId, taskId);
@@ -708,7 +707,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       return deps.tasks.getPlain(p.companyId, taskId);
     },
     /**
-     * Paperclip's block_task: status blocked, the reason as a comment, the checkout released.
+     * block_task: status blocked, the reason as a comment, the checkout released.
      *
      * An agent that names the tasks it is waiting for is waiting on the organization, not on a person, so the stall
      * is a `dependency` and the runtime clears it when the last blocker closes.
@@ -779,7 +778,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       if (outcome.kind === "coalesced") return { wake: outcome.into, run: null, refused: null };
       return { wake: null, run: null, refused: null };
     },
-    /** Paperclip reassign_task: not the bound task, not done/cancelled/in_review; in_progress goes back to todo; the reason is a comment; the new assignee wakes. */
+    /** reassign_task: not the bound task, not done/cancelled/in_review; in_progress goes back to todo; the reason is a comment; the new assignee wakes. */
     async reassign(p: BoundAgent, taskId: string, assigneeAgentId: string, reason: string): Promise<Task> {
       if (taskId === p.taskId) throw new ConflictError("Delegate the task you are running on with create_task instead of reassigning it", { code: "reassignment_current_task" });
       const task = await findTask(db, p.companyId, taskId);

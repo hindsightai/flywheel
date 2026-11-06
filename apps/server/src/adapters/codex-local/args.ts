@@ -23,7 +23,7 @@ export interface CodexConfig {
   extraArgs?: string[];
 }
 
-/** Resume only in the same cwd (Paperclip codex execute.ts:1098-1101); the thread's files live there. Decides the argv and whether the charter leads the prompt. */
+/** Resume only in the same cwd; the thread's files live there. Decides the argv and whether the charter leads the prompt. */
 export function shouldResumeCodex(session: AdapterExecutionContext["session"], cwd: string, forceFreshSession: boolean): boolean {
   return !forceFreshSession && session !== null && (session.cwd === null || session.cwd === cwd);
 }

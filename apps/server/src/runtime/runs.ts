@@ -149,7 +149,7 @@ export function createRunService(deps: RunServiceDeps) {
       return repo.toRun(row);
     },
 
-    /** queued → running; the task moves to in_progress (Paperclip's assignment → in-progress at checkout). */
+    /** queued → running; the task moves to in_progress. */
     async start(id: string): Promise<Run> {
       const row = await db.transaction(async (tx) => {
         const run = await repo.lockRun(tx, id);
@@ -242,7 +242,7 @@ export function createRunService(deps: RunServiceDeps) {
       return (await withBilling([row]))[0]!;
     },
 
-    /** Operator cancel (Paperclip: board-only, "Cancelled by a board operator"); the executor (Task 9) sees cancelRequestedAt and kills the process. */
+    /** Operator cancel; the executor (Task 9) sees cancelRequestedAt and kills the process. */
     async requestCancel(companyId: string, id: string, reason: string, cancelledBy: "operator" | "supervisor" = "operator"): Promise<Run> {
       const run = await repo.findRun(db, companyId, id);
       if (!run) throw new NotFoundError("Run not found", { runId: id });
@@ -256,7 +256,7 @@ export function createRunService(deps: RunServiceDeps) {
     },
 
     /**
-     * Paperclip's retry_failed_run: a scheduled retry is promoted now, a failed run gets one more attempt while attempts
+     * Retries a run: a scheduled retry is promoted now, a failed run gets one more attempt while attempts
      * remain. `actor` is null when the supervisor retries (Task 9): nobody is impersonated, and the `supervisor_actions`
      * row is the record of who did it.
      */
@@ -435,7 +435,7 @@ function concat(parts: Uint8Array[]): Uint8Array {
   return out;
 }
 
-/** Paperclip's event-payload bounds (run-log.ts:16-90): strings 16 KiB, arrays 50, objects 100 keys, depth 6. */
+/** Event-payload bounds: strings 16 KiB, arrays 50, objects 100 keys, depth 6. */
 export function boundPayload(value: unknown, depth = 0): Record<string, unknown> {
   const bound = (v: unknown, d: number): unknown => {
     if (typeof v === "string") return v.length > 16 * 1024 ? `${v.slice(0, 16 * 1024)}\n[truncated ${v.length - 16 * 1024} chars]` : v;

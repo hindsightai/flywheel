@@ -156,8 +156,8 @@ export function createToolProfilesService(deps: ToolProfilesDeps) {
      * `decideToolAccess` denies with `no_profile` when nothing is bound, which is the right default for a
      * rulebook and the wrong default for a product: this page tells the operator that connecting an aggregator
      * makes its tools available to their agents, and with no profile that sentence is false — they connect
-     * Composio, grant it, and every agent still sees nothing. Paperclip has no such step; there a grant is the
-     * gate. So the first connection a company makes seeds one allow-all profile bound at company level, and the
+     * Composio, grant it, and every agent still sees nothing. So the first connection an organization makes seeds
+     * one allow-all profile bound at organization level, and the
      * operator narrows it from there.
      *
      * Created once and never recreated: it looks for *any* profile, not for its own key, so an operator who

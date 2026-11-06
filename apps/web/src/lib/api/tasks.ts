@@ -31,8 +31,8 @@ export interface TaskFilters {
   /**
    * P6b W10: leave the tasks a routine made out of the list.
    *
-   * In a company that leans on routines most of the list is their output, which is why Paperclip's own list
-   * carries this control: without it the list cannot be read.
+   * In an organization that leans on routines, most of the list is their output. Without this control the list
+   * cannot be read.
    */
   hideRoutineRuns?: boolean | undefined;
 }

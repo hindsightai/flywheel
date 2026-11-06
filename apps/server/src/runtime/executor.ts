@@ -97,8 +97,8 @@ export async function loadHarnessSecrets(secrets: Pick<SecretsService, "readValu
   return env;
 }
 
-export const MAX_CONTINUATIONS = 2; // Paperclip DEFAULT_MAX_LIVENESS_CONTINUATION_ATTEMPTS
-const FINALIZE_DEADLINE_MS = 60_000; // Paperclip runtime-execution.ts:932-940
+export const MAX_CONTINUATIONS = 2;
+const FINALIZE_DEADLINE_MS = 60_000;
 const CANCEL_POLL_MS = 200;
 const PATCH_KINDS = new Set(["status_changed", "assigned", "priority_changed", "parent_changed"]);
 
@@ -235,7 +235,7 @@ export function createExecutor(deps: ExecutorDeps) {
       });
       // The session holds this charter after the run: a new session got it first, and a resume got it when it changed.
       const result = { ...executed, result: { ...executed.result, systemPromptHash } };
-      // Paperclip: executionControlDeadlineAt = now + 60 s once the provider has settled; finalize must commit before it.
+      // The deadline is now + 60 s once the provider has settled; finalize must commit before it.
       await deps.runs.setDeadline(runId, new Date(Date.now() + FINALIZE_DEADLINE_MS));
       await finalize(runId, result, producedOutput, controller.signal.aborted, environmentName);
     } catch (err) {
@@ -344,7 +344,7 @@ export function createExecutor(deps: ExecutorDeps) {
     const children = task ? await listChildren(db, run.companyId, task.id) : [];
     /*
      * UX fixes, Task 10: what each finished child and each finished input produced. The summary is the task's
-     * resolution, else its latest comment, as Paperclip's child summaries take the latest comment. The agent reads
+     * resolution, else its latest comment. The agent reads
      * the document keys here, so it does not fetch the other task to learn them.
      */
     const resultsOf = async (finished: TaskRow[]): Promise<TaskResults> => ({
@@ -574,7 +574,7 @@ export function createExecutor(deps: ExecutorDeps) {
       return;
     }
     if (outcome === "blocked") return; // block_task already wrote `agent_blocked` (Task 12)
-    // no_progress: Paperclip's run_liveness_continuation, at most MAX_CONTINUATIONS, then a one-shot comment and `stranded`.
+    // no_progress: a continuation run, at most MAX_CONTINUATIONS, then a one-shot comment and `stranded`.
     const continuations = await deps.tasks.countContinuationRunsForTask(run.companyId, task.id);
     if (continuations < MAX_CONTINUATIONS) {
       await deps.blockers.block(null, { companyId: run.companyId, taskId: task.id, cause: "completed_without_progress", params: { agent: agent.name }, runId: run.id });
@@ -585,7 +585,7 @@ export function createExecutor(deps: ExecutorDeps) {
     await deps.blockers.block(null, { companyId: run.companyId, taskId: task.id, cause: "stranded", params: { agent: agent.name }, runId: run.id });
   }
 
-  /** Deferred → pending once the run that held them ends (Paperclip's releaseIssueExecutionAndPromote). */
+  /** Deferred → pending once the run that held them ends. */
   async function releaseDeferred(companyId: string, taskId: string | null): Promise<void> {
     if (!taskId) return;
     const deferred = await listDeferredForTask(db, companyId, taskId);
@@ -610,7 +610,7 @@ export function createExecutor(deps: ExecutorDeps) {
         inflight.set(runId, p);
       });
     },
-    /** Deadline sweep (Paperclip execution-control-reconciliation.ts), then the watchdog scan (Task 10). */
+    /** Deadline sweep, then the watchdog scan (Task 10). */
     async sweep(now: Date): Promise<void> {
       for (const run of await listPastDeadline(db, now)) {
         await updateRun(db, run.id, { executionControlDeadlineAt: null });

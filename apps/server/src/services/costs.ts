@@ -23,7 +23,7 @@ export function createCostService(deps: CostServiceDeps) {
 
   /**
    * Who the run is billed to when the breakdown is grouped by person. Inventory A2's costs row lists a by-user
-   * breakdown, and Paperclip resolves a "responsible user" during admission; this is that resolution, in order:
+   * breakdown. This finds the responsible user, in order:
    * the task's user assignee (whose work this is), then the user who asked for the wake. An agent-assigned task woken
    * by a timer has nobody responsible, and the event is unattributed — `key: null`, which the web names from `en.json`.
    */

@@ -6,7 +6,7 @@ import { SecretKey } from "./secrets";
  * The two tool aggregators a company can hold an account with. An aggregator is not a connector: it is the thing
  * that offers connectors, and the ones a company connects through it are its children.
  */
-/** In the order the Connectors page offers them, which is Paperclip's own priority: the two with catalogues first. */
+/** In the order the Connectors page offers them: the two with catalogues first. */
 export const AGGREGATOR_PROVIDERS = ["composio", "arcade", "zapier", "executor"] as const;
 export const AggregatorProvider = z.enum(AGGREGATOR_PROVIDERS);
 export type AggregatorProvider = z.infer<typeof AggregatorProvider>;

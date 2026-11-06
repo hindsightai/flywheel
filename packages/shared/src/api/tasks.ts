@@ -45,9 +45,8 @@ const taskShape = {
   /**
    * P6b W10: the routine firing that wrote this task, when a routine did.
    *
-   * The task list filters on it. In a company that leans on routines most of the list is their output, and a
-   * list that cannot separate work somebody asked for from work the clock asked for is unusable — which is
-   * why Paperclip's list has a `Hide routine runs` control at all.
+   * The task list filters on it. In an organization that leans on routines, most of the list is their output. A
+   * list that cannot separate work somebody asked for from work the clock asked for is unusable.
    */
   routineRunId: Id.nullable(),
   /** Part 3: the business function this work belongs to. Null for a task under no function. */

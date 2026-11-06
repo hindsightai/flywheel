@@ -32,9 +32,7 @@ export type InstanceGeneralSettings = z.infer<typeof InstanceGeneralSettings>;
 /**
  * The surfaces an operator can turn on before they are finished.
  *
- * Deliberately *our* list, not Paperclip's. Paperclip carries about forty flags, most of which name features
- * we either ship unconditionally or do not have; copying them would be shipping settings that control nothing,
- * which is the kind of thing this build removes rather than adds. Every flag here gates a surface that exists.
+ * Every flag here gates a surface that exists. A setting that controls nothing does not get a flag.
  */
 export const InstanceExperimentalSettings = z
   .object({

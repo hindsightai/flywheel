@@ -32,7 +32,7 @@ describe("buildRunPrompt", () => {
   });
   /**
    * UX fixes, Task 10 (friction item 7b): 172 of 943 calls read a document on another task, and 155 read another task.
-   * Paperclip's wake payload carries the summaries of the direct child tasks. The prompt now carries what each finished
+   * The prompt now carries what each finished
    * child and each finished task this task depends on produced: its summary and the keys of its documents.
    */
   describe("what finished tasks produced", () => {

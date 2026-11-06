@@ -2,7 +2,7 @@ import { and, asc, desc, eq, gt, sql } from "drizzle-orm";
 import { runLogs, runs, type Executor } from "@hindsight-os/db";
 
 export type RunLogRow = typeof runLogs.$inferSelect;
-export const MAX_LOG_CHUNK_BYTES = 64 * 1024; // Paperclip run-log.ts:4
+export const MAX_LOG_CHUNK_BYTES = 64 * 1024;
 
 export async function nextLogPosition(db: Executor, runId: string): Promise<{ seq: number; offset: number }> {
   const [last] = await db.select({ seq: runLogs.seq, end: sql<number>`${runLogs.byteOffset} + ${runLogs.byteLength}` }).from(runLogs).where(eq(runLogs.runId, runId)).orderBy(desc(runLogs.seq)).limit(1);

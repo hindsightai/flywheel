@@ -7,7 +7,7 @@ export function parseHeartbeatPolicy(raw: unknown): HeartbeatPolicy {
   return parsed.success ? parsed.data : { ...DEFAULT_HEARTBEAT_POLICY };
 }
 
-/** Paperclip derives the next timer from lastHeartbeatAt + intervalSec (no stored next); first check-in counts from createdAt. */
+/** The next timer derives from lastCheckInAt + intervalSec (no stored next); first check-in counts from createdAt. */
 export function nextCheckIn(policy: HeartbeatPolicy, lastCheckInAt: Date | null, createdAt: Date): string | null {
   if (!policy.enabled || policy.intervalSec <= 0) return null;
   const base = lastCheckInAt ?? createdAt;

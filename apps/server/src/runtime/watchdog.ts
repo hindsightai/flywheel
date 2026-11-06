@@ -9,15 +9,14 @@ import { insertDecision, listDecisions, toWatchdogDecision } from "../repos/watc
 import type { BlockerService } from "../services/blockers";
 import type { RunService } from "./runs";
 
-export const SILENCE_SUSPICION_MS = 5 * 60_000; // Paperclip ACTIVE_RUN_OUTPUT_SUSPICION_THRESHOLD_MS
-export const SILENCE_CRITICAL_MS = 15 * 60_000; // ACTIVE_RUN_OUTPUT_CRITICAL_THRESHOLD_MS
+export const SILENCE_SUSPICION_MS = 5 * 60_000;
+export const SILENCE_CRITICAL_MS = 15 * 60_000;
 export const SCAN_LIMIT = 100;
 const NO_OUTPUT_HARNESSES = new Set(["http"]);
 
 type Level = "not_applicable" | "ok" | "snoozed" | "suspicious" | "critical";
 type ClockRow = Pick<RunRow, "lastOutputAt" | "processStartedAt" | "startedAt" | "createdAt">;
 
-/** Paperclip active-run-watchdog/domain/policy.ts:24-26. */
 export const silenceClock = (r: ClockRow): Date => r.lastOutputAt ?? r.processStartedAt ?? r.startedAt ?? r.createdAt;
 
 export function classifySilence(r: ClockRow & Pick<RunRow, "status" | "harness" | "watchdogSnoozedUntil" | "watchdogDismissed">, now: Date): Level {
@@ -39,7 +38,7 @@ export function createWatchdog(deps: { db: Database; log: Logger; runs: RunServi
   }
 
   return {
-    /** Every tick (Paperclip: every scheduler interval) over at most SCAN_LIMIT running runs. */
+    /** Every tick over at most SCAN_LIMIT running runs. */
     async evaluate(now: Date): Promise<{ suspicious: number; critical: number }> {
       const counts = { suspicious: 0, critical: 0 };
       for (const run of await listRunsByStatus(db, ["running"], SCAN_LIMIT)) {

@@ -71,9 +71,8 @@ const statusRoute = createRoute({
  * What the aggregator says this company has already authorized, as progress rather than as an answer.
  *
  * A sweep is forty-eight round trips to Composio, so the `POST` starts one and answers `202` with the state;
- * the page polls this `GET` and the cards fill in as rows land. Paperclip's connectors page does the same, for
- * the same reason: there is no honest way to answer "which of these fifteen hundred services am I connected
- * to?" inside one request.
+ * the page polls this `GET` and the cards fill in as rows land. One request cannot answer "which of these fifteen
+ * hundred services am I connected to?".
  */
 const appsStateRoute = createRoute({
   method: "get",

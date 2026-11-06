@@ -6,7 +6,7 @@ describe("silence clock and levels", () => {
     expect(silenceClock({ lastOutputAt: at("2026-10-19T10:05:00Z"), processStartedAt: at("2026-10-19T10:01:00Z"), startedAt: at("2026-10-19T10:00:00Z"), createdAt: at("2026-10-19T09:59:00Z") })).toEqual(at("2026-10-19T10:05:00Z"));
     expect(silenceClock({ lastOutputAt: null, processStartedAt: null, startedAt: null, createdAt: at("2026-10-19T09:59:00Z") })).toEqual(at("2026-10-19T09:59:00Z"));
   });
-  it("is Paperclip's 5 and 15 minutes, with snooze and dismiss suppression", () => {
+  it("classifies silence at 5 and 15 minutes, with snooze and dismiss suppression", () => {
     expect(SILENCE_SUSPICION_MS).toBe(5 * 60_000);
     expect(SILENCE_CRITICAL_MS).toBe(15 * 60_000);
     const base = { status: "running" as const, harness: "fake", lastOutputAt: at("2026-10-19T10:00:00Z"), processStartedAt: null, startedAt: null, createdAt: at("2026-10-19T10:00:00Z"), watchdogSnoozedUntil: null, watchdogDismissed: false };

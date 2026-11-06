@@ -3,7 +3,7 @@ import { agentTaskSessions, runs, type Executor } from "@hindsight-os/db";
 
 export type SessionRow = typeof agentTaskSessions.$inferSelect;
 
-/** The harness session kept per (agent, task), so the next run on the task can resume the conversation (Paperclip sessionParams). */
+/** The harness session kept per (agent, task), so the next run on the task can resume the conversation. */
 export async function findSession(db: Executor, agentId: string, taskId: string): Promise<SessionRow | null> {
   const [row] = await db.select().from(agentTaskSessions).where(and(eq(agentTaskSessions.agentId, agentId), eq(agentTaskSessions.taskId, taskId))).limit(1);
   return row ?? null;

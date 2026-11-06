@@ -7,7 +7,7 @@ import { createTestContext, type TestContext } from "../test/harness";
  * A person's comment on a closed task opens it again and wakes the agent.
  *
  * Run five: a comment on the done task BATTLE-7 woke nobody. The comment box says "say what you want done".
- * Paperclip opened its done task again on the same kind of comment. An agent's own comment opens nothing.
+ * An agent's own comment opens nothing.
  */
 let ctx: TestContext;
 let companyId: string;

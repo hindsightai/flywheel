@@ -660,14 +660,14 @@ export function createTaskService(deps: TaskServiceDeps) {
     const silent = options.silent || Boolean(options.sourceTrust);
     // Spec §5: `commented` rows exist so the overview feed can show comments without a second query.
     await record(tx, companyId, taskId, actor, { kind: "commented", data: { commentId: inserted.id } });
-    // Wake triggers. The assignee agent's own comments wake nobody (Paperclip's self-comment rule).
+    // Wake triggers. The assignee agent's own comments wake nobody.
     const assigneeAgent = task.assigneeKind === "agent" ? task.assigneeId : null;
     const selfComment = actor?.kind === "agent" && actor.id === assigneeAgent;
     /**
      * A person's comment on a closed task opens it again, and wakes the agent with the comment.
      *
      * Run five: the person commented on a done task. The comment box says "say what you want done", and nobody
-     * was woken. Paperclip opens the task again on such a comment (`issue_reopened_via_comment`). The task goes
+     * was woken. Such a comment now opens the task again. The task goes
      * back to todo. The wake goes to the assignee agent. With no assignee agent, it goes to the agent that asked
      * for a person's task, or else to the agent that last ran on it. With no agent to wake, the task stays closed,
      * because nobody would do the work. A comment by an agent, or one with no author, opens nothing.

@@ -10,7 +10,7 @@ export interface GeneratedAgentKey {
   hash: string;
 }
 
-/** Paperclip's shape (`pcp_` + 48 hex, sha256 hex, unsalted so the hash is a lookup key), under the product's prefix. */
+/** The product's prefix plus 48 hex characters. The hash is unsalted sha256 hex, so the hash is a lookup key. */
 export function generateAgentKey(): GeneratedAgentKey {
   const token = `${AGENT_KEY_PREFIX}${randomBytes(24).toString("hex")}`;
   return { token, prefix: token.slice(0, AGENT_KEY_PREFIX_LENGTH), hash: hashAgentKey(token) };

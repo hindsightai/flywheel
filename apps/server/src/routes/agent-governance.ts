@@ -139,7 +139,7 @@ export function agentGovernanceRoutes(deps: AgentGovernanceRouteDeps) {
     });
     return c.json(request, 201);
   });
-  // Asking needs no claim: Paperclip's `request_human_input` is always on.
+  // Asking needs no claim. It is always on.
   app.openapi(askQuestionRoute, async (c) => {
     const p = await requireAgentPrincipal(deps.principal, c);
     const taskId = c.req.valid("param").id;

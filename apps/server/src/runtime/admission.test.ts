@@ -57,7 +57,7 @@ describe("decideAdmission", () => {
     expect(decideAdmission({ ...base, wake: { reason: "continuation", taskId: "t" }, task: { ...base.task!, openChildren: 2 } })).toMatchObject({ kind: "refuse", code: "waiting_on_children", params: { count: 2 }, keep: false });
     expect(decideAdmission({ ...base, wake: { reason: "commented", taskId: "t" }, task: { ...base.task!, openChildren: 2 } })).toEqual({ kind: "admit" });
   });
-  it("throttles a no-progress streak with Paperclip's cooldown and reports when it ends; continuations and comments are never throttled", () => {
+  it("throttles a no-progress streak with a cooldown and reports when it ends; continuations and comments are never throttled", () => {
     const finished = new Date("2026-10-19T11:59:00Z");
     const r = decideAdmission({ ...base, noProgressStreak: 3, lastRunFinishedAt: finished });
     expect(r).toMatchObject({ kind: "refuse", code: "throttled", keep: true });

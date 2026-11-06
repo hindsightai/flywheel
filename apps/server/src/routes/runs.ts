@@ -208,7 +208,7 @@ export function runRoutes(deps: { runs: RunService; bus: RunEventBus; watchdog: 
       // Terminal frames only. A run that has only just started is already visible in the standing signal.
       accept: (event) => event.kind === "status" && TERMINAL_RUN_STATUSES.includes(String(event.data.status)),
       /**
-       * Paperclip's participation rule, now that there is more than one person to apply it to.
+       * The participation rule, now that there is more than one person to apply it to.
        *
        * A run with no task is company-wide work and reaches everybody: there is no task to be part of, so
        * there is nobody it is not for.

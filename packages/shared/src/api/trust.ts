@@ -17,8 +17,8 @@ export const LowTrustBoundary = z
     projectIds: z.array(Id).default([]),
     taskIds: z.array(Id).default([]),
     /**
-     * P5a: the vault keys a reviewed agent's tool calls may resolve. Paperclip's boundary carries this and ours did
-     * not. Empty means none, which is the default and the right one: a reviewed agent gets a credential only when
+     * P5a: the vault keys a reviewed agent's tool calls may resolve.
+     * Empty means none, which is the default and the right one: a reviewed agent gets a credential only when
      * the operator names it.
      */
     allowedSecretBindings: z.array(SecretKey).default([]),

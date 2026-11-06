@@ -34,7 +34,7 @@ const ceilToSecond = (ms: number): number => Math.max(1000, Math.ceil(ms / 1000)
  * vocabulary**, which is the one declared exemption from "every operator-facing sentence lives in en.json":
  * they are about the configuration and nothing else, and `providers.test.ts` is what keeps them that way.
  *
- * **Three fields Paperclip has and this list does not**, each left out for a reason rather than by accident.
+ * **This list leaves out three fields**, each for a reason.
  * `blockNetwork` and `outboundCidrAllowlist` both exist in `modal@0.11.1` and neither ships: they are containment
  * over a boundary P4a has not built, the probe makes no outbound call and so cannot fail when one is set wrong,
  * and the cost of a wrong one is every later command. They arrive in P4b beside the in-sandbox bridge, when there
@@ -135,10 +135,10 @@ function readSettings(config: Record<string, unknown>): Settings {
  * with no account, no network and no gRPC: `modal.test.ts` hands in a fake of that interface, and the only file
  * that imports `modal` is `modal-transport.ts`, whose single test is the live one and is skipped by default.
  *
- * **No login profile is sourced.** Paperclip wraps each command in a script that sources `/etc/profile`,
- * `~/.profile`, `~/.bash_profile`, `~/.bashrc` and `~/.zprofile` first; `SandboxExecParams` takes `workdir` and
- * `env` directly, so that wrapper exists only to repair PATH mutations a login profile would make — and the
- * runtime contract's firm rule is that the owner of the place supplies a ready PATH. We keep the contract.
+ * **No login profile is sourced.** No script sources `/etc/profile`, `~/.profile`, `~/.bash_profile`, `~/.bashrc`
+ * or `~/.zprofile` before a command. `SandboxExecParams` takes `workdir` and `env` directly, so such a script would
+ * only repair PATH changes that a login profile makes. The runtime contract's firm rule is that the owner of the
+ * place supplies a ready PATH. We keep the contract.
  */
 export function createModalProvider(deps: { transport?: ModalTransport | undefined } = {}): SandboxProviderModule {
   const transport: ModalTransport = deps.transport ?? createModalTransport();
@@ -169,9 +169,8 @@ export function createModalProvider(deps: { transport?: ModalTransport | undefin
   }
 
   /**
-   * Tags, on the create call. Paperclip applies them with a second `setTags` round trip because the SDK version
-   * it pinned had no `tags` on create; `modal@0.11.1` does, so there is one fewer call and no window in which an
-   * untagged sandbox exists for an operator to find in the dashboard and wonder about.
+   * Tags, on the create call. `modal@0.11.1` takes `tags` on create, so no second `setTags` call is needed. No
+   * untagged sandbox ever appears in the operator's dashboard.
    */
   function tagsFor(ctx: ProviderContext, runId: string | null): Record<string, string> {
     const tags: Record<string, string> = { "hindsight-os-company": ctx.companyId };

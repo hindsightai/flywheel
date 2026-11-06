@@ -18,7 +18,7 @@ const EnvSchema = z.object({
   HOS_RUN_LOG_MAX_BYTES: z.coerce.number().int().min(1024).default(8_388_608),
   /** `off` serves the API without the scheduler loop (nothing wakes, nothing runs). */
   HOS_RUNTIME: z.enum(["on", "off"]).default("on"),
-  /** Scheduler interval; Paperclip's default 30 s, floor 10 s (an enqueue kicks a tick at once regardless). */
+  /** Scheduler interval; default 30 s, floor 10 s (an enqueue kicks a tick at once regardless). */
   HOS_RUNTIME_TICK_MS: z.coerce.number().int().min(10_000).default(30_000),
   /**
    * `1` registers the fake harness and makes it the recommendation (CI and the Playwright flow). It also

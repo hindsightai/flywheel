@@ -40,7 +40,7 @@ export function unwrapCodexError(message: string): { message: string; status: nu
   return { message: inner ?? message, status };
 }
 
-/** Paperclip codex-local parse.ts:162-334, reduced to the families P2 acts on. `status` from the provider envelope decides first when there is one. */
+/** Sorts a failure into the families P2 acts on. `status` from the provider envelope decides first when there is one. */
 export function classifyCodexFailure(text: string, status: number | null = null): { code: AdapterFailureCode; retryNotBefore: Date | null } {
   if (status === 401 || status === 403) return { code: "auth_required", retryNotBefore: null };
   if (status === 429) return { code: "provider_quota", retryNotBefore: parseResetTime(text.replace(/try again at/i, "reset at")) };
@@ -150,7 +150,7 @@ export function createCodexStreamParser(emit: Emit, model: string | null = null,
     const input = nonNegInt(u.input_tokens);
     const cached = nonNegInt(u.cached_input_tokens) ?? 0;
     const output = nonNegInt(u.output_tokens);
-    if (input === null || output === null || cached > input) return null; // Paperclip validates the triple before trusting it
+    if (input === null || output === null || cached > input) return null; // Validates the triple before trusting it
     return { inputTokens: input - cached, outputTokens: output, cachedInputTokens: cached, cacheWriteTokens: 0, model, provider: "openai", billing }; // codex counts cache hits inside input_tokens
   }
 

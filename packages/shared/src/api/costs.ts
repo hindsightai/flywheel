@@ -31,7 +31,7 @@ export const CostEvent = z
   .meta({ id: "CostEvent" });
 export type CostEvent = z.infer<typeof CostEvent>;
 
-/** A manual event (Paperclip `POST /companies/:id/cost-events`); the `run:` idempotency namespace is reserved for runs. */
+/** A manual event; the `run:` idempotency namespace is reserved for runs. */
 export const CostEventCreate = z
   .object({
     agentId: Id.nullable().default(null),

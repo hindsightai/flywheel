@@ -8,8 +8,7 @@
  * the operator's Composio account, showed nothing on its card.
  *
  * So the answer is recorded. A sweep asks the aggregator in batches of 32 and writes one row per service; the
- * catalogue reads rows. Paperclip reaches the same conclusion — `tool_connection_app_snapshots` with a
- * `tool_connection_app_syncs` lease, swept 32 toolkits to a call — and the reasons are the same ones:
+ * catalogue reads rows. The reasons:
  *
  * - **A failed check is not a disconnection.** When a sweep fails the observation is kept and stamped
  *   `errorAt`, never deleted. "We could not reach Composio" and "Composio says you are not connected" are
@@ -49,8 +48,8 @@ import type { ToolConnectionsService } from "./tool-connections";
  * Every Composio toolkit in the catalogue, in a stable order.
  *
  * Deliberately all of them and not a shortlist: an operator who authorized something obscure inside Composio is
- * precisely the operator who will not believe a catalogue that cannot see it. Paperclip sweeps its whole
- * 1,500-entry list too. 1,521 services at 32 to a call is 48 round trips, which is why this is a background job
+ * precisely the operator who will not believe a catalogue that cannot see it. 1,521 services at 32 to a call
+ * is 48 round trips, which is why this is a background job
  * with a progress count rather than something a page waits on.
  */
 const COMPOSIO_TOOLKITS: readonly string[] = [
@@ -61,7 +60,7 @@ const COMPOSIO_TOOLKITS: readonly string[] = [
   ),
 ].sort();
 
-/** 32, the batch Paperclip settled on: large enough that a full sweep is tens of calls, small enough that one failure costs little. */
+/** 32: large enough that a full sweep is tens of calls, small enough that one failure costs little. */
 const BATCH = 32;
 
 /** A sweep that has not touched its lease in ten minutes is dead, and a newer one may take over. */
@@ -110,7 +109,7 @@ export function createConnectorAppsService(deps: ConnectorAppsDeps) {
     if (!connection) return { availability: "not_configured", messageCode: "no_account", connectionId: null };
     if (connection.status !== "active") return { availability: "disabled", messageCode: "account_disabled", connectionId: connection.id };
     /**
-     * Arcade's own account list is not on its MCP endpoint. Paperclip reads it from Arcade's REST admin API
+     * Arcade's own account list is not on its MCP endpoint. Arcade's REST admin API serves it
      * (`/v1/admin/user_connections`) with a *project* API key, which is a second credential an OAuth sign-in
      * never produces — so an operator who connected Arcade the recommended way has nothing to sweep with. The
      * honest answer is to say so rather than to sweep by calling each toolkit's `ManageAuthorization`, which

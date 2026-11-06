@@ -3,8 +3,8 @@
  *
  * The Boss's report: "Site wide, references to issues aren't linked so the site navigation is completely
  * broken." An agent writes "this is blocked by TIDEWA-87" in a comment, and the Chief writes "the tree is on
- * your desk", and neither goes anywhere. Paperclip links `MEDA-410` wherever it appears, including inside a
- * document's own text, and that is the difference between reading a thread and being able to move through it.
+ * your desk", and neither goes anywhere. An identifier such as `MEDA-410` becomes a link wherever it appears,
+ * including inside a document's own text. A person can then move through a thread.
  *
  * A remark plugin rather than a renderer, so one change covers every comment, every document and every line
  * the Chief says: all three go through `Markdown`.

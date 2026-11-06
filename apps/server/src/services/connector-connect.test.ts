@@ -78,8 +78,7 @@ describe("authorizing a catalogue entry inside an aggregator", () => {
   /**
    * An authorization that succeeds can change what the aggregator offers, and until the connection's catalogue is
    * read again an agent cannot see it. It matters for a gateway with a tool per service, like Arcade's: authorize
-   * Slack, and without this the tools that unlocked never reach an agent. Paperclip refreshes after an app setup
-   * for the same reason.
+   * Slack, and without this the tools that unlocked never reach an agent.
    */
   it("re-reads the aggregator's catalogue once a service is connected", async () => {
     const companyId = await withArcade([{ name: "Slack_ManageAuthorization" }]);

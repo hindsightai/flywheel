@@ -15,14 +15,13 @@ export const CODEX_MODELS = [
 ];
 
 /**
- * What a hire runs on unless somebody picks otherwise. Paperclip ran battlecards on `gpt-6-astra`, so Hindsight OS
- * uses the same model. A catalog role names `opus` or `sonnet`, which Codex does not list, so every role of a
- * catalog install on Codex gets this model (services/harness-model.ts).
+ * What a hire runs on unless somebody picks otherwise. A catalog role names `opus` or `sonnet`, which Codex does
+ * not list, so every role of a catalog install on Codex gets this model (services/harness-model.ts).
  */
 export const CODEX_DEFAULT_MODEL = "gpt-6-astra";
 
 /**
- * The reasoning effort a model runs at when the agent's config names none. Paperclip ran `gpt-6-astra` at medium.
+ * The reasoning effort a model runs at when the agent's config names none. `gpt-6-astra` runs at medium.
  * The CLI's own default for that model is also medium today, but the run passes `--ignore-user-config`, and the
  * value is sent on every run so a change on the server does not change the run.
  */

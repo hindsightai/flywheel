@@ -12,7 +12,7 @@ export const InteractionKind = z.enum(["questions", "confirmation", "checkbox_co
 export type InteractionKind = z.infer<typeof InteractionKind>;
 
 /**
- * `withdrawn` is the asking agent taking it back. Paperclip also has `cancel` and `skip`; both are dropped under standing rule 2 (Decisions), and nothing replaces them.
+ * `withdrawn` is the asking agent taking it back. `cancel` and `skip` do not exist, under standing rule 2 (Decisions), and nothing replaces them.
  *
  * `change_requested` is an `approve` request the person sent back with a note. The next try makes it pending again.
  */

@@ -22,8 +22,7 @@ export type WhyNothingRuns =
 /**
  * The one reason nothing runs on this team, or null when something does.
  *
- * Paperclip says "All agents in this organization are paused: nothing will run" and offers one button. The
- * reasons are checked in the order a person would: a function that has not started, agents that cannot run,
+ * The reasons are checked in the order a person would: a function that has not started, agents that cannot run,
  * a function somebody stopped, open work that nothing runs. The first that holds is the answer. Work that waits
  * on a person is not here: the next action says that. A team that finished its work has no reason to show.
  *

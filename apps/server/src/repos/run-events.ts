@@ -8,7 +8,7 @@ export function toRunEvent(row: RunEventRow): RunEvent {
   return { id: row.id, runId: row.runId, seq: row.seq, kind: row.kind, data: row.data, createdAt: row.createdAt.toISOString() };
 }
 
-/** Allocates the next seq with one UPDATE on the run row (Paperclip's next_event_seq CTE, heartbeat-run-events.ts:71-94). */
+/** Allocates the next seq with one UPDATE on the run row. */
 export async function insertRunEvent(db: Executor, id: string, companyId: string, runId: string, kind: RunEventKind, data: Record<string, unknown>): Promise<RunEventRow> {
   const [seqRow] = await db
     .update(runs)

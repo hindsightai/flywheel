@@ -6,7 +6,7 @@ export type ToolRiskLevel = (typeof TOOL_RISK_LEVELS)[number];
 export const TOOL_POLICY_TYPES = ["allow", "block", "require_approval", "rate_limit", "trust_rule"] as const;
 export type ToolPolicyType = (typeof TOOL_POLICY_TYPES)[number];
 
-/** What a decision can be. Paperclip also declares `defer_runtime`, which its own `decide` never returns. */
+/** What a decision can be. */
 export const TOOL_POLICY_DECISIONS = ["allow", "deny", "require_approval", "rate_limited"] as const;
 export type ToolPolicyDecision = (typeof TOOL_POLICY_DECISIONS)[number];
 
@@ -82,8 +82,8 @@ export function toolClassOf(entry: { applicationKey: string; riskLevel: ToolRisk
 }
 
 /**
- * What effect a tool has. The server's own annotation wins; failing that, the verb in the name decides. Paperclip
- * reads a list of verbs too; this is the same idea with one scale instead of two, and it is a guess the operator
+ * What effect a tool has. The server's own annotation wins; failing that, the verb in the name decides. This uses
+ * one scale, and it is a guess the operator
  * can correct on the catalog row rather than a field they must fill in first.
  */
 const DESTRUCTIVE = /^(delete|remove|destroy|drop|purge|revoke|cancel|uninstall)([_-]|$)/i;

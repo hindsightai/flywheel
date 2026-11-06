@@ -129,7 +129,7 @@ export function createCodexLocalAdapter(options: { probeTimeoutMs?: number | und
       env: buildCodexEnv(process.env, ctx.env),
       signal: ctx.signal,
       graceMs: 5_000,
-      abortSignalName: "SIGINT", // Codex treats Ctrl-C as a clean session cancel (Paperclip run-control.ts:1042-1054)
+      abortSignalName: "SIGINT", // Codex treats Ctrl-C as a clean session cancel
       onStdout: async (chunk) => {
         await ctx.onLog("stdout", chunk);
         parser.feed(chunk);
@@ -216,7 +216,7 @@ export function createCodexLocalAdapter(options: { probeTimeoutMs?: number | und
       if (ctx.signal.aborted) return failed("cancelled", "Cancelled", { signal: r.signal, sessionId: s.sessionId, usage: s.usage });
       const base = { exitCode: r.exitCode, signal: r.signal, usage: s.usage, costCents: null, summary: s.summary, sessionId: s.sessionId, result: { started: s.started, terminal: s.terminal, resumeAttempted: resumed, resumeFallback } };
       if (s.failureCode) return { ...base, failureCode: s.failureCode, failureMessage: s.failureMessage, retryNotBefore: s.retryNotBefore };
-      // Paperclip's structural harness-crash rule (parse.ts:125-132): the protocol started, no terminal event, non-zero exit.
+      // A harness crash: the protocol started, no terminal event, non-zero exit.
       if (r.exitCode !== 0) return { ...base, failureCode: "adapter_failed", failureMessage: s.started && !s.terminal ? "codex exited before completing the turn" : `codex exited with code ${r.exitCode}`, retryNotBefore: null };
       return { ...base, failureCode: null, failureMessage: null, retryNotBefore: null };
     },

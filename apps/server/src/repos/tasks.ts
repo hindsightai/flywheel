@@ -328,7 +328,7 @@ export async function listAssignedTasksForAgent(db: Executor, companyId: string,
     .then((rows) => rows.map((row) => row.task));
 }
 
-/** Paperclip's hasActionableTimerWork: assigned todo/in_progress tasks; none means an idle timer is skipped. */
+/** The tasks an agent's timer can act on; none means an idle timer is skipped. */
 export async function countActionableTasksForAgent(db: Executor, companyId: string, agentId: string): Promise<number> {
   /*
    * Work waiting for your review is work you have to do.

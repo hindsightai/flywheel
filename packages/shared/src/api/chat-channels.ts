@@ -131,8 +131,8 @@ export const ChatMessageDirection = z.enum(CHAT_MESSAGE_DIRECTIONS);
 export type ChatMessageDirection = z.infer<typeof ChatMessageDirection>;
 
 /**
- * How an endpoint is doing, as a code the web renders into a sentence. Paperclip keeps prose here — a
- * `health_message` and a `last_error` — and we cannot: a provider's error string on an operator's screen is copy
+ * How an endpoint is doing, as a code the web renders into a sentence. This file keeps no prose: a provider's
+ * error string on an operator's screen is copy
  * the server composed, and in this file it would be copy a stranger could influence.
  */
 export const CHAT_MESSAGE_CODES = [

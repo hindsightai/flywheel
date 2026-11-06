@@ -20,7 +20,7 @@ export type PrincipalResolver = (c: Context<AppEnv>) => Promise<Principal>;
 /**
  * Resolves the principal once per request and caches it on the context. A bearer that does not match a live
  * key is 401 (never silently the operator). With a key, an `x-hos-run-id` header must name a running run of
- * that agent, or the request is 403 `run_not_active` — Paperclip's run binding (`agent-run-authentication.ts`).
+ * that agent, or the request is 403 `run_not_active`.
  * A per-run key (`purpose: "run"`, minted by the executor) is only ever valid inside its run, so it must carry the
  * header: without one it is 403 too, which keeps a leaked run key from acting as a standing credential.
  */

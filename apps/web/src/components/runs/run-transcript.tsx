@@ -299,7 +299,7 @@ function StepSummary({ tools, label }: { tools: ToolBlock[]; label: (tool: ToolB
 }
 
 /**
- * Web calls in a row as one step, as Paperclip shows them: the line that says what the agent did, and under it the
+ * Web calls in a row as one step: the line that says what the agent did, and under it the
  * pages it read, each a link. The line opens to each call. Only http and https addresses become links.
  */
 function WebStepGroup({ tools }: { tools: ToolBlock[] }) {
@@ -338,7 +338,7 @@ function WebStepGroup({ tools }: { tools: ToolBlock[] }) {
 }
 
 /**
- * Paperclip's readable/raw modes over one run: the stream while it is live, the stored events after.
+ * Readable and raw modes over one run: the stream while it is live, the stored events after.
  * `compact` is the task thread's form. The run block above it shows the status and the summary, and it puts the raw
  * output in its own fold, so the transcript shows only the messages and the steps.
  */

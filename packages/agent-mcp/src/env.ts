@@ -8,7 +8,7 @@ export interface AgentMcpEnv {
   /** The claims the agent holds, from `HOS_AGENT_CLAIMS`. Null when the run sent none: then every tool is offered. */
   claims?: readonly string[] | null;
 }
-/** The adapters set these on the child (Task 9 executor env); the same names Paperclip's server uses, under the product prefix. */
+/** The adapters set these on the child (Task 9 executor env), under the product prefix. */
 export function readEnv(source: NodeJS.ProcessEnv = process.env): AgentMcpEnv {
   const need = (k: string) => {
     const v = source[k];

@@ -24,7 +24,7 @@ import type { SlotCaller } from "./tool-runtime";
  * Browsers: a browser an agent drives on a task, which a person can watch and take over.
  *
  * Part 1 of the initiative Chris called one of the most important features for both versions: Browser Use
- * Cloud, as Paperclip has it. The connection holds the key; the agent gets seven tools through the same
+ * Cloud. The connection holds the key; the agent gets seven tools through the same
  * catalogue, profile and policy as every other connection's (`browser_start`, `browser_status`,
  * `browser_continue`, `browser_cancel`, `browser_end`, `browser_sessions`, `browser_profiles`); the
  * provider's hosted agent drives a hosted Chrome; and the task's Browser tab shows the live view, where the

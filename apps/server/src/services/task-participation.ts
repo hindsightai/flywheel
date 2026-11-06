@@ -14,7 +14,7 @@ export function mentionedUserIds(markdown: string): string[] {
 }
 
 /**
- * Whether this person is part of this task, in Paperclip's four senses: they created it, they are its human
+ * Whether this person is part of this task, in four senses: they created it, they are its human
  * assignee, they have commented on it, or somebody has mentioned them in it.
  *
  * This is the rule P6a deliberately left out. With one seeded operator it could only ever answer true, so

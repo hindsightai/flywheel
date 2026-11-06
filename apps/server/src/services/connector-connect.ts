@@ -10,8 +10,7 @@
  *
  * **The result shapes, written down before any of the code below was, because getting them wrong is the whole
  * risk here.** An MCP tool result is not one shape; it is a small family of them, and the aggregators use most
- * of the family. These were read off Paperclip's `composio-app-setup.ts`, `remote-mcp-pending.ts` and their
- * tests, which are the record of what the live gateways actually send.
+ * of the family. The list below records the shapes this code handles.
  *
  * *Where the payload hides.* Four places, and any given answer uses one or more:
  *
@@ -419,7 +418,7 @@ export function createConnectorConnectService(deps: ConnectorConnectDeps) {
       const result = await ask(companyId, userId, identity, provider, "add");
       /**
        * A newly authorized service can change what the aggregator's connection offers, so its catalogue is read
-       * again — the same thing Paperclip does after an app setup. It matters for a gateway that exposes a tool
+       * again. It matters for a gateway that exposes a tool
        * per service, like Arcade's: without this, an operator authorizes Slack and the tools they just unlocked
        * never appear to an agent.
        *

@@ -28,7 +28,7 @@ export function createAgentMcpServer(env: AgentMcpEnv, fetchImpl: typeof fetch =
         const result = await tool.call(parsed, api, env);
         return { content: [{ type: "text", text: JSON.stringify(result ?? { ok: true }, null, 2) }] };
       } catch (err) {
-        // Paperclip wraps every tool in try/catch so failures are text the model can read, never a protocol error.
+        // Every tool runs in try/catch so failures are text the model can read, never a protocol error.
         const body = err instanceof ApiCallError ? err.body : { error: { code: "tool_failed", message: err instanceof Error ? err.message : String(err) } };
         return { content: [{ type: "text", text: JSON.stringify(body, null, 2) }], isError: true };
       }

@@ -120,7 +120,7 @@ describe("the shared directory", () => {
   });
 });
 
-/** Task 8.1: Paperclip ran gpt-6-astra at medium, so a hire on it does too unless its config says otherwise. */
+/** Task 8.1: a hire on gpt-6-astra runs at medium unless its config says otherwise. */
 describe("the reasoning effort", () => {
   const effortOf = (config: Parameters<typeof buildCodexArgs>[0]["config"]) => buildCodexArgs({ config, mcp, cwd: "/w", session: null, forceFreshSession: false }).find((a) => a.startsWith("model_reasoning_effort="));
   it("is medium on gpt-6-astra when the config names none", () => {

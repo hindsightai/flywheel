@@ -11,10 +11,7 @@ import { isAbsolute, join, resolve, sep } from "node:path";
  * it had learned from our own documentation. On an operator's machine it would be wherever they happened to run
  * the CLI from. Either way it is somebody's directory that nobody chose.
  *
- * Paperclip never does this. It keeps agent work under its own instance root — `workspaces/<agentId>` for an
- * agent's home and `isolated-workspaces/<companyId>/<issueId>` for a task — and the comment next to the second one
- * says why the shape matters: it "must be a sibling of agent homes, not a child readable by an old provider thread
- * whose immutable permission root is the entire agent home". This follows that layout.
+ * Agent work now lives under the instance's own root, at `workspaces/<companyId>/<taskId>`.
  *
  * Every segment is an id this server minted, but they are joined into a filesystem path, so each is checked rather
  * than trusted. P4b replaces this with real workspaces; until then this is the floor, and the floor is never the

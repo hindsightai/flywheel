@@ -103,7 +103,7 @@ export async function countActiveForAgent(db: Executor, agentId: string): Promis
   return row?.n ?? 0;
 }
 
-/** Paperclip's daily run cap counts runs that started today and are past queued/scheduled_retry (queue.ts:472-494). */
+/** The daily run cap counts runs that started today and are past queued/scheduled_retry. */
 export async function countRunsStartedInWindow(db: Executor, agentId: string, start: Date, end: Date): Promise<number> {
   const [row] = await db
     .select({ n: count() })
@@ -248,7 +248,7 @@ export async function countRunsForTaskBySource(db: Executor, companyId: string, 
   return row?.n ?? 0;
 }
 
-/** The task's most recent runs, newest first, for the no-progress streak (Paperclip samples 8). */
+/** The task's most recent runs, newest first, for the no-progress streak (the default sample is 8). */
 export async function listRecentRunsForTask(db: Executor, taskId: string, limit = 8): Promise<RunRow[]> {
   return db.select().from(runs).where(eq(runs.taskId, taskId)).orderBy(desc(runs.createdAt)).limit(limit);
 }

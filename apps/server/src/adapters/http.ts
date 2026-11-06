@@ -23,8 +23,8 @@ function parseHeaders(raw: unknown): Record<string, string> | null {
 
 /**
  * POST the run envelope; the reply may carry `{ summary?, usage?: { inputTokens, outputTokens, cachedInputTokens? }, costCents?, result? }`.
- * The agent calls back through the API with the key in the envelope. Paperclip never reads the body; the optional fields here let an
- * HTTP agent report usage without a second request. `timeoutSec` is the documented key (Paperclip documents timeoutSec but reads timeoutMs).
+ * The agent calls back through the API with the key in the envelope. The optional fields here let an
+ * HTTP agent report usage without a second request. `timeoutSec` is the documented key.
  */
 export function createHttpAdapter(fetchImpl: typeof fetch = fetch): AdapterModule {
   return {
@@ -80,7 +80,7 @@ export function createHttpAdapter(fetchImpl: typeof fetch = fetch): AdapterModul
         }
         if (res.status >= 500) return failed("transient_upstream", `HTTP ${res.status}`, { exitCode: res.status });
         if (!res.ok) return failed("adapter_failed", `HTTP ${res.status}`, { exitCode: res.status });
-        // Paperclip never reads the body, so an empty or non-JSON reply is fine; a JSON reply must fit the contract.
+        // An empty reply is fine. A non-JSON reply is malformed, and a JSON reply must fit the contract.
         const text = await res.text();
         const parsed = Reply.safeParse(text.trim() ? JSON.parse(text) : {});
         if (!parsed.success) return failed("adapter_failed", "Malformed agent response", { exitCode: res.status });

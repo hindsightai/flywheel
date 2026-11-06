@@ -7,7 +7,7 @@ export interface SpawnOptions {
   cwd: string;
   env: Record<string, string>;
   signal: AbortSignal;
-  /** Milliseconds between the abort signal and SIGKILL on abort (Paperclip clamps to 100 ms .. 30 s; default 5 s). */
+  /** Milliseconds between the abort signal and SIGKILL on abort (clamped to 100 ms .. 30 s; default 5 s). */
   graceMs?: number | undefined;
   /** The first signal on abort (default SIGTERM; codex treats SIGINT as a clean cancel). SIGKILL still follows after the grace period. */
   abortSignalName?: NodeJS.Signals | undefined;

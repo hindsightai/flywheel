@@ -128,7 +128,7 @@ export async function insertAgent(db: Executor, row: NewAgentRow): Promise<Agent
 }
 
 export interface UpdateAgentOptions {
-  /** The timer claim (Paperclip's claimDueTimerHeartbeat): only when the last check-in is older than this, so a second instance loses the race and gets null. */
+  /** The timer claim: only when the last check-in is older than this, so a second instance loses the race and gets null. */
   onlyIfLastCheckInBefore?: Date;
 }
 

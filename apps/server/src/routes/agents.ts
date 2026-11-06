@@ -267,7 +267,6 @@ export function agentRoutes(deps: AgentRouteDeps) {
   app.openapi(wakeupRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
     const actor = await deps.currentActor(c);
-    // Paperclip: "Agent can only invoke itself".
     if (actor.kind === "agent" && actor.id !== id) throw new ForbiddenError("An agent may only wake itself");
     return c.json(await deps.agents.wakeup(companyId, id, c.req.valid("json"), actor), 202);
   });

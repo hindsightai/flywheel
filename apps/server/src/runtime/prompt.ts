@@ -33,9 +33,8 @@ export interface TaskWorkProduct {
 /**
  * UX fixes, Task 10: what one finished task produced, as the prompt names it.
  *
- * Paperclip's wake payload carries the summaries of the direct child issues (`childIssueSummaries`, at most 20, each
- * cut to 500 characters). Our agents read another task 155 times and its documents 172 times in one run of a team,
- * because the prompt said nothing about what the other tasks produced.
+ * Our agents read another task 155 times and its documents 172 times in one run of a team, because the prompt said
+ * nothing about what the other tasks produced.
  */
 export interface TaskResult {
   identifier: string;
@@ -51,9 +50,9 @@ export interface TaskResults {
   total: number;
 }
 
-/** At most this many finished tasks in each results section. Paperclip's MAX_CHILD_COMPLETION_SUMMARIES. */
+/** At most this many finished tasks in each results section. */
 export const RESULTS_MAX_TASKS = 20;
-/** Each summary is cut to this many characters. Paperclip's CHILD_COMPLETION_SUMMARY_BODY_MAX_CHARS. */
+/** Each summary is cut to this many characters. */
 export const RESULT_SUMMARY_MAX_CHARS = 500;
 /** At most this many documents of each finished task. */
 export const RESULT_DOCUMENTS_MAX = 10;
@@ -238,7 +237,7 @@ export interface BuiltPrompt {
   metrics: { chars: number; memories: number; comments: number; documents: number; skills: number };
 }
 
-/** Paperclip task-markdown.ts:74-82: fence user content with a backtick run longer than any inside it. */
+/** Fences user content with a backtick run longer than any inside it. */
 export function fence(text: string): string {
   const longest = Math.max(2, ...[...text.matchAll(/`+/g)].map((m) => m[0].length));
   const ticks = "`".repeat(longest + 1);

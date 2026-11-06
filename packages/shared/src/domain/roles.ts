@@ -95,7 +95,7 @@ export interface RoleHeartbeat {
  * of progress rather than of activity.
  *
  * UX fixes, Task 10: the hire has no timer. Timer runs with no task held the agent's only slot for 18 to 22 minutes in
- * each organization. Paperclip ran its whole team with `heartbeat.enabled: false`. An assignment, a comment, a
+ * each organization. An assignment, a comment, a
  * finished dependency and the last finished subtask each wake the agent. A routine files a task, and that wakes it.
  */
 export const DEFAULT_HIRE_HEARTBEAT: RoleHeartbeat = { enabled: false, intervalSec: 0, skipTimerWhenNoActionableWork: true };

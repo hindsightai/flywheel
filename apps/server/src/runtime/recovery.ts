@@ -4,8 +4,8 @@ import { revokeStaleRunKeys } from "../repos/agent-api-keys";
 import { listRunsByStatus } from "../repos/runs";
 
 /**
- * Boot, before the scheduler starts. Paperclip reapOrphanedRuns (recovery.ts:1923-2449): running rows with no process
- * behind them fail with `orphaned` (its process_lost), parked at scheduled_retry once. The per-run keys those runs
+ * Boot, before the scheduler starts. Running rows with no process behind them fail with `orphaned`, parked at
+ * scheduled_retry once. The per-run keys those runs
  * held are revoked first: the executor revokes a key when its run ends, and a process that died mid-run never did.
  */
 export function createRecovery(deps: { db: Database; log: Logger; finalizeOrphan(runId: string): Promise<boolean> }) {

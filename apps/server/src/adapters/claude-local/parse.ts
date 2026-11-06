@@ -28,7 +28,7 @@ type Emit = (kind: "system" | "assistant" | "tool_use" | "tool_result" | "usage"
 export const SETUP_REJECTED = /invalid_request_error|invalid request|is not supported when using|model (`|')?[\w.-]+(`|')? (is )?(not supported|does not exist|not found)|unsupported model|unknown model|unsupported_country/;
 
 /**
- * Paperclip claude-local parse.ts:242-596, reduced to the four families P2 acts on. `apiErrorStatus` (the result record's
+ * Sorts a failure into the four families P2 acts on. `apiErrorStatus` (the result record's
  * `api_error_status`) decides first when present; the text (subtype, terminal_reason, and result joined by the caller) decides otherwise.
  */
 export function classifyClaudeFailure(text: string, apiErrorStatus: number | null = null): { code: AdapterFailureCode; retryNotBefore: Date | null } {
@@ -126,7 +126,7 @@ export function createClaudeStreamParser(emit: Emit) {
       const message = record.message as { id?: string; model?: string; usage?: Record<string, number>; content?: { type: string; text?: string; name?: string; input?: unknown; id?: string }[] };
       if (message.model && !message.model.startsWith("<")) state.model = message.model;
       if (message.id && message.usage) {
-        // Paperclip de-dupes usage per message id with a max accumulator (parse.ts:102-112): streamed partials repeat the same id.
+        // A max accumulator de-dupes usage per message id, because streamed partials repeat the same id.
         const prev = perMessage.get(message.id) ?? { input: 0, output: 0, cached: 0, cacheWrite: 0 };
         perMessage.set(message.id, {
           input: Math.max(prev.input, message.usage.input_tokens ?? 0),

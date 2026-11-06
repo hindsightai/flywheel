@@ -194,7 +194,7 @@ export function createTrustService(deps: TrustServiceDeps) {
     /** The same rule where there is no request and so no principal: the executor building a run's prompt. */
     bodyForAgent,
 
-    /** Paperclip's ProtectedAgentAuthorizationPolicy.blockAssignment: a protected agent takes no outside work. */
+    /** A protected agent takes no outside work. */
     async assertCanAssign(executor: Executor, companyId: string, assignee: Actor | null): Promise<void> {
       if (!assignee || assignee.kind !== "agent") return;
       const agent = await findAgent(executor, companyId, assignee.id);

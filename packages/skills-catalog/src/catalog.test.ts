@@ -306,8 +306,8 @@ describe("the shipped skills", () => {
     expect(declared?.roles).toEqual(["producer", "editor"]);
   });
 
-  /** Nothing in the shipped set names the product it was modelled on, and nothing names the memory system. */
-  it("carry no borrowed names", () => {
+  /** No shipped skill names an outside product or the memory system. */
+  it("name no outside product and no memory system", () => {
     for (const skill of shippedSkills()) for (const file of skill.files) expect(file.body.toLowerCase(), `${skill.slug}/${file.path}`).not.toMatch(/paperclip|hindsight/);
   });
 
@@ -370,8 +370,8 @@ describe("a solution's own skills", () => {
 });
 
 /**
- * Run three: the Paperclip cards opened with the buyer's decision and said where we lose. The Hindsight OS cards
- * summed up a pricing page. The skill names the parts and their order. It holds no card an agent could copy.
+ * Run three: the Hindsight OS cards summed up a pricing page. A good card opens with the buyer's decision and says
+ * where we lose. The skill names the parts and their order. It holds no card an agent could copy.
  */
 describe("battlecard-craft", () => {
   const body = () => solutionSkills("watch-competitors").find((skill) => skill.slug === "battlecard-craft")!.files[0]!.body;
@@ -404,7 +404,7 @@ describe("battlecard-craft", () => {
     expect(body()).toContain("An objection is a thing a buyer may say. Never write it as a thing a buyer said.");
   });
 
-  /** Run seven, card quality: Paperclip's Mem0 win held because it named the edition each claim was about. */
+  /** Run seven, card quality: a win holds when it names the edition each claim is about. */
   it("teaches the edition check", () => {
     expect(body()).toContain("## Which edition a claim is about");
     expect(body()).toContain("Qualify each win and each loss by edition.");

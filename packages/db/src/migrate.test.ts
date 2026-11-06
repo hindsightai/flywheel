@@ -596,7 +596,7 @@ describe("one person in open source", () => {
   });
 
   // The table list test above already fails on a people table that comes back. This one checks their types.
-  it("has dropped the types of the people tables from Paperclip", async () => {
+  it("has dropped the types of the removed people tables", async () => {
     const types = await t.sql<{ typname: string }[]>`
       select ty.typname from pg_type ty join pg_namespace n on n.oid = ty.typnamespace where n.nspname = 'hindsight_os'`;
     for (const type of ["member_role", "invite_type", "join_request_kind", "join_request_status", "instance_role", "cli_auth_status", "resource_kind", "verification_purpose"]) {

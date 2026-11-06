@@ -25,7 +25,7 @@ export async function markConversation(executor: Executor, taskId: string, agent
 /**
  * A direct conversation with one agent, which is a task that happens to be a conversation.
  *
- * Paperclip models both this and the board-room chat the same way, and the reason is the thread: a
+ * This and the board-room chat use the same model. The reason is the thread: a
  * conversation needs comments, read state, attachments, a run that answers and a sentence when nobody does.
  * A task already has all of that. A parallel message store would have to grow each of them and then keep
  * them in step with the task's versions of the same.
@@ -103,7 +103,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
         {
           title: `Chat with ${agent.name}`,
           description: "",
-          // `in_review` is the status Paperclip uses: the work is with a person, which is what a chat is.
+          // `in_review`: the work is with a person, which is what a chat is.
           status: "in_review",
           priority: 0,
           assignee: { kind: "agent", id: agent.id },

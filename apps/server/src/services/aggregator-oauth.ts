@@ -7,14 +7,14 @@ import type { AggregatorProvider } from "@hindsight-os/shared";
  * The OAuth half of connecting an aggregator — the half that means an operator never makes an API key.
  *
  * Arcade's own setup screen offers OAuth first and API-key headers as the fallback "for an MCP client without
- * OAuth". Paperclip takes the first path, and so does anyone connecting Arcade by hand: you click connect, a
+ * OAuth". Anyone connecting Arcade by hand takes the first path: you click connect, a
  * browser opens, you sign in, and no key is ever created. We were the client without OAuth, which is why our
  * dialog asked for something Arcade had not asked Chris for.
  *
  * None of the protocol is written here. `@modelcontextprotocol/sdk`'s `client/auth.js` already does
  * protected-resource and authorization-server discovery, dynamic client registration, PKCE, the code exchange
  * and the refresh; `StreamableHTTPClientTransport` takes an `authProvider` and uses it on every request.
- * Paperclip hand-rolled all of that because it owns its MCP transport. We own this file instead: where the
+ * We own this file: where the
  * client registration, the tokens and the in-flight verifier live, and nothing else.
  */
 
@@ -38,7 +38,7 @@ export const oauthRedirectUri = (publicUrl: string): string => `${publicUrl.repl
  * What we tell an authorization server about ourselves at registration.
  *
  * `token_endpoint_auth_method: "none"` because this is a public client: there is no client secret to keep, and
- * PKCE is what makes the exchange safe. The same choice Paperclip's registration makes.
+ * PKCE is what makes the exchange safe.
  */
 function clientMetadata(redirectUri: string): OAuthClientMetadata {
   return {

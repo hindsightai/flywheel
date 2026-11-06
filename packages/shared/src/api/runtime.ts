@@ -7,7 +7,7 @@ import { TaskActivityKind, TaskSummary } from "./tasks";
 // `TaskCheckout` is declared in tasks.ts (TaskDetail embeds it) and re-exported here with the rest of the runtime shapes.
 export { TaskCheckout } from "./tasks";
 
-// ---- Heartbeat policy (Paperclip runtimeConfig.heartbeat, server/src/services/heartbeat/queue.ts:393-425) ----
+// ---- Heartbeat policy ----
 
 const heartbeatField = {
   enabled: z.boolean(),
@@ -25,8 +25,8 @@ export const HeartbeatPolicy = z
     enabled: heartbeatField.enabled.default(true),
     intervalSec: heartbeatField.intervalSec.default(0),
     wakeOnDemand: heartbeatField.wakeOnDemand.default(true),
-    // UX fixes, Task 10: one run at a time made work wait 33 to 52 minutes for a busy agent. Paperclip's Researcher ran
-    // five tasks at once. The scheduler never starts two runs on the same task.
+    // UX fixes, Task 10: one run at a time made work wait 33 to 52 minutes for a busy agent. An agent now runs
+    // up to five tasks at once. The scheduler never starts two runs on the same task.
     maxConcurrentRuns: heartbeatField.maxConcurrentRuns.default(5),
     skipTimerWhenNoActionableWork: heartbeatField.skipTimerWhenNoActionableWork.default(true),
     maxDailyRuns: heartbeatField.maxDailyRuns.default(null),
@@ -130,7 +130,7 @@ export const WakeupRequest = z
   .meta({ id: "WakeupRequest" });
 export type WakeupRequest = z.infer<typeof WakeupRequest>;
 
-/** `POST .../agents/{id}/wakeup`: Paperclip's wakeAgentSchema reduced to what the runtime distinguishes. */
+/** `POST .../agents/{id}/wakeup`: only what the runtime distinguishes. */
 export const WakeupCreate = z
   .object({
     reason: z.enum(["manual", "retry", "scheduled"]).default("manual"),
@@ -315,7 +315,7 @@ export const RunEventsQuery = z.object({ after: z.coerce.number().int().min(0).d
 export const RunEventList = z.object({ items: z.array(RunEvent), nextAfter: z.number().int().nullable() }).meta({ id: "RunEventList" });
 export type RunEventList = z.infer<typeof RunEventList>;
 
-/** Paperclip's `GET /heartbeat-runs/:id/log?offset&limitBytes`: default 256 000 bytes, at most 1 MiB. */
+/** The log range, `offset` and `limitBytes`: default 256 000 bytes, at most 1 MiB. */
 export const RunLogRange = z.object({ offset: z.coerce.number().int().min(0).default(0), limitBytes: z.coerce.number().int().min(1).max(1_048_576).default(256_000) });
 export type RunLogRange = z.infer<typeof RunLogRange>;
 export const RunLogChunk = z.object({ runId: Id, offset: z.number().int(), content: z.string(), nextOffset: z.number().int().nullable(), totalBytes: z.number().int() }).meta({ id: "RunLogChunk" });
@@ -381,7 +381,7 @@ export const AgentMe = z
   .meta({ id: "AgentMe" });
 export type AgentMe = z.infer<typeof AgentMe>;
 
-/** Paperclip's inbox-lite: the agent's assigned open tasks with what blocks them. */
+/** The agent's assigned open tasks with what blocks them. */
 export const AgentInboxItem = z
   .object({ task: TaskSummary, blockedReason: BlockedReason.nullable(), checkedOutByMe: z.boolean(), openChildren: z.number().int(), openBlockers: z.array(z.string()) })
   .meta({ id: "AgentInboxItem" });

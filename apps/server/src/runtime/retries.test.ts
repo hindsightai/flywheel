@@ -2,7 +2,7 @@ import { planRetry, RETRY_DELAYS_MS } from "./retries";
 
 describe("planRetry", () => {
   const at = new Date("2026-10-19T12:00:00Z");
-  it("is Paperclip's table: 30 s, 30 s, then exhausted", () => {
+  it("waits 30 s, then 30 s, then is exhausted", () => {
     expect(RETRY_DELAYS_MS).toEqual([30_000, 30_000]);
     expect(planRetry({ failureCode: "provider_quota", attempt: 1, retryNotBefore: null, finishedAt: at, producedOutput: true })).toEqual({ retry: true, attempt: 2, at: new Date("2026-10-19T12:00:30Z") });
     expect(planRetry({ failureCode: "provider_quota", attempt: 2, retryNotBefore: null, finishedAt: at, producedOutput: true })).toEqual({ retry: true, attempt: 3, at: new Date("2026-10-19T12:00:30Z") });
