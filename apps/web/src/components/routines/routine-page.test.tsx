@@ -153,7 +153,7 @@ describe("one routine", () => {
     renderWithProviders(<RoutinePage routineId={routineId} section="overview" />, { company: company() });
     const late = await screen.findByTestId("routine-late");
     expect(late).toHaveTextContent("Late since Oct 30, 2026, 3:02 AM. The clock did not fire it.");
-    expect(late).toHaveClass("text-warning");
+    expect(late).toHaveClass("text-warning-text");
     expect(screen.queryByText("Scheduled")).not.toBeInTheDocument();
     await userEvent.click(within(late).getByRole("button", { name: "Run now" }));
     await waitFor(() => expect(calls.some((call) => call.url.endsWith("/run"))).toBe(true));

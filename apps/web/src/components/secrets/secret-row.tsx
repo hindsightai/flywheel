@@ -86,7 +86,7 @@ export function SecretRow({ companyId, secret, onRotate }: { companyId: string; 
         </div>
       </div>
       {(conflict ?? failure) ? (
-        <p role="alert" className="text-[13px] leading-[19px] text-danger">
+        <p role="alert" className="text-[13px] leading-[19px] text-danger-text">
           {conflict ?? failure}
         </p>
       ) : null}

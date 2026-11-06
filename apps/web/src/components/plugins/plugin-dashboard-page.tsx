@@ -121,7 +121,7 @@ export function PluginDashboardPage({ pluginKey }: { pluginKey: string }) {
               {dashboard.data.recentLogs.map((line) => (
                 <li key={line.id} className="flex gap-2">
                   <span className="text-muted-foreground">{when(line.createdAt)}</span>
-                  <span className={line.level === "error" ? "text-destructive" : line.level === "warn" ? "text-warning" : ""}>{line.level}</span>
+                  <span className={line.level === "error" ? "text-destructive" : line.level === "warn" ? "text-warning-text" : ""}>{line.level}</span>
                   <span className="min-w-0 flex-1 break-words">{line.message}</span>
                 </li>
               ))}

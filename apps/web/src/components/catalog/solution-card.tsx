@@ -121,7 +121,7 @@ export function SolutionCard({ summary, organizationSlug, runningTeamHref = null
           </span>
           {runningTeamHref ? (
             // Above the card's own link, so a click here opens the team and not the solution.
-            <Link href={runningTeamHref} className="relative z-10 rounded-md bg-success/10 px-2 py-0.5 text-[12px] font-medium text-success hover:underline">
+            <Link href={runningTeamHref} className="relative z-10 rounded-md bg-success/10 px-2 py-0.5 text-[12px] font-medium text-success-text hover:underline">
               {t("runningHere")}
             </Link>
           ) : null}

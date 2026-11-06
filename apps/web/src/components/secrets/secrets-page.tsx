@@ -55,7 +55,7 @@ export function SecretsPage() {
       {header}
       {/* A store that cannot be reached is said once, at the top: every action below it would fail for one reason. */}
       {unavailable ? (
-        <p role="alert" className="text-[13px] leading-[19px] text-danger">
+        <p role="alert" className="text-[13px] leading-[19px] text-danger-text">
           {t("providerUnavailable", { name: unavailable.displayName })}
         </p>
       ) : null}

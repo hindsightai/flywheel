@@ -25,7 +25,7 @@ export function EnvironmentProbePanel({ result, environmentName }: { result: Env
 
   return (
     <div className="flex flex-col gap-3">
-      <p role="status" className={result.ok ? "text-[13px] leading-[19px] text-success" : "text-[13px] leading-[19px] text-danger"}>
+      <p role="status" className={result.ok ? "text-[13px] leading-[19px] text-success-text" : "text-[13px] leading-[19px] text-danger-text"}>
         {sentence}
       </p>
       {result.providerMessage ? (

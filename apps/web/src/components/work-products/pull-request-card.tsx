@@ -89,7 +89,7 @@ export function usePreviewGate(companyId: string, payload: ApprovePayload | null
 export function BlockedRequest() {
   const t = useTranslations("pullRequest");
   return (
-    <p role="status" className="text-[13px] text-warning">
+    <p role="status" className="text-[13px] text-warning-text">
       {t("approveBlocked.unreadable")}
     </p>
   );
@@ -116,7 +116,7 @@ export function PreviewLead({ pull, block }: { pull: PullRequestView | null; blo
         </>
       ) : null}
       {block ? (
-        <p role="status" className="text-[13px] text-warning">
+        <p role="status" className="text-[13px] text-warning-text">
           {t(`approveBlocked.${block}`)}
         </p>
       ) : null}
@@ -160,14 +160,14 @@ export function PullRequestCard({ companyId, workProductId }: { companyId: strin
       </div>
 
       {pull.note ? (
-        <p role="status" className="text-[13px] text-warning">
+        <p role="status" className="text-[13px] text-warning-text">
           {pull.note}
         </p>
       ) : null}
 
       {changedSinceApproval ? (
         <div data-testid="changed-since-approval" className="flex flex-col gap-1 rounded-md border border-warning/40 bg-warning/5 p-3">
-          <p className="text-[13px] font-medium text-warning">{t("changedSinceApproval")}</p>
+          <p className="text-[13px] font-medium text-warning-text">{t("changedSinceApproval")}</p>
           <p className="text-[12.5px] text-muted-foreground">{t("changedSinceApprovalDetail")}</p>
           {href ? <OutLink href={href}>{t("openNewPreview", { host: hostOf(href) })}</OutLink> : null}
         </div>

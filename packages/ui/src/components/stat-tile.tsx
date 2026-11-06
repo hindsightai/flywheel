@@ -15,7 +15,7 @@ export interface StatTileProps extends React.HTMLAttributes<HTMLDivElement> {
   iconBadgeClassName?: string;
 }
 
-const trendColor = { up: "text-success", down: "text-danger", neutral: "text-muted-foreground" } as const;
+const trendColor = { up: "text-success-text", down: "text-danger-text", neutral: "text-muted-foreground" } as const;
 const TrendIcon = { up: TrendingUp, down: TrendingDown, neutral: Minus } as const;
 
 /** Kit StatTile: 22px semibold tabular value, 11px label, trend always paired with an icon. */

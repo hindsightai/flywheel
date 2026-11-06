@@ -211,7 +211,7 @@ function PreviewCard({ preview }: { preview: ImportPreview }) {
           </div>
         ) : null}
         {preview.warnings.map((warning) => (
-          <p key={warning} className="text-[13px] text-warning">
+          <p key={warning} className="text-[13px] text-warning-text">
             {warning}
           </p>
         ))}
@@ -239,7 +239,7 @@ function ResultCard({ result }: { result: ImportResult }) {
           </Badge>
         </div>
         {result.warnings.map((warning) => (
-          <p key={warning} className="text-[13px] text-warning">
+          <p key={warning} className="text-[13px] text-warning-text">
             {warning}
           </p>
         ))}

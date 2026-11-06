@@ -79,8 +79,8 @@ export function PipelineSettingsPage({ pipelineId }: { pipelineId: string }) {
               <li key={stage.stageId} className="flex flex-wrap items-center gap-3 text-[12px]" data-testid={`health-${stage.stageId}`}>
                 <span className="text-foreground">{stage.stageName}</span>
                 <Badge variant="neutral">{t("open", { count: stage.openCount })}</Badge>
-                <span className={stage.overdueCount > 0 ? "text-warning" : "text-muted-foreground"}>{t("overdue", { count: stage.overdueCount })}</span>
-                <span className={stage.blockedCount > 0 ? "text-warning" : "text-muted-foreground"}>{t("blocked", { count: stage.blockedCount })}</span>
+                <span className={stage.overdueCount > 0 ? "text-warning-text" : "text-muted-foreground"}>{t("overdue", { count: stage.overdueCount })}</span>
+                <span className={stage.blockedCount > 0 ? "text-warning-text" : "text-muted-foreground"}>{t("blocked", { count: stage.blockedCount })}</span>
                 {stage.oldestEnteredAt ? <span className="text-muted-foreground">{t("oldest", { when: formatDateTime(stage.oldestEnteredAt) })}</span> : null}
               </li>
             ))}

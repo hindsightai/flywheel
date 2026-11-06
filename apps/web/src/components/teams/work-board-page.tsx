@@ -190,10 +190,10 @@ function Lane({ lane, slug, galleryHref, declared }: { lane: WorkLane; slug: str
   );
 }
 
-const TAG_TONE = { waiting: "bg-warning/15 text-warning", blocked: "bg-danger/10 text-danger" } as const;
+const TAG_TONE = { waiting: "bg-warning/15 text-warning-text", blocked: "bg-danger/10 text-danger-text" } as const;
 
 function Tag({ tone, children }: { tone: keyof typeof TAG_TONE; children: React.ReactNode }) {
-  return <span className={cn("rounded-md px-1.5 py-0.5 text-[10.5px] font-semibold", TAG_TONE[tone])}>{children}</span>;
+  return <span className={cn("rounded-md px-1.5 py-0.5 text-[11px] font-semibold", TAG_TONE[tone])}>{children}</span>;
 }
 
 /** The dot beside the agent working now. A solid dot under the pulse, so the signal stays for a person who asked for less motion. */
@@ -223,7 +223,7 @@ function WorkProductCard({ item, slug, terminal, declared }: { item: WorkProduct
         <span className="line-clamp-2 text-[12.5px] font-medium leading-[1.35] text-foreground">{item.title}</span>
         {line ? <span className="truncate text-[11.5px] text-muted-foreground">{line}</span> : null}
         {item.flags.blocked && item.flags.blockedReason ? (
-          <span data-testid="card-blocked-reason" className="line-clamp-2 text-[11.5px] text-danger">
+          <span data-testid="card-blocked-reason" className="line-clamp-2 text-[11.5px] text-danger-text">
             {renderBlockedSentence(item.flags.blockedReason)}
           </span>
         ) : null}

@@ -55,7 +55,7 @@ export function TeamLearned({
         <p className="text-[13px] text-muted-foreground">{t("loading")}</p>
       ) : null}
       {failed ? (
-        <p role="alert" className="text-[13px] text-danger">
+        <p role="alert" className="text-[13px] text-danger-text">
           {errorMessage(failed)}
         </p>
       ) : null}
@@ -202,10 +202,10 @@ function ModelCard({
 /** The marks of the model cards, in turn. Our own colours, so cards side by side tell apart. */
 const MARKS = [
   { icon: <Sparkles />, tone: "bg-primary/10 text-primary" },
-  { icon: <Layers />, tone: "bg-success/10 text-success" },
-  { icon: <FileText />, tone: "bg-warning/10 text-warning" },
+  { icon: <Layers />, tone: "bg-success/10 text-success-text" },
+  { icon: <FileText />, tone: "bg-warning/10 text-warning-text" },
   { icon: <Activity />, tone: "bg-primary/10 text-primary" },
-  { icon: <Users />, tone: "bg-danger/10 text-danger" },
+  { icon: <Users />, tone: "bg-danger/10 text-danger-text" },
 ];
 
 /** The person says what is wrong in their own words. The server keeps it and refreshes the model. */
@@ -245,7 +245,7 @@ function CorrectForm({
         rows={3}
       />
       {correct.error ? (
-        <p role="alert" className="text-[12px] text-danger">
+        <p role="alert" className="text-[12px] text-danger-text">
           {errorMessage(correct.error)}
         </p>
       ) : null}

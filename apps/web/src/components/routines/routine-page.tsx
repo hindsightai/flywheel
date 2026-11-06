@@ -74,7 +74,7 @@ export function RoutinePage({ routineId, section }: { routineId: string; section
         {current.description ? <p className="text-[13px] text-muted-foreground">{current.description}</p> : null}
       </div>
       {current.late && current.lateSince ? (
-        <div role="status" data-testid="routine-late" className="flex items-center gap-3 rounded-lg border border-border bg-card px-4 py-3 text-[13px] text-warning">
+        <div role="status" data-testid="routine-late" className="flex items-center gap-3 rounded-lg border border-border bg-card px-4 py-3 text-[13px] text-warning-text">
           <span className="flex-1">{t("lateSince", { time: formatDateTime(current.lateSince) })}</span>
           <Button size="sm" variant="outline" disabled={runNow.isPending} onClick={() => runNow.mutate(current.id, { onSuccess: (result) => toast.success(result.run.outcome === "materialised" ? t("ran") : result.run.detail) })}>
             {t("runNow")}
@@ -212,7 +212,7 @@ function Delivery({ routine }: { routine: Routine }) {
             {items.map((fire) => (
               <li key={`${fire.triggerId}-${fire.at}`} className="flex flex-wrap items-center gap-3 border-b border-border/40 pb-2 text-[12px] last:border-b-0">
                 <span className="text-foreground">{formatDateTime(fire.at)}</span>
-                <span className={fire.outcome === "runs" ? "text-muted-foreground" : "text-warning"}>{t(`fireOutcome.${fire.outcome}`)}</span>
+                <span className={fire.outcome === "runs" ? "text-muted-foreground" : "text-warning-text"}>{t(`fireOutcome.${fire.outcome}`)}</span>
               </li>
             ))}
           </ul>

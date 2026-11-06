@@ -9,7 +9,7 @@ import { useClearAgentError, usePatchAgent, useTestAgentEnvironment } from "@/li
 import { useHarnesses } from "@/lib/api/harnesses";
 import { HarnessForm, type HarnessConfig } from "@/components/agents/harness-form";
 
-const TONE: Record<EnvironmentCheck["level"], string> = { info: "text-muted-foreground", warn: "text-warning", error: "text-danger" };
+const TONE: Record<EnvironmentCheck["level"], string> = { info: "text-muted-foreground", warn: "text-warning-text", error: "text-danger-text" };
 
 /** "How this agent runs": pick a detected harness, fill its fields, test the setup. Nothing here mentions the runtime's internals. */
 export function HarnessSection({ agent }: { agent: Agent }) {

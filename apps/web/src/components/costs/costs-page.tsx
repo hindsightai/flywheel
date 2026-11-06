@@ -56,7 +56,7 @@ export function CostsPage({ embedded = false }: { embedded?: boolean | undefined
         <>
           <div className="grid gap-4 md:grid-cols-3">
             <StatTile label={t("spent")} value={formatMoney(data.costCents)} icon={<Coins />} />
-            <StatTile label={t("runs")} value={data.runCount} icon={<Play />} iconBadgeClassName="bg-info/10 text-info" />
+            <StatTile label={t("runs")} value={data.runCount} icon={<Play />} iconBadgeClassName="bg-info/10 text-info-text" />
             <StatTile label={t("tokens")} value={tokens} icon={<Sigma />} iconBadgeClassName="bg-neutral/10 text-muted-foreground" />
           </div>
 

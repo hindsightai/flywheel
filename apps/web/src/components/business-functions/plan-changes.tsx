@@ -6,9 +6,9 @@ import { diffPlan, type SectionChange } from "@/lib/plan-diff";
 
 const LABEL_TONE: Record<SectionChange, string> = {
   same: "border-border text-muted-foreground",
-  changed: "border-warning/30 bg-warning/10 text-warning",
-  new: "border-success/30 bg-success/10 text-success",
-  removed: "border-danger/30 bg-danger/10 text-danger",
+  changed: "border-warning/30 bg-warning/10 text-warning-text",
+  new: "border-success/30 bg-success/10 text-success-text",
+  removed: "border-danger/30 bg-danger/10 text-danger-text",
 };
 
 /**
@@ -44,11 +44,11 @@ export function PlanChangesView({ body, previous, testId = "plan-changes" }: { b
                 {section.change === "changed"
                   ? section.words.map((part, at) =>
                       part.change === "added" ? (
-                        <ins key={at} className="rounded-[3px] bg-success/15 text-foreground underline decoration-success decoration-2 underline-offset-2">
+                        <ins key={at} className="rounded-[3px] bg-success/15 text-foreground underline decoration-success-text decoration-2 underline-offset-2">
                           {part.text}
                         </ins>
                       ) : part.change === "removed" ? (
-                        <del key={at} className="text-muted-foreground line-through decoration-danger">
+                        <del key={at} className="text-muted-foreground line-through decoration-danger-text">
                           {part.text}
                         </del>
                       ) : (

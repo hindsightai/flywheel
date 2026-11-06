@@ -121,7 +121,7 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
       ) : null}
       <ApprovalChain request={interaction} />
       {gate.applies && accept.error ? (
-        <p role="alert" className="text-[13px] text-danger">
+        <p role="alert" className="text-[13px] text-danger-text">
           {errorMessage(accept.error)}
         </p>
       ) : null}

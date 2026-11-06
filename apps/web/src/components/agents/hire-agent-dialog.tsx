@@ -67,7 +67,7 @@ export function HireAgentDialog({ open, onOpenChange, companyId, candidates }: {
             <Label className="text-[13px]">{t("role")}</Label>
             <RolePicker value={role} onChange={setChosenRole} label={t("role")} />
             {errors.role ? (
-              <p role="alert" className="text-[12px] leading-[17px] text-danger">
+              <p role="alert" className="text-[12px] leading-[17px] text-danger-text">
                 {errors.role}
               </p>
             ) : null}

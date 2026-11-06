@@ -65,7 +65,7 @@ export function PartOfCard({ task, companyId, slug }: { task: TaskDetail; compan
     >
       <TypeChip label={workProduct.typeLabel} className="mt-0.5" />
       <span className="min-w-0 flex-1">
-        <span className="block text-[10.5px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">{t("label")}</span>
+        <span className="block text-[11px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">{t("label")}</span>
         <span className="block truncate text-[13.5px] font-medium text-foreground">{workProduct.title}</span>
         {facts.length > 0 ? (
           <span data-testid="task-part-of-line" className="block text-[12.5px] text-muted-foreground">

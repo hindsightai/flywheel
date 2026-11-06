@@ -108,7 +108,7 @@ function PlanDocument({ plan, documentId }: { plan: BusinessFunctionPlan; docume
         <div className="flex flex-col gap-4" data-testid="plan-sections">
           {sections.map((section, index) => (
             <section key={`${index}-${section.heading ?? ""}`} data-testid="plan-section" className="flex flex-col gap-2 rounded-lg border border-border bg-card p-4">
-              {section.heading !== null ? <h3 className="text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground">{section.heading}</h3> : null}
+              {section.heading !== null ? <h3 className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{section.heading}</h3> : null}
               {section.text ? <Markdown>{section.text}</Markdown> : <p className="text-[13px] text-muted-foreground">{t("sectionEmpty")}</p>}
             </section>
           ))}
@@ -141,7 +141,7 @@ function PlanHistory({ documentId, currentNumber }: { documentId: string; curren
       <SectionLabel count={items.length}>{t("history")}</SectionLabel>
       {revisions.isPending ? <p className="text-[12px] text-muted-foreground">{t("loading")}</p> : null}
       {revisions.error ? (
-        <p role="alert" className="text-[12px] text-danger">
+        <p role="alert" className="text-[12px] text-danger-text">
           {errorMessage(revisions.error)}
         </p>
       ) : null}
@@ -173,7 +173,7 @@ function HistoryRow({ documentId, row, current, restoring, onRestore }: { docume
         <div className="min-w-0">
           <div className="text-[12.5px] font-medium text-foreground">
             {t("revision", { n: row.revisionNumber })}
-            {current ? <span className="ml-2 text-[11px] font-normal text-success">{t("currentMark")}</span> : null}
+            {current ? <span className="ml-2 text-[11px] font-normal text-success-text">{t("currentMark")}</span> : null}
           </div>
           <div className="text-[12px] text-muted-foreground">{row.summary ? t("reason", { reason: row.summary }) : t("noReason")}</div>
         </div>
@@ -207,7 +207,7 @@ function RevisionChanges({ documentId, n }: { documentId: string; n: number }) {
   const failed = revision.error ?? previous.error;
   if (failed) {
     return (
-      <p role="alert" className="text-[12px] text-danger">
+      <p role="alert" className="text-[12px] text-danger-text">
         {errorMessage(failed)}
       </p>
     );
@@ -253,7 +253,7 @@ function ChangePlanForm({ documentId, body, onDone }: { documentId: string; body
       <Label htmlFor={reasonId}>{t("why")}</Label>
       <input id={reasonId} className={fieldClass} value={reason} onChange={(event) => setReason(event.target.value)} />
       {revise.error ? (
-        <p role="alert" className="text-[12px] text-danger">
+        <p role="alert" className="text-[12px] text-danger-text">
           {errorMessage(revise.error)}
         </p>
       ) : null}

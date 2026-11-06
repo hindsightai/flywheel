@@ -90,6 +90,12 @@
   --hs-danger: #D4183D;
   --hs-info: #0074D9;
   --hs-neutral: #6C7586;
+  /* Text in a status colour, on the card, the page or a 10% tint of the same colour. Each is at least 4.5:1 on
+     the tint over the page (#F3F5F9). The fills above stay bright for dots, bars and tints. */
+  --hs-success-text: #036B4B;
+  --hs-warning-text: #A14806;
+  --hs-info-text: #0060B8;
+  --hs-danger-text: #B8122F;
 
   --hs-brand-blue: #0074D9;
   --hs-brand-teal: #009296;
@@ -220,6 +226,11 @@
   --hs-danger: #C0183A;
   --hs-info: #5BB0FF;
   --hs-neutral: #6E8AAF;
+  /* Status text on the dark card and its tints. The danger fill is too dark for text, so its text is lighter. */
+  --hs-success-text: #00D492;
+  --hs-warning-text: #FBB040;
+  --hs-info-text: #5BB0FF;
+  --hs-danger-text: #FF5C7A;
 
   /* Brand stops are mode-invariant; gradient stays as --primary-gradient. */
 
@@ -340,6 +351,10 @@
   --color-danger: var(--hs-danger);
   --color-info: var(--hs-info);
   --color-neutral: var(--hs-neutral);
+  --color-success-text: var(--hs-success-text);
+  --color-warning-text: var(--hs-warning-text);
+  --color-info-text: var(--hs-info-text);
+  --color-danger-text: var(--hs-danger-text);
 
   --color-brand-blue: var(--hs-brand-blue);
   --color-brand-teal: var(--hs-brand-teal);
@@ -506,5 +521,15 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
   .animate-list-row-enter,
   .animate-soft-fade-in {
     animation: none;
+  }
+}
+
+/* The focus indicator of every control the components do not style: a 2px solid ring in --ring, 2px clear of
+   the control. It is at least 3:1 against the page, the card and the decision bar in both themes. `:where` keeps
+   it at zero specificity, so a component that draws its own indicator wins. */
+@layer base {
+  :where(a, button, summary, [role="button"], [tabindex]):focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
   }
 }

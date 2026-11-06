@@ -446,7 +446,7 @@ function TaskCard({
       <Origin card={card} slug={company.slug} />
       <StateTags verb={card.verb} blocked={card.blocked} after={card.after} cancelled={item.status === "cancelled"} />
       {/* The stall is a full sentence. It does not fit a tag in a narrow column, so it has its own line. */}
-      {card.stall ? <span className="line-clamp-2 text-[11.5px] leading-[1.4] text-danger">{card.stall}</span> : null}
+      {card.stall ? <span className="line-clamp-2 text-[11.5px] leading-[1.4] text-danger-text">{card.stall}</span> : null}
       <span className="flex items-center gap-2">
         <Holder card={card} companyId={company.id} />
         <Updated card={card} />
@@ -527,10 +527,10 @@ function StateTags({ verb, blocked, after, cancelled = false }: { verb: AskVerb 
   );
 }
 
-const TAG_TONE = { waiting: "bg-warning/15 text-warning", blocked: "bg-danger/10 text-danger", after: "bg-muted text-muted-foreground" } as const;
+const TAG_TONE = { waiting: "bg-warning/15 text-warning-text", blocked: "bg-danger/10 text-danger-text", after: "bg-muted text-muted-foreground" } as const;
 
 function Tag({ tone, children }: { tone: keyof typeof TAG_TONE; children: React.ReactNode }) {
-  return <span className={cn("rounded-md px-1.5 py-0.5 text-[10.5px] font-semibold", TAG_TONE[tone])}>{children}</span>;
+  return <span className={cn("rounded-md px-1.5 py-0.5 text-[11px] font-semibold", TAG_TONE[tone])}>{children}</span>;
 }
 
 /**
@@ -562,7 +562,7 @@ function RoutineSkips({ skips }: { skips: readonly RoutineRun[] }) {
   return (
     <ul data-testid="routine-skips" className="flex flex-col gap-1">
       {skips.map((run) => (
-        <li key={run.id} className={cn("text-[12.5px]", run.outcome === "refused" ? "text-danger" : "text-muted-foreground")}>
+        <li key={run.id} className={cn("text-[12.5px]", run.outcome === "refused" ? "text-danger-text" : "text-muted-foreground")}>
           {t(run.outcome === "refused" ? "routineRefused" : "routineSkipped", { routine: run.routineName, time: formatTime(run.createdAt), detail: run.detail })}
         </li>
       ))}
@@ -576,7 +576,7 @@ function Origin({ card, slug }: { card: BoardCard; slug: string }) {
   if (!isRoutineCard(card)) return <PartOf workProduct={card.workProduct} slug={slug} />;
   return (
     <span data-testid="part-of" className="flex min-w-0 items-center gap-1.5 text-[11.5px] text-muted-foreground">
-      <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-foreground">{t("routine")}</span>
+      <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-foreground">{t("routine")}</span>
       {card.routine ? <span className="min-w-0 truncate">{card.routine}</span> : null}
     </span>
   );

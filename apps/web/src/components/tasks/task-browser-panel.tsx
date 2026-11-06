@@ -113,7 +113,7 @@ export function TaskBrowserPanel({ companyId, taskId, browserId }: { companyId: 
       </div>
       {watchable ? <AddressBar companyId={companyId} taskId={taskId} browserId={watchable.id} /> : null}
       {current.progress ? <p className="text-[13px] leading-[19px]" data-testid="browser-progress">{current.progress}</p> : null}
-      {current.error ? <p className="text-[13px] text-danger">{current.error}</p> : null}
+      {current.error ? <p className="text-[13px] text-danger-text">{current.error}</p> : null}
       {watchable ? (
         view ? (
           watchable.provider === "self_hosted" ? (

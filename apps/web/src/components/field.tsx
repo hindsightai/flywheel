@@ -9,7 +9,7 @@ export function Field({ id, label, hint, error, children }: { id: string; label:
       </Label>
       {children}
       {error ? (
-        <p id={`${id}-message`} role="alert" className="text-[12px] leading-[17px] text-danger">
+        <p id={`${id}-message`} role="alert" className="text-[12px] leading-[17px] text-danger-text">
           {error}
         </p>
       ) : hint ? (

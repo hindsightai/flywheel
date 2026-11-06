@@ -81,7 +81,7 @@ export function OverviewPage() {
           value={data.tasksByStatus.in_progress + data.tasksByStatus.in_review + data.tasksByStatus.blocked}
           sub={t("tasksSub", { inProgress: data.tasksByStatus.in_progress, review: data.tasksByStatus.in_review, blocked: data.tasksByStatus.blocked })}
           icon={<ListChecks />}
-          iconBadgeClassName="bg-info/10 text-info"
+          iconBadgeClassName="bg-info/10 text-info-text"
         />
         {/*
           A number that leaves things out says how many. "Month spend $70.16 of $2,500.00" counted 26 Claude runs
@@ -96,9 +96,9 @@ export function OverviewPage() {
           value={formatMoney(data.spendMonthCents)}
           sub={data.unpricedRunsMonth > 0 ? t("unpricedRuns", { count: data.unpricedRunsMonth }) : data.includedRunsMonth > 0 ? t("includedRuns", { count: data.includedRunsMonth }) : data.budgetMonthCents === null ? t("unlimited") : t("ofBudget", { budget: formatMoney(data.budgetMonthCents) })}
           icon={<Coins />}
-          iconBadgeClassName={data.unpricedRunsMonth > 0 ? "bg-warning/10 text-warning" : "bg-success/10 text-success"}
+          iconBadgeClassName={data.unpricedRunsMonth > 0 ? "bg-warning/10 text-warning-text" : "bg-success/10 text-success-text"}
         />
-        <StatTile label={t("pendingApprovals")} value={data.pendingApprovals} sub={t("approvalsSub")} icon={<Gavel />} iconBadgeClassName="bg-warning/10 text-warning" />
+        <StatTile label={t("pendingApprovals")} value={data.pendingApprovals} sub={t("approvalsSub")} icon={<Gavel />} iconBadgeClassName="bg-warning/10 text-warning-text" />
       </div>
       {/* Part 1: the ways to do better of every function. They never count in Waiting on you. */}
       <WaysToDoBetter />

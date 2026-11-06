@@ -182,7 +182,7 @@ function FunctionProgressView({ fn }: { fn: BusinessFunction }) {
     return <p className="text-[13px] text-muted-foreground">{t("loading")}</p>;
   if (progress.error) {
     return (
-      <p role="alert" className="text-[13px] text-danger">
+      <p role="alert" className="text-[13px] text-danger-text">
         {errorMessage(progress.error)}
       </p>
     );

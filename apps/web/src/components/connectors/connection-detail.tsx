@@ -90,7 +90,7 @@ export function ConnectionDetail({ connectionId }: { connectionId: string }) {
         <span className="text-[12px] text-muted-foreground">{data.toolCount === 1 ? t("toolCountOne") : t("toolCount", { count: data.toolCount })}</span>
         {missingKey ? (
           <span className="flex flex-wrap items-center gap-1.5 text-[13px]">
-            <span className="text-danger">{t("missingSecret", { key: missingKey })}</span>
+            <span className="text-danger-text">{t("missingSecret", { key: missingKey })}</span>
             <Link href={companyHref(company.slug, "secrets")} className="text-primary underline-offset-4 hover:underline">
               {t("addSecret")}
             </Link>

@@ -7,7 +7,7 @@ describe("Badge", () => {
     const el = screen.getByText("Active");
     expect(el.className).toContain("bg-success/10");
     expect(el.className).toContain("border-success/20");
-    expect(el.className).toContain("text-success");
+    expect(el.className).toContain("text-success-text");
   });
   it("renders a status dot when asked", () => {
     render(<Badge variant="info" dot>Running</Badge>);

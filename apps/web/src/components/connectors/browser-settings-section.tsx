@@ -61,7 +61,7 @@ export function BrowserSettingsSection({ companyId, connectionId, provider }: { 
           {profiles.isPending ? (
             <p className="text-[12px] text-muted-foreground">{t("profilesLoading")}</p>
           ) : profiles.error ? (
-            <p className="text-[12px] text-danger">{t("profilesUnavailable")}</p>
+            <p className="text-[12px] text-danger-text">{t("profilesUnavailable")}</p>
           ) : rows.length === 0 ? (
             <p className="text-[12px] text-muted-foreground">{t("profilesNone")}</p>
           ) : (

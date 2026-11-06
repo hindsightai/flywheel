@@ -11,7 +11,7 @@ export const workProductPath = (slug: string, workProductId: string): string => 
 /** The type of a work product as a small chip: "Article", "A/B test". */
 export function TypeChip({ label, className }: { label: string; className?: string }) {
   return (
-    <span data-testid="type-chip" className={cn("shrink-0 rounded-[4px] bg-primary/10 px-1.5 py-px text-[10.5px] font-semibold uppercase tracking-[0.04em] text-primary", className)}>
+    <span data-testid="type-chip" className={cn("shrink-0 rounded-[4px] bg-primary/10 px-1.5 py-px text-[11px] font-semibold uppercase tracking-[0.04em] text-primary", className)}>
       {label}
     </span>
   );

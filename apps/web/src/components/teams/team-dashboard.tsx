@@ -175,7 +175,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
       />
 
       <header>
-        <div className="flex items-center gap-2 text-[10.5px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">
+        <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">
           <span
             className={cn(
               "inline-block size-1.5 rounded-full",
@@ -232,14 +232,14 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
               : t("waitingNone")
           }
           icon={<Clock />}
-          iconClassName="bg-warning/10 text-warning"
+          iconClassName="bg-warning/10 text-warning-text"
         />
         <CountTile
           label={t("inFlight")}
           value={inFlight.length}
           sub={t("inFlightSub", { working: inFlight.filter((item) => item.workingNow !== null).length })}
           icon={<Workflow />}
-          iconClassName="bg-success/10 text-success"
+          iconClassName="bg-success/10 text-success-text"
         />
       </div>
 
@@ -419,7 +419,7 @@ function CountTile({
         {icon}
       </span>
       <div className="min-w-0">
-        <div className="text-[10.5px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">
+        <div className="text-[11px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">
           {label}
         </div>
         <div className="mt-1 text-[28px] font-semibold leading-none tracking-[-0.02em] tabular-nums text-foreground">
@@ -488,7 +488,7 @@ function NextAction({
           <Sparkles aria-hidden />
         </span>
         <div className="min-w-0">
-          <div className="text-[10.5px] font-semibold uppercase tracking-[0.09em] text-primary">
+          <div className="text-[11px] font-semibold uppercase tracking-[0.09em] text-primary">
             {t("nextAction")}
           </div>
           <p className="mt-0.5 line-clamp-2 break-words text-[15px] font-medium text-foreground">
@@ -560,7 +560,7 @@ function StageStrip({ tab, boxes, href }: { tab: WorkTab; boxes: StripBox[]; hre
             >
               <span className="truncate text-[11px] font-medium uppercase tracking-wider text-muted-foreground">{box.stage.name}</span>
               <span className="text-[22px] font-semibold leading-none tabular-nums text-foreground">{box.count}</span>
-              <span className={cn("min-h-[16px] truncate text-[11.5px]", box.terminal ? "text-success" : box.waiting ? "text-warning" : box.blocked > 0 ? "text-danger" : "text-muted-foreground")}>{text}</span>
+              <span className={cn("min-h-[16px] truncate text-[11.5px]", box.terminal ? "text-success-text" : box.waiting ? "text-warning-text" : box.blocked > 0 ? "text-danger-text" : "text-muted-foreground")}>{text}</span>
             </Link>
           );
         })}
@@ -624,7 +624,7 @@ function TeamRoutines({
           late > 0 ? (
             <Link
               href={`/c/${slug}/routines`}
-              className="text-warning hover:underline"
+              className="text-warning-text hover:underline"
             >
               {t("routinesMissed", { count: late })}
             </Link>
@@ -656,7 +656,7 @@ function TeamRoutines({
               ) : null}
             </div>
             <div className="shrink-0 text-right text-[12px] text-muted-foreground">
-              <div className={cn(routine.late && "font-medium text-warning")}>
+              <div className={cn(routine.late && "font-medium text-warning-text")}>
                 {routine.late
                   ? tr("late")
                   : routine.enabled

@@ -5,7 +5,7 @@ import { cn } from "../lib/utils";
 
 // Kit rule: always 28x28, rounded-xl. `primary` (gradient) is reserved for the identity slot.
 const iconButtonVariants = cva(
-  "inline-flex size-7 shrink-0 items-center justify-center rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/40 disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 cursor-pointer",
+  "inline-flex size-7 shrink-0 items-center justify-center rounded-xl transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 cursor-pointer",
   {
     variants: {
       variant: {

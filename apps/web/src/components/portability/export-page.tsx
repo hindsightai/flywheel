@@ -75,7 +75,7 @@ export function ExportPage() {
                 <Badge variant="outline">{kb(previewed.bundleBytes)}</Badge>
               </div>
               {previewed.warnings.map((warning) => (
-                <p key={warning} className="text-warning">
+                <p key={warning} className="text-warning-text">
                   {warning}
                 </p>
               ))}

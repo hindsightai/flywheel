@@ -63,7 +63,7 @@ export function TaskPicker({ companyId, onPick, excludeId, actionLabel, inputLab
         </Button>
       </div>
       {self || lookup.error ? (
-        <p role="alert" className="text-[12px] leading-[17px] text-danger">
+        <p role="alert" className="text-[12px] leading-[17px] text-danger-text">
           {self ? t("self") : message(lookup.error)}
         </p>
       ) : null}

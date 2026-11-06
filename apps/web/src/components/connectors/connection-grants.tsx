@@ -63,7 +63,7 @@ export function ConnectionGrants({ companyId, connectionId, grants, agents }: { 
         </SelectContent>
       </Select>
       {failure ? (
-        <p role="alert" className="text-[13px] leading-[19px] text-danger">
+        <p role="alert" className="text-[13px] leading-[19px] text-danger-text">
           {failure}
         </p>
       ) : null}

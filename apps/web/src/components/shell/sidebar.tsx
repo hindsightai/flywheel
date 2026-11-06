@@ -88,7 +88,7 @@ export function Sidebar({ slug, runningCount = 0 }: { slug: string; runningCount
               {collapsed ? null : (
                 <>
                   <span className="hidden min-w-0 flex-1 truncate text-left md:block">{t("search")}</span>
-                  <kbd className="hidden rounded-[4px] border border-border bg-muted px-1 font-mono text-[10px] text-muted-foreground md:block">⌘K</kbd>
+                  <kbd className="hidden rounded-[4px] border border-border bg-muted px-1 font-mono text-[11px] text-muted-foreground md:block">⌘K</kbd>
                 </>
               )}
             </button>

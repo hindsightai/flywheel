@@ -101,7 +101,7 @@ export function CommandPalette({ slug, trigger = true }: { slug?: string | undef
         >
           <Search className="size-3.5 shrink-0" />
           <span className="hidden sm:inline">{t("open")}</span>
-          <kbd className="hidden rounded-[6px] border border-border bg-muted px-1 font-mono text-[10px] text-muted-foreground sm:inline-block">⌘K</kbd>
+          <kbd className="hidden rounded-[6px] border border-border bg-muted px-1 font-mono text-[11px] text-muted-foreground sm:inline-block">⌘K</kbd>
         </button>
       ) : null}
       <CommandDialog

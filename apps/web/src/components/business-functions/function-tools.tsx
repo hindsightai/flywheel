@@ -134,7 +134,7 @@ function ToolRowItem({ companyId, slug, row }: { companyId: string; slug: string
             <span className="text-[13.5px] font-medium text-foreground">{row.label}</span>
             <span className="text-[11px] text-muted-foreground">{t(`level.${row.level}`)}</span>
           </div>
-          <div data-testid="tool-state" className={tool ? "text-[12px] text-success" : "text-[12px] text-muted-foreground"}>
+          <div data-testid="tool-state" className={tool ? "text-[12px] text-success-text" : "text-[12px] text-muted-foreground"}>
             {tool ? t("connected", { tool }) : skippedAt ? t("skipped", { date: formatDay(skippedAt) }) : t("notConnected")}
           </div>
         </div>

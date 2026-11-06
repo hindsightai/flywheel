@@ -90,10 +90,10 @@ function ActivityTab() {
     <div className="flex flex-col gap-6">
       <div className="grid gap-4 md:grid-cols-3">
         <StatTile label={t("runsToday")} value={data.today.runs} icon={<Play />} />
-        <StatTile label={t("failedToday")} value={data.today.failed} icon={<AlertTriangle />} iconBadgeClassName="bg-danger/10 text-danger" />
+        <StatTile label={t("failedToday")} value={data.today.failed} icon={<AlertTriangle />} iconBadgeClassName="bg-danger/10 text-danger-text" />
         {/* The tile answers "how much"; the Costs tab answers "on what", which is the next thing anyone asks. */}
         <Link href={`/c/${company.slug}/audit?tab=costs`} className="rounded-lg transition-opacity hover:opacity-90">
-          <StatTile label={t("spentToday")} value={formatMoney(data.today.costCents)} icon={<Activity />} iconBadgeClassName="bg-info/10 text-info" />
+          <StatTile label={t("spentToday")} value={formatMoney(data.today.costCents)} icon={<Activity />} iconBadgeClassName="bg-info/10 text-info-text" />
         </Link>
       </div>
       <section className="flex flex-col gap-3">

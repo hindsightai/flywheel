@@ -67,7 +67,7 @@ export function FunctionWorkProducts({ items, workHref, now = Date.now() }: { it
             <tr key={row.typeId} data-testid={`work-products-${row.typeId}`} className="border-t border-border">
               <td className="py-1.5 text-foreground">{row.label}</td>
               <td data-testid="in-flight" className="py-1.5 text-right tabular-nums text-foreground">{row.inFlight}</td>
-              <td data-testid="waiting-on-you" className={row.waitingOnYou > 0 ? "py-1.5 text-right font-medium tabular-nums text-warning" : "py-1.5 text-right tabular-nums text-foreground"}>
+              <td data-testid="waiting-on-you" className={row.waitingOnYou > 0 ? "py-1.5 text-right font-medium tabular-nums text-warning-text" : "py-1.5 text-right tabular-nums text-foreground"}>
                 {row.waitingOnYou}
               </td>
               <td data-testid="done-this-week" className="py-1.5 text-right tabular-nums text-foreground">{row.doneThisWeek}</td>

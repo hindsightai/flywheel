@@ -43,7 +43,7 @@ export function ApprovalChain({ request, className }: { request: Pick<TaskIntera
       {steps.map((step, index) => (
         <li key={step.key} className="flex items-center gap-2">
           {index > 0 ? <span className="text-muted-foreground">&rarr;</span> : null}
-          {step.state === "done" ? <Check className="size-3.5 text-success" aria-hidden /> : step.state === "here" ? <CircleDot className="size-3.5 text-warning" aria-hidden /> : <Circle className="size-3.5 text-muted-foreground" aria-hidden />}
+          {step.state === "done" ? <Check className="size-3.5 text-success-text" aria-hidden /> : step.state === "here" ? <CircleDot className="size-3.5 text-warning-text" aria-hidden /> : <Circle className="size-3.5 text-muted-foreground" aria-hidden />}
           <span className={cn(step.state === "here" ? "font-medium text-foreground" : "text-muted-foreground")}>{step.label}</span>
         </li>
       ))}

@@ -54,7 +54,7 @@ export function DecisionBar({ item, companyId, slug }: { item: WorkProductDetail
     <section data-testid="decision-bar" aria-label={t("label")} className="flex flex-col gap-3 rounded-lg border border-warning/40 bg-warning/5 p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-warning">{t("label")}</p>
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-warning-text">{t("label")}</p>
           <p data-testid="decision-asked" className="mt-1 text-[15px] font-medium text-foreground">
             {request.title}
           </p>
@@ -110,7 +110,7 @@ function ApproveActions({ request, companyId, act }: { request: TaskInteraction;
       {gate.applies ? <PreviewLead pull={gate.pull} block={gate.block} /> : null}
       {parsed.success ? null : <BlockedRequest />}
       {gate.applies && accept.error ? (
-        <p role="alert" className="text-[13px] text-danger">
+        <p role="alert" className="text-[13px] text-danger-text">
           {errorMessage(accept.error)}
         </p>
       ) : null}

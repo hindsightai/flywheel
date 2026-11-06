@@ -222,7 +222,7 @@ export function ReviewDeliverablePage({ taskId, requestId }: { taskId: string; r
       ) : null}
       {step && !parsedHold.success ? <BlockedRequest /> : null}
       {gate.applies && approve.error ? (
-        <p role="alert" className="text-[13px] text-danger">
+        <p role="alert" className="text-[13px] text-danger-text">
           {errorMessage(approve.error)}
         </p>
       ) : null}

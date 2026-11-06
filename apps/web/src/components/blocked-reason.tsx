@@ -11,7 +11,7 @@ export function BlockedReasonLine({ reason, className }: { reason: BlockedReason
   const needsYou = isNeedsYou(reason);
   const Icon = needsYou ? AlertCircle : Hourglass;
   return (
-    <p role="status" data-blocked-code={reason.code} className={cn("flex items-start gap-1.5 text-[12px] leading-[17px]", needsYou ? "text-warning" : "text-muted-foreground", className)}>
+    <p role="status" data-blocked-code={reason.code} className={cn("flex items-start gap-1.5 text-[12px] leading-[17px]", needsYou ? "text-warning-text" : "text-muted-foreground", className)}>
       <Icon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
       <span>{renderBlockedSentence(reason)}</span>
     </p>

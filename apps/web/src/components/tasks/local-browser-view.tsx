@@ -285,7 +285,7 @@ export function LocalBrowserView({ streamUrl, style, placeholderStyle }: { strea
           {lost ? t("viewUnavailable") : t("connecting")}
         </div>
       )}
-      {lost && ready ? <div className="absolute inset-x-0 bottom-0 bg-background/90 px-3 py-1 text-[12px] text-danger">{t("viewLost")}</div> : null}
+      {lost && ready ? <div className="absolute inset-x-0 bottom-0 bg-background/90 px-3 py-1 text-[12px] text-danger-text">{t("viewLost")}</div> : null}
     </div>
   );
 }

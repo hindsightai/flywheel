@@ -51,7 +51,7 @@ export function BrowserIdentitiesSection({ companyId, connectionId, allowed, onA
       {identities.isPending ? (
         <p className="text-[12px] text-muted-foreground">{t("loading")}</p>
       ) : identities.error ? (
-        <p className="text-[12px] text-danger">{t("unavailable")}</p>
+        <p className="text-[12px] text-danger-text">{t("unavailable")}</p>
       ) : identities.data.items.length === 0 ? (
         <p className="text-[12px] text-muted-foreground">{t("none")}</p>
       ) : (

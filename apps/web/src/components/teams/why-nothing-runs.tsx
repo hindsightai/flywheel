@@ -96,7 +96,7 @@ export function WhyNothingRunsBar({ why }: { why: WhyNothingRuns }) {
   return (
     <div data-testid="why-nothing-runs" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-danger/20 bg-danger/10 p-4">
       <div className="flex min-w-0 items-start gap-2">
-        <CircleAlert className="mt-0.5 size-4 shrink-0 text-danger" aria-hidden />
+        <CircleAlert className="mt-0.5 size-4 shrink-0 text-danger-text" aria-hidden />
         <p className="min-w-0 text-[13px] font-medium text-foreground">{sentence}</p>
       </div>
       {/* The sentence says wake, so the button wakes. A paused lead runs nothing when woken, so its page opens instead. */}

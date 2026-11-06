@@ -62,7 +62,7 @@ export function DeleteDialog({ kind, id, name, next, open, onOpenChange }: { kin
         </DialogHeader>
         {preview.isPending ? <p className="text-[13px] text-muted-foreground">{t("counting")}</p> : null}
         {preview.error ? (
-          <p role="alert" className="text-[13px] text-danger">
+          <p role="alert" className="text-[13px] text-danger-text">
             {errorMessage(preview.error)}
           </p>
         ) : null}
@@ -72,7 +72,7 @@ export function DeleteDialog({ kind, id, name, next, open, onOpenChange }: { kin
             <Input id="delete-name" {...fieldControlProps("delete-name", {})} autoComplete="off" value={typed} onChange={(event) => setTyped(event.target.value)} />
           </Field>
           {remove.error ? (
-            <p role="alert" className="text-[13px] text-danger">
+            <p role="alert" className="text-[13px] text-danger-text">
               {errorMessage(remove.error)}
             </p>
           ) : null}

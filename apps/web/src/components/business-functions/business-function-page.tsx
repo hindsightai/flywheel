@@ -124,7 +124,7 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
 
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
-          <div className="flex items-center gap-2 text-[10.5px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">
+          <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">
             <span className={cn("inline-block size-1.5 rounded-full", fn.status === "running" ? "bg-success" : fn.status === "paused" ? "bg-muted-foreground" : "bg-warning")} aria-hidden />
             {status}
             {platform ? (
@@ -153,7 +153,7 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
             ))}
           </div>
           <div>
-            <div className="text-[10.5px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">{t("agentCount", { count: teamAgents.length })}</div>
+            <div className="text-[11px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">{t("agentCount", { count: teamAgents.length })}</div>
             <div className="text-[12.5px] font-medium text-foreground">{t("approvesAll", { approver })}</div>
           </div>
         </div>
@@ -165,7 +165,7 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
       {teamAgents.length > 0 ? (
         <section data-testid="agent-team" className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 lg:flex-row lg:items-center">
           <div className="shrink-0 lg:w-56">
-            <div className="text-[10.5px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">{t("agentTeam")}</div>
+            <div className="text-[11px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">{t("agentTeam")}</div>
             <div className="mt-0.5 text-[12.5px] font-medium text-foreground">{t("agentTeamLine")}</div>
           </div>
           <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
@@ -239,7 +239,7 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
                 {initialsOf(approver)}
               </span>
               <div className="min-w-0">
-                <div className="text-[10.5px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">{t("finalApprover")}</div>
+                <div className="text-[11px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">{t("finalApprover")}</div>
                 <div className="truncate text-[16px] font-medium text-foreground">{approver}</div>
               </div>
             </div>
@@ -260,7 +260,7 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
               {rules.data && ruleItems.length === 0 ? <li className="text-[12px] text-muted-foreground">{t("noRulesHere")}</li> : null}
               {ruleItems.slice(0, RULES_ON_THE_PAGE).map((rule) => (
                 <li key={rule.id} className="flex items-start gap-3 py-2.5 first:pt-0">
-                  <span className={cn("mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md [&_svg]:size-3.5", serverHolds(rule) ? "bg-warning/10 text-warning" : "bg-primary/10 text-primary")} aria-hidden>
+                  <span className={cn("mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md [&_svg]:size-3.5", serverHolds(rule) ? "bg-warning/10 text-warning-text" : "bg-primary/10 text-primary")} aria-hidden>
                     {serverHolds(rule) ? <ShieldCheck /> : <Check />}
                   </span>
                   <span className="min-w-0">

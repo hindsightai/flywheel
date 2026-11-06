@@ -63,9 +63,9 @@ function CharterHistory({ agent }: { agent: Agent }) {
   const charterId = documents.data?.find((doc) => doc.key === CHARTER_DOCUMENT.key)?.id ?? null;
   return (
     <div data-testid="charter-history" className="border-t border-border pt-2">
-      <div className="text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground">{t("charterHistory")}</div>
+      <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{t("charterHistory")}</div>
       {documents.error ? (
-        <p role="alert" className="py-1 text-[12px] text-danger">
+        <p role="alert" className="py-1 text-[12px] text-danger-text">
           {errorMessage(documents.error)}
         </p>
       ) : null}
@@ -86,7 +86,7 @@ function CharterRevisions({ agent, documentId }: { agent: Agent; documentId: str
   const readOnly = agent.status === "retired";
   if (revisions.error) {
     return (
-      <p role="alert" className="py-1 text-[12px] text-danger">
+      <p role="alert" className="py-1 text-[12px] text-danger-text">
         {errorMessage(revisions.error)}
       </p>
     );

@@ -82,12 +82,12 @@ export function Sparkbar({ title, subtitle, series, buckets, max, empty, gap: ga
           })}
         </svg>
       )}
-      <div className={cn("flex items-center text-[10px] text-muted-foreground", ticks.length > 1 ? "justify-between" : "justify-center")}>
+      <div className={cn("flex items-center text-[11px] text-muted-foreground", ticks.length > 1 ? "justify-between" : "justify-center")}>
         {ticks.map((i) => (
           <span key={i}>{buckets[i]?.label}</span>
         ))}
       </div>
-      <ul className="flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-muted-foreground">
+      <ul className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
         {series.map((s) => (
           <li key={s.key} className="flex items-center gap-1.5">
             <span aria-hidden className={cn("size-1.5 rounded-full bg-current", s.className)} />

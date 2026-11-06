@@ -33,7 +33,7 @@ function RunTile({ item, slug, companyId }: { item: LiveRun; slug: string; compa
         <span className="flex h-8 items-center gap-2 rounded-md border border-border bg-background px-2 text-[12px]">
           <TaskStatusGlyph status={item.task.status} label={ts(item.task.status)} size="sm" />
           <span className="min-w-0 flex-1 truncate">{item.task.title}</span>
-          <span className="font-mono text-[10px] text-muted-foreground">{item.task.identifier}</span>
+          <span className="font-mono text-[11px] text-muted-foreground">{item.task.identifier}</span>
         </span>
       ) : (
         <span className="flex h-8 items-center px-2 text-[12px] text-muted-foreground">{t("noTask")}</span>

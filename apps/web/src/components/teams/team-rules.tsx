@@ -80,7 +80,7 @@ export function TeamRules({ functions }: { functions: readonly BusinessFunction[
 
       {isPending ? <p className="text-[13px] text-muted-foreground">{t("loading")}</p> : null}
       {failed ? (
-        <p role="alert" className="text-[13px] text-danger">
+        <p role="alert" className="text-[13px] text-danger-text">
           {errorMessage(failed)}
         </p>
       ) : null}
@@ -240,10 +240,10 @@ function RuleHistory({ rule }: { rule: Rule }) {
   const earlier = (history.data?.items ?? []).filter((row) => row.id !== rule.id).reverse();
   return (
     <div data-testid="rule-history" className="mt-3 border-t border-border pt-2">
-      <div className="text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground">{t("history")}</div>
+      <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{t("history")}</div>
       {history.isPending ? <p className="py-1 text-[12px] text-muted-foreground">{t("loading")}</p> : null}
       {history.error ? (
-        <p role="alert" className="py-1 text-[12px] text-danger">
+        <p role="alert" className="py-1 text-[12px] text-danger-text">
           {errorMessage(history.error)}
         </p>
       ) : null}
@@ -294,7 +294,7 @@ function ChangeRuleForm({ rule, onDone }: { rule: Rule; onDone: () => void }) {
       <Label htmlFor={reasonId}>{t("why")}</Label>
       <input id={reasonId} className={fieldClass} value={reason} onChange={(event) => setReason(event.target.value)} />
       {change.error ? (
-        <p role="alert" className="text-[12px] text-danger">
+        <p role="alert" className="text-[12px] text-danger-text">
           {errorMessage(change.error)}
         </p>
       ) : null}
@@ -349,7 +349,7 @@ function AddRuleForm({ functions, onDone }: { functions: readonly BusinessFuncti
         ))}
       </select>
       {create.error ? (
-        <p role="alert" className="text-[12px] text-danger">
+        <p role="alert" className="text-[12px] text-danger-text">
           {errorMessage(create.error)}
         </p>
       ) : null}

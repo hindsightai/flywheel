@@ -19,7 +19,7 @@ function NoProtection({ branch }: { branch: string }) {
   const t = useTranslations("repositoryDelivery");
   return (
     <div role="status" className="rounded-md border border-warning/40 bg-warning/5 p-3">
-      <p className="text-[13px] font-medium text-warning">{t("noProtection", { branch })}</p>
+      <p className="text-[13px] font-medium text-warning-text">{t("noProtection", { branch })}</p>
       <p className="mt-0.5 text-[12.5px] text-muted-foreground">{t("noProtectionWhy")}</p>
     </div>
   );
@@ -66,7 +66,7 @@ function InstallApp({ companyId, leadAgentId, onStarted }: { companyId: string; 
         <p className="text-[12px] text-muted-foreground">{t("appOrganizationHint")}</p>
       </div>
       {start.error ? (
-        <p role="alert" className="text-[13px] text-danger">
+        <p role="alert" className="text-[13px] text-danger-text">
           {message(start.error)}
         </p>
       ) : null}
@@ -86,7 +86,7 @@ function PickRepository({ companyId, functionId, slot, label, endpoint }: { comp
   const [chosen, setChosen] = useState("");
 
   if (repositories.isPending) return <p className="text-[13px] text-muted-foreground">{t("loading")}</p>;
-  if (repositories.error) return <p className="text-[13px] text-warning">{t("unreachable")}</p>;
+  if (repositories.error) return <p className="text-[13px] text-warning-text">{t("unreachable")}</p>;
   const items = repositories.data.items;
   if (items.length === 0) return <p className="text-[13px] text-muted-foreground">{t("noRepositories")}</p>;
   const pick = () => {
@@ -114,7 +114,7 @@ function PickRepository({ companyId, functionId, slot, label, endpoint }: { comp
       </div>
       {/* An App with old permissions gets its sentence from the server, which names each permission to accept on GitHub. */}
       {deliver.error ? (
-        <p role="alert" className="text-[13px] text-danger">
+        <p role="alert" className="text-[13px] text-danger-text">
           {message(deliver.error)}
         </p>
       ) : null}

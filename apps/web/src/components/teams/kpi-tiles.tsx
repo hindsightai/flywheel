@@ -155,7 +155,7 @@ export function KpiTiles({ functionId, published, onlyRead = false, className }:
                     : t(`readBy.${tile.readBy}`, { from: tile.from, at: formatDateTime(tile.readAt) })}
             </div>
             {warning === null ? null : (
-              <p className="mt-1 flex items-start gap-1 text-[11px] text-warning" data-testid="kpi-unverified">
+              <p className="mt-1 flex items-start gap-1 text-[11px] text-warning-text" data-testid="kpi-unverified">
                 <CircleAlert className="mt-0.5 size-3 shrink-0" aria-hidden />
                 {t(warning, { from: tile.from })}
               </p>

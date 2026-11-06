@@ -25,12 +25,12 @@ export function ClaudeSignIn({ companyId, onSignedIn }: { companyId: string; onS
     if (sessionId && code.trim()) submit.mutate({ id: sessionId, code: code.trim() });
   };
 
-  if (status === "completed") return <p className="text-[13px] font-medium text-success">{t("signedIn")}</p>;
+  if (status === "completed") return <p className="text-[13px] font-medium text-success-text">{t("signedIn")}</p>;
   if (!sessionId || status === "failed" || status === "cancelled") {
     return (
       <div className="flex flex-col gap-2">
         {status === "failed" ? (
-          <p role="alert" className="text-[12px] leading-[17px] text-danger">
+          <p role="alert" className="text-[12px] leading-[17px] text-danger-text">
             {session.data?.error ?? t("signInFailed")}
           </p>
         ) : null}

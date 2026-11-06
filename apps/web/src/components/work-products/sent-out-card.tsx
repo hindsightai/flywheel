@@ -44,7 +44,7 @@ export function SentOutCard({ slug, item, fn, index = 0 }: { slug: string; item:
           </div>
         ) : (
           <div data-testid="deliverable-sheet" className="absolute inset-x-10 -bottom-2 top-6 -rotate-2 rounded-lg border border-border bg-card px-5 pt-4 shadow-md">
-            <div className="truncate text-[9.5px] font-semibold uppercase tracking-[0.12em] text-primary">{item.type.label}</div>
+            <div className="truncate text-[11px] font-semibold uppercase tracking-[0.12em] text-primary">{item.type.label}</div>
             <div data-testid="deliverable-sheet-title" className="mt-2 line-clamp-2 text-[20px] font-semibold leading-tight text-foreground">
               {preview?.title ?? item.title}
             </div>
@@ -66,7 +66,7 @@ export function SentOutCard({ slug, item, fn, index = 0 }: { slug: string; item:
               {platform}
             </Badge>
           ) : (
-            <span className="truncate text-[10.5px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">{item.type.label}</span>
+            <span className="truncate text-[11px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">{item.type.label}</span>
           )}
           {item.sentOutAt ? <span className="shrink-0 text-[11px] text-muted-foreground">{t("sentOutOn", { date: formatDay(item.sentOutAt) })}</span> : null}
         </div>

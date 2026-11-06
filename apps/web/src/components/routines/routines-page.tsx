@@ -119,7 +119,7 @@ function RoutineRow({ routine, slug, agentNames, onRun, running }: { routine: Ro
           t("neverRan")
         )}
       </span>
-      <span className={cn("hidden w-[130px] shrink-0 text-[12px] sm:block", routine.late ? "font-medium text-warning" : "text-muted-foreground")} data-testid="routine-next-run">
+      <span className={cn("hidden w-[130px] shrink-0 text-[12px] sm:block", routine.late ? "font-medium text-warning-text" : "text-muted-foreground")} data-testid="routine-next-run">
         {routine.late ? t("late") : routine.nextDueAt ? `${t("nextDue")} · ${formatWeekdayTime(routine.nextDueAt, scheduleTimeZone(routine))}` : t("notScheduled")}
       </span>
       <Button variant="outline" size="sm" disabled={running} onClick={onRun}>

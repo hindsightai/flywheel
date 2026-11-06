@@ -165,7 +165,7 @@ export function ConnectPanel({ companyId, slug, task }: { companyId: string; slu
                 <Label htmlFor={`connect-tool-${tool.identity}`} className="text-[13px] font-medium text-foreground after:absolute after:inset-0 after:cursor-pointer">
                   {tool.name}
                 </Label>
-                {tool.connected ? <span className="text-[12px] font-medium text-success">{t("connectedBadge")}</span> : null}
+                {tool.connected ? <span className="text-[12px] font-medium text-success-text">{t("connectedBadge")}</span> : null}
               </div>
             </div>
           ))}
@@ -174,7 +174,7 @@ export function ConnectPanel({ companyId, slug, task }: { companyId: string; slu
           <>
             {/* The server reads the tool as connected. The panel says so, and offers no way to connect it again. */}
             <div data-testid="connect-connected" className="flex items-center gap-3 rounded-[10px] border border-success/30 bg-success/5 px-3 py-2.5">
-              <CheckCircle2 className="size-5 shrink-0 text-success" aria-hidden />
+              <CheckCircle2 className="size-5 shrink-0 text-success-text" aria-hidden />
               <div className="min-w-0">
                 <p className="text-[13px] font-medium text-foreground">{t("isConnected", { tool: picked.name })}</p>
                 {toolWays.map((option, at) => (option.kind === "connected" ? <p key={at} className="text-[12px] text-muted-foreground">{ways("connected", { through: option.through })}</p> : null))}

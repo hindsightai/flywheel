@@ -110,7 +110,7 @@ function StatRow() {
         trend="+4.1%"
         trendDirection="up"
         icon={<Brain />}
-        iconBadgeClassName="bg-info/10 text-info"
+        iconBadgeClassName="bg-info/10 text-info-text"
       />
       <StatTile
         label="Documents"

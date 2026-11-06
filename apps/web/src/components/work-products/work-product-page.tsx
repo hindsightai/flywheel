@@ -128,7 +128,7 @@ function StageBar({ item }: { item: WorkProductDetail }) {
             className={cn("min-w-[120px] flex-1 border-r border-border px-3 py-2.5 last:border-r-0", shown === "current" && "bg-primary/10", shown === "later" && "opacity-60")}
           >
             <div className={cn("flex items-center gap-1 text-[12.5px] font-medium", shown === "current" ? "text-primary" : "text-foreground")}>
-              {shown === "done" ? <Check className="size-3.5 shrink-0 text-success" aria-hidden /> : null}
+              {shown === "done" ? <Check className="size-3.5 shrink-0 text-success-text" aria-hidden /> : null}
               <span className="truncate">{stage.name}</span>
             </div>
             <div className="mt-0.5 truncate text-[11px] text-muted-foreground">

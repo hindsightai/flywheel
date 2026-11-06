@@ -61,7 +61,7 @@ export function FunctionCard({ slug, fn, published, filed, waitingCount, approve
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <span className="text-[10.5px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">{t("cardEyebrow")}</span>
+            <span className="text-[11px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">{t("cardEyebrow")}</span>
             {platform ? (
               <Badge variant="outline" data-testid="platform-chip">
                 {platform}
@@ -119,11 +119,11 @@ export function FunctionCard({ slug, fn, published, filed, waitingCount, approve
       <div className="mt-auto flex flex-wrap items-end justify-between gap-3 border-t border-border pt-4 text-[12px]">
         <dl className="flex flex-wrap gap-x-8 gap-y-2">
           <div className="min-w-0">
-            <dt className="text-[10.5px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">{t("deliverable")}</dt>
+            <dt className="text-[11px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">{t("deliverable")}</dt>
             <dd className="mt-0.5 truncate font-medium text-foreground">{deliverables.length > 0 ? deliverables.join(", ") : t("noDeliverable")}</dd>
           </div>
           <div className="min-w-0">
-            <dt className="text-[10.5px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">{t("approves")}</dt>
+            <dt className="text-[11px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">{t("approves")}</dt>
             <dd className="mt-0.5 truncate font-medium text-foreground">{approver}</dd>
           </div>
         </dl>

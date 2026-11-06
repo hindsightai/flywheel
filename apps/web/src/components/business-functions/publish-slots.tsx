@@ -53,7 +53,7 @@ function SlotStrip({ time, slot }: { time: string; slot: CommitmentSlotView | nu
       )}
     >
       <div className="text-[11px] font-semibold tracking-wider tabular-nums text-muted-foreground">{time}</div>
-      <div className={cn("mt-1 text-[13px] font-semibold", status === "skipped" && "text-destructive", status === "filled" && "text-success", status === "open" && "text-warning")}>{t(`slot.${status}`)}</div>
+      <div className={cn("mt-1 text-[13px] font-semibold", status === "skipped" && "text-destructive", status === "filled" && "text-success-text", status === "open" && "text-warning-text")}>{t(`slot.${status}`)}</div>
       {detail ? <div className="mt-0.5 truncate text-[11px] text-muted-foreground">{detail}</div> : null}
     </div>
   );

@@ -199,7 +199,7 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
                   {t("copyIdentifier")}
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onSelect={() => setConfirmDelete(true)} className="text-danger focus:text-danger">
+                <DropdownMenuItem onSelect={() => setConfirmDelete(true)} className="text-danger-text focus:text-danger-text">
                   <Trash2 className="size-4" />
                   {t("delete")}
                 </DropdownMenuItem>

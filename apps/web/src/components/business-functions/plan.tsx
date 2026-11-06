@@ -89,7 +89,7 @@ export function PlanState({ plan }: { plan: BusinessFunctionPlan }) {
 
   if (pending) {
     return (
-      <p data-testid="plan-state" data-state="waiting" className="text-[12.5px] text-warning">
+      <p data-testid="plan-state" data-state="waiting" className="text-[12.5px] text-warning-text">
         {t("waiting")}{" "}
         {task.data ? (
           <Link href={plan.document ? `/c/${company.slug}/tasks/${task.data.identifier}?document=${plan.document.id}` : `/c/${company.slug}/tasks/${task.data.identifier}`} className="text-primary hover:underline">
@@ -109,7 +109,7 @@ export function PlanState({ plan }: { plan: BusinessFunctionPlan }) {
   if (plan.acceptedAt) {
     const older = plan.acceptedRevisionNumber !== null && current !== null && plan.acceptedRevisionNumber !== current;
     return (
-      <p data-testid="plan-state" data-state="accepted" className="text-[12.5px] text-success">
+      <p data-testid="plan-state" data-state="accepted" className="text-[12.5px] text-success-text">
         {older ? t("acceptedRevision", { n: plan.acceptedRevisionNumber!, date: formatDay(plan.acceptedAt) }) : t("accepted", { date: formatDay(plan.acceptedAt) })}
       </p>
     );
@@ -155,7 +155,7 @@ export function PlanBlock({ fn, label = true }: { fn: BusinessFunction; label?: 
       <div className="flex flex-col gap-2 rounded-lg border border-border bg-card p-4">
         {plan.isPending ? <p className="text-[13px] text-muted-foreground">{t("loading")}</p> : null}
         {plan.error ? (
-          <p role="alert" className="text-[13px] text-danger">
+          <p role="alert" className="text-[13px] text-danger-text">
             {errorMessage(plan.error)}
           </p>
         ) : null}
@@ -203,16 +203,16 @@ export function PlanHero({ fn }: { fn: BusinessFunction }) {
       <div data-testid="plan-band" className="flex w-16 shrink-0 flex-col items-center gap-3 bg-primary py-5 text-primary-foreground sm:w-20">
         <span className="text-[24px] font-semibold tabular-nums">{revision ? String(revision.revisionNumber).padStart(2, "0") : "–"}</span>
         <span className="h-8 w-px bg-primary-foreground/40" aria-hidden />
-        <span className="text-[10px] font-semibold uppercase tracking-[0.12em] [writing-mode:vertical-rl]">{t("band")}</span>
+        <span className="text-[11px] font-semibold uppercase tracking-[0.12em] [writing-mode:vertical-rl]">{t("band")}</span>
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-3 p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <span className="text-[10.5px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">{t("currentPlan")}</span>
+          <span className="text-[11px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">{t("currentPlan")}</span>
           {plan.data?.document ? <PlanState plan={plan.data} /> : null}
         </div>
         {plan.isPending ? <p className="text-[13px] text-muted-foreground">{t("loading")}</p> : null}
         {plan.error ? (
-          <p role="alert" className="text-[13px] text-danger">
+          <p role="alert" className="text-[13px] text-danger-text">
             {errorMessage(plan.error)}
           </p>
         ) : null}
@@ -252,7 +252,7 @@ export function PlanLine({ fn }: { fn: BusinessFunction }) {
   const summary = plan.data.document ? planSummary(plan.data.document.currentRevision.body, plan.data.headings) : "";
   return (
     <div data-testid="plan-line" className="flex items-baseline gap-2 text-[12px]">
-      <span className="shrink-0 text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground">{t("title")}</span>
+      <span className="shrink-0 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{t("title")}</span>
       <span className="min-w-0 flex-1 truncate text-foreground">{plan.data.document ? summary || t("noSummary") : t("writing")}</span>
       {plan.data.document ? (
         <Link href={readHref} className="shrink-0 text-primary hover:underline">

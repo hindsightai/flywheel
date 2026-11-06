@@ -83,7 +83,7 @@ export function TeamSettings({ teamSlug }: { teamSlug: string }) {
       <section className="flex flex-col gap-3">
         <SectionLabel count={teamRoutines.length}>{t("routines")}</SectionLabel>
         {late.length > 0 ? (
-          <Link href={`/c/${company.slug}/routines`} className="text-[13px] text-warning hover:underline">
+          <Link href={`/c/${company.slug}/routines`} className="text-[13px] text-warning-text hover:underline">
             {t("routinesMissed", { count: late.length })}
           </Link>
         ) : null}

@@ -74,7 +74,7 @@ export function DocumentDecisionBar({
     >
       {/* The bar names its own failure, beside the buttons the person pressed. The toast can pass unseen. */}
       {failed && !accept.isPending && !change.isPending ? (
-        <p role="alert" className="text-[12px] leading-[17px] text-danger">
+        <p role="alert" className="text-[12px] leading-[17px] text-danger-text">
           {errorMessage(failed)}
         </p>
       ) : null}

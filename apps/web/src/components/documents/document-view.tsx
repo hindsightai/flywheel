@@ -155,7 +155,7 @@ export function DocumentView({ companyId, documentId, onDeleted }: { companyId: 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] leading-[17px] text-muted-foreground">
         {viewing !== null ? (
           <>
-            <span className="font-medium text-warning">{t("viewing", { n: viewing })}</span>
+            <span className="font-medium text-warning-text">{t("viewing", { n: viewing })}</span>
             <Button variant="link" size="sm" className="h-auto p-0" onClick={() => setViewing(null)}>
               {t("backToCurrent")}
             </Button>
