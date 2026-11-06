@@ -334,8 +334,8 @@ const definition: SolutionInput = {
     ],
   },
   deliveries: [
-    { key: "memo-store", kind: "docs-and-wiki", label: "Where the memos are kept", purpose: "Hold the memos and the rules." },
-    { key: "email", kind: "email", label: "Where the memo is sent from", purpose: "Send the memo to the people who read it." },
+    { key: "memo-store", kinds: ["docs-and-wiki"], label: "Where the memos are kept", purpose: "Hold the memos and the rules." },
+    { key: "email", kinds: ["email"], label: "Where the memo is sent from", purpose: "Send the memo to the people who read it." },
   ],
 };
 

@@ -113,6 +113,8 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{companyId}/business-functions",
       "/api/v1/companies/{companyId}/business-functions/{id}",
       "/api/v1/companies/{companyId}/business-functions/{id}/deliverable-types",
+      "/api/v1/companies/{companyId}/business-functions/{id}/deliveries",
+      "/api/v1/companies/{companyId}/business-functions/{id}/deliveries/{key}/repository",
       "/api/v1/companies/{companyId}/business-functions/{id}/improvements",
       "/api/v1/companies/{companyId}/business-functions/{id}/kpis",
       "/api/v1/companies/{companyId}/business-functions/{id}/learned",
@@ -1118,6 +1120,10 @@ describe("OpenAPI document", () => {
       "PullRequestOpen",
       "PullRequestSummary",
       "PullRequestView",
+      "FunctionDelivery",
+      "FunctionDeliveryList",
+      "RepositoryDeliver",
+      "RepositoryDelivered",
     ];
     // Equality, not presence: a schema that reaches /openapi.json without being listed here is a contract nobody
     // reviewed, and a name listed here that no route registers is a dead entry. Either way the diff names it.

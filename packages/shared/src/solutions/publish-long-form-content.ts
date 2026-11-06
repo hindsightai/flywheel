@@ -326,8 +326,8 @@ const definition: SolutionInput = {
     ],
   },
   deliveries: [
-    { key: "site", kind: "website", label: "Where your pages are published", purpose: "Publish the article." },
-    { key: "video-host", kind: "video-hosting", label: "Where your videos are published", purpose: "Publish the explainer video." },
+    { key: "site", kinds: ["website"], label: "Where your pages are published", purpose: "Publish the article." },
+    { key: "video-host", kinds: ["video-hosting"], label: "Where your videos are published", purpose: "Publish the explainer video." },
   ],
 };
 

@@ -319,7 +319,7 @@ const definition: SolutionInput = {
     ],
   },
   deliveries: [
-    { key: "file-store", kind: "file-storage", label: "Where the pictures are kept", purpose: "Hold the pictures a post uses." },
+    { key: "file-store", kinds: ["file-storage"], label: "Where the pictures are kept", purpose: "Hold the pictures a post uses." },
   ],
 };
 

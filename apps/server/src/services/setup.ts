@@ -62,7 +62,7 @@ function planTaskDescription(businessFunctionId: string, answers: string | null,
     `Write the plan of this business function from those answers and the plan's current text. Use the seven headings: ${PLAN_HEADINGS.map((heading) => JSON.stringify(heading)).join(", ")}.`,
     ...(deliveries.length > 0
       ? [
-          `Name where the work is delivered, one home for each of these. Call list_connections with each kind:\n\n${deliveries.map((delivery) => `- ${delivery.label} (kind ${delivery.kind}): ${delivery.purpose}`).join("\n")}`,
+          `Name where the work is delivered, one home for each of these. Call list_connections with each kind:\n\n${deliveries.map((delivery) => `- ${delivery.label} (kind ${delivery.kinds.join(" or ")}): ${delivery.purpose}`).join("\n")}`,
           // Spec sections 7.1 and 8: make do, and suggest, never ask. A missing tool is a suggestion, not a question.
           [
             "When the organization connects no tool of a kind, do not ask the person which tool they use.",

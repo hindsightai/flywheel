@@ -365,7 +365,7 @@ describe("SolutionDetail", () => {
           ...videoSolution().startingWork,
           connections: [{ key: "analytics", label: "Analytics", level: "required", unlocks: "The visits.", fallback: "", purpose: "Read the visits.", needs: null, kind: "web-analytics", suggested: "googleanalytics" }],
         },
-        deliveries: [{ key: "pages", kind: "website", label: "Where your pages are published", purpose: "Publish the page." }],
+        deliveries: [{ key: "pages", kinds: ["website"], label: "Where your pages are published", purpose: "Publish the page." }],
       });
 
     it("counts the read slots only, and says how many homes the lead picks", async () => {

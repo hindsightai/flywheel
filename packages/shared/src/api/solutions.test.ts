@@ -209,9 +209,9 @@ describe("a slot names a kind", () => {
     expect(withSlot({ kind: "web-analytics", suggested: "gmail" }).success).toBe(false);
   });
 
-  it("takes a delivery with a key, a kind, a label and a purpose, and no product", () => {
-    const parsed = withSlot({ kind: "crm" }, [{ key: "card-store", kind: "docs-and-wiki", label: "Where the cards are kept", purpose: "Hold the cards." }]);
-    expect(parsed.data?.deliveries).toEqual([{ key: "card-store", kind: "docs-and-wiki", label: "Where the cards are kept", purpose: "Hold the cards." }]);
+  it("takes a delivery with a key, its kinds, a label and a purpose, and no product", () => {
+    const parsed = withSlot({ kind: "crm" }, [{ key: "card-store", kinds: ["docs-and-wiki"], label: "Where the cards are kept", purpose: "Hold the cards." }]);
+    expect(parsed.data?.deliveries).toEqual([{ key: "card-store", kinds: ["docs-and-wiki"], label: "Where the cards are kept", purpose: "Hold the cards." }]);
   });
 
   it("refuses a delivery key that a slot also uses", () => {

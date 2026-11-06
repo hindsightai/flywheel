@@ -1,5 +1,5 @@
-import { and, asc, eq, notInArray, sql } from "drizzle-orm";
-import { newId, pipelineStages, pipelineTransitions, pullRequests, tasks, workProductActivity, workProducts, type Executor } from "@hindsight-os/db";
+import { and, asc, eq, isNotNull, notInArray, sql } from "drizzle-orm";
+import { agents, functionDeliveries, newId, pipelineStages, pipelineTransitions, pullRequests, tasks, workProductActivity, workProducts, type Executor } from "@hindsight-os/db";
 import type { Actor, TaskStatus } from "@hindsight-os/shared";
 
 export type WorkProductRow = typeof workProducts.$inferSelect;
@@ -88,6 +88,20 @@ export async function pullRequestOfWorkProduct(db: Executor, companyId: string, 
     .from(pullRequests)
     .where(and(eq(pullRequests.companyId, companyId), eq(pullRequests.workProductId, workProductId)));
   return row ?? null;
+}
+
+/** The repository a function delivers to, when this agent can change code. Null otherwise. */
+export async function repositoryForStageOwner(db: Executor, companyId: string, businessFunctionId: string, agentId: string): Promise<string | null> {
+  const [agent] = await db
+    .select({ harness: agents.harness })
+    .from(agents)
+    .where(and(eq(agents.companyId, companyId), eq(agents.id, agentId)));
+  if (agent?.harness?.config.codeAccess !== true) return null;
+  const [delivery] = await db
+    .select({ repositoryId: functionDeliveries.repositoryId })
+    .from(functionDeliveries)
+    .where(and(eq(functionDeliveries.companyId, companyId), eq(functionDeliveries.businessFunctionId, businessFunctionId), isNotNull(functionDeliveries.repositoryId)));
+  return delivery?.repositoryId ?? null;
 }
 
 /** One stage, by its id. */

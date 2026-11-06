@@ -324,7 +324,7 @@ function DeliveryRow({ delivery, t }: { delivery: SolutionDelivery; t: ReturnTyp
   return (
     <li data-testid={`delivery-${delivery.key}`} className="border-t border-border py-6 last:border-b">
       <h3 className="text-[17px] font-semibold tracking-[-0.01em] text-foreground">{delivery.label}</h3>
-      <p className="mt-1.5 max-w-[62ch] text-[13.5px] leading-[1.55] text-muted-foreground">{t("deliveryLine", { kind: findKind(delivery.kind)?.label ?? delivery.kind })}</p>
+      <p className="mt-1.5 max-w-[62ch] text-[13.5px] leading-[1.55] text-muted-foreground">{t("deliveryLine", { kind: delivery.kinds.map((kind) => findKind(kind)?.label ?? kind).join(" or ") })}</p>
       <p className="mt-1 max-w-[62ch] text-[13.5px] leading-[1.55] text-muted-foreground">{delivery.purpose}</p>
       <p className="mt-1 max-w-[62ch] text-[13.5px] leading-[1.55] text-muted-foreground">{t("deliveryFallback")}</p>
     </li>

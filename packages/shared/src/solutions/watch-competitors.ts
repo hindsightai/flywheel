@@ -299,8 +299,8 @@ const definition: SolutionInput = {
     connections: [],
   },
   deliveries: [
-    { key: "where-sellers-read", kind: "team-chat", label: "Where sellers read", purpose: "Publish the card where the people who sell will see it." },
-    { key: "card-store", kind: "docs-and-wiki", label: "Where the cards are kept", purpose: "Hold the cards, one per competitor." },
+    { key: "where-sellers-read", kinds: ["team-chat"], label: "Where sellers read", purpose: "Publish the card where the people who sell will see it." },
+    { key: "card-store", kinds: ["docs-and-wiki"], label: "Where the cards are kept", purpose: "Hold the cards, one per competitor." },
   ],
 };
 

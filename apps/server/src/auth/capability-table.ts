@@ -88,6 +88,8 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   // A delete of a function or a team undoes a pick. It is the same hand that picks, and an agent key never reaches it.
   ["DELETE", "business-functions/{id}", "agents:hire"],
   ["POST", "business-functions/{id}/deliverable-types", "agents:hire"],
+  // A pick hires an agent with a shell, so it needs the same right as a hire.
+  ["PUT", "business-functions/{id}/deliveries/{key}/repository", "agents:hire"],
   // Part 6, Task 6.2: a number the function reports from now on. The same authority as a type.
   ["POST", "business-functions/{id}/measures", "agents:hire"],
   /**

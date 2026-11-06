@@ -497,7 +497,7 @@ describe("the watch-competitors entry agrees with itself", () => {
   });
 
   it("names where sellers read and where the cards are kept as delivery homes, and asks for no connection", () => {
-    expect(entry().deliveries.map((delivery) => [delivery.key, delivery.kind])).toEqual([
+    expect(entry().deliveries.map((delivery) => [delivery.key, delivery.kinds.join(" or ")])).toEqual([
       ["where-sellers-read", "team-chat"],
       ["card-store", "docs-and-wiki"],
     ]);
@@ -694,7 +694,7 @@ describe("the Social distribution entry", () => {
 /** §8: each slot of each entry, as read slot `[kind, suggested]` or as delivery `kind`. */
 const AUDIT: Record<string, { reads: Record<string, [string, string | null]>; deliveries: Record<string, string> }> = {
   "run-a-youtube-channel": { reads: { google: ["video-hosting", "youtube"] }, deliveries: {} },
-  "automate-seo-strategy": { reads: { "search-console": ["search-performance", "googlesearchconsole"], "keyword-data": ["keyword-research", null], "search-results": ["search-results", null] }, deliveries: { site: "website" } },
+  "automate-seo-strategy": { reads: { "search-console": ["search-performance", "googlesearchconsole"], "keyword-data": ["keyword-research", null], "search-results": ["search-results", null] }, deliveries: { site: "website or code" } },
   "get-recommended-in-ai-tools": { reads: { chatgpt: ["ai-assistants", "chatgpt"] }, deliveries: { site: "website" } },
   "publish-long-form-content": { reads: { "google-analytics": ["web-analytics", "googleanalytics"] }, deliveries: { site: "website", "video-host": "video-hosting" } },
   "distribute-content-on-social": { reads: { "social-accounts": ["social-networks", null], "published-work": ["website", null] }, deliveries: {} },
@@ -784,7 +784,7 @@ describe("the level of each slot", () => {
    * Spec section 7.1, make do: without a site connector, the team hands over finished pages to paste. Every entry
    * with a publish step to a site tells its lead to hand the work over when no tool for the site is connected.
    */
-  it.each(Object.values(SOLUTIONS).filter((entry) => entry.deliveries.some((delivery) => delivery.kind === "website") && entry.steps.some((step) => step.key === "published")).map((entry) => [entry.key, entry] as const))("%s hands over the finished work when no tool for the site is connected", (_key, entry) => {
+  it.each(Object.values(SOLUTIONS).filter((entry) => entry.deliveries.some((delivery) => delivery.kinds.includes("website")) && entry.steps.some((step) => step.key === "published")).map((entry) => [entry.key, entry] as const))("%s hands over the finished work when no tool for the site is connected", (_key, entry) => {
     const lead = entry.roles.find((role) => role.lead)!;
     expect(lead.charter).toMatch(/When the organization connects no tool for the site, hand over the finished \w+ with hand_over\./);
     expect(lead.charter).toContain("Do not ask the person which tool they use.");
@@ -815,7 +815,7 @@ describe("the audit of the slots", () => {
   it.each(Object.entries(AUDIT))("%s names a kind on each read slot, and moves each delivery out of setup", (key, want) => {
     const entry = SOLUTIONS[key]!;
     expect(Object.fromEntries(entry.startingWork.connections.map((slot) => [slot.key, [slot.kind, slot.suggested]]))).toEqual(want.reads);
-    expect(Object.fromEntries(entry.deliveries.map((delivery) => [delivery.key, delivery.kind]))).toEqual(want.deliveries);
+    expect(Object.fromEntries(entry.deliveries.map((delivery) => [delivery.key, delivery.kinds.join(" or ")]))).toEqual(want.deliveries);
   });
 
   /** A delivery is where the lead puts the work. The lead picks the tool in the plan, so the entry names none. */
@@ -827,7 +827,7 @@ describe("the audit of the slots", () => {
           const word = new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`);
           expect(`${delivery.label} ${delivery.purpose}`, `${entry.key}/${delivery.key}`).not.toMatch(word);
         }
-        expect(findKind(delivery.kind), `${entry.key}/${delivery.key}`).not.toBeNull();
+        for (const kind of delivery.kinds) expect(findKind(kind), `${entry.key}/${delivery.key}`).not.toBeNull();
       }
     }
   });

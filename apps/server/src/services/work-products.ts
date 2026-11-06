@@ -156,11 +156,14 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
    *
    * The server moves a work product out of a stage with `advancedByServer`, so nothing is for the owner to do on entry.
    * That task opens as waiting, with no wake. A later event on GitHub wakes the owner.
+   *
+   * The repository of the function's delivery goes onto the task when the owner can change code. Another owner's task names none.
    */
   async function openStageTask(tx: Executor, workProduct: repo.WorkProductRow, stage: repo.StageRow, by: RequestActor | null, note: string | null): Promise<Task | null> {
     if (!stage.ownerAgentId) return null;
     const open = await repo.openTasksOf(tx, workProduct.companyId, workProduct.id);
     if (open.some((task) => task.workProductStageId === stage.id)) return null;
+    const repositoryId = await repo.repositoryForStageOwner(tx, workProduct.companyId, workProduct.businessFunctionId, stage.ownerAgentId);
     const task = await deps.tasks.createWithin(
       tx,
       workProduct.companyId,
@@ -176,7 +179,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
         businessFunctionId: workProduct.businessFunctionId,
       },
       by,
-      { workProduct: { id: workProduct.id, stageId: stage.id }, ...(stage.advancedByServer ? { silentAssign: true, waitingOn: PULL_REQUEST_WAIT } : {}) },
+      { workProduct: { id: workProduct.id, stageId: stage.id }, ...(stage.advancedByServer ? { silentAssign: true, waitingOn: PULL_REQUEST_WAIT } : {}), ...(repositoryId ? { repositoryId } : {}) },
     );
     return task;
   }

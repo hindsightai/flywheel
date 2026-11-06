@@ -62,6 +62,7 @@ export function createFakeGithub() {
   /** A create waits for this promise. A test holds it to make a slow call. */
   let createGate: Promise<void> | null = null;
   let nextPull = 1;
+  const protectedRepositories = new Set<string>();
 
   const stored = (pullNumber: number): FakePull => {
     const pull = pulls.find((candidate) => candidate.number === pullNumber);
@@ -138,6 +139,10 @@ export function createFakeGithub() {
       return commitStatuses;
     },
     latestDeployment: notFaked,
+    async readRepository({ owner, repo }) {
+      failing(readFailure);
+      return { defaultBranch: "main", protected: protectedRepositories.has(`${owner}/${repo}`) };
+    },
     async replyToReviewComment({ installationId, owner, repo, pullNumber, commentId, body }) {
       replies.push({ owner, repo, pullNumber, commentId, body, installationId });
       if (replyFailure) throw new GithubApiError(replyFailure, `http_${replyFailure}`);
@@ -160,6 +165,10 @@ export function createFakeGithub() {
     reviews,
     checkRuns,
     commitStatuses,
+    /** Says that GitHub protects this repository's default branch. */
+    protectBranchOf(fullName: string) {
+      protectedRepositories.add(fullName);
+    },
     /** Make the next token calls fail with an HTTP status (403 is an App with no access). */
     failMints(status: number | null) {
       mintFailure = status;
@@ -209,6 +218,7 @@ export function createFakeGithub() {
       replyFailure = status;
     },
     reset() {
+      protectedRepositories.clear();
       replies.length = 0;
       conversions.length = 0;
       pulls.length = 0;

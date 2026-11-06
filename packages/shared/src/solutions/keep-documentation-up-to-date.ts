@@ -308,7 +308,7 @@ const definition: SolutionInput = {
     ],
   },
   deliveries: [
-    { key: "docs-site", kind: "docs-and-wiki", label: "Where your documentation is published", purpose: "Publish the rewritten page." },
+    { key: "docs-site", kinds: ["docs-and-wiki"], label: "Where your documentation is published", purpose: "Publish the rewritten page." },
   ],
 };
 

@@ -284,7 +284,7 @@ const definition: SolutionInput = {
     ],
   },
   deliveries: [
-    { key: "documents", kind: "file-storage", label: "Where the reading is kept", purpose: "Hold the reading a new person gets." },
+    { key: "documents", kinds: ["file-storage"], label: "Where the reading is kept", purpose: "Hold the reading a new person gets." },
   ],
 };
 

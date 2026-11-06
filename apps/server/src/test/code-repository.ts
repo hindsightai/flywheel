@@ -47,7 +47,7 @@ export async function aCodeRepository(ctx: TestContext, companyId: string, agent
   const secretKey = `GITHUB_APP_KEY_${newId().slice(-8).toUpperCase()}`;
   await ctx.services.secrets.put(companyId, secretKey, "fake-private-key");
   const endpointId = newId();
-  await ctx.db.insert(chatEndpoints).values({ id: endpointId, companyId, provider: "github", publicId: newId(), connectionId, agentId, status: "active", capabilities: { threads: true, directMessages: false, messageEdits: false, reactions: false, files: false }, providerAppId: "4242", appPrivateKeySecretKey: secretKey });
+  await ctx.db.insert(chatEndpoints).values({ id: endpointId, companyId, provider: "github", publicId: newId(), connectionId, agentId, status: "active", capabilities: { threads: true, directMessages: false, messageEdits: false, reactions: false, files: false }, providerAccountId: "99001", providerAppId: "4242", appPrivateKeySecretKey: secretKey });
   const repository = { id: newId(), companyId, provider: "github", owner: "acme", name: `site-${newId().slice(-8)}`, defaultBranch: "main", installationId: "99001", endpointId };
   await ctx.db.insert(repositories).values(repository);
   ctx.repositoryRemotes.set(`${repository.owner}/${repository.name}`, remote);
@@ -57,7 +57,7 @@ export async function aCodeRepository(ctx: TestContext, companyId: string, agent
 
 export type CodeRepository = Awaited<ReturnType<typeof aCodeRepository>>;
 
-/** The repository on a task. Task E2 makes the server do this when a stage opens a task. */
+/** The repository on a task, for a test with no delivery. With a delivery, the server does this when a stage opens a task. */
 export async function nameRepository(ctx: TestContext, taskId: string, repositoryId: string | null): Promise<void> {
   await ctx.db.update(tasks).set({ repositoryId }).where(eq(tasks.id, taskId));
 }

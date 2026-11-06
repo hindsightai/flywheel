@@ -197,6 +197,15 @@ describe("the GitHub client, code calls", () => {
     expect(await createGithubClient({ fetch }).latestDeployment({ ...base, sha: "abc" })).toBeNull();
   });
 
+  it("readRepository reads the default branch, then whether GitHub protects it", async () => {
+    const { fetch, seen } = fakeFetch([
+      ["/branches/trunk", { name: "trunk", protected: true }],
+      ["/repos/acme/site", { default_branch: "trunk" }],
+    ]);
+    expect(await createGithubClient({ fetch }).readRepository(base)).toEqual({ defaultBranch: "trunk", protected: true });
+    expect(seen.some((r) => r.url.includes("/branches/trunk"))).toBe(true);
+  });
+
   it("listRepositories reads a second page when the first is full", async () => {
     const row = (i: number) => ({ full_name: `acme/r${i}`, private: i % 2 === 0 });
     const first = Array.from({ length: 100 }, (_, i) => row(i));

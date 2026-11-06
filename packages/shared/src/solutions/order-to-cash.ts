@@ -313,8 +313,8 @@ const definition: SolutionInput = {
     ],
   },
   deliveries: [
-    { key: "email", kind: "email", label: "Where invoices are sent from", purpose: "Send the invoice and chase it." },
-    { key: "accounting", kind: "accounting", label: "Where invoices are filed", purpose: "File the invoice." },
+    { key: "email", kinds: ["email"], label: "Where invoices are sent from", purpose: "Send the invoice and chase it." },
+    { key: "accounting", kinds: ["accounting"], label: "Where invoices are filed", purpose: "File the invoice." },
   ],
 };
 

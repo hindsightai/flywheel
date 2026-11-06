@@ -295,7 +295,7 @@ const definition: SolutionInput = {
     ],
   },
   deliveries: [
-    { key: "crm", kind: "crm", label: "Where your leads live", purpose: "Record the lead where the rest of the organization reads it." },
+    { key: "crm", kinds: ["crm"], label: "Where your leads live", purpose: "Record the lead where the rest of the organization reads it." },
   ],
 };
 

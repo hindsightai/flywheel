@@ -247,6 +247,8 @@ export interface GithubClient {
   latestDeployment(input: GithubRepositoryCall & { sha: string }): Promise<GithubDeployment | null>;
   /** The repositories the installation covers, read live. Nothing about this list is stored. */
   listRepositories(input: { app: GithubAppIdentity; installationId: string }): Promise<{ selection: "all" | "selected"; items: GithubRepository[] }>;
+  /** The repository's default branch, and whether GitHub protects that branch. */
+  readRepository(input: GithubRepositoryCall): Promise<{ defaultBranch: string; protected: boolean }>;
   /**
    * Reply inside an existing review-comment thread.
    *
@@ -461,6 +463,15 @@ export function createGithubClient(deps: { fetch?: typeof fetch; now?: () => Dat
         selection,
         items: raw.flatMap((repo) => (repo.full_name ? [{ fullName: repo.full_name, private: repo.private === true }] : [])),
       };
+    },
+
+    async readRepository({ app, installationId, owner, repo }) {
+      const authorization = await asInstallation(app, installationId, repo);
+      const read = await call<{ default_branch?: string }>(repoPath(owner, repo), { method: "GET", authorization });
+      const defaultBranch = read?.default_branch;
+      if (!defaultBranch) throw new GithubApiError(502, "no_default_branch");
+      const branch = await call<{ protected?: boolean }>(`${repoPath(owner, repo)}/branches/${encodeURIComponent(defaultBranch)}`, { method: "GET", authorization });
+      return { defaultBranch, protected: branch?.protected === true };
     },
 
     async mintRepositoryToken({ app, installationId, repo }) {

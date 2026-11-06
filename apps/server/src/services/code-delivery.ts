@@ -1,0 +1,221 @@
+import { and, eq } from "drizzle-orm";
+import { agents, businessFunctions, chatEndpoints, deliverableTypes, functionDeliveries, newId, pipelineStages, pipelineTransitions, repositories, teams, type Database, type Executor } from "@hindsight-os/db";
+import { CODING_HARNESS_KINDS, findSolution, type Actor, type FunctionDelivery, type RepositoryDeliver, type RepositoryDelivered } from "@hindsight-os/shared";
+import { ConflictError, NotFoundError, ValidationError } from "../errors";
+import type { Logger } from "../log";
+import type { AgentService } from "./agents";
+import { appHasCodePermissions, GithubApiError, githubCredentialRejected, type GithubAppIdentity, type GithubClient } from "./github";
+import type { PipelineService } from "./pipelines";
+import type { SecretsService } from "./secrets";
+
+export interface CodeDeliveryDeps {
+  db: Database;
+  log: Logger;
+  github: Pick<GithubClient, "listInstallations" | "readRepository">;
+  secrets: Pick<SecretsService, "readValue">;
+  agents: Pick<AgentService, "hireWithin">;
+  pipelines: Pick<PipelineService, "addStageWithin" | "shiftStagesWithin" | "putTransitionsWithin">;
+  /** The harness kinds that may change code. A flow test passes the fake harness. */
+  codingKinds?: readonly string[];
+}
+
+const CODE_KIND = "code";
+const PREVIEW_KEY = "preview";
+const IN_PULL_REQUEST_KEY = "in-pull-request";
+
+const say = {
+  notThatApp: "This channel has no GitHub App that can reach code. Finish its install on GitHub first.",
+  noCode: "The GitHub App cannot change code yet. On GitHub, open the App's settings and give it Contents read and write, and Checks, Commit statuses and Deployments read. Then accept the change on the installation, and try again.",
+  noReach: (full: string) => `The GitHub App cannot reach ${full}. On GitHub, add that repository to the App's installation, and try again.`,
+  unreachable: "GitHub did not answer. Try again in a few minutes.",
+  noLead: "This team has no lead, so the server cannot choose how the engineer runs. Name a lead first.",
+  kinds: (kind: string, allowed: readonly string[]) => `The lead runs on ${kind}. An engineer can change code only on ${allowed.join(", ")}.`,
+  otherRepository: (full: string) => `This function already delivers to ${full}. Pull requests stay with that repository, so the server does not change it.`,
+  noStages: "This function has no work product type with stages, so nothing can go to a repository.",
+  noOrder: (label: string) => `A ${label} has no transitions between its stages, so the server cannot find its last stage.`,
+  manyEnds: (label: string, names: string) => `A ${label} ends in more than one stage: ${names}. The server cannot choose where a merge leads.`,
+  keyTaken: (label: string, key: string) => `A ${label} already has a stage with the key ${key}. Rename it first.`,
+  notAHome: (key: string) => `This function has no delivery named ${key} that accepts a repository.`,
+};
+
+type RepositoryRow = typeof repositories.$inferSelect;
+
+const present = (deliveryKey: string, kind: string, repository: RepositoryRow | null): FunctionDelivery => ({
+  deliveryKey,
+  kind,
+  repository: repository ? { id: repository.id, owner: repository.owner, name: repository.name, defaultBranch: repository.defaultBranch } : null,
+});
+
+/**
+ * A person picks a repository for a delivery. One call stores the delivery, hires the engineer, adds the stages and moves
+ * the App's channel to the engineer. It runs on a live team, so a work product on its way gets the new stages too.
+ */
+export function createCodeDeliveryService(deps: CodeDeliveryDeps) {
+  const { db, log, github } = deps;
+  const codingKinds = deps.codingKinds ?? CODING_HARNESS_KINDS;
+
+  async function loadFunction(tx: Executor, companyId: string, functionId: string, options: { lock?: boolean } = {}) {
+    const query = tx
+      .select()
+      .from(businessFunctions)
+      .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, functionId)));
+    const [row] = await (options.lock ? query.for("update") : query);
+    if (!row) throw new NotFoundError("Business function not found", { businessFunctionId: functionId });
+    return row;
+  }
+
+  /** The App behind a channel. GitHub's answers come before the transaction, so a slow call holds no lock. */
+  async function appOf(companyId: string, endpointId: string): Promise<{ app: GithubAppIdentity; installationId: string; endpointId: string }> {
+    const [endpoint] = await db
+      .select()
+      .from(chatEndpoints)
+      .where(and(eq(chatEndpoints.companyId, companyId), eq(chatEndpoints.id, endpointId)));
+    if (!endpoint || endpoint.provider !== "github") throw new NotFoundError("Channel not found", { endpointId });
+    const privateKey = endpoint.appPrivateKeySecretKey ? await deps.secrets.readValue(companyId, endpoint.appPrivateKeySecretKey) : null;
+    if (endpoint.status !== "active" || !endpoint.providerAppId || !endpoint.providerAccountId || !privateKey) throw new ConflictError(say.notThatApp, { endpointId });
+    return { app: { appId: endpoint.providerAppId, privateKey }, installationId: endpoint.providerAccountId, endpointId };
+  }
+
+  async function readGithub(reach: { app: GithubAppIdentity; installationId: string }, owner: string, name: string) {
+    const full = `${owner}/${name}`;
+    try {
+      const installation = (await github.listInstallations({ app: reach.app })).find((row) => row.installationId === reach.installationId);
+      if (!installation || !appHasCodePermissions(installation)) throw new ConflictError(say.noCode, { code: "app_cannot_change_code" });
+      return await github.readRepository({ ...reach, owner, repo: name });
+    } catch (err) {
+      if (err instanceof ConflictError) throw err;
+      if (githubCredentialRejected(err)) throw new ConflictError(say.noCode, { code: "app_cannot_change_code" });
+      if (err instanceof GithubApiError && err.status === 404) throw new ValidationError(say.noReach(full), { field: "name" });
+      log.warn("a repository read failed", { full, status: err instanceof GithubApiError ? err.status : null });
+      throw new ConflictError(say.unreachable, { code: "github_unavailable" });
+    }
+  }
+
+  async function findRepository(tx: Executor, companyId: string, owner: string, name: string): Promise<RepositoryRow | null> {
+    const rows = await tx.select().from(repositories).where(eq(repositories.companyId, companyId));
+    return rows.find((row) => row.provider === "github" && row.owner.toLowerCase() === owner.toLowerCase() && row.name.toLowerCase() === name.toLowerCase()) ?? null;
+  }
+
+  async function hireEngineer(tx: Executor, companyId: string, fn: typeof businessFunctions.$inferSelect, by: Actor): Promise<string> {
+    const [team] = await tx.select({ leadAgentId: teams.leadAgentId }).from(teams).where(and(eq(teams.companyId, companyId), eq(teams.id, fn.teamId)));
+    const leadId = fn.leadAgentId ?? team?.leadAgentId ?? null;
+    const [lead] = leadId ? await tx.select().from(agents).where(and(eq(agents.companyId, companyId), eq(agents.id, leadId))) : [];
+    if (!lead) throw new ConflictError(say.noLead, { businessFunctionId: fn.id });
+    const harness = lead.harness;
+    if (!harness || !codingKinds.includes(harness.kind)) throw new ConflictError(say.kinds(harness?.kind ?? "no harness", codingKinds), { code: "harness_cannot_change_code", kinds: [...codingKinds] });
+    const { cwd: _cwd, webAccess: _webAccess, codeAccess: _codeAccess, ...config } = harness.config;
+    // `webAccess` is explicit, because the hire fills a missing value from the role. A later role table must not change it.
+    const hired = await deps.agents.hireWithin(
+      tx,
+      companyId,
+      { role: "engineer", status: "active", reportsToAgentId: lead.id, harness: { kind: harness.kind, config: { ...config, codeAccess: true, webAccess: false } }, teamId: fn.teamId, businessFunctionId: fn.id },
+      by,
+      { codingKinds },
+    );
+    return hired.id;
+  }
+
+  /** The agent that owns the stage a merge leaves. The stage's owner is the engineer, also after a person renames the agent. */
+  async function engineerOf(tx: Executor, companyId: string, functionId: string): Promise<string | null> {
+    const [row] = await tx
+      .select({ ownerAgentId: pipelineStages.ownerAgentId })
+      .from(pipelineStages)
+      .innerJoin(deliverableTypes, eq(deliverableTypes.pipelineId, pipelineStages.pipelineId))
+      .where(and(eq(deliverableTypes.companyId, companyId), eq(deliverableTypes.businessFunctionId, functionId), eq(pipelineStages.advancedByServer, true)));
+    return row?.ownerAgentId ?? null;
+  }
+
+  /** Puts Preview and In pull request before the last stage of one pipeline, and sends each edge into that stage through them. */
+  async function addStages(tx: Executor, companyId: string, pipelineId: string, label: string, engineerId: string): Promise<void> {
+    const [stages, edges] = await Promise.all([tx.select().from(pipelineStages).where(eq(pipelineStages.pipelineId, pipelineId)), tx.select().from(pipelineTransitions).where(eq(pipelineTransitions.pipelineId, pipelineId))]);
+    if (edges.length === 0) throw new ConflictError(say.noOrder(label), { pipelineId });
+    const ends = stages.filter((stage) => !edges.some((edge) => edge.fromStageId === stage.id));
+    if (ends.length !== 1) throw new ConflictError(say.manyEnds(label, ends.map((stage) => stage.name).join(", ")), { pipelineId });
+    for (const key of [PREVIEW_KEY, IN_PULL_REQUEST_KEY]) if (stages.some((stage) => stage.key === key)) throw new ConflictError(say.keyTaken(label, key), { pipelineId, key });
+    const end = ends[0]!;
+    await deps.pipelines.shiftStagesWithin(tx, companyId, pipelineId, end.position, 2);
+    const preview = await deps.pipelines.addStageWithin(tx, companyId, pipelineId, {
+      key: PREVIEW_KEY,
+      name: "Preview",
+      description: "A draft pull request holds the change. Its preview is ready, or the repository has no preview. A person approves the finished work.",
+      position: end.position,
+      ownerAgentId: engineerId,
+      isTerminal: false,
+      slaMinutes: null,
+    });
+    const inPullRequest = await deps.pipelines.addStageWithin(tx, companyId, pipelineId, {
+      key: IN_PULL_REQUEST_KEY,
+      name: "In pull request",
+      description: "A person approved the finished work. The pull request waits for a merge. Answer each review comment and failed check with a new commit. A merge ends this stage.",
+      position: end.position + 1,
+      ownerAgentId: engineerId,
+      isTerminal: false,
+      slaMinutes: null,
+      advancedByServer: true,
+    });
+    const rewired = edges.map((edge) => ({ fromStageId: edge.fromStageId, toStageId: edge.toStageId === end.id ? preview : edge.toStageId }));
+    await deps.pipelines.putTransitionsWithin(tx, companyId, pipelineId, [...rewired, { fromStageId: preview, toStageId: inPullRequest }, { fromStageId: inPullRequest, toStageId: end.id }]);
+  }
+
+  return {
+    /** Where this function delivers. */
+    async list(companyId: string, functionId: string): Promise<FunctionDelivery[]> {
+      await loadFunction(db, companyId, functionId);
+      const rows = await db
+        .select({ delivery: functionDeliveries, repository: repositories })
+        .from(functionDeliveries)
+        .leftJoin(repositories, eq(repositories.id, functionDeliveries.repositoryId))
+        .where(and(eq(functionDeliveries.companyId, companyId), eq(functionDeliveries.businessFunctionId, functionId)));
+      return rows.map((row) => present(row.delivery.deliveryKey, row.delivery.kind, row.repository));
+    },
+
+    /**
+     * `deliverToRepository`. A second call with the same repository changes nothing, and a call with another repository is
+     * refused, because the open pull requests stay with the first one.
+     */
+    async deliverToRepository(companyId: string, functionId: string, deliveryKey: string, input: RepositoryDeliver, by: Actor): Promise<RepositoryDelivered> {
+      const before = await loadFunction(db, companyId, functionId);
+      const entry = findSolution(before.solutionKey);
+      if (entry && !entry.deliveries.some((delivery) => delivery.key === deliveryKey && delivery.kinds.includes(CODE_KIND))) throw new ValidationError(say.notAHome(deliveryKey), { field: "deliveryKey" });
+      const reach = await appOf(companyId, input.endpointId);
+      const read = await readGithub(reach, input.owner, input.name);
+      const full = `${input.owner}/${input.name}`;
+
+      return db.transaction(async (tx) => {
+        const fn = await loadFunction(tx, companyId, functionId, { lock: true });
+        const known = await findRepository(tx, companyId, input.owner, input.name);
+        const stored = await tx
+          .select({ delivery: functionDeliveries, repository: repositories })
+          .from(functionDeliveries)
+          .innerJoin(repositories, eq(repositories.id, functionDeliveries.repositoryId))
+          .where(and(eq(functionDeliveries.companyId, companyId), eq(functionDeliveries.businessFunctionId, functionId)));
+        const current = stored[0];
+        if (current && current.repository.id !== known?.id) throw new ConflictError(say.otherRepository(`${current.repository.owner}/${current.repository.name}`), { code: "repository_taken" });
+        if (current && current.delivery.deliveryKey !== deliveryKey) throw new ConflictError(say.otherRepository(`${current.repository.owner}/${current.repository.name}`), { code: "repository_taken" });
+        if (current) return { delivery: present(deliveryKey, current.delivery.kind, current.repository), engineerAgentId: await engineerOf(tx, companyId, functionId), protected: read.protected, changed: false };
+
+        const types = (await tx.select().from(deliverableTypes).where(and(eq(deliverableTypes.companyId, companyId), eq(deliverableTypes.businessFunctionId, functionId)))).filter((type) => type.isDeliverable && type.pipelineId);
+        if (types.length === 0) throw new ConflictError(say.noStages, { businessFunctionId: functionId });
+        const engineerId = await hireEngineer(tx, companyId, fn, by);
+        const seen = new Set<string>();
+        for (const type of types) {
+          if (seen.has(type.pipelineId!)) continue;
+          seen.add(type.pipelineId!);
+          await addStages(tx, companyId, type.pipelineId!, type.label, engineerId);
+        }
+        const repository: RepositoryRow = known
+          ? (await tx.update(repositories).set({ defaultBranch: read.defaultBranch, installationId: reach.installationId, endpointId: reach.endpointId }).where(eq(repositories.id, known.id)).returning())[0]!
+          : (await tx.insert(repositories).values({ id: newId(), companyId, provider: "github", owner: input.owner, name: input.name, defaultBranch: read.defaultBranch, installationId: reach.installationId, endpointId: reach.endpointId }).returning())[0]!;
+        await tx
+          .insert(functionDeliveries)
+          .values({ id: newId(), companyId, businessFunctionId: functionId, deliveryKey, kind: CODE_KIND, repositoryId: repository.id })
+          .onConflictDoUpdate({ target: [functionDeliveries.businessFunctionId, functionDeliveries.deliveryKey], set: { kind: CODE_KIND, repositoryId: repository.id } });
+        await tx.update(chatEndpoints).set({ agentId: engineerId, updatedAt: new Date() }).where(eq(chatEndpoints.id, reach.endpointId));
+        log.info("a function now delivers to a repository", { companyId, businessFunctionId: functionId, full, engineerId });
+        return { delivery: present(deliveryKey, CODE_KIND, repository), engineerAgentId: engineerId, protected: read.protected, changed: true };
+      });
+    },
+  };
+}
+
+export type CodeDeliveryService = ReturnType<typeof createCodeDeliveryService>;

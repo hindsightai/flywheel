@@ -306,7 +306,7 @@ const definition: SolutionInput = {
     ],
   },
   deliveries: [
-    { key: "site", kind: "website", label: "Where your pages are published", purpose: "Publish the page." },
+    { key: "site", kinds: ["website"], label: "Where your pages are published", purpose: "Publish the page." },
   ],
 };
 

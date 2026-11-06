@@ -126,7 +126,7 @@ describe("order to cash", () => {
       ["crm", "required"],
       ["bank", "required"],
     ]);
-    expect(ORDER_TO_CASH.deliveries.map((delivery) => [delivery.key, delivery.kind])).toEqual([
+    expect(ORDER_TO_CASH.deliveries.map((delivery) => [delivery.key, delivery.kinds.join(" or ")])).toEqual([
       ["email", "email"],
       ["accounting", "accounting"],
     ]);

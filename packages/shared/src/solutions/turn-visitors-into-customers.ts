@@ -301,7 +301,7 @@ const definition: SolutionInput = {
     ],
   },
   deliveries: [
-    { key: "site", kind: "website", label: "Where your pages are published", purpose: "Serve both arms of a test." },
+    { key: "site", kinds: ["website"], label: "Where your pages are published", purpose: "Serve both arms of a test." },
   ],
 };
 
