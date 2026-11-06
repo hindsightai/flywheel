@@ -18,7 +18,7 @@ Date: 2026-11-05. Status: for review by Chris Latimer.
 | 3 | What pays for models? | Claude and Codex use subscriptions. Other harnesses, such as OpenCode and DeepSeek, use API keys. | Chris, 2026-11-05 |
 | 4 | What does billing mean on 2026-11-15? | Not decided. See section 8. | Open |
 | 5 | Which UI does the cloud use? | This web app, with sign-in federated with Hindsight Cloud. | Chris, 2026-11-05 |
-| 6 | Which browser runs where? | Hindsight Cloud has its own browser service, and the same service serves cloud and local installs. Section 6. | Chris, 2026-11-05 |
+| 6 | Which browser runs where? | Open. Chris wants the cloud to work as local does. Section 6 is a proposal until that talk ends. | Open |
 | 7 | How much security on 2026-11-15? | Add more as the work goes on. Section 7.3 names the first three items. | Chris, 2026-11-05 |
 | 8 | Where does the work merge? | `develop`. | Chris, 2026-11-05 |
 
