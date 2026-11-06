@@ -80,7 +80,11 @@ export function DocumentsPanel({
   const narrow = layout === "narrow";
   const asked = linked.find((doc) => doc.documentId === selected && doc.waits && doc.subject !== null);
   return (
-    <section data-testid="documents-panel" className="flex flex-col gap-4 rounded-lg border border-border bg-card p-[21px]">
+    <section
+      data-testid="documents-panel"
+      // Below sm on the task page the document takes the width of the window, less 16 px on each side.
+      className={cn("flex flex-col gap-4 rounded-lg border border-border bg-card p-[21px]", narrow && "max-sm:-mx-6 max-sm:rounded-none max-sm:border-x-0 max-sm:px-4")}
+    >
       {/* While a person decides a document, the panel shows that document and offers no new one. */}
       {asked ? null : (
         <div className="flex items-center justify-between gap-3">
@@ -88,7 +92,8 @@ export function DocumentsPanel({
           {newButton}
         </div>
       )}
-      <div className={cn("grid gap-5", !narrow && "lg:grid-cols-[240px_1fr]")}>
+      {/* `minmax(0, 1fr)`: a grid column grows to its widest line unless told not to, and the plan index is one line. */}
+      <div className={cn("grid grid-cols-[minmax(0,1fr)] gap-5", !narrow && "lg:grid-cols-[240px_minmax(0,1fr)]")}>
         {/* A list of one names the document the panel already shows, so the panel opens straight on it. */}
         {list.length > 1 ? (
           <nav

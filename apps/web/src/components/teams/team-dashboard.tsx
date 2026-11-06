@@ -211,6 +211,11 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
           />
         ))}
 
+      {/*
+        The counts and the next thing to do. On a phone the counts stack three high, so the next thing to do comes
+        first there. From md up the counts sit in one row above it.
+      */}
+      <div data-testid="team-summary" className="flex flex-col gap-6">
       {/* Three counts. Spec section 6.2 rule 3: no figure here is a platform's number, so nothing is added across platforms. */}
       <div className="grid gap-4 md:grid-cols-3">
         <CountTile
@@ -245,17 +250,22 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
 
       {/* One cause when something stops the team. Otherwise the one thing to do next, which is the request that waited longest.
           A team that finished its work draws no bar: nothing is wrong, and nothing waits on the person. */}
-      {why ? (
-        <WhyNothingRunsBar why={why} />
-      ) : requests[0] ? (
-        <NextAction
-          slug={company.slug}
-          teamSlug={team.team.slug}
-          row={requests[0]}
-          workProduct={requests[0].kind === "request" ? (workProductOf.get(requests[0].request.taskId) ?? null) : null}
-          more={team.waitingCount - 1}
-        />
+      {why || requests[0] ? (
+        <div className="max-md:order-first">
+          {why ? (
+            <WhyNothingRunsBar why={why} />
+          ) : requests[0] ? (
+            <NextAction
+              slug={company.slug}
+              teamSlug={team.team.slug}
+              row={requests[0]}
+              workProduct={requests[0].kind === "request" ? (workProductOf.get(requests[0].request.taskId) ?? null) : null}
+              more={team.waitingCount - 1}
+            />
+          ) : null}
+        </div>
       ) : null}
+      </div>
 
       {strips.length > 0 ? (
         <section data-testid="working-on" className="flex flex-col gap-3">
