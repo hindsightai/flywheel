@@ -65,7 +65,8 @@
     "browser": "Browser",
     "home": "Home",
     "needsYou": "Waiting on you",
-    "teamsSection": "Teams",
+    "organizationSettings": "Organization settings",
+    "changeTeam": "Change team. Now showing {name}",
     "businessFunctions": "Business functions",
     "addTeam": "Add a team",
     "teamDashboard": "Dashboard",
@@ -75,8 +76,13 @@
     "teamPublished": "Published work",
     "paused": "paused",
     "settingUp": "setup",
-    "openTeam": "Open {name}",
-    "closeTeam": "Close {name}"
+    "teamSettings": "Team settings",
+    "teamAgents": "Agents",
+    "agentState": "{name}, {state}",
+    "workingNow": "working now",
+    "idle": "idle",
+    "agentNeedsHelp": "needs help",
+    "agentNeedsApproval": "approval"
   },
   "palette": {
     "open": "Search",

@@ -60,7 +60,7 @@ export type NavId =
   | "instanceSettings"
   | "instancePlugins";
 
-/** `rail` is the two rows above the teams; `folded` is reachable from the palette and from inside other pages; `settings` is the settings area's own nav. */
+/** `rail` is the two rows above Organization settings; `folded` is reachable from the palette and from inside other pages; `settings` is the settings area's own nav. */
 export type NavGroup = "rail" | "folded" | "settings";
 
 export type SettingsGroup = "company" | "data" | "extend" | "instance";
@@ -77,7 +77,7 @@ export interface NavItem {
 }
 
 /**
- * The two rows above the teams: where a person goes first, and what waits on them.
+ * The two rows above Organization settings: where a person goes first, and what waits on them.
  *
  * UX spec section 4. The rail is read top to bottom and the person's own queue is the second thing on it,
  * because the one question they open the product with is what the team cannot do without them.
@@ -192,7 +192,7 @@ export const functionHref = (slug: string, functionSlug: string): string => `/c/
 
 /**
  * Where the agent pages sit. Opened from a team, an agent page and its runs stay inside the team, so the rail
- * keeps the team open. Without a team they sit in the settings area.
+ * keeps the team. Without a team they sit in the settings area.
  */
 export const agentsHref = (slug: string, teamSlug?: string | undefined): string => (teamSlug ? `/c/${slug}/teams/${teamSlug}/agents` : `/c/${slug}/agents`);
 

@@ -121,68 +121,56 @@ A task whose result stays inside the team never appears beside a deliverable in 
 
 ## 4. Information architecture
 
-The left rail has two menus. The person decided both on 2026-11-01. The rail shows only what the person most
-wants to see. Configuration is in Settings.
-
-The top-level menu, on every page that is not inside a team:
+The left rail has one menu on every page. The person decided this on 2026-11-05. It replaces the two menus of
+2026-11-01 and the team tree of 2026-11-03. The rail shows only what the person most wants to see.
 
 ```
 [Organization switcher]
 Search                    ⌘K
 Home
 Waiting on you            3     <- count of tasks waiting on this person, across teams
+Organization settings
 ────────
-TEAMS
-  ● Video Production            <- status dot and name; opens the team dashboard
-  ● Marketing
-  Add a team                    <- opens the catalog
-
-Settings                        <- the organization's settings
-[account]
-```
-
-The team menu. Inside a team (`/c/<slug>/teams/<team>` and below) or on a business function page of the team,
-the rail shows this menu and nothing else:
-
-```
-← All teams                     <- goes to Home, and the top-level menu returns
-● Video Production              <- a heading, not a link
+● Video Production        ⌄     <- the team dropdown: each team with its status dot, then Add a team
 ────────
 Dashboard
-Waiting on you            13
+Work                      12
 Task Board                14
 Published work            31    <- only when the team shows a gallery
-Plan                            <- only when the team has one function; opens /c/<slug>/f/<function>/plan
 ────────
-AGENTS                          <- a plain label; a dot beside an agent that works now
-  Casey Morgan       ●
-  Wren Ito
-────────
-BUSINESS FUNCTIONS              <- a plain label; only when the team has more than one function
+BUSINESS FUNCTIONS              <- a plain label
   Generated Genius AI           <- opens the function page, which leads with its plan
   Melissa Droste     paused
 ────────
-Settings                        <- the team's settings: rules, plans, routines
+AGENTS                          <- a plain label
+  ● Casey Morgan                <- green: the agent has a running run
+  ● Wren Ito                    <- grey: any other agent
+  ● Sam Reyes        paused     <- words when something stops the agent: paused, needs help, approval
+────────
+Team settings                   <- the team's settings: rules, plans, routines
 
 [account]
 ```
 
 Rules for the rail:
 
+- The rail shows one team. It is the team the page is inside. On a page outside a team, it is the last team the
+  person was inside in this browser. If that team is gone or there is none, it is the first team.
+- Choosing a team in the dropdown opens that team's dashboard.
+- An organization with no team shows one Add a team row in place of the team block. Add a team opens the catalog.
 - Every row uses one height, one font size and one indent. No nested rails.
-- A team in the top-level menu has no rows under it. Its rows are in the team menu.
-- Business functions are listed flat under a label. They do not get a collapsible group of their own.
-- The plan is one row. A team with one function shows a Plan row and no Business functions label. A team with
-  several functions shows no Plan row. Each function row opens the function page, and that page leads with the plan.
-- An agent opened from the team menu opens inside the team (`/c/<slug>/teams/<team>/agents/<id>`). Its sections,
-  its runs and the agents it links stay inside the team, so the rail keeps the team menu.
-- Agents, Connectors, Audit and the pages plugins add are in the organization's settings nav. Their URLs did not
-  change, and their pages draw the settings nav.
+- Business functions are listed flat under a label, also for a team with one function. There is no Plan row. Each
+  function row opens the function page, and that page leads with the plan.
+- An agent opened from the rail opens inside the team (`/c/<slug>/teams/<team>/agents/<id>`). Its sections, its runs
+  and the agents it links stay inside the team, so the rail keeps the team.
+- A retired agent has no row.
+- The organization's Agents, Connectors, Audit and the pages plugins add are in the organization's settings nav.
+  Their URLs did not change, and their pages draw the settings nav.
 - There is no New task row and no Recent tasks list.
 - There is no organization-level Deliverables item. A deliverable belongs to a function.
 - Rules, a link to each plan and the routines live on the team's settings page. See section 5.9.
-- Collapsed, the top-level menu shows icons for Search, Home, Waiting on you, each team and Settings. The team
-  menu shows icons for the back row, the four rows of work, the Plan row and Settings.
+- Collapsed, and below `md`, the rail shows icons for the rows above the dropdown, the dropdown, the work rows, the
+  business functions and Team settings. It shows no agents.
 
 ---
 

@@ -21,17 +21,17 @@ import { useShell } from "@/components/shell/shell-context";
 /**
  * The rail.
  *
- * One menu on every page: the organization and its switcher, Search, Home, Waiting on you, the teams, Add a
- * team, then Settings and the viewer. Each team opens in place to show its pages and its business functions.
- * Agents, Connectors, Audit and the plugin pages are in the settings nav. 240px expanded, 56px as the icon
- * rail, the icon rail always below `md`.
+ * One menu on every page: the organization and its switcher, Search, Home, Waiting on you, Organization
+ * settings, then one team: its dropdown, its work rows, its business functions, its agents and its settings.
+ * The organization's Agents, Connectors, Audit and the plugin pages are in the settings nav. 240px expanded,
+ * 56px as the icon rail, the icon rail always below `md`.
  */
 export function Sidebar({ slug, runningCount = 0 }: { slug: string; runningCount?: number | undefined }) {
   const t = useTranslations("nav");
   const pathname = usePathname();
   const { collapsed } = useShell();
   const company = useCompanyMaybe();
-  const { work } = useTeamWork(company?.id ?? "");
+  const { work, isPending: teamsLoading } = useTeamWork(company?.id ?? "");
   // What the person owes, counted from the list the Waiting on you row opens. The two can never disagree.
   const queue = useWaiting(company?.id ?? "");
   const needsYou = waitingOnPerson(queue.data, { kind: "organization" }).count;
@@ -43,7 +43,7 @@ export function Sidebar({ slug, runningCount = 0 }: { slug: string; runningCount
   const workCounts = useMemo(() => countByTeam(openWork.data?.items ?? [], teamOfFunction), [openWork.data, teamOfFunction]);
   const publishedCounts = useMemo(() => countByTeam((sentOut.data?.items ?? []).filter(isPublishedWork), teamOfFunction), [sentOut.data, teamOfFunction]);
 
-  // The team the path is inside. A function page names its function, and the team that holds it is open. A work
+  // The team the path is inside. A function page names its function, and the rail shows the team that holds it. A work
   // product page names its work product, whose function names the team.
   const place = teamOfPath(slug, pathname);
   const workProductId = place !== null && "workProductId" in place ? place.workProductId : "";
@@ -96,24 +96,22 @@ export function Sidebar({ slug, runningCount = 0 }: { slug: string; runningCount
             </button>
           </li>
           {RAIL_ITEMS.map(renderItem)}
+          <li>
+            <Link href={settingsHref} aria-current={pathname === settingsHref ? "page" : undefined} title={t("organizationSettings")} className={navRowClass(pathname === settingsHref, collapsed)}>
+              <Settings className="size-4 shrink-0" />
+              {collapsed ? null : <span className="hidden min-w-0 flex-1 truncate md:block">{t("organizationSettings")}</span>}
+            </Link>
+          </li>
         </ul>
         {company ? (
           <>
             <RailSeparator />
-            <TeamRail slug={slug} work={work} current={teamSlug} collapsed={collapsed} workCounts={workCounts} publishedCounts={publishedCounts} />
+            <TeamRail slug={slug} work={work} current={teamSlug} collapsed={collapsed} loading={teamsLoading} workCounts={workCounts} publishedCounts={publishedCounts} />
           </>
         ) : null}
         <div className="flex-1" />
         {/* The state of the organization, pinned where the eye rests after reading the list; gone when nothing is running. */}
         <RunningSignal slug={slug} count={runningCount} collapsed={collapsed} />
-        <ul className="flex flex-col gap-0.5">
-          <li>
-            <Link href={settingsHref} aria-current={pathname === settingsHref ? "page" : undefined} title={t("settings")} className={navRowClass(pathname === settingsHref, collapsed)}>
-              <Settings className="size-4 shrink-0" />
-              {collapsed ? null : <span className="hidden min-w-0 flex-1 truncate md:block">{t("settings")}</span>}
-            </Link>
-          </li>
-        </ul>
       </nav>
       <div className="border-t border-border px-2 py-2">
         <SidebarAccount slug={slug} collapsed={collapsed} />
