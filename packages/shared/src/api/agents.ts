@@ -60,7 +60,7 @@ export const Agent = z
      *
      * `claude_local` and `codex_local` are names, and neither says that one of them has no shell. The Chief gave
      * a download-and-checksum task to an agent on Claude, which can read the web and call its tools and nothing
-     * else. It spent a run finding out, then stopped. Two companies hit the same wall the same way.
+     * else. That holds while `codeAccess` is off. With `codeAccess` on, Claude has a shell. It spent a run finding out, then stopped. Two companies hit the same wall the same way.
      */
     abilities: z.object({ runsCommands: z.boolean(), readsWeb: z.boolean(), fetchesFiles: z.boolean() }),
     /**

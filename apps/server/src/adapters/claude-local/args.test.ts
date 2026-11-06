@@ -1,6 +1,7 @@
 import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { AGENT_MCP_SERVER_NAME } from "../mcp-config";
 import { buildClaudeArgs, buildClaudeEnv, resolveClaudeBinary, shouldResumeClaude } from "./args";
 
 const mcpConfigPath = "/tmp/hos-mcp-x/mcp.json";
@@ -25,7 +26,7 @@ describe("buildClaudeArgs", () => {
   });
   it("allows the file tools and Bash with codeAccess", () => {
     const args = buildClaudeArgs({ ...base, config: { codeAccess: true } });
-    expect(args[args.indexOf("--allowedTools") + 1]!.split(",")).toEqual(expect.arrayContaining(["Bash", "Read", "Edit", "Write", "Glob", "Grep"]));
+    expect(args[args.indexOf("--allowedTools") + 1]!.split(",")).toEqual([`mcp__${AGENT_MCP_SERVER_NAME}`, "Bash", "Read", "Edit", "Write", "Glob", "Grep"]);
   });
 
   it("allows no shell without codeAccess", () => {
