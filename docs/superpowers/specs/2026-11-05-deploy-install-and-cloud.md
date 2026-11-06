@@ -18,16 +18,17 @@ Date: 2026-11-05. Status: for review by Chris Latimer.
 | 3 | What pays for models? | Claude and Codex use subscriptions. Other harnesses, such as OpenCode and DeepSeek, use API keys. | Chris, 2026-11-05 |
 | 4 | What does billing mean on 2026-11-15? | Not decided. See section 8. | Open |
 | 5 | Which UI does the cloud use? | This web app, with sign-in federated with Hindsight Cloud. | Chris, 2026-11-05 |
-| 6 | Which browser runs where? | The same browser on the cloud and on a local install. Section 6 says which. | Chris, 2026-11-05 |
+| 6 | Which browser runs where? | Hindsight Cloud has its own browser service, and the same service serves cloud and local installs. Section 6. | Chris, 2026-11-05 |
+| 7 | How much security on 2026-11-15? | Add more as the work goes on. Section 7.3 names the first three items. | Chris, 2026-11-05 |
+| 8 | Where does the work merge? | `develop`. | Chris, 2026-11-05 |
 
 ## 3. What the code holds today
 
 Read on 2026-11-05. Three lines correct what I told Chris earlier that day: the address setting, the drain and backup
 routes, and the state of `origin/main`.
 
-- **GitHub lacks the newest 69 commits.** `origin/develop` holds 1,444 commits and is an ancestor of `work-products`.
-  The newest 69 commits exist only on this laptop. `origin/main` is one commit, a `LICENSE`, with no common ancestor. The
-  default branch is `main`, so CI's `install` and `e2e` jobs have not run on this work. The remote
+- **CI does not run on `develop`.** `ci.yml` runs on a push to `main` and on pull requests. `origin/main` is one commit, a
+  `LICENSE`, with no common ancestor. So the `install` and `e2e` jobs have not run on this work. The remote
   `vectorize-io/hindsight-os` resolves to `vectorize-io/hotsauce`, with visibility INTERNAL.
 - **The address can be set today.** `childEnv` puts the instance `.env` over `config.json`, so `.env` can set
   `HOS_PUBLIC_URL` and `HOS_WEB_URL`. The web app stays bound to `localhost`, which suits a proxy on the same VM.
@@ -81,8 +82,9 @@ systemd user service stops at ssh logout and does not return after a reboot.
 
 - **TLS:** Let's Encrypt cannot reach a VM behind this firewall, so HTTP validation fails. Caddy uses DNS validation.
   That needs an API token for the domain's DNS provider.
-- **Inbound calls fail:** chat channel webhooks, plugin webhooks, routine webhooks and the public MCP address accept
-  calls only from Chris's IP. OAuth callbacks work, because Chris's own browser makes them.
+- **Inbound calls:** nothing uses them today. On 2026-11-05 the dev database holds 0 chat endpoints, 0 plugins, 0 gateways
+  and 7 routine triggers, all `schedule`. A chat channel, a plugin webhook, a routine webhook or the public MCP address
+  added later accepts calls only from Chris's IP. OAuth callbacks work, because Chris's own browser makes them.
 - **Sign-in check:** the `IDENTITY` default checks nothing. The firewall is the only control on this VM. The firewall
   must never open more widely until the shared access key from the 2026-11-01 spec exists.
 - **A changed home IP locks Chris out.** `deploy/gce/allow-my-ip.sh` updates the rule through `gcloud`.
@@ -105,7 +107,7 @@ systemd user service stops at ssh logout and does not return after a reboot.
   publishes the package, and pushes `ghcr.io/vectorize-io/hindsight-browser`.
 - Dist-tags: `next` for builds Chris tests on the VM, `latest` for stable ones.
 - The install command: `npx @vectorize-io/hindsight-os onboard`. The VM needs a read token and the line
-  `@vectorize-io:registry=https://npm.pkg.github.com` in `~/.npmrc`. A private browser image also needs `docker login ghcr.io`.
+  `@vectorize-io:registry=https://npm.pkg.github.com` in `~/.npmrc`.
 - After the install, the command is `~/.hindsight-os/bin/hindsight-os`. `npx` leaves nothing on `PATH`.
 - At launch, the same package also publishes as `hindsight-os` on public npm. `hindsight-os` is unclaimed on 2026-11-05.
 
@@ -170,21 +172,25 @@ As Inference does: `hindsight-deployment` adds a TypeScript package with the slo
 
 ## 6. Browsers (phase 4)
 
-Decision 6 says the same browser on the cloud and on a local install. **I read this as the `full` relay image on both.**
-Browser Use Cloud on both would send every open-source user to a paid vendor, and would hold saved logins outside the
-install.
+Decision 6 reads: browser support is built into the Hindsight Cloud service, and cloud and local installs use the same
+one. **This is my reading of Chris's two answers. He has not confirmed that local installs call the cloud service.**
 
-- **Local install and VM:** the CLI runs the `ghcr.io/vectorize-io/hindsight-browser` image through Docker, with a
-  volume for profiles.
-- **Cloud:** the same image in a pod, through the Kubernetes provider, with a per-organization profile volume and the
-  existing network policy.
-- **The page:** the same watch and take-over view in both, because both answer `mode: "full"`.
-- **No Docker:** the `local` launcher stays as the fallback, and `doctor` warns. The Browser Use Cloud code stays. Neither
-  is removed in this work.
-- **A browser failure does not stop the install.** The image pull can be slow or refused, so `start` logs the failure and
-  continues without a relay. `doctor` reports it.
+- **The service:** Hindsight Cloud runs the `hindsight-browser` `full` image in pods, one set per organization, with
+  per-organization profile volumes. The existing Kubernetes provider and network policy are the start.
+- **Cloud organizations:** the server starts browsers through the service.
+- **Local installs and VMs:** the server starts browsers through the same service, over TLS, with the organization's cloud
+  key. A local install then needs no Docker for the browser. It needs a cloud account for browser work.
+- **The page:** the same watch and take-over view everywhere, because every session answers `mode: "full"`.
 
-This moves browser work into phase 1 for the VM, which adds about a day.
+New work this needs:
+
+- A public, authenticated address for starting a browser. Today the relay has one bearer token and sits beside the server.
+- A way for a local install to get a cloud key. The browser settings page asks for it.
+- A session limit per organization, and a meter. The meter feeds section 8.
+
+Until the service exists, the VM runs the same image through the existing compose profile, with `HOS_BROWSER_RELAY_URL`
+set by hand. The CLI gets no browser code for this. The `local` launcher and the Browser Use Cloud code stay, and neither is
+removed in this work.
 
 ## 7. Harnesses in the cloud (phase 4)
 
@@ -214,20 +220,25 @@ cloud. Rate limits also apply: many agents on one subscription share one limit.
 
 ### 7.3 Security
 
-These must hold on 2026-11-15:
+Chris's rule: add security as the work goes on. These three must hold on 2026-11-15, because this is the first time more
+than one organization shares a server:
 
-- The `local` and `ssh` environments cannot be used in the cloud. Every organization gets a `Local` environment today,
-  so this needs a server setting and a change where the row is created.
+- The `local` and `ssh` environments cannot be used in the cloud. Every organization gets a `Local` environment today, so
+  an agent would otherwise run on the API host with the server's secrets.
 - Harness detection does not read sign-ins on the host.
 - Every route refuses a person from another organization. A test walks all routes, because the default slot has never
   refused anyone.
-- Agent pods run under gVisor, with no service account token, default-deny ingress and an egress allow list.
-- No agent pod reaches the cloud metadata server, the control database or another organization's pod.
-- Secrets are per organization. `HOS_SECRETS_KEY` is one key for all of them today. A per-organization key is a later
-  choice, and the cross-organization read test must pass either way.
-- Third-party plugins stay off in the cloud.
 
-The done test: a hostile agent prompt tries each of these and fails.
+These come after 2026-11-15, in this order:
+
+1. Agent pods under gVisor, with no service account token, default-deny ingress and an egress allow list.
+2. No agent pod reaches the cloud metadata server, the control database or another organization's pod.
+3. A per-organization secrets key. `HOS_SECRETS_KEY` is one key for all of them today.
+4. A hostile agent test for each point above.
+5. Third-party plugins stay off in the cloud until then.
+
+**The risk until then:** every user is a Vectorize employee, and an agent with a shell in a pod may reach things in the
+cluster. Do not give outside users access before items 1 and 2 hold.
 
 ## 8. Billing (decision 4 is open)
 
@@ -264,14 +275,15 @@ Both weekends are working days in this schedule.
 | Nov 8-9 | 2. Releases and upgrades | A VM with real agents upgrades and keeps its data and runs |
 | Nov 9 | Sandbox test | Output streams live and a session resumes |
 | Nov 9-12 | 3. Cloud identity | Two users in two organizations cannot see each other's data |
-| Nov 10-14 | 4. Harness, browser, security | The hostile agent test fails on every point in section 7.3 |
+| Nov 10-14 | 4. Harness, browser, first security items | A cloud agent runs in a pod and takes over a browser, and section 7.3's three items hold |
 | Nov 13-15 | 5. Real teams | Each team finishes setup and its first work product |
 
-If time runs short, cut in this order: teams beyond SEO and content, Codex in the cloud, OpenCode. Do not cut section 7.3.
+If time runs short, cut in this order: teams beyond SEO and content, Codex in the cloud, OpenCode. Do not cut section
+7.3's three items.
 
 ## 11. What I need from Chris
 
-- A yes to push `work-products` to GitHub, with its 69 new commits.
+- Confirmation that local installs call the cloud browser service. See section 6.
 - The GCP project for the VM.
 - The domain, its DNS provider, and an API token for that provider that he adds to the VM himself.
 - His IP address, or a yes for the script to look it up.

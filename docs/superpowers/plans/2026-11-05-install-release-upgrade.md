@@ -8,7 +8,7 @@ releases. This covers phases 0, 1 and 2 of `docs/superpowers/specs/2026-11-05-de
 plan comes after the sandbox test on 2026-11-09.
 
 **Architecture:** The VM runs the open-source install unchanged. GCP firewall rules and Caddy sit in front of it. The
-CLI gains a public address, a harness step, a browser container and a safe `update`. A tag publishes a private package.
+CLI gains a public address, a harness step and a safe `update`. A tag publishes a private package.
 
 **Tech stack:** Commander, Clack and `node:test` (`packages/cli`), Hono and Vitest (`apps/server`), GitHub Actions,
 GitHub Packages, GHCR, GCE, Caddy.
@@ -27,23 +27,27 @@ GitHub Packages, GHCR, GCE, Caddy.
 
 ## Phase 0: the code is on GitHub and CI runs
 
-### Task 0.1: Push the branch
+### Task 0.1: Merge to develop
 
-**Needs a yes from Chris.** `origin/develop` holds the first 1,444 commits. The newest 69 exist only on this laptop.
+Done on 2026-11-05 on Chris's instruction. `origin/develop` holds all of `work-products`.
 
-- [ ] **Step 1:** Run `git push -u origin work-products`.
-- [ ] **Step 2:** Run `git ls-remote --heads origin work-products`. Expected: the same hash as `git rev-parse work-products`.
+### Task 0.2: CI runs on develop
 
-### Task 0.2: Join the histories
+**Files:**
+- Modify: `.github/workflows/ci.yml`
+- Create: `LICENSE`
 
-`origin/main` is one commit holding `LICENSE`. It shares no ancestor with `work-products`, and the working tree has no
-`LICENSE`.
+`ci.yml` runs on a push to `main` and on pull requests, and its `install` and `e2e` jobs test for `refs/heads/main`. Nothing
+runs on `develop`. The working tree also has no `LICENSE`, because `origin/main` alone holds it.
 
-- [ ] **Step 1:** Run `git merge origin/main --allow-unrelated-histories -m "chore: join the LICENSE commit from origin/main"`.
-- [ ] **Step 2:** Run `git show --stat HEAD` and read it. Expected: only `LICENSE` is added.
-- [ ] **Step 3:** With a yes from Chris, push and open a pull request to `main`. CI's `check` job then runs. The `install`
-  and `e2e` jobs run only on a push to `main`.
-- [ ] **Step 4:** Fix what `check` finds. Commit each fix on its own.
+- [ ] **Step 1:** Change `branches: [main]` to `branches: [main, develop]`. Change both job conditions to:
+
+```yaml
+if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')
+```
+
+- [ ] **Step 2:** Copy the file with `git show origin/main:LICENSE > LICENSE`. Read it.
+- [ ] **Step 3:** Commit, and push to `develop`. Read the run. Fix what `check`, `install` and `e2e` find, one commit each.
 
 ### Task 0.3: Run the install test, and test the managed copy
 
@@ -78,12 +82,7 @@ from the comment at the top of the script.
   Build the published package without them if that is simpler.
 - [ ] **Step 5:** Add `--managed` to the `install` job in `.github/workflows/ci.yml`. Commit.
 
-### Task 0.4: Merge to main
-
-- [ ] **Step 1:** With a yes from Chris, merge the pull request.
-- [ ] **Step 2:** Read the `install` and `e2e` job results on `main`. Fix what fails.
-
-**Phase 0 is done when:** CI passes on `main`, including `install --managed`.
+**Phase 0 is done when:** CI passes on `develop`, including `install --managed`.
 
 ---
 
@@ -201,38 +200,18 @@ Use `p.multiselect` and `p.password`. `Exec` captures output, so add an `execInh
   `config.hindsight.llmProvider`. Add a test: without this, memory writes fail while health stays green.
 - [ ] **Step 4:** Run `pnpm test:cli`. Commit: `feat(cli): onboard asks which harnesses to set up`.
 
-### Task 1.5: The browser container
+### Task 1.5: The browser on the VM, for now
 
 **Files:**
-- Create: `packages/cli/src/browser-relay.ts`, `packages/cli/src/browser-relay.test.ts`
-- Create: `packages/cli/src/checks/browser.ts`
-- Modify: `packages/cli/src/config.ts`, `packages/cli/src/commands/start.ts`, `packages/cli/src/checks/index.ts`
+- Modify: `deploy/gce/README.md` (Task 1.6)
 
-Decision 6, as the spec's section 6 reads it. Follow the Docker path in `packages/cli/src/hindsight.ts:175-197`.
+The browser service belongs to Hindsight Cloud, and the cloud plan builds it. Until then, the VM runs the same image through
+the existing compose profile. The CLI gets no browser code.
 
-- [ ] **Step 1:** Write failing tests:
-  - With Docker available, the child spec runs `docker run --rm --name hos-browser-<instance>` with
-    `-p 127.0.0.1:<port>:9222`, a named volume on `/data`, `HOS_BROWSER_MODE=full`, and the seccomp file from the bundle.
-  - `HOS_RELAY_TOKEN` passes by environment and never appears on the command line.
-  - `childEnv` sets `HOS_BROWSER_RELAY_URL` and `HOS_BROWSER_RELAY_TOKEN`.
-  - The token comes from `<instance>/browser-relay-token`, with mode 0600, created once.
-  - With no Docker, no child starts, no variable is set, and `doctor` warns with the fix.
-  - `start` runs `docker pull` first, outside the supervisor's 60 second ready limit (`supervisor.ts:129`).
-  - A failed pull or a relay that never answers logs the failure, and `start` continues. Today a missed ready limit throws
-    through `start.ts:163`, so the relay child must not join that path.
-  - `HOS_BROWSER_RELAY=off` starts no relay. The install test sets it.
-- [ ] **Step 2:** Implement. Add to `InstanceConfig`:
-
-```ts
-browser: z.object({ port: Port, image: z.string().min(1) }).optional(),
-```
-
-An existing config with no `browser` field gets the default on read. The default image is
-`ghcr.io/vectorize-io/hindsight-browser:<VERSION>-full`.
-
-- [ ] **Step 3:** Copy `docker/browser/seccomp.json` into `dist` in `esbuild.config.mjs`. Add the child to `start.ts`.
-- [ ] **Step 4:** Run `pnpm test:cli`. Build the image with `scripts/build-browser-image.sh full`, start an instance, and
-  open a browser session from a task. Read the result. Commit: `feat(cli): the browser runs in the same image everywhere`.
+- [ ] **Step 1:** On the laptop, build the image with `scripts/build-browser-image.sh full`. Start the compose profile with
+  `HOS_BROWSER_MODE=full`, set `HOS_BROWSER_RELAY_URL` and `HOS_BROWSER_RELAY_TOKEN` in an instance `.env`, and open a browser
+  session from a task. Read the result. Write any fault in the walk notes.
+- [ ] **Step 2:** Put these steps in the README from Task 1.6.
 
 ### Task 1.6: The VM scripts
 
@@ -282,7 +261,7 @@ build with the provider's module: `xcaddy build --with github.com/caddy-dns/<pro
   2. Install Node 22.19 or later in the user's home, with `nvm` or a tarball. Install Docker, and add the user to the `docker` group.
   3. Run `sudo loginctl enable-linger "$USER"`. `onboard` does not do it, so the service would stop at ssh logout.
   4. Build Caddy and install it with a systemd unit, so it returns after a reboot.
-  5. Add to `~/.npmrc`: `@vectorize-io:registry=https://npm.pkg.github.com` and the read token. Run `docker login ghcr.io`.
+  5. Add to `~/.npmrc`: `@vectorize-io:registry=https://npm.pkg.github.com` and the read token.
   6. Run `npx @vectorize-io/hindsight-os onboard --public-url https://<host> --no-browser`.
   7. Add `~/.hindsight-os/bin` to `PATH`, because `npx` leaves no command there.
 
@@ -295,8 +274,7 @@ build with the provider's module: `xcaddy build --with github.com/caddy-dns/<pro
 the machine type with him first.
 
 Until Phase 2 publishes a package, install from a tarball: `npm pack` on the laptop, `gcloud compute scp`, then
-`npm install -g ./<file>.tgz`. The browser image is not published yet either. Copy `docker/browser` to the VM, and build
-it there with `HOS_BROWSER_IMAGE_FULL=ghcr.io/vectorize-io/hindsight-browser:<version>-full scripts/build-browser-image.sh full`.
+`npm install -g ./<file>.tgz`. Build the browser image on the VM, as Task 1.5 says.
 
 - [ ] **Step 1:** Run `create-vm.sh`. Add the DNS record. Start Caddy.
 - [ ] **Step 2:** From another IP, such as a phone off Wi-Fi, confirm that port 443 does not answer.
@@ -351,13 +329,13 @@ Read the name from `package.json` in `version.ts`, as `VERSION` already does, an
 - [ ] **Step 2:** Write `release.yml`, on `push: tags: ['v*']`, with `permissions: { contents: read, packages: write }`:
   1. Check out, install, and run `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm build`. `pnpm test` needs the Postgres
      service and `HOS_DATABASE_URL` from `ci.yml:19-31`, so copy both.
-  2. Run `node scripts/verify-install.mjs --managed` with `HOS_BROWSER_RELAY=off`. The image does not exist until step 4.
+  2. Run `node scripts/verify-install.mjs --managed`.
   3. Run `actions/setup-node` with `registry-url: https://npm.pkg.github.com`, or `NODE_AUTH_TOKEN` is not read. Publish from
      `packages/cli`, with `NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}`. The tag is `next` if the version holds
      `-next.`, else `latest`. Use `npm publish`. `pnpm publish` also works, but the install test uses `npm pack`, so keep one
      tool.
   4. Build and push `ghcr.io/vectorize-io/hindsight-browser:<version>` and `:<version>-full` for `linux/amd64` and
-     `linux/arm64`.
+     `linux/arm64`. The cloud plan's browser service uses these images.
 
 - [ ] **Step 3:** With a yes from Chris, push tag `v0.2.0-next.0`. Read the run. Confirm the package with
   `npm view @vectorize-io/hindsight-os versions`. Record the tarball size in the commit message.
