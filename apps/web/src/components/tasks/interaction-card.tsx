@@ -11,6 +11,7 @@ import { Disclosure } from "@/components/disclosure";
 import { Markdown } from "@/components/markdown";
 import { RequestSubject } from "@/components/tasks/request-subject";
 import { ApprovalChain } from "@/components/teams/approval-chain";
+import { PreviewLead, usePreviewGate } from "@/components/work-products/pull-request-card";
 
 type Verdict = "approve" | "reject" | "defer";
 
@@ -97,11 +98,13 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
   const sendsOut = payload?.effect?.kind === "send_out";
   // The server runs a held tool call or a hire as it was sealed. Nobody can change it, so the person declines it.
   const sealed = payload?.effect?.kind === "run_tool_call" || payload?.effect?.kind === "hire_agent";
+  const gate = usePreviewGate(companyId, payload);
 
   return (
     <Shell title={interaction.title}>
-      {payload?.detail ? <Markdown className="text-[13px] leading-[19px]">{payload.detail}</Markdown> : null}
-      {payload?.subject ? <RequestSubject subject={payload.subject} compact /> : null}
+      {gate.applies ? <PreviewLead pull={gate.pull} block={gate.block} /> : null}
+      {payload?.detail && !gate.applies ? <Markdown className="text-[13px] leading-[19px]">{payload.detail}</Markdown> : null}
+      {payload?.subject && !gate.applies ? <RequestSubject subject={payload.subject} compact /> : null}
       {sendsOut && reviewHref ? (
         <Link href={reviewHref} className="text-[13px] text-primary hover:underline">
           {t("seeTheDeliverable")}
@@ -127,7 +130,7 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
                 {t("askForAChange")}
               </Button>
             )}
-            <Button size="sm" disabled={busy} onClick={() => accept.mutate({ interactionId: interaction.id, body: {} })}>
+            <Button size="sm" disabled={busy || gate.block !== null} onClick={() => accept.mutate({ interactionId: interaction.id, body: {} })}>
               {t("approve")}
             </Button>
           </>

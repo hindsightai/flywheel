@@ -37,6 +37,7 @@ import { CardSkeleton } from "@/components/page-skeleton";
 import { functionHref, teamHref } from "@/components/nav-items";
 import { PulseDot } from "@/components/teams/work-board-page";
 import { Deliverable, DecisionBar } from "@/components/work-products/work-product-deliverable";
+import { PullRequestCard } from "@/components/work-products/pull-request-card";
 import { fieldRows, isOpenTask, newestFacts, nextStep, stageSteps, tasksByStage, type NextStep } from "@/components/teams/work-board";
 
 const taskHref = (slug: string, identifier: string): string => `/c/${slug}/tasks/${identifier}`;
@@ -96,6 +97,7 @@ export function WorkProductPage({ workProductId }: { workProductId: string }) {
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
         <div className="flex min-w-0 flex-col gap-4">
           <Deliverable key={item.id} item={item} companyId={company.id} slug={company.slug} />
+          <PullRequestCard companyId={company.id} workProductId={item.id} />
           <NowBox item={item} slug={company.slug} />
           <Tasks item={item} slug={company.slug} />
           <WhatHappened item={item} slug={company.slug} />

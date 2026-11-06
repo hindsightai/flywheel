@@ -41,9 +41,13 @@ export const PullRequestSummary = z
     number: z.number().int().nullable(),
     url: z.string().nullable(),
     lastPushedSha: z.string().nullable(),
+    /** The tip of the branch on GitHub, as the server last read it. */
+    headSha: z.string().nullable(),
     previewState: PreviewState.nullable(),
     previewUrl: z.string().nullable(),
     previewPath: z.string().nullable(),
+    /** The preview of the newest commit failed, or did not build in 15 minutes. */
+    previewFailed: z.boolean(),
     /** One sentence for the reader when the state alone does not say what to do next. */
     note: z.string().nullable(),
   })

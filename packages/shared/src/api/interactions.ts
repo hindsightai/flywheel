@@ -128,6 +128,8 @@ export const ApprovePayload = z.object({
   ruleId: Id.optional(),
   /** The commit a person approves on a preview. The server refuses the approval when the branch has moved since. */
   previewCommit: z.string().max(100).optional(),
+  /** The work product whose pull request holds that commit. The approval on a preview links to its finished page. */
+  previewWorkProductId: Id.optional(),
   subject: ApprovalSubject.optional(),
   /** Only on a held tool call. */
   call: HeldCall.optional(),

@@ -29,6 +29,8 @@ export const WaitingQuestion = z
     id: Id,
     kind: InteractionKind,
     verb: WaitingVerb,
+    /** A person approves this one on its finished page. "Approve all" skips it. */
+    opensPreview: z.boolean().default(false),
     title: z.string(),
     taskId: Id,
     taskIdentifier: z.string(),

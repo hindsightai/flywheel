@@ -73,6 +73,7 @@ export function WaitingPage({ teamSlug }: { teamSlug?: string }) {
   const toAnswer = requests.filter((row) => row.request.verb === "answer");
   const toApprove = requests.filter((row) => row.request.verb === "approve");
   const allApprove = groups.flatMap((group) => group.questions).filter((request) => request.verb === "approve");
+  const canApproveAtOnce = allApprove.filter((request) => !request.opensPreview);
   const allAnswer = total - allApprove.length;
 
   return (
@@ -84,7 +85,8 @@ export function WaitingPage({ teamSlug }: { teamSlug?: string }) {
           <h2 className="text-[20px] font-semibold text-foreground">{t("heading", { count: total })}</h2>
           {total > 0 ? <p className="mt-1 text-[13px] text-muted-foreground">{t("headingDetail", { approve: allApprove.length, answer: allAnswer })}</p> : null}
         </div>
-        {allApprove.length > 0 ? <ApproveAll companyId={company.id} requests={allApprove} /> : null}
+        {/* A person approves work on a preview by opening the finished page, so one click for all does not include it. */}
+        {canApproveAtOnce.length > 0 ? <ApproveAll companyId={company.id} requests={canApproveAtOnce} /> : null}
       </header>
 
       {groups.length > 0 ? (

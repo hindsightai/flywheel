@@ -52,6 +52,7 @@ export function createWaitingService(deps: WaitingServiceDeps) {
         id: row.id,
         kind: row.kind,
         verb: row.kind === "approve" ? "approve" : "answer",
+        opensPreview: typeof (row.payload as { previewWorkProductId?: unknown }).previewWorkProductId === "string",
         title: row.title,
         taskId: task.id,
         taskIdentifier: task.identifier,

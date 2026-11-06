@@ -340,9 +340,11 @@ describe("an approval on a page that changed", () => {
   };
   const pullSet = (workProductId: string, set: Partial<typeof pullRequests.$inferInsert>) => ctx.db.update(pullRequests).set(set).where(eq(pullRequests.workProductId, workProductId));
 
-  it("is stored with the commit the request holds", async () => {
-    const { request } = await held();
-    expect((request.payload as { previewCommit?: string }).previewCommit).toBe("first");
+  it("is stored with the commit the request holds and its work product, and the waiting list says it opens a page", async () => {
+    const { request, workProductId } = await held();
+    expect(request.payload as object).toMatchObject({ previewCommit: "first", previewWorkProductId: workProductId });
+    const queue = (await (await ctx.request("GET", `${base()}/waiting`)).json()) as { groups: { questions: { opensPreview: boolean }[] }[] };
+    expect(queue.groups.flatMap((group) => group.questions).map((question) => question.opensPreview)).toEqual([true]);
   });
 
   it("is refused while the preview builds, and the sentence says why, and nothing moves", async () => {

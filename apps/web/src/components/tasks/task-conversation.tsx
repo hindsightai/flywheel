@@ -46,6 +46,7 @@ import { InteractionCard } from "@/components/tasks/interaction-card";
 import { TaskActionStrip } from "@/components/tasks/task-action-strip";
 import { ConnectPanel } from "@/components/tasks/connect-panel";
 import { TaskRequests } from "@/components/tasks/task-requests";
+import { PullRequestCard } from "@/components/work-products/pull-request-card";
 
 type Entry = { at: string; item: ThreadItem } | { at: string; run: Run } | { at: string; elsewhere: RunElsewhere } | { at: string; artifact: Artifact };
 
@@ -167,6 +168,7 @@ export function TaskConversation({ companyId, task, slug, onOpenDocument }: { co
       {/* A connect task: the tools of its kind and the ways to connect them, above the request. */}
       {task.setupSlotKey !== null ? <ConnectPanel companyId={companyId} slug={slug} task={task} /> : null}
       <TaskRequests companyId={companyId} taskId={task.id} identifier={task.identifier} slug={slug} connectTask={task.setupSlotKey !== null} />
+      <PullRequestCard companyId={companyId} workProductId={task.workProductId} />
       <DescriptionEntry task={task} companyId={companyId} />
       {entries.length === 0 ? (
         <EmptyState icon={MessageSquare} title={t("threadEmpty")} description={t("threadEmptyHint")} />

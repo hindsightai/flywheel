@@ -15,6 +15,7 @@ import { formatDateTime, formatDay } from "@/lib/format";
 import { useTeamWork } from "@/lib/team-work";
 import { useAgentLabel } from "@/components/actor-chip";
 import { InteractionCard } from "@/components/tasks/interaction-card";
+import { PreviewLead, usePreviewGate } from "@/components/work-products/pull-request-card";
 import { DeliverableMedia, DeliverableText } from "@/components/teams/deliverable-media";
 import { isOpenTask } from "@/components/teams/work-board";
 
@@ -80,7 +81,9 @@ function ApproveActions({ request, companyId, act }: { request: TaskInteraction;
   const change = useRequestChange(companyId);
   const decline = useRejectInteraction(companyId);
   const [note, setNote] = useState<string | null>(null);
-  const effect = ApprovePayload.safeParse(request.payload).data?.effect;
+  const payload = ApprovePayload.safeParse(request.payload).data ?? null;
+  const effect = payload?.effect;
+  const gate = usePreviewGate(companyId, payload);
   const sealed = effect?.kind === "run_tool_call" || effect?.kind === "hire_agent";
   const busy = accept.isPending || change.isPending || decline.isPending;
 
@@ -100,19 +103,23 @@ function ApproveActions({ request, companyId, act }: { request: TaskInteraction;
     );
   }
   return (
-    <div className="flex shrink-0 flex-wrap gap-2">
-      {sealed ? (
-        <Button variant="outline" disabled={busy} onClick={() => decline.mutate({ interactionId: request.id, body: { reason: "" } })}>
-          {t("decline")}
+    <div className="flex w-full flex-col gap-3 sm:w-auto sm:max-w-[320px]">
+      {gate.applies ? <PreviewLead pull={gate.pull} block={gate.block} /> : null}
+      <div className="flex shrink-0 flex-wrap gap-2">
+        {sealed ? (
+          <Button variant="outline" disabled={busy} onClick={() => decline.mutate({ interactionId: request.id, body: { reason: "" } })}>
+            {t("decline")}
+          </Button>
+        ) : (
+          <Button variant="outline" disabled={busy} onClick={() => setNote("")}>
+            {t("sendBack")}
+          </Button>
+        )}
+        {/* A preview names no act. The merge does the act, so this button only approves. */}
+        <Button disabled={busy || gate.block !== null} onClick={() => accept.mutate({ interactionId: request.id, body: {} })}>
+          {act && !gate.applies ? t("approveAnd", { act }) : t("approve")}
         </Button>
-      ) : (
-        <Button variant="outline" disabled={busy} onClick={() => setNote("")}>
-          {t("sendBack")}
-        </Button>
-      )}
-      <Button disabled={busy} onClick={() => accept.mutate({ interactionId: request.id, body: {} })}>
-        {act ? t("approveAnd", { act }) : t("approve")}
-      </Button>
+      </div>
     </div>
   );
 }

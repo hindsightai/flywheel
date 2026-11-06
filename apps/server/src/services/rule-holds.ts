@@ -382,6 +382,7 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
       detail: sentence,
       effect: { kind: "send_out" as const, taskId: task.id },
       ...(previewCommit ? { previewCommit } : {}),
+      previewWorkProductId: task.workProductId!,
       subject: { kind: "task_action" as const, action: act, taskIdentifier: task.identifier, taskTitle: task.title, taskId: task.id },
     };
     const open = await findOpenApproveForTaskEffect(tx, companyId, "send_out", task.id);

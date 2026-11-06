@@ -162,6 +162,22 @@ describe("WaitingPage", () => {
     expect(screen.getByText("1 thing waits on you")).toBeInTheDocument();
   });
 
+  /** A person approves work on a preview by opening the finished page, so one click for all leaves it out. */
+  it("leaves a request on a preview out of Approve all", async () => {
+    const preview = waitingQuestion({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f43", kind: "approve", opensPreview: true, taskId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f36", taskIdentifier: "MEDA-389", taskTitle: "A page" });
+    mockFetch(routes({ groups: [waitingGroup({ questions: [waitingGroup().questions[0]!, preview] })] }));
+    renderWithProviders(<WaitingPage />, { company: company() });
+    expect(await screen.findByRole("button", { name: "Approve all 1" })).toBeInTheDocument();
+  });
+
+  it("offers no Approve all when each request is on a preview", async () => {
+    const preview = waitingQuestion({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f43", kind: "approve", opensPreview: true, taskId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f36", taskIdentifier: "MEDA-389", taskTitle: "A page" });
+    mockFetch(routes({ groups: [waitingGroup({ questions: [preview] })] }));
+    renderWithProviders(<WaitingPage />, { company: company() });
+    expect(await screen.findByText("A page")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Approve all/ })).toBeNull();
+  });
+
   /** The mock's "Approve all 12": every request to approve, accepted in order, after one confirmation. */
   it("approves every request to approve, after a confirmation that names the count", async () => {
     const second = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f43";

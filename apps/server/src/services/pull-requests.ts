@@ -163,9 +163,11 @@ const summaryOf = (workProductId: string, row: PullRequestRow | null, note: stri
   number: row?.number ?? null,
   url: row?.url ?? null,
   lastPushedSha: row?.lastPushedSha ?? null,
+  headSha: row?.headSha ?? null,
   previewState: (row?.previewState as PullRequestSummary["previewState"] | undefined) ?? null,
   previewUrl: row?.previewUrl ?? null,
   previewPath: row?.previewPath ?? null,
+  previewFailed: row !== null && row.previewNoticeSha !== null && row.previewNoticeSha === row.headSha,
   note,
 });
 

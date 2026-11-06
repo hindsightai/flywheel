@@ -272,6 +272,7 @@ export const waitingQuestion = (overrides: Partial<WaitingQuestion> = {}): Waiti
   kind: "questions",
   // The verb follows the kind unless a test names it.
   verb: overrides.kind === "approve" ? "approve" : "answer",
+  opensPreview: false,
   title: "Which pages name the price?",
   taskId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9b61",
   taskIdentifier: "ACME-21",

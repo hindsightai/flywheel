@@ -18,6 +18,7 @@ import { reviewsItsOutput } from "@/lib/traits";
 import { useActorLabel } from "@/components/actor-chip";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
+import { PreviewLead, usePreviewGate } from "@/components/work-products/pull-request-card";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { functionHref } from "@/components/nav-items";
@@ -139,6 +140,7 @@ export function ReviewDeliverablePage({ taskId }: { taskId: string }) {
   };
   const approve = useAcceptInteraction(company.id);
   const revise = useRequestChange(company.id);
+  const gate = usePreviewGate(company.id, ApprovePayload.safeParse(held?.payload).data ?? null);
 
   if (item.isPending || workPending) {
     return (
@@ -188,6 +190,13 @@ export function ReviewDeliverablePage({ taskId }: { taskId: string }) {
   return (
     <PageContainer>
       <PageHeader title={t("title")} crumbs={fn ? [{ label: fn.name, href: functionHref(company.slug, fn.slug) }, { label: work.title }] : [{ label: work.title }]} />
+
+      {/* A person approves work on a preview by looking at the finished page, so that comes first. */}
+      {gate.applies && step ? (
+        <section className="rounded-lg border border-border bg-card p-4">
+          <PreviewLead pull={gate.pull} block={gate.block} />
+        </section>
+      ) : null}
 
       {/* A video keeps its narrow player. A written deliverable takes the wide column: it is what the person reads. */}
       <div className={played ? "grid gap-6 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)]" : "grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,340px)]"}>
@@ -269,8 +278,8 @@ export function ReviewDeliverablePage({ taskId }: { taskId: string }) {
             ) : (
               <>
                 <div className="flex flex-wrap gap-2">
-                  <Button disabled={busy} onClick={() => approve.mutate({ interactionId: step.id, body: {} })}>
-                    {type?.completedBy ? t("approveAnd", { act: type.completedBy }) : t("approve")}
+                  <Button disabled={busy || gate.block !== null} onClick={() => approve.mutate({ interactionId: step.id, body: {} })}>
+                    {type?.completedBy && !gate.applies ? t("approveAnd", { act: type.completedBy }) : t("approve")}
                   </Button>
                   <Button variant="outline" disabled={busy} onClick={() => setAsking((shown) => !shown)}>
                     {t("askForAChange")}
