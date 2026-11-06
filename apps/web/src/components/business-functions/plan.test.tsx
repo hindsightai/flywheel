@@ -219,8 +219,9 @@ describe("PlanPage", () => {
     renderPlan();
     fireEvent.click(within(await historyRow(3)).getByRole("button", { name: "Show the changes" }));
     const diff = await screen.findByTestId("plan-revision-diff");
-    expect(within(diff).getByText("Process 3.")).toHaveAttribute("data-change", "added");
-    expect(within(diff).getByText("Process 2.")).toHaveAttribute("data-change", "removed");
+    expect(within(diff).getByRole("region", { name: "The process for each measure" })).toHaveAttribute("data-change", "changed");
+    expect(within(diff).getByText("3.").tagName).toBe("INS");
+    expect(within(diff).getByText("2.").tagName).toBe("DEL");
   });
 
   it("restores a revision, and the page shows the text and the history the server holds now", async () => {
@@ -267,10 +268,26 @@ describe("The plan request", () => {
     expect(subject).toHaveTextContent("## The process for each measure");
     expect(subject).toHaveTextContent("Process 3.");
     expect(screen.getByTestId("approval-act")).toHaveTextContent("Accept revision 3 of the plan. The team works to it from now on.");
+  });
+
+  it("draws the changes heading by heading, with the team's reason for the revision on top", async () => {
+    mockFetch(planRoutes().routes);
+    renderWithProviders(<InteractionCard interaction={planRequest()} companyId={ids.company} />, { company: company() });
+    const subject = screen.getByTestId("plan-subject");
+    expect(await within(subject).findByText("Why it changed: Answer the hook by 8 seconds.")).toBeInTheDocument();
     fireEvent.click(within(subject).getByRole("button", { name: "Changes since revision 2" }));
     const diff = screen.getByTestId("plan-subject-diff");
-    expect(within(diff).getByText("Process 3.")).toHaveAttribute("data-change", "added");
-    expect(within(diff).getByText("Process 2.")).toHaveAttribute("data-change", "removed");
+    const changed = within(diff).getByRole("region", { name: "The process for each measure" });
+    expect(changed).toHaveAttribute("data-change", "changed");
+    expect(changed).toHaveTextContent("Changed");
+    expect(within(changed).getByText("3.").tagName).toBe("INS");
+    expect(within(changed).getByText("2.").tagName).toBe("DEL");
+    const same = within(diff).getByRole("region", { name: "What we are trying to achieve" });
+    expect(same).toHaveAttribute("data-change", "same");
+    expect(same).toHaveTextContent("Unchanged");
+    // The view reads as prose: no markdown marks.
+    expect(diff).not.toHaveTextContent("**");
+    expect(diff).toHaveTextContent("Added words are underlined. Removed words are struck through.");
   });
 
   it("draws the first plan with no changes view", () => {

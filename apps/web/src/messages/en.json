@@ -3763,7 +3763,17 @@
     "subjectTitle": "The plan, revision {n}",
     "subjectViews": "What to show",
     "viewPlan": "The plan",
-    "viewChanges": "Changes since revision {n}"
+    "viewChanges": "Changes since revision {n}",
+    "whyItChanged": "Why it changed: {reason}",
+    "diff": {
+      "summary": "Changed: {changed}. New: {added}. Removed: {removed}. Unchanged: {same}.",
+      "legend": "Added words are underlined. Removed words are struck through.",
+      "same": "Unchanged",
+      "changed": "Changed",
+      "new": "New",
+      "removed": "Removed",
+      "opening": "Before the first heading"
+    }
   },
   "progress": {
     "title": "Is this team getting better?",

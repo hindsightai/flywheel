@@ -4,7 +4,9 @@ import { useState } from "react";
 import { useTranslations } from "next-intl";
 import type { ApprovalSubject } from "@hindsight-os/shared";
 import { Card } from "@hindsight-os/ui";
-import { LineDiffView } from "@/components/documents/line-diff-view";
+import { useRevisions } from "@/lib/api/documents";
+import { useCompany } from "@/components/company-context";
+import { PlanChangesView } from "@/components/business-functions/plan-changes";
 import { Markdown } from "@/components/markdown";
 
 type PlanSubjectData = Extract<ApprovalSubject, { kind: "plan" }>;
@@ -12,13 +14,18 @@ type PlanSubjectData = Extract<ApprovalSubject, { kind: "plan" }>;
 /**
  * Task 9.5: the plan a request asks the person to accept, in full.
  *
- * Accepting it starts the work, so the card shows the whole plan with no height cap. A revision of an earlier plan
- * also shows what changed against the revision before it. The card above draws Approve and Ask for a change.
+ * Accepting it starts the work, so the card shows the whole plan with no height cap. The team's reason for the
+ * revision comes first. A revision of an earlier plan also shows what changed, heading by heading. The decision
+ * bar at the foot of the window holds the buttons.
  */
 export function PlanSubject({ subject }: { subject: PlanSubjectData }) {
   const t = useTranslations("plan");
+  const company = useCompany();
   const [view, setView] = useState<"plan" | "changes">("plan");
   const changes = subject.previousBody !== null && view === "changes";
+  // The reason is stored on the revision. The plan page reads it from the same place.
+  const revisions = useRevisions(company.id, subject.documentId);
+  const revision = revisions.data?.find((row) => row.revisionNumber === subject.revisionNumber);
   const tab = (name: "plan" | "changes", label: string) => (
     <button
       type="button"
@@ -41,7 +48,12 @@ export function PlanSubject({ subject }: { subject: PlanSubjectData }) {
           </div>
         ) : null}
       </div>
-      {changes ? <LineDiffView testId="plan-subject-diff" body={subject.body} previous={subject.previousBody!} /> : <Markdown>{subject.body}</Markdown>}
+      {revision ? (
+        <p data-testid="plan-subject-reason" className="rounded-md bg-muted/60 px-3 py-2 text-[12.5px] leading-[18px] text-foreground">
+          {revision.summary ? t("whyItChanged", { reason: revision.summary }) : t("noReason")}
+        </p>
+      ) : null}
+      {changes ? <PlanChangesView testId="plan-subject-diff" body={subject.body} previous={subject.previousBody!} /> : <Markdown>{subject.body}</Markdown>}
     </Card>
   );
 }

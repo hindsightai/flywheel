@@ -12,8 +12,8 @@ import { formatDateTime } from "@/lib/format";
 import { useTeamWork } from "@/lib/team-work";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { LastRevision, planSections, PlanState, useAuthorLabel } from "@/components/business-functions/plan";
+import { PlanChangesView } from "@/components/business-functions/plan-changes";
 import { useCompany } from "@/components/company-context";
-import { LineDiffView } from "@/components/documents/line-diff-view";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { Markdown } from "@/components/markdown";
@@ -221,7 +221,11 @@ function RevisionChanges({ documentId, n }: { documentId: string; n: number }) {
       </div>
     );
   }
-  return <LineDiffView testId="plan-revision-diff" body={revision.data.body} previous={previous.data!.body} className="rounded-md border border-border p-3" />;
+  return (
+    <div className="rounded-md border border-border p-3">
+      <PlanChangesView testId="plan-revision-diff" body={revision.data.body} previous={previous.data!.body} />
+    </div>
+  );
 }
 
 const fieldClass = "w-full rounded-md border border-border bg-background px-2 py-1 text-[13px]";
