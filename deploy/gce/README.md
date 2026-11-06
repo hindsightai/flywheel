@@ -7,11 +7,12 @@ it wider.**
 ## 1. Create the VM
 
 ```bash
-PROJECT=hindsight-os-dev MY_IP=<your IPv4 address> deploy/gce/create-vm.sh
+PROJECT=hindsight-os-dev MY_IP=<your IPv4 address> HOST=<your host name> deploy/gce/create-vm.sh
 ```
 
-The script creates its own network, because a project's default network allows ssh from anywhere. It prints the VM's IP
-address. Add a DNS A record that points your host name at it.
+The script creates its own network, because a project's default network allows ssh from anywhere. It also creates a Cloud
+DNS zone for this one host. It prints four name servers and one IAM command. At your DNS provider, add NS records for the
+host that point at the name servers. Then run the IAM command, which gives the VM's service account its DNS role.
 
 When your home IP changes: `PROJECT=hindsight-os-dev deploy/gce/allow-my-ip.sh`.
 
@@ -40,24 +41,23 @@ Log out and in again, so the docker group applies.
 
 ## 3. Start Caddy
 
-The firewall blocks Let's Encrypt's HTTP check, so Caddy uses DNS validation. Build it with your DNS provider's module.
-`<provider>` is a module name from <https://github.com/caddy-dns>.
+The firewall blocks Let's Encrypt's HTTP check, so Caddy proves the name through Cloud DNS, with the VM's service account.
+No token sits on the disk. Build Caddy with the module:
 
 ```bash
 sudo apt-get install -y golang-go
 go install github.com/caddyserver/xcaddy/cmd/xcaddy@latest
-~/go/bin/xcaddy build --with github.com/caddy-dns/<provider>
+~/go/bin/xcaddy build --with github.com/caddy-dns/googleclouddns
 sudo mv caddy /usr/local/bin/caddy
 sudo setcap cap_net_bind_service=+ep /usr/local/bin/caddy
 sudo mkdir -p /etc/caddy && sudo cp Caddyfile /etc/caddy/Caddyfile
 ```
 
-Copy `deploy/gce/Caddyfile` to the VM first. Then create `/etc/caddy/env`, with mode 0600, and add your values yourself:
+Copy `deploy/gce/Caddyfile` to the VM first. Then create `/etc/caddy/env`:
 
 ```
 HOS_HOST=<your host name>
-HOS_DNS_PROVIDER=<provider>
-HOS_DNS_TOKEN=<an API token for your DNS provider>
+GCP_PROJECT=hindsight-os-dev
 ```
 
 Create `/etc/systemd/system/caddy.service`, so Caddy returns after a reboot:

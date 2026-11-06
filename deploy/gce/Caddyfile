@@ -1,10 +1,12 @@
 # TLS and one address for the two loopback servers. The firewall blocks Let's Encrypt's HTTP check, so this uses DNS
-# validation, which needs a Caddy built with the provider's module. deploy/gce/README.md says how.
+# validation through Cloud DNS, with the VM's own service account. deploy/gce/README.md says how to build this Caddy.
 #
 # API paths go straight to the API, because the web app's proxy cannot carry a socket.
 {$HOS_HOST} {
 	tls {
-		dns {$HOS_DNS_PROVIDER} {$HOS_DNS_TOKEN}
+		dns googleclouddns {
+			gcp_project {$GCP_PROJECT}
+		}
 	}
 	@api path /api/* /.well-known/* /setup /setup.md /mcp*
 	reverse_proxy @api 127.0.0.1:4800
