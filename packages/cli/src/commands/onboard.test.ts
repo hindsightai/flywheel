@@ -188,3 +188,54 @@ test("runOnboard --no-start still configures while an instance runs, because it 
   );
   assert.ok(existsSync(paths.config), "the configuration is written");
 });
+
+test("a sign-in made during onboard reaches the memory service", async () => {
+  const { home: own, cleanup: done } = tempHome();
+  try {
+    const paths = instancePaths(own, "default");
+    let signedIn = false;
+    await runOnboard(
+      { instanceId: "default", yes: false, service: false, browser: false, start: false, env: {} },
+      {
+        paths,
+        interactive: true,
+        isPortFree: async () => true,
+        healthy: async () => false,
+        harnessLogin: async () => (signedIn ? "claude-code" : null),
+        setUpHarnesses: async () => {
+          signedIn = true;
+          return true;
+        },
+        say: () => {},
+      },
+    );
+    assert.equal(readConfig(paths)?.hindsight.llmProvider, "claude-code");
+  } finally {
+    done();
+  }
+});
+
+test("--yes skips the harness step", async () => {
+  const { home: own, cleanup: done } = tempHome();
+  try {
+    let asked = false;
+    await runOnboard(
+      { instanceId: "default", yes: true, service: false, browser: false, start: false, env: {} },
+      {
+        paths: instancePaths(own, "default"),
+        interactive: true,
+        isPortFree: async () => true,
+        healthy: async () => false,
+        harnessLogin: async () => null,
+        setUpHarnesses: async () => {
+          asked = true;
+          return false;
+        },
+        say: () => {},
+      },
+    );
+    assert.equal(asked, false);
+  } finally {
+    done();
+  }
+});

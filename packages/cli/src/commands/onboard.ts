@@ -5,6 +5,7 @@ import { printBanner } from "../banner";
 import { openUrl } from "../browser";
 import { defaultConfig, normalizePublicUrl, readConfig, shownUrl, writeConfig, type HindsightLlmProvider, type InstanceConfig } from "../config";
 import { realExec, type Exec } from "../exec";
+import { claudeSignedIn, codexSignedIn, setUpHarnesses, terminalHarnessDeps } from "../harness-setup";
 import { healthy as realHealthy } from "../hindsight";
 import { currentPaths, resolveInstanceId, type InstancePaths } from "../home";
 import { installManagedCli, isEphemeralNpx, packageRoot, readManifest } from "../managed-install";
@@ -42,20 +43,16 @@ export interface OnboardDeps {
   waitForUrl?: ((url: string, timeoutMs: number) => Promise<boolean>) | undefined;
   openBrowser?: ((url: string) => Promise<boolean>) | undefined;
   say?: ((line: string) => void) | undefined;
+  /** Whether a person is at this terminal. Decided from the terminal unless a test says. */
+  interactive?: boolean | undefined;
+  /** The harness step. Answers whether it changed any sign-in. */
+  setUpHarnesses?: (() => Promise<boolean>) | undefined;
 }
 
 /** `claude auth status` → claude-code; `codex login status` → openai-codex; else null (openai with a key from .env). */
 export async function detectHarnessLogin(exec: Exec): Promise<HindsightLlmProvider | null> {
-  const claude = await exec("claude", ["auth", "status"], { timeoutMs: 8000 });
-  if (claude.code === 0) {
-    try {
-      if ((JSON.parse(claude.stdout) as { loggedIn?: boolean }).loggedIn === true) return "claude-code";
-    } catch {
-      /* not JSON */
-    }
-  }
-  const codex = await exec("codex", ["login", "status"], { timeoutMs: 8000 });
-  if (codex.code === 0 && /logged in/i.test(codex.stdout + codex.stderr)) return "openai-codex";
+  if (await claudeSignedIn(exec)) return "claude-code";
+  if (await codexSignedIn(exec)) return "openai-codex";
   return null;
 }
 
@@ -138,7 +135,7 @@ export async function runOnboard(options: OnboardOptions, deps: OnboardDeps = {}
   const paths = deps.paths ?? currentPaths(options.instanceId, options.env);
   const say = deps.say ?? ((line: string) => p.log.message(line));
   const exec = deps.exec ?? realExec;
-  const interactive = !options.yes && Boolean(process.stdin.isTTY && process.stdout.isTTY);
+  const interactive = !options.yes && (deps.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY));
   printBanner(VERSION, say);
   say(pc.dim(`home ${paths.home} · instance ${paths.instanceId}`));
 
@@ -176,6 +173,18 @@ export async function runOnboard(options: OnboardOptions, deps: OnboardDeps = {}
   }
   const key = ensureSecretsKey(paths);
   say(key.created ? `Generated the secrets key at ${pc.dim(key.path)}` : pc.dim("Secrets key present"));
+  if (interactive) {
+    const changed = await (deps.setUpHarnesses ?? (() => setUpHarnesses(paths.envFile, terminalHarnessDeps(exec, say))))();
+    // planOnboard looked before this step. A sign-in made here must reach the memory service, or its writes fail while its health stays green.
+    if (changed && config.hindsight.mode === "managed") {
+      const login = await (deps.harnessLogin ?? detectHarnessLogin)(exec);
+      if (login && login !== config.hindsight.llmProvider) {
+        config = { ...config, hindsight: { ...config.hindsight, llmProvider: login } };
+        writeConfig(paths, config);
+        say(`memory model: ${login === "claude-code" ? "Claude Code sign-in" : "Codex sign-in"}`);
+      }
+    }
+  }
   if (config.hindsight.mode === "managed") say(pc.dim("The memory service downloads several GB on its first start; later starts take seconds."));
 
   // The service runs a managed copy, never an npx cache path.
