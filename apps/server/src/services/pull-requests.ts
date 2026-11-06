@@ -1,5 +1,5 @@
 import { and, eq, isNotNull, isNull, notInArray } from "drizzle-orm";
-import { chatEndpoints, newId, pullRequests, repositories, tasks, type Database } from "@hindsight-os/db";
+import { agents, chatEndpoints, newId, pullRequests, repositories, tasks, type Database } from "@hindsight-os/db";
 import type { AgentPullRequest, PullRequestComment, PullRequestOpen, PullRequestState, PullRequestSummary, PullRequestView } from "@hindsight-os/shared";
 import { DomainError, ConflictError, ForbiddenError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
@@ -37,6 +37,7 @@ const say = {
   noRepository: "This task has no repository.",
   noWorkProduct: "This task has no work product. Ask the lead to put it on one.",
   notAssigned: "Only the agent assigned to this task can open its pull request.",
+  noCodeAccess: "You cannot change code, so you cannot open a pull request. Hand this task to the agent that can change code.",
   otherTask: "Your run works on another task. Open the pull request from that task.",
   notLocal: "Coding work runs on the local environment for now.",
   noClone: "This task has no clone. An agent that can change code gets one when its run starts.",
@@ -242,6 +243,12 @@ export function createPullRequestService(deps: PullRequestServiceDeps) {
       const task = await findTask(db, companyId, input.taskId);
       if (!task) throw new NotFoundError("Task not found", { taskId: input.taskId });
       if (task.assigneeKind !== "agent" || task.assigneeId !== agent.agentId) throw new ForbiddenError(say.notAssigned);
+      const [caller] = await db
+        .select({ harness: agents.harness })
+        .from(agents)
+        .where(and(eq(agents.companyId, companyId), eq(agents.id, agent.agentId)));
+      // A draft can carry an instruction, so an agent with no code access must not reach the push through this tool.
+      if (caller?.harness?.config.codeAccess !== true) throw new ForbiddenError(say.noCodeAccess);
       if (agent.taskId !== task.id) throw new ForbiddenError(say.otherTask);
       if (!task.repositoryId) throw refusal(say.noRepository);
       if (!task.workProductId) throw refusal(say.noWorkProduct);

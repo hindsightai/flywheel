@@ -12,8 +12,8 @@ export const TOOL_PREFIX = "hos_";
  * every call, and an agent that sees it uses it. The Editor asked for GitHub with `request_access`, was refused for a
  * missing claim, and spent its run on the refusal.
  */
-export const toolsFor = (env: Pick<AgentMcpEnv, "claims">, options: { includeStubs?: boolean } = {}) => {
-  const tools = options.includeStubs ? CATALOG : liveTools();
+export const toolsFor = (env: Pick<AgentMcpEnv, "claims" | "codeAccess">, options: { includeStubs?: boolean } = {}) => {
+  const tools = (options.includeStubs ? CATALOG : liveTools()).filter((tool) => !tool.needsCodeAccess || env.codeAccess === true);
   const held = env.claims ?? null;
   return held === null ? tools : tools.filter((tool) => tool.claims.every((claim) => held.includes(claim)));
 };

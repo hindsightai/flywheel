@@ -131,6 +131,19 @@ describe("a stage the server moves a work product out of", () => {
   });
 });
 
+describe("the tool offer", () => {
+  it("tells the tool server that an agent can change code", async () => {
+    await drive();
+    expect(ctx.fakeAdapter.calls[0]!.env.HOS_AGENT_CODE_ACCESS).toBe("1");
+  });
+
+  it("offers nothing to an agent with no code access", async () => {
+    await ctx.db.update(agents).set({ harness: { kind: "fake", config: {} } }).where(eq(agents.id, setup.engineer.id));
+    await drive();
+    expect(ctx.fakeAdapter.calls[0]!.env.HOS_AGENT_CODE_ACCESS).toBeUndefined();
+  });
+});
+
 describe("the executor prepares the clone", () => {
   const SESSION = "01a1b189-3c24-4407-8aaa-e6a0e62d3e7c";
   const repoDir = () => join(agentWorkDir({ instanceDir, companyId: setup.company.id, taskId: `wp-${setup.workProduct.id}` }), "repo");
@@ -177,6 +190,7 @@ describe("the executor prepares the clone", () => {
   });
 
   it("makes no clone for an agent with no codeAccess, even with a repository", async () => {
+    await ctx.db.update(agents).set({ harness: { kind: "fake", config: {} } }).where(eq(agents.id, setup.engineer.id));
     await drive();
     expect(ctx.fakeAdapter.calls[0]!.defaultCwd).toBe(taskDir(setup.task.id));
     expect(existsSync(repoDir())).toBe(false);
@@ -228,6 +242,7 @@ describe("the executor prepares the clone", () => {
   });
 
   it("still offers a session with a null directory to a run with no clone", async () => {
+    await ctx.db.update(agents).set({ harness: { kind: "fake", config: {} } }).where(eq(agents.id, setup.engineer.id));
     await ctx.db.insert(agentTaskSessions).values({ agentId: setup.engineer.id, taskId: setup.task.id, companyId: setup.company.id, harness: "fake", sessionId: SESSION, cwd: null });
     await drive();
     expect(ctx.fakeAdapter.calls[0]!.session).toMatchObject({ id: SESSION, cwd: null });

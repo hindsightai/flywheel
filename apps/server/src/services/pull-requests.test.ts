@@ -2,7 +2,7 @@ import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
-import { agentWakeupRequests, pullRequests, runLogs, runEvents, tasks } from "@hindsight-os/db";
+import { agents, agentWakeupRequests, pullRequests, runLogs, runEvents, tasks } from "@hindsight-os/db";
 import type { AgentPullRequest, PullRequestSummary, PullRequestView } from "@hindsight-os/shared";
 import { aClone, aCodeRepository, aCodeWorkProduct, commitIn, git, nameRepository, type CodeRepository } from "../test/code-repository";
 import { aSandboxEnvironment, boundAgent, createTask, hireAgent, startRun } from "../test/fixtures";
@@ -44,6 +44,16 @@ const message = async (res: Response) => ((await res.json()) as { error: { messa
 const remoteTip = () => git(repository.remote, "rev-parse", `refs/heads/${branchOf(setup.workProduct.id)}`).trim();
 
 describe("open_pull_request refuses", () => {
+  it("an assigned agent with no code access, with 403, before any push", async () => {
+    commitIn(clone, "page.md");
+    await ctx.db.update(agents).set({ harness: { kind: "fake", config: {} } }).where(eq(agents.id, setup.engineer.id));
+    const res = await open();
+    expect(res.status).toBe(403);
+    expect(await message(res)).toContain("cannot change code");
+    expect(await rowOf()).toBeNull();
+    expect(ctx.fakeGithub.minted).toHaveLength(0);
+  });
+
   it("a task with no repository, with 422", async () => {
     await nameRepository(ctx, setup.task.id, null);
     const res = await open();

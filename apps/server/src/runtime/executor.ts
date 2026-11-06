@@ -184,6 +184,8 @@ export function createExecutor(deps: ExecutorDeps) {
         HOS_AGENT_ID: agent.id,
         // The tool server offers only the tools these claims allow, so an agent is never handed a tool it is refused.
         HOS_AGENT_CLAIMS: (await grantedClaims(db, run.companyId, agent)).join(","),
+        // The tool server offers the pull request tools only to an agent that can change code.
+        ...(agent.harness?.config.codeAccess === true ? { HOS_AGENT_CODE_ACCESS: "1" } : {}),
         HOS_RUN_ID: runId,
         ...(run.taskId ? { HOS_TASK_ID: run.taskId } : {}),
         HOS_WAKE_REASON: run.invocationSource,

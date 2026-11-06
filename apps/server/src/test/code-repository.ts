@@ -78,6 +78,7 @@ export const aClone = (ctx: { instanceDir: string }, companyId: string, workProd
 export async function aCodeWorkProduct(ctx: TestContext, title = "A page") {
   const company = (await createCompany(ctx)) as { id: string; slug: string };
   const engineer = (await hireAgent(ctx, company.id, { name: "Engineer", title: "E", harness: { kind: "fake", config: {} } })) as { id: string; name: string; apiKey: { token: string } };
+  await giveCodeAccess(ctx, engineer.id);
   const team = await createTeam(ctx, company.id, { name: "Site", slug: "site-team", agentIds: [engineer.id] });
   const made = await createBusinessFunction(ctx, company.id, { teamId: team.id, name: "Site", slug: "site", deliverableTypes: [{ key: "page", label: "Page", isDeliverable: true, fields: [] }] });
   const typeId = made.deliverableTypes[0]!.id;
