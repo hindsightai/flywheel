@@ -327,7 +327,8 @@ export const PendingConnectCreate = z
      * slash and drops tabs and newlines, so the path has no backslash, no space and no control character, and no
      * slash after the first one.
      */
-    returnPath: z.string().max(500).regex(/^\/(?![\/\\])[^\\\x00-\x20]*$/, "A path in this app"),
+    // eslint-disable-next-line no-control-regex -- the control characters are what this refuses.
+    returnPath: z.string().max(500).regex(/^\/(?![/\\])[^\\\x00-\x20]*$/, "A path in this app"),
   })
   .meta({ id: "PendingConnectCreate" });
 export type PendingConnectCreate = z.infer<typeof PendingConnectCreate>;

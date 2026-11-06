@@ -50,6 +50,6 @@ export default [
     languageOptions: { globals: { ...globals.browser } },
   },
   {
-    ignores: ["**/node_modules/", "**/dist/", "**/.next*/", "**/coverage/", ".superpowers/", ".worktrees/"],
+    ignores: ["**/node_modules/", "**/dist/", "**/.next*/", "**/coverage/", ".superpowers/", ".worktrees/", ".claude/"],
   },
 ];
