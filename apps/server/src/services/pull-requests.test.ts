@@ -108,6 +108,15 @@ describe("what get_pull_request shows", () => {
     expect(body.comments.map((c) => c.body)).toEqual([`${EXTERNAL_BODY_NOTE}\n\nA person's words.`]);
   });
 
+  it("I4: leaves out a linked account that GitHub calls a bot", async () => {
+    commitIn(clone, "page.md");
+    expect((await open()).status).toBe(200);
+    await linkGithubPerson(ctx, setup.company.id, repository, "7", "dana");
+    ctx.fakeGithub.issueComments.push({ id: "2", body: "From a bot.", authorLogin: "dana", authorId: "7", authorType: "Bot", createdAt: "2026-11-06T00:02:00Z" });
+    const body = (await (await readTool()).json()) as AgentPullRequest;
+    expect(body.comments).toEqual([]);
+  });
+
   it("I3: open_pull_request gives no preview address, and the read marks it", async () => {
     commitIn(clone, "page.md");
     expect((await open()).status).toBe(200);
