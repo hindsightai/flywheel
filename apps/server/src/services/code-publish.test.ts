@@ -25,7 +25,7 @@ describe("the server pushes an agent's branch", () => {
   let repo: string;
   let branch: string;
 
-  const publish = (lastPushedSha: string | null) => publishBranch({ instanceDir, companyId, workProductId, repo, repository, lastPushedSha });
+  const publish = (lastPushedSha: string | null, beforePush?: () => Promise<void> | void) => publishBranch({ instanceDir, companyId, workProductId, repo, repository, lastPushedSha, ...(beforePush ? { beforePush } : {}) });
   const commit = (file: string, text = "agent\n") => {
     writeFileSync(join(repo, file), text);
     git(repo, "add", file);
@@ -45,6 +45,17 @@ describe("the server pushes an agent's branch", () => {
     git(person, "push", "-q", "origin", branch);
   }
 
+  /** A person creates the branch on the remote, from a commit of their own. */
+  function personCreatesBranch(): void {
+    const person = mkdtempSync(join(tmp, "creator-"));
+    git(person, "clone", "-q", remote, person);
+    git(person, "checkout", "-q", "-b", branch);
+    writeFileSync(join(person, "first.txt"), "by a person\n");
+    git(person, "add", "first.txt");
+    git(person, "commit", "-q", "-m", "person starts the branch");
+    git(person, "push", "-q", "origin", branch);
+  }
+
   function hook(name: string, script: string): string {
     const path = join(remote, "hooks", name);
     mkdirSync(join(remote, "hooks"), { recursive: true });
@@ -56,7 +67,8 @@ describe("the server pushes an agent's branch", () => {
   beforeEach(async () => {
     tmp = mkdtempSync(join(tmpdir(), "hos-pubtest-"));
     instanceDir = join(tmp, "instance");
-    remote = join(tmp, "remote.git");
+    // The name holds "workflow", and git prints the URL in every message. A match on that word alone is a fault.
+    remote = join(tmp, "workflow-tools.git");
     git(tmp, "init", "-q", "--bare", "-b", "main", remote);
     const seed = join(tmp, "seed");
     mkdirSync(seed);
@@ -65,7 +77,7 @@ describe("the server pushes an agent's branch", () => {
     git(seed, "add", ".");
     git(seed, "commit", "-q", "-m", "first");
     git(seed, "push", "-q", remote, "main");
-    repository = { owner: "acme", name: "app", defaultBranch: "main", url: remote };
+    repository = { owner: "acme", name: "workflow-tools", defaultBranch: "main", url: remote };
     const prepared = await prepareClone({ instanceDir, companyId, workProductId, agentName: "Coder", repository });
     repo = prepared.cwd;
     branch = prepared.branch;
@@ -147,6 +159,65 @@ describe("the server pushes an agent's branch", () => {
     const result = await publish(null);
     expect(remoteTip()).toBe(result.sha);
     expect(git(decoy, "branch", "--list").trim()).toBe("");
+  });
+
+  it("fails with PublishConflict when a person's commit lands after the update, and that commit stays", async () => {
+    commit("a.txt");
+    const first = await publish(null);
+    commit("b.txt");
+    let personTip = "";
+    await expect(
+      publish(first.sha, () => {
+        personCommits("person.txt");
+        personTip = remoteTip();
+      }),
+    ).rejects.toBeInstanceOf(PublishConflict);
+    expect(remoteTip()).toBe(personTip);
+    expect(git(remote, "log", "--format=%s", `refs/heads/${branch}`)).toContain("person adds person.txt");
+  });
+
+  it("fails with PublishConflict, not WorkflowChangeRefused, for a stale lease in a repository named workflow-tools", async () => {
+    commit("a.txt");
+    const error = await publish(null, () => personCreatesBranch()).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(PublishConflict);
+    expect(error).not.toBeInstanceOf(WorkflowChangeRefused);
+  });
+
+  it("runs no hook of the mirror during a publish", async () => {
+    commit("a.txt");
+    await publish(null);
+    const seen = join(tmp, "hook-env.txt");
+    const hooks = join(mirrorPath(instanceDir, companyId, repository), "hooks");
+    mkdirSync(hooks, { recursive: true });
+    for (const name of ["reference-transaction", "post-update"]) {
+      writeFileSync(join(hooks, name), `#!/bin/sh\nenv > "${seen}"\n`);
+      chmodSync(join(hooks, name), 0o755);
+    }
+    // A new branch on the remote makes the next update write a ref in the mirror, which is when a hook would run.
+    git(remote, "branch", "extra", "main");
+    commit("b.txt");
+    await publish(git(remote, "rev-parse", `refs/heads/${branch}`).trim());
+    expect(existsSync(seen)).toBe(false);
+  });
+
+  it("publishes a commit even when the clone's origin/main is forged to hide it", async () => {
+    commit("a.txt");
+    git(repo, "update-ref", "refs/remotes/origin/main", "HEAD");
+    const result = await publish(null);
+    expect(remoteTip()).toBe(result.sha);
+  });
+
+  it("publishes when the default branch moved on the remote after the clone was made", async () => {
+    commit("a.txt");
+    const person = mkdtempSync(join(tmp, "mover-"));
+    git(person, "clone", "-q", remote, person);
+    writeFileSync(join(person, "m.txt"), "moved\n");
+    git(person, "add", "m.txt");
+    git(person, "commit", "-q", "-m", "main moves");
+    git(person, "push", "-q", "origin", "main");
+    const result = await publish(null);
+    expect(remoteTip()).toBe(result.sha);
+    expect(git(remote, "rev-list", "--count", "main").trim()).toBe("2");
   });
 
   it("fails with NothingToPublish when the clone has no commit beyond the default branch", async () => {

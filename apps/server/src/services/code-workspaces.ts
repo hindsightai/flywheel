@@ -24,34 +24,103 @@ export const branchOf = (workProductId: string): string => `hos/wp-${workProduct
 
 const cloneRoot = (instanceDir: string | undefined, companyId: string, workProductId: string): string => agentWorkDir({ instanceDir, companyId, taskId: `wp-${workProductId}` });
 
-/** One server holds one lock per mirror. Several replicas need a database lock, and that work comes with the cloud. */
-const locks = new Map<string, Promise<unknown>>();
-export function withMirrorLock<T>(path: string, work: () => Promise<T>): Promise<T> {
-  const next = (locks.get(path) ?? Promise.resolve()).catch(() => undefined).then(work);
-  locks.set(path, next);
-  return next;
+/**
+ * One server holds these locks. Several replicas need a database lock, and that work comes with the cloud.
+ * A lock never covers a network call. The mirror lock covers local steps on the mirror only. The clone lock covers one
+ * work product's clone. A clone step may take the mirror lock. A mirror step takes no other lock, so they cannot deadlock.
+ */
+const tails = new Map<string, Promise<unknown>>();
+function serialize<T>(key: string, work: () => Promise<T>): Promise<T> {
+  const run = (tails.get(key) ?? Promise.resolve()).catch(() => undefined).then(work);
+  const tail = run.catch(() => undefined);
+  tails.set(key, tail);
+  void tail.then(() => {
+    if (tails.get(key) === tail) tails.delete(key);
+  });
+  return run;
+}
+export const withMirrorLock = <T>(path: string, work: () => Promise<T>): Promise<T> => serialize(`mirror:${path}`, work);
+const withCloneLock = <T>(root: string, work: () => Promise<T>): Promise<T> => serialize(`clone:${root}`, work);
+
+/** A mirror command names its git directory. Git then never looks for a repository around the mirror. */
+export const inMirror = (mirror: string, ...args: string[]): string[] => [`--git-dir=${mirror}`, ...args];
+
+/** Reads `<sha> <ref>` lines into a map. */
+function parseRefs(text: string, separator: string): Map<string, string> {
+  const refs = new Map<string, string>();
+  for (const line of text.split("\n")) {
+    const at = line.indexOf(separator);
+    if (at > 0) refs.set(line.slice(at + 1), line.slice(0, at));
+  }
+  return refs;
+}
+
+const sameRefs = (a: ReadonlyMap<string, string>, b: ReadonlyMap<string, string>): boolean => a.size === b.size && [...a].every(([ref, sha]) => b.get(ref) === sha);
+
+const localHeads = async (gitDir: string): Promise<Map<string, string>> =>
+  parseRefs((await runGit(inMirror(gitDir, "for-each-ref", "--format=%(objectname) %(refname)", "refs/heads"), { cwd: gitDir })).stdout, " ");
+
+/** A crash or an agent can leave a directory with no repository in it. Such a directory is removed and made again. */
+async function ensureMirror(mirror: string): Promise<void> {
+  if (existsSync(join(mirror, "HEAD"))) return;
+  rmSync(mirror, { recursive: true, force: true });
+  mkdirSync(mirror, { recursive: true, mode: 0o700 });
+  await runGit(["init", "-q", "--bare", mirror], { cwd: mirror });
+}
+
+export interface MirrorState {
+  /** The commit of the default branch, as the temporary repository read it from the remote. */
+  defaultSha: string;
+  /** Every branch of the remote, as the temporary repository read it. Keys are full ref names. */
+  heads: ReadonlyMap<string, string>;
 }
 
 /**
- * Brings the mirror up to date. Call it inside the mirror's lock.
+ * Brings the mirror up to date with the remote.
  *
  * An agent's shell can write the mirror's config, and an `insteadOf` there sends a token to any address. So the token
- * goes only to a new bare repository. The mirror then fetches from that repository, with no token.
+ * goes only to a new temporary bare repository. The mirror then fetches from that repository with no token. This stops
+ * a mistake and a planted config. It does not stop a process of the same user that races the temporary repository.
+ *
+ * The network calls run with no lock. The temporary repository reads the mirror's objects through `alternates`, so only
+ * new objects cross the network. Git reads the mirror's config and runs `for-each-ref` there to list the refs it
+ * already has, and that step has no token in a config file. It receives the token in its environment, like every
+ * call that has a token. The mirror lock covers the local steps only.
+ *
+ * The return value comes from the temporary repository. The mirror is not a source of truth, because an agent can
+ * move its refs. Callers check what they use against the return value.
  */
-export async function updateMirror(mirror: string, url: string, token: string | undefined): Promise<void> {
-  if (!existsSync(mirror)) {
-    mkdirSync(mirror, { recursive: true, mode: 0o700 });
-    await runGit(["init", "-q", "--bare", mirror], { cwd: mirror });
-  }
+export async function updateMirror(mirror: string, url: string, token: string | undefined, defaultBranch: string): Promise<MirrorState> {
+  const mirrorHeads = await withMirrorLock(mirror, async () => {
+    await ensureMirror(mirror);
+    return localHeads(mirror);
+  });
   const work = mkdtempSync(join(tmpdir(), "hos-fetch-"));
   try {
+    const auth = token ? { token } : {};
     await runGit(["init", "-q", "--bare", work], { cwd: work });
-    await runGit(["fetch", "-q", url, "+refs/heads/*:refs/heads/*"], { cwd: work, ...(token ? { token } : {}) });
-    await runGit(["fetch", "-q", "--prune", work, "+refs/heads/*:refs/heads/*"], { cwd: mirror });
+    const listed = await runGit(inMirror(work, "ls-remote", "--heads", url), { cwd: work, ...auth });
+    const remoteHeads = parseRefs(listed.stdout, "\t");
+    const defaultRef = `refs/heads/${defaultBranch}`;
+    if (sameRefs(remoteHeads, mirrorHeads)) {
+      const defaultSha = remoteHeads.get(defaultRef);
+      if (!defaultSha) throw new Error(`The remote has no branch ${defaultBranch}`);
+      return { defaultSha, heads: remoteHeads };
+    }
+    writeFileSync(join(work, "objects", "info", "alternates"), `${join(mirror, "objects")}\n`);
+    await runGit(inMirror(work, "fetch", "-q", url, "+refs/heads/*:refs/heads/*"), { cwd: work, ...auth });
+    const heads = await localHeads(work);
+    const defaultSha = heads.get(defaultRef);
+    if (!defaultSha) throw new Error(`The remote has no branch ${defaultBranch}`);
+    await withMirrorLock(mirror, () => runGit(inMirror(mirror, "fetch", "-q", "--prune", work, "+refs/heads/*:refs/heads/*"), { cwd: mirror }));
+    return { defaultSha, heads };
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
 }
+
+/** The mirror's default branch moved after the update. An agent or a hook moved it. */
+export class MirrorMismatch extends Error {}
 
 export interface PrepareInput {
   instanceDir: string | undefined;
@@ -60,41 +129,59 @@ export interface PrepareInput {
   agentName: string;
   repository: RepositoryRef;
   token?: string;
+  /** A test seam. It runs after the mirror update and before the checks. */
+  afterMirrorUpdate?: () => Promise<void> | void;
 }
 
-/** The directory the run works in. A later run keeps the files, because the last run may have left work. */
-export async function prepareClone(input: PrepareInput): Promise<{ cwd: string; branch: string }> {
+const revParse = async (cwd: string, ref: string): Promise<string> => (await runGit(["rev-parse", "--verify", "-q", ref], { cwd })).stdout.trim();
+const mirrorRef = async (mirror: string, ref: string): Promise<string> =>
+  (await runGit(inMirror(mirror, "rev-parse", "--verify", "-q", ref), { cwd: mirror }).catch(() => ({ stdout: "" }))).stdout.trim();
+
+/**
+ * The directory the run works in. A later run keeps the files, because the last run may have left work.
+ * One work product prepares one clone at a time.
+ */
+export function prepareClone(input: PrepareInput): Promise<{ cwd: string; branch: string }> {
   const root = cloneRoot(input.instanceDir, input.companyId, input.workProductId);
-  const repo = join(root, "repo");
-  const git = join(root, "git");
-  const ready = join(root, ".clone-ready");
-  const branch = branchOf(input.workProductId);
-  const mirror = mirrorPath(input.instanceDir, input.companyId, input.repository);
-  await withMirrorLock(mirror, () => updateMirror(mirror, input.repository.url, input.token));
-  if (existsSync(ready)) {
-    await runGit(["fetch", "-q", "origin", input.repository.defaultBranch], { cwd: repo });
+  return withCloneLock(root, async () => {
+    const repo = join(root, "repo");
+    const git = join(root, "git");
+    const ready = join(root, ".clone-ready");
+    const branch = branchOf(input.workProductId);
+    const defaultBranch = input.repository.defaultBranch;
+    const mirror = mirrorPath(input.instanceDir, input.companyId, input.repository);
+    const { defaultSha } = await updateMirror(mirror, input.repository.url, input.token, defaultBranch);
+    await input.afterMirrorUpdate?.();
+    if ((await mirrorRef(mirror, `refs/heads/${defaultBranch}`)) !== defaultSha) throw new MirrorMismatch();
+    if (existsSync(ready)) {
+      await runGit(["fetch", "-q", "origin", defaultBranch], { cwd: repo });
+      if ((await revParse(repo, "FETCH_HEAD")) !== defaultSha) throw new MirrorMismatch();
+      return { cwd: repo, branch };
+    }
+    // A prepare that stopped halfway left no marker. Start again.
+    rmSync(repo, { recursive: true, force: true });
+    rmSync(git, { recursive: true, force: true });
+    mkdirSync(root, { recursive: true, mode: 0o700 });
+    await runGit(["clone", "-q", "--no-hardlinks", "--single-branch", "--branch", defaultBranch, `--separate-git-dir=${git}`, mirror, repo], { cwd: root });
+    if ((await revParse(repo, "HEAD")) !== defaultSha) throw new MirrorMismatch();
+    const remote = await runGit(["ls-remote", "--heads", "origin", branch], { cwd: repo });
+    if (remote.stdout.trim()) {
+      await runGit(["fetch", "-q", "origin", `${branch}:${branch}`], { cwd: repo });
+      await runGit(["checkout", "-q", branch], { cwd: repo });
+    } else {
+      await runGit(["checkout", "-q", "-b", branch], { cwd: repo });
+    }
+    await runGit(["config", "user.name", input.agentName], { cwd: repo });
+    await runGit(["config", "user.email", "agent@hindsight-os.invalid"], { cwd: repo });
+    // Only the server pushes. A plain `git push` in the clone fails at once. This stops a mistake. Section 9 of the spec says what it does not stop.
+    await runGit(["remote", "set-url", "--push", "origin", "no-push://the-server-pushes"], { cwd: repo });
+    writeFileSync(ready, "");
     return { cwd: repo, branch };
-  }
-  // A prepare that stopped halfway left no marker. Start again.
-  rmSync(repo, { recursive: true, force: true });
-  rmSync(git, { recursive: true, force: true });
-  mkdirSync(root, { recursive: true, mode: 0o700 });
-  await runGit(["clone", "-q", "--no-hardlinks", "--single-branch", "--branch", input.repository.defaultBranch, `--separate-git-dir=${git}`, mirror, repo], { cwd: root });
-  const remote = await runGit(["ls-remote", "--heads", "origin", branch], { cwd: repo });
-  if (remote.stdout.trim()) {
-    await runGit(["fetch", "-q", "origin", `${branch}:${branch}`], { cwd: repo });
-    await runGit(["checkout", "-q", branch], { cwd: repo });
-  } else {
-    await runGit(["checkout", "-q", "-b", branch], { cwd: repo });
-  }
-  await runGit(["config", "user.name", input.agentName], { cwd: repo });
-  await runGit(["config", "user.email", "agent@hindsight-os.invalid"], { cwd: repo });
-  // Only the server pushes. A plain `git push` in the clone fails at once. This stops a mistake. Section 9 of the spec says what it does not stop.
-  await runGit(["remote", "set-url", "--push", "origin", "no-push://the-server-pushes"], { cwd: repo });
-  writeFileSync(ready, "");
-  return { cwd: repo, branch };
+  });
 }
 
-export function removeClone(input: { instanceDir: string | undefined; companyId: string; workProductId: string }): void {
-  rmSync(cloneRoot(input.instanceDir, input.companyId, input.workProductId), { recursive: true, force: true });
+/** Waits for a prepare of the same work product to finish. */
+export function removeClone(input: { instanceDir: string | undefined; companyId: string; workProductId: string }): Promise<void> {
+  const root = cloneRoot(input.instanceDir, input.companyId, input.workProductId);
+  return withCloneLock(root, async () => rmSync(root, { recursive: true, force: true }));
 }

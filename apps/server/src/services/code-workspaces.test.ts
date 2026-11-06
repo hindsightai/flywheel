@@ -1,10 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { agentWorkDir } from "../runtime/workdir";
-import { branchOf, mirrorPath, prepareClone, removeClone, type RepositoryRef } from "./code-workspaces";
+import { MirrorMismatch, branchOf, mirrorPath, prepareClone, removeClone, type PrepareInput, type RepositoryRef } from "./code-workspaces";
 
 const identity = { GIT_AUTHOR_NAME: "Test", GIT_AUTHOR_EMAIL: "test@example.invalid", GIT_COMMITTER_NAME: "Test", GIT_COMMITTER_EMAIL: "test@example.invalid" };
 
@@ -22,8 +22,8 @@ describe("a clone for each work product", () => {
   let remote: string;
   let repository: RepositoryRef;
 
-  const prepare = (extra: { workProductId?: string; token?: string; repository?: RepositoryRef } = {}) =>
-    prepareClone({ instanceDir, companyId, workProductId: extra.workProductId ?? workProductId, agentName: "Coder", repository: extra.repository ?? repository, ...(extra.token ? { token: extra.token } : {}) });
+  const prepare = (extra: { workProductId?: string; token?: string; repository?: RepositoryRef; afterMirrorUpdate?: PrepareInput["afterMirrorUpdate"] } = {}) =>
+    prepareClone({ instanceDir, companyId, workProductId: extra.workProductId ?? workProductId, agentName: "Coder", repository: extra.repository ?? repository, ...(extra.token ? { token: extra.token } : {}), ...(extra.afterMirrorUpdate ? { afterMirrorUpdate: extra.afterMirrorUpdate } : {}) });
 
   /** Adds a commit to a branch of the remote the way a person does: from a clone of their own. */
   function personCommits(branch: string, file: string): void {
@@ -120,7 +120,7 @@ describe("a clone for each work product", () => {
   it("deletes repo, git and the marker in removeClone, and keeps the mirror", async () => {
     const { cwd } = await prepare();
     const root = agentWorkDir({ instanceDir, companyId, taskId: `wp-${workProductId}` });
-    removeClone({ instanceDir, companyId, workProductId });
+    await removeClone({ instanceDir, companyId, workProductId });
     expect(existsSync(cwd)).toBe(false);
     expect(existsSync(join(root, "git"))).toBe(false);
     expect(existsSync(join(root, ".clone-ready"))).toBe(false);
@@ -130,6 +130,87 @@ describe("a clone for each work product", () => {
   it("refuses a repository name that is not a safe path segment", () => {
     expect(() => mirrorPath(instanceDir, companyId, { owner: "..", name: "app" })).toThrow();
     expect(() => mirrorPath(instanceDir, companyId, { owner: "acme", name: "a/b" })).toThrow();
+  });
+
+  it("lets three prepares at once for one work product all succeed", async () => {
+    const results = await Promise.all([prepare(), prepare(), prepare()]);
+    expect(new Set(results.map((r) => r.cwd)).size).toBe(1);
+    expect(existsSync(join(results[0]!.cwd, "README.md"))).toBe(true);
+  });
+
+  it("waits for a prepare before it removes the clone", async () => {
+    const pending = prepare();
+    await removeClone({ instanceDir, companyId, workProductId });
+    await pending;
+    expect(existsSync(join(agentWorkDir({ instanceDir, companyId, taskId: `wp-${workProductId}` }), "repo"))).toBe(false);
+  });
+
+  it("removes a branch from the mirror when the remote deletes it", async () => {
+    personCommits("hos/other", "other.txt");
+    await prepare();
+    const mirror = mirrorPath(instanceDir, companyId, repository);
+    expect(git(mirror, "branch", "--list").includes("hos/other")).toBe(true);
+    git(remote, "branch", "-D", "hos/other");
+    await prepare();
+    expect(git(mirror, "branch", "--list").includes("hos/other")).toBe(false);
+  });
+
+  it("runs no hook of the mirror, so the hook sees no token and no config value", async () => {
+    await prepare();
+    const mirror = mirrorPath(instanceDir, companyId, repository);
+    const seen = join(tmp, "hook-env.txt");
+    const hooks = join(mirror, "hooks");
+    mkdirSync(hooks, { recursive: true });
+    const script = `#!/bin/sh\nenv > "${seen}"\n`;
+    for (const name of ["reference-transaction", "post-update", "pre-auto-gc"]) {
+      writeFileSync(join(hooks, name), script);
+      chmodSync(join(hooks, name), 0o755);
+    }
+    // A config value that points git at another hooks directory must not win either.
+    const other = join(tmp, "other-hooks");
+    mkdirSync(other);
+    writeFileSync(join(other, "reference-transaction"), script);
+    chmodSync(join(other, "reference-transaction"), 0o755);
+    appendFileSync(join(mirror, "config"), `[core]\n\thooksPath = ${other}\n`);
+    personCommits("hos/new", "new.txt");
+    await prepare({ token: "secret-token" }).catch(() => undefined);
+    expect(existsSync(seen)).toBe(false);
+  });
+
+  it("keeps the branches of an outer repository when the mirror directory holds no repository", async () => {
+    const outer = join(tmp, "outer");
+    mkdirSync(outer);
+    git(outer, "init", "-q", "-b", "main");
+    writeFileSync(join(outer, "f"), "f\n");
+    git(outer, "add", "f");
+    git(outer, "commit", "-q", "-m", "outer");
+    git(outer, "branch", "keep-me");
+    instanceDir = join(outer, "instance");
+    mkdirSync(mirrorPath(instanceDir, companyId, repository), { recursive: true });
+    const { cwd } = await prepare();
+    expect(existsSync(join(cwd, "README.md"))).toBe(true);
+    expect(git(outer, "branch", "--list").replace(/[* ]/g, "").split("\n").filter(Boolean).sort()).toEqual(["keep-me", "main"]);
+    expect(existsSync(join(mirrorPath(instanceDir, companyId, repository), "HEAD"))).toBe(true);
+  });
+
+  describe("when the mirror's default branch moves after the update", () => {
+    /** Writes a commit into the mirror and moves its main there, with a plain update-ref. */
+    const forge = (): void => {
+      const mirror = mirrorPath(instanceDir, companyId, repository);
+      const tree = git(mirror, "mktree").trim();
+      const parent = git(mirror, "rev-parse", "refs/heads/main").trim();
+      const forged = git(mirror, "commit-tree", tree, "-p", parent, "-m", "backdoor").trim();
+      git(mirror, "update-ref", "refs/heads/main", forged);
+    };
+
+    it("throws MirrorMismatch before it makes a new clone", async () => {
+      await expect(prepare({ afterMirrorUpdate: forge })).rejects.toBeInstanceOf(MirrorMismatch);
+    });
+
+    it("throws MirrorMismatch for a clone that exists", async () => {
+      await prepare();
+      await expect(prepare({ afterMirrorUpdate: forge })).rejects.toBeInstanceOf(MirrorMismatch);
+    });
   });
 
   describe("with an insteadOf planted in the mirror", () => {
