@@ -4,9 +4,9 @@ import type { EnvironmentConfigField, SandboxProviderCapabilities } from "@hinds
 import { createRelayLauncher, type BrowserEndpoint, type BrowserLaunchOptions } from "../../services/browser-launcher";
 import type { LeasePolicy, ProviderContext, ProviderExecRequest, ProviderExecResult, ProviderLease, ProviderLeaseRef, ProviderProbe, SandboxProviderModule } from "../contract";
 import { buildRemoteScript } from "../shell";
-// Nothing the cluster says is printed, stored or returned without passing through `sanitize`. The token is never
-// in a body, so it cannot normally be in a message — but a cluster that echoed a header, or an operator who put a
-// credential in a URL, would otherwise put one in a lease row the operator's page renders.
+// The cluster's sentences and each pod log pass through `sanitize`, which removes exact values only. A refused
+// Secret create is the exception: its message is dropped, because that request carries the script. A cluster that
+// echoed a header, or an operator who put a credential in a URL, would otherwise put one in a lease row.
 import { sanitize } from "./redact";
 
 /**
@@ -31,6 +31,10 @@ export const KUBERNETES_BROWSER_PORT = 9222;
 const DEFAULT_CPU = "500m";
 const DEFAULT_MEMORY = "1Gi";
 const DEFAULT_JOB_TTL_SECONDS = 900;
+/** The cluster can remove a finished Job after this time. The provider needs the pod and its log before that happens. */
+const MIN_JOB_TTL_SECONDS = 60;
+/** The kubelet stops the pod this long after SIGTERM. A command has no use for a long shutdown. */
+const TERMINATION_GRACE_SECONDS = 5;
 /**
  * Added to the command's own ceiling to make `activeDeadlineSeconds`. That clock starts when the **Job** starts,
  * not when the container does, so it covers admission, scheduling, a cluster autoscaler bringing a node up and
@@ -117,7 +121,7 @@ export const KUBERNETES_CONFIG_FIELDS: EnvironmentConfigField[] = [
   { key: "imagePullSecrets", label: "Image pull secrets", kind: "stringList", required: false, hint: "Names of secrets that already exist in the namespace." },
   { key: "cpu", label: "CPU", kind: "text", required: false, default: DEFAULT_CPU, hint: "A Kubernetes quantity, asked for and capped at the same value." },
   { key: "memory", label: "Memory", kind: "text", required: false, default: DEFAULT_MEMORY, hint: "A Kubernetes quantity, asked for and capped at the same value." },
-  { key: "jobTtlSeconds", label: "Keep a finished Job for (seconds)", kind: "number", required: false, default: DEFAULT_JOB_TTL_SECONDS, hint: "The backstop for a delete that did not happen." },
+  { key: "jobTtlSeconds", label: "Keep a finished Job for (seconds)", kind: "number", required: false, default: DEFAULT_JOB_TTL_SECONDS, hint: "The backstop for a delete that did not happen. 60 or more." },
   {
     key: "startupBudgetSeconds",
     label: "Startup budget (seconds)",
@@ -448,6 +452,7 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
           metadata: { labels: { ...labels, [ROLE_LABEL]: "agent" } },
           spec: {
             restartPolicy: "Never",
+            terminationGracePeriodSeconds: TERMINATION_GRACE_SECONDS,
             ...(settings.serviceAccountName === null ? {} : { serviceAccountName: settings.serviceAccountName }),
             ...(settings.imagePullSecrets.length === 0 ? {} : { imagePullSecrets: settings.imagePullSecrets.map((n) => ({ name: n })) }),
             ...(settings.runtimeClassName === null ? {} : { runtimeClassName: settings.runtimeClassName }),
@@ -501,11 +506,13 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
     else if (!DNS_LABEL.test(namespace) || namespace.length > 63) errors.push("Namespace must be lowercase letters, digits and dashes.");
     if (secretKeyOf(config.token) === null) errors.push("Service Account token is required.");
     if (text(config.image) === null) errors.push("Image is required.");
-    for (const key of ["jobTtlSeconds", "startupBudgetSeconds"] as const) {
-      const value = config[key];
-      if (value !== undefined && (typeof value !== "number" || !Number.isFinite(value) || value < 0)) {
-        errors.push(`${key === "jobTtlSeconds" ? "Keep a finished Job for" : "Startup budget"} must be a whole number of seconds, zero or more.`);
-      }
+    const ttl = config.jobTtlSeconds;
+    if (ttl !== undefined && (typeof ttl !== "number" || !Number.isFinite(ttl) || ttl < MIN_JOB_TTL_SECONDS)) {
+      errors.push(`Keep a finished Job for must be a whole number of seconds, ${MIN_JOB_TTL_SECONDS} or more.`);
+    }
+    const budget = config.startupBudgetSeconds;
+    if (budget !== undefined && (typeof budget !== "number" || !Number.isFinite(budget) || budget < 0)) {
+      errors.push("Startup budget must be a whole number of seconds, zero or more.");
     }
     if (config.imagePullSecrets !== undefined && (!Array.isArray(config.imagePullSecrets) || config.imagePullSecrets.some((entry) => typeof entry !== "string"))) {
       errors.push("Image pull secrets must be a list of names.");
@@ -553,9 +560,12 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
     return { providerLeaseId: id, metadata: { namespace: readSettings(ctx.config).namespace, jobName: id }, expiresAt: null, remoteCwd: KUBERNETES_REMOTE_CWD };
   }
 
+  /** The command's env values and the provider's credentials. Output and every sentence from the cluster lose these. */
+  const outputRedactionOf = (ctx: ProviderContext, request: ProviderExecRequest): Record<string, string> => ({ ...Object.fromEntries(Object.entries(request.env).map(([key, value]) => [`env:${key}`, value])), ...ctx.credentials });
+
   async function exec(ctx: ProviderContext, lease: ProviderLeaseRef, request: ProviderExecRequest): Promise<ProviderExecResult> {
     // The sentences below use their own redaction. This one covers an error that nothing below expected, such as a thrown fetch.
-    const redactThrown = { ...Object.fromEntries(Object.entries(request.env).map(([key, value]) => [`env:${key}`, value])), ...ctx.credentials };
+    const redactThrown = { ...Object.fromEntries(request.args.map((value, i) => [`arg:${i}`, value])), ...outputRedactionOf(ctx, request) };
     try {
       return await execCommand(ctx, lease, request);
     } catch (err) {
@@ -595,8 +605,7 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
       "script:encoded": Buffer.from(script, "utf8").toString("base64"),
       ...(request.stdin === null ? {} : { "script:stdin": request.stdin }),
       ...Object.fromEntries(request.args.map((value, i) => [`arg:${i}`, value])),
-      ...Object.fromEntries(Object.entries(request.env).map(([key, value]) => [`env:${key}`, value])),
-      ...ctx.credentials,
+      ...outputRedactionOf(ctx, request),
     };
 
     const created = await readJson(ctx, settings, "POST", `/apis/batch/v1/namespaces/${encodeURIComponent(settings.namespace)}/jobs`, manifest(ctx, settings, lease, requested, secretName, cwd, deadlineSeconds));
@@ -624,7 +633,7 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
       secretDeleted = true;
       await deleteScriptSecretQuietly(ctx, settings, secretName, redact);
     };
-    const outputRedact: Record<string, string> = { ...Object.fromEntries(Object.entries(request.env).map(([key, value]) => [`env:${key}`, value])), ...ctx.credentials };
+    const outputRedact = outputRedactionOf(ctx, request);
     const startedAt = Date.now();
     const budgetEndsAt = startedAt + settings.startupBudgetSeconds * 1000;
     const watchUntil = startedAt + (deadlineSeconds + WATCH_GRACE_SECONDS) * 1000;

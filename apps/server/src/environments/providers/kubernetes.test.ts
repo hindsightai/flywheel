@@ -661,6 +661,14 @@ describe("the kubernetes provider's script Secret", () => {
     expect(failure?.message).not.toContain("sa-token-value");
   });
 
+  it("takes an argument's value out of an error that a create throws", async () => {
+    const fetchImpl: KubeFetch = async () => {
+      throw new Error("connect failed long-argument-value");
+    };
+    const failure = await createKubernetesProvider({ fetchImpl, pollMs: 0 }).exec(ctx(), lease, { ...request(), args: ["long-argument-value"] }).then(() => null, (err: Error) => err);
+    expect(failure?.message).toBe("connect failed [redacted]");
+  });
+
   it("a Secret delete that answers 404 is done and writes no warning", async () => {
     const { lines, log } = recordingLog();
     const k = recordedKube({ [`POST ${JOB}`]: [created], [`POST ${SECRETS}`]: [SECRET_CREATED], ...finished, [`DELETE ${SECRETS}/hos-abc-script`]: [{ status: 404, body: { message: "not found" } }] });
@@ -726,6 +734,21 @@ describe("the kubernetes provider's agent pod", () => {
     expect(pod.spec).toMatchObject({ automountServiceAccountToken: false, securityContext: { runAsUser: 1000 } });
     expect(pod.spec.containers[0]!.securityContext).toMatchObject({ readOnlyRootFilesystem: true });
     expect(createKubernetesProvider().configFields.map((f) => f.key).filter((key) => /security|automount|root|privilege|seccomp/i.test(key))).toEqual([]);
+  });
+
+  it("gives a command 5 seconds to stop", async () => {
+    expect((await template()).spec.terminationGracePeriodSeconds).toBe(5);
+  });
+
+  it("refuses a Job TTL under 60 seconds, because the cluster could remove the pod and its log before the provider reads them", () => {
+    const base = { apiServerUrl: "https://k8s.test", namespace: "hos", image: "node:24", token: { secretKey: "K8S_API_TOKEN" } };
+    const provider = createKubernetesProvider();
+    for (const good of [60, 900, undefined]) expect(provider.validateConfig({ ...base, jobTtlSeconds: good }), String(good)).toEqual({ ok: true });
+    for (const bad of [0, 1, 59, -1, "60"]) {
+      const r = provider.validateConfig({ ...base, jobTtlSeconds: bad });
+      expect(r.ok, String(bad)).toBe(false);
+      expect((r as { errors: string[] }).errors).toEqual(["Keep a finished Job for must be a whole number of seconds, 60 or more."]);
+    }
   });
 
   it("uses one volume for a working directory that is also the home directory or /tmp, because mount paths must be unique", async () => {
