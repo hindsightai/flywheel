@@ -7,6 +7,8 @@ import type { TaskListItem } from "@hindsight-os/shared";
 import { approvalId, deliverable, functionIds, outputTaskId, teamIds, teamRoutes, waitingGroup, waitingQuestion } from "@/components/teams/test-fixtures";
 import { WaitingPage } from "./waiting-page";
 
+const fordRequestTitle = waitingGroup().questions[0]!.title;
+
 const routes = (extra: Parameters<typeof teamRoutes>[0] = {}) => [{ path: api("/me"), body: me() }, ...teamRoutes(extra)];
 
 /** A choice between two functions, which asks the person to answer. */
@@ -32,23 +34,22 @@ describe("WaitingPage", () => {
     expect(screen.queryByText(/Waiting on a person/)).toBeNull();
   });
 
-  /** Spec 2026-11-03, section 4: the person decides on the work product, so the item names it first. */
-  it("names the work product first, then the request, then its type, its stage, the agent and the wait", async () => {
+  /** A person came here to act. The row leads with what they must do. The work product and its stage follow. */
+  it("leads with the request's title, then the work product, then its type, its stage, the agent and the wait", async () => {
     const held: TaskListItem = { ...deliverable({ status: "in_review", completedAt: null }), workProduct: { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a01", title: "Ford Model T in 60 seconds", typeLabel: "Short video", stageId: null, stageName: "Working" }, waitsOnPerson: true };
     mockFetch(routes({ tasks: [held], groups: [waitingGroup(), sreGroup()] }));
     renderWithProviders(<WaitingPage />, { company: company() });
     const rows = await screen.findAllByTestId("waiting-card");
     const approve = rows.find((row) => row.dataset.verb === "approve")!;
-    expect(within(approve).getByRole("heading", { level: 3 })).toHaveTextContent("Ford Model T in 60 seconds");
-    expect(within(approve).getByTestId("question-title")).toHaveTextContent("Send out the Ford video");
+    expect(within(approve).getByRole("heading", { level: 3 })).toHaveTextContent(fordRequestTitle);
+    expect(within(approve).getByTestId("waiting-task")).toHaveTextContent("Ford Model T in 60 seconds");
     const line = within(approve).getByTestId("waiting-work-product");
     expect(within(line).getByTestId("type-chip")).toHaveTextContent("Short video");
     expect(line).toHaveTextContent(/in Working · \S.* · Waiting /);
-    // The card opens the work product page, where the deliverable and the decision bar are at the top.
-    expect(within(approve).getByRole("link", { name: "Ford Model T in 60 seconds" })).toHaveAttribute("href", "/c/acme/work/019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a01");
-    // A request on a task with no work product stays as it was: the task's title, its function and its identifier.
+    // A request on a task with no work product names its task, its function and its identifier.
     const answer = rows.find((row) => row.dataset.verb === "answer")!;
-    expect(within(answer).getByRole("link", { name: "Which function takes the 2 November slot?" })).toHaveAttribute("href", "/c/acme/tasks/MEDA-428");
+    expect(within(answer).getByRole("heading", { level: 3 })).toHaveTextContent("DevRel asks for the 2 November slot on your profile");
+    expect(within(answer).getByTestId("waiting-task")).toHaveTextContent("Which function takes the 2 November slot?");
     expect(within(answer).queryByTestId("waiting-work-product")).toBeNull();
     expect(within(answer).getByText(/MEDA-428/)).toBeInTheDocument();
   });
@@ -62,11 +63,11 @@ describe("WaitingPage", () => {
     const answer = rows.find((row) => row.dataset.verb === "answer")!;
     const approve = rows.find((row) => row.dataset.verb === "approve")!;
     expect(within(answer).getByTestId("waiting-verb")).toHaveTextContent("Answer");
-    expect(within(answer).getByRole("link", { name: "Which function takes the 2 November slot?" })).toHaveAttribute("href", "/c/acme/tasks/MEDA-428");
+    expect(within(answer).getByRole("link", { name: "DevRel asks for the 2 November slot on your profile" })).toHaveAttribute("href", "/c/acme/tasks/MEDA-428");
     expect(within(answer).getByText(/Keep the site up/)).toBeInTheDocument();
     expect(within(answer).getByText(/^Waiting /)).toBeInTheDocument();
     expect(within(approve).getByTestId("waiting-verb")).toHaveTextContent("Approve");
-    expect(within(approve).getByRole("link", { name: "Ford's $5 day came with home inspectors" })).toBeInTheDocument();
+    expect(within(approve).getByRole("link", { name: fordRequestTitle })).toBeInTheDocument();
     expect(within(approve).getByText(/Generated Genius AI/)).toBeInTheDocument();
   });
 
@@ -82,12 +83,28 @@ describe("WaitingPage", () => {
     expect(screen.getByText("1 asks you to approve. 1 asks you to answer.")).toBeInTheDocument();
   });
 
-  /** Every request sits on its task. The row opens the task, where the request is at the top. */
-  it("opens every request on its task", async () => {
-    mockFetch(routes({ groups: [waitingGroup(), sreGroup()] }));
-    renderWithProviders(<WaitingPage teamSlug="video-production" />, { company: company() });
-    expect(await screen.findByRole("link", { name: "Ford's $5 day came with home inspectors" })).toHaveAttribute("href", "/c/acme/tasks/MEDA-387");
-    expect(screen.getByRole("link", { name: "Which function takes the 2 November slot?" })).toHaveAttribute("href", "/c/acme/tasks/MEDA-428");
+  /** A person who clicks to review lands on the thing to review. Each kind of request opens the place that decides it. */
+  describe("where a row goes, and what it says it does", () => {
+    const documentId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f71";
+    const row = async (overrides: Parameters<typeof waitingQuestion>[0]) => {
+      mockFetch(routes({ groups: [waitingGroup({ questions: [waitingQuestion({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f72", taskIdentifier: "MYORGA-3", title: "The request", ...overrides })] })] }));
+      renderWithProviders(<WaitingPage />, { company: company() });
+      return within(await screen.findByTestId("waiting-card"));
+    };
+    const cases: [string, Parameters<typeof waitingQuestion>[0], string, string][] = [
+      ["a plan opens its task with the plan expanded", { kind: "approve", reads: "plan", documentId, readFirst: true }, `/c/acme/tasks/MYORGA-3?document=${documentId}`, "Read the plan"],
+      ["a document opens its task with the document expanded", { kind: "approve", reads: "document", documentId }, `/c/acme/tasks/MYORGA-3?document=${documentId}`, "Read the document"],
+      ["a preview opens the review page", { kind: "approve", reads: "preview", readFirst: true }, "/c/acme/review/MYORGA-3?request=019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f72", "Review the page"],
+      ["a deliverable opens the review page", { kind: "approve", reads: "deliverable" }, "/c/acme/review/MYORGA-3?request=019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f72", "Review the deliverable"],
+      ["a hire opens its task", { kind: "approve", reads: "hire", readFirst: true }, "/c/acme/tasks/MYORGA-3", "Review the hire"],
+      ["a question opens its task", { kind: "questions" }, "/c/acme/tasks/MYORGA-3", "Answer"],
+      ["a confirmation opens its task", { kind: "confirmation" }, "/c/acme/tasks/MYORGA-3", "Answer"],
+    ];
+    it.each(cases)("%s", async (_name, overrides, href, action) => {
+      const card = await row(overrides);
+      expect(card.getByRole("link", { name: "The request" })).toHaveAttribute("href", href);
+      expect(card.getByTestId("waiting-action")).toHaveTextContent(action);
+    });
   });
 
   /** D13: the whole row is the link. The title alone was a small target on a row that looked pressable. */
@@ -113,20 +130,20 @@ describe("WaitingPage", () => {
     mockFetch(routes({ groups: [waitingGroup({ questions: [waitingQuestion({ taskId: outputTaskId, taskIdentifier: "ACME-12", taskTitle: "Daily start", title: "The channel registry is empty. 5 answers start the pipeline.", agentId: ids.cmo, agentName: "Producer" })] })] }));
     renderWithProviders(<WaitingPage teamSlug="video-production" />, { company: company() });
     const row = await screen.findByTestId("waiting-card");
-    expect(within(row).getByText("The channel registry is empty. 5 answers start the pipeline.")).toBeInTheDocument();
+    expect(within(row).getByText("Daily start")).toBeInTheDocument();
     expect(within(row).getByRole("img", { name: "Producer" })).toBeInTheDocument();
-    expect(within(row).getByRole("link", { name: "Daily start" })).toHaveAttribute("href", "/c/acme/tasks/ACME-12");
+    expect(within(row).getByRole("link", { name: "The channel registry is empty. 5 answers start the pipeline." })).toHaveAttribute("href", "/c/acme/tasks/ACME-12");
   });
 
   /** P3: a blocked agent wrote 20 lines of raw text, and the row grew three times taller than its neighbours. */
-  it("clamps a request's words to three lines and renders them as Markdown", async () => {
-    const long = "I cannot go on.\n\n- **The list** is empty.\n- The login fails.\n\n" + "More detail. ".repeat(80);
+  it("leads with the first line of a long request, with no Markdown marks, clamped to two lines", async () => {
+    const long = "**I cannot go on.**\n\n- **The list** is empty.\n- The login fails.\n\n" + "More detail. ".repeat(80);
     mockFetch(routes({ groups: [waitingGroup({ questions: [waitingQuestion({ title: long, taskIdentifier: "ACME-12", taskTitle: "Read the pages" })] })] }));
     renderWithProviders(<WaitingPage teamSlug="video-production" />, { company: company() });
     const row = await screen.findByTestId("waiting-card");
-    const title = within(row).getByTestId("question-title");
-    expect(title).toHaveClass("line-clamp-3", "min-w-0", "break-words");
-    expect(within(title).getByTestId("markdown")).toHaveTextContent("The list");
+    const heading = within(row).getByRole("heading", { level: 3 });
+    expect(heading).toHaveClass("line-clamp-2", "min-w-0", "break-words");
+    expect(heading).toHaveTextContent(/^I cannot go on\.$/);
   });
 
   /** Task 2.5: the lead proposes a rule from the setup answers. The person decides it in the team's Rules block. */
@@ -164,14 +181,23 @@ describe("WaitingPage", () => {
 
   /** A person approves work on a preview by opening the finished page, so one click for all leaves it out. */
   it("leaves a request on a preview out of Approve all", async () => {
-    const preview = waitingQuestion({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f43", kind: "approve", opensPreview: true, taskId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f36", taskIdentifier: "MEDA-389", taskTitle: "A page" });
+    const preview = waitingQuestion({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f43", kind: "approve", readFirst: true, reads: "preview", taskId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f36", taskIdentifier: "MEDA-389", taskTitle: "A page" });
     mockFetch(routes({ groups: [waitingGroup({ questions: [waitingGroup().questions[0]!, preview] })] }));
     renderWithProviders(<WaitingPage />, { company: company() });
     expect(await screen.findByRole("button", { name: "Approve all 1" })).toBeInTheDocument();
   });
 
+  /** A plan hires a team, so a person reads it first. */
+  it("leaves a plan out of Approve all, and draws no button when nothing else waits", async () => {
+    const plan = waitingQuestion({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f43", kind: "approve", readFirst: true, reads: "plan", documentId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f71", title: "Accept the plan of SEO content", taskIdentifier: "MYORGA-3", taskTitle: "Write the plan" });
+    mockFetch(routes({ groups: [waitingGroup({ questions: [plan] })] }));
+    renderWithProviders(<WaitingPage />, { company: company() });
+    expect(await screen.findByRole("link", { name: "Accept the plan of SEO content" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Approve all/ })).toBeNull();
+  });
+
   it("offers no Approve all when each request is on a preview", async () => {
-    const preview = waitingQuestion({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f43", kind: "approve", opensPreview: true, taskId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f36", taskIdentifier: "MEDA-389", taskTitle: "A page" });
+    const preview = waitingQuestion({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f43", kind: "approve", readFirst: true, reads: "preview", taskId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f36", taskIdentifier: "MEDA-389", taskTitle: "A page" });
     mockFetch(routes({ groups: [waitingGroup({ questions: [preview] })] }));
     renderWithProviders(<WaitingPage />, { company: company() });
     expect(await screen.findByText("A page")).toBeInTheDocument();

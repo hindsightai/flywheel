@@ -405,8 +405,9 @@ describe("TaskPage", () => {
     expect(within(strip).queryByRole("button", { name: "Resume agent" })).not.toBeInTheDocument();
   });
 
-  /** A setup question opens its task. The request is at the top of the page, before the description and the thread. */
-  it("puts a pending request at the top of the task page, above the description", async () => {
+  /** A setup question opens its task. The live form closes the thread, and the page opens on the top of the form. */
+  it("puts a pending request at the end of the thread, above the composer, and opens on its top", async () => {
+    const spy = jest.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
     const setup = interaction({ title: "Connect YouTube", requestedByAgentId: null, payload: { prompt: "Sign in to YouTube Studio.", details: "", acceptLabel: "I connected it", setup: true } });
     mockFetch([
       ...shared(),
@@ -417,7 +418,13 @@ describe("TaskPage", () => {
     open();
     const request = await screen.findByRole("button", { name: "I connected it" });
     const description = await screen.findByText("Upload, schedule, comments.");
-    expect(request.compareDocumentPosition(description) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(request.compareDocumentPosition(description) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    const move = screen.getByTestId("task-next-move");
+    expect(within(move).getByRole("button", { name: "I connected it" })).toBe(request);
+    expect(move.compareDocumentPosition(screen.getByRole("textbox", { name: /comment/i })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await waitFor(() => expect(spy.mock.instances).toContain(move));
+    expect(spy).toHaveBeenLastCalledWith({ block: "start" });
+    spy.mockRestore();
     expect(within(screen.getByTestId("task-action-strip")).queryByRole("button", { name: "I connected it" })).toBeNull();
   });
 
@@ -458,13 +465,13 @@ describe("TaskPage", () => {
       { method: "POST" as const, path: `${base}/interactions/${ids.interaction}/request-change`, body: { ...request, status: "change_requested", changesRequested: 1 } },
     ];
 
-    it("sits above the description, links to the deliverable and draws its chain", async () => {
+    it("closes the thread, links to the deliverable and draws its chain", async () => {
       mockFetch(routes());
       open();
       const card = await screen.findByRole("article", { name: "Send out the Mem0 battlecard" });
-      expect(card.compareDocumentPosition(await screen.findByText("The card body.")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(card.compareDocumentPosition(await screen.findByText("The card body.")) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
       expect(within(card).getByText("A rule holds every card for you.")).toBeInTheDocument();
-      expect(within(card).getByRole("link", { name: "See the deliverable" })).toHaveAttribute("href", "/c/acme/review/ACME-1");
+      expect(within(card).getByRole("link", { name: "See the deliverable" })).toHaveAttribute("href", `/c/acme/review/ACME-1?request=${ids.interaction}`);
       expect(within(card).getByTestId("approval-chain")).toHaveTextContent("You approve");
     });
 
@@ -533,6 +540,144 @@ describe("TaskPage", () => {
     await user.click(screen.getByRole("button", { name: "Interrupt and send" }));
     await waitFor(() => expect(calls.filter((c) => c.method === "POST")).toHaveLength(2));
     expect(calls.filter((c) => c.method === "POST")[1]?.body).toEqual({ body: "Stop and read this.", mode: "interrupt" });
+  });
+
+  /** The person's rule: a click to review lands on the thing to review, with the decision in view. */
+  describe("a request to accept a plan", () => {
+    const planBody = "# The plan\n\nThe first line of the plan.";
+    const plan = (status: "pending" | "accepted" = "pending") =>
+      interaction({
+        kind: "approve",
+        status,
+        title: "Accept the plan of SEO content",
+        payload: {
+          title: "Accept the plan of SEO content",
+          detail: "Revision 2. Nobody is hired before you accept it.",
+          effect: { kind: "accept_plan", businessFunctionId: ids.task2, documentId: ids.document2, revisionId: ids.revision2 },
+          subject: { kind: "plan", businessFunctionId: ids.task2, documentId: ids.document2, revisionNumber: 2, title: "Plan", body: planBody, previousBody: "# The plan\n\nAn older line." },
+        },
+      });
+    const routes = (request = plan()) => [
+      ...shared().filter((r) => !String(r.path).includes(`/tasks/${ids.task1}/interactions`)),
+      ...liveTask(taskDetail({ description: "Write it." })),
+      { path: `${base}/tasks/${ids.task1}/interactions`, body: { items: [request] } },
+      { method: "POST" as const, path: `${base}/interactions/${ids.interaction}/accept`, body: { ...request, status: "accepted" } },
+      { method: "POST" as const, path: `${base}/interactions/${ids.interaction}/request-change`, body: { ...request, status: "change_requested", changesRequested: 1 } },
+      { path: `${base}/documents?ownerKind=task&ownerId=${ids.task1}`, body: { items: [] } },
+      { path: `${base}/documents/${ids.document2}`, body: documentDetail({ id: ids.document2, title: "Plan", currentRevision: revision({ documentId: ids.document2, body: "# The later revision" }) }) },
+    ];
+
+    it("opens the task with the plan expanded in the panel and listed there, and the buttons in the bar", async () => {
+      globalThis.__hosTestSearch = `document=${ids.document2}`;
+      mockFetch(routes());
+      open();
+      const panel = await screen.findByTestId("task-document-panel");
+      expect(within(panel).getByRole("button", { name: "Plan" })).toHaveAttribute("aria-current", "true");
+      const subject = await within(panel).findByTestId("plan-subject");
+      expect(within(subject).getByText("The plan, revision 2")).toBeInTheDocument();
+      expect(within(subject).getByText(/The first line of the plan\./)).toBeInTheDocument();
+      const bar = screen.getByTestId("decision-bar");
+      expect(bar).toHaveClass("sticky", "bottom-0");
+      expect(within(bar).getByText("Accept the plan of SEO content")).toBeInTheDocument();
+      expect(within(bar).getByRole("button", { name: "Approve" })).toBeInTheDocument();
+      expect(within(bar).getByRole("button", { name: "Ask for a change" })).toBeInTheDocument();
+    });
+
+    it("shows the revision the request asks about, and no second copy of the buttons", async () => {
+      mockFetch(routes());
+      open();
+      const panel = await screen.findByTestId("task-document-panel");
+      await within(panel).findByTestId("plan-subject");
+      expect(within(panel).queryByText(/The later revision/)).toBeNull();
+      expect(within(panel).queryByRole("button", { name: "Edit" })).toBeNull();
+      expect(screen.getAllByRole("button", { name: "Approve" })).toHaveLength(1);
+      expect(screen.queryByRole("article", { name: "Accept the plan of SEO content" })).toBeNull();
+    });
+
+    it("opens the panel from a link that names no document", async () => {
+      mockFetch(routes());
+      open();
+      expect(await screen.findByTestId("plan-subject")).toBeInTheDocument();
+    });
+
+    it("does not scroll to the end of the thread while the person reads the plan", async () => {
+      const spy = jest.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+      mockFetch(routes());
+      open();
+      await screen.findByTestId("plan-subject");
+      await screen.findByTestId("thread-end");
+      expect(spy.mock.instances).not.toContain(screen.getByTestId("thread-end"));
+      spy.mockRestore();
+    });
+
+    it("approves, confirms and leaves the task", async () => {
+      const calls = mockFetch(routes());
+      const user = userEvent.setup();
+      open();
+      await user.click(await screen.findByRole("button", { name: "Approve" }));
+      await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url.endsWith("/accept"))).toBe(true));
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith("You approved: Accept the plan of SEO content"));
+      expect(useRouter().push).toHaveBeenCalled();
+    });
+
+    it("asks for a change with a note in the bar", async () => {
+      const calls = mockFetch(routes());
+      const user = userEvent.setup();
+      open();
+      await user.click(await screen.findByRole("button", { name: "Ask for a change" }));
+      await user.type(screen.getByRole("textbox", { name: "What to change" }), "Name the budget.");
+      await user.click(screen.getByRole("button", { name: "Send it back" }));
+      await waitFor(() => expect(calls.find((call) => call.url.endsWith("/request-change"))?.body).toEqual({ note: "Name the budget." }));
+    });
+
+    it("keeps the plan in the panel's list after the person accepts it, as the document it is", async () => {
+      mockFetch(routes(plan("accepted")));
+      open();
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole("button", { name: "Documents" }));
+      const panel = await screen.findByTestId("task-document-panel");
+      expect(await within(panel).findByRole("button", { name: "Plan" })).toBeInTheDocument();
+      expect(await within(panel).findByText(/The later revision/)).toBeInTheDocument();
+    });
+  });
+
+  /** The thread keeps the record of what was answered. A pending request has no row in it, because its form closes it. */
+  describe("the record in the thread", () => {
+    const question = (status: "pending" | "answered") => interaction({ kind: "questions", status, title: "Which pages name the price?", result: status === "answered" ? { answers: [] } : null, payload: { questions: [{ id: "q1", prompt: "Which pages name the price?", selectionMode: "single", required: true, allowOther: true, options: [] }] } });
+    const thread = (items: object[], requests: object[]) => [
+      ...shared().filter((r) => !String(r.path).endsWith("/thread") && !String(r.path).includes(`/tasks/${ids.task1}/interactions`)),
+      ...liveTask(),
+      { path: `${base}/tasks/${ids.task1}/thread`, body: { items } },
+      { path: `${base}/tasks/${ids.task1}/interactions`, body: { items: requests } },
+    ];
+
+    it("draws one form for a pending request, and no read-only copy", async () => {
+      const pending = question("pending");
+      mockFetch(thread([{ type: "interaction", interaction: pending }], [pending]));
+      open();
+      expect(await screen.findByRole("button", { name: "Submit" })).toBeInTheDocument();
+      expect(screen.getAllByRole("article", { name: "Which pages name the price?" })).toHaveLength(1);
+    });
+
+    it("keeps an answered request in the thread", async () => {
+      const answered = question("answered");
+      mockFetch(thread([{ type: "interaction", interaction: answered }], [answered]));
+      open();
+      expect(await screen.findByRole("article", { name: "Which pages name the price?" })).toHaveTextContent("You answered");
+      expect(screen.queryByRole("button", { name: "Submit" })).toBeNull();
+    });
+
+    it("drops the lines that only repeat a wait on a person, and keeps a failure's sentence", async () => {
+      const waited = activity({ id: ids.comment, actor: null, kind: "blocked", data: { code: "approval_pending", params: { agent: "Editor", title: "Accept it" } } });
+      const released = activity({ id: ids.task3, actor: null, kind: "unblocked", data: { code: "approval_pending" } });
+      const failed = activity({ id: ids.task2, actor: null, kind: "blocked", data: { code: "adapter_failed", params: { detail: "no tool", retryAt: "noon" } } });
+      mockFetch(thread([waited, released, failed].map((row) => ({ type: "activity", activity: row })), []));
+      open();
+      expect(await screen.findByText(/could not continue/)).toBeInTheDocument();
+      expect(screen.getByText(/The last run could not start: no tool\./)).toBeInTheDocument();
+      expect(screen.queryByText(/waiting for you to approve/)).toBeNull();
+      expect(screen.queryByText(/is moving again/)).toBeNull();
+    });
   });
 
   /** P9 W4: the task reads as a conversation — the description opens it, each turn carries its author, the rail is grouped. */

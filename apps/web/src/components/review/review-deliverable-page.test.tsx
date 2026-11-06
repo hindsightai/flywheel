@@ -1,11 +1,13 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
+import { useRouter } from "@/i18n/navigation";
 import type { Task, TaskInteraction } from "@hindsight-os/shared";
 import { activity, api, artifact, comment, company, documentDetail, ids, me, revision, revisionSummary, taskDetail } from "@/test/fixtures";
 import { formatDateTime } from "@/lib/format";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
-import { approvalId, assetId, businessFunction, deliverable, deliverableTaskId, sendOutRequest, teamRoutes, withTrait } from "@/components/teams/test-fixtures";
+import { approvalId, assetId, businessFunction, deliverable, deliverableTaskId, sendOutRequest, teamRoutes, waitingGroup, waitingQuestion, withTrait } from "@/components/teams/test-fixtures";
 import { workProductDetail, workProductIds } from "@/components/work-products/test-fixtures";
 import { ReviewDeliverablePage } from "./review-deliverable-page";
 
@@ -127,17 +129,70 @@ describe("ReviewDeliverablePage", () => {
   });
 
   /**
-   * Decision 2: a function that reviews no output has no review screen.
+   * Decision 2: a function that reviews no output has no review screen, unless a request waits on the page.
    *
    * The task and its file are the same as in every test above. Only the trait changes, and the screen sends
    * the person to the task rather than drawing a player and two buttons.
    */
-  it("has no review screen for a function that reviews no output", async () => {
-    render({ functions: [withTrait(businessFunction(), "reviewableOutput", false)] });
+  it("has no review screen for a function that reviews no output, when no request waits", async () => {
+    mockFetch(routes({ functions: [withTrait(businessFunction(), "reviewableOutput", false)] }, held(), []));
+    renderWithProviders(<ReviewDeliverablePage taskId="MEDA-387" />, { company: company() });
     expect(await screen.findByText("Nothing here is reviewed")).toBeInTheDocument();
     expect(screen.queryByTestId("deliverable-video")).toBeNull();
     expect(screen.queryByRole("button", { name: /Approve/ })).toBeNull();
     expect(screen.getByRole("link", { name: "Open the task" })).toHaveAttribute("href", "/c/acme/tasks/MEDA-387");
+  });
+
+  /** A link to a request never lands on a page with no decision. */
+  it("shows the decision of a waiting request, whatever the function's traits say", async () => {
+    render({ functions: [withTrait(businessFunction(), "reviewableOutput", false)] });
+    expect(await screen.findByRole("button", { name: /Approve/ })).toBeInTheDocument();
+    expect(screen.queryByText("Nothing here is reviewed")).toBeNull();
+  });
+
+  it("leads with the request's title, and keeps the decision in a bar at the foot of the window", async () => {
+    render();
+    expect(await screen.findByRole("heading", { level: 2, name: "Send out the Ford video" })).toBeInTheDocument();
+    const bar = await screen.findByTestId("decision-bar");
+    expect(bar).toHaveClass("sticky", "bottom-0");
+    expect(within(bar).getByRole("button", { name: "Ask for a change" })).toBeInTheDocument();
+  });
+
+  it("decides the request the link names", async () => {
+    const other = sendOutRequest({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f49", title: "Approve the second thing", payload: { title: "Approve the second thing", detail: "Words." } });
+    mockFetch(routes({}, held(), [...requestsOf(), other]));
+    renderWithProviders(<ReviewDeliverablePage taskId="MEDA-387" requestId={other.id} />, { company: company() });
+    expect(await screen.findByRole("heading", { level: 2, name: "Approve the second thing" })).toBeInTheDocument();
+  });
+
+  it("confirms the decision and goes to the next request", async () => {
+    const next = waitingQuestion({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f49", kind: "approve", reads: "deliverable", taskIdentifier: "MEDA-389" });
+    const decided = waitingQuestion({ id: approvalId, kind: "approve", reads: "deliverable", taskIdentifier: "MEDA-387" });
+    render({ groups: [waitingGroup({ questions: [decided, next] })] });
+    const user = userEvent.setup();
+    const button = await screen.findByRole("button", { name: "Approve and publish" });
+    await waitFor(() => expect(button).toBeEnabled());
+    await user.click(button);
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("You approved: Send out the Ford video"));
+    expect(useRouter().push).toHaveBeenCalledWith(`/c/acme/review/MEDA-389?request=${next.id}`);
+  });
+
+  it("goes to the team when nothing else waits", async () => {
+    render({ groups: [waitingGroup({ questions: [waitingQuestion({ id: approvalId, kind: "approve", reads: "deliverable", taskIdentifier: "MEDA-387" })] })] });
+    const user = userEvent.setup();
+    const button = await screen.findByRole("button", { name: "Approve and publish" });
+    await waitFor(() => expect(button).toBeEnabled());
+    await user.click(button);
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith("/c/acme/teams/video-production"));
+  });
+
+  /** The decision moves the person on. The second click of a double click must not approve the next request. */
+  it("ignores the second click of a double click", async () => {
+    const calls = render();
+    const button = await screen.findByRole("button", { name: "Approve and publish" });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button, { detail: 2 });
+    expect(calls.some((call) => call.url.endsWith("/accept"))).toBe(false);
   });
 
   /** After "Ask for a change" the next move is the team's. The screen says so and offers no decision. */

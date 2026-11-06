@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { FileText, Globe, Link2, ListChecks, MoreHorizontal, Paperclip, PanelRight, Trash2, X } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -35,9 +35,11 @@ import {
 import { Link, useRouter } from "@/i18n/navigation";
 import { isApiError } from "@/lib/api/client";
 import { useMarkTaskRead } from "@/lib/api/inbox";
+import { useTaskInteractions } from "@/lib/api/interactions";
 import { isLiveStatus, useTaskRuns } from "@/lib/api/runs";
 import { useDeleteTask, useTaskByIdentifier } from "@/lib/api/tasks";
 import { rememberRecentTask } from "@/lib/recent-tasks";
+import { requestedDocuments, requestToReadFirst } from "@/lib/requested-documents";
 import { useStickyTop } from "@/lib/use-sticky-top";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
@@ -47,6 +49,7 @@ import { ErrorState } from "@/components/error-state";
 import { PageSkeleton } from "@/components/page-skeleton";
 import { PriorityBadge, TaskStatusBadge } from "@/components/task-status-badge";
 import { TaskAttachments } from "@/components/tasks/task-attachments";
+import { DocumentDecisionBar } from "@/components/tasks/document-decision-bar";
 import { TaskBrowserPanel } from "@/components/tasks/task-browser-panel";
 import { TaskConversation } from "@/components/tasks/task-conversation";
 import { SubtasksTab } from "@/components/tasks/subtasks-tab";
@@ -87,7 +90,8 @@ export function TaskPage({ identifier }: { identifier: string }) {
       </PageContainer>
     );
   }
-  return <TaskPageContent task={task.data} companyId={company.id} slug={company.slug} />;
+  // The key starts the page's panel state again when "next waiting" moves the person to another task.
+  return <TaskPageContent key={task.data.id} task={task.data} companyId={company.id} slug={company.slug} />;
 }
 
 /**
@@ -113,7 +117,22 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
   const openDocument = (documentId: string) => {
     setOpenDocumentId(documentId);
     setPanel("documents");
+    // Below `lg` the panel sits above the thread, far from the hand-over card the person pressed.
+    if (window.innerWidth < 1024) sideRef.current?.scrollIntoView({ block: "start" });
   };
+  // A request that asks the person to read a document opens the page on that document, from any link.
+  const requests = useTaskInteractions(companyId, task.id);
+  const linkedDocuments = useMemo(() => requestedDocuments(requests.data ?? []), [requests.data]);
+  const readFirst = useMemo(() => requestToReadFirst(requests.data ?? []), [requests.data]);
+  const readFirstKey = readFirst ? `${readFirst.request.id}:${readFirst.request.pendingSince}` : null;
+  const openedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!readFirst || openedFor.current === readFirstKey) return;
+    openedFor.current = readFirstKey;
+    if (requestedTab && requestedTab !== "documents") return;
+    setOpenDocumentId(readFirst.documentId);
+    setPanel("documents");
+  }, [readFirst, readFirstKey, requestedTab]);
   const [railOpen, setRailOpen] = useState(true);
   // The right column sticks under the 56 px header, or with its foot at the window's foot when it is taller. One scrollbar.
   const sideRef = useRef<HTMLDivElement>(null);
@@ -146,7 +165,7 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
   const panelLabel = { documents: t("tabDocuments"), files: t("tabFiles"), browser: t("tabBrowser") } as const;
 
   return (
-    <PageContainer>
+    <PageContainer className={readFirst ? "min-h-full" : undefined}>
       <PageHeader
         title={tn("tasks")}
         titleHref={`/c/${slug}/tasks`}
@@ -248,13 +267,14 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
               <SubtasksTab items={task.children} companyId={companyId} slug={slug} />
             </section>
           ) : null}
-          <TaskConversation companyId={companyId} task={task} slug={slug} onOpenDocument={openDocument} />
+          <TaskConversation companyId={companyId} task={task} slug={slug} onOpenDocument={openDocument} requestInBar={readFirst?.request.id ?? null} />
         </div>
         {/*
           A deliverable is read beside the work that made it. The conversation stays on the left. The document
-          takes the right column, which is where the rail was, and closing it gives the rail back.
+          takes the right column, which is where the rail was, and closing it gives the rail back. Below `lg` the
+          columns stack, so an open document comes first and the person lands on it.
         */}
-        <div ref={sideRef} data-testid="task-side" style={{ top: sideTop }} className={cn("min-w-0 lg:sticky", panel !== "documents" && !railOpen && "lg:hidden")}>
+        <div ref={sideRef} data-testid="task-side" style={{ top: sideTop }} className={cn("min-w-0 lg:sticky", panel !== "documents" && !railOpen && "lg:hidden", panel === "documents" && "order-first lg:order-none")}>
         {panel === "documents" ? (
           <aside data-testid="task-document-panel" className="flex w-full min-w-0 flex-col gap-2 lg:w-[460px] xl:w-[560px]">
             <div className="flex items-center justify-between gap-2">
@@ -264,7 +284,7 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
               </IconButton>
             </div>
             {/* The key starts the panel again when a second card names another document, since the panel reads it once. */}
-            <DocumentsPanel key={openDocumentId ?? "none"} ownerKind="task" ownerId={task.id} openDocumentId={openDocumentId} layout="narrow" />
+            <DocumentsPanel key={openDocumentId ?? "none"} ownerKind="task" ownerId={task.id} openDocumentId={openDocumentId} layout="narrow" linked={linkedDocuments} />
           </aside>
         ) : (
           <TaskRail task={task} companyId={companyId} slug={slug} />
@@ -292,6 +312,17 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
           ) : null}
         </SheetContent>
       </Sheet>
+      {readFirst ? (
+        <DocumentDecisionBar
+          key={readFirstKey}
+          requested={readFirst}
+          companyId={companyId}
+          slug={slug}
+          businessFunctionId={task.businessFunctionId}
+          reading={panel === "documents"}
+          onRead={() => openDocument(readFirst.documentId)}
+        />
+      ) : null}
     </PageContainer>
   );
 }

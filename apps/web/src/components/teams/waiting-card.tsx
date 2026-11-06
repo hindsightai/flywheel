@@ -1,23 +1,36 @@
 "use client";
 
+import { ArrowRight } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { TaskWorkProduct, WaitingQuestion, WaitingRule } from "@hindsight-os/shared";
 import { Badge, cn, Identity, RelativeTime } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useAgentLabel } from "@/components/actor-chip";
 import { useCompany } from "@/components/company-context";
-import { Markdown } from "@/components/markdown";
-import { TypeChip, workProductPath } from "@/components/work-products/part-of-chip";
+import { reviewHref } from "@/components/nav-items";
+import { TypeChip } from "@/components/work-products/part-of-chip";
 
 /**
- * Where a request opens. A request on a step of a work product opens the work product page: the deliverable and
- * the decision bar are at its top. Any other request opens its task, where the request sits at the top.
+ * Where a request opens.
+ *
+ * A preview or a deliverable opens the review page, with the decision in view. A request to read a document opens its
+ * task with the document expanded. Any other request opens its task, and the task page opens on the form.
  */
-export const waitingHref = (
-  slug: string,
-  request: Pick<WaitingQuestion, "taskIdentifier">,
-  workProduct: Pick<TaskWorkProduct, "id"> | null = null,
-): string => (workProduct ? workProductPath(slug, workProduct.id) : `/c/${slug}/tasks/${request.taskIdentifier}`);
+export const waitingHref = (slug: string, request: Pick<WaitingQuestion, "id" | "taskIdentifier" | "reads" | "documentId">): string => {
+  if (request.reads === "preview" || request.reads === "deliverable") return reviewHref(slug, request.taskIdentifier, request.id);
+  const task = `/c/${slug}/tasks/${request.taskIdentifier}`;
+  return request.documentId ? `${task}?document=${request.documentId}` : task;
+};
+
+/** The words of the button that opens a request. They say what the person does there. */
+export const waitingActionKey = (request: Pick<WaitingQuestion, "kind" | "reads">) => (request.reads ?? (request.kind === "approve" ? "approve" : request.kind));
+
+/** An agent can write a title in Markdown over several lines. A heading takes the first line, with no marks. */
+export const requestLine = (title: string): string =>
+  (title.split("\n").find((line) => line.trim() !== "") ?? title)
+    .replace(/^[#>\s]+/u, "")
+    .replace(/\*\*|`/gu, "")
+    .trim();
 
 /** The verb label of a request, as the mock draws it: APPROVE or ANSWER. */
 export function VerbLabel({ verb }: { verb: WaitingQuestion["verb"] }) {
@@ -36,21 +49,17 @@ export function VerbLabel({ verb }: { verb: WaitingQuestion["verb"] }) {
 /**
  * One request that waits on you, as one row.
  *
- * UX spec section 5.4: the row carries the verb, the task, the function and the age. The request's own words follow the
- * task title, in three lines at most. The whole row opens the task, or the work product the task is a step of.
+ * UX spec section 5.4: the row carries the verb, the task, the function and the age. The row leads with what the
+ * person must do, in the request's own title. The task or the work product follows. The whole row opens the place
+ * where the person decides, and the row's last line says what they do there.
  *
- * Task 9: the dashboard draws `short` rows. They leave out the request's own words. `oldest` marks the request that
- * waited longest.
- *
- * Spec 2026-11-03, section 4: a request on a step of a work product names the work product first, then the request,
- * then the type, the stage, the agent and the wait. The person decides on the work product, not on the step.
+ * `oldest` marks the request that waited longest.
  */
 export function WaitingCard({
   slug,
   request,
   functionName,
   className,
-  short = false,
   oldest = false,
   workProduct = null,
 }: {
@@ -58,7 +67,6 @@ export function WaitingCard({
   request: WaitingQuestion;
   functionName: string | null;
   className?: string;
-  short?: boolean;
   oldest?: boolean;
   /** The work product the request's task is a step of. Null for a one-off task. */
   workProduct?: TaskWorkProduct | null;
@@ -79,57 +87,37 @@ export function WaitingCard({
     >
       <div className="flex items-start justify-between gap-2">
         <h3 className="line-clamp-2 min-w-0 break-words text-[13px] font-medium text-foreground">
-          {/* The link covers the row, so one press anywhere on it opens the work product, or the task. */}
-          <Link
-            href={waitingHref(slug, request, workProduct)}
-            className="after:absolute after:inset-0 hover:underline"
-          >
-            {workProduct ? workProduct.title : request.taskTitle}
+          {/* The link covers the row, so one press anywhere on it opens the place to decide. */}
+          <Link href={waitingHref(slug, request)} className="after:absolute after:inset-0 hover:underline">
+            {requestLine(request.title)}
           </Link>
         </h3>
         <VerbLabel verb={request.verb} />
       </div>
+      <p data-testid="waiting-task" className="min-w-0 truncate text-[12.5px] text-foreground">
+        {workProduct ? workProduct.title : request.taskTitle}
+      </p>
       {workProduct ? (
-        <>
-          <div data-testid="question-title" className="line-clamp-3 min-w-0 break-words text-[12.5px] text-foreground">
-            <Markdown className="gap-1 text-[12.5px] leading-[17px]">{request.title}</Markdown>
-          </div>
-          <p data-testid="waiting-work-product" className="flex min-w-0 items-center gap-2 text-[12px] text-muted-foreground">
-            <TypeChip label={workProduct.typeLabel} />
-            <span className="truncate">
-              {workProduct.stageName ? `${t("inStage", { stage: workProduct.stageName })} · ` : null}
-              {agentName ?? t("anAgent")} · <RelativeTime at={request.since} prefix={t("waiting")} />
-            </span>
-          </p>
-          {oldest ? <OldestMark /> : null}
-        </>
-      ) : null}
-      {/* P3: an agent writes the request as Markdown, and a blocked agent can write 20 lines. The row shows three. */}
-      {workProduct ? null : !short && request.title.trim() !== request.taskTitle.trim() ? (
-        <div
-          data-testid="question-title"
-          className="line-clamp-3 min-w-0 break-words text-[12px] text-muted-foreground"
-        >
-          <Markdown className="gap-1 text-[12px] leading-[17px]">
-            {request.title}
-          </Markdown>
-        </div>
-      ) : null}
-      {workProduct ? null : (
-        <>
-          <p className="flex items-center gap-2 text-[12px] text-muted-foreground">
-            {request.agentId && agentName ? (
-              <Identity id={request.agentId} name={agentName} size="xs" />
-            ) : null}
-            <span className="truncate">
-              {agentName ?? t("anAgent")} · {functionName ?? t("noFunction")} ·{" "}
-              {request.taskIdentifier} ·{" "}
-              <RelativeTime at={request.since} prefix={t("waiting")} />
-            </span>
-          </p>
-          {oldest ? <OldestMark /> : null}
-        </>
+        <p data-testid="waiting-work-product" className="flex min-w-0 items-center gap-2 text-[12px] text-muted-foreground">
+          <TypeChip label={workProduct.typeLabel} />
+          <span className="truncate">
+            {workProduct.stageName ? `${t("inStage", { stage: workProduct.stageName })} · ` : null}
+            {agentName ?? t("anAgent")} · <RelativeTime at={request.since} prefix={t("waiting")} />
+          </span>
+        </p>
+      ) : (
+        <p className="flex items-center gap-2 text-[12px] text-muted-foreground">
+          {request.agentId && agentName ? <Identity id={request.agentId} name={agentName} size="xs" /> : null}
+          <span className="min-w-0">
+            {agentName ?? t("anAgent")} · {functionName ?? t("noFunction")} · {request.taskIdentifier} · <RelativeTime at={request.since} prefix={t("waiting")} />
+          </span>
+        </p>
       )}
+      <p data-testid="waiting-action" className="flex items-center gap-1 text-[12px] font-medium text-primary">
+        {t(`action.${waitingActionKey(request)}`)}
+        <ArrowRight aria-hidden className="size-3" />
+      </p>
+      {oldest ? <OldestMark /> : null}
     </article>
   );
 }

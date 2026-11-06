@@ -10,8 +10,10 @@ import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
+import type { RequestedDocument } from "@/lib/requested-documents";
 import { DocumentView } from "@/components/documents/document-view";
 import { NewDocumentDialog } from "@/components/documents/new-document-dialog";
+import { RequestSubject } from "@/components/tasks/request-subject";
 
 /**
  * Spec §8: one panel for the four document owners (task, goal, agent, company). Master–detail:
@@ -24,6 +26,7 @@ export function DocumentsPanel({
   heading,
   openDocumentId,
   layout = "wide",
+  linked = [],
 }: {
   ownerKind: DocumentOwnerKind;
   ownerId: string;
@@ -35,6 +38,11 @@ export function DocumentsPanel({
    * The caller names the panel there, so this drops its own heading too.
    */
   layout?: "wide" | "narrow" | undefined;
+  /**
+   * Documents another owner holds that a request on this task names, such as a plan. The list shows them too. While
+   * the request waits, the panel shows the revision it asks about, with no edit button.
+   */
+  linked?: readonly RequestedDocument[] | undefined;
 }) {
   const company = useCompany();
   const t = useTranslations("documents");
@@ -44,7 +52,8 @@ export function DocumentsPanel({
   const [removedId, setRemovedId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   // The deleted document stays in the cached list until the invalidation lands; filtering it keeps it from being re-selected (and re-requested).
-  const list = (documents.data ?? []).filter((doc) => doc.id !== removedId);
+  const owned = (documents.data ?? []).filter((doc) => doc.id !== removedId);
+  const list: { id: string; title: string; key: string }[] = [...linked.filter((doc) => !owned.some((row) => row.id === doc.documentId)).map((doc) => ({ id: doc.documentId, title: doc.title, key: "" })), ...owned];
   const selected = selectedId ?? list[0]?.id ?? null;
   // A hand-over link can name a document another owner holds, such as a pipeline. The panel still shows it.
   const outside = selectedId !== null && !list.some((doc) => doc.id === selectedId);
@@ -69,12 +78,16 @@ export function DocumentsPanel({
   }
 
   const narrow = layout === "narrow";
+  const asked = linked.find((doc) => doc.documentId === selected && doc.waits && doc.subject !== null);
   return (
     <section data-testid="documents-panel" className="flex flex-col gap-4 rounded-lg border border-border bg-card p-[21px]">
-      <div className="flex items-center justify-between gap-3">
-        {narrow ? <span /> : <h2 className="text-[16px] font-semibold tracking-tight">{heading ?? t("title")}</h2>}
-        {newButton}
-      </div>
+      {/* While a person decides a document, the panel shows that document and offers no new one. */}
+      {asked ? null : (
+        <div className="flex items-center justify-between gap-3">
+          {narrow ? <span /> : <h2 className="text-[16px] font-semibold tracking-tight">{heading ?? t("title")}</h2>}
+          {newButton}
+        </div>
+      )}
       <div className={cn("grid gap-5", !narrow && "lg:grid-cols-[240px_1fr]")}>
         {list.length > 0 ? (
           <nav
@@ -99,7 +112,9 @@ export function DocumentsPanel({
             ))}
           </nav>
         ) : null}
-        {selected ? (
+        {asked?.subject ? (
+          <RequestSubject subject={asked.subject} />
+        ) : selected ? (
           <DocumentView
             key={selected}
             companyId={company.id}

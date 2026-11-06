@@ -24,7 +24,7 @@ export function PlanSubject({ subject }: { subject: PlanSubjectData }) {
       type="button"
       aria-pressed={view === name}
       onClick={() => setView(name)}
-      className="rounded-md px-2 py-1 text-[12px] font-medium text-muted-foreground hover:text-foreground aria-[pressed=true]:bg-accent aria-[pressed=true]:text-foreground"
+      className="whitespace-nowrap rounded-md px-2 py-1 text-[12px] font-medium text-muted-foreground hover:text-foreground aria-[pressed=true]:bg-accent aria-[pressed=true]:text-foreground"
     >
       {label}
     </button>
@@ -35,7 +35,7 @@ export function PlanSubject({ subject }: { subject: PlanSubjectData }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-[13px] font-semibold text-foreground">{t("subjectTitle", { n: subject.revisionNumber })}</h3>
         {subject.previousBody !== null ? (
-          <div className="flex gap-1" role="group" aria-label={t("subjectViews")}>
+          <div className="flex flex-wrap gap-1" role="group" aria-label={t("subjectViews")}>
             {tab("plan", t("viewPlan"))}
             {tab("changes", t("viewChanges", { n: subject.revisionNumber - 1 }))}
           </div>

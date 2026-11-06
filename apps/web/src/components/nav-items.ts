@@ -204,7 +204,8 @@ export const catalogHref = (organizationSlug: string, category?: string): string
   category ? `/catalog/${organizationSlug}?category=${category}` : `/catalog/${organizationSlug}`;
 
 /** One deliverable task, open for review. Pass its identifier, such as MEDA-387. */
-export const reviewHref = (slug: string, taskIdentifier: string): string => `/c/${slug}/review/${taskIdentifier}`;
+/** The review page of a task. `requestId` names the request to decide, when the task holds more than one. */
+export const reviewHref = (slug: string, taskIdentifier: string, requestId?: string): string => `/c/${slug}/review/${taskIdentifier}${requestId ? `?request=${requestId}` : ""}`;
 
 /** The segments whose pages draw the settings nav: Settings, Agents, Connectors, Audit and the plugin pages (`p`). */
 export const SETTINGS_AREA_SEGMENTS: readonly string[] = ["settings", "agents", "connectors", "audit", "p"];

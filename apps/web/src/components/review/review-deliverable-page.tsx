@@ -1,10 +1,9 @@
 "use client";
 
-import { useState } from "react";
 import { FileVideo } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { ApprovePayload, TaskIdentifier, type Actor, type Artifact, type DocumentRevisionSummary, type TaskDetail, type TaskInteraction, type ThreadItem } from "@hindsight-os/shared";
-import { Button, RelativeTime, SectionLabel, Textarea } from "@hindsight-os/ui";
+import { RelativeTime, SectionLabel } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useDocument, useRevisions } from "@/lib/api/documents";
 import { useApiErrorMessage } from "@/lib/api/errors";
@@ -19,6 +18,7 @@ import { reviewsItsOutput } from "@/lib/traits";
 import { useActorLabel } from "@/components/actor-chip";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
+import { DecisionBar } from "@/components/review/decision-bar";
 import { BlockedRequest, PreviewLead, usePreviewGate } from "@/components/work-products/pull-request-card";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
@@ -27,6 +27,7 @@ import { CardSkeleton } from "@/components/page-skeleton";
 import { ApprovalChain } from "@/components/teams/approval-chain";
 import { DeliverableMedia, DeliverableText, useDeliverableMedia } from "@/components/teams/deliverable-media";
 import { CommitmentLine } from "@/components/teams/function-card";
+import { useAfterDecision } from "@/components/teams/use-after-decision";
 
 const CHANGES_SHOWN = 6;
 
@@ -37,12 +38,16 @@ const effectOf = (request: TaskInteraction) => ApprovePayload.safeParse(request.
  * The request that holds this deliverable before it goes out: pending, or sent back for a change. The newest one wins,
  * because a deliverable sent out once and refreshed opens a new request.
  */
-function heldRequest(requests: readonly TaskInteraction[], taskId: string): TaskInteraction | null {
+function heldRequest(requests: readonly TaskInteraction[], taskId: string, requestId: string | undefined): TaskInteraction | null {
+  const open = requests.filter((request) => request.kind === "approve" && (request.status === "pending" || request.status === "change_requested"));
+  // A link from Waiting on you names the request the person pressed.
+  const named = open.find((request) => request.id === requestId);
+  if (named) return named;
   const sendsThisOut = (request: TaskInteraction) => {
     const effect = effectOf(request);
     return effect?.kind === "send_out" && effect.taskId === taskId;
   };
-  return requests.filter((request) => request.kind === "approve" && (request.status === "pending" || request.status === "change_requested") && sendsThisOut(request)).at(-1) ?? null;
+  return open.filter(sendsThisOut).at(-1) ?? null;
 }
 
 /** One line of what changed: a version, a send-back, or a note from a person. */
@@ -98,13 +103,14 @@ function useReviewedTask(companyId: string, key: string) {
  * The deliverable is the object on the screen. The video plays. A written deliverable shows in full, rendered.
  * Beside it: what it is, who signed it off, what changed, which slot it takes, and the numbers it moves. A line
  * with nothing to say does not show. The link to the task sits at the bottom,
- * small. Two buttons: approve, and ask for a change. They answer the `approve` request a rule opened to hold the
- * deliverable before it goes out.
+ * small. Two buttons in a bar at the foot of the window: approve, and ask for a change. They answer the `approve`
+ * request a rule opened to hold the deliverable before it goes out. After the decision the person goes to the next
+ * request, or to the team.
  *
- * The screen exists only for a function that reviews its output. For every other function it names the task
- * instead, because there is nothing on it to look at.
+ * With no request to decide, the screen exists only for a function that reviews its output. For every other function
+ * it names the task instead, because there is nothing on it to look at.
  */
-export function ReviewDeliverablePage({ taskId }: { taskId: string }) {
+export function ReviewDeliverablePage({ taskId, requestId }: { taskId: string; requestId?: string | undefined }) {
   const company = useCompany();
   const t = useTranslations("review");
   const item = useReviewedTask(company.id, taskId);
@@ -121,8 +127,6 @@ export function ReviewDeliverablePage({ taskId }: { taskId: string }) {
   const documentId = artifact?.documentId ?? null;
   const document = useDocument(company.id, documentId);
   const revisions = useRevisions(company.id, documentId ?? "", { enabled: documentId !== null });
-  const [note, setNote] = useState("");
-  const [asking, setAsking] = useState(false);
 
   // The work product carries the type. Its approve word, such as "publish", comes from the type.
   const workProduct = useWorkProduct(company.id, work?.workProductId ?? "");
@@ -130,7 +134,7 @@ export function ReviewDeliverablePage({ taskId }: { taskId: string }) {
   const solution = useSolution(fn?.solutionKey ?? null);
   // The rule's hold opens one `approve` request on this task. It is pending, or sent back for a change.
   const requests = useTaskInteractions(company.id, work?.id ?? "", { enabled: work !== undefined });
-  const held = work ? heldRequest(requests.data ?? [], work.id) : null;
+  const held = work ? heldRequest(requests.data ?? [], work.id, requestId) : null;
   const step = held?.status === "pending" ? held : null;
   const asked = held?.status === "change_requested" ? held : null;
   // Who signed it off: the requests on this task a person or an agent already approved.
@@ -144,6 +148,7 @@ export function ReviewDeliverablePage({ taskId }: { taskId: string }) {
   const parsedHold = ApprovePayload.safeParse(held?.payload);
   const errorMessage = useApiErrorMessage();
   const gate = usePreviewGate(company.id, parsedHold.data ?? null, { unreadable: held !== null && !parsedHold.success });
+  const after = useAfterDecision(company.id, company.slug, work?.businessFunctionId ?? null);
 
   if (item.isPending || workPending) {
     return (
@@ -165,7 +170,15 @@ export function ReviewDeliverablePage({ taskId }: { taskId: string }) {
   const taskHref = `/c/${company.slug}/tasks/${work.identifier}`;
 
   // The function says whether a person looks at its output. A person chases one invoice and never looks at it.
-  if (!reviewsItsOutput(fn)) {
+  if (requests.isPending) {
+    return (
+      <PageContainer>
+        <PageHeader title={t("title")} crumbs={[{ label: work.title }]} />
+        <CardSkeleton />
+      </PageContainer>
+    );
+  }
+  if (!reviewsItsOutput(fn) && !step) {
     return (
       <PageContainer>
         <PageHeader title={t("title")} crumbs={[{ label: work.title }]} />
@@ -191,8 +204,15 @@ export function ReviewDeliverablePage({ taskId }: { taskId: string }) {
   const promises = fn?.commitment ? fn : null;
 
   return (
-    <PageContainer>
+    <PageContainer className={step ? "min-h-full" : undefined}>
       <PageHeader title={t("title")} crumbs={fn ? [{ label: fn.name, href: functionHref(company.slug, fn.slug) }, { label: work.title }] : [{ label: work.title }]} />
+
+      {/* What the person must do comes first. The task's name is secondary. */}
+      <header>
+        <h2 className="text-[20px] font-semibold text-foreground">{step ? step.title : work.title}</h2>
+        {step ? <p className="mt-1 text-[13px] text-foreground">{work.title}</p> : null}
+        <p className="mt-1 text-[13px] text-muted-foreground">{type ? t("whatItIs", { type: type.label, fn: fn?.name ?? "" }) : t("whatItIsUntyped", { fn: fn?.name ?? "" })}</p>
+      </header>
 
       {/* A person approves work on a preview by looking at the finished page, so that comes first. */}
       {gate.applies && step ? (
@@ -225,11 +245,6 @@ export function ReviewDeliverablePage({ taskId }: { taskId: string }) {
 
         {/* Beside a long document the decision stays in view while the person reads. */}
         <div className={played ? "flex min-w-0 flex-col gap-5" : "flex min-w-0 flex-col gap-5 lg:sticky lg:top-6 lg:self-start"}>
-          <header>
-            <h2 className="text-[20px] font-semibold text-foreground">{work.title}</h2>
-            <p className="mt-1 text-[13px] text-muted-foreground">{type ? t("whatItIs", { type: type.label, fn: fn?.name ?? "" }) : t("whatItIsUntyped", { fn: fn?.name ?? "" })}</p>
-          </header>
-
           <section className="flex flex-col gap-2">
             <SectionLabel>{t("signedOff")}</SectionLabel>
             {signedOff.length === 0 ? (
@@ -279,42 +294,9 @@ export function ReviewDeliverablePage({ taskId }: { taskId: string }) {
             </dl>
           ) : null}
 
-          <section className="flex flex-col gap-2">
-            {step === null && asked ? (
-              <p className="text-[13px] text-muted-foreground">{t("sentBack", { when: formatDateTime(asked.resolvedAt ?? asked.updatedAt) })}</p>
-            ) : step === null ? (
-              <p className="text-[13px] text-muted-foreground">{t("nothingToDecide")}</p>
-            ) : (
-              <>
-                <div className="flex flex-wrap gap-2">
-                  <Button disabled={busy || gate.block !== null} onClick={() => approve.mutate({ interactionId: step.id, body: gate.accept })}>
-                    {type?.completedBy && !gate.applies ? t("approveAnd", { act: type.completedBy }) : t("approve")}
-                  </Button>
-                  <Button variant="outline" disabled={busy} onClick={() => setAsking((shown) => !shown)}>
-                    {t("askForAChange")}
-                  </Button>
-                </div>
-                {asking ? (
-                  <div className="flex flex-col gap-2">
-                    <Textarea aria-label={t("changeNote")} value={note} onChange={(event) => setNote(event.target.value)} placeholder={t("changeNotePlaceholder")} rows={3} />
-                    <div>
-                      <Button
-                        size="sm"
-                        disabled={busy || note.trim() === ""}
-                        onClick={() => {
-                          revise.mutate({ interactionId: step.id, body: { note: note.trim() } });
-                          setNote("");
-                          setAsking(false);
-                        }}
-                      >
-                        {t("sendTheChange")}
-                      </Button>
-                    </div>
-                  </div>
-                ) : null}
-              </>
-            )}
-          </section>
+          {step === null ? (
+            <p className="text-[13px] text-muted-foreground">{asked ? t("sentBack", { when: formatDateTime(asked.resolvedAt ?? asked.updatedAt) }) : t("nothingToDecide")}</p>
+          ) : null}
 
           {/* Small, and at the bottom: the task behind the deliverable is not what this screen is for. */}
           <footer className="flex flex-wrap gap-3 border-t border-border pt-3 text-[11px] text-muted-foreground">
@@ -324,6 +306,18 @@ export function ReviewDeliverablePage({ taskId }: { taskId: string }) {
           </footer>
         </div>
       </div>
+
+      {step ? (
+        <DecisionBar
+          key={step.id}
+          title={step.title}
+          approveLabel={type?.completedBy && !gate.applies ? t("approveAnd", { act: type.completedBy }) : t("approve")}
+          approveDisabled={gate.block !== null}
+          busy={busy}
+          onApprove={() => approve.mutate({ interactionId: step.id, body: gate.accept }, { onSuccess: () => after(step.id, t("approvedToast", { title: step.title })) })}
+          onAskForAChange={(note) => revise.mutate({ interactionId: step.id, body: { note } }, { onSuccess: () => after(step.id, t("changeToast", { title: step.title })) })}
+        />
+      ) : null}
     </PageContainer>
   );
 }

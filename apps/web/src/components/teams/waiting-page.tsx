@@ -31,7 +31,7 @@ interface RuleRow {
  * Waiting on you. UX spec section 5.4.
  *
  * One list of every task that needs the person. Each row carries one request with one of two verbs: approve or
- * answer. A row opens the work product its task is a step of, else its task. The requests to answer come first, with the
+ * answer. A row opens the place where the person decides. The requests to answer come first, with the
  * rules an agent proposed. The requests to approve follow. The filter narrows the list to one business function.
  *
  * `teamSlug` narrows it to one team. Without it the list is the whole organization, which the rail opens.
@@ -73,7 +73,7 @@ export function WaitingPage({ teamSlug }: { teamSlug?: string }) {
   const toAnswer = requests.filter((row) => row.request.verb === "answer");
   const toApprove = requests.filter((row) => row.request.verb === "approve");
   const allApprove = groups.flatMap((group) => group.questions).filter((request) => request.verb === "approve");
-  const canApproveAtOnce = allApprove.filter((request) => !request.opensPreview);
+  const canApproveAtOnce = allApprove.filter((request) => !request.readFirst);
   const allAnswer = total - allApprove.length;
 
   return (
@@ -85,7 +85,7 @@ export function WaitingPage({ teamSlug }: { teamSlug?: string }) {
           <h2 className="text-[20px] font-semibold text-foreground">{t("heading", { count: total })}</h2>
           {total > 0 ? <p className="mt-1 text-[13px] text-muted-foreground">{t("headingDetail", { approve: allApprove.length, answer: allAnswer })}</p> : null}
         </div>
-        {/* A person approves work on a preview by opening the finished page, so one click for all does not include it. */}
+        {/* A person reads a plan or a hire, and opens the finished page of a preview, so one click for all leaves them out. */}
         {canApproveAtOnce.length > 0 ? <ApproveAll companyId={company.id} requests={canApproveAtOnce} /> : null}
       </header>
 

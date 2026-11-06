@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { ChevronDown, ChevronRight, Copy, MessageSquare, Pencil, ThumbsDown, ThumbsUp, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { Artifact, Run, RunElsewhere, TaskComment, TaskDetail, ThreadItem } from "@hindsight-os/shared";
+import { BlockedReason, isRequestWait, type Artifact, type Run, type RunElsewhere, type TaskComment, type TaskDetail, type ThreadItem } from "@hindsight-os/shared";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -25,6 +25,8 @@ import {
   Textarea,
 } from "@hindsight-os/ui";
 import { useArtifacts } from "@/lib/api/artifacts";
+import { useTaskInteractions } from "@/lib/api/interactions";
+import { requestToReadFirst } from "@/lib/requested-documents";
 import { useMe } from "@/lib/api/me";
 import { Link } from "@/i18n/navigation";
 import { isLiveStatus, useRun, useTaskRuns, useTaskRunsElsewhere } from "@/lib/api/runs";
@@ -80,15 +82,25 @@ function threadItemAt(item: ThreadItem): string {
   return item.interaction.createdAt;
 }
 
+/** True when a thread item says only that a request waits, or waits no more. The request and its answer say the same. */
+function repeatsARequest(item: ThreadItem): boolean {
+  if (item.type !== "activity" || (item.activity.kind !== "blocked" && item.activity.kind !== "unblocked")) return false;
+  const code = BlockedReason.shape.code.safeParse(item.activity.data.code);
+  return code.success && isRequestWait(code.data);
+}
+
 /**
  * Runs and handed-over documents slot into the thread at their creation time; the `run_started`/`run_finished` rows are
  * dropped because the block carries the same facts. A run from another task slots in at its first change to this task,
  * because that change is what it did here. A run that is also one of this task's own runs is shown once, as its own.
+ *
+ * A pending request is not in the thread. Its live form closes the thread, and the answered request stays as the record.
  */
 export function mergeEntries(items: ThreadItem[], runs: Run[], artifacts: Artifact[], elsewhere: readonly RunElsewhere[] = []): Entry[] {
   const shown = new Set(runs.map((run) => run.id));
   const entries: Entry[] = items
     .filter((item) => item.type !== "activity" || !((item.activity.kind === "run_started" || item.activity.kind === "run_finished") && shown.has(String(item.activity.data.runId ?? ""))))
+    .filter((item) => !(item.type === "interaction" && item.interaction.status === "pending") && !repeatsARequest(item))
     .map((item) => ({ at: threadItemAt(item), item }));
   for (const run of runs) entries.push({ at: run.createdAt, run });
   for (const run of elsewhere) if (!shown.has(run.id)) entries.push({ at: run.changes[0]?.at ?? run.createdAt, elsewhere: run });
@@ -99,18 +111,22 @@ export function mergeEntries(items: ThreadItem[], runs: Run[], artifacts: Artifa
 const DESCRIPTION_FOLD = 600;
 
 /**
- * A conversation opens on the last thing said.
+ * A conversation opens on the next move: the top of the live form when a request waits, else the last thing said.
  *
  * One live task reached 93 thread items. The page opened at the top. The End key did nothing, because the
  * scrolling element is `main` and the key goes to the window. Sixty wheel ticks still left the newest comment
  * off screen. The agent's latest report is the one the Boss needs, and it was the hardest thing on the page to
  * reach.
  *
+ * A request waits on the Boss, and the page opened at the end of the thread on a card with no buttons. The form was
+ * far above. The page now opens with the top of the form in view. The form's buttons stay at the foot of the window.
+ *
  * The thread keeps following new entries while he watches, and stops the moment he scrolls, so reading back
  * through the history is never yanked away.
  */
-function useOpenOnLatest(count: number) {
+function useOpenOnNextMove(count: number, requestWaits: boolean, stayAtTop: boolean, ready: boolean) {
   const endRef = useRef<HTMLDivElement | null>(null);
+  const requestsRef = useRef<HTMLDivElement | null>(null);
   const held = useRef(false);
 
   useEffect(() => {
@@ -128,19 +144,34 @@ function useOpenOnLatest(count: number) {
   }, []);
 
   useEffect(() => {
-    if (count === 0 || held.current) return;
-    endRef.current?.scrollIntoView({ block: "end" });
-  }, [count]);
+    // The page waits to know whether a request waits. The person who reads a document stays at its first line.
+    if (count === 0 || held.current || stayAtTop || !ready) return;
+    if (requestWaits) requestsRef.current?.scrollIntoView({ block: "start" });
+    else endRef.current?.scrollIntoView({ block: "end" });
+  }, [count, requestWaits, stayAtTop, ready]);
 
-  return endRef;
+  return { endRef, requestsRef };
 }
 
 /**
  * P9 W4: the task as a conversation. The description opens it, as the first thing said; each comment is a turn with
- * the author's mark; a run is one line that opens into the full block; the thing waiting for an answer and the
- * composer are pinned to the bottom together, so however long the thread gets the next move is on screen.
+ * the author's mark; a run is one line that opens into the full block. The thing waiting for an answer closes the
+ * thread, above the composer, and the page opens on it, so however long the thread gets the next move is on screen.
  */
-export function TaskConversation({ companyId, task, slug, onOpenDocument }: { companyId: string; task: TaskDetail; slug: string; onOpenDocument?: ((documentId: string) => void) | undefined }) {
+export function TaskConversation({
+  companyId,
+  task,
+  slug,
+  onOpenDocument,
+  requestInBar = null,
+}: {
+  companyId: string;
+  task: TaskDetail;
+  slug: string;
+  onOpenDocument?: ((documentId: string) => void) | undefined;
+  /** The request the page's decision bar answers, while the person reads its document. The thread draws no form for it. */
+  requestInBar?: string | null | undefined;
+}) {
   const t = useTranslations("task");
   const thread = useThread(companyId, task.id);
   const runs = useTaskRuns(companyId, task.id);
@@ -150,8 +181,13 @@ export function TaskConversation({ companyId, task, slug, onOpenDocument }: { co
   const me = useMe();
   const projectKeys = useProjectKeys(companyId);
   const label = useActorLabel(companyId);
+  const requests = useTaskInteractions(companyId, task.id);
+  const requestWaits = (requests.data ?? []).some((request) => request.status === "pending");
+  // This reads the query, and the prop follows a render later. The scroll needs the answer on the first render.
+  const readsDocument = requestToReadFirst(requests.data ?? []) !== null;
+  const formWaits = (requests.data ?? []).some((request) => request.status === "pending" && request.id !== requestInBar);
   // Before the early returns: a hook runs on every render or on none.
-  const endRef = useOpenOnLatest((thread.data?.items.length ?? 0) + (runs.data?.items.length ?? 0) + (elsewhere.data?.items.length ?? 0));
+  const { endRef, requestsRef } = useOpenOnNextMove((thread.data?.items.length ?? 0) + (runs.data?.items.length ?? 0) + (elsewhere.data?.items.length ?? 0) + (artifacts.data?.items.length ?? 0), formWaits, readsDocument, requests.isFetched);
 
   if (thread.isPending) return <CardSkeleton className="h-40" />;
   if (thread.error) return <ErrorState error={thread.error} onRetry={() => void thread.refetch()} />;
@@ -164,10 +200,6 @@ export function TaskConversation({ companyId, task, slug, onOpenDocument }: { co
 
   return (
     <div className="flex flex-col gap-4">
-      {/* What the person owes on this task opens the page: a setup question or a sign-in is answered here, before the thread. */}
-      {/* A connect task: the tools of its kind and the ways to connect them, above the request. */}
-      {task.setupSlotKey !== null ? <ConnectPanel companyId={companyId} slug={slug} task={task} /> : null}
-      <TaskRequests companyId={companyId} taskId={task.id} identifier={task.identifier} slug={slug} connectTask={task.setupSlotKey !== null} />
       <PullRequestCard companyId={companyId} workProductId={task.workProductId} />
       <DescriptionEntry task={task} companyId={companyId} />
       {entries.length === 0 ? (
@@ -205,9 +237,9 @@ export function TaskConversation({ companyId, task, slug, onOpenDocument }: { co
                 {entry.item.activity.kind === "created" && task.createdByRunId ? <CreatingRun runId={task.createdByRunId} companyId={companyId} /> : null}
               </li>
             ) : (
-              // Read-only: the thread is the record of what was asked. The live form is at the top of the page, once.
+              // The record of what was answered. The live form closes the thread, once.
               <li key={`interaction-${entry.item.interaction.id}`}>
-                <InteractionCard interaction={entry.item.interaction} companyId={companyId} readOnly />
+                <InteractionCard interaction={entry.item.interaction} companyId={companyId} />
               </li>
             ),
           )}
@@ -218,10 +250,22 @@ export function TaskConversation({ companyId, task, slug, onOpenDocument }: { co
         filled more than the window, so the thread above them could not be reached.
       */}
       <TaskActionStrip task={task} companyId={companyId} taskId={task.id} />
-      {/* The foot of the thread, which the page opens on. */}
+      {/*
+        What the person owes closes the thread, and the page opens on its top when a request waits. The scroll margin
+        keeps the top clear of the 48 px page header. A connect task shows the tools of its kind and the ways to connect
+        them, above the request.
+      */}
+      <div ref={requestsRef} data-testid="task-next-move" className="flex scroll-mt-16 flex-col gap-4 empty:hidden">
+        {task.setupSlotKey !== null ? <ConnectPanel companyId={companyId} slug={slug} task={task} /> : null}
+        <TaskRequests companyId={companyId} taskId={task.id} identifier={task.identifier} slug={slug} connectTask={task.setupSlotKey !== null} requestInBar={requestInBar} />
+      </div>
+      {/* The foot of the thread, which the page opens on when no request waits. */}
       <div ref={endRef} data-testid="thread-end" aria-hidden />
-      {/* Only the composer is pinned. Sticky rather than fixed so it never covers the rail. */}
-      <div className="sticky bottom-0 z-10 -mx-1 flex flex-col gap-3 bg-background/95 px-1 pb-1 pt-3 backdrop-blur supports-[backdrop-filter]:bg-background/80">
+      {/*
+        The composer is pinned when no request waits. Sticky rather than fixed so it never covers the rail. While a
+        request waits it stays in the flow, because the buttons of the form or the bar hold the foot of the window.
+      */}
+      <div className={cn("z-10 -mx-1 flex flex-col gap-3 bg-background/95 px-1 pb-1 pt-3 backdrop-blur supports-[backdrop-filter]:bg-background/80", !requestWaits && "sticky bottom-0")}>
         <CommentComposer companyId={companyId} taskId={task.id} liveRun={liveRun} assigneeName={assigneeName} />
       </div>
     </div>

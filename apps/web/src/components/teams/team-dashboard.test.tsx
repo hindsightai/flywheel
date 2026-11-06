@@ -116,23 +116,33 @@ describe("TeamDashboard", () => {
     const next = await screen.findByTestId("next-action");
     expect(next).toHaveTextContent("Task 2");
     expect(next).not.toHaveTextContent("Task 1");
-    expect(within(next).getByRole("link", { name: "Answer now" })).toHaveAttribute("href", "/c/acme/tasks/ACME-12");
+    expect(within(next).getByRole("link", { name: "Answer" })).toHaveAttribute("href", "/c/acme/tasks/ACME-12");
   });
 
-  /** A request on a step of a work product opens the work product page: the deliverable and the decision are at its top. */
-  it("opens the work product page for a request on a step of a work product", async () => {
-    render({ tasks: [{ ...fordTask(), status: "in_review", completedAt: null }] });
+  /** The card leads with what the person must do. The task's name is secondary. The button says what it does. */
+  it("leads with the request's title, and opens a plan on its task with the plan expanded", async () => {
+    const documentId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f71";
+    render({ groups: [waitingGroup({ questions: [waitingQuestion({ kind: "approve", reads: "plan", readFirst: true, documentId, title: "Accept the plan of SEO content", taskIdentifier: "MYORGA-3", taskTitle: "Write the plan" })] })] });
     const next = await screen.findByTestId("next-action");
-    expect(within(next).getByRole("link", { name: "Review now" })).toHaveAttribute("href", `/c/acme/work/${workProductIds.first}`);
+    expect(within(next).getByText("Accept the plan of SEO content")).toBeInTheDocument();
+    expect(next).toHaveTextContent(/Write the plan\. Generated Genius AI\. It has waited/);
+    expect(within(next).getByRole("link", { name: "Read the plan" })).toHaveAttribute("href", `/c/acme/tasks/MYORGA-3?document=${documentId}`);
   });
 
-  /** A deliverable to approve with no work product opens its task, where the request sits at the top. */
-  it("names a deliverable to approve, and opens its task", async () => {
-    render();
+  /** A deliverable keeps its review page, with the decision in view. */
+  it("opens a deliverable on its review page", async () => {
+    const question = waitingQuestion({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f72", kind: "approve", reads: "deliverable", title: "Send out the Ford video", taskIdentifier: "MEDA-387", taskTitle: "Ford Model T" });
+    render({ groups: [waitingGroup({ questions: [question] })] });
     const next = await screen.findByTestId("next-action");
-    expect(next).toHaveTextContent(deliverable().title);
-    expect(within(next).getByRole("link", { name: "Review now" })).toHaveAttribute("href", `/c/acme/tasks/${deliverable().identifier}`);
+    expect(within(next).getByRole("link", { name: "Review the deliverable" })).toHaveAttribute("href", "/c/acme/review/MEDA-387?request=019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f72");
     expect(screen.queryByTestId("cause-bar")).toBeNull();
+  });
+
+  /** A request with nothing to read opens its task, and the task page opens on the form. */
+  it("opens a request with nothing to read on its task", async () => {
+    render({ groups: [waitingGroup({ questions: [waitingQuestion({ kind: "approve", title: "Approve it", taskIdentifier: "MEDA-387" })] })] });
+    const next = await screen.findByTestId("next-action");
+    expect(within(next).getByRole("link", { name: "Approve or send back" })).toHaveAttribute("href", "/c/acme/tasks/MEDA-387");
   });
 
   /**

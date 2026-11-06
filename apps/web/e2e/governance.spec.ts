@@ -79,14 +79,12 @@ test("P3 flow: an approval, a question, and a budget hard stop, asked by an agen
       const row = page.getByTestId("waiting-card").filter({ hasText: "Publish the launch post" });
       await expect(row).toHaveCount(1);
       await expect(row).toHaveAttribute("data-verb", "approve");
-      await row.getByRole("link", { name: "Launch the site" }).click();
+      await row.getByRole("link", { name: "Publish the launch post" }).click();
       await expect(page).toHaveURL(new RegExp(`/c/${company.slug}/tasks/${task.identifier}`));
     });
 
-    await test.step("the task says it waits for the approval, and the request card shows the post and the reason", async () => {
+    await test.step("the task opens on the request card, which shows the post and the reason", async () => {
       await page.goto(`/c/${company.slug}/tasks/${task.identifier}`);
-      // The sentence lives once, in en.json, and the code is on the element that renders it.
-      await expect(page.locator('[data-blocked-code="approval_pending"]').first()).toContainText("Writer is waiting for you to approve: Publish the launch post.");
       const card = page.getByRole("article", { name: "Publish the launch post" });
       // Allowed enhancement 2: the thing itself, not an identifier.
       await expect(card.getByText("The new site is live.")).toBeVisible();

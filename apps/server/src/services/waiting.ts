@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { rules, tasks, teams, type Database } from "@hindsight-os/db";
-import type { WaitingGroup, WaitingQuestion, WaitingQueue, WaitingRule } from "@hindsight-os/shared";
+import { ApprovePayload, type InteractionKind, type WaitingGroup, type WaitingQuestion, type WaitingQueue, type WaitingReads, type WaitingRule } from "@hindsight-os/shared";
 import { NotFoundError } from "../errors";
 import { listAgents } from "../repos/agents";
 import { listFunctions } from "../repos/business-functions";
@@ -26,6 +26,29 @@ export interface WaitingServiceDeps {
  * This does not replace `services/inbox.ts`, which also counts a spent budget, a held comment, a credential and a
  * sign-in. Task 3.18 settles the two.
  */
+/**
+ * What a person must see before they decide an `approve` request.
+ *
+ * `reads` names the thing to read, and `documentId` names the document when there is one. `readFirst` keeps the
+ * request out of "Approve all". A plan and a hire start a team's spending. A preview needs the person to open the
+ * finished page. Nobody approves an unreadable payload in bulk.
+ */
+export function readingOfRequest(kind: InteractionKind, rawPayload: unknown): { readFirst: boolean; reads: WaitingReads | null; documentId: string | null } {
+  const none = { readFirst: false, reads: null, documentId: null };
+  if (kind !== "approve") return none;
+  const previewed = typeof (rawPayload as { previewWorkProductId?: unknown } | null)?.previewWorkProductId === "string";
+  const parsed = ApprovePayload.safeParse(rawPayload);
+  if (!parsed.success) return { readFirst: true, reads: previewed ? "preview" : null, documentId: null };
+  const { effect, subject, detail } = parsed.data;
+  if (previewed) return { readFirst: true, reads: "preview", documentId: null };
+  if (effect?.kind === "accept_plan") return { readFirst: true, reads: "plan", documentId: effect.documentId };
+  if (effect?.kind === "hire_agent") return { readFirst: true, reads: "hire", documentId: null };
+  if (effect?.kind === "send_out") return { ...none, reads: "deliverable" };
+  if (subject?.kind === "document" && subject.documentId && effect?.kind !== "run_tool_call") return { ...none, reads: "document", documentId: subject.documentId };
+  if ((subject && subject.kind !== "unrenderable") || detail?.trim()) return { ...none, reads: "action" };
+  return none;
+}
+
 export function createWaitingService(deps: WaitingServiceDeps) {
   const { db } = deps;
 
@@ -52,7 +75,7 @@ export function createWaitingService(deps: WaitingServiceDeps) {
         id: row.id,
         kind: row.kind,
         verb: row.kind === "approve" ? "approve" : "answer",
-        opensPreview: typeof (row.payload as { previewWorkProductId?: unknown }).previewWorkProductId === "string",
+        ...readingOfRequest(row.kind, row.payload),
         title: row.title,
         taskId: task.id,
         taskIdentifier: task.identifier,

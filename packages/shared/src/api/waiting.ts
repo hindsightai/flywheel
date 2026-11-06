@@ -18,6 +18,13 @@ export const WaitingVerb = z.enum(["approve", "answer"]);
 export type WaitingVerb = z.infer<typeof WaitingVerb>;
 
 /**
+ * What a person reads before they decide an `approve` request. A preview or a deliverable opens the review page. A
+ * plan or a document opens its task with the document expanded. A hire or an action opens its task with the form.
+ */
+export const WaitingReads = z.enum(["plan", "document", "preview", "deliverable", "hire", "action"]);
+export type WaitingReads = z.infer<typeof WaitingReads>;
+
+/**
  * Task 3.15: one pending request on a task. Every request has a task.
  *
  * An `approve` request asks the person to approve. Every other kind asks them to answer. A setup request is one of
@@ -29,8 +36,12 @@ export const WaitingQuestion = z
     id: Id,
     kind: InteractionKind,
     verb: WaitingVerb,
-    /** A person approves this one on its finished page. "Approve all" skips it. */
-    opensPreview: z.boolean().default(false),
+    /** A person reads this one before they approve it: a plan, a hire or work on a preview. "Approve all" skips it. */
+    readFirst: z.boolean().default(false),
+    /** What the person reads before they decide. Null when the request has nothing to read. */
+    reads: WaitingReads.nullable().default(null),
+    /** The document the person reads, when the request names one. A link to the request opens it on the task. */
+    documentId: Id.nullable().default(null),
     title: z.string(),
     taskId: Id,
     taskIdentifier: z.string(),

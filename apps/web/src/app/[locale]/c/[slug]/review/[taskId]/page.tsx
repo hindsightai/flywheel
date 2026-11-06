@@ -11,8 +11,10 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
   return pageTitle(locale, "review", "title");
 }
 
-export default async function Page({ params }: { params: Params }) {
+/** `request` names the request to decide, when the task holds more than one. */
+export default async function Page({ params, searchParams }: { params: Params; searchParams: Promise<{ request?: string | string[] }> }) {
   const { locale, taskId } = await params;
+  const { request } = await searchParams;
   setRequestLocale(locale);
-  return <ReviewDeliverablePage taskId={decodeURIComponent(taskId)} />;
+  return <ReviewDeliverablePage taskId={decodeURIComponent(taskId)} requestId={typeof request === "string" ? request : undefined} />;
 }

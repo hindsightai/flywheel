@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import type { Document as DocumentRow } from "@hindsight-os/shared";
-import { api, cmo, company, documentDetail, documentRow, ids, me, revision, revisionSummary, writer } from "@/test/fixtures";
+import { api, cmo, company, documentDetail, documentRow, ids, interaction, me, revision, revisionSummary, writer } from "@/test/fixtures";
 import { mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { DocumentsPanel } from "./documents-panel";
@@ -17,6 +17,15 @@ const shared = (): MockRoute[] => [
 const panel = () => renderWithProviders(<DocumentsPanel ownerKind="task" ownerId={ids.task1} />, { company: company() });
 
 describe("DocumentsPanel", () => {
+  /** A pipeline owns a plan. The request on the task names it, so the task lists it with the task's own documents. */
+  it("lists a document a request names next to the owner's own documents", async () => {
+    mockFetch([...shared(), { path: listPath, body: { items: [documentRow()] } }, { path: `${docsPath}/${ids.document}`, body: documentDetail() }]);
+    const linked = [{ documentId: ids.document2, title: "The plan", request: interaction(), subject: null, waits: false }];
+    renderWithProviders(<DocumentsPanel ownerKind="task" ownerId={ids.task1} layout="narrow" linked={linked} />, { company: company() });
+    expect(await screen.findByRole("button", { name: "The plan" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: documentRow().title })).toBeInTheDocument();
+  });
+
   it("says what to write first when the owner has no documents", async () => {
     mockFetch([...shared(), { path: listPath, body: { items: [] } }]);
     panel();

@@ -30,7 +30,7 @@ import { CardSkeleton } from "@/components/page-skeleton";
 import { FunctionCard } from "@/components/teams/function-card";
 import { SetupProgress } from "@/components/teams/setup-progress";
 import { TeamProgress } from "@/components/teams/team-progress";
-import { waitingHref } from "@/components/teams/waiting-card";
+import { requestLine, waitingActionKey, waitingHref } from "@/components/teams/waiting-card";
 import {
   whyNothingRuns,
   WhyNothingRunsBar,
@@ -460,27 +460,24 @@ function NextAction({
 }) {
   const t = useTranslations("teams");
   const age = ageText(t, row.since);
-  const title = row.kind === "request" ? row.request.taskTitle : row.rule.text;
+  const tw = useTranslations("waiting");
+  // What the person must do comes first. The task's name follows in the line under it.
+  const title = row.kind === "request" ? requestLine(row.request.title) : row.rule.text;
   const sub =
     row.kind === "rule"
       ? row.rule.agentName
         ? t("nextRuleSub", { agent: row.rule.agentName, age })
         : t("nextRuleSubNoAgent", { age })
       : row.functionName
-        ? t("nextSub", { fn: row.functionName, age })
-        : t("nextSubNoFunction", { age });
+        ? t("nextSub", { task: workProduct?.title ?? row.request.taskTitle, fn: row.functionName, age })
+        : t("nextSubNoFunction", { task: workProduct?.title ?? row.request.taskTitle, age });
   const href =
     row.kind === "request"
-      ? waitingHref(slug, row.request, workProduct)
+      ? waitingHref(slug, row.request)
       : row.rule.teamSlug
         ? `/c/${slug}/teams/${row.rule.teamSlug}/settings#rules`
         : `/c/${slug}/teams`;
-  const action =
-    row.kind === "rule"
-      ? t("nextDecide")
-      : row.request.verb === "approve"
-        ? t("nextReview")
-        : t("nextAnswer");
+  const action = row.kind === "rule" ? t("nextDecide") : tw(`action.${waitingActionKey(row.request)}`);
   return (
     <div
       data-testid="next-action"
@@ -494,7 +491,7 @@ function NextAction({
           <div className="text-[10.5px] font-semibold uppercase tracking-[0.09em] text-primary">
             {t("nextAction")}
           </div>
-          <p className="mt-0.5 truncate text-[15px] font-medium text-foreground">
+          <p className="mt-0.5 line-clamp-2 break-words text-[15px] font-medium text-foreground">
             {title}
           </p>
           <p className="text-[12px] text-muted-foreground">{sub}</p>

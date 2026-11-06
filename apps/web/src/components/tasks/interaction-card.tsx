@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { ApprovePayload, CheckboxPayload, ConfirmationPayload, ItemVerdictsPayload, QuestionsPayload, SuggestedTasksPayload, type Rule, type TaskInteraction } from "@hindsight-os/shared";
-import { Badge, Button, Checkbox, Label, RadioGroup, RadioGroupItem, Textarea } from "@hindsight-os/ui";
+import { Badge, Button, cn, Checkbox, Label, RadioGroup, RadioGroupItem, Textarea } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useAcceptInteraction, useRejectInteraction, useRequestChange, useRespondToInteraction, useSubmitVerdicts } from "@/lib/api/interactions";
 import { useApiErrorMessage } from "@/lib/api/errors";
@@ -27,6 +27,14 @@ function Shell({ title, children }: { title: string; children: React.ReactNode }
 }
 
 /**
+ * The buttons of a form. They stay at the foot of the scroll area while a long form passes under them, so a person
+ * who reads the top of a long plan can still reach the decision. The negative margins take the card's padding.
+ */
+function Actions({ children, className }: { children: React.ReactNode; className?: string }) {
+  return <div data-testid="form-actions" className={cn("sticky bottom-0 z-10 -mx-[21px] -mb-[21px] flex flex-wrap justify-end gap-2 rounded-b-lg border-t border-border bg-card px-[21px] py-3", className)}>{children}</div>;
+}
+
+/**
  * True when the title only repeats the prompt. The server cuts a long prompt to make the title, so a title can be
  * the prompt's first 200 characters and an ellipsis.
  */
@@ -45,8 +53,8 @@ function Prompt({ title, prompt }: { title: string; prompt: string }) {
  * One pending interaction as a form: exactly one question and one or two buttons, by kind. There is no Dismiss and
  * no Cancel on any of them — the operator answers, or the asking agent withdraws (Decisions).
  *
- * `readOnly` is the thread's view: the thread is the record of what was asked, and the live form lives once, above
- * the description, so there is a single answer surface for any one question.
+ * A request that is not pending draws what was answered. The thread is that record. The live form lives once, at the
+ * end of the thread, so there is a single answer surface for any one question.
  *
  * `reviewHref` is where a deliverable task opens for review. An `approve` request that sends a deliverable out links
  * there, so the person sees the deliverable before they approve it.
@@ -54,18 +62,16 @@ function Prompt({ title, prompt }: { title: string; prompt: string }) {
 export function InteractionCard({
   interaction,
   companyId,
-  readOnly = false,
   reviewHref = null,
   hideAccept = false,
 }: {
   interaction: TaskInteraction;
   companyId: string;
-  readOnly?: boolean | undefined;
   reviewHref?: string | null | undefined;
   /** A connect task draws "I connected it" beside the browser way, so the card draws no accept. The decline stays. */
   hideAccept?: boolean | undefined;
 }) {
-  if (readOnly || interaction.status !== "pending") return <ResolvedCard interaction={interaction} />;
+  if (interaction.status !== "pending") return <ResolvedCard interaction={interaction} />;
   switch (interaction.kind) {
     case "approve":
       return <ApproveForm interaction={interaction} companyId={companyId} reviewHref={reviewHref} />;
@@ -109,7 +115,7 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
       {payload?.detail && !gate.applies ? <Markdown className="text-[13px] leading-[19px]">{payload.detail}</Markdown> : null}
       {payload?.subject && !gate.applies ? <RequestSubject subject={payload.subject} compact /> : null}
       {sendsOut && reviewHref ? (
-        <Link href={reviewHref} className="text-[13px] text-primary hover:underline">
+        <Link href={reviewHref} className="self-start text-[13px] text-primary hover:underline">
           {t("seeTheDeliverable")}
         </Link>
       ) : null}
@@ -126,7 +132,7 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
           <Textarea id={`interaction-${interaction.id}-note`} rows={3} autoFocus placeholder={t("changeNotePlaceholder")} value={note} onChange={(event) => setNote(event.target.value)} />
         </div>
       )}
-      <div className="flex flex-wrap justify-end gap-2">
+      <Actions>
         {note === null ? (
           <>
             {sealed ? (
@@ -152,7 +158,7 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
             </Button>
           </>
         )}
-      </div>
+      </Actions>
     </Shell>
   );
 }
@@ -289,11 +295,11 @@ function QuestionsForm({ interaction, companyId }: { interaction: TaskInteractio
           </fieldset>
         );
       })}
-      <div className="flex justify-end">
+      <Actions>
         <Button size="sm" disabled={!ready || respond.isPending} onClick={submit}>
           {t("submit")}
         </Button>
-      </div>
+      </Actions>
     </Shell>
   );
 }
@@ -348,7 +354,7 @@ function ConfirmationForm({ interaction, companyId, hideAccept }: { interaction:
         />
       ) : null}
       {reason === null ? null : <RejectReason id={`interaction-${interaction.id}-reason`} label={t("reason")} value={reason} onChange={setReason} />}
-      <div className="flex flex-wrap justify-end gap-2">
+      <Actions>
         <Button variant="outline" size="sm" disabled={busy} onClick={refuse}>
           {payload.rejectLabel}
         </Button>
@@ -367,7 +373,7 @@ function ConfirmationForm({ interaction, companyId, hideAccept }: { interaction:
             {t("submit")}
           </Button>
         )}
-      </div>
+      </Actions>
     </Shell>
   );
 }
@@ -412,7 +418,7 @@ function CheckboxForm({ interaction, companyId }: { interaction: TaskInteraction
         ))}
       </div>
       {reason === null ? null : <RejectReason id={`interaction-${interaction.id}-reason`} label={t("reason")} value={reason} onChange={setReason} />}
-      <div className="flex flex-wrap justify-end gap-2">
+      <Actions>
         <Button variant="outline" size="sm" disabled={busy} onClick={refuse}>
           {payload.rejectLabel}
         </Button>
@@ -425,7 +431,7 @@ function CheckboxForm({ interaction, companyId }: { interaction: TaskInteraction
             {t("submit")}
           </Button>
         )}
-      </div>
+      </Actions>
     </Shell>
   );
 }
@@ -465,7 +471,7 @@ function VerdictsForm({ interaction, companyId }: { interaction: TaskInteraction
           ) : null}
         </div>
       ))}
-      <div className="flex justify-end">
+      <Actions>
         <Button
           size="sm"
           disabled={!ready || submitVerdicts.isPending}
@@ -478,7 +484,7 @@ function VerdictsForm({ interaction, companyId }: { interaction: TaskInteraction
         >
           {t("submit")}
         </Button>
-      </div>
+      </Actions>
     </Shell>
   );
 }
@@ -510,11 +516,11 @@ function SuggestedTasksForm({ interaction, companyId }: { interaction: TaskInter
           </label>
         ))}
       </div>
-      <div className="flex justify-end">
+      <Actions>
         <Button size="sm" disabled={chosen.length === 0 || accept.isPending} onClick={() => accept.mutate({ interactionId: interaction.id, body: { selectedClientKeys: chosen } })}>
           {t("create")}
         </Button>
-      </div>
+      </Actions>
     </Shell>
   );
 }
@@ -561,20 +567,6 @@ function ResolvedCard({ interaction }: { interaction: TaskInteraction }) {
   // A question answered in words holds the answer in the note.
   const inWords = interaction.kind === "confirmation" && ConfirmationPayload.safeParse(interaction.payload).data?.inWords === true;
   if (typeof result.note === "string" && result.note.trim()) lines.push({ prompt: inWords ? t("otherAnswer") : t("yourNote"), value: result.note.trim() });
-
-  // Still open: the thread shows what was asked and says where it is answered, rather than repeating the form.
-  if (interaction.status === "pending") {
-    const questions = QuestionsPayload.safeParse(interaction.payload);
-    const prompts = questions.success ? questions.data.questions.map((question) => question.prompt) : [ConfirmationPayload.safeParse(interaction.payload).data?.prompt, ItemVerdictsPayload.safeParse(interaction.payload).data?.prompt, SuggestedTasksPayload.safeParse(interaction.payload).data?.prompt].filter((prompt): prompt is string => Boolean(prompt));
-    return (
-      <Shell title={interaction.title}>
-        <Badge variant="warning">{t("heading")}</Badge>
-        {prompts.map((prompt) => (
-          <Prompt key={prompt} title={interaction.title} prompt={prompt} />
-        ))}
-      </Shell>
-    );
-  }
 
   return (
     <Shell title={interaction.title}>
