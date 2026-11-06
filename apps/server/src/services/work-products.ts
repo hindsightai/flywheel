@@ -598,7 +598,8 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       const step = await nextAfterDone(tx, task);
       if (!step?.next.advancedByServer) return null;
       const pull = await repo.pullRequestOfWorkProduct(tx, task.companyId, step.workProduct.id);
-      if (pull?.state === "pushing") return PUSH_RUNS;
+      // A row in `pushing` with a failure holds a push that ended, so nothing runs.
+      if (pull?.state === "pushing" && !pull.lastFailure) return PUSH_RUNS;
       if (!canReview(pull)) return by.kind === "agent" ? NO_PULL_REQUEST : NO_PULL_REQUEST_FOR_PERSON;
       return by.kind === "agent" && pull!.previewState === "building" ? PREVIEW_BUILDS : null;
     },

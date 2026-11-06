@@ -141,6 +141,14 @@ describe("the Preview done", () => {
     expect(await requests()).toHaveLength(0);
   });
 
+  it("with a push that failed says there is no pull request, and does not say a push runs", async () => {
+    const { workProductId, previewTask } = await inPreview();
+    await aPullRequest(workProductId, "building", { state: "pushing", number: null, url: null, lastFailure: "The last push did not finish." });
+    const res = await done(previewTask.id, asEngineer());
+    expect(res.status).toBe(409);
+    expect(await message(res)).toContain("no pull request");
+  });
+
   it("with no preview is accepted, and the request says the work has no preview and links to the pull request", async () => {
     const { workProductId, previewTask } = await inPreview();
     await aPullRequest(workProductId, "none");

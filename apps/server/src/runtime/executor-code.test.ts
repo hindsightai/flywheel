@@ -279,6 +279,8 @@ describe("a cancel and a prepare", () => {
       expect(await lastRun(ctx, setup.company.id)).toMatchObject({ failureCode: "cancelled" });
       expect(await wakesAfter()).toHaveLength(0);
       expect(ctx.fakeAdapter.calls).toHaveLength(0);
+      // The signal reached git, so the prepare stopped and left no finished clone.
+      expect(existsSync(join(agentWorkDir({ instanceDir, companyId: setup.company.id, taskId: `wp-${setup.workProduct.id}` }), ".clone-ready"))).toBe(false);
     } finally {
       spy.mockRestore();
     }

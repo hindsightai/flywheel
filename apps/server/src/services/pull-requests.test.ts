@@ -575,7 +575,12 @@ describe("the review findings on the push", () => {
     commitIn(clone, "page.md");
     expect((await open()).status).toBe(200);
     commitIn(clone, "more.md");
-    const answer = await serviceWith({ updatePullRequest: async () => ({ ...ctx.fakeGithub.pulls[0]!, merged: true, state: "closed" }) }).open(who(), input());
+    const answer = await serviceWith({
+      updatePullRequest: async () => {
+        Object.assign(ctx.fakeGithub.pulls[0]!, { merged: true, state: "closed" });
+        return ctx.fakeGithub.pulls[0]!;
+      },
+    }).open(who(), input());
     expect(answer.pullRequest.state).toBe("merged");
     expect(ctx.fakeGithub.pulls).toHaveLength(1);
   });
@@ -803,6 +808,9 @@ describe("the protections that a removed line must break", () => {
     const far = await anotherOrganization();
     const theirs = await aCodeRepository(ctx, far.company.id, far.agent.id);
     await ctx.db.update(repositories).set({ endpointId: theirs.endpointId }).where(eq(repositories.id, repository.id));
+    // The vault read also filters by organization. A key of the same name here leaves the endpoint's filter as the only guard.
+    const [endpoint] = await ctx.db.select().from(chatEndpoints).where(eq(chatEndpoints.id, theirs.endpointId));
+    await ctx.services.secrets.put(setup.company.id, endpoint!.appPrivateKeySecretKey!, "a-key-of-the-same-name");
     const res = await open();
     await ctx.db.update(repositories).set({ endpointId: (await ctx.db.select().from(chatEndpoints).where(eq(chatEndpoints.companyId, setup.company.id)))[0]!.id }).where(eq(repositories.id, repository.id));
     theirs.remove();
