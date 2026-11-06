@@ -133,6 +133,37 @@ describe("GET .../agents and GET .../agents/{id}", () => {
   });
 });
 
+describe("codeAccess", () => {
+  const fieldsOf = (json: { error?: { details?: { fields?: { path: string }[] } } }) => (json.error?.details?.fields ?? []).map((f) => f.path);
+
+  it("refuses a hire that has codeAccess and names a directory", async () => {
+    const { res, body } = await hire({ name: "Coder", title: "Coder", harness: { kind: "claude_local", config: { codeAccess: true, cwd: "/tmp" } } });
+    expect(res.status).toBe(400);
+    expect(fieldsOf(body)).toEqual(["harness.config.cwd"]);
+  });
+
+  it("refuses a patch that gives codeAccess to an agent that names a directory", async () => {
+    const { body: agent } = await hire({ name: "Coder", title: "Coder" });
+    const res = await ctx.request("PATCH", `${base(companyId)}/${agent.id}`, { harness: { kind: "claude_local", config: { codeAccess: true, cwd: "/tmp" } } });
+    expect(res.status).toBe(400);
+    expect(fieldsOf(await res.json())).toEqual(["harness.config.cwd"]);
+  });
+
+  it("refuses codeAccess on a harness outside the coding list, the fake harness included", async () => {
+    for (const kind of ["fake", "codex_local"]) {
+      const { res, body } = await hire({ name: `Coder ${kind}`, title: "Coder", harness: { kind, config: { codeAccess: true } } });
+      expect(res.status, kind).toBe(400);
+      expect(fieldsOf(body), kind).toEqual(["harness.config.codeAccess"]);
+    }
+  });
+
+  it("accepts codeAccess on claude_local with no directory", async () => {
+    const { res, body } = await hire({ name: "Coder", title: "Coder", harness: { kind: "claude_local", config: { codeAccess: true } } });
+    expect(res.status).toBe(201);
+    expect(body.harness.config).toMatchObject({ codeAccess: true });
+  });
+});
+
 describe("PATCH .../agents/{id}", () => {
   it("edits name, title, charter, status, and the reporting line", async () => {
     const { cmo, w1 } = await team();

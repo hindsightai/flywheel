@@ -5,6 +5,7 @@ import {
   type AgentRole,
   AGENT_ROLE_HEARTBEATS,
   DEFAULT_HIRE_HEARTBEAT,
+  CODING_HARNESS_KINDS,
   DEFAULT_AGENT_PERMISSIONS,
   harnessConfigForRole,
   AGENT_ROLE_NAMES,
@@ -182,15 +183,26 @@ export function createAgentService(deps: AgentServiceDeps) {
     if (!deps.registry.get(harness.kind)) {
       throw new ValidationError("Request validation failed", { fields: [{ path: "harness.kind", message: `Unknown harness "${harness.kind}"` }] });
     }
+    if (harness.config.codeAccess === true) {
+      // Only a kind that passes the coding contract may claim it. The fake harness is a test harness and is not one.
+      if (!(CODING_HARNESS_KINDS as readonly string[]).includes(harness.kind)) {
+        throw new ValidationError("Request validation failed", { fields: [{ path: "harness.config.codeAccess", message: `Harness "${harness.kind}" cannot change code` }] });
+      }
+      // The code lives in a clone the run makes. A fixed directory would let the agent change any folder on the machine.
+      if (typeof harness.config.cwd === "string" && harness.config.cwd !== "") {
+        throw new ValidationError("Request validation failed", { fields: [{ path: "harness.config.cwd", message: "An agent with codeAccess names no directory" }] });
+      }
+    }
     return harness;
   }
 
   /**
    * The harness an agent's hire starts with: the hiring agent's kind and config. A hirer with web access gives it
    * to the hire. A hirer without it gives nothing, so the hire's role decides in `harnessConfigForRole`.
+   * `codeAccess` never passes down. A person grants it to one agent at a time.
    */
   function inheritedHarness(hirer: AgentHarness): AgentHarness {
-    const { webAccess, ...config } = hirer.config;
+    const { webAccess, codeAccess: _codeAccess, ...config } = hirer.config;
     return { kind: hirer.kind, config: webAccess === true ? { ...config, webAccess } : config };
   }
 
