@@ -9,7 +9,7 @@ export default async function CompanyLayout({ children, params }: { children: Re
   return (
     <AppShell slug={slug}>
       <CompanyProvider slug={slug}>
-        <HarnessBanner />
+        <HarnessBanner slug={slug} />
         {children}
       </CompanyProvider>
     </AppShell>
