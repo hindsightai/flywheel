@@ -208,7 +208,7 @@ describe("open_pull_request opens and updates", () => {
         return ctx.fakeGithub.client.createPullRequest(input);
       },
     };
-    const service = createPullRequestService({ db: ctx.db, log: quiet(), github, secrets: ctx.services.secrets, environments: ctx.services.environments, instanceDir, repositoryUrl: () => repository.remote });
+    const service = createPullRequestService({ db: ctx.db, log: quiet(), github, secrets: ctx.services.secrets, environments: ctx.services.environments, wakes: ctx.services.wakes, instanceDir, repositoryUrl: () => repository.remote });
     const sha = commitIn(clone, "page.md");
     await service.open({ companyId: setup.company.id, agentId: setup.engineer.id, taskId: setup.task.id }, { taskId: setup.task.id, title: "T", body: "B" });
     expect(seen).toEqual([
@@ -292,7 +292,7 @@ describe("open_pull_request opens and updates", () => {
 });
 
 describe("a slow push", () => {
-  const slowService = (log = quiet()) => createPullRequestService({ db: ctx.db, log, github: ctx.fakeGithub.client, secrets: ctx.services.secrets, environments: ctx.services.environments, instanceDir, repositoryUrl: () => repository.remote, openWaitMs: 1 });
+  const slowService = (log = quiet()) => createPullRequestService({ db: ctx.db, log, github: ctx.fakeGithub.client, secrets: ctx.services.secrets, environments: ctx.services.environments, wakes: ctx.services.wakes, instanceDir, repositoryUrl: () => repository.remote, openWaitMs: 1 });
   const who = () => ({ companyId: setup.company.id, agentId: setup.engineer.id, taskId: setup.task.id });
   const input = () => ({ taskId: setup.task.id, title: "T", body: "B" });
 
@@ -388,7 +388,7 @@ describe("the token", () => {
   it("appears in no log line, no run event, no run log and no answer", async () => {
     const lines: string[] = [];
     const log = capture(lines);
-    const service = createPullRequestService({ db: ctx.db, log, github: ctx.fakeGithub.client, secrets: ctx.services.secrets, environments: ctx.services.environments, instanceDir, repositoryUrl: () => repository.remote });
+    const service = createPullRequestService({ db: ctx.db, log, github: ctx.fakeGithub.client, secrets: ctx.services.secrets, environments: ctx.services.environments, wakes: ctx.services.wakes, instanceDir, repositoryUrl: () => repository.remote });
     const who = { companyId: setup.company.id, agentId: setup.engineer.id, taskId: setup.task.id };
     const input = { taskId: setup.task.id, title: "T", body: "B" };
     const answers: unknown[] = [];

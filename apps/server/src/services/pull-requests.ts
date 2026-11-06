@@ -1,15 +1,17 @@
-import { and, eq } from "drizzle-orm";
-import { chatEndpoints, newId, pullRequests, repositories, type Database } from "@hindsight-os/db";
+import { and, eq, isNotNull, notInArray } from "drizzle-orm";
+import { chatEndpoints, newId, pullRequests, repositories, tasks, type Database } from "@hindsight-os/db";
 import type { AgentPullRequest, PullRequestComment, PullRequestOpen, PullRequestState, PullRequestSummary, PullRequestView } from "@hindsight-os/shared";
 import { DomainError, ConflictError, ForbiddenError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
-import { findTask } from "../repos/tasks";
+import { mergeMarks } from "../repos/runs";
+import { findTask, type TaskRow } from "../repos/tasks";
 import { findWorkProduct } from "../repos/work-products";
 import { NothingToPublish, PublishConflict, PushRejected, WorkflowChangeRefused, publishBranch } from "./code-publish";
 import { branchOf, readyClone, type RepositoryRef } from "./code-workspaces";
 import type { EnvironmentService } from "./environments";
 import { GithubApiError, githubCredentialRejected, type GithubAppIdentity, type GithubClient, type GithubPullRequest } from "./github";
 import type { SecretsService } from "./secrets";
+import type { WakeService } from "./wakes";
 
 type RepositoryRow = typeof repositories.$inferSelect;
 type PullRequestRow = typeof pullRequests.$inferSelect;
@@ -23,6 +25,7 @@ export interface PullRequestServiceDeps {
   github: GithubClient;
   secrets: Pick<SecretsService, "readValue">;
   environments: Pick<EnvironmentService, "resolveEnvironment">;
+  wakes: Pick<WakeService, "enqueue">;
   instanceDir: string | undefined;
   repositoryUrl?: (repository: { owner: string; name: string }) => string;
   openWaitMs?: number;
@@ -218,7 +221,7 @@ export function createPullRequestService(deps: PullRequestServiceDeps) {
      *
      * Returns `pushing: true` when the push outlasts the call. The push goes on, and `read` gives the outcome.
      */
-    async open(agent: { companyId: string; agentId: string; taskId: string | null }, input: PullRequestOpen): Promise<{ pushing: boolean; pullRequest: PullRequestSummary }> {
+    async open(agent: { companyId: string; agentId: string; taskId: string | null; runId?: string | null }, input: PullRequestOpen): Promise<{ pushing: boolean; pullRequest: PullRequestSummary }> {
       const { companyId } = agent;
       const task = await findTask(db, companyId, input.taskId);
       if (!task) throw new NotFoundError("Task not found", { taskId: input.taskId });
@@ -232,7 +235,14 @@ export function createPullRequestService(deps: PullRequestServiceDeps) {
       const clone = readyClone({ instanceDir: deps.instanceDir, companyId, workProductId });
       if (!clone) throw refusal(say.noClone);
       const repository = await repositoryOf(companyId, task.repositoryId);
-      const pushingAnswer = async () => ({ pushing: true, pullRequest: { ...summaryOf(workProductId, await findRow(companyId, workProductId), say.pushing), state: "pushing" as const } });
+      // The mark tells the executor that this run made progress. It reads `runs.marks` when the run ends.
+      const madeProgress = async (): Promise<void> => {
+        if (agent.runId) await mergeMarks(db, agent.runId, { pullRequestOpened: true });
+      };
+      const pushingAnswer = async () => {
+        await madeProgress();
+        return { pushing: true, pullRequest: { ...summaryOf(workProductId, await findRow(companyId, workProductId), say.pushing), state: "pushing" as const } };
+      };
       if (running.has(workProductId)) return pushingAnswer();
       // No await lies between the check above and `running.set` below, so a second call always sees this push.
       const work = (async () => {
@@ -255,7 +265,10 @@ export function createPullRequestService(deps: PullRequestServiceDeps) {
       });
       try {
         const done = await Promise.race([tracked, timeout]);
-        if (done) return { pushing: false, pullRequest: done };
+        if (done) {
+          await madeProgress();
+          return { pushing: false, pullRequest: done };
+        }
         return await pushingAnswer();
       } finally {
         clearTimeout(timer);
@@ -271,6 +284,23 @@ export function createPullRequestService(deps: PullRequestServiceDeps) {
       const live = await liveOf(row, true);
       const { state: _state, note: _note, ...lists } = live;
       return { ...summaryOf(task.workProductId, row, noteOf(task.workProductId, row) ?? live.note), state: running.has(task.workProductId) ? "pushing" : live.state, ...lists };
+    },
+
+    /**
+     * Wakes the agent whose task waits on this work product's pull request. Answers whether a wake went in.
+     *
+     * The poll calls this when it finds a comment or a failed check. It writes the comment first, and `commentIds` puts that
+     * comment in the prompt. `detail` names the event, so the same event wakes the agent once.
+     */
+    async wakeWaitingTask(companyId: string, workProductId: string, event: { detail: string; commentIds?: string[] }): Promise<boolean> {
+      const open = await db
+        .select()
+        .from(tasks)
+        .where(and(eq(tasks.companyId, companyId), eq(tasks.workProductId, workProductId), isNotNull(tasks.waitingOn), notInArray(tasks.status, ["done", "cancelled"])));
+      const task: TaskRow | undefined = open.find((candidate) => candidate.assigneeKind === "agent" && candidate.assigneeId);
+      if (!task?.assigneeId) return false;
+      const outcome = await deps.wakes.enqueue(null, { companyId, agentId: task.assigneeId, taskId: task.id, reason: "commented", detail: event.detail, requestedBy: null, payload: event.commentIds ? { commentIds: event.commentIds } : {} });
+      return outcome.kind !== "refused" && outcome.kind !== "duplicate";
     },
 
     /** What a person reads on the work product's page. */

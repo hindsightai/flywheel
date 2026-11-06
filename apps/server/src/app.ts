@@ -589,7 +589,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const pipelines = createPipelineService({ db: deps.db });
   const accessRequests = createAccessRequestService({ db: deps.db, tasks, connectorDirect, browsers, registry, setup, waysToConnect });
   // An agent's pushes and pull requests. Only the server holds a token.
-  const pullRequests = createPullRequestService({ db: deps.db, log: deps.log, github, secrets, environments, instanceDir: config.instanceDir, ...(deps.repositoryUrl ? { repositoryUrl: deps.repositoryUrl } : {}) });
+  const pullRequests = createPullRequestService({ db: deps.db, log: deps.log, github, secrets, environments, wakes, instanceDir: config.instanceDir, ...(deps.repositoryUrl ? { repositoryUrl: deps.repositoryUrl } : {}) });
   // Part 1: ways to do better, and the lead's suggest_connection.
   const improvements = createImprovementService({ db: deps.db, log: deps.log, tasks, interactions, accessRequests, waysToConnect });
   // Built after budgets, trust, and the two kinds of ask: the decisions list reads all of them, and the overview's awaiting figure reads it.

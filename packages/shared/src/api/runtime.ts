@@ -207,12 +207,12 @@ export const RunUsage = z
 export type RunUsage = z.infer<typeof RunUsage>;
 
 export const RunEffects = z
-  .object({ comments: z.number().int(), taskPatches: z.number().int(), documents: z.number().int(), childTasks: z.number().int(), blocked: z.boolean(), reviewRequested: z.boolean(), wakeScheduled: z.boolean() })
+  .object({ comments: z.number().int(), taskPatches: z.number().int(), documents: z.number().int(), childTasks: z.number().int(), blocked: z.boolean(), reviewRequested: z.boolean(), wakeScheduled: z.boolean(), pullRequestOpened: z.boolean().optional() })
   .meta({ id: "RunEffects" });
 export type RunEffects = z.infer<typeof RunEffects>;
 
 /** Written during the run by the agent action routes, the watchdog, and the log writer; its own `runs.marks` column so finish() can never overwrite it. */
-export const RunMarks = z.object({ blocked: z.boolean().optional(), reviewRequested: z.boolean().optional(), wakeScheduled: z.boolean().optional(), watchdogKill: z.boolean().optional(), logTruncated: z.boolean().optional() });
+export const RunMarks = z.object({ blocked: z.boolean().optional(), reviewRequested: z.boolean().optional(), wakeScheduled: z.boolean().optional(), pullRequestOpened: z.boolean().optional(), watchdogKill: z.boolean().optional(), logTruncated: z.boolean().optional() });
 export type RunMarks = z.infer<typeof RunMarks>;
 
 export const Run = z

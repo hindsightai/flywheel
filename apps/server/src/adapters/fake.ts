@@ -1,4 +1,7 @@
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { FailureCode } from "@hindsight-os/shared";
+import { runGit } from "../services/git-run";
 import type { AdapterExecutionContext, AdapterFailureCode, AdapterModule } from "./contract";
 import { failed, summarizeChecks } from "./contract";
 
@@ -28,6 +31,8 @@ export interface FakeBehaviour {
    * that a supervisor run can see the company, act within limits, and record a finding through the real door.
    */
   script?: Array<{ method: "GET" | "POST" | "PATCH" | "DELETE"; path: string; body?: unknown }>;
+  /** A commit of one new file in the run's directory, before the script runs. The flow of coding work uses it in CI. */
+  commit?: { file: string; text?: string };
 }
 
 export interface FakeCall {
@@ -37,6 +42,7 @@ export interface FakeCall {
   env: Record<string, string>;
   mcp: AdapterExecutionContext["mcp"];
   session: AdapterExecutionContext["session"];
+  defaultCwd: string;
 }
 
 /**
@@ -116,7 +122,7 @@ export function createFakeAdapter(
       return "fake-1";
     },
     async execute(ctx) {
-      calls.push({ runId: ctx.runId, prompt: ctx.prompt, systemPrompt: ctx.systemPrompt, env: ctx.env, mcp: ctx.mcp, session: ctx.session });
+      calls.push({ runId: ctx.runId, prompt: ctx.prompt, systemPrompt: ctx.systemPrompt, env: ctx.env, mcp: ctx.mcp, session: ctx.session, defaultCwd: ctx.defaultCwd });
       const b = { ...behaviour, ...(ctx.config as FakeBehaviour) };
       // What the CLI adapters record too: whether this run was offered a session to resume (the executor drops a session a failed run could not resume).
       const resumeAttempted = ctx.session !== null && !ctx.forceFreshSession;
@@ -138,6 +144,11 @@ export function createFakeAdapter(
       }
       // The one widening: see `failWith`. A runtime-written code reaches the finalizer the same way an adapter's does.
       if (b.failWith) return failed(b.failWith as AdapterFailureCode, b.failMessage ?? `fake failure ${b.failWith}`, { exitCode: 1, result: { error: b.failMessage ?? b.failWith, resumeAttempted } });
+      if (b.commit) {
+        writeFileSync(join(ctx.defaultCwd, b.commit.file), b.commit.text ?? "fake\n");
+        await runGit(["add", b.commit.file], { cwd: ctx.defaultCwd });
+        await runGit(["commit", "-q", "-m", `Add ${b.commit.file}`], { cwd: ctx.defaultCwd });
+      }
       const headers = { authorization: `Bearer ${ctx.env.HOS_API_KEY}`, "x-hos-run-id": ctx.runId, "content-type": "application/json" };
       if (b.script) {
         for (const step of b.script) {

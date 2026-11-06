@@ -796,8 +796,10 @@ export function createTaskService(deps: TaskServiceDeps) {
    *
    * `extra.workProduct` links the task to a work product and names the stage it serves. The work products service
    * passes it when a work product enters a stage.
+   *
+   * `extra.waitingOn` opens the task as waiting on that party. Pass `silentAssign` with it, so the task opens with no wake.
    */
-  async function createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra: { routineRunId?: string; silentAssign?: boolean; createdBy?: Actor; movesMeasureId?: string; setupSlotKey?: string; setupSlot?: SolutionConnection; setupOptional?: boolean; workProduct?: { id: string; stageId: string | null } } = {}): Promise<Task & { reused?: true }> {
+  async function createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra: { routineRunId?: string; silentAssign?: boolean; createdBy?: Actor; movesMeasureId?: string; setupSlotKey?: string; setupSlot?: SolutionConnection; setupOptional?: boolean; workProduct?: { id: string; stageId: string | null }; waitingOn?: string } = {}): Promise<Task & { reused?: true }> {
     // Spec 2026-11-03: a task has no type. The work product carries the type, the fields and the stage.
     if (input.deliverableTypeId) {
       throw new ValidationError("A task has no deliverable type. Create the deliverable with create_work_product. Its first stage opens a task for the stage owner.", { field: "deliverableTypeId" });
@@ -842,6 +844,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       setupOptional: extra.setupOptional ?? false,
       workProductId: linked?.id ?? null,
       workProductStageId: linked?.stageId ?? null,
+      ...(extra.waitingOn ? { waitingOn: extra.waitingOn, waitingSince: new Date() } : {}),
     });
     await record(tx, companyId, id, actor, {
       kind: "created",

@@ -141,6 +141,9 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
    *
    * A stage with no owner opens no task. An open task of this work product for this stage is enough, so a second
    * entry does not open a second task. The note goes into the description: a send-back names its reason there.
+   *
+   * The server moves a work product out of a stage with `advancedByServer`, so nothing is for the owner to do on entry.
+   * That task opens as waiting, with no wake. A later event on GitHub wakes the owner.
    */
   async function openStageTask(tx: Executor, workProduct: repo.WorkProductRow, stage: repo.StageRow, by: RequestActor | null, note: string | null): Promise<Task | null> {
     if (!stage.ownerAgentId) return null;
@@ -161,7 +164,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
         businessFunctionId: workProduct.businessFunctionId,
       },
       by,
-      { workProduct: { id: workProduct.id, stageId: stage.id } },
+      { workProduct: { id: workProduct.id, stageId: stage.id }, ...(stage.advancedByServer ? { silentAssign: true, waitingOn: "The pull request on GitHub" } : {}) },
     );
     return task;
   }
