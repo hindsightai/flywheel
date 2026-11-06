@@ -60,7 +60,7 @@ export type NavId =
   | "instanceSettings"
   | "instancePlugins";
 
-/** `rail` is the two rows above Organization settings; `folded` is reachable from the palette and from inside other pages; `settings` is the settings area's own nav. */
+/** `rail` is the two rows above the team dropdown; `folded` is reachable from the palette and from inside other pages; `settings` is the settings area's own nav. */
 export type NavGroup = "rail" | "folded" | "settings";
 
 export type SettingsGroup = "company" | "data" | "extend" | "instance";
@@ -77,7 +77,7 @@ export interface NavItem {
 }
 
 /**
- * The two rows above Organization settings: where a person goes first, and what waits on them.
+ * The two rows above the team dropdown: where a person goes first, and what waits on them.
  *
  * UX spec section 4. The rail is read top to bottom and the person's own queue is the second thing on it,
  * because the one question they open the product with is what the team cannot do without them.

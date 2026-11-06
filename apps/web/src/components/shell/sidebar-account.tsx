@@ -14,14 +14,14 @@ const MODES: { mode: ThemeMode; icon: typeof Sun }[] = [
 ];
 
 /**
- * The person is the sidebar's footer: avatar, name, and a menu with settings, the theme and the account.
+ * The person is the sidebar's footer: avatar, name, and a menu with Organization settings, the theme and the account.
  *
  * The name comes from the person's row, so a rename shows here at once. While the row loads, the menu shows a
  * placeholder and no name.
  */
 export function SidebarAccount({ slug, collapsed }: { slug: string; collapsed: boolean }) {
   const t = useTranslations("auth");
-  const ts = useTranslations("shell");
+  const tn = useTranslations("nav");
   const tt = useTranslations("theme");
   const profile = useProfile();
   const { mode, setMode } = useTheme();
@@ -51,7 +51,7 @@ export function SidebarAccount({ slug, collapsed }: { slug: string; collapsed: b
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild>
-          <Link href={`/c/${slug}/settings`}>{ts("settings")}</Link>
+          <Link href={`/c/${slug}/settings`}>{tn("organizationSettings")}</Link>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuLabel className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{tt("heading")}</DropdownMenuLabel>

@@ -57,7 +57,7 @@ describe("Sidebar, the top-level menu", () => {
     window.localStorage.clear();
   });
 
-  it("draws Search, Home, Waiting on you, Organization settings, the team dropdown, then the team's rows, in that order", async () => {
+  it("draws Search, Home, Waiting on you, the team dropdown, then the team's rows, in that order", async () => {
     renderSidebar("/c/acme/overview");
     expect(await screen.findByText("Acme Video")).toBeInTheDocument();
     expect(await within(nav()).findByRole("button", { name: changeTeam("Video Production") })).toBeInTheDocument();
@@ -66,7 +66,6 @@ describe("Sidebar, the top-level menu", () => {
     expect(links).toEqual([
       "/c/acme/overview",
       "/c/acme/waiting",
-      "/c/acme/settings",
       "/c/acme/teams/video-production",
       "/c/acme/teams/video-production/work",
       "/c/acme/teams/video-production/board",
@@ -143,6 +142,14 @@ describe("Sidebar, the top-level menu", () => {
     expect(screen.queryByTestId("plugin-nav")).toBeNull();
   });
 
+  it("keeps Organization settings in the account menu and off the rail", async () => {
+    renderSidebar("/c/acme/overview");
+    await within(nav()).findByRole("button", { name: changeTeam("Video Production") });
+    expect(within(nav()).queryByRole("link", { name: "Organization settings" })).toBeNull();
+    await userEvent.setup().click(await screen.findByRole("button", { name: /Account menu/ }));
+    expect(await screen.findByRole("menuitem", { name: "Organization settings" })).toHaveAttribute("href", "/c/acme/settings");
+  });
+
   it("counts what the person owes beside Waiting on you", async () => {
     renderSidebar("/c/acme/overview");
     const row = within(nav()).getByRole("link", { name: /Waiting on you/ });
@@ -170,7 +177,6 @@ describe("Sidebar, the top-level menu", () => {
     expect(within(nav()).getAllByRole("link").map((link) => link.getAttribute("title"))).toEqual([
       "Home",
       "Waiting on you",
-      "Organization settings",
       "Dashboard",
       "Work",
       "Task Board",
@@ -190,7 +196,7 @@ describe("Sidebar, the rows under a team", () => {
     window.localStorage.clear();
   });
 
-  it("keeps the organization rows inside a team: Search, Home, the organization queue and Organization settings", async () => {
+  it("keeps the organization rows inside a team: Search, Home and the organization queue", async () => {
     // The Published work row counts the team's sent-out work products of PRODUCES types.
     renderSidebar("/c/acme/teams/video-production", { workProducts: [workProductItem({ sentOutAt: "2026-10-29T09:00:00.000Z" })] });
     expect(await within(nav()).findByRole("link", { name: "Dashboard" })).toHaveAttribute("aria-current", "page");
@@ -200,7 +206,6 @@ describe("Sidebar, the rows under a team", () => {
     expect(within(nav()).getAllByRole("link", { name: /Waiting on you/ })).toHaveLength(1);
     expect(within(nav()).getByRole("link", { name: /Waiting on you/ })).toHaveAttribute("href", "/c/acme/waiting");
     await waitFor(() => expect(within(nav()).getByRole("link", { name: /Published work/ })).toHaveTextContent("Published work1"));
-    expect(within(nav()).getByRole("link", { name: "Organization settings" })).toHaveAttribute("href", "/c/acme/settings");
     expect(within(nav()).getByRole("link", { name: "Team settings" })).toHaveAttribute("href", "/c/acme/teams/video-production/settings");
     // No back row and no Plan row inside the team.
     for (const gone of ["All teams", "Plan"]) expect(within(nav()).queryByRole("link", { name: gone })).toBeNull();

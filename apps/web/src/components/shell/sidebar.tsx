@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import { Search, Settings } from "lucide-react";
+import { Search } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { cn } from "@hindsight-os/ui";
 import { Link, usePathname } from "@/i18n/navigation";
@@ -21,9 +21,9 @@ import { useShell } from "@/components/shell/shell-context";
 /**
  * The rail.
  *
- * One menu on every page: the organization and its switcher, Search, Home, Waiting on you, Organization
- * settings, then one team: its dropdown, its work rows, its business functions, its agents and its settings.
- * The organization's Agents, Connectors, Audit and the plugin pages are in the settings nav. 240px expanded,
+ * One menu on every page: the organization and its switcher, Search, Home, Waiting on you, then one team:
+ * its dropdown, its work rows, its business functions, its agents and its settings. Organization settings is in
+ * the account menu at the foot of the rail. The organization's Agents, Connectors, Audit and the plugin pages are in the settings nav. 240px expanded,
  * 56px as the icon rail, the icon rail always below `md`.
  */
 export function Sidebar({ slug, runningCount = 0 }: { slug: string; runningCount?: number | undefined }) {
@@ -75,8 +75,6 @@ export function Sidebar({ slug, runningCount = 0 }: { slug: string; runningCount
     );
   };
 
-  const settingsHref = companyHref(slug, "settings");
-
   return (
     <aside className={cn("flex h-full shrink-0 flex-col border-r border-border bg-card transition-all duration-300", collapsed ? "w-14" : "w-14 md:w-60")}>
       <div className="px-2 pt-2">
@@ -96,12 +94,6 @@ export function Sidebar({ slug, runningCount = 0 }: { slug: string; runningCount
             </button>
           </li>
           {RAIL_ITEMS.map(renderItem)}
-          <li>
-            <Link href={settingsHref} aria-current={pathname === settingsHref ? "page" : undefined} title={t("organizationSettings")} className={navRowClass(pathname === settingsHref, collapsed)}>
-              <Settings className="size-4 shrink-0" />
-              {collapsed ? null : <span className="hidden min-w-0 flex-1 truncate md:block">{t("organizationSettings")}</span>}
-            </Link>
-          </li>
         </ul>
         {company ? (
           <>

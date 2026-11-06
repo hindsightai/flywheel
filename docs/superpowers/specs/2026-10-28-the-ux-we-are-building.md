@@ -129,7 +129,6 @@ The left rail has one menu on every page. The person decided this on 2026-11-05.
 Search                    ⌘K
 Home
 Waiting on you            3     <- count of tasks waiting on this person, across teams
-Organization settings
 ────────
 ● Video Production        ⌄     <- the team dropdown: each team with its status dot, then Add a team
 ────────
@@ -149,7 +148,7 @@ AGENTS                          <- a plain label
 ────────
 Team settings                   <- the team's settings: rules, plans, routines
 
-[account]
+[account]                       <- its menu holds Organization settings, the theme and the person's account
 ```
 
 Rules for the rail:
