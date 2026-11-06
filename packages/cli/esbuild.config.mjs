@@ -33,6 +33,9 @@ if (existsSync(agentMcp)) await build({ ...common, entryPoints: [agentMcp], outf
 else console.warn("packages/agent-mcp is missing: dist/agent-mcp.js is not built and agents cannot load their tools.");
 
 cpSync(join(root, "packages/db/migrations"), join(dist, "migrations"), { recursive: true });
+// The skills catalog reads these from disk when a person installs a catalog entry, so the package must carry them.
+cpSync(join(root, "packages/skills-catalog/skills"), join(dist, "skills"), { recursive: true });
+cpSync(join(root, "packages/skills-catalog/solutions"), join(dist, "solutions"), { recursive: true });
 // The same override apps/web/next.config.ts reads, so a build into an alternate dist directory is still bundled;
 // the standalone server looks for its static assets under that same directory name.
 const nextDistName = process.env.HOS_NEXT_DIST_DIR ?? ".next";

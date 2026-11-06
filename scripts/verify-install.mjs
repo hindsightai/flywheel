@@ -183,6 +183,15 @@ async function main() {
     ]);
     assertOutcome({ agents, tasks, runs, taskId: task.id });
     say("ok: an agent hired, a task assigned, one run completed");
+
+    // A catalog install reads the skills and solutions from disk, so this fails when the package does not carry them.
+    say("a catalog entry, from the shipped files");
+    const entries = await api(port, "GET", "/api/v1/solutions");
+    const entry = (entries.items ?? entries).find((item) => item.key === "automate-seo-strategy");
+    if (!entry) throw new Error("the catalog does not list automate-seo-strategy");
+    const catalogOrganization = await api(port, "POST", "/api/v1/companies", { name: "Verify Catalog", slug: "verify-catalog" });
+    await api(port, "POST", `/api/v1/companies/${catalogOrganization.id}/solutions/automate-seo-strategy/instantiate`, { name: "Verify catalog entry", variables: {} });
+    say("ok: a catalog entry installed");
   } finally {
     child.kill("SIGTERM");
     await new Promise((resolve) => {

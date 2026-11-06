@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseSkillMarkdown, type SkillFrontmatter } from "./frontmatter";
@@ -11,9 +11,11 @@ export interface CatalogSkill {
   files: { path: string; body: string }[];
 }
 
-const PACKAGE_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
-const SKILLS_DIR = join(PACKAGE_DIR, "skills");
-const SOLUTIONS_DIR = join(PACKAGE_DIR, "solutions");
+const HERE = dirname(fileURLToPath(import.meta.url));
+/** The published build copies both directories next to `dist/server.js`. In the workspace they are one up from `src/`. */
+const ASSETS_DIR = existsSync(join(HERE, "skills")) ? HERE : join(HERE, "..");
+const SKILLS_DIR = join(ASSETS_DIR, "skills");
+const SOLUTIONS_DIR = join(ASSETS_DIR, "solutions");
 
 /** Every regular file under a directory, as paths relative to it. Hidden files and directories are skipped. */
 function walk(root: string, current = root): string[] {
