@@ -1,0 +1,1 @@
+ALTER TABLE "hindsight_os"."pull_requests" DROP COLUMN "last_comment_id";

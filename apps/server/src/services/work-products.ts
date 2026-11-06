@@ -671,7 +671,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
      * The only path forward out of a stage with `advancedByServer`, such as a merge. It closes the stage's task, moves the
      * work product on, starts the look-back and retains the result. No person and no agent reaches this.
      */
-    async moveByServer(companyId: string, workProductId: string, input: { resolution: string; note?: string | null }): Promise<WorkProductOutcome> {
+    async moveByServer(companyId: string, workProductId: string, input: { resolution: string; note?: string | null; fromAnyStage?: boolean }): Promise<WorkProductOutcome> {
       const { outcome, taskId } = await deps.db.transaction(async (tx) => {
         const workProduct = await repo.findWorkProduct(tx, companyId, workProductId, { lock: true });
         if (!workProduct) throw new NotFoundError("Work product not found", { workProductId });
@@ -679,13 +679,16 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
         const type = await typeOf(tx, companyId, workProduct.typeId);
         const graph = await graphOf(tx, type);
         const from = graph?.stages.find((stage) => stage.id === workProduct.stageId);
-        if (!graph || !from?.advancedByServer) throw new ConflictError("The server does not move a work product out of this stage.", { workProductId });
-        const [next, ...others] = forwardOf(graph, from.id);
-        if (!next || others.length > 0) throw new ConflictError(`${from.name} needs one stage after it.`, { workProductId });
+        // A person can merge at any time on GitHub. The work is then out, whichever stage it sat in here.
+        const gate = from?.advancedByServer ? from : input.fromAnyStage ? graph?.stages.find((stage) => stage.advancedByServer) : undefined;
+        if (!graph || !gate) throw new ConflictError("The server does not move a work product out of this stage.", { workProductId });
+        const [next, ...others] = forwardOf(graph, gate.id);
+        if (!next || others.length > 0) throw new ConflictError(`${gate.name} needs one stage after it.`, { workProductId });
         const goesOut = type.isDeliverable && isTerminal(graph, next);
         let closed: TaskRow | null = null;
         for (const task of await repo.openTasksOf(tx, companyId, workProductId)) {
-          if (task.workProductStageId === from.id) closed = await deps.tasks.doneByServerWithin(tx, companyId, task.id, input.resolution, SYSTEM_ACTOR, goesOut);
+          if (task.workProductStageId === gate.id) closed = await deps.tasks.doneByServerWithin(tx, companyId, task.id, input.resolution, SYSTEM_ACTOR, goesOut);
+          else if (input.fromAnyStage) await deps.tasks.cancelWithin(tx, companyId, task.id, SYSTEM_ACTOR);
         }
         const moved = await moveTo(tx, workProduct, type, graph, next, false, SYSTEM_ACTOR, input.note?.trim() ? input.note.trim() : null, closed?.id ?? null);
         if (moved.workProduct.sentOutAt) await deps.tasks.lookBackWithin(tx, companyId, closed, moved.workProduct, SYSTEM_ACTOR);
@@ -693,6 +696,31 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       });
       service.afterMove(companyId, workProductId, outcome.workProduct.sentOutAt, taskId);
       return outcome;
+    },
+
+    /**
+     * A person closed the pull request with no merge. A work product on the two stages of that pull request goes back to the
+     * stage before them, and that stage's task opens with the note. A work product that already moved back stays. Null then.
+     */
+    async sendBackFromPullRequest(companyId: string, workProductId: string, note: string): Promise<WorkProductOutcome | null> {
+      return deps.db.transaction(async (tx) => {
+        const workProduct = await repo.findWorkProduct(tx, companyId, workProductId, { lock: true });
+        if (!workProduct || isOut(workProduct) || !workProduct.stageId) return null;
+        const graph = await graphOf(tx, await typeOf(tx, companyId, workProduct.typeId));
+        if (!graph) return null;
+        const gate = graph.stages.findIndex((stage) => stage.advancedByServer);
+        const before = graph.stages[gate - 2];
+        const at = graph.stages.findIndex((stage) => stage.id === workProduct.stageId);
+        if (gate < 2 || !before || at < gate - 1) return null;
+        return service.moveWithin(tx, { companyId, workProductId, toStageId: before.id, by: SYSTEM_ACTOR, note });
+      });
+    },
+
+    /** True when the server moves this work product out of the stage it sits in now. */
+    async sitsInServerStage(tx: Executor, companyId: string, workProductId: string): Promise<boolean> {
+      const workProduct = await repo.findWorkProduct(tx, companyId, workProductId);
+      if (!workProduct?.stageId) return false;
+      return (await repo.findStage(tx, companyId, workProduct.stageId))?.advancedByServer === true;
     },
   };
   return service;

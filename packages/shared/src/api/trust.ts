@@ -67,9 +67,11 @@ export type AgentTrustPatch = z.infer<typeof AgentTrustPatch>;
  * Stamped on comments and documents written by a low-trust agent. `keptHidden` remembers a Keep-hidden decision so the
  * inbox asks once. The field is `state`, never `disposition`: standing rule 3 forbids that word, and this component is
  * reachable in `/openapi.json` on `TaskComment` and `Document`, so it is not an internal name.
+ *
+ * `external` is text from outside the product, such as a comment on GitHub. The reader sees it, with a sentence that says it is data.
  */
 export const SourceTrust = z
-  .object({ state: z.enum(["quarantined", "promoted"]), sourceAgentId: Id, sourceRunId: Id.nullable(), promotedBy: Actor.nullable(), promotedAt: z.iso.datetime().nullable(), keptHidden: z.boolean().optional() })
+  .object({ state: z.enum(["quarantined", "promoted", "external"]), sourceAgentId: Id, sourceRunId: Id.nullable(), promotedBy: Actor.nullable(), promotedAt: z.iso.datetime().nullable(), keptHidden: z.boolean().optional() })
   .meta({ id: "SourceTrust" });
 export type SourceTrust = z.infer<typeof SourceTrust>;
 

@@ -44,6 +44,24 @@ const rowOf = async () => (await ctx.db.select().from(pullRequests).where(eq(pul
 const message = async (res: Response) => ((await res.json()) as { error: { message: string } }).error.message;
 const remoteTip = () => git(repository.remote, "rev-parse", `refs/heads/${branchOf(setup.workProduct.id)}`).trim();
 
+describe("the poll and a push", () => {
+  it("does not read a pull request while its push runs", async () => {
+    commitIn(clone, "page.md");
+    const release = ctx.fakeGithub.holdCreates();
+    const res = open();
+    await vi.waitFor(async () => expect((await rowOf())?.lastPushedSha).toBeTruthy());
+    const reads = vi.spyOn(ctx.fakeGithub.client, "findOpenPullRequest");
+    try {
+      expect(await ctx.services.pullRequests.poll(new Date(Date.now() + 60 * 60_000))).toBe(0);
+      expect(reads).not.toHaveBeenCalled();
+    } finally {
+      reads.mockRestore();
+      release();
+    }
+    expect((await res).status).toBe(200);
+  });
+});
+
 describe("open_pull_request refuses", () => {
   it("an assigned agent with no code access, with 403, before any push", async () => {
     commitIn(clone, "page.md");
@@ -294,11 +312,11 @@ describe("open_pull_request opens and updates", () => {
     commitIn(clone, "page.md");
     expect((await open()).status).toBe(200);
     ctx.fakeGithub.pulls[0]!.state = "closed";
-    await ctx.db.update(pullRequests).set({ state: "closed", lastCommentId: "9", failedCheckWakes: 2 }).where(eq(pullRequests.workProductId, setup.workProduct.id));
+    await ctx.db.update(pullRequests).set({ state: "closed", lastCommentIds: { general: "9" }, failedCheckWakes: 2 }).where(eq(pullRequests.workProductId, setup.workProduct.id));
     commitIn(clone, "more.md");
     expect((await open()).status).toBe(200);
     expect(ctx.fakeGithub.pulls).toHaveLength(2);
-    expect(await rowOf()).toMatchObject({ state: "draft", number: 2, lastCommentId: null, failedCheckWakes: 0 });
+    expect(await rowOf()).toMatchObject({ state: "draft", number: 2, lastCommentIds: {}, failedCheckWakes: 0 });
   });
 });
 

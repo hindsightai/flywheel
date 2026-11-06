@@ -37,7 +37,7 @@ import {
   type GithubAppIdentity,
   type GithubClient,
 } from "./github";
-import { closeDelivery, linkedUserId, openDelivery, upsertPrincipal } from "./chat-inbound";
+import { closeDelivery, githubPersonOf, isGithubBot, linkedUserId, openDelivery, upsertPrincipal } from "./chat-inbound";
 import { DiscordApiError, discordAuthorizationUrl, verifyDiscordSignature, type DiscordClient } from "./discord";
 import { TelegramApiError, TELEGRAM_ALLOWED_UPDATES, newTelegramWebhookSecret, verifyTelegramSecret, type TelegramClient } from "./telegram";
 import { TeamsApiError, createTeamsKeyStore, verifyTeamsToken, type TeamsClient, type TeamsKeyStore } from "./teams";
@@ -956,15 +956,9 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
       // A paused channel is a closed door, and a draft one is a door that was never hung.
       if (endpoint.status !== "active") return refuse("endpoint_not_active");
 
-      /**
-       * A bot's comment, including our own. Three tests because GitHub gives three chances to be wrong: the
-       * sender of the request, the author of the comment, and the App's own bot login — which is checked by name
-       * because GitHub owns the login namespace, so no other account can take ours.
-       */
+      // A bot's comment, including our own. The poll of a pull request uses the same test.
       const authorLogin = comment.user?.login ?? "";
-      if (payload.sender?.type === "Bot" || comment.user?.type === "Bot" || (endpoint.botExternalId && authorLogin.toLowerCase() === endpoint.botExternalId.toLowerCase())) {
-        return refuse("author_is_a_bot");
-      }
+      if (isGithubBot(endpoint, { login: authorLogin, type: comment.user?.type, senderType: payload.sender?.type })) return refuse("author_is_a_bot");
 
       // A pull request is a conversation several people are in, which is the rule this maps onto. GitHub has
       // nothing resembling a direct message, so `allowDirectMessages` decides nothing here and is not consulted.
@@ -974,20 +968,7 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
       // What stops an agent joining a review conversation between two people who were not talking to it.
       if (endpoint.requireAtMention && !mentionsGithubBot(body, endpoint.botExternalId)) return refuse("at_mention_required");
 
-      /**
-       * Who is speaking. A GitHub login is an external principal exactly as a Slack user is, and it is keyed by
-       * the numeric account id rather than the login: a login can be changed by the person who holds it, and a
-       * link that followed a renameable name would silently follow it onto somebody else's account.
-       */
-      const principalId = await upsertPrincipal(tx, {
-        companyId: endpoint.companyId,
-        provider: "github",
-        providerAccountId: installationId ?? endpoint.providerAccountId ?? "",
-        externalId: String(comment.user!.id),
-        profile: { displayName: null, handle: authorLogin || null, isBot: false },
-      });
-
-      const userId = await linkedUserId(tx, endpoint.companyId, endpoint.id, principalId);
+      const { principalId, userId } = await githubPersonOf(tx, endpoint, { providerAccountId: installationId ?? endpoint.providerAccountId ?? "", externalId: String(comment.user!.id), login: authorLogin });
       /** The same refusal the Slack door is built around, and the same rule: an unlinked person may knock. */
       if (!userId && !endpoint.allowUnlinkedPeople) return refuse("unlinked_person_refused", { principalId });
 

@@ -409,7 +409,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // project service is built after the agents and the tasks rather than before them. Neither depends on it.
   const projects = createProjectService({ db: deps.db, log: deps.log, tenancy: slots.TENANCY, agents, tasks });
   // The delete of a business function and of a team: stop the work, delete the memory, then delete the rows.
-  const functionRemoval = createFunctionRemovalService({ db: deps.db, log: deps.log, banks, agents, runs, tasks });
+  // The pull request service is built after this one. A delete before then finds nothing to close.
+  const pullRequestsRef = { closeForFunctions: async (_companyId: string, _functionIds: string[]): Promise<void> => {} };
+  const functionRemoval = createFunctionRemovalService({ db: deps.db, log: deps.log, banks, agents, runs, tasks, pullRequests: pullRequestsRef });
   // One question or confirmation at a time on a task, with its answer carried back to the agent that asked.
   // The setup service is built after the documents. Until then the seam is empty, and answers start nothing.
   const setupSeam: SetupAnswerSeam = { lockDeclineWithin: async () => null, answeredWithin: async () => undefined };
@@ -591,7 +593,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const pipelines = createPipelineService({ db: deps.db });
   const accessRequests = createAccessRequestService({ db: deps.db, tasks, connectorDirect, browsers, registry, setup, waysToConnect });
   // An agent's pushes and pull requests. Only the server holds a token.
-  const pullRequests = createPullRequestService({ db: deps.db, log: deps.log, github, secrets, environments, wakes, comments: tasks, instanceDir: config.instanceDir, ...(deps.repositoryUrl ? { repositoryUrl: deps.repositoryUrl } : {}) });
+  const pullRequests = createPullRequestService({ db: deps.db, log: deps.log, github, secrets, environments, wakes, comments: tasks, workProducts, instanceDir: config.instanceDir, ...(deps.repositoryUrl ? { repositoryUrl: deps.repositoryUrl } : {}) });
+  pullRequestsRef.closeForFunctions = pullRequests.closeForFunctions;
   // A person picks a repository for a delivery. The server hires the engineer and adds the stages.
   const codeDelivery = createCodeDeliveryService({ db: deps.db, log: deps.log, github, secrets, agents, pipelines });
   // Part 1: ways to do better, and the lead's suggest_connection.
@@ -759,6 +762,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   runtime.registerPhase("supervisor", { everyMs: 60_000, run: (now) => supervisor.sweep(now).then(() => undefined) });
   // A rule with `publishAfterHours` sends out a deliverable nobody answered in time. Once a minute, with the other deadlines.
   runtime.registerPhase("rule-send-out-overdue", { everyMs: 60_000, run: (now) => ruleHolds.sendOutOverdue(now).then(() => undefined) });
+  // GitHub cannot reach every server, so the server reads each open pull request. The service decides which are due.
+  runtime.registerPhase("pull-request-poll", { everyMs: 60_000, run: (now) => pullRequests.poll(now).then(() => undefined) });
   // An authorization nobody finished is swept on the same minute as the other deadlines in this product.
   runtime.registerPhase("public-mcp-request-expiry", { everyMs: 60_000, run: (now) => publicMcp.expireRequests(now).then(() => undefined) });
   /**

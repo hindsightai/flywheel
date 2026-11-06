@@ -72,6 +72,22 @@ describe("a run that opened a pull request", () => {
     expect(await ctx.services.pullRequests.wakeWaitingTask(setup.company.id, setup.workProduct.id, { detail: "preview:sha-1" })).toBe(true);
   });
 
+  it("a later run that only reads a waiting task is advanced, and gets no continuation and no stranded sentence", async () => {
+    await ctx.db.update(tasks).set({ waitingOn: "The pull request on GitHub", waitingSince: new Date() }).where(eq(tasks.id, setup.task.id));
+    ctx.fakeAdapter.behave({ script: [{ method: "GET" as const, path: `/api/v1/agents/me/pull-requests/${setup.task.id}` }] });
+    await drive();
+    expect(await lastRun(ctx, setup.company.id)).toMatchObject({ status: "completed", outcome: "advanced" });
+    const wakes = await wakesFor(ctx, setup.company.id, setup.engineer.id);
+    expect(wakes.filter((wake) => wake.reason === "continuation")).toHaveLength(0);
+    expect(await taskRow()).toMatchObject({ blockedReasonCode: null, waitingOn: "The pull request on GitHub" });
+  });
+
+  it("a run that does nothing on a task with a repository and no waiting party still gets its continuation", async () => {
+    ctx.fakeAdapter.behave({ script: [{ method: "GET" as const, path: `/api/v1/agents/me/pull-requests/${setup.task.id}` }] });
+    await drive();
+    expect(await lastRun(ctx, setup.company.id)).toMatchObject({ outcome: "no_progress" });
+  });
+
   it("a refused call leaves the task with no waiting party", async () => {
     ctx.fakeAdapter.behave({ script: [openStep()] });
     await drive();

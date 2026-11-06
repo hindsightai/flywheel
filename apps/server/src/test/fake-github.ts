@@ -1,4 +1,4 @@
-import { GithubApiError, type GithubAppRegistration, type GithubCheckRun, type GithubClient, type GithubCommitStatus, type GithubInstallation, type GithubIssueComment, type GithubPullRequest, type GithubPullRequestReview, type GithubRepository, type GithubReviewComment } from "../services/github";
+import { GithubApiError, type GithubAppRegistration, type GithubCheckRun, type GithubClient, type GithubCommitStatus, type GithubDeployment, type GithubInstallation, type GithubIssueComment, type GithubPullRequest, type GithubPullRequestReview, type GithubRepository, type GithubReviewComment } from "../services/github";
 
 /** A pull request the fake holds, with what the server last wrote on it. */
 export interface FakePull extends GithubPullRequest {
@@ -64,6 +64,13 @@ export function createFakeGithub() {
   /** A create waits for this promise. A test holds it to make a slow call. */
   let createGate: Promise<void> | null = null;
   let nextPull = 1;
+  /** The newest deployment of each commit. */
+  const deployments = new Map<string, GithubDeployment>();
+  /** Each commit the server asked about. */
+  const deploymentReads: string[] = [];
+  const markedReady: number[] = [];
+  let deploymentFailure: number | null = null;
+  let markReadyFailure: number | null = null;
   const protectedRepositories = new Set<string>();
 
   const stored = (pullNumber: number): FakePull => {
@@ -73,11 +80,6 @@ export function createFakeGithub() {
   };
   const failing = (status: number | null): void => {
     if (status) throw new GithubApiError(status, `http_${status}`);
-  };
-
-  /** No test reads a deployment yet. The poll adds the answer. */
-  const notFaked = async (): Promise<never> => {
-    throw new Error("the fake GitHub does not answer this call");
   };
 
   const client: GithubClient = {
@@ -122,6 +124,8 @@ export function createFakeGithub() {
       return pulls.find((pull) => pull.head === head && pull.state === "open") ?? null;
     },
     async markReadyForReview({ pullNumber }) {
+      failing(markReadyFailure);
+      markedReady.push(pullNumber);
       stored(pullNumber).draft = false;
     },
     async getPullRequest({ pullNumber }) {
@@ -143,7 +147,11 @@ export function createFakeGithub() {
     async listCommitStatuses() {
       return commitStatuses;
     },
-    latestDeployment: notFaked,
+    async latestDeployment({ sha }) {
+      failing(deploymentFailure);
+      deploymentReads.push(sha);
+      return deployments.get(sha) ?? null;
+    },
     async readRepository({ owner, repo }) {
       failing(readFailure);
       return { defaultBranch: "main", protected: protectedRepositories.has(`${owner}/${repo}`) };
@@ -171,6 +179,19 @@ export function createFakeGithub() {
     reviews,
     checkRuns,
     commitStatuses,
+    deployments,
+    deploymentReads,
+    markedReady,
+    /** A deployment of this commit with a status of `state`, as a host records it. */
+    deployed(sha: string, state: string | null, url: string | null = null) {
+      deployments.set(sha, { id: `deployment-${sha}`, environment: "Preview", state, url });
+    },
+    failDeployments(status: number | null) {
+      deploymentFailure = status;
+    },
+    failMarkReady(status: number | null) {
+      markReadyFailure = status;
+    },
     /** Says that GitHub protects this repository's default branch. */
     protectBranchOf(fullName: string) {
       protectedRepositories.add(fullName);
@@ -235,6 +256,11 @@ export function createFakeGithub() {
       reviews.length = 0;
       checkRuns.length = 0;
       commitStatuses.length = 0;
+      deployments.clear();
+      deploymentReads.length = 0;
+      markedReady.length = 0;
+      deploymentFailure = null;
+      markReadyFailure = null;
       mintFailure = null;
       createFailure = null;
       updateFailure = null;

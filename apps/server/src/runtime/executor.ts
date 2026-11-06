@@ -119,12 +119,13 @@ async function countEffects(deps: ExecutorDeps, runId: string, taskId: string | 
   return { comments, taskPatches, documents, childTasks, blocked: marks.blocked === true, reviewRequested: marks.reviewRequested === true, wakeScheduled: marks.wakeScheduled === true, pullRequestOpened: marks.pullRequestOpened === true };
 }
 
-export function decideOutcome(effects: RunEffects, taskStatus: string | null, failed: boolean): RunOutcome {
+/** `waitsOnPullRequest`: the next event on this task comes from GitHub, so a run that only read it left nothing undone. */
+export function decideOutcome(effects: RunEffects, taskStatus: string | null, failed: boolean, waitsOnPullRequest = false): RunOutcome {
   if (failed) return "failed";
   if (taskStatus === "done") return "completed";
   if (effects.blocked || taskStatus === "blocked") return "blocked";
   if (effects.reviewRequested || taskStatus === "in_review") return "needs_followup";
-  if (effects.comments + effects.taskPatches + effects.documents + effects.childTasks > 0 || effects.wakeScheduled || effects.pullRequestOpened === true) return "advanced";
+  if (effects.comments + effects.taskPatches + effects.documents + effects.childTasks > 0 || effects.wakeScheduled || effects.pullRequestOpened === true || waitsOnPullRequest) return "advanced";
   return "no_progress";
 }
 
@@ -493,7 +494,8 @@ export function createExecutor(deps: ExecutorDeps) {
     if (task && failureCode === null) await landConversationReply(run, agent, task, result.summary);
     // After the fallback above, so a reply it landed counts as this run's comment and the outcome reads `advanced`.
     const effects = await countEffects(deps, runId, run.taskId, run.companyId);
-    const outcome = decideOutcome(effects, task?.status ?? null, failureCode !== null);
+    // A person asking for a change clears the wait, so a run that ignores that request still gets a continuation.
+    const outcome = decideOutcome(effects, task?.status ?? null, failureCode !== null, Boolean(task?.waitingOn && task.repositoryId));
     if (result.sessionId && run.taskId && harness) {
       // The directory the run used. The sweep and the orphan path do not know it, so they keep the stored one.
       const cwd = typeof harness.config.cwd === "string" ? harness.config.cwd : typeof result.result.cwd === "string" ? result.result.cwd : ((await findSession(db, agent.id, run.taskId))?.cwd ?? null);

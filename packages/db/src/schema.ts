@@ -4911,6 +4911,8 @@ export const repositories = hos.table(
     endpointId: uuid("endpoint_id")
       .notNull()
       .references(() => chatEndpoints.id, { onDelete: "no action" }),
+    /** When the poll first read a deployment of this repository. With none, a head with no deployment counts as having no preview after 15 minutes. */
+    previewSeenAt: tz("preview_seen_at"),
     createdAt: createdAt(),
   },
   (t) => [
@@ -4972,9 +4974,16 @@ export const pullRequests = hos.table(
     previewState: text("preview_state").notNull().default("building"),
     previewUrl: text("preview_url"),
     previewPath: text("preview_path"),
-    /** The last review comment the poll read, so a comment wakes the agent once. */
-    lastCommentId: text("last_comment_id"),
+    /** When this commit's preview started to build. The poll counts 15 minutes from here. */
+    previewBuildingSince: tz("preview_building_since"),
+    /** The commit whose failed preview the task already reports, so the task says it once. */
+    previewNoticeSha: text("preview_notice_sha"),
+    /** The newest comment the poll read of each kind, so a comment wakes the agent once. GitHub numbers each kind on its own. */
+    lastCommentIds: jsonb("last_comment_ids").$type<{ inline?: string; general?: string; review?: string }>().notNull().default({}),
+    /** How many failed checks of this commit woke the agent. The poll stops at 3. */
     failedCheckWakes: integer("failed_check_wakes").notNull().default(0),
+    /** The names of the checks that failed at the last poll, so the same failure wakes the agent once. */
+    failedCheckKey: text("failed_check_key"),
     lastPolledAt: tz("last_polled_at"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
