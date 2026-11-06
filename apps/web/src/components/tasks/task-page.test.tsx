@@ -8,6 +8,7 @@ import { apiError, mockFetch, pendingFetch, type MockRoute } from "@/test/mock-f
 import { renderWithProviders } from "@/test/render";
 import { stageIds } from "@/components/pipelines/test-fixtures";
 import { workProductDetail, workProductIds, workTask } from "@/components/work-products/test-fixtures";
+import { rule } from "@/components/teams/test-fixtures";
 import { TaskPage } from "./task-page";
 
 const base = api(`/companies/${ids.company}`);
@@ -544,7 +545,7 @@ describe("TaskPage", () => {
 
   /** The person's rule: a click to review lands on the thing to review, with the decision in view. */
   describe("a request to accept a plan", () => {
-    const planBody = "# The plan\n\nThe first line of the plan.";
+    const planBody = "# The plan\n\nThe first line of the plan.\n\n## The team\n\n- **Wren Ito** (`writer`). Owns the plan.\n- **Researcher** (`researcher`). Picks the terms.\n- **Reviewer** (`reviewer`). Reads every draft.";
     const plan = (status: "pending" | "accepted" = "pending") =>
       interaction({
         kind: "approve",
@@ -565,7 +566,50 @@ describe("TaskPage", () => {
       { method: "POST" as const, path: `${base}/interactions/${ids.interaction}/request-change`, body: { ...request, status: "change_requested", changesRequested: 1 } },
       { path: `${base}/documents?ownerKind=task&ownerId=${ids.task1}`, body: { items: [] } },
       { path: `${base}/documents/${ids.document2}`, body: documentDetail({ id: ids.document2, title: "Plan", currentRevision: revision({ documentId: ids.document2, body: "# The later revision" }) }) },
+      { path: `${base}/rules?businessFunctionId=${ids.task2}`, body: { items: [] } },
     ];
+
+    it("names the roles the lead hires next, and says that no rule asks the person first", async () => {
+      mockFetch(routes());
+      open();
+      const bar = await screen.findByTestId("decision-bar");
+      expect(within(bar).getByRole("button", { name: "Accept the plan" })).toBeInTheDocument();
+      expect(await within(bar).findByText("Revision 2. Next the team lead hires Researcher and Reviewer. No rule asks you first, so each hire starts at once.")).toBeInTheDocument();
+    });
+
+    it("says each hire comes back as its own approval when a rule holds hires", async () => {
+      const held = rule({ act: "hire_agent", businessFunctionId: ids.task2, text: "Ask me before you hire anyone." });
+      mockFetch([...routes().filter((r) => !String(r.path).includes("/rules")), { path: `${base}/rules?businessFunctionId=${ids.task2}`, body: { items: [held] } }]);
+      open();
+      const bar = await screen.findByTestId("decision-bar");
+      expect(await within(bar).findByText("Revision 2. Next the team lead hires Researcher and Reviewer. Each hire comes back to you as its own approval.")).toBeInTheDocument();
+    });
+
+    it("says only what it knows when the plan names no role it can read", async () => {
+      const request = plan();
+      const subject = { ...(request.payload as { subject: Record<string, unknown> }).subject, body: "# The plan\n\n## The team\n\nA writer and a reviewer." };
+      mockFetch(routes({ ...request, payload: { ...(request.payload as object), subject } }));
+      open();
+      const bar = await screen.findByTestId("decision-bar");
+      expect(await within(bar).findByText("Revision 2. Next the team lead hires the team the plan names. No rule asks you first, so each hire starts at once.")).toBeInTheDocument();
+    });
+
+    it("shows its own error in the bar when the accept fails", async () => {
+      mockFetch([...routes().filter((r) => !String(r.path).endsWith("/accept")), { method: "POST" as const, path: `${base}/interactions/${ids.interaction}/accept`, status: 409, body: apiError("conflict", "The request was already answered.") }]);
+      const user = userEvent.setup();
+      open();
+      const bar = await screen.findByTestId("decision-bar");
+      await user.click(within(bar).getByRole("button", { name: "Accept the plan" }));
+      expect(await within(bar).findByRole("alert")).toHaveTextContent("The request was already answered.");
+    });
+
+    it("asks for the note with the placeholder that says who reads it", async () => {
+      mockFetch(routes());
+      const user = userEvent.setup();
+      open();
+      await user.click(await screen.findByRole("button", { name: "Ask for a change" }));
+      expect(screen.getByRole("textbox", { name: "What to change" })).toHaveAttribute("placeholder", "Say what to change. The agent reads this.");
+    });
 
     it("opens the task with the plan expanded in the panel and listed there, and the buttons in the bar", async () => {
       globalThis.__hosTestSearch = `document=${ids.document2}`;
@@ -579,7 +623,7 @@ describe("TaskPage", () => {
       const bar = screen.getByTestId("decision-bar");
       expect(bar).toHaveClass("sticky", "bottom-0");
       expect(within(bar).getByText("Accept the plan of SEO content")).toBeInTheDocument();
-      expect(within(bar).getByRole("button", { name: "Approve" })).toBeInTheDocument();
+      expect(within(bar).getByRole("button", { name: "Accept the plan" })).toBeInTheDocument();
       expect(within(bar).getByRole("button", { name: "Ask for a change" })).toBeInTheDocument();
     });
 
@@ -590,7 +634,7 @@ describe("TaskPage", () => {
       await within(panel).findByTestId("plan-subject");
       expect(within(panel).queryByText(/The later revision/)).toBeNull();
       expect(within(panel).queryByRole("button", { name: "Edit" })).toBeNull();
-      expect(screen.getAllByRole("button", { name: "Approve" })).toHaveLength(1);
+      expect(screen.getAllByRole("button", { name: "Accept the plan" })).toHaveLength(1);
       expect(screen.queryByRole("article", { name: "Accept the plan of SEO content" })).toBeNull();
     });
 
@@ -614,7 +658,7 @@ describe("TaskPage", () => {
       const calls = mockFetch(routes());
       const user = userEvent.setup();
       open();
-      await user.click(await screen.findByRole("button", { name: "Approve" }));
+      await user.click(await screen.findByRole("button", { name: "Accept the plan" }));
       await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url.endsWith("/accept"))).toBe(true));
       await waitFor(() => expect(toast.success).toHaveBeenCalledWith("You approved: Accept the plan of SEO content"));
       expect(useRouter().push).toHaveBeenCalled();
@@ -692,7 +736,7 @@ describe("TaskPage", () => {
       const crumbs = screen.getByRole("navigation", { name: "Breadcrumb" });
       expect(within(crumbs).getByRole("link", { name: "Tasks" })).toHaveAttribute("href", "/c/acme/tasks");
       expect(within(crumbs).getByText("ACME-1")).toBeInTheDocument();
-      expect(await screen.findByPlaceholderText("Message Wren Ito — say what you want done")).toBeInTheDocument();
+      expect(await screen.findByPlaceholderText("Message Wren Ito. Say what you want done.")).toBeInTheDocument();
     });
 
     /** B15: a comment with no author is text the product wrote. It reads as the product, with the product's mark. */

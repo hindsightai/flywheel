@@ -145,7 +145,7 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
               </Button>
             )}
             <Button size="sm" disabled={busy || gate.block !== null} onClick={() => accept.mutate({ interactionId: interaction.id, body: gate.accept })}>
-              {t("approve")}
+              {payload?.effect?.kind === "accept_plan" ? t("acceptThePlan") : t("approve")}
             </Button>
           </>
         ) : (

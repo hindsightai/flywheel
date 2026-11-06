@@ -49,7 +49,7 @@ export function DecisionBar({
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="min-w-0 flex-1 basis-[240px]">
           <p className="line-clamp-2 break-words text-[13px] font-medium leading-[18px] text-foreground">{title}</p>
-          {detail ? <p className="line-clamp-1 text-[12px] leading-[17px] text-muted-foreground">{detail}</p> : null}
+          {detail ? <p className="line-clamp-3 text-[12px] leading-[17px] text-muted-foreground">{detail}</p> : null}
           {children}
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">

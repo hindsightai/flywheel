@@ -296,9 +296,9 @@ describe("The plan request", () => {
     expect(screen.queryByRole("button", { name: /Changes since/ })).toBeNull();
   });
 
-  it("approves the plan", async () => {
-    const calls = renderRequest();
-    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+  it("accepts the plan from a button that names the act", async () => {
+    const calls = renderRequest(planRequest({ payload: { title: "Accept the plan", effect: { kind: "accept_plan", businessFunctionId: functionIds.shorts, documentId: planId, revisionId: revisionOf(3).id }, subject: { kind: "plan", businessFunctionId: functionIds.shorts, documentId: planId, revisionNumber: 3, title: "Plan", body: body("Process 3."), previousBody: body("Process 2.") } } }));
+    fireEvent.click(screen.getByRole("button", { name: "Accept the plan" }));
     await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url.endsWith(`/interactions/${ids.interaction}/accept`))).toBe(true));
   });
 
