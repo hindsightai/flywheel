@@ -60,6 +60,9 @@ const SCRIPT_KEY = "script";
 /** Owner and group can read the file. The pod's `fsGroup` sets the group. */
 const SCRIPT_FILE_MODE = 0o440;
 /** Random per command. The Job name repeats on one lease, and a pod must not mount the Secret of an earlier command. */
+const SECRET_MAX_BYTES = 1024 * 1024;
+/** A `reason` in a Kubernetes Status is one CamelCase word. An admission webhook can put any text in this field. */
+const API_REASON = /^[A-Z][A-Za-z]*$/;
 const scriptSecretName = (jobName: string): string => `${jobName}-script-${randomBytes(6).toString("hex")}`;
 
 /** The pod label `deploy/kubernetes/agent-networkpolicy.yaml` selects. */
@@ -533,8 +536,14 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
       data: { [SCRIPT_KEY]: Buffer.from(script, "utf8").toString("base64") },
     });
     if (made.ok) return null;
-    const said = phrase(readApiMessage(made.status, made.body, redact));
-    return made.status === 403 ? `The Service Account cannot create the Secret for a command in namespace ${settings.namespace}. Add secrets: create, delete to its Role. ${said}` : said;
+    // This one request carries the script, so a webhook's or a proxy's message can quote it in a form no redaction
+    // value matches. The sentence is ours. It uses only the status and a reason in the form Kubernetes gives one.
+    const reason = text((made.body as { reason?: unknown })?.reason);
+    const answered = `Kubernetes answered ${made.status}${reason !== null && API_REASON.test(reason) ? ` (${reason})` : ""}.`;
+    if (made.status === 403) return `The Service Account cannot create the Secret for a command in namespace ${settings.namespace}. Add secrets: create, delete to its Role. ${answered}`;
+    const bytes = Buffer.byteLength(script, "utf8");
+    if (made.status === 413 || bytes > SECRET_MAX_BYTES) return `The script for this command is ${bytes} bytes. A Kubernetes Secret holds at most ${SECRET_MAX_BYTES} bytes. ${answered}`;
+    return `Kubernetes refused the Secret for this command. ${answered}`;
   }
 
   async function acquire(ctx: ProviderContext, _input: { runId: string | null; leasePolicy: LeasePolicy }): Promise<ProviderLease> {
@@ -545,6 +554,16 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
   }
 
   async function exec(ctx: ProviderContext, lease: ProviderLeaseRef, request: ProviderExecRequest): Promise<ProviderExecResult> {
+    // The sentences below use their own redaction. This one covers an error that nothing below expected, such as a thrown fetch.
+    const redactThrown = { ...Object.fromEntries(Object.entries(request.env).map(([key, value]) => [`env:${key}`, value])), ...ctx.credentials };
+    try {
+      return await execCommand(ctx, lease, request);
+    } catch (err) {
+      throw new Error(sanitize(err instanceof Error ? err.message : String(err), redactThrown));
+    }
+  }
+
+  async function execCommand(ctx: ProviderContext, lease: ProviderLeaseRef, request: ProviderExecRequest): Promise<ProviderExecResult> {
     const settings = readSettings(ctx.config);
     const nothing = (startFailure: string | null): ProviderExecResult => ({ exitCode: null, stdout: "", stderr: "", timedOut: false, startFailure });
     if (settings.baseUrl === "") return nothing("No API server URL is configured for this cluster.");

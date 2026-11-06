@@ -318,7 +318,7 @@ describe("the kubernetes provider's script Secret", () => {
     expect(k.calls.at(-1)!.url).toContain("propagationPolicy=Background");
   });
 
-  it("a Secret create that fails deletes the Job and gives the cluster's words, with no secret value and no script text", async () => {
+  it("a Secret create that fails deletes the Job and reports the status, and never the cluster's message", async () => {
     const { lines, log } = recordingLog();
     // The worst cluster: the refusal repeats the value, the plain script and the encoded script.
     const answers: Record<string, Array<{ status?: number; body?: unknown }>> = { [`POST ${JOB}`]: [created], [`DELETE ${JOB}/hos-abc`]: [{ status: 500, body: { message: `refused ${API_KEY}` } }] };
@@ -333,8 +333,7 @@ describe("the kubernetes provider's script Secret", () => {
     };
     const r = await createKubernetesProvider({ fetchImpl, pollMs: 0 }).exec({ ...ctx(), log }, lease, request());
     expect(r).toMatchObject({ exitCode: null, stdout: "", timedOut: false });
-    expect(r.startFailure).toContain("Kubernetes answered 422");
-    expect(r.startFailure).toContain(`admission webhook "scan" denied`);
+    expect(r.startFailure).toBe("Kubernetes refused the Secret for this command. Kubernetes answered 422.");
     expect(k.calls.some((c) => c.method === "DELETE" && new URL(c.url).pathname === `${JOB}/hos-abc`)).toBe(true);
     for (const text of [r.startFailure!, lines.join("\n")]) {
       expect(text).not.toContain(API_KEY);
@@ -361,9 +360,7 @@ describe("the kubernetes provider's script Secret", () => {
   it("a 403 on the Secret names the missing permission and deletes the Job", async () => {
     const k = recordedKube({ [`POST ${JOB}`]: [created], [`POST ${SECRETS}`]: [{ status: 403, body: { message: 'secrets is forbidden: User "system:serviceaccount:hos:hos" cannot create resource "secrets"' } }], [`DELETE ${JOB}/hos-abc`]: [{ body: {} }] });
     const r = await createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 }).exec(ctx(), lease, request());
-    expect(r.startFailure).toContain("secrets: create, delete");
-    expect(r.startFailure).toContain("hos");
-    expect(r.startFailure).toContain("Kubernetes answered 403");
+    expect(r.startFailure).toBe("The Service Account cannot create the Secret for a command in namespace hos. Add secrets: create, delete to its Role. Kubernetes answered 403.");
     expect(paths(k)).toEqual(["POST jobs", "POST secrets", "DELETE hos-abc"]);
   });
 
@@ -625,6 +622,43 @@ describe("the kubernetes provider's script Secret", () => {
       await exec(k);
       expect(k.calls.filter((c) => c.method === "DELETE" && c.url.includes("/secrets/"))).toHaveLength(1);
     });
+  });
+
+  it("does not quote a webhook that quotes the prompt, on the path where the prompt is only inside an argument", async () => {
+    // `sandbox.ts` passes `stdin: null` and puts the prompt in the inner script, so no redaction value equals the prompt.
+    const k = recordedKube({ [`POST ${JOB}`]: [created], [`POST ${SECRETS}`]: [{ status: 422, body: { reason: "Invalid", message: `denied: found ${PROMPT}` } }], [`DELETE ${JOB}/hos-abc`]: [{ body: {} }] });
+    const r = await createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 }).exec(ctx(), lease, { ...request(), stdin: null, args: ["-c", `work <<'E'\n${PROMPT}\nE\n`] });
+    expect(r.startFailure).toBe("Kubernetes refused the Secret for this command. Kubernetes answered 422 (Invalid).");
+    expect(r.startFailure).not.toContain(PROMPT);
+  });
+
+  it("reports a reason only when it has the form of a Kubernetes reason, because a webhook sets this field too", async () => {
+    const k = recordedKube({ [`POST ${JOB}`]: [created], [`POST ${SECRETS}`]: [{ status: 400, body: { reason: `found ${PROMPT}` } }], [`DELETE ${JOB}/hos-abc`]: [{ body: {} }] });
+    const r = await createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 }).exec(ctx(), lease, request());
+    expect(r.startFailure).toBe("Kubernetes refused the Secret for this command. Kubernetes answered 400.");
+  });
+
+  it("states the size when the script is too large for a Secret", async () => {
+    const k = recordedKube({ [`POST ${JOB}`]: [created], [`POST ${SECRETS}`]: [{ status: 422, body: { reason: "Invalid", message: "data: Too long" } }], [`DELETE ${JOB}/hos-abc`]: [{ body: {} }] });
+    const r = await createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 }).exec(ctx(), lease, { ...request(), stdin: "p".repeat(1024 * 1024 + 1) });
+    expect(r.startFailure).toMatch(/^The script for this command is \d+ bytes\. A Kubernetes Secret holds at most 1048576 bytes\. Kubernetes answered 422 \(Invalid\)\.$/);
+  });
+
+  it("states the size on a 413, which a proxy or the API server sends for a large body", async () => {
+    const k = recordedKube({ [`POST ${JOB}`]: [created], [`POST ${SECRETS}`]: [{ status: 413, text: "Request entity too large" }], [`DELETE ${JOB}/hos-abc`]: [{ body: {} }] });
+    const r = await createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 }).exec(ctx(), lease, request());
+    expect(r.startFailure).toContain("A Kubernetes Secret holds at most 1048576 bytes");
+    expect(r.startFailure).toContain("Kubernetes answered 413");
+  });
+
+  it("takes the secret values out of an error that a create throws", async () => {
+    const fetchImpl: KubeFetch = async () => {
+      throw new Error(`connect failed ${API_KEY} sa-token-value`);
+    };
+    const failure = await createKubernetesProvider({ fetchImpl, pollMs: 0 }).exec(ctx(), lease, request()).then(() => null, (err: Error) => err);
+    expect(failure?.message).toContain("connect failed");
+    expect(failure?.message).not.toContain(API_KEY);
+    expect(failure?.message).not.toContain("sa-token-value");
   });
 
   it("a Secret delete that answers 404 is done and writes no warning", async () => {
