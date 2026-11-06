@@ -240,6 +240,30 @@ describe("constraints", () => {
     expect(await t.db.select().from(companySecrets)).toHaveLength(0);
   });
 
+  it("refuses to delete a chat endpoint or a repository that an open pull request depends on", async () => {
+    const rows = await t.sql<{ conname: string; confdeltype: string }[]>`
+      select conname, confdeltype from pg_constraint
+      where conname in ('repositories_endpoint_id_chat_endpoints_id_fk', 'pull_requests_repository_id_repositories_id_fk')`;
+    // "a" is no action: the delete is refused, but only at the end of the statement.
+    expect(rows.map((row) => row.confdeltype)).toEqual(["a", "a"]);
+  });
+
+  it("lets a company delete remove a parent and its child in one statement, while a direct parent delete fails", async () => {
+    // The same shape as endpoint, repository and pull request, in a scratch schema: no action, with the company on top.
+    await t.sql`create schema delete_rules`;
+    await t.sql`create table delete_rules.company (id int primary key)`;
+    await t.sql`create table delete_rules.parent (id int primary key, company_id int references delete_rules.company(id) on delete cascade)`;
+    await t.sql`create table delete_rules.child (id int primary key, company_id int references delete_rules.company(id) on delete cascade, parent_id int references delete_rules.parent(id) on delete no action)`;
+    await t.sql`insert into delete_rules.company values (1)`;
+    await t.sql`insert into delete_rules.parent values (1, 1)`;
+    await t.sql`insert into delete_rules.child values (1, 1, 1)`;
+    await expect(t.sql`delete from delete_rules.parent where id = 1`).rejects.toSatisfy((err) => pgCode(err) === "23503");
+    await t.sql`delete from delete_rules.company where id = 1`;
+    expect(await t.sql`select * from delete_rules.child`).toHaveLength(0);
+    expect(await t.sql`select * from delete_rules.parent`).toHaveLength(0);
+    await t.sql`drop schema delete_rules cascade`;
+  });
+
   it("cascades a company delete to its agents", async () => {
     const c = company();
     await t.db.insert(companies).values(c);

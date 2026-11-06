@@ -4894,6 +4894,11 @@ export const rules = hos.table(
  *
  * `installationId` and `endpointId` say which GitHub App installation reaches it. The endpoint holds the App's
  * private key. The key is never in this row.
+ *
+ * Both `endpoint_id` here and `pull_requests.repository_id` refuse a delete (`no action`). A person who deletes
+ * an endpoint or a repository cannot erase an open pull request. `no action` is checked at the end of the
+ * statement, so deleting a whole organization still works: its endpoints, repositories and pull requests all go
+ * in the same statement. `restrict` would fire first and block that.
  */
 export const repositories = hos.table(
   "repositories",
@@ -4908,7 +4913,7 @@ export const repositories = hos.table(
     /** The chat endpoint that holds the App's private key. */
     endpointId: uuid("endpoint_id")
       .notNull()
-      .references(() => chatEndpoints.id, { onDelete: "cascade" }),
+      .references(() => chatEndpoints.id, { onDelete: "no action" }),
     createdAt: createdAt(),
   },
   (t) => [
@@ -4939,7 +4944,7 @@ export const functionDeliveries = hos.table(
 /**
  * The pull request of one work product.
  *
- * Each stage of a work product opens a new task, so the pull request belongs to the work product and not to a task.
+ * Each stage of a work product opens a new task, so the pull request belongs to the work product.
  * The row exists before the push, so `number` and `url` start null.
  */
 export const pullRequests = hos.table(
@@ -4949,7 +4954,7 @@ export const pullRequests = hos.table(
     companyId: companyId(),
     repositoryId: uuid("repository_id")
       .notNull()
-      .references(() => repositories.id, { onDelete: "cascade" }),
+      .references(() => repositories.id, { onDelete: "no action" }),
     /** One work product has one pull request. Unique. */
     workProductId: uuid("work_product_id")
       .notNull()
