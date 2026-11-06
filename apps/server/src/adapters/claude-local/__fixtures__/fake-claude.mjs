@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Replays a stream-json fixture as `claude` would and records what it was given, for execute.test.ts.
-// FAKE_CLAUDE_FIXTURE: the .jsonl to replay (default stream.jsonl beside this file). FAKE_CLAUDE_RECORD: where to write {argv, stdin, env}.
+// FAKE_CLAUDE_FIXTURE: the .jsonl to replay (default stream.jsonl beside this file). FAKE_CLAUDE_RECORD: where to write {argv, cwd, stdin, env}.
 // FAKE_CLAUDE_EXIT: exit code (default 0). FAKE_CLAUDE_DELAY_MS: pause between lines (default 0), so an abort can land mid-replay.
 // FAKE_CLAUDE_STALE_RESUME=1: when argv carries --resume, behave like a CLI that no longer has the session (stderr only, exit 1, no stream).
 import { readFileSync, writeFileSync } from "node:fs";
@@ -22,7 +22,7 @@ process.stdin.on("end", async () => {
   } catch {
     mcpConfig = "unreadable";
   }
-  if (process.env.FAKE_CLAUDE_RECORD) writeFileSync(process.env.FAKE_CLAUDE_RECORD, JSON.stringify({ argv, stdin, mcpConfig, env: Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith("HOS_") || k === "ANTHROPIC_API_KEY")) }));
+  if (process.env.FAKE_CLAUDE_RECORD) writeFileSync(process.env.FAKE_CLAUDE_RECORD, JSON.stringify({ argv, cwd: process.cwd(), stdin, mcpConfig, env: Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith("HOS_") || k === "ANTHROPIC_API_KEY")) }));
   if (process.env.FAKE_CLAUDE_STALE_RESUME === "1" && argv.includes("--resume")) {
     process.stderr.write(`No conversation found with session ID: ${argv[argv.indexOf("--resume") + 1]}\n`);
     process.exit(1);
