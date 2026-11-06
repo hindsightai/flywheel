@@ -50,6 +50,8 @@ export function createFakeGithub() {
   const pulls: FakePull[] = [];
   /** Every token this fake gave out. A test looks for each of them where a token must not be. */
   const minted: string[] = [];
+  /** The repository each token call named. */
+  const mintedFor: string[] = [];
   const reviewComments: GithubReviewComment[] = [];
   const issueComments: GithubIssueComment[] = [];
   const reviews: GithubPullRequestReview[] = [];
@@ -91,6 +93,9 @@ export function createFakeGithub() {
       return { selection: installations[0]?.repositorySelection ?? "selected", items: repositories };
     },
     async mintRepositoryToken({ repo }) {
+      // A token with no repository reaches the whole installation. The server never asks for one.
+      if (!repo) throw new Error("the fake GitHub refuses a token that names no repository");
+      mintedFor.push(repo);
       failing(mintFailure);
       const token = `ghs_fake_token_${minted.length + 1}_${repo}`;
       minted.push(token);
@@ -159,6 +164,7 @@ export function createFakeGithub() {
     pulls,
     /** Every token GitHub gave out. */
     minted,
+    mintedFor,
     /** What GitHub holds for a pull request. A test pushes rows here, and the read tool returns them. */
     reviewComments,
     issueComments,
@@ -223,6 +229,7 @@ export function createFakeGithub() {
       conversions.length = 0;
       pulls.length = 0;
       minted.length = 0;
+      mintedFor.length = 0;
       reviewComments.length = 0;
       issueComments.length = 0;
       reviews.length = 0;

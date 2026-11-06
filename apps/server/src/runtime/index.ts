@@ -29,7 +29,7 @@ export interface RuntimeDeps {
   log: Logger;
   config: Pick<Config, "runtimeTickMs" | "webUrl" | "publicUrl" | "agentApiUrl" | "agentMcpBin" | "instanceDir">;
   registry: AdapterRegistry;
-  services: { pullRequests: Pick<PullRequestService, "repositoryForRun">; blockers: BlockerService; governance: Pick<GovernanceBlockers, "release">; wakes: WakeService; keys: AgentKeyService; agents: AgentService; tasks: TaskService; agentApi: AgentApiService; secrets: SecretsService; trust: TrustService; budgets: BudgetService; costs: CostService; environments: Pick<EnvironmentService, "resolveEnvironment" | "acquireForRun" | "releaseForRun">; memory?: RunMemory | undefined; skills?: { forAgent(companyId: string, agentId: string): Promise<{ slug: string; description: string; body: string }[]> } | undefined};
+  services: { pullRequests: Pick<PullRequestService, "repositoryForRun" | "resetStoppedPushes">; blockers: BlockerService; governance: Pick<GovernanceBlockers, "release">; wakes: WakeService; keys: AgentKeyService; agents: AgentService; tasks: TaskService; agentApi: AgentApiService; secrets: SecretsService; trust: TrustService; budgets: BudgetService; costs: CostService; environments: Pick<EnvironmentService, "resolveEnvironment" | "acquireForRun" | "releaseForRun">; memory?: RunMemory | undefined; skills?: { forAgent(companyId: string, agentId: string): Promise<{ slug: string; description: string; body: string }[]> } | undefined};
   /** The bus and run service are created by the app before the services that need them; the runtime adopts them. */
   bus: RunEventBus;
   runs: ReturnType<typeof createRunService>;
@@ -72,7 +72,7 @@ export function createRuntime(deps: RuntimeDeps) {
       });
     });
   }
-  const recovery = createRecovery({ db, log, finalizeOrphan: executor.finalizeOrphan });
+  const recovery = createRecovery({ db, log, finalizeOrphan: executor.finalizeOrphan, resetStoppedPushes: services.pullRequests.resetStoppedPushes });
   // Late binding, the second kind (Task 9): the supervisor needs recovery, the executor, runs, and agentApi, so `app.ts`
   // builds it after this function returns and attaches it here. A getter that throws rather than an optional field, so
   // the type stays `SupervisorService` for every caller and a premature read fails where the mistake is.

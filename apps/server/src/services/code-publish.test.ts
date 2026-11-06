@@ -1,8 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync, renameSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { agentWorkDir } from "../runtime/workdir";
+import { GitError } from "./git-run";
 import { NothingToPublish, PublishConflict, PushRejected, WorkflowChangeRefused, publishBranch } from "./code-publish";
 import { branchOf, mirrorPath, prepareClone, type RepositoryRef } from "./code-workspaces";
 
@@ -224,6 +225,39 @@ describe("the server pushes an agent's branch", () => {
 
   it("fails with NothingToPublish when the clone has no commit beyond the default branch", async () => {
     await expect(publish(null)).rejects.toBeInstanceOf(NothingToPublish);
+  });
+
+  it("I2: keeps a foreign tip in the history of a later push, though the tip is the last push", async () => {
+    commit("page.md");
+    const first = await publish(null);
+    personCommits("person.md");
+    const person = remoteTip();
+    git(repo, "fetch", "-q", remote, branch);
+    git(repo, "merge", "-q", "--no-edit", "FETCH_HEAD");
+    commit("mine.md");
+    const second = await publish(first.sha);
+    expect(second.foreignTipSha).toBe(person);
+    git(repo, "reset", "-q", "--hard", first.sha);
+    commit("after-reset.md");
+    const refused = publishBranch({ instanceDir, companyId, workProductId, repo, repository, lastPushedSha: second.sha, foreignTipSha: second.foreignTipSha });
+    await expect(refused).rejects.toBeInstanceOf(PublishConflict);
+    expect(remoteTip()).toBe(second.sha);
+  });
+
+  it("I2: with no foreign tip, an agent's own amend still pushes", async () => {
+    commit("page.md");
+    const first = await publish(null);
+    git(repo, "commit", "-q", "--amend", "-m", "amended");
+    expect((await publish(first.sha)).foreignTipSha).toBeNull();
+  });
+
+  it("M8: a remote that does not answer is no rejection, and the git error goes to the caller", async () => {
+    commit("page.md");
+    const moved = `${remote}-gone`;
+    const error = await publish(null, () => renameSync(remote, moved)).catch((err: unknown) => err);
+    renameSync(moved, remote);
+    expect(error).toBeInstanceOf(GitError);
+    expect(error).not.toBeInstanceOf(PushRejected);
   });
 
   it("fails with PushRejected when the remote rejects the push for another reason", async () => {

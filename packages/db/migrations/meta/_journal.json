@@ -365,6 +365,13 @@
       "when": 1793940844823,
       "tag": "0051_repository_deletes_are_refused",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1793983330678,
+      "tag": "0052_pull_request_foreign_tip_and_failure",
+      "breakpoints": true
     }
   ]
 }

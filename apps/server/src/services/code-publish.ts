@@ -17,6 +17,8 @@ export interface PublishInput {
   repository: RepositoryRef;
   /** The commit the server last pushed on this branch, or null before the first push. */
   lastPushedSha: string | null;
+  /** A commit of somebody else that an earlier push took in. This push must keep it in its history. */
+  foreignTipSha?: string | null;
   token?: string;
   /** A test seam. It runs after every check and before the push. */
   beforePush?: () => Promise<void> | void;
@@ -44,11 +46,13 @@ const hasCommit = async (cwd: string, sha: string): Promise<boolean> => {
  * The default branch's commit and the branch's tip come from the update, which read them from the remote. The
  * clone's `origin/<default>` and the mirror's refs are never trusted. The count and the bundle use that commit.
  *
- * A tip that is neither our last push nor in the agent's history is somebody else's commit, so the push refuses. The
- * lease is the tip the update read, so a commit that lands during this call also fails the push. No lock is held
+ * A tip that is neither our last push nor in the agent's history is somebody else's commit, so the push refuses. A
+ * tip that is in the agent's history is taken in, and the caller stores it. Our last push can then hold that commit, so
+ * each later push must also keep it, or a reset could drop a person's commit past the check on the tip. The newest foreign
+ * tip replaces the one before, because a person may have removed that one from the branch. The lease is the tip the update read, so a commit that lands during this call also fails the push. No lock is held
  * during the bundle or the push. The update takes the mirror lock for its local steps only.
  */
-export async function publishBranch(input: PublishInput): Promise<{ sha: string; branch: string }> {
+export async function publishBranch(input: PublishInput): Promise<{ sha: string; branch: string; foreignTipSha: string | null }> {
   const branch = branchOf(input.workProductId);
   const ref = `refs/heads/${branch}`;
   const mirror = mirrorPath(input.instanceDir, input.companyId, input.repository);
@@ -67,9 +71,10 @@ export async function publishBranch(input: PublishInput): Promise<{ sha: string;
     await runGit(["fetch", "-q", bundle, `+HEAD:${ref}`], { cwd: bare });
     const sha = (await runGit(["rev-parse", ref], { cwd: bare })).stdout.trim();
     if ((await runGit(["rev-list", "--count", `${defaultSha}..${ref}`], { cwd: bare })).stdout.trim() === "0") throw new NothingToPublish();
-    if (tip && tip !== input.lastPushedSha) {
+    const foreignTipSha = tip && tip !== input.lastPushedSha ? tip : (input.foreignTipSha ?? null);
+    if (tip && foreignTipSha) {
       try {
-        await runGit(["merge-base", "--is-ancestor", tip, sha], { cwd: bare });
+        await runGit(["merge-base", "--is-ancestor", foreignTipSha, sha], { cwd: bare });
       } catch {
         throw new PublishConflict();
       }
@@ -82,9 +87,11 @@ export async function publishBranch(input: PublishInput): Promise<{ sha: string;
       // The stale lease comes first. Both messages name the URL, and a repository can have "workflow" in its name.
       if (/stale info/i.test(stderr)) throw new PublishConflict();
       if (/refusing to allow a GitHub App to create or update workflow/i.test(stderr)) throw new WorkflowChangeRefused();
-      throw new PushRejected();
+      // Only a rule on the remote refuses like this. A timeout or a refused sign-in has no such line, so the caller says the remote did not answer.
+      if (/\[remote rejected\]|\[rejected\]|\bGH\d{3}\b/.test(stderr)) throw new PushRejected();
+      throw error;
     }
-    return { sha, branch };
+    return { sha, branch, foreignTipSha };
   } finally {
     rmSync(work, { recursive: true, force: true });
   }

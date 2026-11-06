@@ -4964,6 +4964,10 @@ export const pullRequests = hos.table(
     lastPushedSha: text("last_pushed_sha"),
     /** The branch's tip on GitHub, as the poll last read it. */
     headSha: text("head_sha"),
+    /** The newest commit of somebody else that a push took in. Each later push must keep it in its history. */
+    foreignTipSha: text("foreign_tip_sha"),
+    /** One sentence from the server when the last push failed. It holds no text from git or GitHub, and it survives a restart. */
+    lastFailure: text("last_failure"),
     /** `none` means the host recorded no deployment. */
     previewState: text("preview_state").notNull().default("building"),
     previewUrl: text("preview_url"),

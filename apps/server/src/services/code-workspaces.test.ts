@@ -4,7 +4,7 @@ import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { agentWorkDir } from "../runtime/workdir";
-import { MirrorMismatch, branchOf, mirrorPath, prepareClone, removeClone, type PrepareInput, type RepositoryRef } from "./code-workspaces";
+import { MirrorMismatch, branchOf, mirrorPath, prepareClone, removeClone, type PrepareInput, type RepositoryRef, mirrorFetchLimitMs } from "./code-workspaces";
 
 const identity = { GIT_AUTHOR_NAME: "Test", GIT_AUTHOR_EMAIL: "test@example.invalid", GIT_COMMITTER_NAME: "Test", GIT_COMMITTER_EMAIL: "test@example.invalid" };
 
@@ -248,5 +248,12 @@ describe("a clone for each work product", () => {
       expect(realSeen.length).toBeGreaterThan(0);
       expect(realSeen[0]).toBe(`Basic ${Buffer.from("x-access-token:secret-token").toString("base64")}`);
     });
+  });
+});
+
+describe("the limit of a mirror fetch", () => {
+  it("M10: gives the first fetch of a repository a longer limit", () => {
+    expect(mirrorFetchLimitMs(0)).toBe(30 * 60_000);
+    expect(mirrorFetchLimitMs(3)).toBe(5 * 60_000);
   });
 });

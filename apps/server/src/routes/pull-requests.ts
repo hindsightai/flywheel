@@ -65,7 +65,7 @@ export function pullRequestRoutes(deps: PullRequestRouteDeps) {
     const p = await requireAgentPrincipal(deps.principal, c);
     const { taskId } = c.req.valid("param");
     await deps.trust.assertInsideBoundary(p, { taskId });
-    return c.json(await deps.pullRequests.read(p.companyId, taskId), 200);
+    return c.json(await deps.pullRequests.read({ companyId: p.companyId, agentId: p.agentId, taskId: p.taskId ?? null }, taskId), 200);
   });
   app.openapi(r.ofWorkProduct, async (c) => {
     const { companyId, id } = c.req.valid("param");

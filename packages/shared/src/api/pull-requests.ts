@@ -7,20 +7,25 @@ export type PullRequestState = z.infer<typeof PullRequestState>;
 export const PreviewState = z.enum(["building", "ready", "none"]);
 export type PreviewState = z.infer<typeof PreviewState>;
 
+/** Control characters have no place in a title or a path. A NUL also fails in the database. */
+const hasControl = (text: string): boolean => /[\u0000-\u001f\u007f]/.test(text);
+/** A body keeps its line ends and tabs. */
+const hasBodyControl = (text: string): boolean => /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(text);
+
 /** A path on the site. A preview address is joined to it, so it can never name another host. */
 const PreviewPath = z
   .string()
   .trim()
   .min(1)
   .max(500)
-  .refine((path) => path.startsWith("/") && !path.includes("//") && !path.includes("\\") && !/\s/.test(path), "Give the path of one page, such as /articles/my-page. A path starts with one / and is not an address.");
+  .refine((path) => path.startsWith("/") && !path.includes("//") && !path.includes("\\") && !/\s/.test(path) && !hasControl(path), "Give the path of one page, such as /articles/my-page. A path starts with one / and is not an address.");
 
 /** What open_pull_request takes. */
 export const PullRequestOpen = z
   .object({
     taskId: Id,
-    title: z.string().trim().min(1).max(200),
-    body: z.string().trim().min(1).max(20_000),
+    title: z.string().trim().min(1).max(200).refine((title) => !hasControl(title), "A title has no control characters."),
+    body: z.string().trim().min(1).max(20_000).refine((body) => !hasBodyControl(body), "A body has no control characters."),
     previewPath: PreviewPath.nullable().optional(),
   })
   .strict()
@@ -73,6 +78,10 @@ export const PullRequestComment = z
   .meta({ id: "PullRequestComment" });
 export type PullRequestComment = z.infer<typeof PullRequestComment>;
 
-/** What get_pull_request answers. */
-export const AgentPullRequest = PullRequestSummary.extend({ ...pullRequestChecks, comments: z.array(PullRequestComment) }).meta({ id: "AgentPullRequest" });
+/** What get_pull_request answers. Anybody with access to the repository can name a check or a status, so those names are data too. */
+export const AgentPullRequest = PullRequestSummary.extend({
+  checks: z.array(z.object({ name: z.string(), status: z.string(), conclusion: z.string().nullable(), untrusted: z.literal(true) })),
+  statuses: z.array(z.object({ context: z.string(), state: z.string(), untrusted: z.literal(true) })),
+  comments: z.array(PullRequestComment),
+}).meta({ id: "AgentPullRequest" });
 export type AgentPullRequest = z.infer<typeof AgentPullRequest>;

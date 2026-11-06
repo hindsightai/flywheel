@@ -43,7 +43,7 @@ export async function aCodeRepository(ctx: TestContext, companyId: string, agent
   const application = { id: newId(), companyId, key: `github-${newId().slice(-8)}`, name: "GitHub", description: "", type: "mcp_http" as const, status: "active" as const };
   await ctx.db.insert(toolApplications).values(application);
   const connectionId = newId();
-  await ctx.db.insert(toolConnections).values({ id: connectionId, companyId, applicationId: application.id, name: "GitHub", description: "", transport: "rest_api", status: "active", enabled: true });
+  await ctx.db.insert(toolConnections).values({ id: connectionId, companyId, applicationId: application.id, name: `GitHub ${newId().slice(-8)}`, description: "", transport: "rest_api", status: "active", enabled: true });
   const secretKey = `GITHUB_APP_KEY_${newId().slice(-8).toUpperCase()}`;
   await ctx.services.secrets.put(companyId, secretKey, "fake-private-key");
   const endpointId = newId();

@@ -5,6 +5,19 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { GitError, runGit } from "./git-run";
 
+describe("a cancel", () => {
+  it("stops the command that runs, and rejects soon", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "hos-git-abort-"));
+    const controller = new AbortController();
+    const started = Date.now();
+    const running = runGit(["-c", "alias.wait=!sleep 20", "wait"], { cwd: dir, signal: controller.signal });
+    setTimeout(() => controller.abort(), 100);
+    await expect(running).rejects.toBeInstanceOf(GitError);
+    expect(Date.now() - started).toBeLessThan(5_000);
+    rmSync(dir, { recursive: true, force: true });
+  });
+});
+
 describe("running git", () => {
   let tmp: string;
   beforeEach(() => {

@@ -9,6 +9,8 @@ export interface GitOptions {
   /** Sent as a header through git's environment config, so it is never an argument and never on disk. */
   token?: string;
   timeoutMs?: number;
+  /** A cancel stops the command. */
+  signal?: AbortSignal;
 }
 
 /**
@@ -53,7 +55,7 @@ export async function runGit(args: readonly string[], options: GitOptions, extra
   // A redirect to another host would carry the header with it, so a call with a token follows none.
   const full = [...SAFE_CONFIG, ...(options.token ? ["-c", "http.followRedirects=false"] : []), ...args];
   try {
-    const { stdout, stderr } = await run("git", full, { cwd: options.cwd, env, timeout: options.timeoutMs ?? 300_000, maxBuffer: 16 * 1024 * 1024 });
+    const { stdout, stderr } = await run("git", full, { cwd: options.cwd, env, timeout: options.timeoutMs ?? 300_000, maxBuffer: 16 * 1024 * 1024, ...(options.signal ? { signal: options.signal } : {}) });
     return { stdout, stderr };
   } catch (error) {
     throw new GitError(args, error instanceof Error && "stderr" in error ? String(error.stderr) : "");

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { agentWorkDir, instanceRoot } from "../runtime/workdir";
@@ -75,6 +75,9 @@ export interface MirrorState {
   heads: ReadonlyMap<string, string>;
 }
 
+/** The first fetch of a repository reads its whole history, so it gets a longer limit. A later fetch reads only new objects. */
+export const mirrorFetchLimitMs = (headsInMirror: number): number => (headsInMirror === 0 ? 30 * 60_000 : 5 * 60_000);
+
 /**
  * Brings the mirror up to date with the remote.
  *
@@ -90,14 +93,14 @@ export interface MirrorState {
  * The return value comes from the temporary repository. The mirror is not a source of truth, because an agent can
  * move its refs. Callers check what they use against the return value.
  */
-export async function updateMirror(mirror: string, url: string, token: string | undefined, defaultBranch: string): Promise<MirrorState> {
+export async function updateMirror(mirror: string, url: string, token: string | undefined, defaultBranch: string, signal?: AbortSignal): Promise<MirrorState> {
   const mirrorHeads = await withMirrorLock(mirror, async () => {
     await ensureMirror(mirror);
     return localHeads(mirror);
   });
   const work = mkdtempSync(join(tmpdir(), "hos-fetch-"));
   try {
-    const auth = token ? { token } : {};
+    const auth = { ...(token ? { token } : {}), ...(signal ? { signal } : {}) };
     await runGit(["init", "-q", "--bare", work], { cwd: work });
     const listed = await runGit(inMirror(work, "ls-remote", "--heads", url), { cwd: work, ...auth });
     const remoteHeads = parseRefs(listed.stdout, "\t");
@@ -108,7 +111,7 @@ export async function updateMirror(mirror: string, url: string, token: string | 
       return { defaultSha, heads: remoteHeads };
     }
     writeFileSync(join(work, "objects", "info", "alternates"), `${join(mirror, "objects")}\n`);
-    await runGit(inMirror(work, "fetch", "-q", url, "+refs/heads/*:refs/heads/*"), { cwd: work, ...auth });
+    await runGit(inMirror(work, "fetch", "-q", url, "+refs/heads/*:refs/heads/*"), { cwd: work, timeoutMs: mirrorFetchLimitMs(mirrorHeads.size), ...auth });
     const heads = await localHeads(work);
     const defaultSha = heads.get(defaultRef);
     if (!defaultSha) throw new Error(`The remote has no branch ${defaultBranch}`);
@@ -122,6 +125,17 @@ export async function updateMirror(mirror: string, url: string, token: string | 
 /** The mirror's default branch moved after the update. An agent or a hook moved it. */
 export class MirrorMismatch extends Error {}
 
+/** This work product's clone holds another repository. A retry cannot change that. */
+export class CloneOfOtherRepository extends Error {}
+
+const repositoryName = (repository: Pick<RepositoryRef, "owner" | "name">): string => `${repository.owner}/${repository.name}`.toLowerCase();
+
+/** The marker names the repository. An empty marker comes from before this check, and it names nothing. */
+const cloneHolds = (marker: string, repository: Pick<RepositoryRef, "owner" | "name">): boolean => {
+  const held = readFileSync(marker, "utf8").trim();
+  return held === "" || held === repositoryName(repository);
+};
+
 export interface PrepareInput {
   instanceDir: string | undefined;
   companyId: string;
@@ -129,6 +143,8 @@ export interface PrepareInput {
   agentName: string;
   repository: RepositoryRef;
   token?: string;
+  /** A cancel stops the git command that runs now. */
+  signal?: AbortSignal;
   /** A test seam. It runs after the mirror update and before the checks. */
   afterMirrorUpdate?: () => Promise<void> | void;
 }
@@ -150,7 +166,8 @@ export function prepareClone(input: PrepareInput): Promise<{ cwd: string; branch
     const branch = branchOf(input.workProductId);
     const defaultBranch = input.repository.defaultBranch;
     const mirror = mirrorPath(input.instanceDir, input.companyId, input.repository);
-    const { defaultSha } = await updateMirror(mirror, input.repository.url, input.token, defaultBranch);
+    if (existsSync(ready) && !cloneHolds(ready, input.repository)) throw new CloneOfOtherRepository();
+    const { defaultSha } = await updateMirror(mirror, input.repository.url, input.token, defaultBranch, input.signal);
     await input.afterMirrorUpdate?.();
     if ((await mirrorRef(mirror, `refs/heads/${defaultBranch}`)) !== defaultSha) throw new MirrorMismatch();
     if (existsSync(ready)) {
@@ -175,15 +192,18 @@ export function prepareClone(input: PrepareInput): Promise<{ cwd: string; branch
     await runGit(["config", "user.email", "agent@hindsight-os.invalid"], { cwd: repo });
     // Only the server pushes. A plain `git push` in the clone fails at once. This stops a mistake. Section 9 of the spec says what it does not stop.
     await runGit(["remote", "set-url", "--push", "origin", "no-push://the-server-pushes"], { cwd: repo });
-    writeFileSync(ready, "");
+    writeFileSync(ready, repositoryName(input.repository));
     return { cwd: repo, branch };
   });
 }
 
 /** The clone's working directory, or null when no prepare finished for this work product. */
-export function readyClone(input: { instanceDir: string | undefined; companyId: string; workProductId: string }): string | null {
+export function readyClone(input: { instanceDir: string | undefined; companyId: string; workProductId: string; repository: Pick<RepositoryRef, "owner" | "name"> }): string | null {
   const root = cloneRoot(input.instanceDir, input.companyId, input.workProductId);
-  return existsSync(join(root, ".clone-ready")) ? join(root, "repo") : null;
+  const marker = join(root, ".clone-ready");
+  if (!existsSync(marker)) return null;
+  if (!cloneHolds(marker, input.repository)) throw new CloneOfOtherRepository();
+  return join(root, "repo");
 }
 
 /** Waits for a prepare of the same work product to finish. */
