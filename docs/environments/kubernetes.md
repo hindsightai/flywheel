@@ -136,16 +136,24 @@ there for the next one. A persistent workspace does not exist yet.
 API key, harness secrets and the prompt. The provider does these things:
 
 1. It creates the Job. The Job holds the path `/run/hos/script` and no script text.
-2. It creates the Secret `<job name>-script`. The Secret holds the whole script. Its owner is the Job.
+2. It creates a Secret with a name that is random for each command. The Secret holds the whole script. Its owner is
+   the Job.
 3. The kubelet mounts the Secret read-only at `/run/hos`, with mode `0440`.
-4. When the command ends, the provider deletes the Secret and the Job.
+4. When the command ends, the provider deletes the Secret, reads the log, and deletes the Job.
 
 The pod can start before the Secret exists. The kubelet retries the mount. The gap between the two creates was 5
-to 17 ms on k3s v1.33.5. With the image already on the node, the command started about 450 ms after the Job create. A Job whose Secret create
-fails is deleted, and the command gets a start failure. A server that stops during a command leaves both objects.
-The cluster then removes the Job after its TTL, and garbage collection removes the Secret.
+to 17 ms on k3s v1.33.5. With the image already on the node, the command started about 450 ms after the Job create. A Job
+whose Secret create fails is deleted, and the command gets a start failure.
 
-One Secret can hold 1 MiB. A larger script gets the cluster's refusal as a start failure. A single command-line
+A server that stops during a command leaves both objects. The Job's deadline ends the command, the cluster removes
+the Job after its TTL, and garbage collection then removes the Secret. With the defaults, that Secret can live for
+about 32 minutes: a deadline of 1020 seconds and a TTL of 900 seconds.
+
+**A refused Secret create gives no message from the cluster.** That one request carries the script, and a webhook's
+message can quote it. The start failure gives the status, the reason, and a sentence for a 403 or for a size problem.
+To see a webhook's message, read the webhook's own log.
+
+One Secret can hold 1 MiB. A larger script gets a start failure that states its size. A single command-line
 argument has a separate Linux limit of 128 KiB. The sandbox backend passes the prompt as one argument, so a prompt
 over that limit exits 126 with `Argument list too long`.
 
@@ -162,6 +170,15 @@ provider sets it on agent pods only. It sets no default, and the `RuntimeClass` 
 and it is not a bug worth filing: a pod's log is a single merged stream, and once Kubernetes has merged the two
 there is no way to take them apart again. A command's error output is in the output — it is just not labelled.
 
+**The log has a limit of 8 MiB.** The provider asks the cluster for at most 8 MiB and stops reading there, so a flood
+of output cannot fill the server's memory. A log that reaches the limit ends with a marker line, and the rest is lost.
+The kubelet also rotates a large log, so a flood can return only the newest part of its output.
+
+**The output loses exact secret values.** The provider replaces the command's env values and its own credentials with
+`[redacted]`, because `cat /run/hos/script` would otherwise put every secret in the run log. This catches exact
+values of 8 characters or more. It does not catch a value that was encoded, split or changed. It also replaces an env
+value that is not secret, such as a run id.
+
 The same limitation is why incremental output is not available here. A Job's log is read once, after the Job
 finishes, so a long command is silent until it ends. The two harnesses that stream their thinking as they work
 (`claude_local`, `codex_local`) therefore declare `local` only and cannot be pointed at a Kubernetes
@@ -177,8 +194,9 @@ ninety-second image pull would be reported as a timeout for a command that never
 So the deadline is the command's own ceiling plus a **startup budget**, 120 seconds by default and a field you
 can change. Raise it if your nodes scale from zero or your images are large.
 
-Separately, the provider reads the pod on every poll, so a command that is never going to start says why
-instead of waiting the deadline out. An image that cannot be pulled comes back as the cluster's own words:
+The provider reads the pod on every poll. A node can still arrive and a registry can recover, so the provider waits
+out the startup budget before it reports these as a start failure. An image that cannot be pulled comes back as the
+cluster's own words:
 
 ```
 ImagePullBackOff: manifest for node:24 not found
@@ -190,8 +208,15 @@ and a pod nothing will schedule comes back as
 Unschedulable: 0/3 nodes are available: insufficient cpu
 ```
 
-Both appear on the probe panel and on the environment's leases, within one poll, rather than as a timeout
-several minutes later with the pods already collected and no log left to read.
+Both appear on the probe panel and on the environment's leases when the startup budget ends. They do not wait for
+the deadline. An invalid image name or a container that cannot be created is a start failure at the next poll.
+
+**A failed API read does not end a command.** The command runs in the cluster, so the provider retries a failed read
+until its watch ends. Only a 404 stops it early. If reads still fail when the watch ends, the command fails with the
+cluster's words.
+
+The provider finds a command's pod by the label `batch.kubernetes.io/controller-uid`, so the cluster must be
+Kubernetes 1.27 or later.
 
 ## 6. What a run leaves behind
 
@@ -223,9 +248,10 @@ node and to the Kubernetes API. CPU and memory are also set.
 kubectl apply -n hindsight -f deploy/kubernetes/agent-networkpolicy.yaml
 ```
 
-It denies all ingress and allows DNS and public addresses. It blocks the cluster, private networks and the
-metadata server. **A namespace without it allows everything.** The provider does not create it and does not check
-that it exists. Your network plugin must enforce NetworkPolicy, and nothing here checks that either.
+It denies all ingress and allows DNS and public IPv4 addresses. It blocks private networks, the metadata server, and
+any address of the cluster in those ranges. **A namespace without it allows everything.** The provider does not
+create it and does not check that it exists. Your network plugin must enforce NetworkPolicy, and nothing here checks
+that either.
 
 **What is still not done:**
 
@@ -235,15 +261,22 @@ that it exists. Your network plugin must enforce NetworkPolicy, and nothing here
   On k3s v1.33.5, a command reached the API server's service address for the first 64 to 943 ms of its life. A
   command that connects at once can reach internal addresses in that time, even with the policy applied. Test your
   own plugin before you depend on this policy.
+- **A public address of the cluster stays reachable.** On a managed cluster, the API server and the nodes can have
+  public addresses. Add them to `except` in the policy. Pods and services with public addresses need the same.
+- **IPv6 is blocked by omission.** The policy allows only IPv4. An agent that needs IPv6 needs another rule.
+- **NodeLocal DNS is blocked.** A cluster that uses it at `169.254.20.10` needs one more egress rule for that address.
+- **Another policy can widen this one.** Kubernetes adds policies together. Any other policy that selects these pods
+  can allow more.
 - **A server with a private address.** If the server's public URL resolves to a private address, an agent cannot
   reach it under the policy. Add one more egress rule for that address.
 - **The script is readable while the command runs.** Anyone who can read Secrets in the namespace can read it, and
   so can anyone who can exec into the pod. Every process in the pod can read `/run/hos/script`, including a process
   whose environment was cleared. The Secret is stored as your cluster stores any Secret. Nothing here turns on
   encryption of Secrets at rest.
-- **A pod the cluster refuses reads as a timeout.** A missing `RuntimeClass` stops the Job's controller from
-  creating the pod. The cause is only in the Job's events, and the Role cannot read events. The provider reports a
-  timeout when the deadline ends. `kubectl describe job` shows the cause.
+- **A pod the cluster refuses reads as a timeout.** A missing `RuntimeClass`, a missing `serviceAccountName`, a quota
+  refusal or a Pod Security refusal stops the Job's controller from creating the pod. The cause is only in the Job's
+  events, and the Role cannot read events. The provider reports a timeout when the deadline ends. `kubectl describe
+  job` shows the cause.
 - **`runtimeClassName` was tested with the `runc` handler only.** Nothing here tested gVisor or Kata.
 - **Browser pods have only one of these settings.** Browser pods and pool pods get
   `automountServiceAccountToken: false` and nothing else from section 3. `browser-networkpolicy.yaml` covers them.

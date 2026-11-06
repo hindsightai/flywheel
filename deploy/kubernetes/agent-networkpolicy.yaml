@@ -21,9 +21,10 @@
 #
 # What this blocks:
 #
-#   - It blocks the cluster: pods, services and the API server, if their addresses are in the private ranges below.
+#   - It blocks the cluster's pods and services, when their addresses are in the ranges below.
 #   - It blocks private networks.
-#   - It blocks the metadata server at 169.254.169.254.
+#   - It blocks the metadata server at 169.254.169.254, and the Azure platform address at 168.63.129.16.
+#   - It blocks IPv6 by omission. The policy allows only the IPv4 block below.
 #
 # What this does not do:
 #
@@ -31,7 +32,12 @@
 #   - It protects only the namespace it is in. A namespace without it allows everything.
 #   - It may not apply in the first moments of a pod. A network plugin can install the rules after the pod starts.
 #     On k3s v1.33.5, a command reached the API server's service address for its first 64 to 943 ms.
-#   - A cluster that gives pods or services public addresses needs those addresses added to `except`.
+#   - It does not block a public address of the cluster. On a managed cluster, the API server and the nodes can
+#     have public addresses. Add those addresses to `except`. A cluster that gives pods or services public
+#     addresses needs those added too.
+#   - It does not stop another policy. Kubernetes adds policies together, so another policy that selects these pods
+#     can widen this one.
+#   - It blocks NodeLocal DNS at 169.254.20.10. A cluster that uses it needs one more egress rule for that address.
 #   - A server whose public URL resolves to a private address needs one more rule. An agent cannot reach that
 #     server with this policy. Add an egress rule with an `ipBlock` for that address and its port.
 apiVersion: networking.k8s.io/v1
@@ -70,8 +76,11 @@ spec:
               - 10.0.0.0/8
               - 100.64.0.0/10
               - 127.0.0.0/8
+              - 168.63.129.16/32
               - 169.254.0.0/16
               - 172.16.0.0/12
+              - 192.0.0.0/24
               - 192.168.0.0/16
+              - 198.18.0.0/15
               - 224.0.0.0/4
               - 240.0.0.0/4
