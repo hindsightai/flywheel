@@ -106,8 +106,8 @@ describe("the kubernetes provider", () => {
     expect(r).toMatchObject({ exitCode: 0, stdout: "hello\n", timedOut: false, startFailure: null });
     // POST the Job, POST its Secret, then per poll: the Job, then the pod (the pod read is what makes step 4's
     // early bail-out possible; a pod that is Pending-and-waiting ends the call, a Succeeded one does not). Then
-    // the log, then both deletes. The pod answer is a one-element queue, so `recordedKube` replays it for both polls.
-    expect(k.calls.map((c) => `${c.method} ${new URL(c.url).pathname.split("/").at(-1)!.replace(/-script-[0-9a-f]{12}$/, "-script")}`)).toEqual(["POST jobs", "POST secrets", "GET hos-abc", "GET pods", "GET hos-abc", "GET pods", "GET log", "DELETE hos-abc-script", "DELETE hos-abc"]);
+    // the Secret delete, the log, then the Job delete. The pod answer is a one-element queue, so `recordedKube` replays it for both polls.
+    expect(k.calls.map((c) => `${c.method} ${new URL(c.url).pathname.split("/").at(-1)!.replace(/-script-[0-9a-f]{12}$/, "-script")}`)).toEqual(["POST jobs", "POST secrets", "GET hos-abc", "GET pods", "GET hos-abc", "GET pods", "DELETE hos-abc-script", "GET log", "DELETE hos-abc"]);
   });
 
   it("puts the Service Account token in the Authorization header and never in a manifest or an argument", async () => {
@@ -309,11 +309,11 @@ describe("the kubernetes provider's script Secret", () => {
     expect(script).toContain(PROMPT);
   });
 
-  it("creates the Job, then the Secret, then deletes the Secret and the Job after the command", async () => {
+  it("creates the Job, then the Secret, deletes the Secret before the log read, and deletes the Job last", async () => {
     const k = recordedKube({ [`POST ${JOB}`]: [created], [`POST ${SECRETS}`]: [SECRET_CREATED], ...finished });
     const r = await createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 }).exec(ctx(), lease, request());
     expect(r).toMatchObject({ exitCode: 0, stdout: "done\n", startFailure: null });
-    expect(paths(k)).toEqual(["POST jobs", "POST secrets", "GET hos-abc", "GET pods", "GET log", "DELETE hos-abc-script", "DELETE hos-abc"]);
+    expect(paths(k)).toEqual(["POST jobs", "POST secrets", "GET hos-abc", "GET pods", "DELETE hos-abc-script", "GET log", "DELETE hos-abc"]);
     // Background removes the Job's pods too. An orphan policy leaves the pod and its logs behind.
     expect(k.calls.at(-1)!.url).toContain("propagationPolicy=Background");
   });
@@ -445,7 +445,7 @@ describe("the kubernetes provider's script Secret", () => {
   it("asks for the pod log with an Accept header the API server takes, because text/plain answers 406", async () => {
     const k = recordedKube({ [`POST ${JOB}`]: [created], [`POST ${SECRETS}`]: [SECRET_CREATED], ...finished });
     await createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 }).exec(ctx(), lease, request());
-    expect(k.calls.find((c) => c.url.endsWith("/log"))!.headers.accept).toBe("*/*");
+    expect(k.calls.find((c) => new URL(c.url).pathname.endsWith("/log"))!.headers.accept).toBe("*/*");
   });
 
   it("a pod log the cluster refuses is a warning with the cluster's words, and the command's exit code stands", async () => {
@@ -566,6 +566,65 @@ describe("the kubernetes provider's script Secret", () => {
         expect((await exec(k)).startFailure).toContain(reason);
       });
     }
+  });
+
+  describe("the pod log", () => {
+    const LOG = "GET /api/v1/namespaces/hos/pods/hos-abc-1/log";
+    const LIMIT = 8 * 1024 * 1024;
+    const MARK = "[hindsight-os: the pod log stopped at 8388608 bytes]";
+    const exec = (k: ReturnType<typeof recordedKube>, log = silentLog) => createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 }).exec({ ...ctx(), log }, lease, request());
+    const base = { [`POST ${JOB}`]: [created], [`POST ${SECRETS}`]: [SECRET_CREATED], ...finished };
+
+    it("asks the cluster for at most 8 MiB", async () => {
+      const k = recordedKube(base);
+      await exec(k);
+      expect(new URL(k.calls.find((c) => new URL(c.url).pathname.endsWith("/log"))!.url).searchParams.get("limitBytes")).toBe(String(LIMIT));
+    });
+
+    it("adds a marker when the log reaches the limit", async () => {
+      const k = recordedKube({ ...base, [LOG]: [{ text: "x".repeat(LIMIT) }] });
+      const r = await exec(k);
+      expect(r.stdout.startsWith("xxx")).toBe(true);
+      expect(r.stdout.endsWith(`${MARK}\n`)).toBe(true);
+      expect(r.exitCode).toBe(0);
+    });
+
+    it("stops reading a body larger than the limit, for a cluster or proxy that ignores limitBytes", async () => {
+      const k = recordedKube({ ...base, [LOG]: [{ text: "x".repeat(LIMIT + 4096) }] });
+      const r = await exec(k);
+      expect(Buffer.byteLength(r.stdout)).toBeLessThanOrEqual(LIMIT + MARK.length + 2);
+      expect(r.stdout).toContain(MARK);
+    });
+
+    it("adds no marker to a log under the limit", async () => {
+      const k = recordedKube(base);
+      expect((await exec(k)).stdout).toBe("done\n");
+    });
+
+    it("keeps the exit code when the log read throws, and the warning carries no secret value", async () => {
+      const { lines, log } = recordingLog();
+      const k = recordedKube(base);
+      const fetchImpl: KubeFetch = async (url, init = {}) => {
+        if (new URL(url).pathname.endsWith("/log")) throw new Error(`socket hang up ${API_KEY}`);
+        return k.fetchImpl(url, init);
+      };
+      const r = await createKubernetesProvider({ fetchImpl, pollMs: 0 }).exec({ ...ctx(), log }, lease, request());
+      expect(r).toMatchObject({ exitCode: 0, stdout: "", startFailure: null });
+      expect(lines.join("\n")).toContain("socket hang up");
+      expect(lines.join("\n")).not.toContain(API_KEY);
+    });
+
+    it("takes the env values and the provider credentials out of the output, because a command can print its own script", async () => {
+      const k = recordedKube({ ...base, [LOG]: [{ text: `exec env HOS_API_KEY='${API_KEY}' and sa-token-value\n` }] });
+      const r = await exec(k);
+      expect(r.stdout).toBe("exec env HOS_API_KEY='[redacted]' and [redacted]\n");
+    });
+
+    it("deletes the Secret once on the path that reads the log", async () => {
+      const k = recordedKube(base);
+      await exec(k);
+      expect(k.calls.filter((c) => c.method === "DELETE" && c.url.includes("/secrets/"))).toHaveLength(1);
+    });
   });
 
   it("a Secret delete that answers 404 is done and writes no warning", async () => {

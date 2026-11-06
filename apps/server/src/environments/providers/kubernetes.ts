@@ -45,6 +45,10 @@ const DEFAULT_COMMAND_TIMEOUT_MS = 900_000;
 /** The provider stops watching this long after the cluster's own deadline, rather than polling a Job forever. */
 const WATCH_GRACE_SECONDS = 30;
 
+/** The most of one pod log the server holds in memory. It matches the default run log cap of 8 MiB. */
+const POD_LOG_LIMIT_BYTES = 8 * 1024 * 1024;
+const POD_LOG_MARK = `[hindsight-os: the pod log stopped at ${POD_LOG_LIMIT_BYTES} bytes]`;
+
 /** The container's name inside the Job. One container, and its name is never shown to an operator. */
 const CONTAINER_NAME = "hos";
 const BROWSER_CONTAINER_NAME = "browser";
@@ -298,6 +302,24 @@ function readJob(body: unknown): JobView {
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** At most `limit` bytes of a body. It stops reading there, so a server that ignores `limitBytes` cannot fill this process's memory. */
+async function readAtMost(res: Response, limit: number): Promise<{ text: string; reachedLimit: boolean }> {
+  const reader = res.body?.getReader();
+  if (reader === undefined) return { text: "", reachedLimit: false };
+  const decoder = new TextDecoder();
+  let text = "";
+  let bytes = 0;
+  while (bytes < limit) {
+    const { done, value } = await reader.read();
+    if (done) return { text: text + decoder.decode(), reachedLimit: false };
+    const part = value.subarray(0, limit - bytes);
+    text += decoder.decode(part, { stream: true });
+    bytes += part.length;
+  }
+  await reader.cancel();
+  return { text: text + decoder.decode(), reachedLimit: true };
+}
 
 /** The cluster answered 404 for an object a command is waiting on, so more reads cannot help. */
 class GoneError extends Error {}
@@ -577,6 +599,13 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
       return nothing(refused);
     }
 
+    let secretDeleted = false;
+    const deleteSecretOnce = async (): Promise<void> => {
+      if (secretDeleted) return;
+      secretDeleted = true;
+      await deleteScriptSecretQuietly(ctx, settings, secretName, redact);
+    };
+    const outputRedact: Record<string, string> = { ...Object.fromEntries(Object.entries(request.env).map(([key, value]) => [`env:${key}`, value])), ...ctx.credentials };
     const startedAt = Date.now();
     const budgetEndsAt = startedAt + settings.startupBudgetSeconds * 1000;
     const watchUntil = startedAt + (deadlineSeconds + WATCH_GRACE_SECONDS) * 1000;
@@ -626,19 +655,32 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
         await sleep(pollMs);
       }
 
+      // The command is over, so nothing needs the script. A log read can be slow, and the Secret does not wait for it.
+      await deleteSecretOnce();
+
       let stdout = "";
       if (pod?.name) {
-        // `*/*` because the API server answers 406 to `text/plain` on this path.
-        const res = await call(ctx, settings, "GET", `/api/v1/namespaces/${encodeURIComponent(settings.namespace)}/pods/${encodeURIComponent(pod.name)}/log`, undefined, "*/*");
-        // A log that cannot be read does not fail the command, because the exit code is already known. A pod the
-        // TTL collected first answers 404. Any other refusal means output is lost, so it gets a warning.
-        if (res.ok) stdout = await res.text();
-        else if (res.status !== 404) ctx.log.warn("a kubernetes pod log could not be read", { namespace: settings.namespace, pod: pod.name, message: phrase(readApiMessage(res.status, await readBody(res), redact)) });
+        const warnLog = (message: string) => ctx.log.warn("a kubernetes pod log could not be read", { namespace: settings.namespace, pod: pod?.name, message });
+        try {
+          // `*/*` because the API server answers 406 to `text/plain` on this path.
+          const res = await call(ctx, settings, "GET", `/api/v1/namespaces/${encodeURIComponent(settings.namespace)}/pods/${encodeURIComponent(pod.name)}/log?limitBytes=${POD_LOG_LIMIT_BYTES}`, undefined, "*/*");
+          // A log that cannot be read does not fail the command, because the exit code is already known. A pod the
+          // TTL collected first answers 404. Any other refusal means output is lost, so it gets a warning.
+          if (res.ok) {
+            const log = await readAtMost(res, POD_LOG_LIMIT_BYTES);
+            // Exact values only. A command can print its own script, and a run log keeps what it receives.
+            stdout = sanitize(log.text, outputRedact) + (log.reachedLimit ? `\n${POD_LOG_MARK}\n` : "");
+          } else if (res.status !== 404) {
+            warnLog(phrase(readApiMessage(res.status, await readBody(res), redact)));
+          }
+        } catch (err) {
+          warnLog(sanitize(err instanceof Error ? err.message : String(err), redact));
+        }
       }
       // One stream. A pod log merges stdout and stderr and nothing can separate them afterwards.
       return { exitCode: timedOut ? null : (pod?.exitCode ?? null), stdout, stderr: "", timedOut, startFailure: null };
     } finally {
-      await deleteScriptSecretQuietly(ctx, settings, secretName, redact);
+      await deleteSecretOnce();
       await deleteJobQuietly(ctx, settings, name, redact);
     }
   }
