@@ -596,6 +596,15 @@ describe("the kubernetes provider's browser pod", () => {
     expect(env[0]!.value).not.toBe("sa-token-value");
   });
 
+  it("takes the API token away from a browser pod, and sets no other pod or container restriction", async () => {
+    const k = happy();
+    await createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 }).launchBrowser!(ctx({ runtimeClassName: "gvisor" }), launch);
+    const spec = (k.calls[0]!.body as { spec: Record<string, unknown> & { containers: Array<Record<string, unknown>> } }).spec;
+    expect(spec.automountServiceAccountToken).toBe(false);
+    for (const key of ["securityContext", "enableServiceLinks", "runtimeClassName", "volumes"]) expect(spec).not.toHaveProperty(key);
+    expect(spec.containers[0]).not.toHaveProperty("securityContext");
+  });
+
   it("defaults the browser image to the one the build script makes", async () => {
     const k = happy();
     await createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 }).launchBrowser!(ctx(), launch);
@@ -806,6 +815,18 @@ describe("the kubernetes provider's browser pool", () => {
     expect(await provider.ensureBrowserPool!(ctx({ browserPoolSize: 3 }))).toEqual({ created: 0 });
     expect(k.calls.filter((c) => c.method === "POST" && new URL(c.url).pathname.endsWith("/secrets"))).toHaveLength(1);
     expect(k.calls.filter((c) => c.method === "POST" && new URL(c.url).pathname.endsWith("/pods"))).toHaveLength(2);
+  });
+
+  it("takes the API token away from a pool pod too", async () => {
+    const k = recordedKube({
+      [`GET /api/v1/namespaces/hos/secrets/${secretName}`]: [secret],
+      "GET /api/v1/namespaces/hos/pods": [{ body: { items: [] } }],
+      "POST /api/v1/namespaces/hos/pods": [{ status: 201, body: {} }],
+    });
+    await createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 }).ensureBrowserPool!(ctx({ browserPoolSize: 1 }));
+    const pod = k.calls.find((c) => c.method === "POST")!.body as { spec: Record<string, unknown> };
+    expect(pod.spec.automountServiceAccountToken).toBe(false);
+    expect(pod.spec).not.toHaveProperty("securityContext");
   });
 
   it("two replicas filling the same slot make one pod: the second's create is a 409, which is not an error", async () => {

@@ -655,6 +655,8 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
         restartPolicy: "Never",
         ...(settings.serviceAccountName === null ? {} : { serviceAccountName: settings.serviceAccountName }),
         ...(settings.imagePullSecrets.length === 0 ? {} : { imagePullSecrets: settings.imagePullSecrets.map((n) => ({ name: n })) }),
+        // Nothing in the browser image calls the Kubernetes API.
+        automountServiceAccountToken: false,
         containers: [
           {
             name: BROWSER_CONTAINER_NAME,
