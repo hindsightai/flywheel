@@ -76,7 +76,7 @@ export interface ExecutorDeps {
    */
   environments: Pick<EnvironmentService, "resolveEnvironment" | "acquireForRun" | "releaseForRun">;
   /** The repository of a task and a token for it. Only this service reads the App's key. */
-  pullRequests: Pick<PullRequestService, "repositoryForRun">;
+  pullRequests: Pick<PullRequestService, "repositoryForRun" | "approvalOwed">;
   tasks: Pick<TaskService, "activityForRun" | "documentRevisionsForRun" | "countTasksCreatedByRun" | "countContinuationRunsForTask" | "addComment" | "retainOperatorFeedback">;
   /** The prompt is the agent's largest read, so another reviewed agent's unpublished words are replaced here too. */
   trust: Pick<TrustService, "bodyForAgent">;
@@ -495,7 +495,9 @@ export function createExecutor(deps: ExecutorDeps) {
     // After the fallback above, so a reply it landed counts as this run's comment and the outcome reads `advanced`.
     const effects = await countEffects(deps, runId, run.taskId, run.companyId);
     // A person asking for a change clears the wait, so a run that ignores that request still gets a continuation.
-    const outcome = decideOutcome(effects, task?.status ?? null, failureCode !== null, Boolean(task?.waitingOn && task.repositoryId));
+    // The server woke the agent to ask the person. A run that ends with no ask left the task with nobody to move it.
+    const approvalOwed = task?.repositoryId ? await deps.pullRequests.approvalOwed(run.companyId, task) : false;
+    const outcome = decideOutcome(effects, task?.status ?? null, failureCode !== null, Boolean(task?.waitingOn && task.repositoryId) && !approvalOwed);
     if (result.sessionId && run.taskId && harness) {
       // The directory the run used. The sweep and the orphan path do not know it, so they keep the stored one.
       const cwd = typeof harness.config.cwd === "string" ? harness.config.cwd : typeof result.result.cwd === "string" ? result.result.cwd : ((await findSession(db, agent.id, run.taskId))?.cwd ?? null);
@@ -611,7 +613,7 @@ export function createExecutor(deps: ExecutorDeps) {
     if (fresh.assigneeKind !== "agent" || fresh.assigneeId !== agent.id) return;
     if (fresh.blockedReasonCode) return;
     // A task with a repository names who holds the work: its pull request on GitHub. The person owes nothing here.
-    if (fresh.waitingOn && fresh.repositoryId) return;
+    if (fresh.waitingOn && fresh.repositoryId && !(await deps.pullRequests.approvalOwed(run.companyId, fresh))) return;
     if (await findPendingWakeForTask(db, run.companyId, agent.id, task.id)) return;
     await deps.blockers.block(null, { companyId: run.companyId, taskId: task.id, cause: "awaiting_reply", params: { agent: agent.name }, runId: run.id });
   }

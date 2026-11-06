@@ -90,6 +90,11 @@ export async function pullRequestOfWorkProduct(db: Executor, companyId: string, 
   return row ?? null;
 }
 
+/** The commit a person approved. */
+export async function setApprovedCommit(db: Executor, companyId: string, workProductId: string, commit: string): Promise<void> {
+  await db.update(pullRequests).set({ approvedSha: commit }).where(and(eq(pullRequests.companyId, companyId), eq(pullRequests.workProductId, workProductId)));
+}
+
 /** The repository a pull request is on. */
 export async function repositoryOfPullRequest(db: Executor, pull: Pick<PullRequestRow, "companyId" | "repositoryId">): Promise<{ owner: string; name: string } | null> {
   const [row] = await db

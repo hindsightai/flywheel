@@ -177,8 +177,9 @@ export type InteractionRespond = z.infer<typeof InteractionRespond>;
  *
  * `rememberForThisTool` is read only on a held tool call: the person stops being asked about this one tool.
  */
+/** `previewCommit` is the commit of the page the person saw. The server refuses an approval of any other commit. */
 export const InteractionAccept = z
-  .object({ selectedOptionIds: z.array(Key).optional(), selectedClientKeys: z.array(Key).optional(), note: z.string().trim().max(4000).optional(), rememberForThisTool: z.boolean().optional() })
+  .object({ selectedOptionIds: z.array(Key).optional(), selectedClientKeys: z.array(Key).optional(), note: z.string().trim().max(4000).optional(), rememberForThisTool: z.boolean().optional(), previewCommit: z.string().max(100).optional() })
   .meta({ id: "InteractionAccept" });
 export type InteractionAccept = z.infer<typeof InteractionAccept>;
 

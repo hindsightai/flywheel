@@ -20,7 +20,7 @@ export const FunctionDelivery = z
   .object({
     deliveryKey: Slug,
     kind: z.string(),
-    repository: z.object({ id: Id, owner: z.string(), name: z.string(), defaultBranch: z.string() }).nullable(),
+    repository: z.object({ id: Id, owner: z.string(), name: z.string(), defaultBranch: z.string(), previewHost: z.string().nullable().default(null) }).nullable(),
     /** Whether GitHub protects the default branch, read now. Null with no repository, or when GitHub did not answer. */
     protected: z.boolean().nullable().default(null),
   })

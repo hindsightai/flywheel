@@ -48,6 +48,8 @@ A woken run that finds nothing to do can end with no change. The task goes on wa
 
 ## Asking for the approval
 
+Do not call `request_review` on this work. The server refuses it, because only your done asks for the approval on the preview.
+
 The server can say that the preview is ready, or that the repository records no preview. Then mark your task done. That sends the request to the person. It does not finish your work. The server refuses the done while the preview builds. It also refuses the done when your clone holds a commit that the pull request does not hold. The refusal says what to do.
 
 A person can ask for a change. The same task comes back to you, with the same clone and the same pull request. Make the change, commit and call `open_pull_request`. Wait for the new preview, and mark the task done again.

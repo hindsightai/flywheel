@@ -235,7 +235,8 @@ export function createTrustService(deps: TrustServiceDeps) {
         .from(table)
         .where(and(eq(table.companyId, companyId), eq(table.id, id)))
         .limit(1);
-      if (!row || !row.sourceTrust) throw new NotFoundError("No quarantined artifact with that id", { kind, id });
+      // Text from outside the product waits on nobody. A decision here would remove the sentence that marks it as data.
+      if (!row || !row.sourceTrust || row.sourceTrust.state === "external") throw new NotFoundError("No quarantined artifact with that id", { kind, id });
       const next: SourceTrust =
         action === "publish" ? { ...row.sourceTrust, state: "promoted", promotedBy: actor, promotedAt: new Date().toISOString() } : { ...row.sourceTrust, keptHidden: true };
       await db.update(table).set({ sourceTrust: next }).where(and(eq(table.companyId, companyId), eq(table.id, id)));

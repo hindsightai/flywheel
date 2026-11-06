@@ -699,6 +699,9 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       if (asked?.routineRunId && !asked.workProductId && !(await filedWork(asked.id))) {
         throw new ConflictError("This task is a routine's run, and it filed no work. Nothing waits on the person. Say what you checked in a comment, then mark the task done with update_task.", { code: "nothing_to_review", taskId });
       }
+      // A yes on this request would close the task with no look at the finished page, or with no merge.
+      const refusal = await deps.tasks.reviewRefusalWithin(db, p.companyId, taskId);
+      if (refusal) throw new ConflictError(refusal, { code: "review_not_here", taskId });
       await deps.tasks.addComment(p.companyId, taskId, { body: summary }, actor, { silent: true });
       // The task service refuses `in_review` on a conversation: it is a chat, not work to be reviewed.
       const task = await deps.tasks.patch(p.companyId, taskId, { status: "in_review" }, actor, { reviewRequest: true });

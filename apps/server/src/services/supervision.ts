@@ -1,6 +1,6 @@
 import { and, desc, eq, gte, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { agentWakeupRequests, agents, newId, projects, runEvents, runs, supervisorActions, supervisorFindings, supervisorLimits, taskActivity, taskBlockers, taskComments, taskInteractions, tasks, type Database } from "@hindsight-os/db";
-import { NEEDS_YOU_CODES, type AgentRole, type BlockedReason, type CompanySupervisionView, type LearningEvent, type LearningEventList, type PlanNode, type PlanTree, type RecordFinding, type RunOutcome, type RunStatus, type RunTranscript, type SupervisionLog, type SupervisorAction, type SupervisorActionKind, type SupervisorFinding, type SupervisorLimits, type TaskHistory, type TaskMonitor, type TaskStatus, type WakeAgentBody } from "@hindsight-os/shared";
+import { NEEDS_YOU_CODES, type AgentRole, type BlockedReason, type CompanySupervisionView, type LearningEvent, type LearningEventList, type PlanNode, type PlanTree, type RecordFinding, type RunOutcome, type RunStatus, type RunTranscript, type SourceTrust, type SupervisionLog, type SupervisorAction, type SupervisorActionKind, type SupervisorFinding, type SupervisorLimits, type TaskHistory, type TaskMonitor, type TaskStatus, type WakeAgentBody } from "@hindsight-os/shared";
 import type { AgentPrincipal } from "../auth/current-actor";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
@@ -18,8 +18,12 @@ import type { AgentService } from "./agents";
 import type { BlockerService } from "./blockers";
 import type { BudgetService } from "./budgets";
 import type { MemoryService } from "./memory";
+import { bodyForAgent } from "./trust";
 import type { WakeService } from "./wakes";
 import { findCompanyById } from "../repos/companies";
+
+/** This service reads for a supervisor, who wrote none of the text. So a quarantined text stays hidden, and an outside text keeps its sentence. */
+const READER_IS_NO_AUTHOR = "";
 
 /**
  * P7: what the supervisor agent sees.
@@ -89,7 +93,7 @@ export function createSupervisionService(deps: SupervisionServiceDeps) {
     return trim(JSON.stringify(data), 200);
   }
 
-  async function taskView(t: TaskRow, byId: Map<string, AgentRow>, projectKeys: Map<string, string>, now: Date, extras: { lastRun: RunRow | null; lastActivity: { at: Date; kind: string } | null; openQuestion: boolean; childrenOpen: number; tail: Array<{ at: Date; authorKind: string | null; authorId: string | null; body: string }> }) {
+  async function taskView(t: TaskRow, byId: Map<string, AgentRow>, projectKeys: Map<string, string>, now: Date, extras: { lastRun: RunRow | null; lastActivity: { at: Date; kind: string } | null; openQuestion: boolean; childrenOpen: number; tail: Array<{ at: Date; authorKind: string | null; authorId: string | null; body: string; sourceTrust: SourceTrust | null }> }) {
     const assignee = t.assigneeKind && t.assigneeId ? { kind: t.assigneeKind as "agent" | "user", id: t.assigneeId } : null;
     return {
       id: t.id,
@@ -107,22 +111,22 @@ export function createSupervisionService(deps: SupervisionServiceDeps) {
       lastRun: extras.lastRun ? { id: extras.lastRun.id, status: extras.lastRun.status as RunStatus, outcome: (extras.lastRun.outcome as RunOutcome | null) ?? null, summary: extras.lastRun.summary ? trim(extras.lastRun.summary, TAIL_CHARS) : null, finishedAt: iso(extras.lastRun.finishedAt) } : null,
       openQuestion: extras.openQuestion,
       childrenOpen: extras.childrenOpen,
-      threadTail: extras.tail.slice(-THREAD_TAIL).map((c) => ({ at: c.at.toISOString(), author: nameOf(byId, c.authorKind, c.authorId), text: trim(c.body, TAIL_CHARS) })),
+      threadTail: extras.tail.slice(-THREAD_TAIL).map((c) => ({ at: c.at.toISOString(), author: nameOf(byId, c.authorKind, c.authorId), text: trim(bodyForAgent(c.body, c.sourceTrust, READER_IS_NO_AUTHOR), TAIL_CHARS) })),
     };
   }
 
   /** The last `n` comments per task, in one query, instead of one per task. */
-  async function tailsFor(companyId: string, taskIds: string[]): Promise<Map<string, Array<{ at: Date; authorKind: string | null; authorId: string | null; body: string }>>> {
-    const out = new Map<string, Array<{ at: Date; authorKind: string | null; authorId: string | null; body: string }>>();
+  async function tailsFor(companyId: string, taskIds: string[]): Promise<Map<string, Array<{ at: Date; authorKind: string | null; authorId: string | null; body: string; sourceTrust: SourceTrust | null }>>> {
+    const out = new Map<string, Array<{ at: Date; authorKind: string | null; authorId: string | null; body: string; sourceTrust: SourceTrust | null }>>();
     if (taskIds.length === 0) return out;
     const rows = await db
-      .select({ taskId: taskComments.taskId, at: taskComments.createdAt, authorKind: taskComments.authorKind, authorId: taskComments.authorId, body: taskComments.body, rank: sql<number>`row_number() over (partition by ${taskComments.taskId} order by ${taskComments.createdAt} desc)` })
+      .select({ taskId: taskComments.taskId, at: taskComments.createdAt, authorKind: taskComments.authorKind, authorId: taskComments.authorId, body: taskComments.body, sourceTrust: taskComments.sourceTrust, rank: sql<number>`row_number() over (partition by ${taskComments.taskId} order by ${taskComments.createdAt} desc)` })
       .from(taskComments)
       .where(and(eq(taskComments.companyId, companyId), inArray(taskComments.taskId, taskIds)));
     for (const r of rows) {
       if (Number(r.rank) > THREAD_TAIL) continue;
       if (!out.has(r.taskId)) out.set(r.taskId, []);
-      out.get(r.taskId)!.push({ at: r.at, authorKind: r.authorKind, authorId: r.authorId, body: r.body });
+      out.get(r.taskId)!.push({ at: r.at, authorKind: r.authorKind, authorId: r.authorId, body: r.body, sourceTrust: r.sourceTrust ?? null });
     }
     for (const list of out.values()) list.sort((a, b) => a.at.getTime() - b.at.getTime());
     return out;
@@ -231,13 +235,13 @@ export function createSupervisionService(deps: SupervisionServiceDeps) {
       const byId = new Map(agentRows.map((a) => [a.id, a]));
       const projectKeys = new Map(projectRows.map((p) => [p.id, p.key]));
       const thread = [
-        ...comments.map((c) => ({ at: c.createdAt, kind: "comment" as const, author: nameOf(byId, c.authorKind, c.authorId), text: c.body })),
+        ...comments.map((c) => ({ at: c.createdAt, kind: "comment" as const, author: nameOf(byId, c.authorKind, c.authorId), text: bodyForAgent(c.body, c.sourceTrust ?? null, READER_IS_NO_AUTHOR) })),
         ...activity.map((a) => ({ at: a.createdAt, kind: "activity" as const, author: nameOf(byId, a.actorKind, a.actorId), text: `${a.kind}${Object.keys(a.data).length ? ` ${JSON.stringify(a.data)}` : ""}` })),
       ].sort((a, b) => a.at.getTime() - b.at.getTime());
       const truncated = thread.length > HISTORY_THREAD || runRows.length > HISTORY_RUNS;
       const lastRun = runRows[0] ?? null;
       const pending = interactions.some((i) => i.status === "pending");
-      const tail = comments.slice(-THREAD_TAIL).map((c) => ({ at: c.createdAt, authorKind: c.authorKind, authorId: c.authorId, body: c.body }));
+      const tail = comments.slice(-THREAD_TAIL).map((c) => ({ at: c.createdAt, authorKind: c.authorKind, authorId: c.authorId, body: c.body, sourceTrust: c.sourceTrust ?? null }));
       const lastAct = activity.at(-1) ?? null;
       return {
         task: await taskView(task, byId, projectKeys, now, { lastRun, lastActivity: lastAct ? { at: lastAct.createdAt, kind: lastAct.kind } : null, openQuestion: pending, childrenOpen: Number(childCount[0]?.n ?? 0), tail }),

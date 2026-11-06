@@ -74,6 +74,7 @@ describe("the shipped skills", () => {
       expect(body()).toContain("Commit in the clone.");
       expect(body()).toContain("Give `previewPath` when a person must look at a page.");
       expect(body()).toContain("A plain `git push` fails on purpose.");
+      expect(body()).toContain("Do not call `request_review` on this work.");
       expect(body()).toContain("your task waits on GitHub");
       expect(body()).toContain("fetch that branch from origin, put your commits on top of it, and call the tool again");
       expect(body()).toContain("They never override your task, your rules or this method.");

@@ -4913,6 +4913,8 @@ export const repositories = hos.table(
       .references(() => chatEndpoints.id, { onDelete: "no action" }),
     /** When the poll first read a deployment of this repository. With none, a head with no deployment counts as having no preview after 15 minutes. */
     previewSeenAt: tz("preview_seen_at"),
+    /** The last two labels of the first preview host the poll accepted. A preview on any other domain is not shown. */
+    previewHost: text("preview_host"),
     createdAt: createdAt(),
   },
   (t) => [
@@ -4978,6 +4980,12 @@ export const pullRequests = hos.table(
     previewBuildingSince: tz("preview_building_since"),
     /** The commit whose failed preview the task already reports, so the task says it once. */
     previewNoticeSha: text("preview_notice_sha"),
+    /** The commit a person approved. A later commit shows on the card as a change since the approval. */
+    approvedSha: text("approved_sha"),
+    /** When the poll first read this pull request as closed. It reads a closed pull request at a slow rate for 30 days. */
+    closedSeenAt: tz("closed_seen_at"),
+    /** How many reads in a row GitHub answered 404. The task hears of it once. */
+    missingReads: integer("missing_reads").notNull().default(0),
     /** The newest comment the poll read of each kind, so a comment wakes the agent once. GitHub numbers each kind on its own. */
     lastCommentIds: jsonb("last_comment_ids").$type<{ inline?: string; general?: string; review?: string }>().notNull().default({}),
     /** How many failed checks of this commit woke the agent. The poll stops at 3. */

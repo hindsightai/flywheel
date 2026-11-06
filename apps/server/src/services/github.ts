@@ -131,6 +131,8 @@ export interface GithubPullRequest {
   draft: boolean;
   /** The tip of the pull request's branch. */
   headSha: string;
+  /** The branch it merges into. */
+  baseRef: string;
 }
 
 /** Who wrote a comment. `authorType` is GitHub's own word: `User`, `Bot` or `Organization`. A poll uses it to skip bots. */
@@ -267,6 +269,8 @@ export class GithubApiError extends Error {
   constructor(
     readonly status: number,
     readonly githubCode: string,
+    /** Set on a rate limit: how long GitHub asked us to wait. */
+    readonly retryAfterMs: number | null = null,
   ) {
     super("github refused the call");
     this.name = "GithubApiError";
@@ -274,7 +278,18 @@ export class GithubApiError extends Error {
 }
 
 /** 401 and 403 are the two an operator has something to do about: the key was rejected, or the App was removed. */
-export const githubCredentialRejected = (err: unknown): boolean => err instanceof GithubApiError && (err.status === 401 || err.status === 403 || err.status === 404);
+export const githubCredentialRejected = (err: unknown): boolean => err instanceof GithubApiError && err.retryAfterMs === null && (err.status === 401 || err.status === 403 || err.status === 404);
+
+/** How long a refused call asks us to wait, or null when it is no rate limit. A rate limit answers 429, or 403 with these headers. */
+function rateLimitOf(response: { status: number; headers?: Headers }, now: Date): number | null {
+  if (response.status !== 429 && response.status !== 403) return null;
+  const headers = response.headers;
+  const seconds = Number(headers?.get("retry-after"));
+  if (headers?.get("retry-after") && Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
+  const reset = Number(headers?.get("x-ratelimit-reset"));
+  if (headers?.get("x-ratelimit-remaining") === "0" && Number.isFinite(reset)) return Math.max(0, reset * 1000 - now.getTime());
+  return response.status === 429 ? 60_000 : null;
+}
 
 /**
  * The App's assertion: a JWT, signed with the private key, that says only "I am this App, for the next few
@@ -320,7 +335,7 @@ export function createGithubClient(deps: { fetch?: typeof fetch; now?: () => Dat
       if (!response.ok) {
         // The body is read and dropped rather than attached: it is GitHub's prose, and the status is the fact.
         await response.text().catch(() => "");
-        throw new GithubApiError(response.status, `http_${response.status}`);
+        throw new GithubApiError(response.status, `http_${response.status}`, rateLimitOf(response, now()));
       }
       return (await response.json()) as T;
     } catch (err) {
@@ -377,7 +392,7 @@ export function createGithubClient(deps: { fetch?: typeof fetch; now?: () => Dat
       ? null
       : { id: String(row.id), body: row.body ?? "", authorLogin: row.user.login, authorId: String(row.user.id), authorType: row.user.type ?? "User" };
 
-  type RawPull = { number?: number; html_url?: string; node_id?: string; state?: string; merged?: boolean; merged_at?: string | null; draft?: boolean; head?: { sha?: string } };
+  type RawPull = { number?: number; html_url?: string; node_id?: string; state?: string; merged?: boolean; merged_at?: string | null; draft?: boolean; head?: { sha?: string }; base?: { ref?: string } };
   const toPullRequest = (raw: RawPull): GithubPullRequest => {
     if (raw.number === undefined || !raw.html_url || !raw.node_id || !raw.head?.sha) throw new GithubApiError(502, "incomplete_pull_request");
     return {
@@ -388,6 +403,7 @@ export function createGithubClient(deps: { fetch?: typeof fetch; now?: () => Dat
       merged: raw.merged === true || Boolean(raw.merged_at),
       draft: raw.draft === true,
       headSha: raw.head.sha,
+      baseRef: raw.base?.ref ?? "",
     };
   };
 

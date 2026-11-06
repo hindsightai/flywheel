@@ -106,6 +106,8 @@ export interface TaskWorkProductSeam {
   serverMovesOut: WorkProductService["serverMovesOut"];
   previewRefusal: WorkProductService["previewRefusal"];
   approvalRefusal: WorkProductService["approvalRefusal"];
+  leadsToServerStage: WorkProductService["leadsToServerStage"];
+  recordApprovalWithin: WorkProductService["recordApprovalWithin"];
 }
 
 /** The one thing the task service asks of the setup service: start the function if nothing is owed. */
@@ -1119,6 +1121,18 @@ export function createTaskService(deps: TaskServiceDeps) {
     async approvalRefusalWithin(tx: Executor, companyId: string, taskId: string, heldCommit: string | null): Promise<string | null> {
       const task = await repo.findTask(tx, companyId, taskId);
       return task && deps.workProducts ? deps.workProducts.approvalRefusal(tx, task, heldCommit) : null;
+    },
+    /** Why an agent's review cannot close this task, or null. Work on a preview needs its own approval, and only a merge closes the next stage. */
+    async reviewRefusalWithin(tx: Executor, companyId: string, taskId: string): Promise<string | null> {
+      const task = await repo.findTask(tx, companyId, taskId);
+      if (!task || !deps.workProducts) return null;
+      if (await deps.workProducts.serverMovesOut(tx, task)) return "A merge closes this task. Do not ask for a review. Answer each comment and failed check with a commit.";
+      return (await deps.workProducts.leadsToServerStage(tx, task)) ? "This work needs the approval on its preview. Do not ask for a review. Mark your task done with update_task to ask the person." : null;
+    },
+    /** A person approved this task's page, at this commit. */
+    async recordPreviewApprovalWithin(tx: Executor, companyId: string, taskId: string, commit: string): Promise<void> {
+      const task = await repo.findTask(tx, companyId, taskId);
+      if (task && deps.workProducts) await deps.workProducts.recordApprovalWithin(tx, task, commit);
     },
     doneWithin,
     cancelWithin,

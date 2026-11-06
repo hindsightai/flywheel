@@ -2,9 +2,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
-import { agentWakeupRequests, newId, pipelineStages, pullRequests, rules, taskActivity, taskInteractions, tasks, workProductActivity, workProducts } from "@hindsight-os/db";
+import { agentWakeupRequests, deliverableTypes, newId, pipelineStages, pullRequests, rules, taskActivity, taskInteractions, tasks, workProductActivity, workProducts } from "@hindsight-os/db";
 import { aClone, aCodeRepository, commitIn, type CodeRepository } from "../test/code-repository";
 import { asAgent, aWorkProduct, boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../test/fixtures";
+import type { FakePull } from "../test/fake-github";
 import { createTestContext, type TestContext } from "../test/harness";
 
 /**
@@ -73,11 +74,18 @@ const openTaskOf = async (workProductId: string, stageKey: string) => {
   return rows.find((row) => row.workProductStageId === stages.get(stageKey) && row.status !== "done" && row.status !== "cancelled")!;
 };
 const message = async (res: Response) => ((await res.json()) as { error: { message: string } }).error.message;
-const decide = (id: string, verb: "accept" | "request-change", body: Record<string, unknown> = {}) => ctx.request("POST", `${base()}/interactions/${id}/${verb}`, body);
+/** An accept names the commit of the page the person saw, as the card does. */
+const decide = async (id: string, verb: "accept" | "request-change", body: Record<string, unknown> = {}) => {
+  if (verb !== "accept") return ctx.request("POST", `${base()}/interactions/${id}/${verb}`, body);
+  const [request] = await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.id, id));
+  return ctx.request("POST", `${base()}/interactions/${id}/${verb}`, { previewCommit: (request!.payload as { previewCommit?: string }).previewCommit, ...body });
+};
 
 /** A pull request as `open_pull_request` leaves it, in the preview state the test names. */
 const aPullRequest = async (workProductId: string, previewState: "building" | "ready" | "none", over: Partial<typeof pullRequests.$inferInsert> = {}) => {
-  await ctx.db.insert(pullRequests).values({ id: newId(), companyId, repositoryId: repository.id, workProductId, number: 7, url: "https://github.com/acme/site/pull/7", state: "draft", lastPushedSha: "abc", previewState, previewUrl: previewState === "ready" ? PREVIEW_URL : null, previewPath: previewState === "ready" ? "/pages/new" : null, ...over });
+  const live = (await ctx.fakeGithub.client.createPullRequest({ app: { appId: "1", privateKey: "k" }, installationId: "99001", owner: repository.owner, repo: repository.name, head: `head-${workProductId}`, base: "main", title: "A page", body: "b" })) as FakePull;
+  live.headSha = over.headSha ?? over.lastPushedSha ?? "abc";
+  await ctx.db.insert(pullRequests).values({ id: newId(), companyId, repositoryId: repository.id, workProductId, number: live.number, url: "https://github.com/acme/site/pull/7", state: "draft", lastPushedSha: "abc", previewState, previewUrl: previewState === "ready" ? PREVIEW_URL : null, previewPath: previewState === "ready" ? "/pages/new" : null, ...over });
 };
 
 /** A work product in Preview: the writer and the reviewer each marked their task done, and the Review done held nothing. */
@@ -178,7 +186,9 @@ describe("the Preview done", () => {
     const [request] = await requests();
     expect(request).toMatchObject({ kind: "approve", status: "pending", taskId: previewTask.id });
     expect((request!.payload as { effect: { kind: string }; detail?: string }).effect.kind).toBe("send_out");
-    expect((request!.payload as { detail?: string }).detail).toContain(`${PREVIEW_URL}/pages/new`);
+    // A host names the address, so it stays on the person's card and out of what an agent reads.
+    expect(JSON.stringify(request!.payload)).not.toContain(PREVIEW_URL);
+    expect(await message(res)).not.toContain(PREVIEW_URL);
     // A person now owes the answer, so the task no longer waits on GitHub. The person's inbox shows it.
     expect(await taskRow(previewTask.id)).toMatchObject({ status: "in_review", waitingOn: null, waitingSince: null });
     expect((await workProductRow(workProductId)).stageId).toBe(stages.get("preview"));
@@ -264,7 +274,11 @@ describe("the approval on Preview does not depend on a rule", () => {
     await ctx.db.delete(rules).where(eq(rules.companyId, companyId));
     const request = await heldOnPreview();
     expect((request.payload as { ruleId?: string }).ruleId).toBeUndefined();
-    expect((request.payload as { detail: string }).detail).toContain(`${PREVIEW_URL}/pages/new`);
+  });
+
+  it("holds a type that does not go out, because the hold follows the stage", async () => {
+    await ctx.db.update(deliverableTypes).set({ isDeliverable: false }).where(eq(deliverableTypes.id, typeId));
+    await heldOnPreview();
   });
 
   it("holds when the rule is dropped", async () => {
@@ -381,9 +395,9 @@ describe("an approval on a page that changed", () => {
     expect((await done(previewTask.id, asEngineer())).status).toBe(409);
     const after = await requests();
     expect(after).toHaveLength(1);
-    const payload = after[0]!.payload as { previewCommit: string; detail: string };
+    const payload = after[0]!.payload as { previewCommit: string };
     expect(payload.previewCommit).toBe("second");
-    expect(payload.detail).toContain(`${PREVIEW_URL}-2/pages/new`);
+    ctx.fakeGithub.pulls.at(-1)!.headSha = "second";
     expect((await decide(request.id, "accept")).status).toBe(200);
     expect((await workProductRow(workProductId)).stageId).toBe(stages.get("in-pull-request"));
   });
@@ -405,6 +419,106 @@ describe("an approval on a page that changed", () => {
     const { workProductId, request } = await held();
     await pullSet(workProductId, { previewState: "building", previewUrl: null });
     expect((await decide(request.id, "request-change", { note: "Shorter." })).status).toBe(200);
+  });
+});
+
+describe("the page a person approves", () => {
+  const held = async () => {
+    const { workProductId, previewTask } = await inPreview();
+    await aPullRequest(workProductId, "ready", { lastPushedSha: "first", headSha: "first" });
+    await done(previewTask.id, asEngineer());
+    const [request] = await requests();
+    return { workProductId, previewTask, request: request! };
+  };
+  const accept = (id: string, previewCommit?: string) => ctx.request("POST", `${base()}/interactions/${id}/accept`, previewCommit ? { previewCommit } : {});
+
+  it("I1: an accept with no commit is refused, also when it names nothing at all", async () => {
+    const { workProductId, request } = await held();
+    const res = await accept(request.id);
+    expect(res.status).toBe(409);
+    expect((await workProductRow(workProductId)).stageId).toBe(stages.get("preview"));
+  });
+
+  it("I1: a later done swaps the page, and an accept of the page the person saw is refused", async () => {
+    const { workProductId, previewTask, request } = await held();
+    await ctx.db.update(pullRequests).set({ lastPushedSha: "second", headSha: "second" }).where(eq(pullRequests.workProductId, workProductId));
+    ctx.fakeGithub.pulls.at(-1)!.headSha = "second";
+    await done(previewTask.id, asEngineer());
+    const res = await accept(request.id, "first");
+    expect(res.status).toBe(409);
+    expect(await message(res)).toContain("page changed");
+    expect((await workProductRow(workProductId)).stageId).toBe(stages.get("preview"));
+    expect((await accept(request.id, "second")).status).toBe(200);
+    expect(await workProductRow(workProductId)).toMatchObject({ stageId: stages.get("in-pull-request") });
+    expect((await ctx.db.select().from(pullRequests).where(eq(pullRequests.workProductId, workProductId)))[0]!.approvedSha).toBe("second");
+  });
+
+  it("I2: GitHub holds another head than the row, so the approval is refused", async () => {
+    const { workProductId, request } = await held();
+    ctx.fakeGithub.pulls.at(-1)!.headSha = "from-github";
+    const res = await accept(request.id, "first");
+    expect(res.status).toBe(409);
+    expect(await message(res)).toContain("another commit");
+    expect((await workProductRow(workProductId)).stageId).toBe(stages.get("preview"));
+  });
+
+  it("I2: a pull request closed on GitHub refuses the approval, before the poll reads it", async () => {
+    const { request } = await held();
+    ctx.fakeGithub.pulls.at(-1)!.state = "closed";
+    expect((await accept(request.id, "first")).status).toBe(409);
+  });
+
+  it("I2: GitHub gives no answer, so the approval is refused with a sentence", async () => {
+    const { workProductId, request } = await held();
+    ctx.fakeGithub.failReads(502);
+    const res = await accept(request.id, "first");
+    expect(res.status).toBe(409);
+    expect(await message(res)).toContain("GitHub did not answer");
+    expect((await requests())[0]).toMatchObject({ status: "pending" });
+    expect((await workProductRow(workProductId)).stageId).toBe(stages.get("preview"));
+  });
+});
+
+describe("request_review on this work", () => {
+  const review = (taskId: string, key: string, runId: string) => ctx.request("POST", `/api/v1/agents/me/tasks/${taskId}/request-review`, { summary: "Please look." }, boundAgent(key, runId));
+
+  it("C1: on the Preview task is refused, and says to mark the task done", async () => {
+    const { workProductId, previewTask } = await inPreview();
+    await aPullRequest(workProductId, "building");
+    const run = await startRun(ctx, companyId, engineer.id, previewTask.id);
+    const res = await review(previewTask.id, engineer.apiKey.token, run.id);
+    expect(res.status).toBe(409);
+    expect(await message(res)).toContain("Mark your task done");
+    expect(await requests()).toHaveLength(0);
+    expect((await taskRow(previewTask.id)).status).not.toBe("in_review");
+  });
+
+  it("C1: on the task a merge closes is refused", async () => {
+    const { serverTask } = await inPullRequest();
+    const before = (await requests()).length;
+    const run = await startRun(ctx, companyId, engineer.id, serverTask.id);
+    const res = await review(serverTask.id, engineer.apiKey.token, run.id);
+    expect(res.status).toBe(409);
+    expect(await message(res)).toContain("A merge closes this task");
+    expect(await requests()).toHaveLength(before);
+    expect((await taskRow(serverTask.id)).status).not.toBe("done");
+  });
+
+  it("C1: a review request that already exists cannot close the work", async () => {
+    const { workProductId, previewTask } = await inPreview();
+    await aPullRequest(workProductId, "building");
+    const requested = await ctx.db.transaction((tx) => ctx.services.interactions.requestApprovalWithin(tx, companyId, previewTask.id, { title: "Review", effect: { kind: "complete_task", taskId: previewTask.id } }, { kind: "agent", id: engineer.id }));
+    const res = await ctx.request("POST", `${base()}/interactions/${requested.id}/accept`, {});
+    expect(res.status).toBe(409);
+    expect((await workProductRow(workProductId)).stageId).toBe(stages.get("preview"));
+    expect((await taskRow(previewTask.id)).status).not.toBe("done");
+  });
+
+  it("is still open to a function with no repository", async () => {
+    await ctx.db.update(pipelineStages).set({ advancedByServer: false }).where(eq(pipelineStages.id, stages.get("in-pull-request")!));
+    const { previewTask } = await inPreview();
+    const run = await startRun(ctx, companyId, engineer.id, previewTask.id);
+    expect((await review(previewTask.id, engineer.apiKey.token, run.id)).status).toBe(200);
   });
 });
 

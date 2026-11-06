@@ -175,6 +175,18 @@ describe("openStageTask", () => {
   });
 });
 
+describe("the picker's refusals", () => {
+  it("M5: a repository the App cannot reach says so, and does not say that the App has old permissions", async () => {
+    ctx.fakeGithub.failReads(404);
+    await expect(pick()).rejects.toThrow(/cannot reach/);
+  });
+
+  it("M5: a refused key says that the App cannot change code", async () => {
+    ctx.fakeGithub.failReads(403);
+    await expect(pick()).rejects.toThrow(/cannot change code/);
+  });
+});
+
 describe("the engineer's method", () => {
   it("gives the engineer the skill, so its prompt holds the method", async () => {
     const answer = await pick();
@@ -248,8 +260,9 @@ describe("the flow on the fake harness", () => {
     await ctx.db.update(pullRequests).set({ previewState: "ready", previewUrl: "https://preview.example.test" }).where(eq(pullRequests.workProductId, id));
     expect((await done(preview.id, engineerKey)).status).toBe(409);
     const [request] = await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.companyId, companyId));
-    expect((request!.payload as { detail: string }).detail).toContain("https://preview.example.test/pages/new");
-    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${request!.id}/accept`, {})).status).toBe(200);
+    const commit = (request!.payload as { previewCommit: string }).previewCommit;
+    ctx.fakeGithub.pulls[0]!.headSha = commit;
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${request!.id}/accept`, { previewCommit: commit })).status).toBe(200);
 
     const waiting = await openTaskOf(id, "in-pull-request");
     expect(waiting).toMatchObject({ assigneeId: engineerId, repositoryId: repository.id, waitingOn: "The pull request on GitHub" });

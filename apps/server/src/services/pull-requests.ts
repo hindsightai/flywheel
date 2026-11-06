@@ -1,9 +1,10 @@
-import { and, asc, eq, inArray, isNotNull, isNull, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, lt, notInArray, or, sql } from "drizzle-orm";
 import { agents, chatEndpoints, newId, pipelineStages, pullRequests, repositories, tasks, workProducts, type Database, type Executor } from "@hindsight-os/db";
 import { SYSTEM_ACTOR, type AgentPullRequest, type PullRequestComment, type PullRequestOpen, type PullRequestState, type PullRequestSummary, type PullRequestView, type SourceTrust } from "@hindsight-os/shared";
 import { DomainError, ConflictError, ForbiddenError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import { mergeMarks } from "../repos/runs";
+import { findOpenApproveForTaskEffect } from "../repos/interactions";
 import { findTask, type TaskRow } from "../repos/tasks";
 import { findWorkProduct } from "../repos/work-products";
 import { PULL_REQUEST_WAIT, type WorkProductService } from "./work-products";
@@ -15,10 +16,15 @@ import type { EnvironmentService } from "./environments";
 import { GithubApiError, githubCredentialRejected, type GithubAppIdentity, type GithubCheckRun, type GithubClient, type GithubCommitStatus, type GithubPullRequest } from "./github";
 import type { SecretsService } from "./secrets";
 import type { TaskService } from "./tasks";
+import { EXTERNAL_BODY_NOTE } from "./trust";
 import type { WakeService } from "./wakes";
 
 type RepositoryRow = typeof repositories.$inferSelect;
 type PullRequestRow = typeof pullRequests.$inferSelect;
+/** The open task that holds a work product's clone. */
+type EngineerTask = TaskRow & { assigneeId: string };
+/** What the poll needs of the App's channel. */
+type EndpointFilter = { id: string; companyId: string; botExternalId: string | null };
 
 /** How long a tool call waits for a push. After this the tool answers "pushing", and the work goes on. */
 const OPEN_WAIT_MS = 30_000;
@@ -37,6 +43,17 @@ const FAILED_CONCLUSIONS = new Set(["failure", "timed_out", "startup_failure", "
 const FAILED_STATUSES = new Set(["failure", "error"]);
 const FAILED_DEPLOYMENTS = new Set(["failure", "error"]);
 const COMMENT_MAX = 20_000;
+const PREVIEW_ADDRESS_MAX = 2_000;
+/** A closed pull request can open again or merge. The poll reads it this often, and stops 30 days after the close. */
+const CLOSED_POLL_MS = 30 * MINUTE_MS;
+const CLOSED_READ_DAYS_MS = 30 * 24 * 60 * MINUTE_MS;
+/** A row in `pushing` this old has no live push on any server. A push has a git timeout of 5 minutes for each step. */
+const PUSH_LEASE_MS = 15 * MINUTE_MS;
+/** After this many 404 answers in a row, the task says so once. */
+const MISSING_READS_TOLD = 3;
+const COMMENTS_FOR_AGENT = 100;
+/** A host can name any environment for a commit. A production address is the live site, so a person must not approve on it. */
+const PRODUCTION = /\bprod(uction)?\b/i;
 
 export interface PullRequestServiceDeps {
   db: Database;
@@ -48,7 +65,7 @@ export interface PullRequestServiceDeps {
   /** Puts a failed push on the task, for an agent that left before it failed. */
   comments?: Pick<TaskService, "addComment" | "addCommentInTx">;
   /** The poll moves a work product on a merge and on a close. */
-  workProducts?: Pick<WorkProductService, "moveByServer" | "sendBackFromPullRequest" | "sitsInServerStage">;
+  workProducts?: Pick<WorkProductService, "moveByServer" | "sendBackFromPullRequest" | "sitsInServerStage" | "leadsToServerStage">;
   instanceDir: string | undefined;
   repositoryUrl?: (repository: { owner: string; name: string }) => string;
   openWaitMs?: number;
@@ -95,6 +112,9 @@ const say = {
   previewReady: "The preview of your newest commit is ready. Mark your task done, and the person gets the approval.",
   previewNone: "This repository records no preview. Mark your task done, and the person reads the pull request.",
   previewFailed: "The preview of your newest commit did not build. Read the checks with get_pull_request, then fix it or block the task. A person cannot approve the work until it builds.",
+  previewOtherHost: "The host of the newest preview is not the host of the earlier previews, so the server does not show it. Block the task and ask a person to check the repository's deployments.",
+  goneOnGithub: "GitHub answers that this pull request does not exist. Block the task and ask a person to check the repository and the App on GitHub.",
+  otherBase: "A person merged this pull request into another branch, so the work product did not publish. A person decides what comes next.",
   mergedResolution: "A person merged the pull request.",
   closedNote: "A person closed the pull request with no merge.",
   checksFailed: (names: string) => `A check failed on the newest commit: ${names}. Read the checks with get_pull_request, then commit a fix and call open_pull_request.`,
@@ -103,15 +123,29 @@ const say = {
 /** Text from GitHub. A NUL fails in the database, and GitHub puts no limit on the length that suits a task comment. */
 const fromGithub = (text: string): string => text.replaceAll("\u0000", "").slice(0, COMMENT_MAX);
 
-/** A preview becomes a link in a person's browser, so only a web address may be stored. */
-const webAddress = (url: string | null): string | null => {
-  if (!url) return null;
+/**
+ * A preview becomes a link in a person's browser, and any person with access to the repository can post its address. So it must
+ * be a plain web address: no sign-in part, which can show one host and open another, and no space or control character, which
+ * can carry words. What goes on is the parsed form.
+ */
+export const webAddress = (url: string | null): string | null => {
+  if (!url || url.length > PREVIEW_ADDRESS_MAX || /[\u0000-\u0020\u007f]/.test(url)) return null;
   try {
     const parsed = new URL(url);
-    return parsed.protocol === "https:" || parsed.protocol === "http:" ? url : null;
+    if ((parsed.protocol !== "https:" && parsed.protocol !== "http:") || parsed.username || parsed.password) return null;
+    return parsed.href.length > PREVIEW_ADDRESS_MAX ? null : parsed.href;
   } catch {
     return null;
   }
+};
+
+/**
+ * The domain of a preview host. A host makes a new name for each commit on one domain, so one exact name cannot be the rule.
+ * The first accepted domain is stored on the repository, and the settings page shows it. A numeric address counts whole.
+ */
+export const previewDomainOf = (href: string): string => {
+  const { hostname } = new URL(href);
+  return /^[\d.]+$/.test(hostname) || hostname.startsWith("[") ? hostname : hostname.split(".").slice(-2).join(".");
 };
 
 /** The stamp on text from GitHub. `bodyForAgent` puts a sentence before it that says it is data. */
@@ -167,6 +201,7 @@ const summaryOf = (workProductId: string, row: PullRequestRow | null, note: stri
   url: row?.url ?? null,
   lastPushedSha: row?.lastPushedSha ?? null,
   headSha: row?.headSha ?? null,
+  approvedSha: row?.approvedSha ?? null,
   previewState: (row?.previewState as PullRequestSummary["previewState"] | undefined) ?? null,
   previewUrl: row?.previewUrl ?? null,
   previewPath: row?.previewPath ?? null,
@@ -189,6 +224,8 @@ export function createPullRequestService(deps: PullRequestServiceDeps) {
   /** The last good read of GitHub for each work product. A push or a wake drops it. */
   const liveReads = new Map<string, { at: number; live: LiveRead }>();
   const readCacheMs = deps.readCacheMs ?? READ_CACHE_MS;
+  /** When GitHub lets this server read a repository again, after a rate limit. */
+  const pausedUntil = new Map<string, number>();
 
   const findRow = async (companyId: string, workProductId: string): Promise<PullRequestRow | null> => {
     const [row] = await db
@@ -266,6 +303,8 @@ export function createPullRequestService(deps: PullRequestServiceDeps) {
       pushed = true;
       // Before GitHub is called again, so a failed call does not lose the commit. A new commit also ends the old preview, so a person never sees the old page.
       await write(row.id, { lastPushedSha: sha, headSha: sha, foreignTipSha, ...(input.previewPath ? { previewPath: input.previewPath } : {}), ...(sha === row.lastPushedSha ? {} : { previewState: "building" as const, previewUrl: null, previewBuildingSince: new Date(), previewNoticeSha: null, failedCheckWakes: 0, failedCheckKey: null }) });
+      // A function can go during a long push. Its row goes with it, and a new pull request would then have no owner.
+      if (!(await findRow(companyId, workProductId))) throw refusal(say.noWorkProduct);
       let pull = row.number !== null && prior !== "closed" ? await github.updatePullRequest({ ...call, pullNumber: row.number, title: input.title, body: input.body }) : null;
       // A pull request a person closed stays closed. The new push gets a new pull request, and the old comments no longer count.
       const fresh = !pull || (pull.state === "closed" && !pull.merged);
@@ -314,10 +353,22 @@ export function createPullRequestService(deps: PullRequestServiceDeps) {
       const [checks, statuses] = await Promise.all([github.listCheckRuns({ ...call, sha: pull.headSha }), github.listCommitStatuses({ ...call, sha: pull.headSha })]);
       const comments: PullRequestComment[] = [];
       if (withComments) {
+        const [endpoint] = await db.select({ id: chatEndpoints.id, companyId: chatEndpoints.companyId, botExternalId: chatEndpoints.botExternalId }).from(chatEndpoints).where(eq(chatEndpoints.id, repository.endpointId));
         const [inline, general, reviews] = await Promise.all([github.listReviewComments({ ...call, pullNumber }), github.listIssueComments({ ...call, pullNumber }), github.listPullRequestReviews({ ...call, pullNumber })]);
-        for (const c of inline) comments.push({ kind: "inline", id: c.id, author: c.authorLogin, authorType: c.authorType, body: c.body, path: c.path, reviewState: null, at: c.createdAt, untrusted: true });
-        for (const c of general) comments.push({ kind: "general", id: c.id, author: c.authorLogin, authorType: c.authorType, body: c.body, path: null, reviewState: null, at: c.createdAt, untrusted: true });
-        for (const c of reviews) comments.push({ kind: "review", id: c.id, author: c.authorLogin, authorType: c.authorType, body: c.body, path: null, reviewState: c.state, at: c.submittedAt, untrusted: true });
+        const all: Omit<PullRequestComment, "untrusted">[] = [
+          ...inline.map((c) => ({ kind: "inline" as const, id: c.id, author: c.authorLogin, authorId: c.authorId, authorType: c.authorType, body: c.body, path: c.path, reviewState: null, at: c.createdAt })),
+          ...general.map((c) => ({ kind: "general" as const, id: c.id, author: c.authorLogin, authorId: c.authorId, authorType: c.authorType, body: c.body, path: null, reviewState: null, at: c.createdAt })),
+          ...reviews.map((c) => ({ kind: "review" as const, id: c.id, author: c.authorLogin, authorId: c.authorId, authorType: c.authorType, body: c.body, path: null, reviewState: c.state, at: c.submittedAt })),
+        ].sort((x, y) => (x.at < y.at ? 1 : -1));
+        // The same filter as a wake: a bot's or a stranger's words do not reach this agent through a read.
+        const linked = new Map<string, boolean>();
+        for (const comment of all) {
+          if (comments.length >= COMMENTS_FOR_AGENT) break;
+          const { authorId, ...shown } = comment as typeof comment & { authorId: string };
+          if (!endpoint || isGithubBot(endpoint, { login: comment.author, type: comment.authorType })) continue;
+          if (!linked.has(authorId)) linked.set(authorId, Boolean((await db.transaction((tx) => githubPersonOf(tx, endpoint, { providerAccountId: repository.installationId, externalId: authorId, login: comment.author }))).userId));
+          if (linked.get(authorId)) comments.push({ ...shown, body: fromGithub(`${EXTERNAL_BODY_NOTE}\n\n${comment.body}`), untrusted: true });
+        }
       }
       return { checks, statuses, comments, state: row.state === "pushing" ? ("pushing" as const) : stateOf(pull), note: null };
     } catch (err) {
@@ -340,12 +391,13 @@ export function createPullRequestService(deps: PullRequestServiceDeps) {
    * The open task that holds this work product's clone. A task that waits on the pull request is one, and a task that
    * waits on a person's approval is one too: a comment there can start a new commit.
    */
-  async function engineerTaskOf(executor: Executor, companyId: string, workProductId: string): Promise<(TaskRow & { assigneeId: string }) | null> {
+  async function engineerTaskOf(executor: Executor, companyId: string, workProductId: string): Promise<EngineerTask | null> {
     const open = await executor
       .select()
       .from(tasks)
-      .where(and(eq(tasks.companyId, companyId), eq(tasks.workProductId, workProductId), or(isNotNull(tasks.repositoryId), isNotNull(tasks.waitingOn)), notInArray(tasks.status, ["done", "cancelled"])));
-    return (open.find((candidate) => candidate.assigneeKind === "agent" && candidate.assigneeId) as (TaskRow & { assigneeId: string }) | undefined) ?? null;
+      .where(and(eq(tasks.companyId, companyId), eq(tasks.workProductId, workProductId), isNotNull(tasks.repositoryId), notInArray(tasks.status, ["done", "cancelled"])));
+    const held = open.filter((candidate) => candidate.assigneeKind === "agent" && candidate.assigneeId) as EngineerTask[];
+    return held.find((candidate) => candidate.waitingOn) ?? held[0] ?? null;
   }
 
   /**
@@ -361,16 +413,14 @@ export function createPullRequestService(deps: PullRequestServiceDeps) {
     return outcome.kind !== "refused" && outcome.kind !== "duplicate";
   }
 
-  /** The poll tells the engineer about an event. The sentence goes on the task first, and the wake puts it in the prompt. */
-  async function tellEngineer(row: PullRequestRow, sentence: string, detail: string, options: { outsideText?: boolean } = {}): Promise<void> {
-    const task = await engineerTaskOf(db, row.companyId, row.workProductId);
-    if (!task) return;
-    try {
-      const comment = deps.comments ? await deps.comments.addComment(row.companyId, task.id, { body: sentence }, SYSTEM_ACTOR, options.outsideText ? { sourceTrust: externalTo(task.assigneeId) } : { silent: true }) : null;
-      await wakeWaitingTask(row.companyId, row.workProductId, { detail, ...(comment ? { commentIds: [comment.id] } : {}) });
-    } catch (err) {
-      log.warn("an event on a pull request reached nobody", { companyId: row.companyId, workProductId: row.workProductId, kind: err instanceof Error ? err.constructor.name : "unknown" });
-    }
+  /**
+   * The poll tells the engineer about an event, on the caller's transaction. The caller's write is on the same transaction, so
+   * a failure repeats the write and the sentence together on the next poll. `detail` names the event, so it wakes the agent once.
+   */
+  async function tellWithin(tx: Executor, row: PullRequestRow, task: EngineerTask | null, sentence: string, detail: string, options: { outsideText?: boolean } = {}): Promise<void> {
+    if (!task || !deps.comments) return;
+    const comment = await deps.comments.addCommentInTx(tx, row.companyId, task.id, { body: sentence }, SYSTEM_ACTOR, options.outsideText ? { sourceTrust: externalTo(task.assigneeId) } : { silent: true });
+    if (task.waitingOn || task.status === "in_review") await deps.wakes.enqueue(tx, { companyId: row.companyId, agentId: task.assigneeId, taskId: task.id, reason: "commented", detail, requestedBy: null, payload: { commentIds: [comment.id] } });
   }
 
   /** Each comment on GitHub in one shape. All of it is text from outside, so it reaches a task only through `takeInComments`. */
@@ -391,7 +441,7 @@ export function createPullRequestService(deps: PullRequestServiceDeps) {
    * on a channel that lets unlinked people in. The comments, the record of what the poll read and the wake are one
    * transaction, so a failure repeats all three on the next poll and never one twice.
    */
-  async function takeInComments(row: PullRequestRow, endpoint: { id: string; companyId: string; botExternalId: string | null }, providerAccountId: string, all: GithubText[]): Promise<void> {
+  async function takeInComments(row: PullRequestRow, endpoint: EndpointFilter, providerAccountId: string, all: GithubText[]): Promise<void> {
     const seen = row.lastCommentIds;
     const fresh = all.filter((comment) => isNewer(comment.id, seen[comment.kind]));
     if (fresh.length === 0) return;
@@ -399,25 +449,27 @@ export function createPullRequestService(deps: PullRequestServiceDeps) {
     for (const comment of fresh) if (isNewer(comment.id, newest[comment.kind])) newest[comment.kind] = comment.id;
     const wokenBy = await db.transaction(async (tx) => {
       const task = await engineerTaskOf(tx, row.companyId, row.workProductId);
+      // With no task to hold them, the comments stay unread. The next engineer task on this work product gets them.
+      if (!task || !deps.comments) return 0;
       const written: string[] = [];
       // Oldest first, so the task reads in the order people wrote.
-      for (const comment of fresh.sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1))) {
+      for (const comment of fresh.sort((x, y) => (BigInt(x.id) < BigInt(y.id) ? -1 : 1))) {
         if (!comment.counts || isGithubBot(endpoint, { login: comment.login, type: comment.authorType })) continue;
         const { userId } = await githubPersonOf(tx, endpoint, { providerAccountId, externalId: comment.authorId, login: comment.login });
-        if (!userId || !task || !deps.comments) continue;
+        if (!userId) continue;
         const body = fromGithub(`${comment.heading}\n\n${comment.body}`);
         const made = await deps.comments.addCommentInTx(tx, row.companyId, task.id, { body }, { kind: "user", id: userId }, { sourceTrust: externalTo(task.assigneeId) });
         written.push(made.id);
       }
       await tx.update(pullRequests).set({ lastCommentIds: newest, updatedAt: new Date() }).where(eq(pullRequests.id, row.id));
-      if (task && written.length > 0) await deps.wakes.enqueue(tx, { companyId: row.companyId, agentId: task.assigneeId, taskId: task.id, reason: "commented", detail: `pull_comment:${row.id}:${written.at(-1)}`, requestedBy: null, payload: { commentIds: written } });
+      if (written.length > 0) await deps.wakes.enqueue(tx, { companyId: row.companyId, agentId: task.assigneeId, taskId: task.id, reason: "commented", detail: `pull_comment:${row.id}:${written.at(-1)}`, requestedBy: null, payload: { commentIds: written } });
       return written.length;
     });
     if (wokenBy > 0) liveReads.delete(row.workProductId);
   }
 
   /** The newest words of a linked person, for a close. A close with no such words has only the server's sentence. */
-  async function lastPersonWords(row: PullRequestRow, endpoint: { id: string; companyId: string; botExternalId: string | null }, providerAccountId: string, all: GithubText[]): Promise<{ body: string; userId: string } | null> {
+  async function lastPersonWords(endpoint: EndpointFilter, providerAccountId: string, all: GithubText[]): Promise<{ body: string; userId: string } | null> {
     const newestFirst = all.filter((comment) => comment.body.trim() !== "" && !isGithubBot(endpoint, { login: comment.login, type: comment.authorType })).sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? 1 : -1));
     for (const comment of newestFirst) {
       const { userId } = await db.transaction((tx) => githubPersonOf(tx, endpoint, { providerAccountId, externalId: comment.authorId, login: comment.login }));
@@ -430,20 +482,34 @@ export function createPullRequestService(deps: PullRequestServiceDeps) {
     await removeClone({ instanceDir: deps.instanceDir, companyId, workProductId });
   }
 
-  /** Merged. The move comes first: a failed move leaves the row open, so the next poll tries again. */
-  async function onMerged(row: PullRequestRow, headSha: string): Promise<void> {
+  /**
+   * Merged. A merge into the default branch publishes. The move comes first: a failed move leaves the row open, so the next poll
+   * tries again. A merge into another branch publishes nothing, and the sentence shows on the pull request card.
+   */
+  async function onMerged(row: PullRequestRow, pull: GithubPullRequest, repository: RepositoryRow): Promise<void> {
+    if (pull.baseRef && pull.baseRef !== repository.defaultBranch) {
+      await db.transaction(async (tx) => {
+        await tx.update(pullRequests).set({ state: "merged", headSha: pull.headSha, lastFailure: say.otherBase, updatedAt: new Date() }).where(eq(pullRequests.id, row.id));
+        await tellWithin(tx, row, await engineerTaskOf(tx, row.companyId, row.workProductId), say.otherBase, `merged_elsewhere:${row.id}`);
+      });
+      log.warn("a pull request merged into another branch", { companyId: row.companyId, workProductId: row.workProductId, number: row.number });
+      return;
+    }
     if (deps.workProducts) {
       const [workProduct] = await db.select().from(workProducts).where(eq(workProducts.id, row.workProductId));
       if (workProduct && !workProduct.sentOutAt && !workProduct.closedAt) await deps.workProducts.moveByServer(row.companyId, row.workProductId, { resolution: say.mergedResolution, fromAnyStage: true });
     }
-    await write(row.id, { state: "merged", headSha, lastPolledAt: new Date() });
+    await write(row.id, { state: "merged", headSha: pull.headSha });
     await dropClone(row.companyId, row.workProductId);
     log.info("a pull request was merged", { companyId: row.companyId, workProductId: row.workProductId, number: row.number });
   }
 
-  /** Closed with no merge. The same order as a merge. */
-  async function onClosedAsIs(row: PullRequestRow, headSha: string, endpoint: { id: string; companyId: string; botExternalId: string | null }, providerAccountId: string, all: GithubText[]): Promise<void> {
-    const words = await lastPersonWords(row, endpoint, providerAccountId, all);
+  /** Closed with no merge. The same order as a merge. A failed read of the comments costs only the person's last words. */
+  async function onClosedAsIs(row: PullRequestRow, headSha: string, endpoint: EndpointFilter, repository: RepositoryRow, call: ReturnType<typeof callOf>, now: Date): Promise<void> {
+    const pullNumber = row.number!;
+    const words = await readComments(call, pullNumber)
+      .then((all) => lastPersonWords(endpoint, repository.installationId, all))
+      .catch(() => null);
     const moved = deps.workProducts ? await deps.workProducts.sendBackFromPullRequest(row.companyId, row.workProductId, say.closedNote) : null;
     const taskId = moved?.openedTask?.id;
     if (taskId && words && deps.comments) {
@@ -451,7 +517,7 @@ export function createPullRequestService(deps: PullRequestServiceDeps) {
       const reader = task?.assignee?.kind === "agent" ? task.assignee.id : null;
       if (reader) await db.transaction((tx) => deps.comments!.addCommentInTx(tx, row.companyId, taskId, { body: words.body }, { kind: "user", id: words.userId }, { sourceTrust: externalTo(reader) }));
     }
-    await write(row.id, { state: "closed", headSha, lastPolledAt: new Date() });
+    await write(row.id, { state: "closed", headSha, closedSeenAt: now });
     await dropClone(row.companyId, row.workProductId);
     log.info("a pull request was closed with no merge", { companyId: row.companyId, workProductId: row.workProductId, number: row.number });
   }
@@ -460,20 +526,28 @@ export function createPullRequestService(deps: PullRequestServiceDeps) {
    * Reads the preview of the head commit, and only of that commit, so an older page is never stored. Answers what to write.
    *
    * A head with no deployment counts as building. After 15 minutes, a repository that never had a deployment counts as having no
-   * preview. A repository that had one stays building, and the task says so once.
+   * preview. A repository that had one stays building, and the task says so once. A production address is no preview.
    */
-  async function readPreview(row: PullRequestRow, repository: RepositoryRow, call: ReturnType<typeof callOf>, head: string, previewState: string, buildingSince: Date, now: Date): Promise<{ changes: Partial<typeof pullRequests.$inferInsert>; tell: { sentence: string; detail: string } | null }> {
-    if (previewState === "ready") return { changes: {}, tell: null };
-    const deployment = await github.latestDeployment({ ...call, sha: head });
-    if (deployment && !repository.previewSeenAt) await db.update(repositories).set({ previewSeenAt: now }).where(eq(repositories.id, repository.id));
+  async function readPreview(row: PullRequestRow, repository: RepositoryRow, call: ReturnType<typeof callOf>, head: string, previewState: string, buildingSince: Date, now: Date): Promise<{ changes: Partial<typeof pullRequests.$inferInsert>; repository: Partial<typeof repositories.$inferInsert>; tell: { sentence: string; detail: string } | null }> {
+    const nothing = { changes: {}, repository: {}, tell: null };
+    if (previewState === "ready") return nothing;
+    const found = await github.latestDeployment({ ...call, sha: head });
+    const deployment = found && !PRODUCTION.test(found.environment) ? found : null;
+    const seen = deployment && !repository.previewSeenAt ? { previewSeenAt: now } : {};
     const url = deployment?.state === "success" ? webAddress(deployment.url) : null;
-    if (url) return { changes: { previewState: "ready", previewUrl: url }, tell: { sentence: say.previewReady, detail: `preview_ready:${row.id}:${head}` } };
-    if (previewState === "none") return { changes: {}, tell: null };
+    if (url) {
+      const domain = previewDomainOf(url);
+      if (repository.previewHost && repository.previewHost !== domain) {
+        return row.previewNoticeSha === head ? { ...nothing, repository: seen } : { changes: { previewNoticeSha: head }, repository: seen, tell: { sentence: say.previewOtherHost, detail: `preview_host:${row.id}:${head}` } };
+      }
+      return { changes: { previewState: "ready", previewUrl: url, previewNoticeSha: null }, repository: { ...seen, ...(repository.previewHost ? {} : { previewHost: domain }) }, tell: { sentence: say.previewReady, detail: `preview_ready:${row.id}:${head}` } };
+    }
+    if (previewState === "none") return { ...nothing, repository: seen };
     const late = now.getTime() - buildingSince.getTime() >= PREVIEW_LIMIT_MS;
-    if (!deployment && late && !repository.previewSeenAt) return { changes: { previewState: "none", previewUrl: null }, tell: { sentence: say.previewNone, detail: `preview_none:${row.id}:${head}` } };
+    if (!deployment && late && !repository.previewSeenAt) return { changes: { previewState: "none", previewUrl: null }, repository: {}, tell: { sentence: say.previewNone, detail: `preview_none:${row.id}:${head}` } };
     const failed = deployment?.state ? FAILED_DEPLOYMENTS.has(deployment.state) : false;
-    if ((failed || late) && row.previewNoticeSha !== head) return { changes: { previewNoticeSha: head }, tell: { sentence: say.previewFailed, detail: `preview_failed:${row.id}:${head}` } };
-    return { changes: {}, tell: null };
+    if ((failed || late) && row.previewNoticeSha !== head) return { changes: { previewNoticeSha: head }, repository: seen, tell: { sentence: say.previewFailed, detail: `preview_failed:${row.id}:${head}` } };
+    return { ...nothing, repository: seen };
   }
 
   /** A failed check wakes the engineer. The same names on the same commit wake it once, and the third wake on one commit is the last. */
@@ -486,17 +560,51 @@ export function createPullRequestService(deps: PullRequestServiceDeps) {
     return { changes: { failedCheckKey: key, failedCheckWakes: wakesSoFar + 1 }, tell: { sentence: fromGithub(say.checksFailed(names.join(", "))), detail: `failed_check:${row.id}:${head}:${wakesSoFar + 1}` } };
   }
 
-  /** One pull request with a number. Each write says what GitHub holds now, so a failed poll loses nothing that the next poll cannot read. */
-  async function pollOne(row: PullRequestRow, now: Date): Promise<void> {
+  /** GitHub asks the server to wait. The poll then skips this repository until that time. */
+  function pauseOnRateLimit(row: PullRequestRow, err: unknown, now: Date): void {
+    if (err instanceof GithubApiError && err.retryAfterMs !== null) pausedUntil.set(row.repositoryId, now.getTime() + err.retryAfterMs);
+  }
+
+  /** The App's channel and how to call GitHub for one row. */
+  async function reachOf(row: PullRequestRow) {
     const repository = await repositoryOf(row.companyId, row.repositoryId);
     const call = callOf(repository, await appOf(repository));
+    const [endpoint] = await db.select({ id: chatEndpoints.id, companyId: chatEndpoints.companyId, botExternalId: chatEndpoints.botExternalId }).from(chatEndpoints).where(eq(chatEndpoints.id, repository.endpointId));
+    if (!endpoint) throw refusal(say.noApp);
+    return { repository, call, endpoint };
+  }
+
+  /** Reads the pull request, and counts a 404. The task says so at the third in a row, and not again. A good read starts the count again. */
+  async function readPull(row: PullRequestRow, call: ReturnType<typeof callOf>): Promise<GithubPullRequest> {
+    try {
+      const pull = await github.getPullRequest({ ...call, pullNumber: row.number! });
+      if (row.missingReads > 0) await db.update(pullRequests).set({ missingReads: 0 }).where(eq(pullRequests.id, row.id));
+      return pull;
+    } catch (err) {
+      if (err instanceof GithubApiError && err.status === 404) {
+        const count = row.missingReads + 1;
+        await db.transaction(async (tx) => {
+          await tx.update(pullRequests).set({ missingReads: count }).where(eq(pullRequests.id, row.id));
+          if (count === MISSING_READS_TOLD) await tellWithin(tx, row, await engineerTaskOf(tx, row.companyId, row.workProductId), say.goneOnGithub, `pull_gone:${row.id}`);
+        });
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * One open pull request. Merge, close, preview and checks come first. Comments come last, in their own try, because anybody who
+   * can comment can make that read fail.
+   *
+   * A push can land while this reads GitHub. So the write holds only if the row still has what this read started from. If not,
+   * this read describes an older commit, so nothing from it is written and nobody hears of it.
+   */
+  async function pollOne(row: PullRequestRow, now: Date): Promise<void> {
+    const { repository, call, endpoint } = await reachOf(row);
     const pullNumber = row.number!;
-    const [endpointRow] = await db.select({ id: chatEndpoints.id, companyId: chatEndpoints.companyId, botExternalId: chatEndpoints.botExternalId }).from(chatEndpoints).where(eq(chatEndpoints.id, repository.endpointId));
-    if (!endpointRow) throw refusal(say.noApp);
-    const pull = await github.getPullRequest({ ...call, pullNumber });
-    if (pull.merged) return onMerged(row, pull.headSha);
-    const comments = await readComments(call, pullNumber);
-    if (pull.state === "closed") return onClosedAsIs(row, pull.headSha, endpointRow, repository.installationId, comments);
+    const pull = await readPull(row, call);
+    if (pull.merged) return onMerged(row, pull, repository);
+    if (pull.state === "closed") return onClosedAsIs(row, pull.headSha, endpoint, repository, call, now);
     const head = pull.headSha;
     const known = row.headSha ?? row.lastPushedSha;
     // A commit from anybody ends the old preview. `lastPushedSha` stays, because only the server's own push writes it.
@@ -517,45 +625,69 @@ export function createPullRequestService(deps: PullRequestServiceDeps) {
         log.warn("a pull request stayed in draft", { companyId: row.companyId, workProductId: row.workProductId, status: err instanceof GithubApiError ? err.status : null });
       }
     }
-    await write(row.id, { state, headSha: head, previewBuildingSince: buildingSince, ...base, ...preview.changes, ...checks.changes, lastPolledAt: now });
-    await takeInComments(row, endpointRow, repository.installationId, comments);
-    // Nobody acts on a preview once the person has approved, so that stage wakes nobody for it.
-    if (preview.tell && !inServerStage) await tellEngineer(row, preview.tell.sentence, preview.tell.detail);
-    // Anybody with access to the repository can name a check, so this sentence holds text from outside.
-    if (checks.tell) await tellEngineer(row, checks.tell.sentence, checks.tell.detail, { outsideText: true });
+    const applied = await db.transaction(async (tx) => {
+      const [hit] = await tx
+        .update(pullRequests)
+        .set({ state, headSha: head, previewBuildingSince: buildingSince, ...base, ...preview.changes, ...checks.changes, updatedAt: new Date() })
+        .where(and(eq(pullRequests.id, row.id), eq(pullRequests.state, row.state), row.lastPushedSha === null ? isNull(pullRequests.lastPushedSha) : eq(pullRequests.lastPushedSha, row.lastPushedSha), row.headSha === null ? isNull(pullRequests.headSha) : eq(pullRequests.headSha, row.headSha)))
+        .returning({ id: pullRequests.id });
+      if (!hit) return false;
+      if (Object.keys(preview.repository).length > 0) await tx.update(repositories).set(preview.repository).where(eq(repositories.id, repository.id));
+      const task = await engineerTaskOf(tx, row.companyId, row.workProductId);
+      // Nobody acts on a preview once the person has approved, so that stage wakes nobody for it.
+      if (preview.tell && !inServerStage) await tellWithin(tx, row, task, preview.tell.sentence, preview.tell.detail);
+      // Anybody with access to the repository can name a check, so this sentence holds text from outside.
+      if (checks.tell) await tellWithin(tx, row, task, checks.tell.sentence, checks.tell.detail, { outsideText: true });
+      return true;
+    });
+    if (!applied) {
+      log.info("a push landed during a poll, so the poll wrote nothing", { companyId: row.companyId, workProductId: row.workProductId });
+      return;
+    }
     liveReads.delete(row.workProductId);
-    await removeCloneOfIdleWork(row);
+    await removeCloneOfClosedWork(row);
+    try {
+      await takeInComments(row, endpoint, repository.installationId, await readComments(call, pullNumber));
+    } catch (err) {
+      pauseOnRateLimit(row, err, now);
+      log.warn("the comments of a pull request were not read", { companyId: row.companyId, workProductId: row.workProductId, kind: err instanceof Error ? err.constructor.name : "unknown", ...(err instanceof GithubApiError ? { status: err.status } : {}) });
+    }
   }
 
-  /**
-   * A work product can close, or a person can cancel its last task. Nothing works on the clone then. A send-back cancels one
-   * task and opens another in one transaction, so a later task always shows here, and the clone stays for it. A later prepare
-   * rebuilds a removed clone from the branch on GitHub.
-   */
-  async function removeCloneOfIdleWork(row: PullRequestRow): Promise<void> {
-    const [workProduct] = await db.select({ closedAt: workProducts.closedAt, sentOutAt: workProducts.sentOutAt }).from(workProducts).where(eq(workProducts.id, row.workProductId));
-    const all = await db.select({ status: tasks.status, createdAt: tasks.createdAt }).from(tasks).where(and(eq(tasks.companyId, row.companyId), eq(tasks.workProductId, row.workProductId)));
-    const open = all.some((task) => task.status !== "done" && task.status !== "cancelled");
-    const newest = [...all].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
-    if (workProduct?.closedAt || (!open && newest?.status === "cancelled")) await dropClone(row.companyId, row.workProductId);
+  /** A closed pull request can open again, or can merge after that. Reopened, the next poll reads it as an open one. */
+  async function pollClosed(row: PullRequestRow): Promise<void> {
+    const { repository, call } = await reachOf(row);
+    const pull = await readPull(row, call);
+    if (pull.merged) return onMerged(row, pull, repository);
+    if (pull.state === "open") await write(row.id, { state: stateOf(pull), closedSeenAt: null, lastPolledAt: null });
+  }
+
+  /** A closed work product needs no clone. A cancelled task leaves it, because a person can open that task again. */
+  async function removeCloneOfClosedWork(row: PullRequestRow): Promise<void> {
+    const [workProduct] = await db.select({ closedAt: workProducts.closedAt }).from(workProducts).where(eq(workProducts.id, row.workProductId));
+    if (workProduct?.closedAt) await dropClone(row.companyId, row.workProductId);
+  }
+
+  /** No push of this row can still run on any server. A row with a number returns to `draft`, and the next poll reads its true state. */
+  async function markPushStopped(row: PullRequestRow): Promise<PullRequestRow> {
+    const sentence = row.lastPushedSha && row.number === null ? say.notOpened : say.stopped;
+    const state = row.number !== null ? ("draft" as const) : row.state;
+    await db.transaction(async (tx) => {
+      await tx.update(pullRequests).set({ state, lastFailure: sentence, updatedAt: new Date() }).where(eq(pullRequests.id, row.id));
+      await tellWithin(tx, row, await engineerTaskOf(tx, row.companyId, row.workProductId), sentence, `push_stopped:${row.id}:${row.lastPushedSha ?? "none"}:${newId()}`);
+    });
+    return { ...row, state, lastFailure: sentence };
   }
 
   /**
    * A row in `pushing` with no number. GitHub may hold the pull request: an earlier create may have lost its answer. With none
    * there, only the agent has the title and the body, so the agent hears of it once.
    */
-  async function pollStopped(row: PullRequestRow, now: Date): Promise<void> {
-    await write(row.id, { lastPolledAt: now });
+  async function pollStopped(row: PullRequestRow): Promise<void> {
     if (!row.lastPushedSha) return;
     const repository = await repositoryOf(row.companyId, row.repositoryId);
     const found = await github.findOpenPullRequest({ ...callOf(repository, await appOf(repository)), head: branchOf(row.workProductId) });
-    if (found) {
-      await write(row.id, { state: stateOf(found), number: found.number, url: found.url, lastFailure: null, lastPolledAt: now });
-      return;
-    }
-    if (row.lastFailure) return;
-    await write(row.id, { lastFailure: say.notOpened });
-    await tellEngineer(row, say.notOpened, `not_opened:${row.id}:${row.lastPushedSha}`);
+    if (found) await write(row.id, { state: stateOf(found), number: found.number, url: found.url, lastFailure: null });
   }
 
   return {
@@ -566,18 +698,22 @@ export function createPullRequestService(deps: PullRequestServiceDeps) {
      */
     async poll(now: Date): Promise<number> {
       const started = Date.now();
-      const due = (limitMs: number) => or(isNull(pullRequests.lastPolledAt), sql`${pullRequests.lastPolledAt} <= ${new Date(now.getTime() - limitMs).toISOString()}::timestamptz`);
+      const due = (limitMs: number) => or(isNull(pullRequests.lastPolledAt), lt(pullRequests.lastPolledAt, new Date(now.getTime() - limitMs + 1)));
+      const closedRecently = sql`coalesce(${pullRequests.closedSeenAt}, ${pullRequests.updatedAt}) >= ${new Date(now.getTime() - CLOSED_READ_DAYS_MS).toISOString()}::timestamptz`;
       const rows = await db
         .select({ pull: pullRequests })
         .from(pullRequests)
         .innerJoin(workProducts, eq(workProducts.id, pullRequests.workProductId))
         .leftJoin(pipelineStages, eq(pipelineStages.id, workProducts.stageId))
         .where(
-          and(
-            inArray(pullRequests.state, ["draft", "ready", "pushing"]),
-            or(
-              and(or(eq(pullRequests.previewState, "building"), and(eq(pullRequests.state, "draft"), eq(pipelineStages.advancedByServer, true))), due(BUILDING_POLL_MS)),
-              due(SETTLED_POLL_MS),
+          or(
+            and(eq(pullRequests.state, "closed"), isNotNull(pullRequests.number), closedRecently, due(CLOSED_POLL_MS)),
+            and(
+              inArray(pullRequests.state, ["draft", "ready", "pushing"]),
+              or(
+                and(or(eq(pullRequests.previewState, "building"), and(eq(pullRequests.state, "draft"), eq(pipelineStages.advancedByServer, true))), due(BUILDING_POLL_MS)),
+                due(SETTLED_POLL_MS),
+              ),
             ),
           ),
         )
@@ -587,14 +723,27 @@ export function createPullRequestService(deps: PullRequestServiceDeps) {
       for (const { pull: row } of rows) {
         if (running.has(row.workProductId)) continue;
         if (Date.now() - started > POLL_BUDGET_MS) break;
-        // A row that a poll starts to read counts as read, so a pull request that keeps failing cannot hold the head of the queue.
-        await write(row.id, { lastPolledAt: now });
+        const repositoryPause = pausedUntil.get(row.repositoryId) ?? 0;
+        if (repositoryPause > now.getTime()) continue;
+        // Another server can hold a live push of this row. Past the lease, no push can still run.
+        if (row.state === "pushing" && !row.lastFailure && now.getTime() - row.updatedAt.getTime() < PUSH_LEASE_MS) continue;
+        // Only one server reads a row each time. A row a poll starts to read counts as read, so a pull request that keeps failing cannot hold the head of the queue.
+        const [claimed] = await db
+          .update(pullRequests)
+          .set({ lastPolledAt: now })
+          .where(and(eq(pullRequests.id, row.id), row.lastPolledAt === null ? isNull(pullRequests.lastPolledAt) : eq(pullRequests.lastPolledAt, row.lastPolledAt)))
+          .returning({ id: pullRequests.id });
+        if (!claimed) continue;
         read += 1;
         try {
-          if (row.number === null) await pollStopped(row, now);
-          else await pollOne(row, now);
+          if (row.state === "closed") await pollClosed(row);
+          else if (row.state === "pushing") {
+            const stopped = row.lastFailure ? row : await markPushStopped(row);
+            if (stopped.number === null) await pollStopped(stopped);
+          } else await pollOne(row, now);
         } catch (err) {
-          log.warn("a pull request poll failed", { companyId: row.companyId, workProductId: row.workProductId, kind: err instanceof Error ? err.constructor.name : "unknown", ...(err instanceof GithubApiError ? { status: err.status } : {}) });
+          pauseOnRateLimit(row, err, now);
+          log.warn("a pull request poll failed", { companyId: row.companyId, workProductId: row.workProductId, kind: err instanceof Error ? err.constructor.name : "unknown", ...(err instanceof GithubApiError ? { status: err.status, retryAfterMs: err.retryAfterMs } : {}) });
         }
       }
       return read;
@@ -611,7 +760,11 @@ export function createPullRequestService(deps: PullRequestServiceDeps) {
         .from(pullRequests)
         .innerJoin(workProducts, eq(workProducts.id, pullRequests.workProductId))
         .where(and(eq(pullRequests.companyId, companyId), inArray(workProducts.businessFunctionId, functionIds)));
-      for (const { pull: row } of rows) {
+      for (const { pull: stored } of rows) {
+        // A push that runs now can open the pull request, so this waits and reads the row again. A later push checks that its row still exists first.
+        const push = running.get(stored.workProductId);
+        if (push) await Promise.race([push.catch(() => undefined), new Promise((resolve) => setTimeout(resolve, OPEN_WAIT_MS))]);
+        const row = (await findRow(companyId, stored.workProductId)) ?? stored;
         try {
           if (row.number !== null && (row.state === "draft" || row.state === "ready" || row.state === "pushing")) {
             const repository = await repositoryOf(companyId, row.repositoryId);
@@ -683,10 +836,10 @@ export function createPullRequestService(deps: PullRequestServiceDeps) {
       const pushingAnswer = async () => {
         caller.left = true;
         await madeProgress();
-        return { pushing: true, pullRequest: { ...summaryOf(workProductId, await findRow(companyId, workProductId), say.pushing), state: "pushing" as const } };
+        return { pushing: true, pullRequest: { ...summaryOf(workProductId, await findRow(companyId, workProductId), say.pushing), state: "pushing" as const, previewUrl: null } };
       };
       // This call pushed nothing, so it is no progress and it writes no wait. The first call's agent holds those.
-      if (running.has(workProductId)) return { pushing: true, pullRequest: { ...summaryOf(workProductId, await findRow(companyId, workProductId), say.callAgain), state: "pushing" as const } };
+      if (running.has(workProductId)) return { pushing: true, pullRequest: { ...summaryOf(workProductId, await findRow(companyId, workProductId), say.callAgain), state: "pushing" as const, previewUrl: null } };
       // No await lies between the check above and `running.set` below, so a second call always sees this push.
       const work = (async () => {
         await db.insert(pullRequests).values({ id: newId(), companyId, repositoryId: repository.id, workProductId, state: "pushing" }).onConflictDoNothing({ target: pullRequests.workProductId });
@@ -713,7 +866,8 @@ export function createPullRequestService(deps: PullRequestServiceDeps) {
         const done = await Promise.race([tracked, timeout]);
         if (done) {
           await madeProgress();
-          return { pushing: false, pullRequest: done };
+          // A host names the preview address. Only `get_pull_request` gives it, with its mark.
+          return { pushing: false, pullRequest: { ...done, previewUrl: null } };
         }
         return await pushingAnswer();
       } finally {
@@ -722,22 +876,14 @@ export function createPullRequestService(deps: PullRequestServiceDeps) {
     },
 
     /**
-     * Boot, before the scheduler starts. No push outlives the process, so a row in `pushing` is a push that a restart
-     * stopped. A row with a number returns to `draft`, and the poll reads its true state. A row with no number stays in
-     * `pushing` with its sentence, and the poll looks on GitHub for a pull request that lost its answer.
+     * Boot, before the scheduler starts. A row in `pushing` past the lease is a push that a restart stopped. A younger row can be
+     * the live push of another server, so the poll takes it when the lease ends. A row with a number returns to `draft`, and the
+     * poll reads its true state. A row with no number stays in `pushing` with its sentence, and the poll looks on GitHub for a
+     * pull request that lost its answer.
      */
-    async resetStoppedPushes(): Promise<number> {
-      const rows = await db.select().from(pullRequests).where(and(eq(pullRequests.state, "pushing"), isNull(pullRequests.lastFailure)));
-      for (const row of rows) {
-        const sentence = row.lastPushedSha && row.number === null ? say.notOpened : say.stopped;
-        await write(row.id, { ...(row.number !== null ? { state: "draft" as const } : {}), lastFailure: sentence });
-        const open = await db
-          .select()
-          .from(tasks)
-          .where(and(eq(tasks.companyId, row.companyId), eq(tasks.workProductId, row.workProductId), isNotNull(tasks.waitingOn), notInArray(tasks.status, ["done", "cancelled"])));
-        const task = open.find((candidate) => candidate.assigneeKind === "agent" && candidate.assigneeId);
-        if (task?.assigneeId) await tellOfFailure(row.companyId, task.id, task.assigneeId, sentence);
-      }
+    async resetStoppedPushes(now: Date = new Date()): Promise<number> {
+      const rows = await db.select().from(pullRequests).where(and(eq(pullRequests.state, "pushing"), isNull(pullRequests.lastFailure), lt(pullRequests.updatedAt, new Date(now.getTime() - PUSH_LEASE_MS))));
+      for (const row of rows) if (!running.has(row.workProductId)) await markPushStopped(row);
       if (rows.length > 0) log.warn("a restart stopped pushes", { count: rows.length });
       return rows.length;
     },
@@ -754,6 +900,7 @@ export function createPullRequestService(deps: PullRequestServiceDeps) {
       const { state: _state, note: _note, ...lists } = live;
       return {
         ...summaryOf(task.workProductId, row, noteOf(task.workProductId, row) ?? live.note),
+        previewUrlUntrusted: true as const,
         state: running.has(task.workProductId) ? "pushing" : live.state,
         comments: lists.comments,
         checks: lists.checks.map((check) => ({ ...check, untrusted: true as const })),
@@ -762,6 +909,28 @@ export function createPullRequestService(deps: PullRequestServiceDeps) {
     },
 
     wakeWaitingTask,
+
+    /** GitHub's own head, read now, for an approval. A failed read throws, and the approval is refused. */
+    async liveHeadOf(companyId: string, workProductId: string): Promise<{ headSha: string; open: boolean }> {
+      const row = await findRow(companyId, workProductId);
+      if (!row || row.number === null) return { headSha: "", open: false };
+      const repository = await repositoryOf(companyId, row.repositoryId);
+      const pull = await github.getPullRequest({ ...callOf(repository, await appOf(repository)), pullNumber: row.number });
+      return { headSha: pull.headSha, open: pull.state === "open" && !pull.merged };
+    },
+
+    /**
+     * True when this task's next step is to ask the person, and nothing has asked yet: the preview can be read, and no request
+     * waits on the person. A run that leaves the task like this did not finish, so it must not count as a run that waits on GitHub.
+     */
+    async approvalOwed(companyId: string, task: TaskRow): Promise<boolean> {
+      if (!task.repositoryId || !task.workProductId || !deps.workProducts) return false;
+      if (!(await deps.workProducts.leadsToServerStage(db, task))) return false;
+      const row = await findRow(companyId, task.workProductId);
+      if (!row || row.number === null || row.previewState === "building" || (row.state !== "draft" && row.state !== "ready")) return false;
+      const open = await findOpenApproveForTaskEffect(db, companyId, "send_out", task.id);
+      return open?.status !== "pending";
+    },
 
     /** What a person reads on the work product's page. */
     async ofWorkProduct(companyId: string, workProductId: string): Promise<PullRequestView> {

@@ -85,6 +85,26 @@ afterAll(async () => {
 });
 
 describe("migrate", () => {
+  it("0055 adds its columns to tables that hold rows, and each row keeps what it had", async () => {
+    const statements = (await readFile(join(MIGRATIONS_DIR, "0055_pull_request_review_faults.sql"), "utf8")).split("--> statement-breakpoint");
+    const [company, repository, pull] = [newId(), newId(), newId()];
+    await t.sql.begin(async (tx) => {
+      // Back to the state before this migration, with a row in each table. The foreign keys are off, because only the columns matter here.
+      await tx.unsafe(`set local session_replication_role = replica`);
+      await tx.unsafe(`alter table hindsight_os.pull_requests drop column approved_sha, drop column closed_seen_at, drop column missing_reads`);
+      await tx.unsafe(`alter table hindsight_os.repositories drop column preview_host`);
+      await tx.unsafe(`insert into hindsight_os.repositories (id, company_id, provider, owner, name, default_branch, installation_id, endpoint_id) values ('${repository}', '${company}', 'github', 'acme', 'site', 'main', '1', '${newId()}')`);
+      await tx.unsafe(`insert into hindsight_os.pull_requests (id, company_id, repository_id, work_product_id, number, state, head_sha) values ('${pull}', '${company}', '${repository}', '${newId()}', 7, 'draft', 'abc')`);
+      for (const statement of statements) await tx.unsafe(statement);
+      const [row] = await tx.unsafe(`select number, state, head_sha, approved_sha, closed_seen_at, missing_reads from hindsight_os.pull_requests where id = '${pull}'`);
+      expect(row).toEqual({ number: 7, state: "draft", head_sha: "abc", approved_sha: null, closed_seen_at: null, missing_reads: 0 });
+      const [host] = await tx.unsafe(`select name, preview_host from hindsight_os.repositories where id = '${repository}'`);
+      expect(host).toEqual({ name: "site", preview_host: null });
+      await tx.unsafe(`delete from hindsight_os.pull_requests where id = '${pull}'`);
+      await tx.unsafe(`delete from hindsight_os.repositories where id = '${repository}'`);
+    });
+  });
+
   it("creates every §5 table in schema hindsight_os", async () => {
     const rows = await t.sql<{ table_name: string }[]>`
       select table_name from information_schema.tables

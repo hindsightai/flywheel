@@ -181,7 +181,7 @@ import { createWaysToConnectService } from "./services/ways-to-connect";
 import { createConnectTasksService } from "./services/connect-tasks";
 import { createImprovementService } from "./services/improvements";
 import { createCodeDeliveryService } from "./services/code-delivery";
-import { createPullRequestService } from "./services/pull-requests";
+import { createPullRequestService, type PullRequestService } from "./services/pull-requests";
 import { createConnectionReachService } from "./services/connection-reach";
 import { createPendingConnectsService } from "./services/pending-connects";
 import { createSecretsService } from "./services/secrets";
@@ -392,11 +392,11 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // The setup service is built after the tasks. Until then a cancelled task starts no function.
   const taskSetupRef: TaskSetupSeam = { startFunctionIfNothingOwed: async () => false };
   // The work product service needs the task create path, so it is built after the tasks and fills this seam in.
-  const workProductsRef: TaskWorkProductSeam = { afterTaskDoneWithin: notBuiltYet, choiceAfterDoneWithin: notBuiltYet, wouldSendOut: notBuiltYet, sendBackWithin: notBuiltYet, serverMovesOut: notBuiltYet, previewRefusal: notBuiltYet, approvalRefusal: notBuiltYet };
+  const workProductsRef: TaskWorkProductSeam = { afterTaskDoneWithin: notBuiltYet, choiceAfterDoneWithin: notBuiltYet, wouldSendOut: notBuiltYet, sendBackWithin: notBuiltYet, serverMovesOut: notBuiltYet, previewRefusal: notBuiltYet, approvalRefusal: notBuiltYet, leadsToServerStage: notBuiltYet, recordApprovalWithin: notBuiltYet };
   const tasks = createTaskService({ db: deps.db, log: deps.log, tenancy: slots.TENANCY, blockers, governance, wakes, memory, channels: channelsRef, holds: holdsRef, setup: taskSetupRef, workProducts: workProductsRef });
   // Work products carry the stage. Entering a stage opens a task through the task create path.
   const workProducts = createWorkProductService({ db: deps.db, log: deps.log, tasks, memory, instanceDir: config.instanceDir });
-  Object.assign(workProductsRef, { afterTaskDoneWithin: workProducts.afterTaskDoneWithin, choiceAfterDoneWithin: workProducts.choiceAfterDoneWithin, wouldSendOut: workProducts.wouldSendOut, sendBackWithin: workProducts.sendBackWithin, serverMovesOut: workProducts.serverMovesOut, previewRefusal: workProducts.previewRefusal, approvalRefusal: workProducts.approvalRefusal });
+  Object.assign(workProductsRef, { afterTaskDoneWithin: workProducts.afterTaskDoneWithin, choiceAfterDoneWithin: workProducts.choiceAfterDoneWithin, wouldSendOut: workProducts.wouldSendOut, sendBackWithin: workProducts.sendBackWithin, serverMovesOut: workProducts.serverMovesOut, previewRefusal: workProducts.previewRefusal, approvalRefusal: workProducts.approvalRefusal, leadsToServerStage: workProducts.leadsToServerStage, recordApprovalWithin: workProducts.recordApprovalWithin });
   tasksRef.current = tasks;
   /**
    * Recurring work, and the clock or the webhook that starts it.
@@ -419,7 +419,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const requestEffectsRef: RequestEffectsSeam = { settleRequestWithin: notBuiltYet };
   // Task 3.16: a held tool call is decided by the tool layer, which is built further down.
   const heldCallsRef: HeldCallSeam = { decide: notBuiltYet };
-  const interactions = createInteractionService({ db: deps.db, log: deps.log, wakes, tasks, governance, setup: setupSeam, effects: requestEffectsRef, toolCalls: heldCallsRef, memory });
+  // The pull request service is built after this one. An approval on a preview reads GitHub through it.
+  const previewHeadRef = { liveHeadOf: notBuiltYet as PullRequestService["liveHeadOf"] };
+  const interactions = createInteractionService({ db: deps.db, log: deps.log, wakes, tasks, governance, setup: setupSeam, effects: requestEffectsRef, toolCalls: heldCallsRef, memory, previewHead: previewHeadRef });
   // The bank's reflect mission follows the organization's mission document.
   const documents = createDocumentService({ db: deps.db, log: deps.log, memory, onOrganizationMission: (companyId) => companies.syncBankMission(companyId) });
   // Part 3: the requests an install makes of the person, and the start of a function when the last is answered.
@@ -597,6 +599,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const engineerSkillRef: Parameters<typeof createCodeDeliveryService>[0]["skills"] = { installForAgentsWithin: notBuiltYet };
   const pullRequests = createPullRequestService({ db: deps.db, log: deps.log, github, secrets, environments, wakes, comments: tasks, workProducts, instanceDir: config.instanceDir, ...(deps.repositoryUrl ? { repositoryUrl: deps.repositoryUrl } : {}) });
   pullRequestsRef.closeForFunctions = pullRequests.closeForFunctions;
+  previewHeadRef.liveHeadOf = pullRequests.liveHeadOf;
   // A person picks a repository for a delivery. The server hires the engineer and adds the stages.
   const codeDelivery = createCodeDeliveryService({ db: deps.db, log: deps.log, github, secrets, agents, pipelines, skills: engineerSkillRef });
   // Part 1: ways to do better, and the lead's suggest_connection.

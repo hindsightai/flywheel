@@ -613,6 +613,16 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       return step !== null && (step.next.advancedByServer || (step.type.isDeliverable && isTerminal(step.graph, step.next)));
     },
 
+    /** True when this task's done moves the work product into a stage with `advancedByServer`, so a person must approve it on its preview first. */
+    async leadsToServerStage(tx: Executor, task: Pick<TaskRow, "id" | "companyId" | "workProductId">): Promise<boolean> {
+      return (await nextAfterDone(tx, task))?.next.advancedByServer === true;
+    },
+
+    /** The commit a person approved on this task's work product. A later commit shows on the card. */
+    async recordApprovalWithin(tx: Executor, task: Pick<TaskRow, "companyId" | "workProductId">, commit: string): Promise<void> {
+      if (task.workProductId) await repo.setApprovedCommit(tx, task.companyId, task.workProductId, commit);
+    },
+
     /** True when this task belongs to a stage with `advancedByServer`, so no done can close it. */
     async serverMovesOut(tx: Executor, task: Pick<TaskRow, "companyId" | "workProductStageId">): Promise<boolean> {
       if (!task.workProductStageId) return false;
@@ -663,7 +673,8 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       const step = await nextAfterDone(tx, task);
       if (!step?.next.advancedByServer) return null;
       const pull = await repo.pullRequestOfWorkProduct(tx, task.companyId, step.workProduct.id);
-      if (pull?.previewState === "ready" && pull.previewUrl) return `Open the finished work: ${pull.previewUrl}${pull.previewPath ?? ""}`;
+      // A host names the preview address, and an agent reads this sentence. So the address stays on the person's card.
+      if (pull?.previewState === "ready" && pull.previewUrl) return "This request opens the finished work.";
       return `This work has no preview. Read the pull request: ${pull?.url ?? "no address yet"}`;
     },
 

@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
-import { agents, chatEndpoints, newId, repositories, tasks, toolApplications, toolConnections } from "@hindsight-os/db";
+import { agents, chatEndpoints, chatExternalPrincipals, chatIdentityLinks, newId, repositories, tasks, toolApplications, toolConnections } from "@hindsight-os/db";
 import { prepareClone, type RepositoryRef } from "../services/code-workspaces";
 import { aWorkProduct, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType } from "./fixtures";
 import type { TestContext } from "./harness";
@@ -56,6 +56,14 @@ export async function aCodeRepository(ctx: TestContext, companyId: string, agent
 }
 
 export type CodeRepository = Awaited<ReturnType<typeof aCodeRepository>>;
+
+/** A GitHub person linked to the operator on the App's channel. Only such a person's words reach the engineer. */
+export async function linkGithubPerson(ctx: TestContext, companyId: string, repository: Pick<CodeRepository, "installationId" | "endpointId">, githubId: string, login: string): Promise<void> {
+  const principalId = newId();
+  const now = new Date();
+  await ctx.db.insert(chatExternalPrincipals).values({ id: principalId, companyId, provider: "github", providerAccountId: repository.installationId, externalId: githubId, kind: "user", handle: login, isBot: false, lastSeenAt: now });
+  await ctx.db.insert(chatIdentityLinks).values({ id: newId(), companyId, endpointId: repository.endpointId, principalId, userId: ctx.operator.id, status: "linked", confirmedAt: now, updatedAt: now });
+}
 
 /** The repository on a task, for a test with no delivery. With a delivery, the server does this when a stage opens a task. */
 export async function nameRepository(ctx: TestContext, taskId: string, repositoryId: string | null): Promise<void> {

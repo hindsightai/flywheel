@@ -49,7 +49,7 @@ type RepositoryRow = typeof repositories.$inferSelect;
 const present = (deliveryKey: string, kind: string, repository: RepositoryRow | null, isProtected: boolean | null = null): FunctionDelivery => ({
   deliveryKey,
   kind,
-  repository: repository ? { id: repository.id, owner: repository.owner, name: repository.name, defaultBranch: repository.defaultBranch } : null,
+  repository: repository ? { id: repository.id, owner: repository.owner, name: repository.name, defaultBranch: repository.defaultBranch, previewHost: repository.previewHost } : null,
   protected: isProtected,
 });
 
@@ -91,8 +91,9 @@ export function createCodeDeliveryService(deps: CodeDeliveryDeps) {
       return await github.readRepository({ ...reach, owner, repo: name });
     } catch (err) {
       if (err instanceof ConflictError) throw err;
-      if (githubCredentialRejected(err)) throw new ConflictError(say.noCode, { code: "app_cannot_change_code" });
+      // GitHub answers 404 for a repository the App cannot reach. So 404 comes first, because the check below also counts it.
       if (err instanceof GithubApiError && err.status === 404) throw new ValidationError(say.noReach(full), { field: "name" });
+      if (githubCredentialRejected(err)) throw new ConflictError(say.noCode, { code: "app_cannot_change_code" });
       log.warn("a repository read failed", { full, status: err instanceof GithubApiError ? err.status : null });
       throw new ConflictError(say.unreachable, { code: "github_unavailable" });
     }

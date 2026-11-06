@@ -108,7 +108,7 @@ export function createFakeGithub() {
       failing(createFailure);
       if (pulls.some((pull) => pull.head === head && pull.state === "open")) throw new GithubApiError(422, "http_422");
       const number = nextPull++;
-      const pull: FakePull = { number, url: `https://github.com/${owner}/${repo}/pull/${number}`, nodeId: `PR_${number}`, state: "open", merged: false, draft: true, headSha: "fake-head", owner, repo, head, base, title, body };
+      const pull: FakePull = { number, url: `https://github.com/${owner}/${repo}/pull/${number}`, nodeId: `PR_${number}`, state: "open", merged: false, draft: true, headSha: "fake-head", baseRef: base, owner, repo, head, base, title, body };
       pulls.push(pull);
       return pull;
     },

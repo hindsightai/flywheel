@@ -82,6 +82,26 @@ describe("a run that opened a pull request", () => {
     expect(await taskRow()).toMatchObject({ blockedReasonCode: null, waitingOn: "The pull request on GitHub" });
   });
 
+  it("M6: a woken run that ends with no done, when the preview is ready, is no_progress, so the task cannot wait for ever", async () => {
+    await ctx.db.update(pipelineStages).set({ advancedByServer: true }).where(eq(pipelineStages.id, setup.stages.get("later")!));
+    await ctx.db.update(tasks).set({ waitingOn: "The pull request on GitHub", waitingSince: new Date() }).where(eq(tasks.id, setup.task.id));
+    await ctx.db.insert(pullRequests).values({ id: newId(), companyId: setup.company.id, repositoryId: repository.id, workProductId: setup.workProduct.id, number: 7, url: "https://github.com/acme/site/pull/7", state: "draft", lastPushedSha: "abc", headSha: "abc", previewState: "ready", previewUrl: "https://site.example.test/" });
+    ctx.fakeAdapter.behave({ script: [] });
+    await drive();
+    expect(await lastRun(ctx, setup.company.id)).toMatchObject({ outcome: "no_progress" });
+    const wakes = await wakesFor(ctx, setup.company.id, setup.engineer.id);
+    expect(wakes.filter((wake) => wake.reason === "continuation")).toHaveLength(1);
+  });
+
+  it("M6: a run that ends while the preview builds keeps waiting", async () => {
+    await ctx.db.update(pipelineStages).set({ advancedByServer: true }).where(eq(pipelineStages.id, setup.stages.get("later")!));
+    await ctx.db.update(tasks).set({ waitingOn: "The pull request on GitHub", waitingSince: new Date() }).where(eq(tasks.id, setup.task.id));
+    await ctx.db.insert(pullRequests).values({ id: newId(), companyId: setup.company.id, repositoryId: repository.id, workProductId: setup.workProduct.id, number: 7, url: "https://github.com/acme/site/pull/7", state: "draft", lastPushedSha: "abc", headSha: "abc", previewState: "building" });
+    ctx.fakeAdapter.behave({ script: [] });
+    await drive();
+    expect(await lastRun(ctx, setup.company.id)).toMatchObject({ outcome: "advanced" });
+  });
+
   it("a run that does nothing on a task with a repository and no waiting party still gets its continuation", async () => {
     ctx.fakeAdapter.behave({ script: [{ method: "GET" as const, path: `/api/v1/agents/me/pull-requests/${setup.task.id}` }] });
     await drive();
@@ -111,6 +131,7 @@ describe("a stage the server moves a work product out of", () => {
     await ctx.db.insert(pullRequests).values({ id: newId(), companyId: setup.company.id, repositoryId: repository.id, workProductId: setup.workProduct.id, number: 7, url: "https://github.com/acme/site/pull/7", state: "draft" });
     const before = (await wakesFor(ctx, setup.company.id, setup.engineer.id)).length;
     const outcome = await ctx.db.transaction((tx) => ctx.services.workProducts.moveWithin(tx, { companyId: setup.company.id, workProductId: setup.workProduct.id, toStageId: setup.stages.get("later")!, by: { kind: "user", id: ctx.operator.id }, note: null }));
+    await nameRepository(ctx, outcome.openedTask!.id, repository.id);
     return { task: outcome.openedTask!, before };
   };
 

@@ -38,7 +38,9 @@ export interface InteractionServiceDeps {
    * `createWithin` and not `create`: the suggested tasks the operator ticked must commit with the accept. A held
    * tool call or hire gets a task of its own, and its decision closes that task with `doneWithin` or `cancelWithin`.
    */
-  tasks: Pick<TaskService, "createWithin" | "doneWithin" | "cancelWithin" | "unblockStatus" | "reworkWithin" | "reworkerOf" | "sendBackWithin" | "approvalRefusalWithin">;
+  tasks: Pick<TaskService, "createWithin" | "doneWithin" | "cancelWithin" | "unblockStatus" | "reworkWithin" | "reworkerOf" | "sendBackWithin" | "approvalRefusalWithin" | "reviewRefusalWithin" | "recordPreviewApprovalWithin">;
+  /** Reads GitHub for a pull request's live head. The pull request service is built later, so `app.ts` binds this. */
+  previewHead?: { liveHeadOf(companyId: string, workProductId: string): Promise<{ headSha: string; open: boolean }> } | undefined;
   governance: GovernanceBlockers;
   /**
    * Part 3: an answer to a setup request closes its task and may start the function. The setup service is built
@@ -429,11 +431,21 @@ export function createInteractionService(deps: InteractionServiceDeps) {
    *
    * A held tool call goes to the tool layer whole, which checks the signature and makes the call.
    */
-  async function decideApprove(companyId: string, id: string, next: ApprovalDecision, note: string, by: Actor, options: { onlyIfPending?: boolean; rememberForThisTool?: boolean } = {}): Promise<TaskInteraction | null> {
+  async function decideApprove(companyId: string, id: string, next: ApprovalDecision, note: string, by: Actor, options: { onlyIfPending?: boolean; rememberForThisTool?: boolean; shownCommit?: string | undefined } = {}): Promise<TaskInteraction | null> {
     const found = await repo.findInteraction(db, companyId, id);
     if (!found) throw new NotFoundError("Interaction not found", { interactionId: id });
     if (found.kind !== "approve") throw new ConflictError("Only a request to approve takes this answer.", { code: "not_an_approve_request" });
     const held = (found.payload as unknown as ApprovePayload).effect;
+    // GitHub holds the truth about the page. A slow call holds no lock here, and the check against the request comes under the lock below.
+    const previewOf = (found.payload as unknown as ApprovePayload).previewWorkProductId;
+    let liveHead: { headSha: string; open: boolean } | null = null;
+    if (next === "approved" && previewOf) {
+      try {
+        liveHead = deps.previewHead ? await deps.previewHead.liveHeadOf(companyId, previewOf) : null;
+      } catch {
+        throw new ConflictError("GitHub did not answer, so the server cannot say which page you approve. Try again in a minute.", { code: "preview_changed", interactionId: id });
+      }
+    }
     if (held?.kind === "run_tool_call" || held?.kind === "hire_agent") {
       if (next === "revision_requested") throw new ConflictError("This request can only be approved or refused. Write a comment on the task to ask for something else.", { code: "no_change_here" });
     }
@@ -456,8 +468,19 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       if (next === "approved" && payload.effect?.kind === "send_out") {
         const refusal = await deps.tasks.approvalRefusalWithin(tx, companyId, payload.effect.taskId, payload.previewCommit ?? null);
         if (refusal) throw new ConflictError(refusal, { code: "preview_changed", interactionId: id });
+        if (payload.previewWorkProductId) {
+          // The person saw one page. A later done can write another page on this request while the card is open.
+          if (options.shownCommit !== payload.previewCommit) throw new ConflictError("The page changed after you opened this request. Open the finished page again, then approve.", { code: "preview_changed", interactionId: id });
+          if (liveHead && (!liveHead.open || liveHead.headSha !== payload.previewCommit)) throw new ConflictError("The branch on GitHub holds another commit now, or the pull request is closed. The engineer asks you again when the new preview is ready.", { code: "preview_changed", interactionId: id });
+        }
+      }
+      // A request made before this rule, or by a path this rule did not see, must not close work that needs its own approval.
+      if (next === "approved" && payload.effect?.kind === "complete_task") {
+        const refusal = await deps.tasks.reviewRefusalWithin(tx, companyId, payload.effect.taskId);
+        if (refusal) throw new ConflictError("This work needs the approval on its preview, or a merge. A review cannot close it.", { code: "review_not_here", interactionId: id });
       }
       const settled = await deps.effects.settleRequestWithin(tx, companyId, { id, effect: payload.effect ?? null, ruleId: payload.ruleId ?? null, action: actionOf(payload), note: note || null }, next, by);
+      if (next === "approved" && settled.effectState === "done" && payload.effect?.kind === "send_out" && payload.previewCommit) await deps.tasks.recordPreviewApprovalWithin(tx, companyId, payload.effect.taskId, payload.previewCommit);
       const status = next === "approved" ? "accepted" : next === "rejected" ? "rejected" : "change_requested";
       const result = { ...(note ? { note } : {}), effectState: settled.effectState, effectError: settled.effectError };
       // A change asked waits on the agent. The wake below carries the note, so nothing is owed a delivery.
@@ -644,7 +667,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       return resolve(companyId, id, "rejected", { reason: input.reason }, by);
     },
     async accept(companyId: string, id: string, input: InteractionAccept, by: Actor): Promise<TaskInteraction> {
-      if ((await repo.findInteraction(db, companyId, id))?.kind === "approve") return (await decideApprove(companyId, id, "approved", input.note ?? "", by, { rememberForThisTool: input.rememberForThisTool === true }))!;
+      if ((await repo.findInteraction(db, companyId, id))?.kind === "approve") return (await decideApprove(companyId, id, "approved", input.note ?? "", by, { rememberForThisTool: input.rememberForThisTool === true, shownCommit: input.previewCommit }))!;
       return resolve(
         companyId,
         id,

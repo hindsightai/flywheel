@@ -43,6 +43,8 @@ export const PullRequestSummary = z
     lastPushedSha: z.string().nullable(),
     /** The tip of the branch on GitHub, as the server last read it. */
     headSha: z.string().nullable(),
+    /** The commit a person approved, or null before an approval. */
+    approvedSha: z.string().nullable(),
     previewState: PreviewState.nullable(),
     previewUrl: z.string().nullable(),
     previewPath: z.string().nullable(),
@@ -84,6 +86,8 @@ export type PullRequestComment = z.infer<typeof PullRequestComment>;
 
 /** What get_pull_request answers. Anybody with access to the repository can name a check or a status, so those names are data too. */
 export const AgentPullRequest = PullRequestSummary.extend({
+  /** A host names the preview address, so it is data for the agent too. */
+  previewUrlUntrusted: z.literal(true),
   checks: z.array(z.object({ name: z.string(), status: z.string(), conclusion: z.string().nullable(), untrusted: z.literal(true) })),
   statuses: z.array(z.object({ context: z.string(), state: z.string(), untrusted: z.literal(true) })),
   comments: z.array(PullRequestComment),
