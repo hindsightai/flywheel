@@ -173,8 +173,8 @@ The server does this, under the mirror's lock:
 token to whatever they hold. The temporary repository reads the mirror's objects and nothing else from it: no config and no
 hooks. The bundle step runs in the clone and the mirror's own fetch runs in the mirror, and neither has the token.
 
-**What this gives.** A working agent has no token and no way to merge, and it can push only its own branch. Section 9 says
-what this does not stop.
+**What this gives.** The product gives a working agent no token and no way to merge, and only its own branch is pushed. A planted
+config does not redirect the token. Section 9 says what this does not stop.
 
 **Reading the result.** A second tool, `get_pull_request`, returns the state, the check results, the review comments and the
 preview URL.
@@ -301,9 +301,15 @@ instruction, and the engineer has a shell with network. That shell runs as the s
 - read `HOS_API_KEY` and the harness's secrets from its own environment (`executor.ts:174-178`), and send them out over the
   network. `webAccess` off does not stop `curl`.
 - write to the mirror.
+- take the token during a push. A review on 2026-11-05 did this in 10 of 10 tries: a process of the same user edits the temporary
+  repository's config while the push runs. `ps` also shows a running git's environment, which holds the token. The temporary
+  directory's mode does not stop the same user.
+
+No code in the server can stop these, because the agent and the server are one OS user. Only a separate OS user or a sandbox can.
 
 Two things stand between that and harm. GitHub's branch protection stops a merge to the default branch, and a person reviews
-the pull request. The setup says when the default branch has no protection rule.
+the pull request. The setup says when the default branch has no protection rule. "Never over a person's commit" means the commit stays in the
+history. A later agent commit can still undo its content, as any commit can.
 
 This is acceptable on Chris's own VM with one organization. It is not acceptable with several organizations on one server. The
 cloud needs the sandbox driver or a separate OS user for this feature, and it needs the agent's environment reduced to what a
@@ -312,6 +318,11 @@ build needs.
 **A build can have side effects.** A site's scripts run with the agent's build. The marketing site's `postbuild` runs
 `scripts/ping-indexnow.mjs`, which skips itself unless `INDEXNOW_API_KEY` is set. That key lives in Vercel, and the run does not
 get it. Other sites may differ, so the `changing-a-repository` skill tells the agent to read a build's scripts before it runs them.
+
+**A sandbox is only as strong as the server's git.** Codex's sandbox can write the task's git directory, and the server later runs git
+there. A review ran code outside the sandbox this way, through a clone's config and hooks. The server's git turns hooks and
+the file monitor off, but a config such as `extensions.partialClone` also ran code. So Codex's sandbox is not a boundary until
+Task I1 checks the clone's config against an allow-list.
 
 **The repository's own files run.** `--setting-sources project` loads the repository's settings and hooks. An agent's pull
 request can change those files, so a reviewer must read such a change.

@@ -850,6 +850,7 @@ Do this after Part H. OpenCode follows the same steps when its adapter exists.
 - Test: `apps/server/src/adapters/codex-local/args.test.ts`
 
 - [ ] **Step 1: Prove it on Linux first.** On the VM, run the check in Task A2, Step 4 with `codex exec`, in a clone with `--separate-git-dir`, and with that directory in `sandbox_workspace_write.writable_roots`. If the commit fails, stop and report.
+- [ ] **Step 1a: Close the sandbox gap.** Before the server runs git in a clone, it reads `git config --local --list` from the file, and refuses any key outside an allow-list (`user.*`, `core.bare`, `core.repositoryformatversion`, `core.filemode`, `core.worktree`, `core.ignorecase`, `core.precomposeunicode`, `core.logallrefupdates`, `remote.origin.url`, `remote.origin.pushurl`, `remote.origin.fetch`, `branch.*`). A review ran code outside the sandbox through `remote.origin.uploadpack` and `extensions.partialClone`. Test both. Also refuse a `hooks` directory holding an executable file.
 - [ ] **Step 2:** Write failing tests. With `codeAccess`, the arguments have `-s workspace-write`, `network_access=true` and the git directory in `writable_roots`. The git directory is `dirname(cwd)/git`.
 - [ ] **Step 3:** Add a control for web access. `codex-local` never reads `webAccess` today, and `agent-abilities.ts:49` reports `readsWeb: true`. Read the installed CLI's help for the setting. If there is none, write that down in the spec, and leave the risk in section 9 named for Codex.
 - [ ] **Step 4:** Add the kind to `CODING_HARNESS_KINDS`. Set `coding: true`. Run the contract suite.
@@ -861,5 +862,5 @@ Do this after Part H. OpenCode follows the same steps when its adapter exists.
 
 - GitLab and Bitbucket.
 - Sandbox drivers. They wait on the test of 2026-11-09. Until then, Task B3 refuses them with a sentence.
-- A separate OS user for runs on the `local` driver. Section 9 of the spec says this is required before several organizations share a server.
+- A separate OS user for runs on the `local` driver. Section 9 of the spec says this is required before several organizations share a server, and a review proved a same-user agent can take the token during a push.
 - Screenshots for a site with no preview.
