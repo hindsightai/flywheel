@@ -4,7 +4,8 @@ import { cn } from "../lib/utils";
 
 // Kit three-layer rule: background at 10% opacity, border at 20%, text at full color.
 const badgeVariants = cva(
-  "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium leading-4",
+  // `w-fit`: a flex column stretches its children, and a badge keeps the width of its words.
+  "inline-flex w-fit items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium leading-4",
   {
     variants: {
       variant: {
