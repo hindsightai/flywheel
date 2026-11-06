@@ -2,7 +2,7 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
   pull_request:
 
 permissions:
@@ -49,7 +49,7 @@ jobs:
     # The install a stranger would do: `npm pack` the published package, install that tarball into an empty
     # directory, and drive it from nothing to a first completed run. No Postgres service and no coding agent on the
     # runner — the installer brings its own database, memory is simulated, and agents run on the fake harness.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')
     needs: check
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -62,7 +62,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      - run: node scripts/verify-install.mjs --home "$RUNNER_TEMP/hindsight-os-verify" --keep
+      - run: node scripts/verify-install.mjs --home "$RUNNER_TEMP/hindsight-os-verify" --keep --managed
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -73,7 +73,7 @@ jobs:
   e2e:
     # Spec §11: the Playwright flow runs on main. Hindsight itself is not started here (see the phase 6 plan's
     # decisions): provisioning is simulated with HOS_HINDSIGHT_MODE=fake; the real-Hindsight run is local.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')
     needs: check
     runs-on: ubuntu-latest
     timeout-minutes: 25
