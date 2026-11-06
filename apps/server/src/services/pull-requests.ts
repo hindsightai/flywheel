@@ -129,6 +129,7 @@ const fromGithub = (text: string): string => text.replaceAll("\u0000", "").slice
  * can carry words. What goes on is the parsed form.
  */
 export const webAddress = (url: string | null): string | null => {
+  // eslint-disable-next-line no-control-regex -- this check exists to refuse control characters.
   if (!url || url.length > PREVIEW_ADDRESS_MAX || /[\u0000-\u0020\u007f]/.test(url)) return null;
   try {
     const parsed = new URL(url);

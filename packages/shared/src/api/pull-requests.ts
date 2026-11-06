@@ -8,8 +8,10 @@ export const PreviewState = z.enum(["building", "ready", "none"]);
 export type PreviewState = z.infer<typeof PreviewState>;
 
 /** Control characters have no place in a title or a path. A NUL also fails in the database. */
+// eslint-disable-next-line no-control-regex -- this check exists to refuse control characters.
 const hasControl = (text: string): boolean => /[\u0000-\u001f\u007f]/.test(text);
 /** A body keeps its line ends and tabs. */
+// eslint-disable-next-line no-control-regex -- this check exists to refuse control characters.
 const hasBodyControl = (text: string): boolean => /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(text);
 
 /** A path on the site. A preview address is joined to it, so it can never name another host. */

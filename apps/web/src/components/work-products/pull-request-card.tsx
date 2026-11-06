@@ -11,6 +11,7 @@ import { usePullRequest } from "@/lib/api/pull-requests";
 
 /** Text from GitHub becomes a link, so only a plain web address goes through. The server checks this too. */
 const webAddress = (url: string | null): string | null => {
+  // eslint-disable-next-line no-control-regex -- this check exists to refuse control characters.
   if (!url || /[\u0000-\u0020\u007f]/.test(url)) return null;
   try {
     const parsed = new URL(url);

@@ -1,3 +1,4 @@
+import type * as CodeWorkspaces from "../services/code-workspaces";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,7 +12,7 @@ import { createTestContext, type TestContext } from "../test/harness";
 const afterPrepare = vi.hoisted(() => ({ run: async (): Promise<void> => undefined }));
 
 vi.mock("../services/code-workspaces", async (original) => {
-  const real = await original<typeof import("../services/code-workspaces")>();
+  const real = await original<typeof CodeWorkspaces>();
   return {
     ...real,
     prepareClone: async (input: Parameters<typeof real.prepareClone>[0]) => {

@@ -81,7 +81,7 @@ describe("the shipped skills", () => {
     });
 
     it("supplies no answer an agent can copy, and names no domain", () => {
-      expect(body()).not.toMatch(/\`\`\`|example|for instance|such as|e\.g\.|https?:/im);
+      expect(body()).not.toMatch(/```|example|for instance|such as|e\.g\.|https?:/im);
       expect(body()).not.toMatch(/\b(video|profile|subscribers|followers|article|blog|seo|keyword|marketing|vercel|netlify)\b/i);
     });
 
