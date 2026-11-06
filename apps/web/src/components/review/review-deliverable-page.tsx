@@ -7,6 +7,7 @@ import { ApprovePayload, TaskIdentifier, type Actor, type Artifact, type Documen
 import { Button, RelativeTime, SectionLabel, Textarea } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useDocument, useRevisions } from "@/lib/api/documents";
+import { useApiErrorMessage } from "@/lib/api/errors";
 import { useAcceptInteraction, useRequestChange, useTaskInteractions } from "@/lib/api/interactions";
 import { useUserDirectory } from "@/lib/api/people";
 import { useSolution } from "@/lib/api/solutions";
@@ -18,7 +19,7 @@ import { reviewsItsOutput } from "@/lib/traits";
 import { useActorLabel } from "@/components/actor-chip";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
-import { PreviewLead, usePreviewGate } from "@/components/work-products/pull-request-card";
+import { BlockedRequest, PreviewLead, usePreviewGate } from "@/components/work-products/pull-request-card";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { functionHref } from "@/components/nav-items";
@@ -140,7 +141,9 @@ export function ReviewDeliverablePage({ taskId }: { taskId: string }) {
   };
   const approve = useAcceptInteraction(company.id);
   const revise = useRequestChange(company.id);
-  const gate = usePreviewGate(company.id, ApprovePayload.safeParse(held?.payload).data ?? null);
+  const parsedHold = ApprovePayload.safeParse(held?.payload);
+  const errorMessage = useApiErrorMessage();
+  const gate = usePreviewGate(company.id, parsedHold.data ?? null, { unreadable: held !== null && !parsedHold.success });
 
   if (item.isPending || workPending) {
     return (
@@ -196,6 +199,12 @@ export function ReviewDeliverablePage({ taskId }: { taskId: string }) {
         <section className="rounded-lg border border-border bg-card p-4">
           <PreviewLead pull={gate.pull} block={gate.block} />
         </section>
+      ) : null}
+      {step && !parsedHold.success ? <BlockedRequest /> : null}
+      {gate.applies && approve.error ? (
+        <p role="alert" className="text-[13px] text-danger">
+          {errorMessage(approve.error)}
+        </p>
       ) : null}
 
       {/* A video keeps its narrow player. A written deliverable takes the wide column: it is what the person reads. */}
@@ -278,7 +287,7 @@ export function ReviewDeliverablePage({ taskId }: { taskId: string }) {
             ) : (
               <>
                 <div className="flex flex-wrap gap-2">
-                  <Button disabled={busy || gate.block !== null} onClick={() => approve.mutate({ interactionId: step.id, body: {} })}>
+                  <Button disabled={busy || gate.block !== null} onClick={() => approve.mutate({ interactionId: step.id, body: gate.accept })}>
                     {type?.completedBy && !gate.applies ? t("approveAnd", { act: type.completedBy }) : t("approve")}
                   </Button>
                   <Button variant="outline" disabled={busy} onClick={() => setAsking((shown) => !shown)}>

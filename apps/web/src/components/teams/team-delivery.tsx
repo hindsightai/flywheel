@@ -139,6 +139,7 @@ function Delivery({ fn, delivery, slot, label, leadAgentId }: { fn: BusinessFunc
       <div className="flex flex-col gap-2">
         <p className="text-[13px] text-foreground">{t("picked", { repository: `${owner}/${name}`, branch: defaultBranch })}</p>
         <p className="text-[12.5px] text-muted-foreground">{t("cannotChange")}</p>
+        {delivery.repository.previewHost ? <p className="text-[12.5px] text-muted-foreground">{t("previewHost", { host: delivery.repository.previewHost })}</p> : null}
         {delivery.protected === false ? <NoProtection branch={defaultBranch} /> : null}
       </div>
     );

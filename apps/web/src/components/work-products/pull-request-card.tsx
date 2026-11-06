@@ -1,21 +1,31 @@
 "use client";
 
+import { useEffect } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { ExternalLink, GitPullRequest } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { ApprovePayload, PullRequestState, PullRequestView } from "@hindsight-os/shared";
 import { Badge, Button, SectionLabel } from "@hindsight-os/ui";
+import { queryKeys } from "@/lib/api/keys";
 import { usePullRequest } from "@/lib/api/pull-requests";
 
-/** Text from GitHub becomes a link, so only a web address goes through. The server checks this too. */
+/** Text from GitHub becomes a link, so only a plain web address goes through. The server checks this too. */
 const webAddress = (url: string | null): string | null => {
-  if (!url) return null;
+  if (!url || /[\u0000-\u0020\u007f]/.test(url)) return null;
   try {
-    const { protocol } = new URL(url);
-    return protocol === "https:" || protocol === "http:" ? url : null;
+    const parsed = new URL(url);
+    if ((parsed.protocol !== "https:" && parsed.protocol !== "http:") || parsed.username || parsed.password) return null;
+    return url;
   } catch {
     return null;
   }
 };
+
+/** The host a person's browser opens. The person sees it before the click, because a host of the repository names the address. */
+const hostOf = (href: string): string => new URL(href).host;
+
+/** The commit a person sees now. */
+const headOf = (pull: Pick<PullRequestView, "headSha" | "lastPushedSha">): string | null => pull.headSha ?? pull.lastPushedSha;
 
 /** The preview address plus the path of the page a person must see. Null until the preview of the newest commit is ready. */
 export function finishedPageHref(pull: Pick<PullRequestView, "previewState" | "previewUrl" | "previewPath">): string | null {
@@ -43,26 +53,45 @@ function OutLink({ href, children, primary = false }: { href: string; children: 
   );
 }
 
-export type ApproveBlock = "building" | "pushing" | "changed" | "failed" | "closed";
+export type ApproveBlock = "building" | "pushing" | "changed" | "failed" | "closed" | "unreadable";
 
 /** Why a person cannot approve this request now, or null. The server refuses the same cases. This only says so before the click. */
 export function approveBlockOf(pull: PullRequestView, previewCommit: string | undefined): ApproveBlock | null {
   if (pull.state === "pushing") return "pushing";
   if (pull.state === "merged" || pull.state === "closed" || pull.number === null) return "closed";
   if (pull.previewState === "building") return pull.previewFailed ? "failed" : "building";
-  const head = pull.headSha ?? pull.lastPushedSha;
-  return previewCommit !== undefined && head !== previewCommit ? "changed" : null;
+  return previewCommit !== undefined && headOf(pull) !== previewCommit ? "changed" : null;
 }
 
 /**
  * What an approval on a preview needs. A request with no preview, such as any request of a function with no repository, gets
  * `applies: false`, and the card stays as it is.
  */
-export function usePreviewGate(companyId: string, payload: ApprovePayload | null) {
+export function usePreviewGate(companyId: string, payload: ApprovePayload | null, options: { unreadable?: boolean } = {}) {
   const workProductId = payload?.previewWorkProductId ?? null;
-  const query = usePullRequest(companyId, workProductId);
+  const query = usePullRequest(companyId, workProductId, { live: true });
   const pull = query.data ?? null;
-  return { applies: workProductId !== null, pull, block: pull ? approveBlockOf(pull, payload?.previewCommit) : workProductId !== null && query.isPending ? ("building" as const) : null };
+  const client = useQueryClient();
+  const taskId = payload?.effect?.kind === "send_out" ? payload.effect.taskId : null;
+  const seen = pull ? headOf(pull) : null;
+  // A later done writes a new commit on the request. This card then reads the request again, so it can show the new page.
+  useEffect(() => {
+    if (taskId && seen && seen !== payload?.previewCommit) void client.invalidateQueries({ queryKey: queryKeys.interactions(companyId, taskId) });
+  }, [client, companyId, taskId, seen, payload?.previewCommit]);
+  const block: ApproveBlock | null = options.unreadable ? "unreadable" : pull ? approveBlockOf(pull, payload?.previewCommit) : workProductId !== null ? "building" : null;
+  /** What the Approve button sends. The server refuses an approval of a commit the person did not see. */
+  const accept = pull && seen ? { previewCommit: seen } : {};
+  return { applies: workProductId !== null, pull, block, accept };
+}
+
+/** A person cannot act on a request the page cannot read. An approval with no link and no block would approve the unknown. */
+export function BlockedRequest() {
+  const t = useTranslations("pullRequest");
+  return (
+    <p role="status" className="text-[13px] text-warning">
+      {t("approveBlocked.unreadable")}
+    </p>
+  );
 }
 
 /** The first thing a person reads on an approval: the finished page, or why it cannot be opened. */
@@ -77,7 +106,7 @@ export function PreviewLead({ pull, block }: { pull: PullRequestView | null; blo
           <OutLink href={href} primary>
             {t("openFinishedPage")}
           </OutLink>
-          <p className="text-[12px] text-muted-foreground">{t("opensInNewTab")}</p>
+          <p className="text-[12px] text-muted-foreground">{t("opensInNewTab", { host: hostOf(href) })}</p>
         </>
       ) : pull.previewState === "none" ? (
         <>
@@ -114,6 +143,7 @@ export function PullRequestCard({ companyId, workProductId }: { companyId: strin
   const finished = pull.state === "merged" || pull.state === "closed";
   const state = pull.state ?? "pushing";
   const href = finished ? null : finishedPageHref(pull);
+  const changedSinceApproval = !finished && pull.approvedSha !== null && headOf(pull) !== pull.approvedSha;
   const checks = [...pull.checks.map((check) => ({ name: check.name, result: resultOf(check.status === "completed" ? check.conclusion : null) })), ...pull.statuses.map((status) => ({ name: status.context, result: resultOf(status.state === "pending" ? null : status.state) }))];
 
   return (
@@ -132,6 +162,14 @@ export function PullRequestCard({ companyId, workProductId }: { companyId: strin
         <p role="status" className="text-[13px] text-warning">
           {pull.note}
         </p>
+      ) : null}
+
+      {changedSinceApproval ? (
+        <div data-testid="changed-since-approval" className="flex flex-col gap-1 rounded-md border border-warning/40 bg-warning/5 p-3">
+          <p className="text-[13px] font-medium text-warning">{t("changedSinceApproval")}</p>
+          <p className="text-[12.5px] text-muted-foreground">{t("changedSinceApprovalDetail")}</p>
+          {href ? <OutLink href={href}>{t("openNewPreview", { host: hostOf(href) })}</OutLink> : null}
+        </div>
       ) : null}
 
       {finished ? null : (

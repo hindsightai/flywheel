@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { PullRequestView, TaskInteraction } from "@hindsight-os/shared";
 import { InteractionCard } from "@/components/tasks/interaction-card";
@@ -19,6 +19,7 @@ const pull = (overrides: Partial<PullRequestView> = {}): PullRequestView => ({
   url: "https://github.com/acme/site/pull/7",
   lastPushedSha: "first",
   headSha: "first",
+  approvedSha: null,
   previewState: "ready",
   previewUrl: "https://site-abc.example.test",
   previewPath: "/pages/new",
@@ -72,10 +73,29 @@ describe("the approval on a preview", () => {
   });
 
   it("shows the server's sentence when the server refuses the approval", async () => {
-    mockFetch([{ path, body: pull() }, { method: "POST", path: api(`/companies/${ids.company}/interactions/${approvalId}/accept`), status: 409, body: apiError("conflict", "The preview is still building, so the page you see may be an older one.") }]);
+    const sentence = "The preview is still building, so the page you see may be an older one.";
+    mockFetch([{ path, body: pull() }, { method: "POST", path: api(`/companies/${ids.company}/interactions/${approvalId}/accept`), status: 409, body: apiError("conflict", sentence) }]);
     renderWithProviders(<InteractionCard interaction={previewRequest()} companyId={ids.company} />);
     await userEvent.click(await screen.findByRole("button", { name: "Approve" }));
-    await waitFor(() => expect(global.fetch).toHaveBeenCalledWith(expect.stringContaining("/accept"), expect.anything()));
+    expect(await screen.findByRole("alert")).toHaveTextContent(sentence);
+  });
+
+  it("I1: Approve sends the commit of the page the card shows", async () => {
+    const calls = showRequest(pull());
+    await userEvent.click(await screen.findByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(calls.find((call) => call.url.includes("/accept"))?.body).toEqual({ previewCommit: "first" }));
+  });
+
+  it("I3: shows the host beside the link", async () => {
+    showRequest(pull());
+    expect(await screen.findByText(/Opens site-abc\.example\.test in a new tab/)).toBeInTheDocument();
+  });
+
+  it("I3: a request the page cannot read stops Approve and says why", async () => {
+    mockFetch([]);
+    renderWithProviders(<InteractionCard interaction={sendOutRequest({ payload: { title: "Approve", detail: "x".repeat(30_000), effect: { kind: "send_out", taskId: deliverableTaskId } } })} companyId={ids.company} />);
+    expect(await screen.findByRole("status")).toHaveTextContent("cannot read this request");
+    expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled();
   });
 
   it("leaves an approval with no preview as it was", async () => {
@@ -108,6 +128,19 @@ describe("the card", () => {
   it("shows the sentence of a failed push", async () => {
     show(pull({ note: "GitHub refused the push." }));
     expect(await screen.findByRole("status")).toHaveTextContent("GitHub refused the push.");
+  });
+
+  it("says when the work changed after the approval, with the new preview link", async () => {
+    show(pull({ state: "ready", approvedSha: "first", headSha: "second", previewUrl: "https://site-def.example.test" }));
+    const box = await screen.findByTestId("changed-since-approval");
+    expect(box).toHaveTextContent("Changed since approval");
+    expect(within(box).getByRole("link", { name: /Open the new preview on site-def\.example\.test/ })).toHaveAttribute("href", "https://site-def.example.test/pages/new");
+  });
+
+  it("says nothing when the head is the approved commit, or when the work is merged", async () => {
+    show(pull({ state: "ready", approvedSha: "first", headSha: "first" }));
+    await screen.findByText("#7");
+    expect(screen.queryByTestId("changed-since-approval")).toBeNull();
   });
 
   it("says that a preview did not build", async () => {

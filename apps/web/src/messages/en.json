@@ -4132,12 +4132,12 @@
     },
     "openOnGithub": "Open on GitHub",
     "openFinishedPage": "Open the finished page",
-    "opensInNewTab": "Opens in a new tab. The site's host may ask you to sign in.",
+    "opensInNewTab": "Opens {host} in a new tab. The host may ask you to sign in.",
     "noPreview": "This site has no preview. Read the change in the pull request.",
     "readPullRequest": "Read the pull request",
     "preview": "Preview",
     "previewBuilding": "The preview is building.",
-    "previewFailed": "The preview of the newest commit did not build. Read the checks, or ask for a change.",
+    "previewFailed": "The newest commit has no preview to show. It did not build, or it came from another host. Read the checks, or ask for a change.",
     "checks": "Checks",
     "noChecks": "No check has reported yet.",
     "checkResult": {
@@ -4151,8 +4151,12 @@
       "pushing": "You can approve when the new preview is ready. A new commit is on its way.",
       "changed": "The work changed after this request was made. The engineer asks you again when the new preview is ready.",
       "failed": "You cannot approve this page. Its preview did not build.",
-      "closed": "This work has no open pull request now. Ask for a change, or read the pull request on GitHub."
-    }
+      "closed": "This work has no open pull request now. Ask for a change, or read the pull request on GitHub.",
+      "unreadable": "The page cannot read this request, so you cannot approve it here. Ask for a change."
+    },
+    "changedSinceApproval": "Changed since approval",
+    "changedSinceApprovalDetail": "The engineer pushed a new commit after a person approved. The merge review covers this commit.",
+    "openNewPreview": "Open the new preview on {host}"
   },
   "repositoryDelivery": {
     "title": "Where the team delivers",
@@ -4179,6 +4183,7 @@
     "appCreate": "Create the GitHub App",
     "appOpenGithub": "Continue on GitHub",
     "appWaiting": "Finish the steps on GitHub, then install the App on one repository. This page reads the result.",
-    "noLead": "This team has no lead, so the App has nobody to answer it. Name a lead first."
+    "noLead": "This team has no lead, so the App has nobody to answer it. Name a lead first.",
+    "previewHost": "Previews of this repository come from {host}. The server shows a preview from no other domain."
   }
 }

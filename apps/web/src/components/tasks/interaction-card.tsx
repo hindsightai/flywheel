@@ -6,12 +6,13 @@ import { ApprovePayload, CheckboxPayload, ConfirmationPayload, ItemVerdictsPaylo
 import { Badge, Button, Checkbox, Label, RadioGroup, RadioGroupItem, Textarea } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useAcceptInteraction, useRejectInteraction, useRequestChange, useRespondToInteraction, useSubmitVerdicts } from "@/lib/api/interactions";
+import { useApiErrorMessage } from "@/lib/api/errors";
 import { useCreateRule, useStopHolding } from "@/lib/api/rules";
 import { Disclosure } from "@/components/disclosure";
 import { Markdown } from "@/components/markdown";
 import { RequestSubject } from "@/components/tasks/request-subject";
 import { ApprovalChain } from "@/components/teams/approval-chain";
-import { PreviewLead, usePreviewGate } from "@/components/work-products/pull-request-card";
+import { BlockedRequest, PreviewLead, usePreviewGate } from "@/components/work-products/pull-request-card";
 
 type Verdict = "approve" | "reject" | "defer";
 
@@ -98,11 +99,13 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
   const sendsOut = payload?.effect?.kind === "send_out";
   // The server runs a held tool call or a hire as it was sealed. Nobody can change it, so the person declines it.
   const sealed = payload?.effect?.kind === "run_tool_call" || payload?.effect?.kind === "hire_agent";
-  const gate = usePreviewGate(companyId, payload);
+  const gate = usePreviewGate(companyId, payload, { unreadable: !parsed.success });
+  const errorMessage = useApiErrorMessage();
 
   return (
     <Shell title={interaction.title}>
       {gate.applies ? <PreviewLead pull={gate.pull} block={gate.block} /> : null}
+      {parsed.success ? null : <BlockedRequest />}
       {payload?.detail && !gate.applies ? <Markdown className="text-[13px] leading-[19px]">{payload.detail}</Markdown> : null}
       {payload?.subject && !gate.applies ? <RequestSubject subject={payload.subject} compact /> : null}
       {sendsOut && reviewHref ? (
@@ -111,6 +114,11 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
         </Link>
       ) : null}
       <ApprovalChain request={interaction} />
+      {gate.applies && accept.error ? (
+        <p role="alert" className="text-[13px] text-danger">
+          {errorMessage(accept.error)}
+        </p>
+      ) : null}
       {sendsOut && payload?.ruleId ? <StopAsking companyId={companyId} ruleId={payload.ruleId} /> : null}
       {note === null ? null : (
         <div className="flex flex-col gap-1.5">
@@ -130,7 +138,7 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
                 {t("askForAChange")}
               </Button>
             )}
-            <Button size="sm" disabled={busy || gate.block !== null} onClick={() => accept.mutate({ interactionId: interaction.id, body: {} })}>
+            <Button size="sm" disabled={busy || gate.block !== null} onClick={() => accept.mutate({ interactionId: interaction.id, body: gate.accept })}>
               {t("approve")}
             </Button>
           </>

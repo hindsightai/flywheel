@@ -4,13 +4,13 @@ import { apiFetch, isApiError } from "./client";
 import { queryKeys } from "./keys";
 
 /** How often a page reads a pull request while its page can change. The server reads GitHub each minute at that time. */
-const WHILE_BUILDING_MS = 30_000;
+const WHILE_LIVE_MS = 30_000;
 
 /**
  * The pull request of one work product, or null when it has none. Most work products have none, so a 404 is an answer here.
- * A person approves on what this says, so it reads again while a preview builds or a push runs.
+ * A person approves on what this says, so it reads again while a preview builds, a push runs or an approval waits.
  */
-export function usePullRequest(companyId: string, workProductId: string | null) {
+export function usePullRequest(companyId: string, workProductId: string | null, options: { live?: boolean } = {}) {
   return useQuery({
     queryKey: queryKeys.pullRequest(companyId, workProductId ?? ""),
     queryFn: async ({ signal }) => {
@@ -22,6 +22,7 @@ export function usePullRequest(companyId: string, workProductId: string | null) 
       }
     },
     enabled: companyId !== "" && workProductId !== null && workProductId !== "",
-    refetchInterval: (query) => (query.state.data?.previewState === "building" || query.state.data?.state === "pushing" ? WHILE_BUILDING_MS : false),
+    // An open approval reads on, so the card always shows the page the person approves.
+    refetchInterval: (query) => (options.live || query.state.data?.previewState === "building" || query.state.data?.state === "pushing" ? WHILE_LIVE_MS : false),
   });
 }

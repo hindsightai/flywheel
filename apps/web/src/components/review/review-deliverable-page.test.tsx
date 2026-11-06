@@ -37,7 +37,7 @@ const render = (extra: Parameters<typeof teamRoutes>[0] = {}, key = "MEDA-387") 
 };
 
 describe("ReviewDeliverablePage on a preview", () => {
-  const pull = { workProductId: workProductIds.first, branch: "hos/wp-abc", state: "draft", number: 7, url: "https://github.com/acme/site/pull/7", lastPushedSha: "first", headSha: "first", previewState: "ready", previewUrl: "https://site-abc.example.test", previewPath: "/pages/new", previewFailed: false, note: null, checks: [], statuses: [] };
+  const pull = { workProductId: workProductIds.first, branch: "hos/wp-abc", state: "draft", number: 7, url: "https://github.com/acme/site/pull/7", lastPushedSha: "first", headSha: "first", approvedSha: null, previewState: "ready", previewUrl: "https://site-abc.example.test", previewPath: "/pages/new", previewFailed: false, note: null, checks: [], statuses: [] };
   const onPreview = (view: object) => {
     const request = sendOutRequest({ payload: { title: "Approve the page on its preview", effect: { kind: "send_out", taskId: deliverableTaskId }, previewCommit: "first", previewWorkProductId: workProductIds.first } });
     mockFetch([{ path: api(`/companies/${ids.company}/work-products/${workProductIds.first}/pull-request`), body: view }, ...routes({}, held(), [request])]);
