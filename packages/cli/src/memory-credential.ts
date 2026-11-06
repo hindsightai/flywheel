@@ -47,7 +47,7 @@ export interface MemoryCredential {
 }
 
 /**
- * Whether the memory service can start. It refuses to start with no model. A provider that signs in from the user's home
+ * Whether the memory service has a model. It refuses to start with none unless it is told to run without one. A provider that signs in from the user's home
  * or needs no credential cannot be checked from here, so it counts as ready.
  */
 export function memoryHasModel(credential: MemoryCredential, env: NodeJS.ProcessEnv): boolean {

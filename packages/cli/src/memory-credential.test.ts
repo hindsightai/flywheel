@@ -85,7 +85,7 @@ test("the supervisor opens the sign-in the wizard stored, with the key the serve
   }
 });
 
-test("the memory service waits only when its provider needs a key and has none", () => {
+test("the memory service has no model only when its provider needs a key and has none", () => {
   assert.equal(memoryHasModel({ provider: "openai", env: {} }, {}), false);
   assert.equal(memoryHasModel({ provider: "gemini", env: {} }, {}), false);
   assert.equal(memoryHasModel({ provider: "openai", env: { OPENAI_API_KEY: "k" } }, {}), true);

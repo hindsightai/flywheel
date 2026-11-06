@@ -130,11 +130,12 @@ export async function runStart(options: StartOptions, deps: { paths?: InstancePa
     secrets = openInstanceSecrets(paths, databaseUrl(config));
     let credential = await resolveMemoryCredential(config, secrets, note);
     const memoryConfig = (provider: typeof credential.provider) => ({ ...config, hindsight: { ...config.hindsight, llmProvider: provider } });
-    const hindsight = await ensureHindsight({ paths, config: memoryConfig(credential.provider), env: { ...env, ...credential.env }, log: (l) => logs.write("memory", l), say });
+    // With no model the memory service refuses to start, and the first organization needs its bank. So it runs with no
+    // model until a sign-in arrives, and the web app opens, which is where a person signs in.
+    const noModel = memoryHasModel(credential, env) ? {} : { HINDSIGHT_API_LLM_PROVIDER: "none" };
+    const hindsight = await ensureHindsight({ paths, config: memoryConfig(credential.provider), env: { ...env, ...credential.env, ...noModel }, log: (l) => logs.write("memory", l), say });
     const children: ChildSpec[] = [];
-    // With no model the memory service exits at once. It must not hold up the web app, because that is where a person signs in.
-    let memoryChild = hindsight.child && !memoryHasModel(credential, env) ? hindsight.child : null;
-    if (hindsight.child && !memoryChild) children.push(hindsight.child);
+    if (hindsight.child) children.push(hindsight.child);
 
     const dist = bundleDir();
     if (options.dev || !dist) {
@@ -163,7 +164,6 @@ export async function runStart(options: StartOptions, deps: { paths?: InstancePa
       );
     }
     await sup.start(children);
-    if (memoryChild) say("The memory service waits for a model. Sign in from the web app, and it starts.");
     // A sign-in finished in the wizard reaches the database minutes after all of this started, and a process reads
     // its environment once. The server touches the signal file; the memory service is restarted with what it now has,
     // so the first memory write of a brand-new company works without anyone restarting anything.
@@ -175,14 +175,6 @@ export async function runStart(options: StartOptions, deps: { paths?: InstancePa
           if (next.provider === credential.provider && JSON.stringify(next.env) === JSON.stringify(credential.env)) return;
           credential = next;
           if (next.provider !== config.hindsight.llmProvider) writeConfig(paths, memoryConfig(next.provider));
-          if (memoryChild) {
-            if (!memoryHasModel(next, env)) return;
-            const waiting = memoryChild;
-            memoryChild = null;
-            say("a sign-in arrived; starting the memory service");
-            await sup.add({ ...waiting, env: envFor(memoryConfig(next.provider), { ...env, ...next.env }) });
-            return;
-          }
           say("a sign-in arrived; restarting the memory service so it can use it");
           await sup.restart("memory", { env: envFor(memoryConfig(next.provider), { ...env, ...next.env }) });
         })().catch((err: unknown) => note(`could not restart the memory service with the new sign-in: ${err instanceof Error ? err.message : String(err)}`));

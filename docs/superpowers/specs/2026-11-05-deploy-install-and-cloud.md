@@ -144,8 +144,9 @@ an embedded `pg0` database. The person installs nothing else. There are two faul
 - **It is heavy.** Measured on the VM on 2026-11-05: the uv cache is 6.7 GB, because `hindsight-api` pulls `torch`. The first
   start can take many minutes. `hindsight-api-slim[embedded-db,local-onnx]` is 1.3 GB and installed in 38 seconds. That
   figure leaves out the model downloads.
-- **A person with no model could not reach the web app.** With no model, memory exits at once, and the supervisor waited for
-  it before it started the server. Fixed on 2026-11-05: memory waits, and starts when a sign-in arrives.
+- **A person with no model could not reach the web app.** With no model, memory exits at once. The supervisor waited for it,
+  and the first organization needs its bank. Fixed on 2026-11-05: memory runs with `HINDSIGHT_API_LLM_PROVIDER=none` until a
+  sign-in arrives, then restarts with the model.
 
 The slim build is the proposal for the default, and three things need an answer first:
 
