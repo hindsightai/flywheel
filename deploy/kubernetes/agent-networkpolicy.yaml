@@ -31,7 +31,7 @@
 #   - It does not limit public hostnames. An agent can reach any public address.
 #   - It protects only the namespace it is in. A namespace without it allows everything.
 #   - It may not apply in the first moments of a pod. A network plugin can install the rules after the pod starts.
-#     On k3s v1.33.5, a command reached the API server's service address for its first 64 to 943 ms.
+#     On k3s v1.33.5, a command reached the API server's service address for its first 64 to 953 ms.
 #   - It does not block a public address of the cluster. On a managed cluster, the API server and the nodes can
 #     have public addresses. Add those addresses to `except`. A cluster that gives pods or services public
 #     addresses needs those added too.

@@ -141,8 +141,8 @@ API key, harness secrets and the prompt. The provider does these things:
 3. The kubelet mounts the Secret read-only at `/run/hos`, with mode `0440`.
 4. When the command ends, the provider deletes the Secret, reads the log, and deletes the Job.
 
-The pod can start before the Secret exists. The kubelet retries the mount. The gap between the two creates was 5
-to 17 ms on k3s v1.33.5. With the image already on the node, the command started about 450 ms after the Job create. A Job
+The pod can start before the Secret exists. The kubelet retries the mount. The gap between the two creates was 4
+to 24 ms on k3s v1.33.5. With the image already on the node, the command started about 450 ms after the Job create. A Job
 whose Secret create fails is deleted, and the command gets a start failure.
 
 A server that stops during a command leaves both objects. The Job's deadline ends the command, the cluster removes
@@ -258,7 +258,7 @@ that either.
 - **No limit on public hostnames.** With the policy, an agent can reach any public address. Nothing limits
   egress by hostname.
 - **A delay before the policy applies to a new pod.** A network plugin can install the rules after the pod starts.
-  On k3s v1.33.5, a command reached the API server's service address for the first 64 to 943 ms of its life. A
+  On k3s v1.33.5, a command reached the API server's service address for the first 64 to 953 ms of its life. A
   command that connects at once can reach internal addresses in that time, even with the policy applied. Test your
   own plugin before you depend on this policy.
 - **A public address of the cluster stays reachable.** On a managed cluster, the API server and the nodes can have

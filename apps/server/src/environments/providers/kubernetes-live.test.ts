@@ -340,24 +340,30 @@ describe.skipIf(!enabled)("agent Job containment against a real cluster", () => 
   });
 
   it("a new command on one lease reads its own pod while the old pod still terminates", { timeout: JOB_TEST_TIMEOUT_MS }, async () => {
-    const lease = await provider.acquire(agentCtx(), { runId: null, leasePolicy: "ephemeral" });
-    const controller = new AbortController();
-    // This pod ignores SIGTERM, so it stays Terminating for the 5 second grace period after its Job is deleted.
-    const old = provider.exec(agentCtx(), lease, shell(`trap '' TERM; echo OLD-OUTPUT; sleep 120`, {}, controller.signal));
-    await waitFor("the old pod running", async () => (await podsOfJob(lease.providerLeaseId)).items.find((item) => item.status.phase === "Running"));
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-    controller.abort();
-    await old;
-    const fresh = provider.exec(agentCtx(), lease, shell(`echo NEW-OUTPUT; sleep 2`));
-    // The pod list a Job name selects holds both pods now. The provider must read the one its own uid selects.
-    const both = await waitFor("two pods under one Job name", async () => {
-      const items = (await podsOfJob(lease.providerLeaseId)).items;
-      return items.length >= 2 ? items.map((item) => item.metadata.name) : null;
-    }, 8000).catch(() => (["fewer than two pods seen"]));
-    const r = await fresh;
-    report("old pod terminating", { podsUnderOneJobName: both, stdout: r.stdout, exitCode: r.exitCode });
-    expect(both.length).toBeGreaterThanOrEqual(2);
-    expect(r).toMatchObject({ exitCode: 0, stdout: "NEW-OUTPUT\n" });
+    // The cluster lists pods by name, and the names are random. A selector on the Job name reads the first one, so
+    // an attempt proves something only when the old pod's name sorts first. The test repeats until one does.
+    let proved = false;
+    for (let attempt = 0; attempt < 8 && !proved; attempt += 1) {
+      const lease = await provider.acquire(agentCtx(), { runId: null, leasePolicy: "ephemeral" });
+      const controller = new AbortController();
+      // This pod ignores SIGTERM, so it stays Terminating for the 5 second grace period after its Job is deleted.
+      const old = provider.exec(agentCtx(), lease, shell(`trap '' TERM; echo OLD-OUTPUT; sleep 120`, {}, controller.signal));
+      const oldPod = await waitFor("the old pod running", async () => (await podsOfJob(lease.providerLeaseId)).items.find((item) => item.status.phase === "Running"));
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      controller.abort();
+      await old;
+      const fresh = provider.exec(agentCtx(), lease, shell(`echo NEW-OUTPUT`));
+      const both = await waitFor("two pods under one Job name", async () => {
+        const items = (await podsOfJob(lease.providerLeaseId)).items;
+        return items.length >= 2 ? items.map((item) => item.metadata.name) : null;
+      }, 4000);
+      const r = await fresh;
+      const stillListed = (await podsOfJob(lease.providerLeaseId)).items.some((item) => item.metadata.name === oldPod.metadata.name);
+      proved = both[0] === oldPod.metadata.name;
+      report("old pod terminating", { attempt, podsUnderOneJobName: both, oldPod: oldPod.metadata.name, oldPodSortsFirst: proved, oldPodListedAfterTheCommand: stillListed, stdout: r.stdout, exitCode: r.exitCode });
+      expect(r).toMatchObject({ exitCode: 0, stdout: "NEW-OUTPUT\n" });
+    }
+    expect(proved, "no attempt had the old pod first in the list").toBe(true);
   });
 
   it("a new command on one lease is not affected by a Secret an earlier command left behind", { timeout: JOB_TEST_TIMEOUT_MS }, async () => {
@@ -562,17 +568,18 @@ describe.skipIf(!enabled || (networkPolicy !== "applied" && networkPolicy !== "a
         if (applied) expect(seen[name], name).not.toBe("connected");
         else expect(seen[name], name).toBe("connected");
       }
-      // This machine has no metadata server, so nothing answers with the policy absent. This shows only that the rule acts.
-      if (applied) expect(seen["tcp:metadata"], "tcp:metadata proves only that the rule acts: no metadata server exists here").not.toBe("connected");
+      // This machine has no metadata server, so nothing connects with the policy absent either. This assertion cannot
+      // show that the rule blocks a metadata server. It shows only that nothing connected.
+      if (applied) expect(seen["tcp:metadata"], "tcp:metadata has no control: no metadata server exists on this machine").not.toBe("connected");
     } finally {
       await provider.destroy(agentCtx(), { providerLeaseId: serverLease.providerLeaseId, metadata: serverLease.metadata }).catch(() => undefined);
       await server.catch(() => undefined);
     }
   });
 
-  it.skipIf(!applied)("measures how long after the pod starts the policy takes effect, on the API service address and the metadata address", { timeout: JOB_TEST_TIMEOUT_MS }, async () => {
-    // Nothing answers at the metadata address here. A connect times out before the rule, and after it a connect can
-    // be refused or time out, because the kernel limits its refusals. Only the first refusal there says anything.
+  it(`measures the first moments of a pod on the API service address and the metadata address, with the policy ${networkPolicy}`, { timeout: JOB_TEST_TIMEOUT_MS }, async () => {
+    // Nothing answers at the metadata address on a machine with no metadata server. A control run with the policy
+    // absent gave both `timeout` and `ECONNREFUSED`, so on such a machine only the API service address measures the delay.
     const script = `
 const net = require("node:net"), started = Date.now();
 const tcp = (host, port) => new Promise((done) => {
@@ -597,7 +604,7 @@ Promise.all([watch("api", process.env.KUBERNETES_SERVICE_HOST, Number(process.en
       const r = await provider.exec(agentCtx(), lease, { ...shell("node -"), stdin: script });
       report(`policy start delay, run ${run}`, r.stdout.trim().split("\n").join("; "));
       expect(r.exitCode).toBe(0);
-      expect(r.stdout.trim().split("\n").filter((line) => line.startsWith("api=")).at(-1)).not.toMatch(/connected$/);
+      if (applied) expect(r.stdout.trim().split("\n").filter((line) => line.startsWith("api=")).at(-1)).not.toMatch(/connected$/);
     }
   });
 
