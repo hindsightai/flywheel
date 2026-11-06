@@ -48,7 +48,7 @@ export default defineConfig({
       name: "web",
       command: "pnpm --filter @hindsight-os/web e2e:web",
       cwd: "../..",
-      url: `${baseURL}/companies/new`,
+      url: `${baseURL}/catalog`,
       reuseExistingServer: !process.env.CI,
       timeout: 300_000,
       stdout: "pipe",
