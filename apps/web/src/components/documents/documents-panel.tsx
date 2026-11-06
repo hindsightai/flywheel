@@ -89,7 +89,8 @@ export function DocumentsPanel({
         </div>
       )}
       <div className={cn("grid gap-5", !narrow && "lg:grid-cols-[240px_1fr]")}>
-        {list.length > 0 ? (
+        {/* A list of one names the document the panel already shows, so the panel opens straight on it. */}
+        {list.length > 1 ? (
           <nav
             aria-label={t("list")}
             className={cn("gap-1", narrow ? "flex flex-row flex-wrap border-b border-border/60 pb-3" : "flex flex-col lg:border-r lg:border-border/60 lg:pr-4")}

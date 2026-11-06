@@ -745,6 +745,8 @@
     "tabThread": "Thread",
     "tabDocuments": "Documents",
     "closeDocuments": "Close the document panel",
+    "waitingOnYou": "Waiting on you",
+    "storedStatus": "The task status is {status}. A request on it waits for you.",
     "tabFiles": "Files",
     "tabBrowser": "Browser",
     "showMore": "Show more",
@@ -3774,6 +3776,7 @@
     "viewPlan": "The plan",
     "viewChanges": "Changes since revision {n}",
     "whyItChanged": "Why it changed: {reason}",
+    "headingsIndex": "Headings of the plan",
     "diff": {
       "summary": "Changed: {changed}. New: {added}. Removed: {removed}. Unchanged: {same}.",
       "legend": "Added words are underlined. Removed words are struck through.",

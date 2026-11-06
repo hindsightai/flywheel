@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { FileText, Globe, Link2, ListChecks, MoreHorizontal, Paperclip, PanelRight, Trash2, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { TaskDetail } from "@hindsight-os/shared";
+import { isRequestWait, type TaskDetail } from "@hindsight-os/shared";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -15,6 +15,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  Badge,
   Button,
   buttonVariants,
   cn,
@@ -109,6 +110,7 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
   const requestedDocument = search?.get("document") ?? undefined;
   const t = useTranslations("task");
   const tn = useTranslations("nav");
+  const tst = useTranslations("tasks.status");
   const router = useRouter();
   // A link that names a document opens the documents panel on it, with or without `?tab=`.
   const [panel, setPanel] = useState<Panel | null>(PANELS.includes(requestedTab as Panel) ? (requestedTab as Panel) : requestedDocument ? "documents" : null);
@@ -124,6 +126,7 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
   const requests = useTaskInteractions(companyId, task.id);
   const linkedDocuments = useMemo(() => requestedDocuments(requests.data ?? []), [requests.data]);
   const readFirst = useMemo(() => requestToReadFirst(requests.data ?? []), [requests.data]);
+  const waitsOnPerson = (requests.data ?? []).some((request) => request.status === "pending") || (task.blockedReason !== null && isRequestWait(task.blockedReason.code));
   const readFirstKey = readFirst ? `${readFirst.request.id}:${readFirst.request.pendingSince}` : null;
   const openedFor = useRef<string | null>(null);
   useEffect(() => {
@@ -169,6 +172,7 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
       <PageHeader
         title={tn("tasks")}
         titleHref={`/c/${slug}/tasks`}
+        titleIsHeading={false}
         crumbs={[{ label: task.title }, { label: task.identifier, mono: true }]}
         actions={
           <>
@@ -237,7 +241,14 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
       <div data-testid="task-header" className="flex flex-col gap-2">
         <TaskTitle task={task} companyId={companyId} />
         <div className="flex flex-wrap items-center gap-2 text-[12px] text-muted-foreground">
-          <TaskStatusBadge status={task.status} />
+          {/* The stored status stays. While a request waits on the person, the page says that instead. */}
+          {waitsOnPerson ? (
+            <Badge variant="warning" dot title={t("storedStatus", { status: tst(task.status) })}>
+              {t("waitingOnYou")}
+            </Badge>
+          ) : (
+            <TaskStatusBadge status={task.status} />
+          )}
           <PriorityBadge priority={task.priority} />
         </div>
         {/* The work product this task is a step of: its stage, its tasks, and what done does. Spec 2026-11-03, section 4. */}

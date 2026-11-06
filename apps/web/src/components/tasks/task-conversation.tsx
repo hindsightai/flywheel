@@ -249,7 +249,7 @@ export function TaskConversation({
         What stops the task closes the thread, in the page's own scroll. It was pinned once, and three approvals
         filled more than the window, so the thread above them could not be reached.
       */}
-      <TaskActionStrip task={task} companyId={companyId} taskId={task.id} />
+      <TaskActionStrip task={task} companyId={companyId} taskId={task.id} liveRun={liveRun} />
       {/*
         What the person owes closes the thread, and the page opens on its top when a request waits. The scroll margin
         keeps the top clear of the 48 px page header. A connect task shows the tools of its kind and the ways to connect

@@ -394,6 +394,27 @@ describe("TaskPage", () => {
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Agent resumed"));
   });
 
+  it("says the agent is mid-run only while a run on the task is live", async () => {
+    const deferred = taskDetail({ assignee: { kind: "agent", id: ids.writer }, blockedReason: blocked("deferred", { agent: "Wren Ito" }) });
+    mockFetch([...shared(), ...liveTask(deferred)]);
+    const { unmount } = open();
+    await screen.findByRole("heading", { name: "Write the script" });
+    await screen.findByTestId("thread-end");
+    expect(screen.queryByText(/in the middle of a run/)).toBeNull();
+    unmount();
+    mockFetch([...shared().filter((r) => !String(r.path).endsWith("/runs")), { path: `${base}/tasks/${ids.task1}/runs`, body: { items: [liveRun()], nextCursor: null } }, ...liveTask(deferred)]);
+    open();
+    const strip = await screen.findByTestId("task-action-strip");
+    expect(await within(strip).findByText(/Wren Ito is in the middle of a run on this task/)).toBeInTheDocument();
+  });
+
+  it("has one page heading, the task's title", async () => {
+    mockFetch([...shared(), ...liveTask()]);
+    open();
+    await screen.findByRole("heading", { name: "Write the script" });
+    expect(screen.getAllByRole("heading", { level: 1 }).map((heading) => heading.textContent)).toEqual(["Write the script"]);
+  });
+
   /**
    * A stop an operator fixes by changing something keeps the sentence and gets no button, because a button that
    * opened a settings page would be a link pretending to be a remedy.
@@ -545,7 +566,7 @@ describe("TaskPage", () => {
 
   /** The person's rule: a click to review lands on the thing to review, with the decision in view. */
   describe("a request to accept a plan", () => {
-    const planBody = "# The plan\n\nThe first line of the plan.\n\n## The team\n\n- **Wren Ito** (`writer`). Owns the plan.\n- **Researcher** (`researcher`). Picks the terms.\n- **Reviewer** (`reviewer`). Reads every draft.";
+    const planBody = "# The plan\n\nThe first line of the plan.\n\n## The team\n\n- **Wren Ito** (`writer`). Owns the plan.\n- **Researcher** (`researcher`). Picks the terms.\n- **Reviewer** (`reviewer`). Reads every draft.\n\n## What good looks like\n\nThree pages a week.\n\n## Risks we watch\n\nA page goes stale.";
     const plan = (status: "pending" | "accepted" = "pending") =>
       interaction({
         kind: "approve",
@@ -616,7 +637,8 @@ describe("TaskPage", () => {
       mockFetch(routes());
       open();
       const panel = await screen.findByTestId("task-document-panel");
-      expect(within(panel).getByRole("button", { name: "Plan" })).toHaveAttribute("aria-current", "true");
+      // One document needs no list: the panel opens straight on it.
+      expect(within(panel).queryByRole("navigation", { name: "Documents" })).toBeNull();
       const subject = await within(panel).findByTestId("plan-subject");
       expect(within(subject).getByText("The plan, revision 2")).toBeInTheDocument();
       expect(within(subject).getByText(/The first line of the plan\./)).toBeInTheDocument();
@@ -625,6 +647,28 @@ describe("TaskPage", () => {
       expect(within(bar).getByText("Accept the plan of SEO content")).toBeInTheDocument();
       expect(within(bar).getByRole("button", { name: "Accept the plan" })).toBeInTheDocument();
       expect(within(bar).getByRole("button", { name: "Ask for a change" })).toBeInTheDocument();
+    });
+
+    it("shows the task as waiting on the person while the request waits, and keeps the stored status", async () => {
+      mockFetch(routes());
+      open();
+      const header = await screen.findByTestId("task-header");
+      expect(await within(header).findByText("Waiting on you")).toBeInTheDocument();
+      expect(within(header).queryByText("To do")).toBeNull();
+    });
+
+    it("reads the plan with no list of one document, no second plan heading, and an index of its headings", async () => {
+      mockFetch(routes());
+      open();
+      const panel = await screen.findByTestId("task-document-panel");
+      const subject = await within(panel).findByTestId("plan-subject");
+      expect(within(panel).queryByRole("navigation", { name: "Documents" })).toBeNull();
+      // The act line sits in the card header, and the body's own title is not drawn again.
+      expect(within(subject).getByTestId("approval-act")).toHaveTextContent("Accept revision 2 of the plan.");
+      expect(within(subject).queryByRole("heading", { name: "The plan" })).toBeNull();
+      const index = within(subject).getByRole("navigation", { name: "Headings of the plan" });
+      expect(within(index).getByRole("link", { name: "The team" })).toHaveAttribute("href", expect.stringMatching(/^#plan-/));
+      expect(within(subject).getByRole("heading", { name: "The team" })).toBeInTheDocument();
     });
 
     it("shows the revision the request asks about, and no second copy of the buttons", async () => {
@@ -674,13 +718,12 @@ describe("TaskPage", () => {
       await waitFor(() => expect(calls.find((call) => call.url.endsWith("/request-change"))?.body).toEqual({ note: "Name the budget." }));
     });
 
-    it("keeps the plan in the panel's list after the person accepts it, as the document it is", async () => {
+    it("keeps the plan in the panel after the person accepts it, as the document it is", async () => {
       mockFetch(routes(plan("accepted")));
       open();
       const user = userEvent.setup();
       await user.click(await screen.findByRole("button", { name: "Documents" }));
       const panel = await screen.findByTestId("task-document-panel");
-      expect(await within(panel).findByRole("button", { name: "Plan" })).toBeInTheDocument();
       expect(await within(panel).findByText(/The later revision/)).toBeInTheDocument();
     });
   });

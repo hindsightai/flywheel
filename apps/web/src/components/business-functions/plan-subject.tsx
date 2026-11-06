@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslations } from "next-intl";
 import type { ApprovalSubject } from "@hindsight-os/shared";
 import { Card } from "@hindsight-os/ui";
 import { useRevisions } from "@/lib/api/documents";
+import { planSections } from "@/lib/plan-sections";
 import { useCompany } from "@/components/company-context";
 import { PlanChangesView } from "@/components/business-functions/plan-changes";
 import { Markdown } from "@/components/markdown";
@@ -14,11 +15,12 @@ type PlanSubjectData = Extract<ApprovalSubject, { kind: "plan" }>;
 /**
  * Task 9.5: the plan a request asks the person to accept, in full.
  *
- * Accepting it starts the work, so the card shows the whole plan with no height cap. The team's reason for the
- * revision comes first. A revision of an earlier plan also shows what changed, heading by heading. The decision
+ * Accepting it starts the work, so the card shows the whole plan with no height cap. The header names the act.
+ * The team's reason for the revision comes next, and a sticky index of the headings stays in view while the
+ * person reads. A revision of an earlier plan also shows what changed, heading by heading. The decision
  * bar at the foot of the window holds the buttons.
  */
-export function PlanSubject({ subject }: { subject: PlanSubjectData }) {
+export function PlanSubject({ subject, act = null }: { subject: PlanSubjectData; act?: string | null | undefined }) {
   const t = useTranslations("plan");
   const company = useCompany();
   const [view, setView] = useState<"plan" | "changes">("plan");
@@ -39,8 +41,15 @@ export function PlanSubject({ subject }: { subject: PlanSubjectData }) {
 
   return (
     <Card className="flex flex-col gap-3 p-[17px]" data-testid="plan-subject">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-[13px] font-semibold text-foreground">{t("subjectTitle", { n: subject.revisionNumber })}</h3>
+      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <h3 className="text-[13px] font-semibold text-foreground">{t("subjectTitle", { n: subject.revisionNumber })}</h3>
+          {act ? (
+            <p data-testid="approval-act" className="text-[12px] leading-[17px] text-muted-foreground">
+              {act}
+            </p>
+          ) : null}
+        </div>
         {subject.previousBody !== null ? (
           <div className="flex flex-wrap gap-1" role="group" aria-label={t("subjectViews")}>
             {tab("plan", t("viewPlan"))}
@@ -53,7 +62,46 @@ export function PlanSubject({ subject }: { subject: PlanSubjectData }) {
           {revision.summary ? t("whyItChanged", { reason: revision.summary }) : t("noReason")}
         </p>
       ) : null}
-      {changes ? <PlanChangesView testId="plan-subject-diff" body={subject.body} previous={subject.previousBody!} /> : <Markdown>{subject.body}</Markdown>}
+      {changes ? <PlanChangesView testId="plan-subject-diff" body={subject.body} previous={subject.previousBody!} /> : <PlanBody body={subject.body} />}
     </Card>
+  );
+}
+
+/**
+ * The plan under its headings, with a compact index of them that sticks under the page header. The body's own
+ * `# Plan` title is not drawn, because the card already names the plan.
+ */
+function PlanBody({ body }: { body: string }) {
+  const t = useTranslations("plan");
+  const base = `plan-${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
+  const sections = planSections(body);
+  const headed = sections.map((section, index) => ({ ...section, id: `${base}-${index}` }));
+  const named = headed.filter((section) => section.heading !== null);
+  return (
+    <div className="flex flex-col gap-4">
+      {named.length >= 3 ? (
+        <nav aria-label={t("headingsIndex")} className="sticky top-12 z-10 -mx-[17px] border-y border-border bg-card/95 px-[17px] py-1.5 backdrop-blur">
+          <ul className="flex gap-1 overflow-x-auto whitespace-nowrap [scrollbar-width:none]">
+            {named.map((section) => (
+              <li key={section.id}>
+                <a href={`#${section.id}`} className="block rounded-md px-2 py-1 text-[12px] text-muted-foreground hover:bg-accent hover:text-foreground">
+                  {section.heading}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      ) : null}
+      {headed.map((section) => (
+        <section key={section.id} className="flex flex-col gap-2">
+          {section.heading !== null ? (
+            <h4 id={section.id} className="scroll-mt-28 text-[13px] font-semibold text-foreground">
+              {section.heading}
+            </h4>
+          ) : null}
+          {section.text ? <Markdown>{section.text}</Markdown> : null}
+        </section>
+      ))}
+    </div>
   );
 }

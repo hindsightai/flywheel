@@ -38,9 +38,12 @@ const REMEDY_FOR: Partial<Record<BlockedReason["code"], Remedy>> = {
   // a link pretending to be a remedy.
 };
 
-export function TaskActionStrip({ task, companyId, taskId }: { task: Task; companyId: string; taskId: string }) {
+export function TaskActionStrip({ task, companyId, taskId, liveRun }: { task: Task; companyId: string; taskId: string; liveRun: boolean }) {
   // A wait on a request on this task repeats the request, which sits right here.
-  const reason = task.blockedReason && !isRequestWait(task.blockedReason.code) ? task.blockedReason : null;
+  // "In the middle of a run" is true only while a run is live. A run can end without the runtime clearing the
+  // sentence, for example with the runtime off, so the page checks the runs it already reads.
+  const stale = task.blockedReason?.code === "deferred" && !liveRun;
+  const reason = task.blockedReason && !isRequestWait(task.blockedReason.code) && !stale ? task.blockedReason : null;
   const agentId = task.assignee?.kind === "agent" ? task.assignee.id : null;
   const remedy = reason ? REMEDY_FOR[reason.code] : undefined;
 

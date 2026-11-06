@@ -42,7 +42,8 @@ export function RequestSubject({ subject, compact = false }: { subject: Approval
 
   return (
     <div className="flex flex-col gap-3">
-      {actLine}
+      {/* The plan card carries the act line in its own header, so the plan starts one line higher. */}
+      {subject.kind === "plan" ? null : actLine}
       {subject.kind === "post" ? (
         <Card className="flex flex-col gap-3 p-[17px]">
           <p className="whitespace-pre-wrap text-[13px] leading-[19px] text-foreground">{subject.body}</p>
@@ -62,7 +63,7 @@ export function RequestSubject({ subject, compact = false }: { subject: Approval
       ) : null}
 
       {/* Task 9.5: the plan in full, because accepting it starts the work. The card has no height cap. */}
-      {subject.kind === "plan" ? <PlanSubject subject={subject} /> : null}
+      {subject.kind === "plan" ? <PlanSubject subject={subject} act={act ? t(act.key, act.values) : null} /> : null}
 
       {subject.kind === "task_action" ? (
         <Card className="flex flex-col gap-1 p-[17px]">

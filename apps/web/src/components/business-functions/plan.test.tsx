@@ -265,7 +265,7 @@ describe("The plan request", () => {
     renderRequest();
     const subject = screen.getByTestId("plan-subject");
     expect(within(subject).getByText("The plan, revision 3")).toBeInTheDocument();
-    expect(subject).toHaveTextContent("## The process for each measure");
+    expect(within(subject).getByRole("heading", { name: "The process for each measure" })).toBeInTheDocument();
     expect(subject).toHaveTextContent("Process 3.");
     expect(screen.getByTestId("approval-act")).toHaveTextContent("Accept revision 3 of the plan. The team works to it from now on.");
   });

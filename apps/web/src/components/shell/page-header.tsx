@@ -20,6 +20,8 @@ export interface PageHeaderProps {
   titleHref?: string | undefined;
   /** The rest of the breadcrumb: the entity's name, then its identifier. */
   crumbs?: readonly Crumb[] | undefined;
+  /** False when the body carries the page's h1, as the task page does with the task's title. */
+  titleIsHeading?: boolean | undefined;
   /**
    * Kept so the fifty call sites keep compiling; no longer rendered. P9 rule 3: the body never repeats the page's name,
    * and a sentence under a small-caps label was decoration. Where a sentence was useful it moved into the empty state.
@@ -35,17 +37,19 @@ export interface PageHeaderProps {
  * section in small caps, a breadcrumb on detail pages. Right: the page's actions, at most one of them filled. It
  * pulls itself out of the container's padding so it spans the container edge to edge.
  */
-export function PageHeader({ title, titleHref, crumbs, actions, className }: PageHeaderProps) {
+export function PageHeader({ title, titleHref, crumbs, actions, className, titleIsHeading = true }: PageHeaderProps) {
   const t = useTranslations("nav");
   const { collapsed, toggle } = useShell();
   const hasCrumbs = Boolean(crumbs && crumbs.length > 0);
+  // A page whose body carries its own title keeps one h1: the section name is then a plain crumb.
+  const Title = titleIsHeading ? "h1" : "span";
   return (
     <header data-testid="page-header" className={cn("sticky top-0 z-20 -mx-6 -mt-6 flex h-12 shrink-0 items-center gap-3 border-b border-border bg-background/95 px-4 backdrop-blur", className)}>
       <IconButton aria-label={collapsed ? t("expand") : t("collapse")} aria-expanded={!collapsed} onClick={toggle} className="hidden md:inline-flex">
         {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
       </IconButton>
       <nav aria-label={t("breadcrumb")} className="flex min-w-0 flex-1 items-center gap-1.5 text-[12px]">
-        <h1 className={cn("shrink-0 text-[11px] font-semibold uppercase tracking-wider", hasCrumbs ? "text-muted-foreground" : "text-foreground")}>
+        <Title className={cn("shrink-0 text-[11px] font-semibold uppercase tracking-wider", hasCrumbs ? "text-muted-foreground" : "text-foreground")}>
           {hasCrumbs && titleHref ? (
             <Link href={titleHref} className="hover:text-foreground">
               {title}
@@ -53,7 +57,7 @@ export function PageHeader({ title, titleHref, crumbs, actions, className }: Pag
           ) : (
             title
           )}
-        </h1>
+        </Title>
         {crumbs?.map((crumb, index) => (
           <span key={index} className="flex min-w-0 items-center gap-1.5">
             <ChevronRight className="size-3 shrink-0 text-muted-foreground" aria-hidden />
