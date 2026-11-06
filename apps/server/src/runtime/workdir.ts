@@ -28,15 +28,19 @@ export const COMPANY_SCOPE_SEGMENT = "_company";
 /** The shared directory's own segment. A task id is a uuid, so neither can ever collide with it. */
 export const SHARED_SEGMENT = "_shared";
 
+/** The instance's own home. The workspaces and the repository mirrors both live under it. */
+export function instanceRoot(instanceDir: string | undefined): string {
+  // No instance directory means a server somebody started by hand, or a test. Still never the process's own cwd:
+  // the default instance's home is predictable, outside every checkout, and obviously ours.
+  return instanceDir ?? join(homedir(), ".hindsight-os", "default");
+}
+
 export function agentWorkDir(input: { instanceDir: string | undefined; companyId: string; taskId: string | null }): string {
   const task = input.taskId ?? COMPANY_SCOPE_SEGMENT;
   for (const segment of [input.companyId, task]) {
     if (!SEGMENT.test(segment)) throw new Error(`Not a usable path segment for an agent's working directory: ${JSON.stringify(segment)}`);
   }
-  // No instance directory means a server somebody started by hand, or a test. Still never the process's own cwd:
-  // the default instance's home is predictable, outside every checkout, and obviously ours.
-  const root = input.instanceDir ?? join(homedir(), ".hindsight-os", "default");
-  return join(root, "workspaces", input.companyId, task);
+  return join(instanceRoot(input.instanceDir), "workspaces", input.companyId, task);
 }
 
 /**
