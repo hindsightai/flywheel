@@ -1,5 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { agents, businessFunctions, chatEndpoints, deliverableTypes, functionDeliveries, newId, pipelineStages, pipelineTransitions, repositories, teams, type Database, type Executor } from "@hindsight-os/db";
+import { shippedSkills, type CatalogSkill } from "@hindsight-os/skills-catalog";
 import { CODING_HARNESS_KINDS, findSolution, type Actor, type FunctionDelivery, type RepositoryDeliver, type RepositoryDelivered } from "@hindsight-os/shared";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -15,6 +16,10 @@ export interface CodeDeliveryDeps {
   secrets: Pick<SecretsService, "readValue">;
   agents: Pick<AgentService, "hireWithin">;
   pipelines: Pick<PipelineService, "addStageWithin" | "shiftStagesWithin" | "putTransitionsWithin">;
+  /** Gives the engineer its method. The skill service is built later, so `app.ts` binds this. */
+  skills: { installForAgentsWithin(tx: Executor, companyId: string, entry: CatalogSkill, agentIds: string[], actor: Actor | null): Promise<string> };
+  /** What the catalog ships. A test can replace it. */
+  catalog?: () => readonly CatalogSkill[];
   /** The harness kinds that may change code. A flow test passes the fake harness. */
   codingKinds?: readonly string[];
 }
@@ -22,6 +27,7 @@ export interface CodeDeliveryDeps {
 const CODE_KIND = "code";
 const PREVIEW_KEY = "preview";
 const IN_PULL_REQUEST_KEY = "in-pull-request";
+const ENGINEER_SKILL = "changing-a-repository";
 
 const say = {
   notThatApp: "This channel has no GitHub App that can reach code. Finish its install on GitHub first.",
@@ -40,10 +46,11 @@ const say = {
 
 type RepositoryRow = typeof repositories.$inferSelect;
 
-const present = (deliveryKey: string, kind: string, repository: RepositoryRow | null): FunctionDelivery => ({
+const present = (deliveryKey: string, kind: string, repository: RepositoryRow | null, isProtected: boolean | null = null): FunctionDelivery => ({
   deliveryKey,
   kind,
   repository: repository ? { id: repository.id, owner: repository.owner, name: repository.name, defaultBranch: repository.defaultBranch } : null,
+  protected: isProtected,
 });
 
 /**
@@ -112,7 +119,20 @@ export function createCodeDeliveryService(deps: CodeDeliveryDeps) {
       by,
       { codingKinds },
     );
+    const method = (deps.catalog ?? shippedSkills)().find((skill) => skill.slug === ENGINEER_SKILL);
+    if (!method) throw new Error(`The catalog does not ship ${ENGINEER_SKILL}`);
+    await deps.skills.installForAgentsWithin(tx, companyId, method, [hired.id], by);
     return hired.id;
+  }
+
+  /** Null when GitHub does not answer. A read on a settings page must not fail for that. */
+  async function protectionOf(repository: RepositoryRow): Promise<boolean | null> {
+    try {
+      const reach = await appOf(repository.companyId, repository.endpointId);
+      return (await github.readRepository({ ...reach, owner: repository.owner, repo: repository.name })).protected;
+    } catch {
+      return null;
+    }
   }
 
   /** The agent that owns the stage a merge leaves. The stage's owner is the engineer, also after a person renames the agent. */
@@ -158,15 +178,20 @@ export function createCodeDeliveryService(deps: CodeDeliveryDeps) {
   }
 
   return {
-    /** Where this function delivers. */
+    /**
+     * Where this function delivers. A slot of its solution entry that accepts a repository shows with no repository until a
+     * person picks one. A protection rule can change at any time on GitHub, so each read asks GitHub.
+     */
     async list(companyId: string, functionId: string): Promise<FunctionDelivery[]> {
-      await loadFunction(db, companyId, functionId);
+      const fn = await loadFunction(db, companyId, functionId);
       const rows = await db
         .select({ delivery: functionDeliveries, repository: repositories })
         .from(functionDeliveries)
         .leftJoin(repositories, eq(repositories.id, functionDeliveries.repositoryId))
         .where(and(eq(functionDeliveries.companyId, companyId), eq(functionDeliveries.businessFunctionId, functionId)));
-      return rows.map((row) => present(row.delivery.deliveryKey, row.delivery.kind, row.repository));
+      const stored = await Promise.all(rows.map(async (row) => present(row.delivery.deliveryKey, row.delivery.kind, row.repository, row.repository ? await protectionOf(row.repository) : null)));
+      const open = (findSolution(fn.solutionKey)?.deliveries ?? []).filter((slot) => slot.kinds.includes(CODE_KIND) && !stored.some((row) => row.deliveryKey === slot.key));
+      return [...stored, ...open.map((slot) => present(slot.key, CODE_KIND, null))];
     },
 
     /**

@@ -21,6 +21,8 @@ export const FunctionDelivery = z
     deliveryKey: Slug,
     kind: z.string(),
     repository: z.object({ id: Id, owner: z.string(), name: z.string(), defaultBranch: z.string() }).nullable(),
+    /** Whether GitHub protects the default branch, read now. Null with no repository, or when GitHub did not answer. */
+    protected: z.boolean().nullable().default(null),
   })
   .meta({ id: "FunctionDelivery" });
 export type FunctionDelivery = z.infer<typeof FunctionDelivery>;

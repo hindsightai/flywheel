@@ -15,6 +15,7 @@ import { ErrorState } from "@/components/error-state";
 import { teamHref } from "@/components/nav-items";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { DeleteSection } from "@/components/removal/delete-section";
+import { TeamDelivery } from "@/components/teams/team-delivery";
 import { TeamName } from "@/components/teams/team-name";
 import { TeamPlans } from "@/components/teams/team-plans";
 import { TeamRules } from "@/components/teams/team-rules";
@@ -76,6 +77,8 @@ export function TeamSettings({ teamSlug }: { teamSlug: string }) {
 
       {/* UX spec section 5.9 block 2: the summary of each plan and a link to it. The plan page holds the plan. */}
       <TeamPlans functions={team.functions} />
+
+      <TeamDelivery functions={team.functions} leadAgentId={team.team.leadAgentId} />
 
       <section className="flex flex-col gap-3">
         <SectionLabel count={teamRoutines.length}>{t("routines")}</SectionLabel>

@@ -48,7 +48,7 @@ afterAll(async () => {
 
 const person = () => ({ kind: "user" as const, id: ctx.operator.id });
 const pick = (over: Record<string, string> = {}, key = "site") => ctx.services.codeDelivery.deliverToRepository(companyId, functionId, key, { endpointId: repository.endpointId, owner: repository.owner, name: repository.name, ...over }, person());
-const deliveryWith = (codingKinds: readonly string[]) => createCodeDeliveryService({ db: ctx.db, log: silentLog, github: ctx.fakeGithub.client, secrets: ctx.services.secrets, agents: ctx.services.agents, pipelines: ctx.services.pipelines, codingKinds });
+const deliveryWith = (codingKinds: readonly string[]) => createCodeDeliveryService({ db: ctx.db, log: silentLog, github: ctx.fakeGithub.client, secrets: ctx.services.secrets, agents: ctx.services.agents, pipelines: ctx.services.pipelines, skills: ctx.services.skills, codingKinds });
 const stageRows = async () => {
   const [type] = await ctx.db.select({ pipelineId: pipelineStages.pipelineId }).from(pipelineStages).where(eq(pipelineStages.id, stages.get("review")!));
   const rows = await ctx.db.select().from(pipelineStages).where(eq(pipelineStages.pipelineId, type!.pipelineId));
@@ -175,6 +175,14 @@ describe("openStageTask", () => {
   });
 });
 
+describe("the engineer's method", () => {
+  it("gives the engineer the skill, so its prompt holds the method", async () => {
+    const answer = await pick();
+    const skills = await ctx.services.skills.forAgent(companyId, answer.engineerAgentId!);
+    expect(skills.map((skill) => skill.slug)).toContain("changing-a-repository");
+  });
+});
+
 describe("the routes", () => {
   const url = () => `/api/v1/companies/${companyId}/business-functions/${functionId}/deliveries`;
   const body = () => ({ endpointId: repository.endpointId, owner: repository.owner, name: repository.name });
@@ -185,6 +193,16 @@ describe("the routes", () => {
     expect((await res.json()) as object).toMatchObject({ changed: true, protected: false });
     const list = (await (await ctx.request("GET", url())).json()) as { items: unknown[] };
     expect(list.items).toMatchObject([{ deliveryKey: "site", kind: "code", repository: { id: repository.id } }]);
+  });
+
+  it("a read says whether GitHub protects the default branch, and asks GitHub each time", async () => {
+    expect((await ctx.request("PUT", `${url()}/site/repository`, body())).status).toBe(200);
+    const read = async () => ((await (await ctx.request("GET", url())).json()) as { items: { protected: boolean | null }[] }).items[0]!.protected;
+    expect(await read()).toBe(false);
+    ctx.fakeGithub.protectBranchOf(`${repository.owner}/${repository.name}`);
+    expect(await read()).toBe(true);
+    ctx.fakeGithub.failReads(502);
+    expect(await read()).toBeNull();
   });
 
   it("refuses an agent's key on both, so an agent cannot give itself a shell", async () => {
