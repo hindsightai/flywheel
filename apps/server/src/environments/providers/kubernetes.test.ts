@@ -439,6 +439,28 @@ describe("the kubernetes provider's script Secret", () => {
     expect(lines.join("\n")).not.toContain(API_KEY);
   });
 
+  it("asks for the pod log with an Accept header the API server takes, because text/plain answers 406", async () => {
+    const k = recordedKube({ [`POST ${JOB}`]: [created], [`POST ${SECRETS}`]: [SECRET_CREATED], ...finished });
+    await createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 }).exec(ctx(), lease, request());
+    expect(k.calls.find((c) => c.url.endsWith("/log"))!.headers.accept).toBe("*/*");
+  });
+
+  it("a pod log the cluster refuses is a warning with the cluster's words, and the command's exit code stands", async () => {
+    const { lines, log } = recordingLog();
+    const k = recordedKube({ [`POST ${JOB}`]: [created], [`POST ${SECRETS}`]: [SECRET_CREATED], ...finished, "GET /api/v1/namespaces/hos/pods/hos-abc-1/log": [{ status: 406, body: { message: `not acceptable ${API_KEY}` } }] });
+    const r = await createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 }).exec({ ...ctx(), log }, lease, request());
+    expect(r).toMatchObject({ exitCode: 0, stdout: "", startFailure: null });
+    expect(lines.join("\n")).toContain("Kubernetes answered 406");
+    expect(lines.join("\n")).not.toContain(API_KEY);
+  });
+
+  it("a pod log that is gone writes no warning, because the TTL can collect the pod first", async () => {
+    const { lines, log } = recordingLog();
+    const k = recordedKube({ [`POST ${JOB}`]: [created], [`POST ${SECRETS}`]: [SECRET_CREATED], ...finished, "GET /api/v1/namespaces/hos/pods/hos-abc-1/log": [{ status: 404, body: { message: "not found" } }] });
+    await createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 }).exec({ ...ctx(), log }, lease, request());
+    expect(lines).toEqual([]);
+  });
+
   it("a Secret delete that answers 404 is done and writes no warning", async () => {
     const { lines, log } = recordingLog();
     const k = recordedKube({ [`POST ${JOB}`]: [created], [`POST ${SECRETS}`]: [SECRET_CREATED], ...finished, [`DELETE ${SECRETS}/hos-abc-script`]: [{ status: 404, body: { message: "not found" } }] });

@@ -601,10 +601,12 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
 
       let stdout = "";
       if (pod?.name) {
-        const res = await call(ctx, settings, "GET", `/api/v1/namespaces/${encodeURIComponent(settings.namespace)}/pods/${encodeURIComponent(pod.name)}/log`, undefined, "text/plain");
-        // A log that cannot be read is not a failure of the command: the exit code is already known, and a pod
-        // the TTL collected first leaves nothing to say.
-        stdout = res.ok ? await res.text() : "";
+        // `*/*` because the API server answers 406 to `text/plain` on this path.
+        const res = await call(ctx, settings, "GET", `/api/v1/namespaces/${encodeURIComponent(settings.namespace)}/pods/${encodeURIComponent(pod.name)}/log`, undefined, "*/*");
+        // A log that cannot be read does not fail the command, because the exit code is already known. A pod the
+        // TTL collected first answers 404. Any other refusal means output is lost, so it gets a warning.
+        if (res.ok) stdout = await res.text();
+        else if (res.status !== 404) ctx.log.warn("a kubernetes pod log could not be read", { namespace: settings.namespace, pod: pod.name, message: phrase(readApiMessage(res.status, await readBody(res), redact)) });
       }
       // One stream. A pod log merges stdout and stderr and nothing can separate them afterwards.
       return { exitCode: timedOut ? null : (pod?.exitCode ?? null), stdout, stderr: "", timedOut, startFailure: null };
