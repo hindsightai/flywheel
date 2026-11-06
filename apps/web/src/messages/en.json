@@ -1880,6 +1880,8 @@
     }
   },
   "agents": {
+    "lead": "Lead",
+    "leadName": "{name}, lead",
     "title": "Agents",
     "subtitle": "Everyone hired into this organization.",
     "hire": "Hire agent",

@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { agent, api, blocked, company, ids, liveRunItem, me, retiredAgent, writer } from "@/test/fixtures";
+import { agent, api, blocked, cmo, company, ids, liveRunItem, me, retiredAgent, writer } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import {
@@ -117,6 +117,14 @@ describe("TeamDashboard", () => {
     expect(next).toHaveTextContent("Task 2");
     expect(next).not.toHaveTextContent("Task 1");
     expect(within(next).getByRole("link", { name: "Answer" })).toHaveAttribute("href", "/c/acme/tasks/ACME-12");
+  });
+
+  /** The agent's name is its role, so nothing else says which agent leads the team. */
+  it("marks the team's lead in the list of agents and in its accessible name", async () => {
+    render({ agents: [cmo(), writer()], teams: [team({ leadAgentId: ids.cmo, agentIds: [ids.cmo, ids.writer] })] });
+    const list = await screen.findByTestId("team-agents");
+    expect(await within(list).findByRole("link", { name: `${cmo().name}, lead` })).toHaveTextContent("Lead");
+    expect(within(list).getByRole("link", { name: writer().name })).not.toHaveTextContent("Lead");
   });
 
   /** The card leads with what the person must do. The task's name is secondary. The button says what it does. */

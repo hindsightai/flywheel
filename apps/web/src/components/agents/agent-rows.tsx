@@ -30,7 +30,7 @@ export function harnessLine(agent: Agent, labels: ReadonlyMap<string, string>, d
  * its status, and a pill when it is stopped (the sentence is the row's title and lives on the agent). The whole
  * row is the link.
  */
-function AgentRow({ agent, slug, manager, labels }: { agent: Agent; slug: string; manager: Agent | undefined; labels: ReadonlyMap<string, string> }) {
+function AgentRow({ agent, slug, manager, labels, lead }: { agent: Agent; slug: string; manager: Agent | undefined; labels: ReadonlyMap<string, string>; lead: boolean }) {
   const t = useTranslations("agents");
   const agentLabel = useAgentLabel(agent.companyId);
   const name = agentLabel(agent) ?? agent.name;
@@ -44,7 +44,10 @@ function AgentRow({ agent, slug, manager, labels }: { agent: Agent; slug: string
       >
         <Identity id={agent.id} name={agent.name} size="md" />
         <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-[13px] font-medium text-foreground">{name}</span>
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate text-[13px] font-medium text-foreground">{name}</span>
+            {lead ? <Badge variant="neutral" className="shrink-0 px-1.5">{t("lead")}</Badge> : null}
+          </span>
           {/*
            * What this agent is holding, when it is holding something.
            *
@@ -119,10 +122,11 @@ export function AgentRows({ agents, slug, companyId }: { agents: Agent[]; slug: 
   const teams = useTeams(companyId);
   const labels = new Map((harnesses.data?.items ?? []).map((h) => [h.kind, h.label]));
   const byId = new Map(agents.map((agent) => [agent.id, agent]));
+  const leads = new Set((teams.data?.items ?? []).map((team) => team.leadAgentId));
   const list = (label: string, members: Agent[]) => (
     <ul role="list" aria-label={label} className="flex flex-col divide-y divide-border rounded-lg border border-border bg-card">
       {members.map((agent) => (
-        <AgentRow key={agent.id} agent={agent} slug={slug} labels={labels} manager={agent.reportsToAgentId ? byId.get(agent.reportsToAgentId) : undefined} />
+        <AgentRow key={agent.id} agent={agent} slug={slug} labels={labels} lead={leads.has(agent.id)} manager={agent.reportsToAgentId ? byId.get(agent.reportsToAgentId) : undefined} />
       ))}
     </ul>
   );

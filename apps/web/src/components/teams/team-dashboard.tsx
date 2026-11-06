@@ -687,6 +687,7 @@ function TeamRoutines({
  */
 function TeamAgents({ slug, team, agents, working }: { slug: string; team: TeamWork; agents: readonly Agent[]; working: ReadonlySet<string> | undefined }) {
   const t = useTranslations("teams");
+  const ta = useTranslations("agents");
   const byId = new Map(agents.map((agent) => [agent.id, agent]));
   const members = team.team.agentIds.map((id) => byId.get(id)).filter((agent): agent is Agent => agent !== undefined && agent.status !== "retired");
   if (members.length === 0) return null;
@@ -695,15 +696,18 @@ function TeamAgents({ slug, team, agents, working }: { slug: string; team: TeamW
       <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{t("agentsLabel")}</span>
       {members.map((agent) => {
         const runs = working?.has(agent.id) ?? false;
+        const lead = agent.id === team.team.leadAgentId;
+        const name = lead ? ta("leadName", { name: agent.name }) : agent.name;
         return (
           <Link
             key={agent.id}
             href={teamHref(slug, team.team.slug, `agents/${agent.id}/overview`)}
-            aria-label={runs ? t("agentWorking", { name: agent.name }) : agent.name}
+            aria-label={runs ? t("agentWorking", { name }) : name}
             className="flex items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-0.5 text-[12px] text-foreground transition-colors hover:border-foreground/30"
           >
             {runs ? <span aria-hidden className="size-1.5 rounded-full bg-success" /> : null}
             {agent.name}
+            {lead ? <span className="text-[11px] font-medium text-muted-foreground">{ta("lead")}</span> : null}
           </Link>
         );
       })}

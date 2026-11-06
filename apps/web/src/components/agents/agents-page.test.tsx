@@ -62,6 +62,18 @@ describe("AgentsPage", () => {
     expect(screen.getAllByText("Battlecards")).toHaveLength(1);
   });
 
+  it("marks the agent that leads a team", async () => {
+    mockFetch([
+      { path: agentsPath, body: { items: [cmo(), writer()] } },
+      { path: api(`/companies/${ids.company}/teams`), body: { items: [team({ id: teamIds.video, name: "Battlecards", leadAgentId: ids.cmo, agentIds: [ids.cmo, ids.writer] })] } },
+      harnesses,
+    ]);
+    renderWithProviders(<AgentsPage />, { company: company() });
+    const list = await screen.findByRole("list", { name: "Battlecards" });
+    expect(within(list).getByRole("link", { name: /^Casey Morgan/ })).toHaveAccessibleName(expect.stringContaining("Lead"));
+    expect(within(list).getByRole("link", { name: /Wren Ito/ })).not.toHaveTextContent("Lead");
+  });
+
   it("filters by state from the address and offers the org chart as a view", async () => {
     mockFetch([{ path: agentsPath, body: { items: [cmo(), writer({ status: "paused" })] } }, harnesses, { path: api(`/companies/${ids.company}/org-chart`), body: orgChart() }]);
     globalThis.__hosTestSearch = "status=paused";

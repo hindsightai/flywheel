@@ -57,6 +57,11 @@ describe("Sidebar, the top-level menu", () => {
     window.localStorage.clear();
   });
 
+  it("marks the team's lead in the rail, and in the row's accessible name", async () => {
+    renderSidebar("/c/acme/overview", { teams: [team({ leadAgentId: ids.cmo })] });
+    expect(await within(nav()).findByRole("link", { name: "Casey Morgan, lead, idle" })).toHaveTextContent("Lead");
+  });
+
   it("draws Search, Home, Waiting on you, the team dropdown, then the team's rows, in that order", async () => {
     renderSidebar("/c/acme/overview");
     expect(await screen.findByText("Acme Video")).toBeInTheDocument();

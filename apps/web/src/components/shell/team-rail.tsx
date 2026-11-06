@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import type { Agent } from "@hindsight-os/shared";
 import { Check, ChevronsUpDown, Plus, Settings, Users, Workflow } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { cn, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@hindsight-os/ui";
+import { Badge, cn, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@hindsight-os/ui";
 import { Link, usePathname } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
 import { useLiveRuns } from "@/lib/api/runs";
@@ -216,6 +216,7 @@ function agentNote(agent: Agent): "paused" | "agentNeedsHelp" | "agentNeedsAppro
  */
 function TeamAgents({ slug, work, pathname }: { slug: string; work: TeamWork; pathname: string }) {
   const t = useTranslations("nav");
+  const ta = useTranslations("agents");
   const companyId = useCompanyMaybe()?.id ?? "";
   const agents = useAgents(companyId, { enabled: companyId !== "" });
   const live = useLiveRuns(companyId, { enabled: companyId !== "" });
@@ -236,11 +237,13 @@ function TeamAgents({ slug, work, pathname }: { slug: string; work: TeamWork; pa
           const runs = working.has(agent.id);
           const note = runs ? null : agentNote(agent);
           const state = runs ? t("workingNow") : note ? t(note) : t("idle");
+          const lead = agent.id === work.team.leadAgentId;
           return (
             <li key={agent.id}>
-              <Link href={href} aria-current={active ? "page" : undefined} aria-label={t("agentState", { name: agent.name, state })} title={agent.name} className={navRowClass(active, false)}>
+              <Link href={href} aria-current={active ? "page" : undefined} aria-label={t("agentState", { name: lead ? ta("leadName", { name: agent.name }) : agent.name, state })} title={agent.name} className={navRowClass(active, false)}>
                 <span aria-hidden className={cn("mx-[5px] size-1.5 shrink-0 rounded-full", runs ? "bg-success" : "bg-muted-foreground/40")} />
                 <span className="min-w-0 flex-1 truncate">{agent.name}</span>
+                {lead ? <Badge variant="neutral" className="shrink-0 px-1.5">{ta("lead")}</Badge> : null}
                 {note ? <span className="shrink-0 text-[11px] text-muted-foreground">{t(note)}</span> : null}
               </Link>
             </li>
