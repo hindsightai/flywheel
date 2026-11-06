@@ -134,6 +134,27 @@ A rollback loses all data written after the backup.
 
 A database in `external` mode has no copy step. `update` refuses it until `--skip-backup` says the operator has a backup.
 
+### 4.7 Memory on a local install
+
+Chris's rule, 2026-11-05: a person on a local install uses embedded Hindsight. They never install a Hindsight deployment.
+
+What holds today: `hindsight-os` already runs memory itself. It downloads `uv` and runs `hindsight-api` through `uvx`, with
+an embedded `pg0` database. The person installs nothing else. There are two faults:
+
+- **It is heavy.** Measured on the VM on 2026-11-05: the uv cache is 6.7 GB, because `hindsight-api` pulls `torch`. The first
+  start can take many minutes. `hindsight-api-slim[embedded-db,local-onnx]` is 1.3 GB and installed in 38 seconds. That
+  figure leaves out the model downloads.
+- **A person with no model could not reach the web app.** With no model, memory exits at once, and the supervisor waited for
+  it before it started the server. Fixed on 2026-11-05: memory waits, and starts when a sign-in arrives.
+
+The slim build is the proposal for the default, and three things need an answer first:
+
+- The ONNX embeddings need a model file. The Hindsight docs show a manual export step, so this needs a download with no
+  manual step. That may be a change in the Hindsight repository.
+- `onnx` is not in the reranker provider list in the docs. `flashrank` is, and I have not tested it.
+- Recall quality must be compared with the full build before the default changes. A person who has memories under one
+  embedding model cannot simply move to another.
+
 ## 5. Sign-in, organizations and IDs (phase 3)
 
 ### 5.1 How Inference does it, and what we do

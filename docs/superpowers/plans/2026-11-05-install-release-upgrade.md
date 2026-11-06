@@ -426,6 +426,17 @@ The drain row persists in the database. `rollback` must also end it, or the old 
 - [ ] **Step 5:** Run `hindsight-os rollback`. Confirm the old version and the data. Run `update` again.
 - [ ] **Step 6:** Add faults to `2026-11-08-vm-walk.md`. Fix or report each one.
 
+### Task 2.7: Light embedded memory
+
+The spec's section 4.7 says why. A local install must never need a Hindsight deployment, and 6.7 GB is too much.
+
+- [ ] **Step 1:** Run `hindsight-api-slim[embedded-db,local-onnx]` by hand with ONNX embeddings and `flashrank`. Record the disk
+  size after the models download, the first-start time, and whether one retain and one recall work.
+- [ ] **Step 2:** Compare recall with the full build on the same 20 memories and 10 questions. Write the result in the spec.
+- [ ] **Step 3:** If the result holds, ask Chris, then change `defaultConfig`'s `hindsight.package` and the provider variables.
+  An existing install keeps its package and model. Add a test for that.
+- [ ] **Step 4:** If the model needs a manual export, raise it in the Hindsight repository first. Do not ship a manual step.
+
 **Phase 2 is done when:** a VM with real agents upgrades from a tag, no run is lost, and rollback works.
 
 ---
