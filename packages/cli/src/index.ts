@@ -12,7 +12,7 @@ import { registerUpdateCommand } from "./commands/update";
 
 export function buildProgram(): Command {
   const program = new Command("hindsight-os")
-    .description("Hindsight OS: a company of AI agents on your machine.")
+    .description("Hindsight OS: teams of AI agents on your machine.")
     .version(VERSION)
     .option("-i, --instance <id>", "instance id (default: default, or HOS_INSTANCE)");
   registerOnboardCommand(program);

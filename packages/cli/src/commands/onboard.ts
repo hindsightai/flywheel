@@ -3,7 +3,7 @@ import type { Command } from "commander";
 import pc from "picocolors";
 import { printBanner } from "../banner";
 import { openUrl } from "../browser";
-import { defaultConfig, readConfig, writeConfig, type HindsightLlmProvider, type InstanceConfig } from "../config";
+import { defaultConfig, normalizePublicUrl, readConfig, shownUrl, writeConfig, type HindsightLlmProvider, type InstanceConfig } from "../config";
 import { realExec, type Exec } from "../exec";
 import { healthy as realHealthy } from "../hindsight";
 import { currentPaths, resolveInstanceId, type InstancePaths } from "../home";
@@ -24,6 +24,8 @@ export interface OnboardOptions {
   /** Start now in the foreground when no service was installed (default true). */
   start: boolean;
   dev?: boolean | undefined;
+  /** The address people use to reach this instance, when a proxy serves it. */
+  publicUrl?: string | undefined;
   env: NodeJS.ProcessEnv;
 }
 
@@ -156,12 +158,19 @@ export async function runOnboard(options: OnboardOptions, deps: OnboardDeps = {}
     return;
   }
 
+  // Before anything is written, so a mistyped address leaves nothing behind.
+  const publicUrl = options.publicUrl === undefined ? undefined : normalizePublicUrl(options.publicUrl);
   let config = readConfig(paths);
   if (config) {
     say(pc.dim(`Existing configuration kept. Edit it at ${paths.config}, or remove it to start over.`));
+    if (publicUrl && config.publicUrl !== publicUrl) {
+      config = { ...config, publicUrl };
+      writeConfig(paths, config);
+      say(`Public address: ${publicUrl}`);
+    }
   } else {
     const plan = await planOnboard({ instanceId: paths.instanceId, env: options.env, dev: options.dev ?? false }, { ...deps, exec });
-    config = plan.config;
+    config = publicUrl ? { ...plan.config, publicUrl } : plan.config;
     writeConfig(paths, config);
     for (const note of plan.notes) say(note);
   }
@@ -181,6 +190,7 @@ export async function runOnboard(options: OnboardOptions, deps: OnboardDeps = {}
     installService = !p.isCancel(answer) && answer;
   }
   const url = webUrl(config.web.port);
+  const shown = shownUrl(config);
   if (manager && installService) {
     if (isEphemeralNpx() || readManifest(paths)?.version !== VERSION) {
       const manifest = installManagedCli(paths, { version: VERSION, packageRoot: packageRoot() });
@@ -190,8 +200,8 @@ export async function runOnboard(options: OnboardOptions, deps: OnboardDeps = {}
     say(`Running in the background from now on, and after every login (${manager.name}).`);
     const ready = await (deps.waitForUrl ?? webReachable)(url, READY_TIMEOUT_MS);
     if (!ready) throw new Error(`It did not finish starting within 20 minutes. ${paths.logs}/supervisor.log says what it was doing; \`hindsight-os doctor\` checks the rest.`);
-    if (options.browser) await (deps.openBrowser ?? openUrl)(url);
-    say(`Open ${pc.cyan(url)} to name your company.`);
+    if (options.browser) await (deps.openBrowser ?? openUrl)(shown);
+    say(`Open ${pc.cyan(shown)} to name your organization.`);
     return;
   }
   if (!options.start) {
@@ -200,9 +210,9 @@ export async function runOnboard(options: OnboardOptions, deps: OnboardDeps = {}
   }
   if (options.browser) {
     // The browser opens when there is something to show; `start` below does not return until it is stopped.
-    void (deps.waitForUrl ?? webReachable)(url, READY_TIMEOUT_MS).then((ok) => (ok ? (deps.openBrowser ?? openUrl)(url) : false));
+    void (deps.waitForUrl ?? webReachable)(url, READY_TIMEOUT_MS).then((ok) => (ok ? (deps.openBrowser ?? openUrl)(shown) : false));
   }
-  say(`Starting here in this terminal; open ${pc.cyan(url)} to name your company.`);
+  say(`Starting here in this terminal; open ${pc.cyan(shown)} to name your organization.`);
   await (deps.start ?? ((o) => runStart({ instance: o.instance, dev: o.dev, foreground: false })))({ instance: paths.instanceId, dev: options.dev ?? false });
 }
 
@@ -220,9 +230,10 @@ export function registerOnboardCommand(program: Command): void {
     .option("--no-browser", "do not open the browser")
     .option("--no-start", "configure only; do not start")
     .option("--dev", "developer mode: workspace sources with hot reload, no service", false)
-    .action(async (opts: { yes: boolean; service: boolean; browser: boolean; start: boolean; dev: boolean }) => {
+    .option("--public-url <url>", "the address people use to reach this instance, when a proxy serves it")
+    .action(async (opts: { yes: boolean; service: boolean; browser: boolean; start: boolean; dev: boolean; publicUrl?: string }) => {
       // The developer stack has its own instance, so it never shares a directory with a real install.
       const instanceId = resolveInstanceId(process.env, program.opts<{ instance?: string }>().instance ?? (opts.dev ? "dev" : undefined));
-      await runOnboard({ instanceId, yes: opts.yes, service: opts.service, browser: opts.browser, start: opts.start, dev: opts.dev, env: process.env });
+      await runOnboard({ instanceId, yes: opts.yes, service: opts.service, browser: opts.browser, start: opts.start, dev: opts.dev, publicUrl: opts.publicUrl, env: process.env });
     });
 }

@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Command } from "commander";
 import pc from "picocolors";
-import { childEnv, databaseUrl, hindsightUrl, readConfig, WEB_HOSTNAME, webUrl, writeConfig, type InstanceConfig } from "../config";
+import { childEnv, databaseUrl, hindsightUrl, readConfig, shownUrl, WEB_HOSTNAME, webUrl, writeConfig, type InstanceConfig } from "../config";
 import { ensureHindsight } from "../hindsight";
 import { currentPaths, type InstancePaths } from "../home";
 import { LogFiles } from "../logs";
@@ -177,8 +177,8 @@ export async function runStart(options: StartOptions, deps: { paths?: InstancePa
         })().catch((err: unknown) => note(`could not restart the memory service with the new sign-in: ${err instanceof Error ? err.message : String(err)}`));
       });
     }
-    writeFileSync(paths.stateFile, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString(), webUrl: webUrl(config.web.port), apiUrl: `http://127.0.0.1:${config.server.port}`, hindsightUrl: hindsightUrl(config), children: sup.status() }, null, 2));
-    say(`ready: ${pc.cyan(webUrl(config.web.port))}`);
+    writeFileSync(paths.stateFile, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString(), webUrl: shownUrl(config), apiUrl: `http://127.0.0.1:${config.server.port}`, hindsightUrl: hindsightUrl(config), children: sup.status() }, null, 2));
+    say(`ready: ${pc.cyan(shownUrl(config))}`);
     sup.on("gave-up", (name: string) => {
       say(`${name} keeps crashing; see ${logs.path(name)}`);
       void shutdown("gave-up").then(() => process.exit(1));

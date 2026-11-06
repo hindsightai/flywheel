@@ -13,6 +13,8 @@ export const InstanceConfig = z.object({
   updatedAt: z.iso.datetime().optional(),
   server: z.object({ port: Port }),
   web: z.object({ port: Port }),
+  /** The address people use to reach this instance, when a proxy serves it. Both servers stay on loopback. */
+  publicUrl: z.url().optional(),
   database: z.discriminatedUnion("mode", [
     z.object({ mode: z.literal("embedded"), port: Port }),
     z.object({ mode: z.literal("external"), url: z.url() }),
@@ -117,6 +119,19 @@ export function webUrl(port: number): string {
   return `http://${WEB_HOSTNAME}:${port}`;
 }
 
+/** The address to show a person. Probes keep using `webUrl`, because a proxy may not be up yet. */
+export function shownUrl(config: InstanceConfig): string {
+  return config.publicUrl ?? webUrl(config.web.port);
+}
+
+/** A public address has no trailing slash, and uses TLS unless it is this machine. */
+export function normalizePublicUrl(raw: string): string {
+  const url = new URL(raw);
+  const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  if (url.protocol !== "https:" && !loopback) throw new Error(`The public address must start with https://, not ${raw}. Sign-in providers refuse anything else.`);
+  return url.origin;
+}
+
 export function databaseUrl(config: InstanceConfig): string {
   return config.database.mode === "external" ? config.database.url : `postgresql://hos:hos@127.0.0.1:${config.database.port}/hindsight_os`;
 }
@@ -135,7 +150,10 @@ export function childEnv(paths: InstancePaths, config: InstanceConfig, processEn
     HOS_SERVER_PORT: String(config.server.port),
     HOS_WEB_PORT: String(config.web.port),
     // The server sends a browser back to the web app after an OAuth sign-in. The API is on another port.
-    HOS_WEB_URL: webUrl(config.web.port),
+    HOS_WEB_URL: config.publicUrl ?? webUrl(config.web.port),
+    ...(config.publicUrl ? { HOS_PUBLIC_URL: config.publicUrl } : {}),
+    // Agents run on this machine. A firewall can refuse its call to its own public address.
+    HOS_AGENT_API_URL: `http://127.0.0.1:${config.server.port}`,
     // PORT and HOSTNAME are the web server's own: they are set on that child alone, in commands/start.ts. The
     // process environment wins here, and a PORT or HOSTNAME already in the operator's shell would otherwise move
     // the web app off the address the rest of this command probes and prints.

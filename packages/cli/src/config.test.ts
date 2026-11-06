@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempHome } from "../test/helpers";
-import { childEnv, defaultConfig, readConfig, writeConfig } from "./config";
+import { childEnv, defaultConfig, normalizePublicUrl, readConfig, shownUrl, webUrl, writeConfig } from "./config";
 import { instancePaths } from "./home";
 
 const { home, cleanup } = tempHome();
@@ -60,4 +60,30 @@ test("childEnv honours an external database and an external Hindsight", () => {
   const env = childEnv(paths, config, {});
   assert.equal(env.HOS_DATABASE_URL, "postgresql://u:p@db.local:5432/hos");
   assert.equal(env.HOS_HINDSIGHT_URL, "http://memory.local:8888");
+});
+
+test("a public address reaches the server and the web app, and agents stay on loopback", () => {
+  const paths = instancePaths(home, "public");
+  const config = { ...defaultConfig("public"), publicUrl: "https://hos.example" };
+  const env = childEnv(paths, config, {});
+  assert.equal(env.HOS_PUBLIC_URL, "https://hos.example");
+  assert.equal(env.HOS_WEB_URL, "https://hos.example");
+  assert.equal(env.HOS_AGENT_API_URL, `http://127.0.0.1:${config.server.port}`);
+  assert.equal(env.HOS_API_URL, `http://127.0.0.1:${config.server.port}`);
+  assert.equal(shownUrl(config), "https://hos.example");
+});
+
+test("with no public address, nothing changes", () => {
+  const config = defaultConfig("plain");
+  const env = childEnv(instancePaths(home, "plain"), config, {});
+  assert.equal(env.HOS_WEB_URL, webUrl(config.web.port));
+  assert.equal(env.HOS_PUBLIC_URL, undefined);
+  assert.equal(shownUrl(config), webUrl(config.web.port));
+});
+
+test("a public address needs TLS unless it is this machine, and loses any path", () => {
+  assert.equal(normalizePublicUrl("https://hos.example/"), "https://hos.example");
+  assert.equal(normalizePublicUrl("http://localhost:3200"), "http://localhost:3200");
+  assert.throws(() => normalizePublicUrl("http://hos.example"), /https/);
+  assert.throws(() => normalizePublicUrl("not a url"));
 });

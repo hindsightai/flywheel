@@ -1,7 +1,7 @@
 {
   "name": "hindsight-os",
   "version": "0.1.0",
-  "description": "Hindsight OS: a company of AI agents on your machine. One command to install, onboard, and run.",
+  "description": "Hindsight OS: teams of AI agents on your machine. One command to install, onboard, and run.",
   "license": "MIT",
   "type": "module",
   "bin": { "hindsight-os": "./dist/index.js" },
