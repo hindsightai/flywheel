@@ -47,7 +47,7 @@ const composio = (over: Partial<AggregatorAccount> = {}): AggregatorAccount => (
 
 const setupRequest = interaction({ title: "Connect web analytics", requestedByAgentId: null, payload: { prompt: "Connect it.", details: "", acceptLabel: "I connected it", rejectLabel: "Skip for now" } });
 
-const renderPanel = (over: Partial<ConnectTaskView> = {}, extra: MockRoute[] = []) => {
+const renderPanel = (over: Partial<ConnectTaskView> = {}, extra: MockRoute[] = [], task: Parameters<typeof taskDetail>[0] = {}) => {
   const calls = mockFetch([
     ...extra,
     { path: `${base}/access-requests`, body: { items: [signInRequest], browserConnectionId: null } },
@@ -64,7 +64,7 @@ const renderPanel = (over: Partial<ConnectTaskView> = {}, extra: MockRoute[] = [
     { method: "POST", path: `${base}/interactions/${ids.interaction}/reject`, body: { ...setupRequest, status: "rejected" } },
     { method: "POST", path: `${base}/pending-connects`, body: (body: Record<string, unknown>) => ({ ...body, id: PENDING_ID, status: "not_connected" }) },
   ]);
-  const { client } = renderWithProviders(<ConnectPanel companyId={ids.company} slug="acme" task={taskDetail({ identifier: "ACME-3", setupSlotKey: "analytics" })} />, { company: company() });
+  const { client } = renderWithProviders(<ConnectPanel companyId={ids.company} slug="acme" task={taskDetail({ identifier: "ACME-3", setupSlotKey: "analytics", ...task })} />, { company: company() });
   return { calls, client };
 };
 
@@ -212,6 +212,37 @@ describe("ConnectPanel", () => {
   });
 
   /** Part 1: an optional connect task holds nothing. The person may decline it, and the team waits 30 days. */
+  const scopeRoutes: MockRoute[] = [
+    { path: `${base}/tool-connections/${ids.connection}/scopes`, body: { items: [{ identity: "googleanalytics", name: "Google Analytics", scope: "organization", teamIds: [] }] } },
+    { path: `${base}/teams`, body: { items: [] } },
+  ];
+
+  /** WORKPR-4: Ahrefs was connected, and the open task kept asking the person to connect a tool. */
+  it("reads the request and the queue again when a connected tool closes the task on the server", async () => {
+    const connected = { ...analytics, connected: true, ways: [{ kind: "connected" as const, through: "composio" as const, connectionId: ids.connection }] };
+    const { client } = renderPanel({ tools: { kind: "web-analytics", label: "Web analytics", tools: [connected, plausible] } }, scopeRoutes);
+    const invalidate = jest.spyOn(client, "invalidateQueries");
+    await screen.findByTestId("connect-connected");
+    const keys = () => invalidate.mock.calls.map(([filters]) => JSON.stringify(filters?.queryKey));
+    await waitFor(() => expect(keys()).toEqual(expect.arrayContaining([queryKeys.interactions(ids.company, ids.task1), queryKeys.waiting(ids.company), queryKeys.improvements(ids.company)].map((key) => JSON.stringify(key)))));
+  });
+
+  it("shows only the connected tool on a closed task, and asks for nothing", async () => {
+    const connected = { ...analytics, connected: true, ways: [{ kind: "connected" as const, through: "composio" as const, connectionId: ids.connection }] };
+    renderPanel({ optional: true, tools: { kind: "web-analytics", label: "Web analytics", tools: [connected, plausible] } }, scopeRoutes, { status: "done" });
+    await screen.findByTestId("connect-connected");
+    expect(screen.getByText("Connected tool")).toBeInTheDocument();
+    expect(screen.queryByText("Pick the tool")).toBeNull();
+    expect(screen.queryByText("Plausible Analytics")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Not now" })).toBeNull();
+  });
+
+  it("still lists every tool on a closed task that no tool answered", async () => {
+    renderPanel({}, [], { status: "done" });
+    expect(await screen.findByText("Pick the tool")).toBeInTheDocument();
+    expect(screen.getByText("Plausible Analytics")).toBeInTheDocument();
+  });
+
   it("offers Not now on an optional connect task, which declines the request and says the team will not ask again", async () => {
     const { calls, client } = renderPanel({ optional: true });
     const invalidate = jest.spyOn(client, "invalidateQueries");

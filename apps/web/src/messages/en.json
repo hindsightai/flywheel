@@ -871,6 +871,7 @@
     "sendKey": "Command and Enter send. Enter starts a new line.",
     "connect": {
       "heading": "Pick the tool",
+      "connectedHeading": "Connected tool",
       "waysHeading": "Ways to connect {tool}",
       "best": "Best way",
       "connectedBadge": "Connected",

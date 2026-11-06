@@ -80,19 +80,27 @@ export function ConnectPanel({ companyId, slug, task }: { companyId: string; slu
   useEffect(() => {
     if (awaitedConnected) stopAwaiting();
   }, [awaitedConnected, stopAwaiting]);
-  // A connected tool closes an open task on the server. The page reads the task again to show it.
-  const closedOnServer = task.status !== "done" && task.status !== "cancelled" && (view.data?.tools.tools.some((tool) => tool.connected) ?? false);
+  // A connected tool closes an open task on the server and settles its request. The page reads again what that
+  // changed, so it does not ask the person for a tool that is connected.
+  const closed = task.status === "done" || task.status === "cancelled";
+  const closedOnServer = !closed && (view.data?.tools.tools.some((tool) => tool.connected) ?? false);
   useEffect(() => {
     if (!closedOnServer) return;
     void client.invalidateQueries({ queryKey: queryKeys.task(companyId, task.id), exact: true });
     void client.invalidateQueries({ queryKey: queryKeys.taskByIdentifier(companyId, task.identifier), exact: true });
+    void client.invalidateQueries({ queryKey: queryKeys.interactions(companyId, task.id), exact: true });
+    void client.invalidateQueries({ queryKey: queryKeys.waiting(companyId), exact: true });
+    void client.invalidateQueries({ queryKey: queryKeys.improvements(companyId), exact: true });
   }, [closedOnServer, client, companyId, task.id, task.identifier]);
 
   if (view.isPending) return <CardSkeleton className="h-40" />;
   if (view.error) return <ErrorState error={view.error} onRetry={() => void view.refetch()} />;
   if (!view.data) return null;
   for (const tool of view.data.tools.tools) if (!order.current.includes(tool.identity)) order.current.push(tool.identity);
-  const tools = [...view.data.tools.tools].sort((a, b) => order.current.indexOf(a.identity) - order.current.indexOf(b.identity));
+  const allTools = [...view.data.tools.tools].sort((a, b) => order.current.indexOf(a.identity) - order.current.indexOf(b.identity));
+  // A closed task that a tool answered shows that tool. There is nothing left to pick.
+  const answered = closed && allTools.some((tool) => tool.connected);
+  const tools = answered ? allTools.filter((tool) => tool.connected) : allTools;
   const pickedIdentity = chosen ?? view.data.picked ?? view.data.suggested ?? tools[0]?.identity ?? null;
   const picked = tools.find((tool) => tool.identity === pickedIdentity) ?? tools[0] ?? null;
   const toolWays = picked?.ways ?? [];
@@ -114,7 +122,7 @@ export function ConnectPanel({ companyId, slug, task }: { companyId: string; slu
       },
     });
   // Only an optional task with its request still open can be declined here.
-  const showsNotNow = view.data.optional && setupRequest !== null && !declined;
+  const showsNotNow = !closed && view.data.optional && setupRequest !== null && !declined;
   // The connection the picked tool is connected on. A browser sign-in holds no scope of its own here.
   const connectedOn = toolWays.flatMap((option) => (option.kind === "connected" && option.through !== "browser" && option.connectionId ? [option.connectionId] : []))[0] ?? null;
 
@@ -139,12 +147,12 @@ export function ConnectPanel({ companyId, slug, task }: { companyId: string; slu
       <div className="flex flex-col gap-5 p-5">
         <div>
           <SectionLabel id="connect-panel" className="[&_h2]:text-primary">
-            {t("heading")}
+            {t(answered ? "connectedHeading" : "heading")}
           </SectionLabel>
           <p className="mt-2 text-[18px] font-semibold tracking-[-0.01em] text-foreground">{view.data.tools.label}</p>
           <p className="mt-1 text-[13px] leading-[19px] text-muted-foreground">{view.data.purpose}</p>
         </div>
-        <RadioGroup value={picked?.identity ?? ""} onValueChange={choose} aria-label={t("heading")} className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <RadioGroup value={picked?.identity ?? ""} onValueChange={choose} aria-label={t(answered ? "connectedHeading" : "heading")} className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {tools.map((tool) => (
             <div
               key={tool.identity}
