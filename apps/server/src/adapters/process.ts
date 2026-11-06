@@ -31,6 +31,7 @@ export function createProcessAdapter(): AdapterModule {
     description: "Runs a command of your choice. The task goes to its standard input; what it prints is its reply.",
     /** A command is a command anywhere there is a shell, and this adapter runs everything through `ctx.exec`. */
     drivers: ["local", "ssh", "sandbox"],
+    coding: false,
     binary: null,
     install: null,
     apiKeyEnv: null,

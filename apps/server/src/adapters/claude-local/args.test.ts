@@ -6,6 +6,8 @@ import { buildClaudeArgs, buildClaudeEnv, resolveClaudeBinary, shouldResumeClaud
 const mcpConfigPath = "/tmp/hos-mcp-x/mcp.json";
 const session = { id: "11111111-1111-4111-8111-111111111111", cwd: null };
 
+const base = { config: {}, mcpConfigPath, systemPrompt: null, session: null, cwd: "/work", forceFreshSession: false };
+
 describe("buildClaudeArgs", () => {
   it("is print mode, stream-json with --verbose, strict MCP from a config file path, acceptEdits, and the charter appended", () => {
     const args = buildClaudeArgs({ config: {}, mcpConfigPath, systemPrompt: "You are Wren.", session: null, cwd: "/work", forceFreshSession: false });
@@ -21,6 +23,16 @@ describe("buildClaudeArgs", () => {
     expect(args).not.toContain("--permission-prompts"); // not an option in claude 2.1.269; print mode denies anything that would prompt
     expect(args).not.toContain("--dangerously-skip-permissions");
   });
+  it("allows the file tools and Bash with codeAccess", () => {
+    const args = buildClaudeArgs({ ...base, config: { codeAccess: true } });
+    expect(args[args.indexOf("--allowedTools") + 1]!.split(",")).toEqual(expect.arrayContaining(["Bash", "Read", "Edit", "Write", "Glob", "Grep"]));
+  });
+
+  it("allows no shell without codeAccess", () => {
+    const args = buildClaudeArgs({ ...base, config: {} });
+    expect(args[args.indexOf("--allowedTools") + 1]).not.toContain("Bash");
+  });
+
   /**
    * A researcher said it plainly on MARKET-2: "No web access in my run — WebSearch, WebFetch, shell curl and the
    * last30days skill are all permission-gated, so I cannot source a single citable quote or statistic… this needs

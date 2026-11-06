@@ -33,6 +33,7 @@ export function createHttpAdapter(fetchImpl: typeof fetch = fetch): AdapterModul
     description: "Sends the task to a URL you run. The reply can carry a summary and usage.",
     /** Local only: an http harness executes nothing here, so an environment would contain nothing. */
     drivers: ["local"],
+    coding: false,
     binary: null,
     install: null,
     apiKeyEnv: null,

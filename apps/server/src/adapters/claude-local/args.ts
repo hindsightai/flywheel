@@ -13,6 +13,8 @@ export interface ClaudeConfig {
   permissionMode?: "acceptEdits" | "bypassPermissions" | "dontAsk" | "plan";
   /** Whether this agent may read the web: `WebSearch` and `WebFetch`, and nothing else. */
   webAccess?: boolean;
+  /** Whether this agent may change code: `Bash` and the file tools. Off by default. */
+  codeAccess?: boolean;
   maxTurns?: number;
   maxBudgetUsd?: number;
   cwd?: string;
@@ -39,6 +41,9 @@ export function resolveClaudeBinary(config: ClaudeConfig, options: ClaudeBinaryO
   if (isExecutableFile(local)) return local;
   return resolveOnPath("claude", env);
 }
+
+/** The tools an agent needs to change code. `Bash` runs git and the build; the rest read and write files. */
+const CODE_TOOLS = ["Bash", "Read", "Edit", "Write", "Glob", "Grep"];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -79,7 +84,10 @@ export function buildClaudeArgs(input: { config: ClaudeConfig; mcpConfigPath: st
   // needed: "this needs a run with web permissions granted, not a different assignee". It is off by default:
   // `WebFetch` takes a URL an agent composes, which is a way out for anything the agent has read, and that is a
   // decision for the operator to make per agent rather than a default we make for them.
-  const allowed = [`mcp__${AGENT_MCP_SERVER_NAME}`, ...(config.webAccess ? ["WebSearch", "WebFetch"] : [])];
+  //
+  // Code access is a third switch, for the same reason. It adds `Bash` and the file tools. `acceptEdits` alone
+  // would approve file edits but still deny `Bash` in print mode, so the shell has to be named here.
+  const allowed = [`mcp__${AGENT_MCP_SERVER_NAME}`, ...(config.webAccess ? ["WebSearch", "WebFetch"] : []), ...(config.codeAccess ? CODE_TOOLS : [])];
   args.push("--allowedTools", allowed.join(","));
   args.push("--mcp-config", input.mcpConfigPath, "--strict-mcp-config");
   // `--strict-mcp-config` only covers MCP servers. The operator's own `~/.claude/settings.json` carries

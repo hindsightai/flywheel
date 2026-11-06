@@ -108,6 +108,11 @@ export interface AdapterModule {
    * offering it a sandbox would read as containment and be none; `process` runs anywhere there is a shell.
    */
   drivers: readonly EnvironmentDriver[];
+  /**
+   * Can this harness change code in a repository? True only when its adapter passes the coding contract. Every
+   * kind with `coding: true` (the fake harness aside, which is a test harness) is in `CODING_HARNESS_KINDS`.
+   */
+  coding: boolean;
   /** What the binary probe says; harnesses with nothing to probe answer ready. */
   binary: string | null;
   install: string | null;
