@@ -8,6 +8,7 @@ coverage/
 .env.*
 !.env.example
 .superpowers/
+docs/superpowers/
 .worktrees/
 .DS_Store
 playwright-report/
