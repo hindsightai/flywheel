@@ -1,4 +1,4 @@
-import { agentAbilities, describeAbilities } from "./agent-abilities";
+import { agentAbilities, CODING_HARNESS_KINDS, describeAbilities } from "./agent-abilities";
 
 /**
  * What an agent can do, in words.
@@ -44,5 +44,19 @@ describe("agentAbilities", () => {
     expect(describeAbilities({ runsCommands: true, readsWeb: true, fetchesFiles: false })).toBe("Can run commands, read the web. Cannot download a file.");
     expect(describeAbilities({ runsCommands: false, readsWeb: true, fetchesFiles: false })).toBe("Can read the web. Cannot run commands: no shell or download a file.");
     expect(describeAbilities({ runsCommands: false, readsWeb: false, fetchesFiles: false })).toBe("Cannot run commands and cannot read the web.");
+  });
+});
+
+describe("codeAccess", () => {
+  it("gives a Claude agent a shell and files when codeAccess is on", () => {
+    expect(agentAbilities({ kind: "claude_local", config: { codeAccess: true } })).toEqual({ runsCommands: true, readsWeb: false, fetchesFiles: true });
+  });
+
+  it("keeps a Claude agent with no shell when codeAccess is off", () => {
+    expect(agentAbilities({ kind: "claude_local", config: {} }).runsCommands).toBe(false);
+  });
+
+  it("names the kinds that may claim coding", () => {
+    expect(CODING_HARNESS_KINDS).toEqual(["claude_local"]);
   });
 });

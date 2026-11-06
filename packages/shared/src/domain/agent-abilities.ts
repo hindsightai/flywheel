@@ -23,6 +23,9 @@ export interface AgentAbilities {
   fetchesFiles: boolean;
 }
 
+/** The harnesses that may take `codeAccess`. A kind joins this list when its adapter passes the coding contract. */
+export const CODING_HARNESS_KINDS = ["claude_local"] as const;
+
 const asRecord = (value: unknown): Record<string, unknown> => (typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {});
 
 /**
@@ -34,8 +37,10 @@ export function agentAbilities(harness: AgentHarness | null): AgentAbilities {
   if (!harness) return { runsCommands: false, readsWeb: false, fetchesFiles: false };
   const config = asRecord(harness.config);
   if (harness.kind === "claude_local") {
-    // The run is given `mcp__hindsight_os` and, when the switch is on, `WebSearch` and `WebFetch`. There is no
+    // The run is given `mcp__hindsight_os` and, when the switch is on, `WebSearch` and `WebFetch`. With `codeAccess`
+    // on, it also gets `Bash` and the file tools, so it has a shell and can fetch a file. Without it there is no
     // Bash in that list, so there is no shell, whatever the permission mode says.
+    if (config.codeAccess === true) return { runsCommands: true, readsWeb: config.webAccess === true, fetchesFiles: true };
     // `WebFetch` reads a page into the model; it does not put a file on disk for a checksum or a build.
     return { runsCommands: false, readsWeb: config.webAccess === true, fetchesFiles: false };
   }
