@@ -37,6 +37,11 @@ export function createFakeGithub() {
   let replyFailure: number | null = null;
   let nextCommentId = 500_000;
 
+  /** The code calls have no fake answer yet. A test of the code path adds one with the service that calls it. */
+  const notFaked = async (): Promise<never> => {
+    throw new Error("the fake GitHub does not answer this call");
+  };
+
   const client: GithubClient = {
     async convertAppManifest({ code }) {
       conversions.push({ code });
@@ -49,6 +54,15 @@ export function createFakeGithub() {
     async listRepositories() {
       return { selection: installations[0]?.repositorySelection ?? "selected", items: repositories };
     },
+    mintRepositoryToken: notFaked,
+    createPullRequest: notFaked,
+    updatePullRequest: notFaked,
+    markReadyForReview: notFaked,
+    getPullRequest: notFaked,
+    listReviewComments: notFaked,
+    listCheckRuns: notFaked,
+    listCommitStatuses: notFaked,
+    latestDeployment: notFaked,
     async replyToReviewComment({ installationId, owner, repo, pullNumber, commentId, body }) {
       replies.push({ owner, repo, pullNumber, commentId, body, installationId });
       if (replyFailure) throw new GithubApiError(replyFailure, `http_${replyFailure}`);

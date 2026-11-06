@@ -17,6 +17,12 @@ import { createHmac, createSign, timingSafeEqual } from "node:crypto";
 const GITHUB_API = "https://api.github.com";
 const GITHUB_WEB = "https://github.com";
 
+/** The longest one GitHub call may take. A poll runs inside the scheduler tick, so a call cannot wait without limit. */
+const GITHUB_CALL_TIMEOUT_MS = 15_000;
+
+/** The most pages one list call reads. 100 rows a page, so a list stops at 1,000 rows. */
+const GITHUB_MAX_PAGES = 10;
+
 /** What GitHub's REST API wants on every request, and the version it should be read as. */
 const API_HEADERS = { accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28", "user-agent": "hindsight-os" } as const;
 
@@ -84,6 +90,8 @@ export interface GithubInstallation {
   accountExternalId: string;
   targetType: "User" | "Organization";
   repositorySelection: "all" | "selected";
+  /** What the installation may do, as GitHub reports it: a permission name to `read` or `write`. */
+  permissions?: Record<string, string>;
   /**
    * The person who installed, on the only evidence GitHub gives us that is worth acting on.
    *
@@ -100,6 +108,60 @@ export interface GithubInstallation {
 export interface GithubRepository {
   fullName: string;
   private: boolean;
+}
+
+/** Who the call is made as: the App, one installation, and the repository the call is about. */
+interface GithubRepositoryCall {
+  app: GithubAppIdentity;
+  installationId: string;
+  owner: string;
+  repo: string;
+}
+
+/** A pull request as the server needs it. `nodeId` is GitHub's GraphQL id, which only the ready-for-review call uses. */
+export interface GithubPullRequest {
+  number: number;
+  url: string;
+  nodeId: string;
+  state: "open" | "closed";
+  merged: boolean;
+  draft: boolean;
+  /** The tip of the pull request's branch. */
+  headSha: string;
+}
+
+export interface GithubReviewComment {
+  id: string;
+  body: string;
+  authorLogin: string;
+  authorId: string;
+  /** The root comment of the thread this comment is in. Null when this comment starts a thread. */
+  inReplyToId: string | null;
+  path: string;
+  createdAt: string;
+}
+
+export interface GithubCheckRun {
+  name: string;
+  /** GitHub's own word: `queued`, `in_progress` or `completed`. */
+  status: string;
+  /** Null until the run completes. */
+  conclusion: string | null;
+}
+
+export interface GithubCommitStatus {
+  context: string;
+  /** GitHub's own word: `pending`, `success`, `failure` or `error`. */
+  state: string;
+}
+
+/** The newest deployment for a commit, with its newest status. */
+export interface GithubDeployment {
+  id: string;
+  environment: string;
+  /** The newest status's state, such as `in_progress` or `success`. Null when the deployment has no status yet. */
+  state: string | null;
+  url: string | null;
 }
 
 /** The review comment this channel just wrote, so the pair can be recorded. */
@@ -127,6 +189,25 @@ export interface GithubClient {
    * they closed.
    */
   listInstallations(input: { app: GithubAppIdentity }): Promise<GithubInstallation[]>;
+  /**
+   * A token for one named repository, as the raw string.
+   *
+   * Not `Bearer <token>`. Git takes the bare token as a password, and a header prefix would make the push fail.
+   * The caller must not log it or store it.
+   */
+  mintRepositoryToken(input: { app: GithubAppIdentity; installationId: string; repo: string }): Promise<string>;
+  /** Open a draft pull request. */
+  createPullRequest(input: GithubRepositoryCall & { head: string; base: string; title: string; body: string }): Promise<GithubPullRequest>;
+  updatePullRequest(input: GithubRepositoryCall & { pullNumber: number; title?: string; body?: string; state?: "open" | "closed" }): Promise<GithubPullRequest>;
+  /** Take a pull request out of draft. REST has no call for it, so this sends the GraphQL mutation `markPullRequestReadyForReview`. */
+  markReadyForReview(input: GithubRepositoryCall & { pullNumber: number }): Promise<void>;
+  getPullRequest(input: GithubRepositoryCall & { pullNumber: number }): Promise<GithubPullRequest>;
+  listReviewComments(input: GithubRepositoryCall & { pullNumber: number }): Promise<GithubReviewComment[]>;
+  listCheckRuns(input: GithubRepositoryCall & { sha: string }): Promise<GithubCheckRun[]>;
+  /** The newest status for each context. */
+  listCommitStatuses(input: GithubRepositoryCall & { sha: string }): Promise<GithubCommitStatus[]>;
+  /** The newest deployment for the commit, then its newest status. Null when the host recorded no deployment. */
+  latestDeployment(input: GithubRepositoryCall & { sha: string }): Promise<GithubDeployment | null>;
   /** The repositories the installation covers, read live. Nothing about this list is stored. */
   listRepositories(input: { app: GithubAppIdentity; installationId: string }): Promise<{ selection: "all" | "selected"; items: GithubRepository[] }>;
   /**
@@ -182,7 +263,7 @@ export function createGithubClient(deps: { fetch?: typeof fetch; now?: () => Dat
   const doFetch = deps.fetch ?? fetch;
   const now = deps.now ?? ((): Date => new Date());
 
-  async function call<T>(path: string, init: { method: "GET" | "POST"; authorization: string | null; body?: unknown }): Promise<T> {
+  async function call<T>(path: string, init: { method: "GET" | "POST" | "PATCH"; authorization: string | null; body?: unknown }): Promise<T> {
     const response = await doFetch(`${GITHUB_API}${path}`, {
       method: init.method,
       headers: {
@@ -192,6 +273,8 @@ export function createGithubClient(deps: { fetch?: typeof fetch; now?: () => Dat
       },
       // A redirect is followed by re-sending the Authorization header somewhere we did not choose. Never.
       redirect: "error",
+      // A slow GitHub must not hold a scheduler tick. The abort surfaces as a thrown error, like any failed call.
+      signal: AbortSignal.timeout(GITHUB_CALL_TIMEOUT_MS),
       ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
     });
     if (!response.ok) {
@@ -210,15 +293,49 @@ export function createGithubClient(deps: { fetch?: typeof fetch; now?: () => Dat
    * token that reaches every repository an account owns, in order to write one comment, is a credential far wider
    * than the work.
    */
-  async function asInstallation(app: GithubAppIdentity, installationId: string, repository?: string): Promise<string> {
+  async function mintToken(app: GithubAppIdentity, installationId: string, repository?: string): Promise<string> {
     const minted = await call<{ token?: string }>(`/app/installations/${encodeURIComponent(installationId)}/access_tokens`, {
       method: "POST",
       authorization: `Bearer ${appAssertion(app, now())}`,
       ...(repository ? { body: { repositories: [repository] } } : {}),
     });
     if (!minted.token) throw new GithubApiError(502, "no_installation_token");
-    return `Bearer ${minted.token}`;
+    return minted.token;
   }
+
+  /** The same token as an Authorization header value. */
+  async function asInstallation(app: GithubAppIdentity, installationId: string, repository?: string): Promise<string> {
+    return `Bearer ${await mintToken(app, installationId, repository)}`;
+  }
+
+  /** The path of one repository. Owner and name come from rows we wrote, but they still go in encoded. */
+  const repoPath = (owner: string, repo: string): string => `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+
+  /** Read a list page by page, until a page is short or the page limit is reached. */
+  async function readPages<T>(path: string, authorization: string, rows: (page: unknown) => T[]): Promise<T[]> {
+    const all: T[] = [];
+    for (let page = 1; page <= GITHUB_MAX_PAGES; page += 1) {
+      const body = await call<unknown>(`${path}${path.includes("?") ? "&" : "?"}per_page=100&page=${page}`, { method: "GET", authorization });
+      const got = rows(body);
+      all.push(...got);
+      if (got.length < 100) break;
+    }
+    return all;
+  }
+
+  type RawPull = { number?: number; html_url?: string; node_id?: string; state?: string; merged?: boolean; merged_at?: string | null; draft?: boolean; head?: { sha?: string } };
+  const toPullRequest = (raw: RawPull): GithubPullRequest => {
+    if (raw.number === undefined || !raw.html_url || !raw.node_id || !raw.head?.sha) throw new GithubApiError(502, "incomplete_pull_request");
+    return {
+      number: raw.number,
+      url: raw.html_url,
+      nodeId: raw.node_id,
+      state: raw.state === "closed" ? "closed" : "open",
+      merged: raw.merged === true || Boolean(raw.merged_at),
+      draft: raw.draft === true,
+      headSha: raw.head.sha,
+    };
+  };
 
   /** One installation, read out of GitHub's own shape. Both the list and the single read answer this. */
   const toInstallation = (payload: {
@@ -227,6 +344,7 @@ export function createGithubClient(deps: { fetch?: typeof fetch; now?: () => Dat
     target_type?: string;
     repository_selection?: string;
     suspended_at?: string | null;
+    permissions?: Record<string, string>;
   }): GithubInstallation | null => {
     if (!payload.id || !payload.account?.login || payload.account.id === undefined) return null;
     const targetType = payload.target_type === "Organization" ? "Organization" : "User";
@@ -238,6 +356,7 @@ export function createGithubClient(deps: { fetch?: typeof fetch; now?: () => Dat
       accountExternalId: String(payload.account.id),
       targetType,
       repositorySelection: payload.repository_selection === "all" ? "all" : "selected",
+      ...(payload.permissions ? { permissions: payload.permissions } : {}),
       installerLogin: installer?.login ?? null,
       installerExternalId: installer?.id ?? null,
     };
@@ -267,7 +386,7 @@ export function createGithubClient(deps: { fetch?: typeof fetch; now?: () => Dat
     },
 
     async listInstallations({ app }) {
-      const payload = await call<Array<{ id?: number; account?: { login?: string; id?: number }; target_type?: string; repository_selection?: string; suspended_at?: string | null }>>(
+      const payload = await call<Array<{ id?: number; account?: { login?: string; id?: number }; target_type?: string; repository_selection?: string; suspended_at?: string | null; permissions?: Record<string, string> }>>(
         "/app/installations?per_page=100",
         { method: "GET", authorization: `Bearer ${appAssertion(app, now())}` },
       );
@@ -279,14 +398,113 @@ export function createGithubClient(deps: { fetch?: typeof fetch; now?: () => Dat
 
     async listRepositories({ app, installationId }) {
       const authorization = await asInstallation(app, installationId);
-      const payload = await call<{ repository_selection?: string; repositories?: Array<{ full_name?: string; private?: boolean }> }>("/installation/repositories?per_page=100", {
-        method: "GET",
-        authorization,
+      let selection: "all" | "selected" = "selected";
+      // A page of 100 raw rows decides whether there is a next page, so the count is of raw rows and not of kept ones.
+      const raw = await readPages<{ full_name?: string; private?: boolean }>("/installation/repositories", authorization, (page) => {
+        const body = page as { repository_selection?: string; repositories?: Array<{ full_name?: string; private?: boolean }> };
+        if (body.repository_selection === "all") selection = "all";
+        return body.repositories ?? [];
       });
       return {
-        selection: payload.repository_selection === "all" ? "all" : "selected",
-        items: (payload.repositories ?? []).flatMap((repo) => (repo.full_name ? [{ fullName: repo.full_name, private: repo.private === true }] : [])),
+        selection,
+        items: raw.flatMap((repo) => (repo.full_name ? [{ fullName: repo.full_name, private: repo.private === true }] : [])),
       };
+    },
+
+    async mintRepositoryToken({ app, installationId, repo }) {
+      return mintToken(app, installationId, repo);
+    },
+
+    async createPullRequest({ app, installationId, owner, repo, head, base, title, body }) {
+      const authorization = await asInstallation(app, installationId, repo);
+      const raw = await call<RawPull>(`${repoPath(owner, repo)}/pulls`, { method: "POST", authorization, body: { title, body, head, base, draft: true } });
+      return toPullRequest(raw);
+    },
+
+    async updatePullRequest({ app, installationId, owner, repo, pullNumber, title, body, state }) {
+      const authorization = await asInstallation(app, installationId, repo);
+      const raw = await call<RawPull>(`${repoPath(owner, repo)}/pulls/${pullNumber}`, {
+        method: "PATCH",
+        authorization,
+        body: { ...(title === undefined ? {} : { title }), ...(body === undefined ? {} : { body }), ...(state === undefined ? {} : { state }) },
+      });
+      return toPullRequest(raw);
+    },
+
+    async markReadyForReview({ app, installationId, owner, repo, pullNumber }) {
+      const authorization = await asInstallation(app, installationId, repo);
+      const raw = await call<RawPull>(`${repoPath(owner, repo)}/pulls/${pullNumber}`, { method: "GET", authorization });
+      const pull = toPullRequest(raw);
+      const result = await call<{ errors?: unknown[] }>("/graphql", {
+        method: "POST",
+        authorization,
+        body: {
+          query: "mutation($id: ID!) { markPullRequestReadyForReview(input: { pullRequestId: $id }) { pullRequest { id } } }",
+          variables: { id: pull.nodeId },
+        },
+      });
+      // GraphQL answers 200 with an error list. The list is GitHub's prose, so only the fact is kept.
+      if (result.errors?.length) throw new GithubApiError(502, "graphql_error");
+    },
+
+    async getPullRequest({ app, installationId, owner, repo, pullNumber }) {
+      const authorization = await asInstallation(app, installationId, repo);
+      return toPullRequest(await call<RawPull>(`${repoPath(owner, repo)}/pulls/${pullNumber}`, { method: "GET", authorization }));
+    },
+
+    async listReviewComments({ app, installationId, owner, repo, pullNumber }) {
+      const authorization = await asInstallation(app, installationId, repo);
+      const raw = await readPages<{ id?: number; body?: string; user?: { login?: string; id?: number }; in_reply_to_id?: number; path?: string; created_at?: string }>(
+        `${repoPath(owner, repo)}/pulls/${pullNumber}/comments?sort=created&direction=asc`,
+        authorization,
+        (page) => (Array.isArray(page) ? page : []),
+      );
+      return raw.flatMap((row) =>
+        row.id === undefined || !row.user?.login || row.user.id === undefined
+          ? []
+          : [
+              {
+                id: String(row.id),
+                body: row.body ?? "",
+                authorLogin: row.user.login,
+                authorId: String(row.user.id),
+                inReplyToId: row.in_reply_to_id === undefined ? null : String(row.in_reply_to_id),
+                path: row.path ?? "",
+                createdAt: row.created_at ?? "",
+              },
+            ],
+      );
+    },
+
+    async listCheckRuns({ app, installationId, owner, repo, sha }) {
+      const authorization = await asInstallation(app, installationId, repo);
+      const raw = await readPages<{ name?: string; status?: string; conclusion?: string | null }>(
+        `${repoPath(owner, repo)}/commits/${encodeURIComponent(sha)}/check-runs`,
+        authorization,
+        (page) => (page as { check_runs?: Array<{ name?: string; status?: string; conclusion?: string | null }> }).check_runs ?? [],
+      );
+      return raw.flatMap((run) => (run.name && run.status ? [{ name: run.name, status: run.status, conclusion: run.conclusion ?? null }] : []));
+    },
+
+    async listCommitStatuses({ app, installationId, owner, repo, sha }) {
+      const authorization = await asInstallation(app, installationId, repo);
+      const raw = await readPages<{ context?: string; state?: string }>(`${repoPath(owner, repo)}/commits/${encodeURIComponent(sha)}/statuses`, authorization, (page) =>
+        Array.isArray(page) ? page : [],
+      );
+      // GitHub lists the newest first, so the first row seen for a context is its current state.
+      const seen = new Map<string, string>();
+      for (const row of raw) if (row.context && row.state && !seen.has(row.context)) seen.set(row.context, row.state);
+      return [...seen].map(([context, state]) => ({ context, state }));
+    },
+
+    async latestDeployment({ app, installationId, owner, repo, sha }) {
+      const authorization = await asInstallation(app, installationId, repo);
+      const deployments = await call<Array<{ id?: number; environment?: string }>>(`${repoPath(owner, repo)}/deployments?sha=${encodeURIComponent(sha)}&per_page=1`, { method: "GET", authorization });
+      const newest = deployments?.[0];
+      if (!newest || newest.id === undefined) return null;
+      const statuses = await call<Array<{ state?: string; environment_url?: string | null }>>(`${repoPath(owner, repo)}/deployments/${newest.id}/statuses?per_page=1`, { method: "GET", authorization });
+      const status = statuses?.[0];
+      return { id: String(newest.id), environment: newest.environment ?? "", state: status?.state ?? null, url: status?.environment_url || null };
     },
 
     async replyToReviewComment({ app, installationId, owner, repo, pullNumber, commentId, body }) {
@@ -304,21 +522,40 @@ export function createGithubClient(deps: { fetch?: typeof fetch; now?: () => Dat
 /**
  * The permissions and events an App asks for, and the reason each is here.
  *
- * Deliberately the smallest set that makes taking part in a review possible. `pull_requests: write` is what lets
- * it reply; `metadata: read` is GitHub's mandatory floor. No `contents`, so this App cannot read a line of
- * anybody's source — it sees the review comments GitHub pushes to it and nothing it was not handed.
+ * `metadata: read` is GitHub's mandatory floor. `pull_requests: write` opens and updates a pull request and
+ * replies in a review thread. `contents: write` pushes the agent's branch. `checks`, `statuses` and `deployments`
+ * are read only: the server reads CI results and the preview address and writes none of them.
+ *
+ * There is no `workflows: write`, on purpose. GitHub then rejects a push that changes `.github/workflows/`, so an
+ * agent cannot rewrite the CI that runs its own code.
  */
-export const GITHUB_APP_PERMISSIONS = { metadata: "read", pull_requests: "write" } as const;
+export const GITHUB_APP_PERMISSIONS = { metadata: "read", pull_requests: "write", contents: "write", checks: "read", statuses: "read", deployments: "read" } as const;
 
 /**
- * One event: the review comments this channel exists for.
+ * Does the installation hold every permission that coding work needs?
  *
- * Narrow on purpose, and it is the same rule as the permissions above — an App subscribed to more than it acts on
- * is an App being handed a copy of conversations nobody here reads. GitHub delivers its own lifecycle events
- * (an install, a change of repositories) whether or not they are asked for, so the inbound path has to tolerate
- * them; that is tolerance, not a subscription.
+ * An install made before the App asked for code access reports fewer permissions. `write` also satisfies `read`.
+ * An installation that GitHub reports no permissions for fails the check.
  */
-export const GITHUB_APP_EVENTS = ["pull_request_review_comment"] as const;
+export function appHasCodePermissions(installation: Pick<GithubInstallation, "permissions">): boolean {
+  const have = installation.permissions ?? {};
+  for (const [name, level] of Object.entries(GITHUB_APP_PERMISSIONS)) {
+    const got = have[name];
+    if (level === "write" ? got !== "write" : got !== "read" && got !== "write") return false;
+  }
+  return true;
+}
+
+/**
+ * The events the App subscribes to: review comments, and a change to a pull request or a check suite.
+ *
+ * Narrow on purpose, and it is the same rule as the permissions above. An App subscribed to more than it acts on
+ * gets a copy of conversations nobody here reads. The inbound path acts only on review comments for now. It
+ * acknowledges `pull_request` and `check_suite` and does nothing else with them. GitHub also delivers its own
+ * lifecycle events (an install, a change of repositories) whether or not they are asked for, so the inbound path
+ * has to tolerate them.
+ */
+export const GITHUB_APP_EVENTS = ["pull_request_review_comment", "pull_request", "check_suite"] as const;
 
 /**
  * The description GitHub creates the App from.

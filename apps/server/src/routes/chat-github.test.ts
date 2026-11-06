@@ -128,9 +128,10 @@ describe("installing a GitHub channel", () => {
     // The manifest is JSON in a form field, so its quotes are escaped; the webhook URL is this channel's own.
     expect(form).toContain(`/api/v1/chat/github/events/${draft!.publicId}`);
     expect(form).toContain(`/api/v1/chat/github/installed/${draft!.publicId}`);
-    // The App asks for the two permissions it uses and nothing wider.
+    // The App asks for code access and review access. It never asks for workflows, so GitHub rejects a push to CI files.
     expect(form).toContain("pull_requests");
-    expect(form).not.toContain("contents&quot;:&quot;write");
+    expect(form).toContain("contents&quot;:&quot;write");
+    expect(form).not.toContain("workflows");
     expect(endpoint.id).toBeTruthy();
   });
 
