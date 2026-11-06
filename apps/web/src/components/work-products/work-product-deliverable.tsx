@@ -167,15 +167,44 @@ export function deliverableVersions(documents: readonly DocumentRow[], artifacts
   return artifacts.map((artifact) => ({ key: `artifact:${artifact.id}`, title: artifact.title, at: artifact.createdAt, taskId: artifact.taskId, artifactId: artifact.id, documentId: null }));
 }
 
-/** The documents that the tasks of the work product wrote. */
-function useTaskDocuments(companyId: string, item: WorkProductDetail) {
+/** The documents that the tasks of the work product wrote. With `enabled` false, the hook reads nothing. */
+function useTaskDocuments(companyId: string, item: WorkProductDetail | undefined, enabled = true) {
   const results = useQueries({
-    queries: item.tasks.items.map((task) => ({
+    queries: (enabled ? (item?.tasks.items ?? []) : []).map((task) => ({
       queryKey: queryKeys.documents(companyId, "task", task.id),
       queryFn: ({ signal }: { signal: AbortSignal }) => fetchDocuments(companyId, { ownerKind: "task", ownerId: task.id }, signal),
     })),
   });
   return { isPending: results.some((result) => result.isPending), rows: results.flatMap((result) => result.data ?? []) };
+}
+
+/** Where the deliverable of a work product is. `found` is false when the work product has none yet. */
+export interface DeliverableSource {
+  isPending: boolean;
+  found: boolean;
+  /** The document that holds the newest version. Null for a file with no document. */
+  documentId: string | null;
+  /** True when the newest version is a video or a picture with no text beside it. */
+  media: boolean;
+}
+
+/**
+ * The deliverable of a work product, found the same way `Deliverable` finds it. The review page uses it to know if
+ * there is a deliverable to show, and which document holds its versions.
+ *
+ * The work product's own document comes first. Then the newest document a task of the work product wrote. Then the
+ * work product's artifacts, which include the artifacts of its tasks.
+ */
+export function useDeliverableSource(companyId: string, item: WorkProductDetail | undefined): DeliverableSource {
+  const guessed = item !== undefined && item.deliverable === null;
+  const documents = useTaskDocuments(companyId, item, guessed);
+  const newest = item && guessed ? (deliverableVersions(documents.rows, item.artifacts)[0] ?? null) : null;
+  const artifact = useArtifact(companyId, newest?.artifactId ?? null);
+  if (!item) return { isPending: true, found: false, documentId: null, media: false };
+  if (item.deliverable) return { isPending: false, found: true, documentId: item.deliverable.documentId, media: false };
+  if (!newest) return { isPending: documents.isPending, found: false, documentId: null, media: false };
+  const documentId = newest.documentId ?? artifact.data?.documentId ?? null;
+  return { isPending: newest.artifactId !== null && artifact.isPending, found: true, documentId, media: artifact.data ? isMedia(artifact.data) : false };
 }
 
 /**

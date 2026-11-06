@@ -3666,8 +3666,9 @@
     "cancel": "Cancel",
     "approvedToast": "You approved: {title}",
     "changeToast": "You asked for a change: {title}",
-    "nothingToPlay": "Nothing is attached yet",
-    "nothingToPlayDetail": "{title} has no file to play. The team attaches one when it finishes the work.",
+    "noDeliverable": "No deliverable to show",
+    "noDeliverableDetail": "The page cannot find the deliverable of {title}. The team has not handed it over yet.",
+    "cannotApproveUnseen": "You cannot approve it. The page cannot show you the deliverable.",
     "nothingReviewed": "Nothing here is reviewed",
     "nothingReviewedDetail": "The function that owns {title} reviews no output. Open the task to see where it is.",
     "openTheTask": "Open the task"

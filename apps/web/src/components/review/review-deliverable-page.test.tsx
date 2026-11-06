@@ -2,13 +2,13 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import { useRouter } from "@/i18n/navigation";
-import type { Task, TaskInteraction } from "@hindsight-os/shared";
-import { activity, api, artifact, comment, company, documentDetail, ids, me, revision, revisionSummary, taskDetail } from "@/test/fixtures";
+import type { Artifact, Task, TaskInteraction, WorkProductDetail } from "@hindsight-os/shared";
+import { activity, api, artifact, comment, company, documentDetail, documentRow, ids, me, revision, revisionSummary, taskDetail } from "@/test/fixtures";
 import { formatDateTime } from "@/lib/format";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
-import { approvalId, assetId, businessFunction, deliverable, deliverableTaskId, sendOutRequest, teamRoutes, waitingGroup, waitingQuestion, withTrait } from "@/components/teams/test-fixtures";
-import { workProductDetail, workProductIds } from "@/components/work-products/test-fixtures";
+import { approvalId, assetId, businessFunction, deliverable, deliverableTaskId, sendOutRequest, teamRoutes, videoArtifact, waitingGroup, waitingQuestion, withTrait } from "@/components/teams/test-fixtures";
+import { workProductDetail, workProductIds, workTask } from "@/components/work-products/test-fixtures";
 import { ReviewDeliverablePage } from "./review-deliverable-page";
 
 /** The Ford video, held at its rule: in review, with the `approve` request that sends it out pending. */
@@ -19,7 +19,17 @@ const requestsOf = (status: "pending" | "change_requested" = "pending"): TaskInt
   sendOutRequest(status === "change_requested" ? { status, changesRequested: 1, resolvedBy: { kind: "user", id: ids.operator }, resolvedAt: "2026-10-30T18:00:00.000Z", result: { note: "Cut beat 6." } } : {}),
 ];
 
+/**
+ * The work product of the task. It lists the artifacts of its tasks, as the server does, so the page finds the
+ * Ford video through the work product.
+ */
+const workProductOf = (artifacts: readonly Artifact[], overrides: Partial<WorkProductDetail> = {}) =>
+  workProductDetail({ artifacts: artifacts.map((item) => ({ id: item.id, kind: item.kind, title: item.title, createdAt: item.createdAt, taskId: item.taskId })), ...overrides });
+
 const routes = (extra: Parameters<typeof teamRoutes>[0] = {}, task = held(), requests = requestsOf()) => [
+  ...(extra.artifacts ?? [videoArtifact()]).map((item) => ({ path: api(`/companies/${ids.company}/artifacts/${item.id}`), body: item })),
+  // The tasks of the work product wrote no document, unless a test puts its own route first.
+  { path: new RegExp(`^${api(`/companies/${ids.company}/documents`)}\\?ownerKind=task&`), body: { items: [] } },
   { path: api("/me"), body: me() },
   { path: api(`/companies/${ids.company}/tasks/by-identifier/MEDA-387`), body: task },
   { path: api(`/companies/${ids.company}/tasks/${deliverableTaskId}`), body: task },
@@ -29,7 +39,7 @@ const routes = (extra: Parameters<typeof teamRoutes>[0] = {}, task = held(), req
   { method: "POST" as const, path: api(`/companies/${ids.company}/interactions/${approvalId}/accept`), body: sendOutRequest({ status: "accepted" }) },
   { method: "POST" as const, path: api(`/companies/${ids.company}/interactions/${approvalId}/request-change`), body: sendOutRequest({ status: "change_requested", changesRequested: 1 }) },
   // The work product carries the type, so the page names the type and its approve word from it.
-  ...teamRoutes({ groups: [], workProductDetails: [workProductDetail()], ...extra }),
+  ...teamRoutes({ groups: [], workProductDetails: [workProductOf(extra.artifacts ?? [videoArtifact()])], ...extra }),
 ];
 
 const render = (extra: Parameters<typeof teamRoutes>[0] = {}, key = "MEDA-387") => {
@@ -70,6 +80,12 @@ describe("ReviewDeliverablePage", () => {
     expect(player).toHaveAttribute("preload", "metadata");
   });
 
+  it("plays the task's own file when the task belongs to no work product", async () => {
+    mockFetch(routes({}, held({ workProductId: null })));
+    renderWithProviders(<ReviewDeliverablePage taskId="MEDA-387" />, { company: company() });
+    expect(await screen.findByTestId("deliverable-video")).toHaveAttribute("src", `/api/v1/assets/${assetId}/content`);
+  });
+
   it("opens the task by its id as well as by its identifier", async () => {
     const calls = render({}, deliverableTaskId);
     expect(await screen.findByTestId("deliverable-video")).toBeInTheDocument();
@@ -77,12 +93,63 @@ describe("ReviewDeliverablePage", () => {
     expect(calls.some((call) => call.url.includes("/by-identifier/"))).toBe(false);
   });
 
-  it("shows the task's own text when the deliverable is text and has no file", async () => {
-    mockFetch(routes({ artifacts: [] }, held({ description: "# Mem0 battlecard\n\nMem0 calls itself drop-in memory. Read on 2026-10-30." })));
-    renderWithProviders(<ReviewDeliverablePage taskId="MEDA-387" />, { company: company() });
-    const text = await screen.findByTestId("deliverable-text");
-    expect(within(text).getByText(/drop-in memory/)).toBeInTheDocument();
-    expect(screen.queryByText(/has no file to play/)).toBeNull();
+  /**
+   * The bug of 2026-11-06: a send-out request on a review task. An earlier task of the same work product wrote the
+   * article as a document. The page showed the review task's description and an enabled Approve and publish.
+   */
+  describe("on a review task whose article an earlier task wrote", () => {
+    const draftTask = workTask().id;
+    const draftId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6d03";
+    const article = "# AI memory poisoning\n\nMemory poisoning plants false facts in an agent's long-term memory.";
+    const instruction = "Done when the work product meets this stage: Read against the style guide and the outline.";
+    const reviewTask = held({ description: instruction });
+
+    it("renders the article from the task document, and the approval stays open", async () => {
+      mockFetch([
+        { path: api(`/companies/${ids.company}/documents?ownerKind=task&ownerId=${draftTask}`), body: { items: [documentRow({ id: draftId, ownerId: draftTask, key: "draft", title: "AI memory poisoning" })] } },
+        { path: api(`/companies/${ids.company}/documents/${draftId}`), body: documentDetail({ id: draftId, currentRevision: revision({ documentId: draftId, body: article }) }) },
+        { path: api(`/companies/${ids.company}/documents/${draftId}/revisions`), body: { items: [revisionSummary({ documentId: draftId })] } },
+        ...routes({ artifacts: [] }, reviewTask),
+      ]);
+      renderWithProviders(<ReviewDeliverablePage taskId="MEDA-387" />, { company: company() });
+      const text = await screen.findByTestId("deliverable-text");
+      expect(await within(text).findByText(/Memory poisoning plants false facts/)).toBeInTheDocument();
+      expect(screen.getByTestId("deliverable-title")).toHaveTextContent("AI memory poisoning");
+      expect(screen.queryByText(instruction)).toBeNull();
+      expect(await screen.findByText("Version 1")).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByRole("button", { name: "Approve and publish" })).toBeEnabled());
+    });
+
+    it("renders the article from the work product's own document, with its versions", async () => {
+      const own = {
+        documentId: ids.document,
+        title: "AI Memory Poisoning: Attacks, Evidence and Defenses",
+        body: article,
+        format: "markdown" as const,
+        revisions: [
+          { id: ids.revision2, number: 2, createdAt: "2026-11-04T10:00:00.000Z", author: null, taskId: draftTask, note: "Second draft." },
+          { id: ids.revision1, number: 1, createdAt: "2026-11-03T10:00:00.000Z", author: null, taskId: draftTask, note: null },
+        ],
+      };
+      mockFetch(routes({ artifacts: [], workProductDetails: [workProductOf([], { deliverable: own })] }, reviewTask));
+      renderWithProviders(<ReviewDeliverablePage taskId="MEDA-387" />, { company: company() });
+      const text = await screen.findByTestId("deliverable-text");
+      expect(within(text).getByText(/Memory poisoning plants false facts/)).toBeInTheDocument();
+      expect(screen.getByTestId("deliverable-version")).toHaveTextContent("Version 2 of 2");
+      expect(screen.getByText("Version 2")).toBeInTheDocument();
+      expect(screen.queryByText(instruction)).toBeNull();
+    });
+
+    it("says it finds no deliverable, and holds Approve and publish with the reason", async () => {
+      mockFetch(routes({ artifacts: [] }, reviewTask));
+      renderWithProviders(<ReviewDeliverablePage taskId="MEDA-387" />, { company: company() });
+      expect(await screen.findByText("No deliverable to show")).toBeInTheDocument();
+      expect(screen.queryByText(instruction)).toBeNull();
+      expect(screen.getByRole("button", { name: "Approve and publish" })).toBeDisabled();
+      expect(screen.getByText("You cannot approve it. The page cannot show you the deliverable.")).toBeInTheDocument();
+      // Ask for a change stays open: the person can tell the team the deliverable is missing.
+      expect(screen.getByRole("button", { name: "Ask for a change" })).toBeEnabled();
+    });
   });
 
   it("says what it is, what changed, which slot it takes and the numbers it moves", async () => {

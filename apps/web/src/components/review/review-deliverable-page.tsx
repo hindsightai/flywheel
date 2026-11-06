@@ -2,8 +2,8 @@
 
 import { FileVideo } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { ApprovePayload, TaskIdentifier, type Actor, type Artifact, type DocumentRevisionSummary, type TaskDetail, type TaskInteraction, type ThreadItem } from "@hindsight-os/shared";
-import { RelativeTime, SectionLabel } from "@hindsight-os/ui";
+import { ApprovePayload, TaskIdentifier, type Actor, type Artifact, type TaskDetail, type TaskInteraction, type ThreadItem } from "@hindsight-os/shared";
+import { RelativeTime, SectionLabel, Skeleton } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useDocument, useRevisions } from "@/lib/api/documents";
 import { useApiErrorMessage } from "@/lib/api/errors";
@@ -20,6 +20,7 @@ import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { DecisionBar } from "@/components/review/decision-bar";
 import { BlockedRequest, PreviewLead, usePreviewGate } from "@/components/work-products/pull-request-card";
+import { Deliverable, useDeliverableSource } from "@/components/work-products/work-product-deliverable";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { functionHref } from "@/components/nav-items";
@@ -57,6 +58,13 @@ interface Change {
   at: string;
 }
 
+/** One version of the deliverable, as the list of changes reads it. */
+interface VersionLine {
+  id: string;
+  number: number;
+  at: string;
+}
+
 /** The words of each kind of change. The page fills them from its messages. */
 interface ChangeWords {
   version: (number: number) => string;
@@ -71,8 +79,8 @@ interface ChangeWords {
  * Friction item 6: an agent's comment carries task IDs, links and instructions to other agents. None of it is
  * for the person, so no agent comment shows here.
  */
-function changesOf(items: readonly ThreadItem[], revisions: readonly DocumentRevisionSummary[], words: ChangeWords): Change[] {
-  const changes: Change[] = revisions.map((revision) => ({ id: revision.id, text: words.version(revision.revisionNumber), at: revision.createdAt }));
+function changesOf(items: readonly ThreadItem[], versions: readonly VersionLine[], words: ChangeWords): Change[] {
+  const changes: Change[] = versions.map((version) => ({ id: version.id, text: words.version(version.number), at: version.at }));
   for (const item of items) {
     if (item.type === "comment" && item.comment.author?.kind === "user") changes.push({ id: item.comment.id, text: words.note(item.comment.author, item.comment.body), at: item.comment.createdAt });
     else if (item.type === "activity" && item.activity.kind === "approval_decided" && item.activity.data.status === "change_requested") {
@@ -101,6 +109,9 @@ function useReviewedTask(companyId: string, key: string) {
  * Review a deliverable task, as UX spec section 5.5 describes it.
  *
  * The deliverable is the object on the screen. The video plays. A written deliverable shows in full, rendered.
+ * A task of a work product shows the work product's deliverable, as the work product page shows it. An earlier task
+ * often wrote it, so the review task itself carries no file. With no deliverable found, the page says so and holds
+ * the approval: a person must not approve what they cannot see.
  * Beside it: what it is, who signed it off, what changed, which slot it takes, and the numbers it moves. A line
  * with nothing to say does not show. The link to the task sits at the bottom,
  * small. Two buttons in a bar at the foot of the window: approve, and ask for a change. They answer the `approve`
@@ -122,14 +133,19 @@ export function ReviewDeliverablePage({ taskId, requestId }: { taskId: string; r
   const tt = useTranslations("tasks");
   const label = useActorLabel(company.id);
   const directory = useUserDirectory(company.id);
-  const artifact = work ? media.of(work) : null;
-  // A written deliverable keeps its words in a document. The page reads the whole of it and its versions.
-  const documentId = artifact?.documentId ?? null;
-  const document = useDocument(company.id, documentId);
-  const revisions = useRevisions(company.id, documentId ?? "", { enabled: documentId !== null });
-
   // The work product carries the type. Its approve word, such as "publish", comes from the type.
+  // It also owns the deliverable. The page finds it as the work product page does.
   const workProduct = useWorkProduct(company.id, work?.workProductId ?? "");
+  const inWorkProduct = Boolean(work?.workProductId);
+  const source = useDeliverableSource(company.id, workProduct.data);
+  // A task outside a work product has only the file it produced itself.
+  const artifact = work && !inWorkProduct ? media.of(work) : null;
+  // A written deliverable keeps its words in a document. The page reads the whole of it and its versions.
+  const documentId = inWorkProduct ? source.documentId : (artifact?.documentId ?? null);
+  const ownDocument = workProduct.data?.deliverable ?? null;
+  const document = useDocument(company.id, inWorkProduct ? null : documentId);
+  // The work product's own document lists its versions. Any other document reads them from its revisions.
+  const revisions = useRevisions(company.id, documentId ?? "", { enabled: documentId !== null && ownDocument === null });
   const fn = functions.find((candidate) => candidate.id === work?.businessFunctionId) ?? null;
   const solution = useSolution(fn?.solutionKey ?? null);
   // The rule's hold opens one `approve` request on this task. It is pending, or sent back for a change.
@@ -191,15 +207,23 @@ export function ReviewDeliverablePage({ taskId, requestId }: { taskId: string; r
   }
 
   const type = workProduct.data ? types.get(workProduct.data.type.id) : undefined;
-  const changed = changesOf(thread.data?.items ?? [], revisions.data ?? [], {
+  const versions: VersionLine[] = ownDocument
+    ? ownDocument.revisions.map((revision) => ({ id: revision.id, number: revision.number, at: revision.createdAt }))
+    : (revisions.data ?? []).map((revision) => ({ id: revision.id, number: revision.revisionNumber, at: revision.createdAt }));
+  const changed = changesOf(thread.data?.items ?? [], versions, {
     version: (number) => t("version", { number }),
     sentBack: (actor, note) => (note ? t("sentBackWith", { name: nameOf(actor), note }) : t("sentBackBy", { name: nameOf(actor) })),
     note: (actor, note) => t("noteFrom", { name: nameOf(actor), note }),
   });
   const busy = approve.isPending || revise.isPending;
   const played = artifact && isMedia(artifact) ? artifact : null;
-  // The whole text: the document's current version, else the artifact's own words, else the task's.
-  const fullText = document.data?.currentRevision.body ?? (artifact ? (artifact.body ?? artifact.preview ?? work.description) : work.description);
+  // The whole text: the document's current version, else the artifact's own words. The task's description is the
+  // instruction to the agent. It is never the deliverable.
+  const fullText = document.data?.currentRevision.body ?? artifact?.body ?? artifact?.preview ?? "";
+  const loading = inWorkProduct ? workProduct.isPending || source.isPending : media.isPending || (documentId !== null && document.isPending);
+  // Nothing to show: the page says so and the person cannot approve.
+  const missing = !loading && (inWorkProduct ? workProduct.data === undefined || !source.found : artifact === null);
+  const narrow = inWorkProduct ? source.media : played !== null;
   const reports = (solution.data?.reports ?? []).map((report) => report.name).join(", ");
   const promises = fn?.commitment ? fn : null;
 
@@ -228,23 +252,28 @@ export function ReviewDeliverablePage({ taskId, requestId }: { taskId: string; r
       ) : null}
 
       {/* A video keeps its narrow player. A written deliverable takes the wide column: it is what the person reads. */}
-      <div className={played ? "grid gap-6 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)]" : "grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,340px)]"}>
+      <div className={narrow ? "grid gap-6 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)]" : "grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,340px)]"}>
         {/* The deliverable itself, first and largest. Everything else on this screen is about it. */}
         <div className="flex min-w-0 flex-col gap-3">
-          {played ? (
+          {loading ? (
+            <Skeleton data-testid="deliverable-loading" className="h-64 w-full" />
+          ) : missing ? (
+            <EmptyState icon={FileVideo} title={t("noDeliverable")} description={t("noDeliverableDetail", { title: work.title })} />
+          ) : inWorkProduct && workProduct.data ? (
+            // The same deliverable, versions and all, that the work product page shows.
+            <Deliverable item={workProduct.data} companyId={company.id} slug={company.slug} />
+          ) : played ? (
             <DeliverableMedia artifact={played} className="aspect-[9/16] max-h-[70vh]" />
           ) : fullText.trim() ? (
             // A text deliverable, read in full: this is what the person approves.
             <DeliverableText text={fullText} slug={company.slug} />
-          ) : artifact ? (
-            <DeliverableMedia artifact={artifact} className="aspect-[9/16] max-h-[70vh]" />
           ) : (
-            <EmptyState icon={FileVideo} title={t("nothingToPlay")} description={t("nothingToPlayDetail", { title: work.title })} />
+            <DeliverableMedia artifact={artifact} className="aspect-[9/16] max-h-[70vh]" />
           )}
         </div>
 
         {/* Beside a long document the decision stays in view while the person reads. */}
-        <div className={played ? "flex min-w-0 flex-col gap-5" : "flex min-w-0 flex-col gap-5 lg:sticky lg:top-6 lg:self-start"}>
+        <div className={narrow ? "flex min-w-0 flex-col gap-5" : "flex min-w-0 flex-col gap-5 lg:sticky lg:top-6 lg:self-start"}>
           <section className="flex flex-col gap-2">
             <SectionLabel>{t("signedOff")}</SectionLabel>
             {signedOff.length === 0 ? (
@@ -312,11 +341,17 @@ export function ReviewDeliverablePage({ taskId, requestId }: { taskId: string; r
           key={step.id}
           title={step.title}
           approveLabel={type?.completedBy && !gate.applies ? t("approveAnd", { act: type.completedBy }) : t("approve")}
-          approveDisabled={gate.block !== null}
+          approveDisabled={gate.block !== null || loading || missing}
           busy={busy}
           onApprove={() => approve.mutate({ interactionId: step.id, body: gate.accept }, { onSuccess: () => after(step.id, t("approvedToast", { title: step.title })) })}
           onAskForAChange={(note) => revise.mutate({ interactionId: step.id, body: { note } }, { onSuccess: () => after(step.id, t("changeToast", { title: step.title })) })}
-        />
+        >
+          {missing ? (
+            <p role="status" className="text-[12px] text-danger-text">
+              {t("cannotApproveUnseen")}
+            </p>
+          ) : null}
+        </DecisionBar>
       ) : null}
     </PageContainer>
   );
