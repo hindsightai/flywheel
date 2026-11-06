@@ -51,7 +51,7 @@ export interface RunMemory {
 export interface ExecutorDeps {
   db: Database;
   log: Logger;
-  config: Pick<Config, "publicUrl" | "agentMcpBin" | "instanceDir">;
+  config: Pick<Config, "webUrl" | "publicUrl" | "agentApiUrl" | "agentMcpBin" | "instanceDir">;
   registry: AdapterRegistry;
   /** The watchdog's scan, run by `sweep` after the deadline pass. */
   watchdog: Pick<Watchdog, "evaluate">;
@@ -174,7 +174,7 @@ export function createExecutor(deps: ExecutorDeps) {
       const env: Record<string, string> = {
         // The company's provider credentials first, so nothing can shadow the run's own identity below.
         ...(await loadHarnessSecrets(deps.secrets, run.companyId)),
-        HOS_API_URL: deps.config.publicUrl,
+        HOS_API_URL: deps.config.agentApiUrl,
         HOS_API_KEY: key.token,
         HOS_COMPANY_ID: run.companyId,
         HOS_AGENT_ID: agent.id,
@@ -191,6 +191,8 @@ export function createExecutor(deps: ExecutorDeps) {
       // top of the run because `buildContext` delivers queued comments, and nothing may move relative to that.
       const environment = await deps.environments.resolveEnvironment(run.companyId, agent.id);
       environmentName = environment.name;
+      // Another machine cannot use this host's own address for the API.
+      if (environment.driver !== "local") env.HOS_API_URL = deps.config.publicUrl;
       try {
         placement = await deps.environments.acquireForRun({ companyId: run.companyId, agentId: agent.id, taskId: run.taskId, runId, environment });
       } catch (err) {
@@ -423,7 +425,7 @@ export function createExecutor(deps: ExecutorDeps) {
       organizationMission: await missionOfOrganization(run.companyId, run.agentId),
       learned,
       memory,
-      publicUrl: task ? `${deps.config.publicUrl.replace(/\/api$/, "")}/c/${company.slug}/tasks/${task.identifier}` : null,
+      publicUrl: task ? `${deps.config.webUrl}/c/${company.slug}/tasks/${task.identifier}` : null,
       tools: kind === "process" || kind === "http" ? "http" : "mcp",
       // Read from the harness, so the run is told what it can do instead of spending itself finding out.
       abilities: agentAbilities(agent.harness as AgentHarness | null),

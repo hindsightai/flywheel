@@ -32,6 +32,11 @@ describe("loadConfig", () => {
     }
   });
 
+  it("gives agents the public address unless HOS_AGENT_API_URL names another", () => {
+    expect(loadConfig({ ...valid, HOS_PUBLIC_URL: "https://hos.example/" }).agentApiUrl).toBe("https://hos.example");
+    expect(loadConfig({ ...valid, HOS_PUBLIC_URL: "https://hos.example", HOS_AGENT_API_URL: "http://127.0.0.1:4800/" }).agentApiUrl).toBe("http://127.0.0.1:4800");
+  });
+
   it("points at the web app on HOS_WEB_PORT, or on 3200, unless HOS_WEB_URL names it", () => {
     expect(loadConfig(valid).webUrl).toBe("http://localhost:3200");
     expect(loadConfig({ ...valid, HOS_WEB_PORT: "3300" }).webUrl).toBe("http://localhost:3300");

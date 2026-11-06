@@ -22,6 +22,7 @@ const config: Config = {
   fakeAdapter: false,
   stubMcp: false,
   publicUrl: "http://api.test:4800",
+  agentApiUrl: "http://api.test:4800",
   webUrl: "http://web.test:3200",
   instanceDir: undefined,
   secretsKeyFile: undefined,

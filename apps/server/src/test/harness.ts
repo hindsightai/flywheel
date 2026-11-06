@@ -228,6 +228,7 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     browserRelayUrl: undefined,
     browserRelayToken: undefined,
     ...configOverrides,
+    agentApiUrl: configOverrides?.agentApiUrl ?? configOverrides?.publicUrl ?? "http://hos.test",
   };
   const hindsight = createFakeHindsight();
   // No PATH probe and no CLI ever spawned: detection answers from what a test scripted, nothing from the machine.
