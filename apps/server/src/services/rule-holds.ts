@@ -6,7 +6,7 @@ import { ConflictError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import * as repo from "../repos/rules";
 import { scopeOfCall, type CallScope } from "../repos/function-of-task";
-import { findTaskOfRun, type TaskRow } from "../repos/tasks";
+import { findTask, findTaskOfRun, type TaskRow } from "../repos/tasks";
 import { findOpenApproveForTaskEffect, listOverdueRuleRequests } from "../repos/interactions";
 import type { HireHoldSeam } from "./agents";
 import type { InteractionService } from "./interactions";
@@ -18,7 +18,7 @@ export interface RuleHoldServiceDeps {
   /** Part 3, Task 3.14: a held deliverable task waits on an `approve` request. The sweep approves through it too. */
   requests: Pick<InteractionService, "requestApprovalWithin" | "reopenWithin" | "approveIfStillPending">;
   /** Spec 2026-11-03, rule 7: the hold sits on the task whose done would send its work product out. */
-  workProducts: Pick<WorkProductService, "wouldSendOut">;
+  workProducts: Pick<WorkProductService, "wouldSendOut" | "wouldHoldForApproval" | "previewSentence">;
 }
 
 /**
@@ -228,6 +228,9 @@ function strictestOf(rows: repo.RuleRow[]): repo.RuleRow | null {
 /** The words for the act a rule holds, from the deliverable type: `Send out the short video`. */
 const actWords = (label: string | null) => (label ? `Send out the ${label.toLowerCase()}` : "Send out the deliverable");
 
+/** The words for the approval on a preview. The work does not go out yet, because a person must still merge it. */
+const approveWords = (label: string | null) => (label ? `Approve the ${label.toLowerCase()} on its preview` : "Approve the work on its preview");
+
 /**
  * The hold a rule puts on a deliverable.
  *
@@ -307,6 +310,9 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
    * active `send_out_deliverable` rule of its function holds that. A
    * person's act is never held, because the person is already here. Null when nothing holds the task.
    *
+   * A stage with `advancedByServer` next holds its done the same way, and that done moves the work product into that stage.
+   * It sends nothing out. The merge does.
+   *
    * Task 3.14: on a hold it opens an `approve` request on the task, carrying the act, or it uses the one already
    * open. A try after a change was asked sends the same request back to the person. The caller keeps the task open
    * and answers the refusal after its transaction commits.
@@ -314,7 +320,7 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
   async function guardTaskWithin(tx: Executor, companyId: string, task: TaskRow, actor: RequestActor | null): Promise<TaskHold | null> {
     if (actor?.kind !== "agent" || !task.businessFunctionId || !task.workProductId) return null;
     // Only a done that sends a work product out is held. Other work stays inside the organization.
-    if (!(await deps.workProducts.wouldSendOut(tx, task))) return null;
+    if (!(await deps.workProducts.wouldHoldForApproval(tx, task))) return null;
     const [type] = await tx
       .select({ label: deliverableTypes.label })
       .from(workProducts)
@@ -328,8 +334,10 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
     const open = await findOpenApproveForTaskEffect(tx, companyId, "send_out", task.id);
     if (!open && (await decideFor(tx, companyId, rule, task)) !== "wait") return null;
 
-    const act = actWords(type?.label ?? null);
-    const sentence = `${act} waits for a person. The rule says: ${rule.text}`;
+    const goesOut = await deps.workProducts.wouldSendOut(tx, task);
+    const act = goesOut ? actWords(type?.label ?? null) : approveWords(type?.label ?? null);
+    const preview = goesOut ? null : await deps.workProducts.previewSentence(tx, task);
+    const sentence = `${act} waits for a person. The rule says: ${rule.text}${preview ? ` ${preview}` : ""}`;
     // What the agent reads. It names no request id: an agent copied the id into its task, and a person cannot use one.
     const refusal = `${sentence} The task stays in review and shows the person this request. You are woken when they approve. Do not block the task for it. Go on with your other work.`;
     if (open) {
@@ -391,7 +399,7 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
       const hours = rule?.status === "active" && rule.act === "send_out_deliverable" ? rule.setting?.publishAfterHours : undefined;
       return hours === undefined || !rule ? null : { hours, ruleId: rule.id };
     };
-    const sentenceOf = (hours: number) => `Nobody answered in ${hours} hours, so it went out as the rule says.`;
+    const sentenceOf = (hours: number, goesOut: boolean) => (goesOut ? `Nobody answered in ${hours} hours, so it went out as the rule says.` : `Nobody answered in ${hours} hours, so it moved on as the rule says. A person must still merge the pull request.`);
     let sent = 0;
 
     // Task 3.14: a held deliverable task waits on an `approve` request.
@@ -400,7 +408,8 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
       const due = await hoursOf(request.companyId, request.payload.ruleId);
       // The wait counts from when the request last became pending, so a card sent back and made again waits again.
       if (!due || now.getTime() - request.pendingSince.getTime() < due.hours * AN_HOUR_IN_MS) continue;
-      const sentence = sentenceOf(due.hours);
+      const held = await findTask(db, request.companyId, request.taskId);
+      const sentence = sentenceOf(due.hours, !held || (await deps.workProducts.wouldSendOut(db, held)));
       try {
         // The request is decided only while it is still pending under its lock. A person who answered first wins.
         const decided = await deps.requests.approveIfStillPending(request.companyId, request.id, sentence, SYSTEM_ACTOR);

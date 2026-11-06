@@ -1,11 +1,12 @@
 import { and, asc, eq, notInArray, sql } from "drizzle-orm";
-import { newId, pipelineStages, pipelineTransitions, tasks, workProductActivity, workProducts, type Executor } from "@hindsight-os/db";
+import { newId, pipelineStages, pipelineTransitions, pullRequests, tasks, workProductActivity, workProducts, type Executor } from "@hindsight-os/db";
 import type { Actor, TaskStatus } from "@hindsight-os/shared";
 
 export type WorkProductRow = typeof workProducts.$inferSelect;
 export type NewWorkProductRow = typeof workProducts.$inferInsert;
 export type WorkProductActivityRow = typeof workProductActivity.$inferSelect;
 export type StageRow = typeof pipelineStages.$inferSelect;
+export type PullRequestRow = typeof pullRequests.$inferSelect;
 
 export type WorkProductActivityKind = "created" | "moved" | "sent_back" | "sent_out" | "closed" | "fields_changed";
 
@@ -78,6 +79,24 @@ export async function openTasksOf(db: Executor, companyId: string, workProductId
     .from(tasks)
     .where(and(eq(tasks.companyId, companyId), eq(tasks.workProductId, workProductId), notInArray(tasks.status, CLOSED)));
   return exceptTaskId ? rows.filter((row) => row.id !== exceptTaskId) : rows;
+}
+
+/** The pull request of a work product, or null. */
+export async function pullRequestOfWorkProduct(db: Executor, companyId: string, workProductId: string): Promise<PullRequestRow | null> {
+  const [row] = await db
+    .select()
+    .from(pullRequests)
+    .where(and(eq(pullRequests.companyId, companyId), eq(pullRequests.workProductId, workProductId)));
+  return row ?? null;
+}
+
+/** One stage, by its id. */
+export async function findStage(db: Executor, companyId: string, stageId: string): Promise<StageRow | null> {
+  const [row] = await db
+    .select()
+    .from(pipelineStages)
+    .where(and(eq(pipelineStages.companyId, companyId), eq(pipelineStages.id, stageId)));
+  return row ?? null;
 }
 
 /** A pipeline's stages, first stage first. */

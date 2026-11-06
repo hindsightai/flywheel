@@ -2,11 +2,11 @@ import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
-import { pullRequests, runLogs, runEvents } from "@hindsight-os/db";
+import { agentWakeupRequests, pullRequests, runLogs, runEvents, tasks } from "@hindsight-os/db";
 import type { AgentPullRequest, PullRequestSummary, PullRequestView } from "@hindsight-os/shared";
 import { aClone, aCodeRepository, aCodeWorkProduct, commitIn, git, nameRepository, type CodeRepository } from "../test/code-repository";
 import { aSandboxEnvironment, boundAgent, createTask, hireAgent, startRun } from "../test/fixtures";
-import { createTestContext, type TestContext } from "../test/harness";
+import { createTestContext, silentLog, type TestContext } from "../test/harness";
 import { agentWorkDir } from "../runtime/workdir";
 import { branchOf } from "./code-workspaces";
 import { createPullRequestService } from "./pull-requests";
@@ -425,3 +425,43 @@ function capture(lines: string[]) {
   };
   return { debug: write, info: write, warn: write, error: write };
 }
+
+describe("the wait after open_pull_request", () => {
+  const taskRow = async () => (await ctx.db.select().from(tasks).where(eq(tasks.id, setup.task.id)))[0]!;
+  const events = async () => (await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, setup.task.id))).filter((wake) => wake.reason === "commented");
+  const slowService = () => createPullRequestService({ db: ctx.db, log: silentLog, github: ctx.fakeGithub.client, secrets: ctx.services.secrets, environments: ctx.services.environments, wakes: ctx.services.wakes, instanceDir, repositoryUrl: () => repository.remote, openWaitMs: 10 });
+
+  it("a slow push makes the task wait at once, and a push that then fails wakes the agent once", async () => {
+    commitIn(clone, "page.md");
+    // A pending wake takes in a new one. The stage's first wake must go, so the new wake has its own row.
+    await ctx.db.delete(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, setup.task.id));
+    const service = slowService();
+    const release = ctx.fakeGithub.holdCreates();
+    ctx.fakeGithub.failCreates(403);
+    const answer = await service.open({ companyId: setup.company.id, agentId: setup.engineer.id, taskId: setup.task.id }, { taskId: setup.task.id, title: "Add a page", body: "This adds a page." });
+    expect(answer.pushing).toBe(true);
+    expect((await taskRow()).waitingOn).toBe("The pull request on GitHub");
+    release();
+    await expect.poll(async () => (await events()).length, { timeout: 15_000 }).toBe(1);
+    ctx.fakeGithub.failCreates(null);
+  }, 30_000);
+
+  it("a slow push that succeeds wakes nobody", async () => {
+    commitIn(clone, "page.md");
+    const service = slowService();
+    const release = ctx.fakeGithub.holdCreates();
+    const answer = await service.open({ companyId: setup.company.id, agentId: setup.engineer.id, taskId: setup.task.id }, { taskId: setup.task.id, title: "Add a page", body: "This adds a page." });
+    expect(answer.pushing).toBe(true);
+    release();
+    await expect.poll(async () => ctx.fakeGithub.pulls.length, { timeout: 15_000 }).toBe(1);
+    await expect.poll(async () => (await rowOf())?.state, { timeout: 15_000 }).toBe("draft");
+    expect(await events()).toHaveLength(0);
+    expect((await taskRow()).waitingOn).toBe("The pull request on GitHub");
+  }, 30_000);
+
+  it("a call that fails within the wait leaves the task with no waiting party, because the agent read the refusal", async () => {
+    const res = await open();
+    expect(res.status).toBe(422);
+    expect((await taskRow()).waitingOn).toBeNull();
+  });
+});

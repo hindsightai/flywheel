@@ -1,5 +1,5 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
-import { WORK_PRODUCT_DELIVERABLE_KEY, type Actor, type DeliverableField, type Task, type WorkProductCreate, type WorkProductDetail, type WorkProductFact, type WorkProductListItem, type WorkProductListQuery, type WorkProductMove, type WorkProductPatch } from "@hindsight-os/shared";
+import { SYSTEM_ACTOR, WORK_PRODUCT_DELIVERABLE_KEY, type Actor, type DeliverableField, type Task, type WorkProductCreate, type WorkProductDetail, type WorkProductFact, type WorkProductListItem, type WorkProductListQuery, type WorkProductMove, type WorkProductPatch } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { toBlockedReason } from "../db/blocked";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
@@ -26,7 +26,7 @@ export interface WorkProductServiceDeps {
   db: Database;
   log: Logger;
   /** The task create path, so a stage task gets its identifier, its `created` activity and its wake. */
-  tasks: Pick<TaskService, "createWithin">;
+  tasks: Pick<TaskService, "createWithin" | "cancelWithin" | "doneByServerWithin" | "lookBackWithin">;
   /** Part 5: the model of an identity value, and the send-out. Neither can fail the write. */
   memory?: Pick<MemoryService, "createEntityModel" | "retainPublished"> | undefined;
   now?: () => Date;
@@ -72,6 +72,18 @@ interface Graph {
 }
 
 const TITLE_MAX = 200;
+
+/** What a task waits on in a stage with a pull request. The server writes it, because an agent cannot. */
+export const PULL_REQUEST_WAIT = "The pull request on GitHub";
+
+const MERGE_MOVES_THIS = "A merge moves this forward. Nothing else can.";
+const NO_PULL_REQUEST = "This work has no pull request. Commit your change and call open_pull_request first.";
+const PUSH_RUNS = "The push is still running. Read the result with get_pull_request, then try again.";
+const PREVIEW_BUILDS = "The preview is still building. A person must see the finished work. End your run. The server wakes you when the preview is ready.";
+const PERSON_APPROVES = "A person approves this work on its preview before it moves on. Mark your task done to ask the person.";
+
+/** A pull request that a person can review now. */
+const canReview = (pull: repo.PullRequestRow | null): boolean => pull !== null && pull.number !== null && (pull.state === "draft" || pull.state === "ready");
 
 const actorOf = (by: RequestActor | null): Actor | null => (by ? { kind: by.kind, id: by.id } : null);
 
@@ -164,7 +176,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
         businessFunctionId: workProduct.businessFunctionId,
       },
       by,
-      { workProduct: { id: workProduct.id, stageId: stage.id }, ...(stage.advancedByServer ? { silentAssign: true, waitingOn: "The pull request on GitHub" } : {}) },
+      { workProduct: { id: workProduct.id, stageId: stage.id }, ...(stage.advancedByServer ? { silentAssign: true, waitingOn: PULL_REQUEST_WAIT } : {}) },
     );
     return task;
   }
@@ -206,7 +218,8 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
     const type = await typeOf(tx, task.companyId, workProduct.typeId);
     const graph = await graphOf(tx, type);
     const stage = graph?.stages.find((candidate) => candidate.id === workProduct.stageId);
-    if (!graph || !stage) return null;
+    // A done task never moves a work product out of a stage with `advancedByServer`. Only `moveByServer` does.
+    if (!graph || !stage || stage.advancedByServer) return null;
     return { workProduct, type, graph, stage, forward: forwardOf(graph, stage.id) };
   }
 
@@ -488,6 +501,20 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       if (from && !backward && !forwardOf(graph, from.id).some((stage) => stage.id === to.id)) {
         throw new ValidationError(`${from.name} cannot go straight to ${to.name}`, { field: "toStageId", from: from.name, to: to.name });
       }
+      if (!backward && from?.advancedByServer) throw new ConflictError(MERGE_MOVES_THIS, { workProductId: workProduct.id });
+      if (!backward && to.advancedByServer) {
+        if (input.by?.kind === "agent") throw new ConflictError(PERSON_APPROVES, { workProductId: workProduct.id });
+        if (!canReview(await repo.pullRequestOfWorkProduct(tx, input.companyId, workProduct.id))) throw new ConflictError(NO_PULL_REQUEST, { workProductId: workProduct.id });
+      }
+      /*
+       * A move back out of a stage that a pull request serves ends that stage's task. An agent cannot close a task in a
+       * stage with `advancedByServer`, and an open task stops the later stages. The pull request stays with the work product.
+       */
+      if (backward && from && (from.advancedByServer || forwardOf(graph, from.id).some((stage) => stage.advancedByServer))) {
+        for (const task of await repo.openTasksOf(tx, input.companyId, workProduct.id)) {
+          if (task.workProductStageId === from.id) await deps.tasks.cancelWithin(tx, input.companyId, task.id, input.by ? { kind: input.by.kind, id: input.by.id } : SYSTEM_ACTOR);
+        }
+      }
       const note = input.note?.trim() ? input.note.trim() : null;
       return moveTo(tx, workProduct, type, graph, to, backward, input.by, note, input.taskId ?? null);
     },
@@ -499,6 +526,8 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
     async afterTaskDoneWithin(tx: Executor, task: Pick<TaskRow, "id" | "companyId" | "workProductId">, by: RequestActor | null): Promise<WorkProductOutcome | null> {
       const step = await nextAfterDone(tx, task);
       if (!step) return null;
+      // An approval or another close path reaches this too. Each one needs a pull request to wait on.
+      if (step.next.advancedByServer && !canReview(await repo.pullRequestOfWorkProduct(tx, task.companyId, step.workProduct.id))) throw new ConflictError(NO_PULL_REQUEST, { workProductId: step.workProduct.id });
       return moveTo(tx, step.workProduct, step.type, step.graph, step.next, false, by, null, task.id);
     },
 
@@ -523,6 +552,8 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       const type = await typeOf(tx, input.companyId, workProduct.typeId);
       const graph = await graphOf(tx, type);
       if (!graph) return null;
+      // A change asked on a preview stays on the same pull request. The same task reworks it, so nothing moves.
+      if (forwardOf(graph, workProduct.stageId).some((stage) => stage.advancedByServer)) return null;
       const at = graph.stages.findIndex((stage) => stage.id === workProduct.stageId);
       const earlier = at < 0 ? [] : graph.stages.slice(0, at);
       const to = [...earlier].reverse().find((stage) => input.reworkerAgentId !== null && stage.ownerAgentId === input.reworkerAgentId) ?? earlier.at(-1);
@@ -538,6 +569,71 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
     async wouldSendOut(tx: Executor, task: Pick<TaskRow, "id" | "companyId" | "workProductId">): Promise<boolean> {
       const step = await nextAfterDone(tx, task);
       return step !== null && step.type.isDeliverable && isTerminal(step.graph, step.next);
+    },
+
+    /**
+     * True when this task's done needs a person's approval: its next stage is terminal, or the server moves work out of it.
+     * The hold reads this. `wouldSendOut` says only whether the work goes out.
+     */
+    async wouldHoldForApproval(tx: Executor, task: Pick<TaskRow, "id" | "companyId" | "workProductId">): Promise<boolean> {
+      const step = await nextAfterDone(tx, task);
+      return step !== null && step.type.isDeliverable && (isTerminal(step.graph, step.next) || step.next.advancedByServer);
+    },
+
+    /** True when this task belongs to a stage with `advancedByServer`, so no done can close it. */
+    async serverMovesOut(tx: Executor, task: Pick<TaskRow, "companyId" | "workProductStageId">): Promise<boolean> {
+      if (!task.workProductStageId) return false;
+      return (await repo.findStage(tx, task.companyId, task.workProductStageId))?.advancedByServer === true;
+    },
+
+    /**
+     * Why this task's done must wait for the pull request, or null. It applies when the next stage has `advancedByServer`.
+     * A person who marks it done may not have a preview to read, and the person is already here. An agent must wait for it.
+     */
+    async previewRefusal(tx: Executor, task: Pick<TaskRow, "id" | "companyId" | "workProductId">, by: RequestActor): Promise<string | null> {
+      const step = await nextAfterDone(tx, task);
+      if (!step?.next.advancedByServer) return null;
+      const pull = await repo.pullRequestOfWorkProduct(tx, task.companyId, step.workProduct.id);
+      if (pull?.state === "pushing") return PUSH_RUNS;
+      if (!canReview(pull)) return NO_PULL_REQUEST;
+      return by.kind === "agent" && pull!.previewState === "building" ? PREVIEW_BUILDS : null;
+    },
+
+    /** What the approval says about the finished work: the link to read it at, or that it has no preview. Null on any other hold. */
+    async previewSentence(tx: Executor, task: Pick<TaskRow, "id" | "companyId" | "workProductId">): Promise<string | null> {
+      const step = await nextAfterDone(tx, task);
+      if (!step?.next.advancedByServer) return null;
+      const pull = await repo.pullRequestOfWorkProduct(tx, task.companyId, step.workProduct.id);
+      if (pull?.previewState === "ready" && pull.previewUrl) return `Open the finished work: ${pull.previewUrl}${pull.previewPath ?? ""}`;
+      return `This work has no preview. Read the pull request: ${pull?.url ?? "no address yet"}`;
+    },
+
+    /**
+     * The only path forward out of a stage with `advancedByServer`, such as a merge. It closes the stage's task, moves the
+     * work product on, starts the look-back and retains the result. No person and no agent reaches this.
+     */
+    async moveByServer(companyId: string, workProductId: string, input: { resolution: string; note?: string | null }): Promise<WorkProductOutcome> {
+      const { outcome, taskId } = await deps.db.transaction(async (tx) => {
+        const workProduct = await repo.findWorkProduct(tx, companyId, workProductId, { lock: true });
+        if (!workProduct) throw new NotFoundError("Work product not found", { workProductId });
+        if (isOut(workProduct)) throw new ConflictError("That work product is finished. It does not move.", { workProductId });
+        const type = await typeOf(tx, companyId, workProduct.typeId);
+        const graph = await graphOf(tx, type);
+        const from = graph?.stages.find((stage) => stage.id === workProduct.stageId);
+        if (!graph || !from?.advancedByServer) throw new ConflictError("The server does not move a work product out of this stage.", { workProductId });
+        const [next, ...others] = forwardOf(graph, from.id);
+        if (!next || others.length > 0) throw new ConflictError(`${from.name} needs one stage after it.`, { workProductId });
+        const goesOut = type.isDeliverable && isTerminal(graph, next);
+        let closed: TaskRow | null = null;
+        for (const task of await repo.openTasksOf(tx, companyId, workProductId)) {
+          if (task.workProductStageId === from.id) closed = await deps.tasks.doneByServerWithin(tx, companyId, task.id, input.resolution, SYSTEM_ACTOR, goesOut);
+        }
+        const moved = await moveTo(tx, workProduct, type, graph, next, false, SYSTEM_ACTOR, input.note?.trim() ? input.note.trim() : null, closed?.id ?? null);
+        if (moved.workProduct.sentOutAt) await deps.tasks.lookBackWithin(tx, companyId, closed, moved.workProduct, SYSTEM_ACTOR);
+        return { outcome: moved, taskId: closed?.id ?? null };
+      });
+      service.afterMove(companyId, workProductId, outcome.workProduct.sentOutAt, taskId);
+      return outcome;
     },
   };
   return service;

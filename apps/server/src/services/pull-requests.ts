@@ -1,4 +1,4 @@
-import { and, eq, isNotNull, notInArray } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, notInArray } from "drizzle-orm";
 import { chatEndpoints, newId, pullRequests, repositories, tasks, type Database } from "@hindsight-os/db";
 import type { AgentPullRequest, PullRequestComment, PullRequestOpen, PullRequestState, PullRequestSummary, PullRequestView } from "@hindsight-os/shared";
 import { DomainError, ConflictError, ForbiddenError, NotFoundError } from "../errors";
@@ -6,6 +6,7 @@ import type { Logger } from "../log";
 import { mergeMarks } from "../repos/runs";
 import { findTask, type TaskRow } from "../repos/tasks";
 import { findWorkProduct } from "../repos/work-products";
+import { PULL_REQUEST_WAIT } from "./work-products";
 import { NothingToPublish, PublishConflict, PushRejected, WorkflowChangeRefused, publishBranch } from "./code-publish";
 import { branchOf, MirrorMismatch, readyClone, type RepositoryRef } from "./code-workspaces";
 import type { EnvironmentService } from "./environments";
@@ -250,11 +251,23 @@ export function createPullRequestService(deps: PullRequestServiceDeps) {
       const clone = readyClone({ instanceDir: deps.instanceDir, companyId, workProductId });
       if (!clone) throw refusal(say.noClone);
       const repository = await repositoryOf(companyId, task.repositoryId);
-      // The mark tells the executor that this run made progress. It reads `runs.marks` when the run ends.
+      /*
+       * The mark tells the executor that this run made progress. It reads `runs.marks` when the run ends.
+       *
+       * The server also writes the wait, because an agent cannot set `waitingOn`. The next event comes from GitHub, so
+       * the task does not ask the person anything. The agent still marks the task done when the work allows it.
+       */
       const madeProgress = async (): Promise<void> => {
         if (agent.runId) await mergeMarks(db, agent.runId, { pullRequestOpened: true });
+        await db
+          .update(tasks)
+          .set({ waitingOn: PULL_REQUEST_WAIT, waitingSince: new Date() })
+          .where(and(eq(tasks.companyId, companyId), eq(tasks.id, task.id), isNull(tasks.waitingOn), notInArray(tasks.status, ["done", "cancelled"])));
       };
+      /** The agent left on the "pushing" answer, so no refusal reached it. A wake tells it to read the outcome. */
+      let answeredPushing = false;
       const pushingAnswer = async () => {
+        answeredPushing = true;
         await madeProgress();
         return { pushing: true, pullRequest: { ...summaryOf(workProductId, await findRow(companyId, workProductId), say.pushing), state: "pushing" as const } };
       };
@@ -272,8 +285,13 @@ export function createPullRequestService(deps: PullRequestServiceDeps) {
       lastFailure.delete(workProductId);
       const tracked = work.finally(() => running.delete(workProductId));
       running.set(workProductId, tracked);
-      // The caller may leave before the push ends. The failure is already in `lastFailure`.
-      tracked.catch(() => undefined);
+      // The caller may leave before the push ends. The failure is already in `lastFailure`, and get_pull_request reads it.
+      tracked.catch(async () => {
+        if (!answeredPushing) return;
+        await deps.wakes.enqueue(null, { companyId, agentId: agent.agentId, taskId: task.id, reason: "commented", detail: `push_failed:${newId()}`, requestedBy: null, payload: {} }).catch((err: unknown) => {
+          log.warn("a failed push woke nobody", { companyId, workProductId, kind: err instanceof Error ? err.constructor.name : "unknown" });
+        });
+      });
       let timer: NodeJS.Timeout | undefined;
       const timeout = new Promise<null>((resolve) => {
         timer = setTimeout(() => resolve(null), openWaitMs);

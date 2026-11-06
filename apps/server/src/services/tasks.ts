@@ -103,6 +103,8 @@ export interface TaskWorkProductSeam {
   choiceAfterDoneWithin: WorkProductService["choiceAfterDoneWithin"];
   wouldSendOut: WorkProductService["wouldSendOut"];
   sendBackWithin: WorkProductService["sendBackWithin"];
+  serverMovesOut: WorkProductService["serverMovesOut"];
+  previewRefusal: WorkProductService["previewRefusal"];
 }
 
 /** The one thing the task service asks of the setup service: start the function if nothing is owed. */
@@ -498,7 +500,8 @@ export function createTaskService(deps: TaskServiceDeps) {
    * its owner with the note. The held task is cancelled: the new task carries the rework.
    *
    * Answers the task that carries the rework and its agent. Null when nothing moved or no task opened. Then the
-   * caller reworks the held task, as for a task with no work product.
+   * caller reworks the held task, as for a task with no work product. A change asked on a preview answers null, so the
+   * engineer changes the same pull request.
    */
   async function sendBackWithin(tx: Executor, companyId: string, taskId: string, reworker: string, actor: RequestActor | null, note: string): Promise<{ agentId: string; taskId: string; identifier: string } | null> {
     const current = await load(tx, companyId, taskId);
@@ -537,13 +540,34 @@ export function createTaskService(deps: TaskServiceDeps) {
     const current = await load(tx, companyId, taskId);
     if (current.status === "done") throw new ConflictError("That task is already done", { taskId });
     if (current.status === "cancelled") throw new ConflictError("That task was cancelled, so it does not go out", { taskId });
+    // An approval on a preview also lands here, and that work has not gone out. So the mark asks where the done leads.
+    const goesOut = deps.workProducts ? await deps.workProducts.wouldSendOut(tx, current) : true;
     const updated = await repo.updateTask(tx, companyId, taskId, { status: "done", completedAt: new Date(), resolution: current.resolution ?? resolution, waitingOn: null, waitingSince: null });
     if (!updated) throw new NotFoundError("Task not found", { companyId, taskId });
     // Part 5: the mark counts the times this task went out. The caller retains the send-out after its commit.
-    await record(tx, companyId, taskId, by, { kind: "status_changed", data: { before: current.status, after: "done", sentOut: true } });
+    await record(tx, companyId, taskId, by, { kind: "status_changed", data: { before: current.status, after: "done", ...(goesOut ? { sentOut: true } : {}) } });
     // Rule 4: the done moves the work product into its terminal stage, which reaches `first_published`.
     await onClosed(tx, companyId, updated, by);
     log.info("a deliverable task went out", { companyId, taskId, identifier: updated.identifier });
+  }
+
+  /**
+   * The server closes a task in a stage with `advancedByServer`, because a merge finished it. `goesOut` says that the
+   * move after this close sends the work product out, and the mark counts that. Answers the closed task.
+   */
+  async function doneByServerWithin(tx: Executor, companyId: string, taskId: string, resolution: string, by: Actor, goesOut: boolean): Promise<repo.TaskRow> {
+    const current = await load(tx, companyId, taskId);
+    const updated = await repo.updateTask(tx, companyId, taskId, { status: "done", completedAt: new Date(), resolution: current.resolution ?? resolution, waitingOn: null, waitingSince: null });
+    if (!updated) throw new NotFoundError("Task not found", { companyId, taskId });
+    await record(tx, companyId, taskId, by, { kind: "status_changed", data: { before: current.status, after: "done", ...(goesOut ? { sentOut: true } : {}) } });
+    await onClosed(tx, companyId, updated, by);
+    return updated;
+  }
+
+  /** The look-back after the server sent a work product out. With no closed task, the newest task of the work product stands in. */
+  async function lookBackWithin(tx: Executor, companyId: string, closed: repo.TaskRow | null, workProduct: workProductRepo.WorkProductRow, by: RequestActor): Promise<void> {
+    const newest = closed ?? [...(await repo.listTasksOfWorkProduct(tx, companyId, workProduct.id))].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
+    if (newest) await wakeForLookBack(tx, companyId, newest, workProduct, by);
   }
 
   /**
@@ -930,6 +954,12 @@ export function createTaskService(deps: TaskServiceDeps) {
         if (actor.kind === "agent" && patch.status === "in_review" && asked.status !== "in_review" && !options.reviewRequest) {
           throw new ConflictError(IN_REVIEW_BY_HAND, { code: "in_review_by_hand", taskId: id });
         }
+        // A merge leaves a stage with `advancedByServer`, and a Preview done needs its pull request. These come before any hold.
+        if (patch.status === "done" && asked.status !== "done" && deps.workProducts) {
+          if (await deps.workProducts.serverMovesOut(tx, asked)) throw new ConflictError("A merge moves this forward. Nothing else can.", { code: "merge_moves_this", taskId: id });
+          const refusal = await deps.workProducts.previewRefusal(tx, asked, actor);
+          if (refusal) throw new ConflictError(refusal, { code: "preview_not_ready", taskId: id });
+        }
         if (patch.status === "done" && asked.status !== "done" && deps.holds) {
           held = await deps.holds.guardTaskWithin(tx, companyId, current, actor);
           if (held) patch = { ...patch, status: "in_review" };
@@ -1003,6 +1033,11 @@ export function createTaskService(deps: TaskServiceDeps) {
         if (patch.waitingOn !== undefined && patch.waitingOn !== current.waitingOn) {
           changes.waitingOn = patch.waitingOn;
           changes.waitingSince = patch.waitingOn === null ? null : new Date();
+        }
+        // A held task waits on the person now, and the person's request says so. It no longer waits on the named party.
+        if (held && current.waitingOn !== null) {
+          changes.waitingOn = null;
+          changes.waitingSince = null;
         }
         // Finished work waits on nobody. A close clears the party, as `doneWithin` and `cancelWithin` do.
         if (changes.status !== undefined && isClosed(changes.status) && current.waitingOn !== null && patch.waitingOn === undefined) {
@@ -1084,6 +1119,8 @@ export function createTaskService(deps: TaskServiceDeps) {
     reassignWithin,
     reworkWithin,
     sendBackWithin,
+    doneByServerWithin,
+    lookBackWithin,
     reworkerOf,
 
     /** Why the task stopped, newest first (P7 slice one). */

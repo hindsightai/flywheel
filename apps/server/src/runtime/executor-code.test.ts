@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
-import { agents, agentTaskSessions, pipelineStages, tasks } from "@hindsight-os/db";
+import { agents, agentTaskSessions, newId, pipelineStages, pullRequests, tasks } from "@hindsight-os/db";
 import { aClone, aCodeRepository, aCodeWorkProduct, commitIn, giveCodeAccess, git, nameRepository, type CodeRepository } from "../test/code-repository";
 import { createTestContext, type TestContext } from "../test/harness";
 import { aSandboxEnvironment, createTask, lastRun, wakesFor } from "../test/fixtures";
@@ -60,12 +60,21 @@ describe("a run that opened a pull request", () => {
     expect(ctx.fakeGithub.pulls).toHaveLength(1);
   });
 
-  it("with no waiting party still gets the sentence that nothing is next", async () => {
+  it("with no waiting party makes the task wait on the pull request, so the poll can wake it and nothing asks the person", async () => {
     await commitInClone();
     ctx.fakeAdapter.behave({ script: [openStep()] });
     await drive();
     expect(await lastRun(ctx, setup.company.id)).toMatchObject({ outcome: "advanced" });
-    expect((await taskRow()).blockedReasonCode).toBe("awaiting_reply");
+    const row = await taskRow();
+    expect(row).toMatchObject({ blockedReasonCode: null, waitingOn: "The pull request on GitHub" });
+    expect(row.waitingSince).toBeInstanceOf(Date);
+    expect(await ctx.services.pullRequests.wakeWaitingTask(setup.company.id, setup.workProduct.id, { detail: "preview:sha-1" })).toBe(true);
+  });
+
+  it("a refused call leaves the task with no waiting party", async () => {
+    ctx.fakeAdapter.behave({ script: [openStep()] });
+    await drive();
+    expect((await taskRow()).waitingOn).toBeNull();
   });
 
   it("a refused call is no progress, so the run still gets a continuation", async () => {
@@ -81,6 +90,8 @@ describe("a run that opened a pull request", () => {
 describe("a stage the server moves a work product out of", () => {
   const moveToServerStage = async () => {
     await ctx.db.update(pipelineStages).set({ advancedByServer: true }).where(eq(pipelineStages.id, setup.stages.get("later")!));
+    // A move into this stage needs a pull request to wait on.
+    await ctx.db.insert(pullRequests).values({ id: newId(), companyId: setup.company.id, repositoryId: repository.id, workProductId: setup.workProduct.id, number: 7, url: "https://github.com/acme/site/pull/7", state: "draft" });
     const before = (await wakesFor(ctx, setup.company.id, setup.engineer.id)).length;
     const outcome = await ctx.db.transaction((tx) => ctx.services.workProducts.moveWithin(tx, { companyId: setup.company.id, workProductId: setup.workProduct.id, toStageId: setup.stages.get("later")!, by: { kind: "user", id: ctx.operator.id }, note: null }));
     return { task: outcome.openedTask!, before };
