@@ -103,6 +103,12 @@
     "apiDown": "API unreachable",
     "apiDownHint": "Start it with pnpm dev and reload."
   },
+  "harnessBanner": {
+    "title": "No agent can run yet",
+    "description": "Sign in to Claude Code or Codex first.",
+    "action": "Set up",
+    "dialogTitle": "Sign in to a harness"
+  },
   "errors": {
     "title": "Something went wrong",
     "network": "The API is unreachable. Start it with pnpm dev.",
