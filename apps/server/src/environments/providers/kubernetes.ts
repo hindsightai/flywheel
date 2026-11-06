@@ -55,7 +55,8 @@ const SCRIPT_DIR = "/run/hos";
 const SCRIPT_KEY = "script";
 /** Owner and group can read the file. The pod's `fsGroup` sets the group. */
 const SCRIPT_FILE_MODE = 0o440;
-const scriptSecretName = (jobName: string): string => `${jobName}-script`;
+/** Random per command. The Job name repeats on one lease, and a pod must not mount the Secret of an earlier command. */
+const scriptSecretName = (jobName: string): string => `${jobName}-script-${randomBytes(6).toString("hex")}`;
 
 /** The pod label `deploy/kubernetes/agent-networkpolicy.yaml` selects. */
 const ROLE_LABEL = "hindsight-os/role";
@@ -394,7 +395,7 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
    * The Job holds the path to the script and no script text. The script is in a Secret that exists for one command.
    * Job reads and pod reads therefore show no env value and no prompt.
    */
-  function manifest(ctx: ProviderContext, settings: Settings, lease: ProviderLeaseRef, name: string, cwd: string, deadlineSeconds: number): Record<string, unknown> {
+  function manifest(ctx: ProviderContext, settings: Settings, lease: ProviderLeaseRef, name: string, secretName: string, cwd: string, deadlineSeconds: number): Record<string, unknown> {
     const labels = labelsOf(ctx, lease);
     // Kubernetes refuses two mounts at one path, so a working directory at the home directory or /tmp takes that volume's place.
     const writable = [
@@ -425,7 +426,7 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
             securityContext: { runAsNonRoot: true, runAsUser: AGENT_UID, runAsGroup: AGENT_UID, fsGroup: AGENT_UID, seccompProfile: { type: "RuntimeDefault" } },
             // The Secret does not exist until the Job has a uid. The kubelet retries the mount until it exists.
             volumes: [
-              { name: "script", secret: { secretName: scriptSecretName(name), defaultMode: SCRIPT_FILE_MODE } },
+              { name: "script", secret: { secretName, defaultMode: SCRIPT_FILE_MODE } },
               ...writable.map((volume) => ({ name: volume.name, emptyDir: { sizeLimit: volume.sizeLimit } })),
             ],
             containers: [
@@ -551,14 +552,15 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
       ...ctx.credentials,
     };
 
-    const created = await readJson(ctx, settings, "POST", `/apis/batch/v1/namespaces/${encodeURIComponent(settings.namespace)}/jobs`, manifest(ctx, settings, lease, requested, cwd, deadlineSeconds));
+    const created = await readJson(ctx, settings, "POST", `/apis/batch/v1/namespaces/${encodeURIComponent(settings.namespace)}/jobs`, manifest(ctx, settings, lease, requested, secretName, cwd, deadlineSeconds));
     if (!created.ok) return nothing(phrase(readApiMessage(created.status, created.body, redact)));
     const createdMeta = (created.body as { metadata?: { name?: unknown; uid?: unknown } })?.metadata;
     const name = text(createdMeta?.name) ?? requested;
+    const uid = text(createdMeta?.uid);
 
     let refused: string | null;
     try {
-      refused = await createScriptSecret(ctx, settings, lease, { name, uid: text(createdMeta?.uid) }, secretName, script, redact);
+      refused = await createScriptSecret(ctx, settings, lease, { name, uid }, secretName, script, redact);
     } catch (err) {
       // The request may have reached the cluster, so the Secret may exist.
       refused = sanitize(err instanceof Error ? err.message : String(err), redact);
@@ -578,7 +580,7 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
         if (!job.ok) throw new Error(phrase(readApiMessage(job.status, job.body, redact)));
         const view = readJob(job.body);
 
-        const pods = await readJson(ctx, settings, "GET", `/api/v1/namespaces/${encodeURIComponent(settings.namespace)}/pods?labelSelector=${encodeURIComponent(`job-name=${name}`)}`);
+        const pods = await readJson(ctx, settings, "GET", `/api/v1/namespaces/${encodeURIComponent(settings.namespace)}/pods?labelSelector=${encodeURIComponent(`batch.kubernetes.io/controller-uid=${uid}`)}`);
         if (!pods.ok) throw new Error(phrase(readApiMessage(pods.status, pods.body, redact)));
         pod = readPod(pods.body);
 

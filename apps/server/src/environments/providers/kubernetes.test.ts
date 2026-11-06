@@ -13,7 +13,8 @@ function recordedKube(answers: Record<string, Array<{ status?: number; body?: un
   const calls: Array<{ method: string; url: string; body: unknown; headers: Record<string, string> }> = [];
   const fetchImpl: KubeFetch = async (url, init = {}) => {
     const method = (init.method ?? "GET").toUpperCase();
-    const key = `${method} ${new URL(url).pathname}`;
+    // Each command's Secret has a random suffix, so a test names it without the suffix.
+    const key = `${method} ${new URL(url).pathname.replace(/-script-[0-9a-f]{12}$/, "-script")}`;
     // Header keys are compared lowercase: the provider writes `authorization`, and a test that asserted
     // `headers.Authorization` would pass or fail on a capital letter rather than on behaviour.
     const headers = Object.fromEntries(Object.entries((init.headers ?? {}) as Record<string, string>).map(([k, v]) => [k.toLowerCase(), v]));
@@ -106,7 +107,7 @@ describe("the kubernetes provider", () => {
     // POST the Job, POST its Secret, then per poll: the Job, then the pod (the pod read is what makes step 4's
     // early bail-out possible; a pod that is Pending-and-waiting ends the call, a Succeeded one does not). Then
     // the log, then both deletes. The pod answer is a one-element queue, so `recordedKube` replays it for both polls.
-    expect(k.calls.map((c) => `${c.method} ${new URL(c.url).pathname.split("/").at(-1)}`)).toEqual(["POST jobs", "POST secrets", "GET hos-abc", "GET pods", "GET hos-abc", "GET pods", "GET log", "DELETE hos-abc-script", "DELETE hos-abc"]);
+    expect(k.calls.map((c) => `${c.method} ${new URL(c.url).pathname.split("/").at(-1)!.replace(/-script-[0-9a-f]{12}$/, "-script")}`)).toEqual(["POST jobs", "POST secrets", "GET hos-abc", "GET pods", "GET hos-abc", "GET pods", "GET log", "DELETE hos-abc-script", "DELETE hos-abc"]);
   });
 
   it("puts the Service Account token in the Authorization header and never in a manifest or an argument", async () => {
@@ -269,13 +270,14 @@ describe("the kubernetes provider's script Secret", () => {
     const log: Logger = { debug: push, info: push, warn: push, error: push };
     return { lines, log };
   };
-  const paths = (k: ReturnType<typeof recordedKube>) => k.calls.map((c) => `${c.method} ${new URL(c.url).pathname.split("/").at(-1)}`);
+  const paths = (k: ReturnType<typeof recordedKube>) => k.calls.map((c) => `${c.method} ${new URL(c.url).pathname.split("/").at(-1)!.replace(/-script-[0-9a-f]{12}$/, "-script")}`);
 
   it("mounts the Secret read-only at /run/hos with mode 0440, under the name the Secret gets", async () => {
     const k = recordedKube({ [`POST ${JOB}`]: [created], [`POST ${SECRETS}`]: [SECRET_CREATED], ...finished });
     await createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 }).exec(ctx(), lease, request());
     const pod = (k.calls[0]!.body as { spec: { template: { spec: { volumes: Array<Record<string, unknown>>; containers: Array<{ volumeMounts: Array<Record<string, unknown>> }> } } } }).spec.template.spec;
-    expect(pod.volumes).toContainEqual({ name: "script", secret: { secretName: "hos-abc-script", defaultMode: 0o440 } });
+    const secretName = (k.calls[1]!.body as { metadata: { name: string } }).metadata.name;
+    expect(pod.volumes).toContainEqual({ name: "script", secret: { secretName, defaultMode: 0o440 } });
     expect(pod.containers[0]!.volumeMounts).toContainEqual({ name: "script", mountPath: "/run/hos", readOnly: true });
   });
 
@@ -297,7 +299,8 @@ describe("the kubernetes provider's script Secret", () => {
     const k = recordedKube({ [`POST ${JOB}`]: [created], [`POST ${SECRETS}`]: [SECRET_CREATED], ...finished });
     await createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 }).exec(ctx(), lease, request());
     const secret = k.calls[1]!.body as { kind: string; type: string; metadata: { name: string; labels: Record<string, string>; ownerReferences: unknown[] } };
-    expect(secret).toMatchObject({ kind: "Secret", type: "Opaque", metadata: { name: "hos-abc-script" } });
+    expect(secret).toMatchObject({ kind: "Secret", type: "Opaque" });
+    expect(secret.metadata.name).toMatch(/^hos-abc-script-[0-9a-f]{12}$/);
     expect(secret.metadata.labels).toMatchObject({ "hindsight-os/company": "11111111-1111-7111-8111-111111111111", "hindsight-os/lease": "hos-abc" });
     // No `blockOwnerDeletion`: with it, the create needs a permission on the Job's finalizers.
     expect(secret.metadata.ownerReferences).toEqual([{ apiVersion: "batch/v1", kind: "Job", name: "hos-abc", uid: "job-uid" }]);
@@ -459,6 +462,27 @@ describe("the kubernetes provider's script Secret", () => {
     const k = recordedKube({ [`POST ${JOB}`]: [created], [`POST ${SECRETS}`]: [SECRET_CREATED], ...finished, "GET /api/v1/namespaces/hos/pods/hos-abc-1/log": [{ status: 404, body: { message: "not found" } }] });
     await createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 }).exec({ ...ctx(), log }, lease, request());
     expect(lines).toEqual([]);
+  });
+
+  it("gives each command its own random Secret name, so a pod cannot mount the Secret of an earlier command", async () => {
+    const k = recordedKube({ [`POST ${JOB}`]: [created], [`POST ${SECRETS}`]: [SECRET_CREATED], ...finished });
+    const provider = createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 });
+    await provider.exec(ctx(), lease, request());
+    await provider.exec(ctx(), lease, request());
+    const posts = k.calls.filter((c) => c.method === "POST");
+    const secretNames = posts.filter((c) => c.url.endsWith("/secrets")).map((c) => (c.body as { metadata: { name: string } }).metadata.name);
+    const mounted = posts.filter((c) => c.url.endsWith("/jobs")).map((c) => (c.body as { spec: { template: { spec: { volumes: Array<{ secret?: { secretName: string } }> } } } }).spec.template.spec.volumes[0]!.secret!.secretName);
+    expect(secretNames[0]).not.toBe(secretNames[1]);
+    expect(mounted).toEqual(secretNames);
+    const deletedSecrets = k.calls.filter((c) => c.method === "DELETE" && c.url.includes("/secrets/")).map((c) => new URL(c.url).pathname.split("/").at(-1));
+    expect(deletedSecrets).toEqual(secretNames);
+  });
+
+  it("selects the pod by the uid of this Job, so a pod of an earlier Job with the same name is never read", async () => {
+    const k = recordedKube({ [`POST ${JOB}`]: [created], [`POST ${SECRETS}`]: [SECRET_CREATED], ...finished });
+    await createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 }).exec(ctx(), lease, request());
+    const list = k.calls.find((c) => c.method === "GET" && new URL(c.url).pathname.endsWith("/pods"))!;
+    expect(new URL(list.url).searchParams.get("labelSelector")).toBe("batch.kubernetes.io/controller-uid=job-uid");
   });
 
   it("a Secret delete that answers 404 is done and writes no warning", async () => {
