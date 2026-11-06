@@ -1,15 +1,13 @@
 #!/usr/bin/env node
 // The scripted install, taken the way a stranger takes it: `npm pack` the CLI, `npm install` that tarball into an
 // empty directory (what `npx hindsight-os` does), then `onboard` and `start` under a clean HOS_HOME, then the four
-// calls the wizard's Finish and the Boss's first message make, and finally the assertions that the company is real: the Chief of Staff was hired,
-// her conversation exists, the web app answers, and one run completed once the Boss spoke to her. Nothing from this
-// checkout is on the path the installed
-// program takes, so a packaging mistake — a file left out of `files`, a lifecycle script the installer skipped, a
+// calls that create an organization, an agent and a task, and finally the assertions: the web app answers and one run
+// completed. Nothing from this checkout is on the path the installed program takes, so a packaging mistake — a file left out of `files`, a lifecycle script the installer skipped, a
 // version that cannot be read — fails here rather than on someone's machine.
 //
 // CI runs it on every push to main; run it yourself before tagging a release:
 //   pnpm verify:install          # pnpm build first, then this
-//   node scripts/verify-install.mjs [--home <dir>] [--harness fake|claude_local|codex_local] [--keep]
+//   node scripts/verify-install.mjs [--home <dir>] [--harness fake|claude_local|codex_local] [--keep] [--managed]
 //
 // The memory service and the coding agent are the two things a verification must not need: with the default
 // `--harness fake` the memory client is the in-memory one (no multi-gigabyte download) and agents run on the test
@@ -23,11 +21,12 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 export function parseArgs(argv) {
-  const out = { home: mkdtempSync(join(tmpdir(), "hindsight-os-verify-")), harness: "fake", keep: false };
+  const out = { home: mkdtempSync(join(tmpdir(), "hindsight-os-verify-")), harness: "fake", keep: false, managed: false };
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === "--home") out.home = argv[++i];
     else if (argv[i] === "--harness") out.harness = argv[++i];
     else if (argv[i] === "--keep") out.keep = true;
+    else if (argv[i] === "--managed") out.managed = true;
   }
   return out;
 }
@@ -130,8 +129,18 @@ async function main() {
   const port = config.server.port;
   const webUrl = `http://127.0.0.1:${config.web.port}`;
 
+  // A background service runs the managed copy under <home>/lib/<version>, with no npm install beside it. --managed
+  // starts that copy, so anything the copy leaves out fails here.
+  let command = process.execPath;
+  let startArgs = [cli, "start"];
+  if (args.managed) {
+    say("the managed copy");
+    run(process.execPath, [cli, "install-managed"], { env });
+    command = join(args.home, "bin", "hindsight-os");
+    startArgs = ["start"];
+  }
   say("start");
-  const child = spawn(process.execPath, [cli, "start"], { stdio: "inherit", env });
+  const child = spawn(command, startArgs, { stdio: "inherit", env });
   try {
     // The first start initialises a PostgreSQL cluster, applies every migration, and starts two Node servers; with a
     // real memory service it also resolves several gigabytes of wheels, which is what the long wait is for.

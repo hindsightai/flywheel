@@ -207,6 +207,11 @@ export async function runOnboard(options: OnboardOptions, deps: OnboardDeps = {}
 }
 
 export function registerOnboardCommand(program: Command): void {
+  // What a background service runs, with no service around it. The install test starts this copy.
+  program.command("install-managed", { hidden: true }).action(() => {
+    const paths = currentPaths(program.opts<{ instance?: string }>().instance);
+    console.log(`Installed hindsight-os ${installManagedCli(paths, { version: VERSION, packageRoot: packageRoot() }).version} at ${paths.managedCli}`);
+  });
   program
     .command("onboard")
     .description("Set up this computer: embedded database, bundled memory service, generated secrets, background service, and the browser on the wizard")

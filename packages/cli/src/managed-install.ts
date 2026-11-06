@@ -1,7 +1,7 @@
-import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { basename, dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { spawnSync } from "node:child_process";
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { InstancePaths } from "./home";
 
 export interface InstallManifest {
@@ -9,32 +9,22 @@ export interface InstallManifest {
   installedAt: string;
 }
 
-/** The directory of an installed package, resolved from `from` the way Node would: `<name>/package.json` first, else up from its main entry. */
-function packageDir(from: string, name: string): string {
-  const req = createRequire(from);
-  try {
-    return realpathSync(dirname(req.resolve(`${name}/package.json`)));
-  } catch {
-    // An `exports` map can hide package.json; walk up from the entry to the directory named after the package.
-    let dir = dirname(realpathSync(req.resolve(name)));
-    while (basename(dir) !== basename(name) && dirname(dir) !== dir) dir = dirname(dir);
-    return dir;
-  }
+/**
+ * The package.json of a managed copy. npm refuses the `workspace:*` development dependencies of an unpublished
+ * manifest even with `--omit=dev`, and a copy needs neither those nor the build scripts.
+ */
+export function managedManifest(source: string): string {
+  const { devDependencies: _dev, scripts: _scripts, ...manifest } = JSON.parse(source) as Record<string, unknown>;
+  return `${JSON.stringify(manifest, null, 2)}\n`;
 }
 
 /**
- * The two packages the bundle leaves external and the managed copy must carry. npm (`npx`) hoists them NEXT to the
- * package (`<npx cache>/node_modules/embedded-postgres`, not `hindsight-os/node_modules/…`); pnpm symlinks them from
- * the store. Resolving from the package's own entry finds both layouts; the platform package is resolved from
- * embedded-postgres's real directory because pnpm keeps it beside that package in `.pnpm`, not under packages/cli.
+ * Installs the copy's runtime dependencies in place with npm. Copying packages out of another install misses what they
+ * depend on, and npm also runs the lifecycle script that the embedded Postgres binaries need.
  */
-export function embeddedPostgresPackages(packageRoot: string): { name: string; dir: string }[] {
-  const base = packageDir(pathToFileURL(join(packageRoot, "dist", "index.js")).href, "embedded-postgres");
-  const platform = `@embedded-postgres/${process.platform}-${process.arch}`;
-  return [
-    { name: "embedded-postgres", dir: base },
-    { name: platform, dir: packageDir(join(base, "package.json"), platform) },
-  ];
+export function npmInstallIn(dir: string): void {
+  const result = spawnSync("npm", ["install", "--omit=dev", "--no-audit", "--no-fund", "--no-package-lock"], { cwd: dir, encoding: "utf8", timeout: 600_000 });
+  if (result.status !== 0) throw new Error(`Could not install the dependencies of hindsight-os: ${result.error?.message ?? result.stderr.trim().split("\n").pop() ?? "unknown error"}`);
 }
 
 /** `npx` runs from a cache directory that is cleaned up; a service must never point at one. */
@@ -56,11 +46,11 @@ export function readManifest(paths: InstancePaths): InstallManifest | null {
 }
 
 /**
- * Copies dist/ (and the platform's embedded-postgres packages) into <home>/lib/<version>/ and writes
+ * Copies dist/ into <home>/lib/<version>/, installs its runtime dependencies there, and writes
  * <home>/bin/hindsight-os, a shim that execs node on that copy. The service unit runs the shim; `update` swaps the
  * target atomically, so the running service always points at a directory that is complete.
  */
-export function installManagedCli(paths: InstancePaths, o: { version: string; packageRoot: string }): InstallManifest {
+export function installManagedCli(paths: InstancePaths, o: { version: string; packageRoot: string; installDependencies?: ((dir: string) => void) | undefined }): InstallManifest {
   // A workspace checkout has no dist/ until it is built, and the background service can only run a built copy.
   if (!existsSync(join(o.packageRoot, "dist"))) {
     throw new Error(`There is no built copy to install at ${join(o.packageRoot, "dist")}. Build it with \`pnpm build\`, or run onboard with --no-service to start it in this terminal instead.`);
@@ -70,9 +60,12 @@ export function installManagedCli(paths: InstancePaths, o: { version: string; pa
   rmSync(staging, { recursive: true, force: true });
   mkdirSync(staging, { recursive: true, mode: 0o755 });
   cpSync(join(o.packageRoot, "dist"), join(staging, "dist"), { recursive: true });
-  cpSync(join(o.packageRoot, "package.json"), join(staging, "package.json"));
-  for (const { name, dir } of embeddedPostgresPackages(o.packageRoot)) {
-    cpSync(dir, join(staging, "node_modules", name), { recursive: true, dereference: true });
+  writeFileSync(join(staging, "package.json"), managedManifest(readFileSync(join(o.packageRoot, "package.json"), "utf8")));
+  try {
+    (o.installDependencies ?? npmInstallIn)(staging);
+  } catch (err) {
+    rmSync(staging, { recursive: true, force: true });
+    throw err;
   }
   rmSync(target, { recursive: true, force: true });
   renameSync(staging, target);

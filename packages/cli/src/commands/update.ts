@@ -29,8 +29,8 @@ export interface UpdateResult {
 }
 
 /**
- * Fetches the published tarball into a temporary directory, installs its runtime dependencies there (the embedded
- * Postgres binary), copies it into `<home>/lib/<version>` and points the shim at it. The swap is a rename, so a
+ * Fetches the published tarball into a temporary directory, copies it into `<home>/lib/<version>`, installs its
+ * runtime dependencies there, and points the shim at it. The swap is a rename, so a
  * running service never sees a half-written directory; it is restarted afterwards when there is one.
  */
 export async function runUpdate(options: { instance?: string | undefined; check: boolean }, deps: UpdateDeps = {}): Promise<UpdateResult> {
@@ -60,8 +60,6 @@ export async function runUpdate(options: { instance?: string | undefined; check:
     if (!tarball) throw new Error("npm downloaded nothing");
     const extracted = join(staging, "package");
     if ((await exec("tar", ["-xzf", tarball], { cwd: staging, timeoutMs: 120_000 })).code !== 0) throw new Error("Could not unpack the download");
-    const installed = await exec("npm", ["install", "--omit=dev", "--no-audit", "--no-fund"], { cwd: extracted, timeoutMs: 600_000 });
-    if (installed.code !== 0) throw new Error(`Could not install the new version's dependencies: ${installed.stderr.trim().split("\n").pop() ?? "unknown error"}`);
     installManagedCli(paths, { version: latest, packageRoot: extracted });
     say(`Installed hindsight-os ${latest}`);
     const manager = await detectServiceManager({ instanceId: paths.instanceId, userHome: process.env.HOME ?? "", cli: paths.managedCli, hosHome: paths.home, logDir: paths.logs, exec });
