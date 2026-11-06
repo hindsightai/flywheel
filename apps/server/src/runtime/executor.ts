@@ -27,7 +27,9 @@ import type { AgentKeyService } from "../services/agent-keys";
 import type { AgentService } from "../services/agents";
 import type { BlockerService } from "../services/blockers";
 import type { EnvironmentService, Placement } from "../services/environments";
+import { prepareClone } from "../services/code-workspaces";
 import { RUN_RESOLVED_CODES, type GovernanceBlockers } from "../services/governance-blockers";
+import { prepareFailure, type PullRequestService } from "../services/pull-requests";
 import type { SecretsService } from "../services/secrets";
 import type { TaskService } from "../services/tasks";
 import { grantedClaims, type TrustService } from "../services/trust";
@@ -73,6 +75,8 @@ export interface ExecutorDeps {
    * never throws, so a teardown that fails cannot turn a completed run into a failed one.
    */
   environments: Pick<EnvironmentService, "resolveEnvironment" | "acquireForRun" | "releaseForRun">;
+  /** The repository of a task and a token for it. Only this service reads the App's key. */
+  pullRequests: Pick<PullRequestService, "repositoryForRun">;
   tasks: Pick<TaskService, "activityForRun" | "documentRevisionsForRun" | "countTasksCreatedByRun" | "countContinuationRunsForTask" | "addComment" | "retainOperatorFeedback">;
   /** The prompt is the agent's largest read, so another reviewed agent's unpublished words are replaced here too. */
   trust: Pick<TrustService, "bodyForAgent">;
@@ -193,6 +197,16 @@ export function createExecutor(deps: ExecutorDeps) {
       environmentName = environment.name;
       // Another machine cannot use this host's own address for the API.
       if (environment.driver !== "local") env.HOS_API_URL = deps.config.publicUrl;
+      // A task with a repository runs in a clone, when its agent can change code. A refusal comes before the acquire, so it costs no lease.
+      const repositoryId = harness.config.codeAccess === true ? (built.task?.repositoryId ?? null) : null;
+      if (repositoryId && !built.task?.workProductId) {
+        await finalize(runId, failed("coding_needs_work_product", "This task names a repository and has no work product."), producedOutput, false, environmentName);
+        return;
+      }
+      if (repositoryId && environment.driver !== "local") {
+        await finalize(runId, failed("coding_needs_local", "Coding work runs on the local environment for now."), producedOutput, false, environmentName);
+        return;
+      }
       try {
         placement = await deps.environments.acquireForRun({ companyId: run.companyId, agentId: agent.id, taskId: run.taskId, runId, environment });
       } catch (err) {
@@ -200,10 +214,24 @@ export function createExecutor(deps: ExecutorDeps) {
         await finalize(runId, failed("environment_unavailable", err instanceof Error ? err.message : String(err)), producedOutput, false, environmentName);
         return;
       }
+      let cloneCwd: string | null = null;
+      if (repositoryId && built.task?.workProductId) {
+        try {
+          const { repository, token } = await deps.pullRequests.repositoryForRun(run.companyId, repositoryId);
+          cloneCwd = (await prepareClone({ instanceDir: deps.config.instanceDir, companyId: run.companyId, workProductId: built.task.workProductId, agentName: agent.name, repository, token })).cwd;
+        } catch (err) {
+          // Only the class is logged. The text of a git error can hold a URL. The adapter is never reached.
+          log.warn("a clone could not be prepared", { runId, kind: err instanceof Error ? err.constructor.name : "unknown" });
+          await finalize(runId, failed("environment_unavailable", prepareFailure(err)), producedOutput, false, environmentName);
+          return;
+        }
+      }
+      const defaultCwd = cloneCwd ?? ensureAgentWorkDir({ instanceDir: deps.config.instanceDir, companyId: run.companyId, taskId: run.taskId });
       const session = run.forceFreshSession || !run.taskId ? null : await findSession(db, agent.id, run.taskId);
       // Run six: a harness takes the charter only at a session's start. A resume carries it again when it changed.
       const systemPromptHash = createHash("sha256").update(built.systemPrompt).digest("hex");
-      const offered = session && session.harness === harness.kind ? session : null;
+      // A session with no stored directory ran somewhere else, so it does not resume in a clone. Off a clone it still resumes.
+      const offered = session && session.harness === harness.kind && !(cloneCwd && session.cwd === null) ? session : null;
       const systemPromptChanged = offered ? (await lastSystemPromptHashOf(db, agent.id, offered.sessionId)) !== systemPromptHash : false;
       const executed = await adapter.execute({
         runId,
@@ -216,7 +244,7 @@ export function createExecutor(deps: ExecutorDeps) {
         env,
         mcp: agentMcpSpec(env, deps.config.agentMcpBin),
         session: offered ? { id: offered.sessionId, cwd: offered.cwd, systemPromptChanged } : null,
-        defaultCwd: ensureAgentWorkDir({ instanceDir: deps.config.instanceDir, companyId: run.companyId, taskId: run.taskId }),
+        defaultCwd,
         // Where work product crosses from one task to the next; a task's own directory is scratch.
         sharedDir: ensureCompanySharedDir({ instanceDir: deps.config.instanceDir, companyId: run.companyId }),
         forceFreshSession: run.forceFreshSession,
@@ -234,7 +262,8 @@ export function createExecutor(deps: ExecutorDeps) {
         onSession: (sessionId, model) => deps.runs.setSession(runId, sessionId, model),
       });
       // The session holds this charter after the run: a new session got it first, and a resume got it when it changed.
-      const result = { ...executed, result: { ...executed.result, systemPromptHash } };
+      // `finalize` has no `defaultCwd`, so the directory the run used goes with the result.
+      const result = { ...executed, result: { ...executed.result, systemPromptHash, cwd: defaultCwd } };
       // The deadline is now + 60 s once the provider has settled; finalize must commit before it.
       await deps.runs.setDeadline(runId, new Date(Date.now() + FINALIZE_DEADLINE_MS));
       await finalize(runId, result, producedOutput, controller.signal.aborted, environmentName);
@@ -449,7 +478,9 @@ export function createExecutor(deps: ExecutorDeps) {
     const effects = await countEffects(deps, runId, run.taskId, run.companyId);
     const outcome = decideOutcome(effects, task?.status ?? null, failureCode !== null);
     if (result.sessionId && run.taskId && harness) {
-      await upsertSession(db, { agentId: agent.id, taskId: run.taskId, companyId: run.companyId, harness: harness.kind, sessionId: result.sessionId, cwd: typeof harness.config.cwd === "string" ? harness.config.cwd : null });
+      // The directory the run used. The sweep and the orphan path do not know it, so they keep the stored one.
+      const cwd = typeof harness.config.cwd === "string" ? harness.config.cwd : typeof result.result.cwd === "string" ? result.result.cwd : ((await findSession(db, agent.id, run.taskId))?.cwd ?? null);
+      await upsertSession(db, { agentId: agent.id, taskId: run.taskId, companyId: run.companyId, harness: harness.kind, sessionId: result.sessionId, cwd });
     }
     // The stored session goes when a fresh run was asked for and produced none, and when a failed run tried to resume one and
     // got nothing back (a session the CLI no longer has; the adapter already retried fresh once and still has no id to keep).
@@ -529,7 +560,7 @@ export function createExecutor(deps: ExecutorDeps) {
         // times in a row… change its setup", and neither clause is true of a restart: the agent did not fail and
         // its setup is not the reason. The operator sent to the agent page finds nothing there to change.
         const cause: BlockedReasonCode =
-          failureCode === "setup_invalid" ? setupCause : plan.reason === "orphan_once" ? "restart_stopped" : plan.reason === "exhausted" ? "retry_exhausted" : failureCode === "configuration" ? "no_harness" : "run_incomplete";
+          failureCode === "coding_needs_local" || failureCode === "coding_needs_work_product" ? failureCode : failureCode === "setup_invalid" ? setupCause : plan.reason === "orphan_once" ? "restart_stopped" : plan.reason === "exhausted" ? "retry_exhausted" : failureCode === "configuration" ? "no_harness" : "run_incomplete";
         if (task) await deps.blockers.block(null, { companyId: run.companyId, taskId: task.id, cause, params: { agent: agent.name, ...detailParam(result.failureMessage), attempts: run.attempt }, runId });
         // A harness that cannot start is a setup problem, not an agent error: the agent card says "Choose how it runs" and no error has to be cleared.
         if (failureCode === "configuration") await deps.blockers.blockAgent(null, { companyId: run.companyId, agentId: agent.id, cause: "no_harness", params: { agent: agent.name, ...detailParam(result.failureMessage) }, mirrorToTasks: true });

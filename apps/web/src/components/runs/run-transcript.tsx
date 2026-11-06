@@ -18,7 +18,7 @@ import { RunStatusBadge } from "@/components/runs/run-status-badge";
  * every one of them was a dead end: the Boss could read the status, open the system group, see that the process
  * started, and learn nothing. `failureCode` and `failureMessage` were on the run the whole time.
  */
-const EXPLAINED: readonly string[] = ["adapter_failed", "auth_required", "provider_quota", "transient_upstream", "environment_unavailable", "configuration", "setup_invalid", "deadline", "orphaned", "watchdog_killed", "max_turns", "cancelled"];
+const EXPLAINED: readonly string[] = ["adapter_failed", "auth_required", "provider_quota", "transient_upstream", "environment_unavailable", "coding_needs_local", "coding_needs_work_product", "configuration", "setup_invalid", "deadline", "orphaned", "watchdog_killed", "max_turns", "cancelled"];
 
 function WhyItFailed({ run }: { run: Run }) {
   const t = useTranslations("runs");

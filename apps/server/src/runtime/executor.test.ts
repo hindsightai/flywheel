@@ -6,6 +6,7 @@ import { openThePlan } from "../test/open-the-plan";
 import { answerSetupRequest, setupRequestsOf } from "../test/setup-requests";
 import { createTestContext, type TestContext } from "../test/harness";
 import { PLAN_LEAD, PLAN_NOT_ACCEPTED } from "./prompt";
+import { agentWorkDir } from "./workdir";
 
 let ctx: TestContext;
 let companyId: string;
@@ -296,7 +297,7 @@ describe("result contract", () => {
     await run();
     await ctx.request("POST", `/api/v1/companies/${companyId}/agents/${agentId}/wakeup`, { taskId: t.id });
     await run();
-    expect(ctx.fakeAdapter.calls.at(-1)?.session).toEqual({ id: "sess-1", cwd: null, systemPromptChanged: false });
+    expect(ctx.fakeAdapter.calls.at(-1)?.session).toEqual({ id: "sess-1", cwd: agentWorkDir({ instanceDir: undefined, companyId, taskId: t.id }), systemPromptChanged: false });
     await ctx.request("POST", `/api/v1/companies/${companyId}/agents/${agentId}/wakeup`, { taskId: t.id, forceFreshSession: true });
     await run();
     expect(ctx.fakeAdapter.calls.at(-1)?.session).toBeNull();
@@ -310,15 +311,15 @@ describe("result contract", () => {
     const wake = () => ctx.request("POST", `/api/v1/companies/${companyId}/agents/${agentId}/wakeup`, { taskId: t.id });
     await wake();
     await run();
-    expect(ctx.fakeAdapter.calls.at(-1)?.session).toEqual({ id: "sess-1", cwd: null, systemPromptChanged: false });
+    expect(ctx.fakeAdapter.calls.at(-1)?.session).toEqual({ id: "sess-1", cwd: agentWorkDir({ instanceDir: undefined, companyId, taskId: t.id }), systemPromptChanged: false });
     await ctx.request("PATCH", `/api/v1/companies/${companyId}/agents/${agentId}`, { charter: "Be kind. Check every comparative win." });
     await wake();
     await run();
-    expect(ctx.fakeAdapter.calls.at(-1)?.session).toEqual({ id: "sess-1", cwd: null, systemPromptChanged: true });
+    expect(ctx.fakeAdapter.calls.at(-1)?.session).toEqual({ id: "sess-1", cwd: agentWorkDir({ instanceDir: undefined, companyId, taskId: t.id }), systemPromptChanged: true });
     expect(ctx.fakeAdapter.calls.at(-1)?.systemPrompt).toContain("Check every comparative win.");
     await wake();
     await run();
-    expect(ctx.fakeAdapter.calls.at(-1)?.session).toEqual({ id: "sess-1", cwd: null, systemPromptChanged: false });
+    expect(ctx.fakeAdapter.calls.at(-1)?.session).toEqual({ id: "sess-1", cwd: agentWorkDir({ instanceDir: undefined, companyId, taskId: t.id }), systemPromptChanged: false });
   });
   it("a failed run that was offered a session to resume and came back without one drops the stored session", async () => {
     const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
@@ -327,7 +328,7 @@ describe("result contract", () => {
     ctx.fakeAdapter.behave({ failWith: "adapter_failed", failMessage: "No conversation found with session ID: sess-1" });
     await ctx.request("POST", `/api/v1/companies/${companyId}/agents/${agentId}/wakeup`, { taskId: t.id });
     await run();
-    expect(ctx.fakeAdapter.calls.at(-1)?.session).toMatchObject({ id: "sess-1", cwd: null }); // the resume was attempted
+    expect(ctx.fakeAdapter.calls.at(-1)?.session).toMatchObject({ id: "sess-1", cwd: agentWorkDir({ instanceDir: undefined, companyId, taskId: t.id }) }); // the resume was attempted
     expect((await latestRun(t.id)).status).toBe("failed");
     ctx.fakeAdapter.behave({});
     await ctx.request("POST", `/api/v1/companies/${companyId}/agents/${agentId}/wakeup`, { taskId: t.id });

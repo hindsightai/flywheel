@@ -1,11 +1,12 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
-import { pipelineStages, tasks } from "@hindsight-os/db";
-import { aClone, aCodeRepository, aCodeWorkProduct, commitIn, nameRepository, type CodeRepository } from "../test/code-repository";
+import { agents, agentTaskSessions, pipelineStages, tasks } from "@hindsight-os/db";
+import { aClone, aCodeRepository, aCodeWorkProduct, commitIn, giveCodeAccess, git, nameRepository, type CodeRepository } from "../test/code-repository";
 import { createTestContext, type TestContext } from "../test/harness";
-import { lastRun, wakesFor } from "../test/fixtures";
+import { aSandboxEnvironment, createTask, lastRun, wakesFor } from "../test/fixtures";
+import { agentWorkDir } from "./workdir";
 
 let ctx: TestContext;
 let instanceDir: string;
@@ -116,5 +117,117 @@ describe("a stage the server moves a work product out of", () => {
 
   it("a work product with no waiting task wakes nobody", async () => {
     expect(await ctx.services.pullRequests.wakeWaitingTask(setup.company.id, setup.workProduct.id, { detail: "comment:1" })).toBe(false);
+  });
+});
+
+describe("the executor prepares the clone", () => {
+  const SESSION = "01a1b189-3c24-4407-8aaa-e6a0e62d3e7c";
+  const repoDir = () => join(agentWorkDir({ instanceDir, companyId: setup.company.id, taskId: `wp-${setup.workProduct.id}` }), "repo");
+  const taskDir = (id: string) => agentWorkDir({ instanceDir, companyId: setup.company.id, taskId: id });
+  const blockedCode = async () => (await taskRow()).blockedReasonCode;
+  const sessionRow = async () => (await ctx.db.select().from(agentTaskSessions).where(eq(agentTaskSessions.taskId, setup.task.id)))[0];
+
+  it("gives a task with a repository and a work product its clone as the directory", async () => {
+    await giveCodeAccess(ctx, setup.engineer.id);
+    await drive();
+    expect(ctx.fakeAdapter.calls[0]!.defaultCwd).toBe(repoDir());
+    expect(git(repoDir(), "symbolic-ref", "--short", "HEAD").trim()).toMatch(/^hos\/wp-/);
+    expect(ctx.fakeGithub.minted).toHaveLength(1);
+    expect(JSON.stringify(ctx.fakeAdapter.calls[0]!.env)).not.toContain(ctx.fakeGithub.minted[0]);
+  });
+
+  it("drives a whole run: the agent commits in the clone and one tool opens the draft", async () => {
+    await giveCodeAccess(ctx, setup.engineer.id);
+    ctx.fakeAdapter.behave({ commit: { file: "page.md" }, script: [openStep()] });
+    await drive();
+    expect(await lastRun(ctx, setup.company.id)).toMatchObject({ status: "completed", outcome: "advanced" });
+    expect(ctx.fakeGithub.pulls).toHaveLength(1);
+    expect(git(repository.remote, "for-each-ref", "--format=%(refname)", "refs/heads/hos").trim()).toMatch(/refs\/heads\/hos\/wp-/);
+  });
+
+  it("refuses a task with a repository and no work product, with no retry and no clone", async () => {
+    await giveCodeAccess(ctx, setup.engineer.id);
+    await nameRepository(ctx, setup.task.id, null);
+    const lone = (await createTask(ctx, setup.company.id, { title: "Lone", assignee: { kind: "agent", id: setup.engineer.id } })) as { id: string };
+    await nameRepository(ctx, lone.id, repository.id);
+    await ctx.db.update(tasks).set({ status: "cancelled" }).where(eq(tasks.id, setup.task.id));
+    await drive();
+    expect(ctx.fakeAdapter.calls).toHaveLength(0);
+    expect(await lastRun(ctx, setup.company.id)).toMatchObject({ status: "failed", failureCode: "coding_needs_work_product" });
+    expect((await taskRow(lone.id)).blockedReasonCode).toBe("coding_needs_work_product");
+  });
+
+  it("gives a task with no repository its own directory, as today", async () => {
+    await giveCodeAccess(ctx, setup.engineer.id);
+    await nameRepository(ctx, setup.task.id, null);
+    await drive();
+    expect(ctx.fakeAdapter.calls[0]!.defaultCwd).toBe(taskDir(setup.task.id));
+    expect(ctx.fakeGithub.minted).toHaveLength(0);
+  });
+
+  it("makes no clone for an agent with no codeAccess, even with a repository", async () => {
+    await drive();
+    expect(ctx.fakeAdapter.calls[0]!.defaultCwd).toBe(taskDir(setup.task.id));
+    expect(existsSync(repoDir())).toBe(false);
+    expect(ctx.fakeGithub.minted).toHaveLength(0);
+  });
+
+  it("finalizes a failed prepare as environment_unavailable with its own sentence, and never reaches the adapter", async () => {
+    await giveCodeAccess(ctx, setup.engineer.id);
+    rmSync(repository.remote, { recursive: true, force: true });
+    await drive();
+    expect(ctx.fakeAdapter.calls).toHaveLength(0);
+    const run = await lastRun(ctx, setup.company.id);
+    expect(run).toMatchObject({ status: "scheduled_retry", failureCode: "environment_unavailable" });
+    expect(run.failureMessage).toBe("The server could not reach the repository or prepare its clone.");
+    expect(await blockedCode()).toBe("environment_unavailable");
+  });
+
+  it("names the App when GitHub refuses the token", async () => {
+    await giveCodeAccess(ctx, setup.engineer.id);
+    ctx.fakeGithub.failMints(403);
+    await drive();
+    expect(ctx.fakeAdapter.calls).toHaveLength(0);
+    expect((await lastRun(ctx, setup.company.id)).failureMessage).toContain("GitHub refused the App");
+  });
+
+  it("finalizes another driver as coding_needs_local, with no retry, no lease and its sentence", async () => {
+    await giveCodeAccess(ctx, setup.engineer.id);
+    const env = await aSandboxEnvironment(ctx, setup.company.id);
+    expect((await ctx.request("PATCH", `/api/v1/companies/${setup.company.id}/agents/${setup.engineer.id}`, { environmentId: env.id })).status).toBe(200);
+    await drive();
+    expect(ctx.fakeAdapter.calls).toHaveLength(0);
+    expect(ctx.fakeProvider.acquired).toHaveLength(0);
+    expect(await lastRun(ctx, setup.company.id)).toMatchObject({ status: "failed", failureCode: "coding_needs_local", failureMessage: "Coding work runs on the local environment for now." });
+    expect(await blockedCode()).toBe("coding_needs_local");
+  });
+
+  it("stores the directory the run used as the session's directory", async () => {
+    await giveCodeAccess(ctx, setup.engineer.id);
+    await ctx.db.update(agents).set({ harness: { kind: "fake", config: { codeAccess: true, sessionId: SESSION } } }).where(eq(agents.id, setup.engineer.id));
+    await drive();
+    expect((await sessionRow())!.cwd).toBe(repoDir());
+  });
+
+  it("offers no session with a null directory to a run in a clone", async () => {
+    await giveCodeAccess(ctx, setup.engineer.id);
+    await ctx.db.insert(agentTaskSessions).values({ agentId: setup.engineer.id, taskId: setup.task.id, companyId: setup.company.id, harness: "fake", sessionId: SESSION, cwd: null });
+    await drive();
+    expect(ctx.fakeAdapter.calls[0]!.session).toBeNull();
+  });
+
+  it("still offers a session with a null directory to a run with no clone", async () => {
+    await ctx.db.insert(agentTaskSessions).values({ agentId: setup.engineer.id, taskId: setup.task.id, companyId: setup.company.id, harness: "fake", sessionId: SESSION, cwd: null });
+    await drive();
+    expect(ctx.fakeAdapter.calls[0]!.session).toMatchObject({ id: SESSION, cwd: null });
+  });
+
+  it("keeps the stored directory when the orphan path finalizes a run", async () => {
+    await ctx.db.insert(agentTaskSessions).values({ agentId: setup.engineer.id, taskId: setup.task.id, companyId: setup.company.id, harness: "fake", sessionId: SESSION, cwd: "/kept" });
+    const run = await ctx.runtime.runs.create(null, { companyId: setup.company.id, agentId: setup.engineer.id, taskId: setup.task.id, wakeId: null, invocationSource: "assigned", harness: "fake" });
+    await ctx.runtime.runs.start(run.id);
+    await ctx.runtime.runs.setSession(run.id, SESSION, "fake-1");
+    await ctx.runtime.recovery.reconcileOrphans();
+    expect((await sessionRow())!.cwd).toBe("/kept");
   });
 });

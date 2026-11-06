@@ -7,7 +7,7 @@ import { mergeMarks } from "../repos/runs";
 import { findTask, type TaskRow } from "../repos/tasks";
 import { findWorkProduct } from "../repos/work-products";
 import { NothingToPublish, PublishConflict, PushRejected, WorkflowChangeRefused, publishBranch } from "./code-publish";
-import { branchOf, readyClone, type RepositoryRef } from "./code-workspaces";
+import { branchOf, MirrorMismatch, readyClone, type RepositoryRef } from "./code-workspaces";
 import type { EnvironmentService } from "./environments";
 import { GithubApiError, githubCredentialRejected, type GithubAppIdentity, type GithubClient, type GithubPullRequest } from "./github";
 import type { SecretsService } from "./secrets";
@@ -65,6 +65,14 @@ function refusalOf(err: unknown, pushed: boolean): DomainError {
   if (err instanceof PushRejected) return refusal(say.rejected);
   if (githubCredentialRejected(err)) return refusal(say.noApp);
   return unavailable(pushed ? say.notOpened : say.unreachable);
+}
+
+/** Why a clone could not be prepared, for the run's record. No original text goes through, for the same reason. */
+export function prepareFailure(err: unknown): string {
+  if (err instanceof MirrorMismatch) return "The mirror of the repository moved during the prepare. The run tries again.";
+  if (err instanceof DomainError && err.message === say.noApp) return "The GitHub App for this repository has no access. A person must check the App on GitHub.";
+  if (githubCredentialRejected(err)) return "GitHub refused the App for this repository. A person must check the App on GitHub.";
+  return "The server could not reach the repository or prepare its clone.";
 }
 
 const stateOf = (pull: GithubPullRequest): PullRequestState => (pull.merged ? "merged" : pull.state === "closed" ? "closed" : pull.draft ? "draft" : "ready");
@@ -215,6 +223,13 @@ export function createPullRequestService(deps: PullRequestServiceDeps) {
   }
 
   return {
+    /** The repository and a new token, for the executor's prepare. The token goes to `prepareClone` and nowhere else. */
+    async repositoryForRun(companyId: string, repositoryId: string): Promise<{ repository: RepositoryRef; token: string }> {
+      const repository = await repositoryOf(companyId, repositoryId);
+      const token = await github.mintRepositoryToken({ app: await appOf(repository), installationId: repository.installationId, repo: repository.name });
+      return { repository: refOf(repository), token };
+    },
+
     /**
      * open_pull_request. The branch and the clone come from the task's work product, and the caller names neither. So
      * an agent reaches only the work product of the task its run is on.
