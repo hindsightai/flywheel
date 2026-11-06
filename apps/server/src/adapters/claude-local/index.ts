@@ -41,6 +41,14 @@ export interface ClaudeLocalOptions extends ClaudeBinaryOptions {
  * Only the sign-in method is kept. That payload also carries the account's email, organisation and plan, and none of
  * those belong in a detection record that is handed to the browser and written into onboarding state.
  */
+function loggedOutIn(stdout: string | undefined): boolean {
+  try {
+    return (JSON.parse(stdout ?? "") as { loggedIn?: unknown }).loggedIn === false;
+  } catch {
+    return false;
+  }
+}
+
 async function claudeAuthStatus(path: string, timeoutMs: number): Promise<{ state: "ready" | "needs_login" | "unknown"; account: string | null; detail: string | null }> {
   try {
     const res = await run(path, ["auth", "status", "--json"], { timeout: timeoutMs });
@@ -53,6 +61,8 @@ async function claudeAuthStatus(path: string, timeoutMs: number): Promise<{ stat
     // Killed, or output that is not the JSON this asked for (an older CLI without the subcommand). Neither says the
     // operator is signed out, so neither may claim it; unknown is never `ready` either.
     if (e.killed || e.signal) return { state: "unknown", account: null, detail: null };
+    // Signed out, the CLI exits 1 and still prints its answer.
+    if (loggedOutIn(e.stdout)) return { state: "needs_login", account: null, detail: null };
     const text = `${e.stderr ?? ""}`.trim();
     return text && !text.trimStart().startsWith("{") ? { state: "needs_login", account: null, detail: text } : { state: "unknown", account: null, detail: null };
   }

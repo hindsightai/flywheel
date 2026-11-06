@@ -137,6 +137,10 @@ describe("claude_local detect", () => {
     expect(await createClaudeLocalAdapter({ home, env, probeTimeoutMs: 5_000 }).detect()).toEqual({ status: "needs_login", path: wrapper, version: "9.9.9 (fake)", account: null, detail: null });
   });
 
+  it("a signed-out CLI exits 1 with its answer on stdout, and that is needs_login", async () => {
+    const { home } = localInstall({}, { exit: 1, out: JSON.stringify({ loggedIn: false, authMethod: "none" }) });
+    expect((await createClaudeLocalAdapter({ home, env, probeTimeoutMs: 5_000 }).detect()).status).toBe("needs_login");
+  });
   it("a CLI that refuses the question with its own words says those words, and is never ready", async () => {
     const { home, wrapper } = localInstall({}, { exit: 1, out: "" });
     const d = await createClaudeLocalAdapter({ home, env, probeTimeoutMs: 5_000 }).detect();
