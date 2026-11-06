@@ -276,6 +276,7 @@ export const waitingQuestion = (overrides: Partial<WaitingQuestion> = {}): Waiti
   reads: null,
   documentId: null,
   title: "Which pages name the price?",
+  held: null,
   taskId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9b61",
   taskIdentifier: "ACME-21",
   taskTitle: "Read the pages",

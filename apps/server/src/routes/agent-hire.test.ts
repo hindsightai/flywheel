@@ -38,19 +38,23 @@ describe("an agent hiring an agent", () => {
     expect((await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.companyId, c.id))).filter((row) => row.kind === "approve")).toEqual([]);
   });
 
-  it("with a rule that holds hires, the agent waits on a task \"Approve hiring <name>\" with an approve request", async () => {
+  it("with a rule that holds hires, the agent waits on a task \"<hirer> wants to hire <name> as <title>\" with an approve request", async () => {
     const c = (await createCompany(ctx)) as { id: string };
     const rule = await holdHires(c.id);
     const ceo = (await hireAgent(ctx, c.id, { role: "ceo" })) as { id: string; apiKey: { token: string } };
     const res = await ctx.request("POST", "/api/v1/agents/me/hires", { role: "engineer", name: "Intern", rationale: "We need a second pair of hands." }, asAgent(ceo.apiKey.token));
     expect(res.status, await res.clone().text()).toBe(201);
-    const body = (await res.json()) as { agent: { id: string; status: string }; request: { id: string; kind: string; status: string; title: string } };
+    const body = (await res.json()) as { agent: { id: string; status: string; title: string }; request: { id: string; kind: string; status: string; title: string }; message: string | null };
     expect(body.agent).toMatchObject({ status: "pending_approval" });
-    expect(body.request).toMatchObject({ kind: "approve", status: "pending", title: "Approve hiring Intern" });
+    const ceoName = ((await (await ctx.request("GET", `/api/v1/companies/${c.id}/agents/${ceo.id}`)).json()) as { name: string }).name;
+    const title = `${ceoName} wants to hire Intern as ${body.agent.title}`;
+    expect(body.request).toMatchObject({ kind: "approve", status: "pending", title });
 
     const { request, task } = await theHireRequest(c.id);
     expect(request.id).toBe(body.request.id);
-    expect(task).toMatchObject({ title: "Approve hiring Intern", status: "todo" });
+    expect(task).toMatchObject({ title, status: "todo" });
+    // The hiring agent alone knows why it hires. The answer tells it to explain on the request's task.
+    expect(body.message).toContain(`Now post one comment on task ${task.identifier} with hos_add_comment, taskId ${task.id}.`);
     expect(request.payload).toMatchObject({ effect: { kind: "hire_agent", agentId: body.agent.id }, ruleId: rule.id, closesTask: true, subject: { kind: "hire", name: "Intern", role: "engineer" } });
     expect(String(request.payload.detail)).toContain("We need a second pair of hands.");
     expect(String(request.payload.detail)).toContain("The rule says: Ask me before any agent hires.");

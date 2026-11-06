@@ -1084,10 +1084,54 @@
         "taskAction": "{action}, on {identifier}.",
         "hire": "Hire {name} as {title}, starting at once.",
         "toolCall": "Run {tool} through {connection}, against the real account.",
-        "toolCallDestructive": "Run {tool} through {connection}, against the real account. This cannot be undone."
+        "toolCallDestructive": "Run {tool} through {connection}, against the real account. This cannot be undone.",
+        "toolCallCode": "Run the code below through {connection}, against the real account. Hindsight OS cannot tell from the code what it changes."
       },
       "subjectUnavailable": "The agent did not include what it wants approved, so there is nothing to show here. Ask it in a comment before deciding.",
       "postImageAlt": "Image attached to the post"
+    },
+    "held": {
+      "anAgent": "An agent",
+      "title": {
+        "runCode": "{agent} wants to run code in {connection}",
+        "toolAction": "{agent} wants to {action} in {where}",
+        "useTool": "{agent} wants to use \"{tool}\" in {connection}",
+        "hire": "{agent} wants to hire {name} as {title}"
+      },
+      "explanationHeading": "Why {agent} asks",
+      "explanationBy": "{agent} wrote this on the task.",
+      "noExplanation": "{agent} has not explained this request on the task yet.",
+      "statedReason": "With the call, {agent} wrote: \"{reason}\"",
+      "noStatedReason": "The call itself gives no reason.",
+      "hireReason": "With the hire, {agent} wrote: \"{reason}\"",
+      "readCode": "Hindsight OS cannot tell from the code what it changes. If you are not sure, ask {agent} in a comment below.",
+      "whyHeldHeading": "Why it waits for you",
+      "ruleQuote": "Your rule: \"{rule}\"",
+      "matchRunsCode": "This tool can run any code. Code can delete or overwrite data, so the rule holds every call of this tool.",
+      "matchDestructive": "This tool can delete or overwrite data, so the rule holds every call of this tool.",
+      "matchNewKind": "This is the first time the team uses this tool, so the rule asks you once.",
+      "matchPolicy": "A tool setting asks for your approval before this tool runs.",
+      "matchHire": "So every hire by an agent waits for your approval.",
+      "answerHeading": "What your answer does",
+      "approveTool": "Approve: {agent} runs this call one time, with the values below.",
+      "approveToolAgain": "The rule asks you again before the next call.",
+      "approveToolRemembers": "After this, the team uses this tool without asking you.",
+      "declineTool": "Decline: the call does not run. {agent} is told, and this task closes.",
+      "approveHire": "Approve: {name} joins the team and starts work at once.",
+      "declineHire": "Decline: {name} is not hired. {agent} is told, and this task closes.",
+      "cannotUndo": "A delete or an overwrite cannot be undone.",
+      "callHeading": "What the call sends",
+      "through": "Through {connection}",
+      "chip": {
+        "runsCode": "Can run any code",
+        "destructive": "Can delete or overwrite",
+        "write": "Changes data",
+        "read": "Only reads"
+      },
+      "showAll": "Show all",
+      "showLess": "Show less",
+      "cutNote": "The request kept only the first {count} characters. The call sends the full text.",
+      "charterHeading": "The job {name} is hired for"
     }
   },
   "budgets": {
@@ -3360,6 +3404,8 @@
     "nextDecide": "Decide",
     "nextSub": "{task}. {fn}. It has waited {age}.",
     "nextSubNoFunction": "{task}. It has waited {age}.",
+    "nextSubNoTask": "{fn}. It has waited {age}.",
+    "nextSubAge": "It has waited {age}.",
     "nextRuleSub": "A rule {agent} proposed. It has waited {age}.",
     "nextRuleSubNoAgent": "A proposed rule. It has waited {age}.",
     "waitingOnAPerson": "Waiting on you",

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { Id, Slug } from "../domain/slug";
 import { BusinessFunctionStatus } from "./business-functions";
+import { HeldRequestFacts } from "../held-request";
 import { InteractionKind } from "./interactions";
 
 /**
@@ -43,6 +44,11 @@ export const WaitingQuestion = z
     /** The document the person reads, when the request names one. A link to the request opens it on the task. */
     documentId: Id.nullable().default(null),
     title: z.string(),
+    /**
+     * A held tool call or a held hire, read from the request's payload. The web writes the title and the reason from
+     * it, so a request stored with an old title reads the same as a new one. Null for every other request.
+     */
+    held: HeldRequestFacts.nullable().default(null),
     taskId: Id,
     taskIdentifier: z.string(),
     taskTitle: z.string(),

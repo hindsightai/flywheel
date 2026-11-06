@@ -206,5 +206,6 @@ export type AgentHireByAgentInput = z.input<typeof AgentHireByAgent>;
  * Task 3.16: an agent may hire unless a rule holds the hire. With no such rule the agent is active and `request`
  * is null. With one, the agent waits and `request` is the `approve` request on the hire's own task.
  */
-export const AgentHireRequested = z.object({ agent: Agent, request: z.lazy(() => TaskInteraction).nullable() }).meta({ id: "AgentHireRequested" });
+/** `message` tells the hiring agent what to do while a rule holds the hire. Null when the hire started at once. */
+export const AgentHireRequested = z.object({ agent: Agent, request: z.lazy(() => TaskInteraction).nullable(), message: z.string().nullable().default(null) }).meta({ id: "AgentHireRequested" });
 export type AgentHireRequested = z.infer<typeof AgentHireRequested>;

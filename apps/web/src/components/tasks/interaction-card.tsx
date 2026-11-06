@@ -11,6 +11,7 @@ import { useCreateRule, useStopHolding } from "@/lib/api/rules";
 import { Disclosure } from "@/components/disclosure";
 import { Markdown } from "@/components/markdown";
 import { RequestSubject } from "@/components/tasks/request-subject";
+import { HeldRequestBody, useRequestWords } from "@/components/tasks/held-request";
 import { ApprovalChain } from "@/components/teams/approval-chain";
 import { BlockedRequest, PreviewLead, usePreviewGate } from "@/components/work-products/pull-request-card";
 
@@ -71,7 +72,7 @@ export function InteractionCard({
   /** A connect task draws "I connected it" beside the browser way, so the card draws no accept. The decline stays. */
   hideAccept?: boolean | undefined;
 }) {
-  if (interaction.status !== "pending") return <ResolvedCard interaction={interaction} />;
+  if (interaction.status !== "pending") return <ResolvedCard interaction={interaction} companyId={companyId} />;
   switch (interaction.kind) {
     case "approve":
       return <ApproveForm interaction={interaction} companyId={companyId} reviewHref={reviewHref} />;
@@ -107,13 +108,16 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
   const sealed = payload?.effect?.kind === "run_tool_call" || payload?.effect?.kind === "hire_agent";
   const gate = usePreviewGate(companyId, payload, { unreadable: !parsed.success });
   const errorMessage = useApiErrorMessage();
+  // A held tool call or a held hire reads from its payload: who asks, why, why it waits, and what each answer does.
+  const { held, agentName, title } = useRequestWords(interaction, companyId);
 
   return (
-    <Shell title={interaction.title}>
+    <Shell title={title}>
       {gate.applies ? <PreviewLead pull={gate.pull} block={gate.block} /> : null}
       {parsed.success ? null : <BlockedRequest />}
-      {payload?.detail && !gate.applies ? <Markdown className="text-[13px] leading-[19px]">{payload.detail}</Markdown> : null}
-      {payload?.subject && !gate.applies ? <RequestSubject subject={payload.subject} compact /> : null}
+      {held ? <HeldRequestBody interaction={interaction} facts={held} subject={payload?.subject} agentName={agentName} companyId={companyId} /> : null}
+      {payload?.detail && !gate.applies && !held ? <Markdown className="text-[13px] leading-[19px]">{payload.detail}</Markdown> : null}
+      {payload?.subject && !gate.applies && !held ? <RequestSubject subject={payload.subject} compact /> : null}
       {sendsOut && reviewHref ? (
         <Link href={reviewHref} className="self-start text-[13px] text-primary hover:underline">
           {t("seeTheDeliverable")}
@@ -543,8 +547,9 @@ const asRecords = (value: unknown): Record<string, unknown>[] => (Array.isArray(
 const asStrings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : []);
 
 /** What was answered, in the operator's own choices, with no buttons: the thread is the record, not a second form. */
-function ResolvedCard({ interaction }: { interaction: TaskInteraction }) {
+function ResolvedCard({ interaction, companyId }: { interaction: TaskInteraction; companyId: string }) {
   const t = useTranslations("interactions");
+  const { title } = useRequestWords(interaction, companyId);
   const labels = labelsOf(interaction);
   const name = (id: string) => labels.get(id) ?? id;
   const result = interaction.result ?? {};
@@ -569,7 +574,7 @@ function ResolvedCard({ interaction }: { interaction: TaskInteraction }) {
   if (typeof result.note === "string" && result.note.trim()) lines.push({ prompt: inWords ? t("otherAnswer") : t("yourNote"), value: result.note.trim() });
 
   return (
-    <Shell title={interaction.title}>
+    <Shell title={title}>
       <Badge variant="neutral">{t(interaction.status)}</Badge>
       {lines.length === 0 ? (
         <p className="text-[13px] text-muted-foreground">{t("noAnswer")}</p>

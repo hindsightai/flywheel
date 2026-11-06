@@ -9,6 +9,7 @@ import { useAgentLabel } from "@/components/actor-chip";
 import { useCompany } from "@/components/company-context";
 import { reviewHref } from "@/components/nav-items";
 import { TypeChip } from "@/components/work-products/part-of-chip";
+import { heldTitle } from "@/lib/held-request";
 
 /**
  * Where a request opens.
@@ -31,6 +32,18 @@ export const requestLine = (title: string): string =>
     .replace(/^[#>\s]+/u, "")
     .replace(/\*\*|`/gu, "")
     .trim();
+
+/**
+ * What a row says about a request: the title, and the line under it.
+ *
+ * A held tool call or a held hire reads from its payload: "Editor wants to run code in Composio". The line under it
+ * is the agent's reason. Its task exists only for the request, so the task's name says nothing new.
+ */
+export function useWaitingWords(request: Pick<WaitingQuestion, "title" | "taskTitle" | "held" | "agentName">, agentName: string | null): { title: string; line: string | null } {
+  const t = useTranslations("interactions.held");
+  if (!request.held) return { title: requestLine(request.title), line: request.taskTitle };
+  return { title: heldTitle(t, request.held, agentName ?? request.agentName), line: request.held.reason };
+}
 
 /** The verb label of a request, as the mock draws it: APPROVE or ANSWER. */
 export function VerbLabel({ verb }: { verb: WaitingQuestion["verb"] }) {
@@ -76,6 +89,7 @@ export function WaitingCard({
   const agentName = request.agentId
     ? label({ id: request.agentId, name: request.agentName })
     : null;
+  const words = useWaitingWords(request, agentName);
   return (
     <article
       data-testid="waiting-card"
@@ -89,14 +103,16 @@ export function WaitingCard({
         <h3 className="line-clamp-2 min-w-0 break-words text-[13px] font-medium text-foreground">
           {/* The link covers the row, so one press anywhere on it opens the place to decide. */}
           <Link href={waitingHref(slug, request)} className="after:absolute after:inset-0 hover:underline">
-            {requestLine(request.title)}
+            {words.title}
           </Link>
         </h3>
         <VerbLabel verb={request.verb} />
       </div>
-      <p data-testid="waiting-task" className="min-w-0 truncate text-[12.5px] text-foreground">
-        {workProduct ? workProduct.title : request.taskTitle}
-      </p>
+      {workProduct || words.line ? (
+        <p data-testid="waiting-task" className="min-w-0 truncate text-[12.5px] text-foreground">
+          {workProduct ? workProduct.title : words.line}
+        </p>
+      ) : null}
       {workProduct ? (
         <p data-testid="waiting-work-product" className="flex min-w-0 items-center gap-2 text-[12px] text-muted-foreground">
           <TypeChip label={workProduct.typeLabel} />

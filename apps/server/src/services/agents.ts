@@ -2,6 +2,7 @@ import { newId, type Database, type Executor } from "@hindsight-os/db";
 import { parseHeartbeatPolicy } from "../runtime/policy";
 import {
   AGENT_ROLE_CHARTERS,
+  explainHoldInstruction,
   type AgentRole,
   AGENT_ROLE_HEARTBEATS,
   DEFAULT_HIRE_HEARTBEAT,
@@ -96,7 +97,7 @@ export interface AgentServiceDeps {
 export interface HireHoldSeam {
   /** The rule that holds a hire by this agent, or null when none does. */
   ruleFor(tx: Executor, companyId: string, requester: { agentId: string; taskId: string | null }): Promise<HireHold | null>;
-  /** The task "Approve hiring <name>", with the `approve` request whose yes starts the hire. */
+  /** The task "<hirer> wants to hire <name> as <title>", with the `approve` request whose yes starts the hire. */
   openWithin(tx: Executor, companyId: string, input: { agent: Agent; rule: HireHold; rationale: string; requesterId: string }): Promise<TaskInteraction>;
   /** A person decided the hire on the agent's page. The request records the same answer. */
   settleHireWithin(tx: Executor, companyId: string, agentId: string, outcome: "approved" | "rejected", by: Actor): Promise<void>;
@@ -719,11 +720,14 @@ export function createAgentService(deps: AgentServiceDeps) {
         const { apiKey: _apiKey, ...agent } = hired;
         if (!rule || !deps.hireHolds?.current) {
           log.info("agent hired by an agent", { companyId, agentId: agent.id, requesterId: requester.id });
-          return { agent, request: null };
+          return { agent, request: null, message: null };
         }
         const request = await deps.hireHolds.current.openWithin(tx, companyId, { agent, rule, rationale: input.rationale, requesterId: requester.id });
         log.info("an agent's hire waits on a rule", { companyId, agentId: agent.id, requesterId: requester.id, ruleId: rule.ruleId, requestId: request.id });
-        return { agent, request };
+        // The hiring agent alone knows why it hires. It explains on the request's task before the person decides.
+        const held = await findTask(tx, companyId, request.taskId);
+        const message = held ? `The hire waits for a person. The rule says: ${rule.text} ${explainHoldInstruction(held, "hire")}` : null;
+        return { agent, request, message };
       });
     },
 

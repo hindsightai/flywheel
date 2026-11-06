@@ -43,12 +43,20 @@ describe("a call that needs the operator", () => {
     const { company, task, key, connection } = await aGrantedCatalog(ctx, ["create_page"], { include: "create_page", withRun: true });
     await aPolicy(ctx, company.id, { name: "Ask before writing", policyType: "require_approval", selector: { riskLevel: "write" } });
     const res = await call(company.id, key, { title: "Q4 plan", parent: "roadmap" });
-    expect(await res.json()).toMatchObject({ status: "awaiting_approval", message: expect.stringContaining("operator") });
+    const held = (await res.json()) as { status: string; message: string };
+    expect(held).toMatchObject({ status: "awaiting_approval", message: expect.stringContaining("operator") });
     expect(ctx.fakeMcp.calls).toHaveLength(0);
     // Task 3.16: the call waits on an `approve` request, on a task of its own, and the request shows the call itself.
     const { request, task: own } = await theHeldRequest(company.id);
-    // The person reads what the call does, with the connection it runs on.
-    expect(own.title).toBe(`Approve ${connection.name}: create page for Acme`);
+    // The person reads who wants what, with the connection it runs on.
+    expect(own.title.endsWith(` wants to create page in ${connection.name}`)).toBe(true);
+    expect(request.title).toBe(own.title);
+    // The agent alone knows why it made the call. The hold result tells it to explain on the request's task.
+    expect(held.message).toContain(`Now post one comment on task ${own.identifier} with hos_add_comment, taskId ${own.id}.`);
+    expect(held.message).toContain("the person is not technical");
+    // Waiting on you carries the facts, so the web writes the title of an old request in words too.
+    const queue = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/waiting`)).json()) as { groups: Array<{ questions: Array<{ held: unknown }> }> };
+    expect(queue.groups.flatMap((group) => group.questions)[0]?.held).toMatchObject({ kind: "tool_call", tool: `${connection.name}: create page`, riskLevel: "write", runsCode: false, ruleAct: null });
     expect(own.id).not.toBe(task!.id);
     expect(request).toMatchObject({ status: "pending", taskId: own.id });
     expect(request.payload).toMatchObject({
@@ -74,13 +82,14 @@ describe("a call that needs the operator", () => {
   it("a long argument is truncated on the card and the call still sends the whole thing", async () => {
     const { company, key } = await aGrantedCatalog(ctx, ["create_page"], { include: "create_page", withRun: true });
     await aPolicy(ctx, company.id, { name: "Ask", policyType: "require_approval", selector: { riskLevel: "write" } });
-    const body = "x".repeat(2000);
+    const body = "x".repeat(5000);
     await call(company.id, key, { body });
     const request = await onlyActionRequest(ctx, company.id);
-    expect(request.argumentsPreview[0]!.value).toHaveLength(500);
+    // A person reads code in full before a yes, so the card keeps 4,000 characters of one value.
+    expect(request.argumentsPreview[0]!.value).toHaveLength(4000);
     ctx.fakeMcp.answer("create_page", { ok: true });
     await ctx.request("POST", `/api/v1/companies/${company.id}/tool-action-requests/${request.id}/approve`, {});
-    expect(ctx.fakeMcp.calls.at(-1)!.args.body).toHaveLength(2000);
+    expect(ctx.fakeMcp.calls.at(-1)!.args.body).toHaveLength(5000);
   });
 
   it("approving executes exactly what was approved and wakes the agent with the result waiting", async () => {
@@ -373,8 +382,11 @@ describe("a rule holds an outside act", () => {
   it("a destructive tool waits on every call while guardrail 3 is active, and an approval earns no trust", async () => {
     const { company, key } = await aTeamWithGuardrails();
     ctx.fakeMcp.answer("delete_page", { ok: true });
-    expect(await (await tool(key, "delete_page", { id: "a" })).json()).toMatchObject({ status: "awaiting_approval", message: expect.stringContaining(DELETE_OUTSIDE.text) });
-    const { request: held } = await theHeldRequest(company.id);
+    const first = (await (await tool(key, "delete_page", { id: "a" })).json()) as { message: string };
+    expect(first).toMatchObject({ status: "awaiting_approval", message: expect.stringContaining(DELETE_OUTSIDE.text) });
+    const { request: held, task: own } = await theHeldRequest(company.id);
+    // A rule hold tells the agent to explain its call on the request's task.
+    expect(first.message).toContain(`Now post one comment on task ${own.identifier} with hos_add_comment, taskId ${own.id}.`);
     expect(held.payload).toMatchObject({ detail: `The rule says: ${DELETE_OUTSIDE.text}`, call: { ruleAct: "delete_outside" } });
     // Even a person who ticks "Allow without asking next time" earns no trust for this tool.
     expect((await approveOnly(company.id, { rememberForThisTool: true })).status).toBe(200);

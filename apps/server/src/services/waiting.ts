@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { rules, tasks, teams, type Database } from "@hindsight-os/db";
-import { ApprovePayload, type InteractionKind, type WaitingGroup, type WaitingQuestion, type WaitingQueue, type WaitingReads, type WaitingRule } from "@hindsight-os/shared";
+import { ApprovePayload, heldRequestFacts, type InteractionKind, type WaitingGroup, type WaitingQuestion, type WaitingQueue, type WaitingReads, type WaitingRule } from "@hindsight-os/shared";
 import { NotFoundError } from "../errors";
 import { listAgents } from "../repos/agents";
 import { listFunctions } from "../repos/business-functions";
@@ -77,6 +77,7 @@ export function createWaitingService(deps: WaitingServiceDeps) {
         verb: row.kind === "approve" ? "approve" : "answer",
         ...readingOfRequest(row.kind, row.payload),
         title: row.title,
+        held: row.kind === "approve" ? heldRequestFacts(row.payload) : null,
         taskId: task.id,
         taskIdentifier: task.identifier,
         taskTitle: task.title,

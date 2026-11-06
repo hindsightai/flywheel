@@ -4,6 +4,14 @@ import { Id } from "../domain/slug";
 const Title = z.string().trim().min(1).max(200);
 
 /**
+ * How many characters of one argument a held tool call keeps for the person to read. A request made before
+ * 2026-11-06 kept 500. The call itself always sends the whole argument.
+ */
+export const ARGUMENT_PREVIEW_CHARS = 4000;
+/** The cut that requests made before 2026-11-06 used. */
+export const OLD_ARGUMENT_PREVIEW_CHARS = 500;
+
+/**
  * What is actually being approved, in a form the web can render as the thing itself (roadmap allowed enhancement 2).
  * The subject is typed, and the one shape that cannot be rendered says so. `payload` stays for the machinery (ids, the
  * agent to activate, the policy to raise); `subject` is what a person reads.
@@ -39,7 +47,7 @@ export const ApprovalSubject = z
     /** A hire: its name, role, title and charter. */
     z.object({ kind: z.literal("hire"), name: z.string().trim().min(1).max(120), role: z.string().trim().min(1).max(32), title: z.string().trim().min(1).max(120), charter: z.string().max(20000).default("") }),
     /** A tool call: what would be called, through which connection, and the arguments the operator will read. */
-    z.object({ kind: z.literal("tool_call"), toolName: z.string().min(1).max(200), label: z.string().min(1).max(200).optional(), connectionName: z.string().min(1).max(120), argumentsPreview: z.array(z.object({ key: z.string().max(64), value: z.string().max(500) })).max(20), riskLevel: z.enum(["read", "write", "destructive"]) }),
+    z.object({ kind: z.literal("tool_call"), toolName: z.string().min(1).max(200), label: z.string().min(1).max(200).optional(), connectionName: z.string().min(1).max(120), argumentsPreview: z.array(z.object({ key: z.string().max(64), value: z.string().max(ARGUMENT_PREVIEW_CHARS) })).max(20), riskLevel: z.enum(["read", "write", "destructive"]) }),
     /** The honest fallback: the requester sent nothing renderable, and the card says so. */
     z.object({ kind: z.literal("unrenderable") }),
   ])

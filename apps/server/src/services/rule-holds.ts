@@ -1,12 +1,13 @@
 import { and, eq, exists, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
 import { deliverableTypes, taskInteractions, tasks, workProducts, type Database, type Executor } from "@hindsight-os/db";
-import { SYSTEM_ACTOR, type HoldDecision, type Rule, type RuleSetting, type ToolRiskLevel } from "@hindsight-os/shared";
+import { heldRequestTitle, SYSTEM_ACTOR, type HoldDecision, type Rule, type RuleSetting, type ToolRiskLevel } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { ConflictError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import * as repo from "../repos/rules";
 import { scopeOfCall, type CallScope } from "../repos/function-of-task";
 import { findTaskOfRun, type TaskRow } from "../repos/tasks";
+import { findAgent } from "../repos/agents";
 import { findOpenApproveForTaskEffect, listOverdueRuleRequests } from "../repos/interactions";
 import type { HireHoldSeam } from "./agents";
 import type { InteractionService } from "./interactions";
@@ -159,8 +160,10 @@ export async function holdsHire(db: Executor, input: { companyId: string; agentI
 export function createHireHolds(deps: { requests: Pick<InteractionService, "requestOnNewTaskWithin" | "settleHireWithin"> }): HireHoldSeam {
   return {
     ruleFor: (tx, companyId, requester) => holdsHire(tx, { companyId, agentId: requester.agentId, taskId: requester.taskId }),
-    openWithin: (tx, companyId, { agent, rule, rationale, requesterId }) => {
-      const title = `Approve hiring ${agent.name}`.slice(0, 200);
+    openWithin: async (tx, companyId, { agent, rule, rationale, requesterId }) => {
+      // The title says who wants whom: "Editor wants to hire Ana as Writer".
+      const hirer = (await findAgent(tx, companyId, requesterId))?.name ?? null;
+      const title = heldRequestTitle({ kind: "hire", name: agent.name, title: agent.title, reason: null, ruleText: null }, hirer);
       const detail = rationale ? `${rationale}\n\nThe rule says: ${rule.text}` : `The rule says: ${rule.text}`;
       return deps.requests.requestOnNewTaskWithin(
         tx,

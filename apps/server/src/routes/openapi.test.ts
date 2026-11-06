@@ -726,6 +726,7 @@ describe("OpenAPI document", () => {
       "HealthResponse",
       "HeartbeatPolicy",
       "HeartbeatPolicyPatch",
+      "HeldRequestFacts",
       "ImportJob",
       "ImportJobList",
       "ImportOutcome",

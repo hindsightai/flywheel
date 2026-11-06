@@ -1,13 +1,11 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { and, eq } from "drizzle-orm";
-import { agents, newId, teams, type Database, type Executor } from "@hindsight-os/db";
-import { toolDisplayName, type Actor, type ApprovePayload, type ToolActionApprove, type ToolActionRequest, type ToolSelector } from "@hindsight-os/shared";
+import { newId, type Database, type Executor } from "@hindsight-os/db";
+import { ARGUMENT_PREVIEW_CHARS, heldRequestFacts, heldRequestTitle, toolDisplayName, type Actor, type ApprovePayload, type ToolActionApprove, type ToolActionRequest, type ToolSelector } from "@hindsight-os/shared";
 import { createSecretBox, type SecretBox } from "../crypto/secret-box";
 import { canonicalArgumentsHash } from "../crypto/tool-hashes";
 import { ConflictError, DomainError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
-import { findCompanyById } from "../repos/companies";
 import { scopeOfCall } from "../repos/function-of-task";
 import { findRequestOfToolAction } from "../repos/interactions";
 import { insertActivity } from "../repos/task-activity";
@@ -47,9 +45,13 @@ export interface ToolActionRequestDeps {
 /** A question with a deadline. A day, because a call the agent wanted yesterday is not worth making tomorrow. */
 const TTL_MS = 24 * 60 * 60 * 1000;
 
-/** At most this many keys and this many characters per value on the card. The whole argument still goes out. */
+/**
+ * At most this many keys and this many characters per value on the card. The whole argument still goes out.
+ *
+ * A person reads code in full before a yes, so a value keeps 4,000 characters. Before 2026-11-06 it kept 500.
+ */
 const PREVIEW_KEYS = 20;
-const PREVIEW_CHARS = 500;
+const PREVIEW_CHARS = ARGUMENT_PREVIEW_CHARS;
 
 /** What the operator's approval is worth: a promise about one exact set of arguments. */
 const sign = (instanceKey: string, canonicalHash: string): string => createHmac("sha256", Buffer.from(instanceKey, "hex")).update(canonicalHash).digest("hex");
@@ -174,12 +176,14 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
      * stops at `awaiting_approval`, the request records the hash the operator's yes will be worth and the preview
      * they will read, the arguments are sealed, and an `approve` request carries the call itself to Waiting on you.
      */
-    async open(input: OpenApprovalInput): Promise<{ ok: true } | { ok: false; message: string }> {
+    async open(input: OpenApprovalInput): Promise<{ ok: true; task: { id: string; identifier: string } | null } | { ok: false; message: string }> {
       if (!box) {
         return { ok: false, message: "Approvals for tool calls are not configured on this instance: it has no secrets key, so an approval could not be signed." };
       }
       const id = newId();
       const preview = argumentsPreview(input.arguments);
+      // The task the request waits on. The agent explains its call there.
+      let heldTask: { id: string; identifier: string } | null = null;
       await db.transaction(async (tx) => {
         await updateInvocation(tx, input.companyId, input.invocationId, { status: "awaiting_approval" });
         await repo.insertActionRequest(tx, {
@@ -196,18 +200,19 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
         // The agent's own task says it waits on the call. The provider above writes that sentence.
         if (input.taskId) await deps.governance.recompute(tx, input.companyId, input.taskId);
         /*
-         * Task 3.16: the call waits on an `approve` request, on a task of its own: "Approve <tool> for <team>".
+         * Task 3.16: the call waits on an `approve` request, on a task of its own. The title says who wants what:
+         * "Editor wants to run code in Composio".
          *
          * The task works for the call's function when the server knows it. The request is made after the action
          * request, so the agent's task already shows the tool sentence, which names the tool. A guardrail 6 request
          * that a person approves is the record that the team has done this act. `holdsToolCall` reads it.
          */
         const scope = input.rule ? { businessFunctionId: input.rule.businessFunctionId } : await scopeOfCall(tx, input.companyId, { agentId: input.agentId, taskId: input.taskId });
-        const team = await teamNameOf(tx, input.companyId, input.agentId);
+        const agentName = (await findAgent(tx, input.companyId, input.agentId))?.name ?? null;
         // The person reads what the call does. The tool's own name is the fallback.
         const what = input.label ?? toolDisplayName(input.name);
         const payload: ApprovePayload = {
-          title: `Approve ${what} for ${team}`.slice(0, 200),
+          title: what,
           detail: input.rule ? `The rule says: ${input.rule.text}` : `${what} needs your approval before it runs.`,
           effect: { kind: "run_tool_call", toolActionRequestId: id },
           ...(input.rule ? { ruleId: input.rule.ruleId } : {}),
@@ -223,12 +228,16 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
             ruleChangedDecision: input.rule?.changedDecision ?? false,
           },
         };
-        await deps.requests.requestOnNewTaskWithin(tx, input.companyId, { title: payload.title, description: payload.detail ?? "", businessFunctionId: scope.businessFunctionId }, payload, { kind: "agent", id: input.agentId });
+        const facts = heldRequestFacts(payload);
+        if (facts) payload.title = heldRequestTitle(facts, agentName);
+        const made = await deps.requests.requestOnNewTaskWithin(tx, input.companyId, { title: payload.title, description: payload.detail ?? "", businessFunctionId: scope.businessFunctionId }, payload, { kind: "agent", id: input.agentId });
+        const own = await findTask(tx, input.companyId, made.taskId);
+        heldTask = own ? { id: own.id, identifier: own.identifier } : null;
         // Again, now that the request exists: the sentence names the call by the request's label.
         if (input.taskId) await deps.governance.recompute(tx, input.companyId, input.taskId);
       });
       deps.log.info("tool call waiting on the operator", { companyId: input.companyId, invocationId: input.invocationId, toolName: input.name });
-      return { ok: true };
+      return { ok: true, task: heldTask };
     },
 
     async list(companyId: string, status: "pending" | "all"): Promise<ToolActionRequest[]> {
@@ -363,18 +372,6 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
   async function pinnedVersionHash(companyId: string, v: repo.ToolActionRequestView): Promise<string> {
     const pinned = (await recordOf(companyId, v))?.versionHash;
     return typeof pinned === "string" ? pinned : "";
-  }
-
-  /** The team the calling agent works in, by name. An agent on no team works for the organization. */
-  async function teamNameOf(tx: Executor, companyId: string, agentId: string): Promise<string> {
-    const [row] = await tx
-      .select({ name: teams.name })
-      .from(agents)
-      .innerJoin(teams, eq(teams.id, agents.teamId))
-      .where(and(eq(agents.companyId, companyId), eq(agents.id, agentId)))
-      .limit(1);
-    if (row) return row.name;
-    return (await findCompanyById(tx, companyId))?.name ?? "the organization";
   }
 
   return service;

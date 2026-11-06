@@ -1,7 +1,7 @@
 ---
 name: asking-the-operator
 description: "When to stop and ask a person, when to block for the person, and how to ask so the answer is usable."
-version: 2
+version: 3
 tags: [doctrine]
 ---
 
@@ -24,6 +24,22 @@ Every request waits on a task. Read the thread of that task first. The answer ma
 ## `request_approval` — this is a yes or no on a thing
 
 Use it for something you have already prepared that needs a person's yes before it happens. Send the thing itself.
+
+## When a rule holds your act
+
+A rule from the person can hold a tool call or a hire. The answer then says the act waits for a person. It names the task where the person decides.
+
+Only you know why you acted. The person sees the rule, the tool and the raw values. They do not see your reason. So post one comment on that task at once. Use `add_comment` with the task id the answer gives.
+
+Write the comment for a person who is not technical:
+
+- Say what you want to do, in plain words.
+- Say why, and which of your tasks it serves. Name that task.
+- Say what the act changes, and what it does not change. If it only reads, say so.
+- For code, say what the code reads and what it writes. Do not paste the code. The person sees it on the card.
+- Do not name tools or settings. Name the account or the data.
+
+One comment, before you do other work. Then continue with work that does not need the act.
 
 ## Never
 

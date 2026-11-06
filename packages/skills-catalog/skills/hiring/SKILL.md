@@ -1,7 +1,7 @@
 ---
 name: hiring
 description: "Who to hire, how to write the hire's charter for the job, and what to do when a rule from the person holds the hire."
-version: 3
+version: 4
 tags: [doctrine, delegation]
 requires: [delegation-and-handoffs]
 ---
@@ -31,7 +31,9 @@ The rationale is the sentence from the plan on why the agent exists. The new age
 Read the answer of `hire_agent`.
 
 - If the answer has no request, the hire starts at once. Give the new agent its first task.
-- If the answer has a request, a rule from the person holds hires. The hire waits until the person answers. Say in your comment that you wait, and what you will do when the person says yes.
+- If the answer has a request, a rule from the person holds hires. The hire waits until the person answers. Its message names the task where the person decides.
+- Comment on that task at once. Follow "When a rule holds your act" in `asking-the-operator`.
+- In your own task, say that you wait, and what you will do when the person says yes.
 
 ## While it waits
 

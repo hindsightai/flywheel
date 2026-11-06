@@ -8,8 +8,12 @@ import type { TaskDetail } from "@hindsight-os/shared";
 import { Button, IconButton, Input } from "@hindsight-os/ui";
 import { usePatchTask } from "@/lib/api/tasks";
 
-/** The page title with an inline editor (PATCH { title }). */
-export function TaskTitle({ task, companyId }: { task: TaskDetail; companyId: string }) {
+/**
+ * The page title with an inline editor (PATCH { title }).
+ *
+ * `shown` is the title in words for a task that exists only for a held request. The editor still edits the stored title.
+ */
+export function TaskTitle({ task, companyId, shown }: { task: TaskDetail; companyId: string; shown?: string | undefined }) {
   const t = useTranslations("task");
   const patch = usePatchTask(companyId, task.id);
   const [editing, setEditing] = useState(false);
@@ -36,7 +40,7 @@ export function TaskTitle({ task, companyId }: { task: TaskDetail; companyId: st
   if (!editing) {
     return (
       <div className="flex items-center gap-2">
-        <h1 className="text-[18px] font-semibold leading-[22.5px] tracking-[-0.02em]">{task.title}</h1>
+        <h1 className="text-[18px] font-semibold leading-[22.5px] tracking-[-0.02em]">{shown ?? task.title}</h1>
         <IconButton
           aria-label={t("editTitle")}
           onClick={() => {

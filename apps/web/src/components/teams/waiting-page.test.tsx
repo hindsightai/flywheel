@@ -54,6 +54,17 @@ describe("WaitingPage", () => {
     expect(within(answer).getByText(/MEDA-428/)).toBeInTheDocument();
   });
 
+  /** WORKPR-46: a held tool call reads from its payload. The task's name repeated the old title, so the row shows the agent's reason. */
+  it("names a held tool call by who wants what, with the agent's reason as the second line", async () => {
+    const question = waitingQuestion({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f95", kind: "approve", reads: "action", title: "Approve Composio remote workbench for Marketing team", taskIdentifier: "WORKPR-46", taskTitle: "Approve Composio remote workbench for Marketing team", agentId: null, agentName: "Editor", held: { kind: "tool_call" as const, agentId: null, connectionName: "Composio", tool: "Composio remote workbench", riskLevel: "destructive" as const, runsCode: true, reason: "Compare pages by clicks and read the window with the routine's exact page filter.", ruleAct: "delete_outside" as const, ruleText: "Ask me before you delete or overwrite anything outside Hotsauce.", remembers: false } });
+    mockFetch(routes({ groups: [waitingGroup({ questions: [question] })] }));
+    renderWithProviders(<WaitingPage />, { company: company() });
+    const row = await screen.findByTestId("waiting-card");
+    expect(within(row).getByRole("heading", { level: 3 })).toHaveTextContent("Editor wants to run code in Composio");
+    expect(within(row).getByTestId("waiting-task")).toHaveTextContent("Compare pages by clicks and read the window with the routine's exact page filter.");
+    expect(row).not.toHaveTextContent("Approve Composio remote workbench");
+  });
+
   /** UX spec section 5.4: each row carries one request, with the verb Approve or Answer, the task, the function and the age. */
   it("lists each request as a row with its verb, its task, its function and its age", async () => {
     mockFetch(routes({ groups: [waitingGroup(), sreGroup()] }));

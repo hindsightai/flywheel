@@ -2,13 +2,14 @@
 
 import Image from "next/image";
 import { useTranslations } from "next-intl";
-import { toolDisplayName, type ApprovalSubject as ApprovalSubjectData } from "@hindsight-os/shared";
-import { Badge, Card } from "@hindsight-os/ui";
+import type { ApprovalSubject as ApprovalSubjectData } from "@hindsight-os/shared";
+import { Card } from "@hindsight-os/ui";
 import { approvalAct } from "@/lib/approval-act";
 import { formatDateTime } from "@/lib/format";
 import { LineDiffView } from "@/components/documents/line-diff-view";
 import { Markdown } from "@/components/markdown";
 import { PlanSubject } from "@/components/business-functions/plan-subject";
+import { ToolCallValues } from "@/components/tasks/held-request";
 
 /**
  * The thing an `approve` request asks about, rendered as the thing: a post, a document, a hire, a tool call.
@@ -17,9 +18,6 @@ import { PlanSubject } from "@/components/business-functions/plan-subject";
  */
 export function RequestSubject({ subject, compact = false }: { subject: ApprovalSubjectData; compact?: boolean | undefined }) {
   const t = useTranslations("interactions.subject");
-  // The effect badge and the "no arguments" line are the tool vocabulary; they read the same here as on the Tools page.
-  const ta = useTranslations("connectors");
-  const tt = useTranslations("tools");
   /**
    * What approving commits the company to, above the thing itself. The card used to show a post's body, its
    * account and "Goes out Oct 22" and never the verb, so the operator worked out what the button did from the
@@ -89,36 +87,10 @@ export function RequestSubject({ subject, compact = false }: { subject: Approval
         </Card>
       ) : null}
 
-      {/*
-        P5a: a tool call, as the call. The tool and the connection are the heading, the effect is a badge in the
-        same tone system the catalog uses, and the arguments are a definition list — the thing itself, on the
-        card, with nothing to navigate to before deciding.
-      */}
+      {/* P5a: a tool call, as the call. The chip says what the tool can do, and every value shows. */}
       {subject.kind === "tool_call" ? (
         <Card className="flex flex-col gap-2 p-[17px]">
-          {/* What the call does comes first, in words. The tool's own name and its arguments are behind Details. */}
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[14px] font-medium text-foreground">{subject.label ?? toolDisplayName(subject.toolName)}</span>
-            <Badge variant={subject.riskLevel === "destructive" ? "destructive" : subject.riskLevel === "write" ? "warning" : "neutral"}>{ta(`risk.${subject.riskLevel}`)}</Badge>
-          </div>
-          <p className="text-[12px] text-muted-foreground">{subject.connectionName}</p>
-          <details className="text-[12px]">
-            <summary className="cursor-pointer text-muted-foreground">{tt("audit.details")}</summary>
-            <div className="mt-2 flex flex-col gap-1">
-              {subject.argumentsPreview.length === 0 ? (
-                <p className="text-muted-foreground">{tt("audit.noArguments")}</p>
-              ) : (
-                <dl className="flex flex-col gap-1">
-                  {subject.argumentsPreview.map((argument) => (
-                    <div key={argument.key} className="flex flex-wrap gap-2">
-                      <dt className="font-mono text-muted-foreground">{argument.key}</dt>
-                      <dd className="min-w-0 break-all text-foreground">{argument.value}</dd>
-                    </div>
-                  ))}
-                </dl>
-              )}
-            </div>
-          </details>
+          <ToolCallValues subject={subject} />
         </Card>
       ) : null}
     </div>

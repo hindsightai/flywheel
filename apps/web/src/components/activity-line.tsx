@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import { ArrowRight } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { BlockedReason, isNormalWait, RunBilling, RunOutcome, TaskStatus, toolDisplayName, toolNamesInWords, type TaskActivity } from "@hindsight-os/shared";
+import { BlockedReason, isNormalWait, RunBilling, RunOutcome, TaskStatus, toolDisplayName, toolNamesInWords, type TaskActivity, type TaskInteraction } from "@hindsight-os/shared";
 import { Badge } from "@hindsight-os/ui";
 import { activityChange, asActor, asNumber, asString } from "@/lib/activity";
 import { renderBlockedSentence } from "@/lib/blocked-reason";
@@ -11,6 +11,13 @@ import { useProjects } from "@/lib/api/projects";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import { useActorLabel } from "@/components/actor-chip";
 import { priorityKey, TaskStatusBadge } from "@/components/task-status-badge";
+import { useRequestWords } from "@/components/tasks/held-request";
+
+/** The title of a request as the card shows it. A held tool call or a held hire reads from its payload. */
+function RequestTitle({ request, companyId }: { request: TaskInteraction; companyId: string }) {
+  const { title } = useRequestWords(request, companyId);
+  return <span className="text-foreground">{toolNamesInWords(title)}</span>;
+}
 
 function Transition({ before, after }: { before: React.ReactNode; after: React.ReactNode }) {
   return (
@@ -34,7 +41,20 @@ export function useProjectKeys(companyId: string): ReadonlyMap<string, string> {
  * task ids are not resolved (one request per row would not be worth it for a feed line). The absolute time is the
  * detail view's (the task); a feed passes `time="none"` and puts a relative time on the row itself, per DESIGN.md.
  */
-export function ActivityLine({ activity, companyId, projectKeys, time = "absolute" }: { activity: TaskActivity; companyId: string; projectKeys: ReadonlyMap<string, string>; time?: "absolute" | "none" }) {
+export function ActivityLine({
+  activity,
+  companyId,
+  projectKeys,
+  time = "absolute",
+  requests = [],
+}: {
+  activity: TaskActivity;
+  companyId: string;
+  projectKeys: ReadonlyMap<string, string>;
+  time?: "absolute" | "none";
+  /** The task's requests, when the caller has them. A request line then reads the title the card shows. */
+  requests?: readonly TaskInteraction[] | undefined;
+}) {
   const t = useTranslations("tasks.activity");
   const tt = useTranslations("tasks");
   const tp = useTranslations("tasks.priority");
@@ -107,7 +127,8 @@ export function ActivityLine({ activity, companyId, projectKeys, time = "absolut
     case "approval_requested":
     case "question_asked": {
       const title = asString(activity.data.title);
-      detail = title ? <span className="text-foreground">{toolNamesInWords(title)}</span> : null;
+      const request = requests.find((candidate) => candidate.id === asString(activity.data.interactionId));
+      detail = request ? <RequestTitle request={request} companyId={companyId} /> : title ? <span className="text-foreground">{toolNamesInWords(title)}</span> : null;
       break;
     }
     case "tool_call": {

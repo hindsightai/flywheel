@@ -1,6 +1,8 @@
 import type { Database, Executor } from "@hindsight-os/db";
 import {
   asksToReadTheWeb,
+  heldRequestFacts,
+  heldRequestTitle,
   isNeedsYou,
   type Actor,
   type Inbox,
@@ -102,11 +104,14 @@ export async function buildDecisions(deps: InboxServiceDeps, companyId: string, 
     const sentence: InboxSentenceKey =
       row.kind === "approve" ? "generic_approval" : row.kind === "suggested_tasks" ? "suggested_tasks" : row.kind === "confirmation" || row.kind === "checkbox_confirmation" ? "confirmation" : "question";
     const asker = agent?.name ?? "An agent";
+    // A held tool call or a held hire reads from its payload, so an old request with "Approve <tool> for <team>" reads in words.
+    const held = row.kind === "approve" ? heldRequestFacts(row.payload) : null;
+    const title = held ? heldRequestTitle(held, agent?.name ?? null) : row.title;
     decisions.push({
       kind: "question",
       sentence,
       // The approve sentence names a requester. The other sentences name an agent.
-      params: row.kind === "approve" ? { requester: asker, title: row.title, identifier: task.identifier } : { agent: asker, title: row.title, identifier: task.identifier },
+      params: row.kind === "approve" ? { requester: asker, title, identifier: task.identifier } : { agent: asker, title, identifier: task.identifier },
       since: interaction.createdAt,
       actions: ["answer"],
       interaction,

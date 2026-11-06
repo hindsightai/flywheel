@@ -1,4 +1,4 @@
-import { toolDisplayName, type ApprovalSubject } from "@hindsight-os/shared";
+import { isCodeArgument, toolDisplayName, type ApprovalSubject } from "@hindsight-os/shared";
 
 /**
  * The act an approval commits the company to, in one sentence: the verb, the thing, and the time.
@@ -38,8 +38,8 @@ export function approvalAct(subject: ApprovalSubject, formatAt: (iso: string) =>
     case "hire":
       return { key: "act.hire", values: { name: subject.name, title: subject.title } };
     case "tool_call":
-      // A destructive call gets its own sentence, because "cannot be undone" is the whole of what the operator
-      // needs and a badge in a card is not a sentence.
+      // A code runner does what its code does, so nobody can say it cannot be undone. A destructive call says so.
+      if (subject.argumentsPreview.some((argument) => isCodeArgument(argument.key))) return { key: "act.toolCallCode", values: { connection: subject.connectionName } };
       return { key: subject.riskLevel === "destructive" ? "act.toolCallDestructive" : "act.toolCall", values: { tool: subject.label ?? toolDisplayName(subject.toolName), connection: subject.connectionName } };
     case "unrenderable":
       return null;

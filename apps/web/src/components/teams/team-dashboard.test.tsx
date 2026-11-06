@@ -137,6 +137,16 @@ describe("TeamDashboard", () => {
     expect(within(next).getByRole("link", { name: "Read the plan" })).toHaveAttribute("href", `/c/acme/tasks/MYORGA-3?document=${documentId}`);
   });
 
+  /** WORKPR-46: a held tool call reads from its payload. The stored title "Approve <tool> for <team>" said nothing. */
+  it("names a held tool call by who wants what, with the agent's reason under it", async () => {
+    const question = waitingQuestion({ kind: "approve", reads: "action", title: "Approve Composio remote workbench for Marketing team", taskIdentifier: "WORKPR-46", taskTitle: "Approve Composio remote workbench for Marketing team", agentName: "Editor", held: { kind: "tool_call" as const, agentId: null, connectionName: "Composio", tool: "Composio remote workbench", riskLevel: "destructive" as const, runsCode: true, reason: "Compare pages by clicks and read the window with the routine's exact page filter.", ruleAct: "delete_outside" as const, ruleText: "Ask me before you delete or overwrite anything outside Hotsauce.", remembers: false } });
+    render({ groups: [waitingGroup({ questions: [question] })] });
+    const next = await screen.findByTestId("next-action");
+    expect(within(next).getByText("Editor wants to run code in Composio")).toBeInTheDocument();
+    expect(next).toHaveTextContent(/Compare pages by clicks and read the window with the routine's exact page filter\. Generated Genius AI\. It has waited/);
+    expect(next).not.toHaveTextContent("Approve Composio remote workbench");
+  });
+
   /** A deliverable keeps its review page, with the decision in view. */
   it("opens a deliverable on its review page", async () => {
     const question = waitingQuestion({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f72", kind: "approve", reads: "deliverable", title: "Send out the Ford video", taskIdentifier: "MEDA-387", taskTitle: "Ford Model T" });

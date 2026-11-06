@@ -146,7 +146,7 @@ describe("the decisions inbox", () => {
     await ctx.request("POST", "/api/v1/agents/me/hires", { role: "engineer", name: "Intern" }, asAgent(ceo.apiKey.token));
     const inbox = await (await ctx.request("GET", `/api/v1/companies/${company.id}/inbox`)).json();
     expect(inbox.decisions).toHaveLength(1);
-    expect(inbox.decisions[0]).toMatchObject({ kind: "question", params: { title: "Approve hiring Intern" } });
+    expect(inbox.decisions[0]).toMatchObject({ kind: "question", params: { title: expect.stringMatching(/ wants to hire Intern as /u) } });
   });
 });
 

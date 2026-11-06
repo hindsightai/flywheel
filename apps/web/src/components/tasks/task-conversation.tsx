@@ -48,6 +48,7 @@ import { InteractionCard } from "@/components/tasks/interaction-card";
 import { TaskActionStrip } from "@/components/tasks/task-action-strip";
 import { ConnectPanel } from "@/components/tasks/connect-panel";
 import { TaskRequests } from "@/components/tasks/task-requests";
+import { detailOf, ownHeldRequest } from "@/components/tasks/held-request";
 import { PullRequestCard } from "@/components/work-products/pull-request-card";
 
 type Entry = { at: string; item: ThreadItem } | { at: string; run: Run } | { at: string; elsewhere: RunElsewhere } | { at: string; artifact: Artifact };
@@ -188,6 +189,7 @@ export function TaskConversation({
   const label = useActorLabel(companyId);
   const requests = useTaskInteractions(companyId, task.id);
   const requestWaits = (requests.data ?? []).some((request) => request.status === "pending");
+  const heldOwn = ownHeldRequest(requests.data ?? []);
   // This reads the query, and the prop follows a render later. The scroll needs the answer on the first render.
   const readsDocument = requestToReadFirst(requests.data ?? []) !== null;
   const formWaits = (requests.data ?? []).some((request) => request.status === "pending" && request.id !== requestInBar);
@@ -206,7 +208,8 @@ export function TaskConversation({
   return (
     <div className="flex flex-col gap-4">
       <PullRequestCard companyId={companyId} workProductId={task.workProductId} />
-      <DescriptionEntry task={task} companyId={companyId} />
+      {/* A task that exists only for a held request holds the request's rule sentence. The card says it in full. */}
+      {heldOwn && detailOf(heldOwn)?.trim() === task.description.trim() ? null : <DescriptionEntry task={task} companyId={companyId} />}
       {entries.length === 0 ? (
         <EmptyState icon={MessageSquare} title={t("threadEmpty")} description={t("threadEmptyHint")} />
       ) : (
@@ -216,7 +219,7 @@ export function TaskConversation({
               <li key={`runtime-${entry.runtime.map((line) => ("item" in line && line.item.type === "activity" ? line.item.activity.id : "")).join("-")}`} className="px-3">
                 <Disclosure label={t("runtimeNotes", { count: entry.runtime.length })} className="gap-2">
                   {entry.runtime.map((line) =>
-                    "item" in line && line.item.type === "activity" ? <ActivityLine key={line.item.activity.id} activity={line.item.activity} companyId={companyId} projectKeys={projectKeys} /> : null,
+                    "item" in line && line.item.type === "activity" ? <ActivityLine key={line.item.activity.id} activity={line.item.activity} companyId={companyId} projectKeys={projectKeys} requests={requests.data} /> : null,
                   )}
                 </Disclosure>
               </li>
@@ -238,7 +241,7 @@ export function TaskConversation({
               </li>
             ) : entry.item.type === "activity" ? (
               <li key={`activity-${entry.item.activity.id}`} className="px-3">
-                <ActivityLine activity={entry.item.activity} companyId={companyId} projectKeys={projectKeys} />
+                <ActivityLine activity={entry.item.activity} companyId={companyId} projectKeys={projectKeys} requests={requests.data} />
                 {entry.item.activity.kind === "created" && task.createdByRunId ? <CreatingRun runId={task.createdByRunId} companyId={companyId} /> : null}
               </li>
             ) : (

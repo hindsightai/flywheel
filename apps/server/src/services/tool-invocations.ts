@@ -1,5 +1,6 @@
 import { newId, type Database } from "@hindsight-os/db";
 import type { AgentTool, AgentToolResult, ToolAuditEvent, ToolInvocationDetail, ToolInvocationSummary, ToolPolicyDecision, ToolRiskLevel } from "@hindsight-os/shared";
+import { explainHoldInstruction } from "@hindsight-os/shared";
 import { canonicalArgumentsHash } from "../crypto/tool-hashes";
 import { NotFoundError } from "../errors";
 import type { Logger } from "../log";
@@ -55,7 +56,7 @@ export interface OpenApprovalInput {
  * two references has to be filled in after both exist, and this is the smaller one.
  */
 export interface ToolApprovalSeam {
-  open(input: OpenApprovalInput): Promise<{ ok: true } | { ok: false; message: string }>;
+  open(input: OpenApprovalInput): Promise<{ ok: true; task: { id: string; identifier: string } | null } | { ok: false; message: string }>;
 }
 
 export interface ToolInvocationsDeps {
@@ -469,9 +470,11 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
           return { status: "failed", message: opened.message, result: null, invocationId: invocation.id, retryAt: null };
         }
         await audit({ companyId: input.companyId, type: "approval_requested", outcome: "pending", actorKind: "agent", actorId: input.agentId, connectionId: found.row.connectionId, toolName: input.name, invocationId: invocation.id, reasonCode: reason, details: { policyIds } });
-        const message = rule
+        const waits = rule
           ? `${input.name} waits for a person. The rule says: ${rule.text} The person has the call now. You are woken when they decide.`
           : `${input.name} needs the operator's approval. It is with them now; you will be woken when they decide.`;
+        // The agent alone knows why it made the call. It explains on the request's task before the person decides.
+        const message = opened.task ? `${waits} ${explainHoldInstruction(opened.task, "call")}` : waits;
         return { status: "awaiting_approval", message, result: null, invocationId: invocation.id, retryAt: null };
       }
 

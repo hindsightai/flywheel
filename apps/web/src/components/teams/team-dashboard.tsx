@@ -30,7 +30,7 @@ import { CardSkeleton } from "@/components/page-skeleton";
 import { FunctionCard } from "@/components/teams/function-card";
 import { SetupProgress } from "@/components/teams/setup-progress";
 import { TeamProgress } from "@/components/teams/team-progress";
-import { requestLine, waitingActionKey, waitingHref } from "@/components/teams/waiting-card";
+import { useWaitingWords, waitingActionKey, waitingHref } from "@/components/teams/waiting-card";
 import {
   whyNothingRuns,
   WhyNothingRunsBar,
@@ -472,15 +472,23 @@ function NextAction({
   const age = ageText(t, row.since);
   const tw = useTranslations("waiting");
   // What the person must do comes first. The task's name follows in the line under it.
-  const title = row.kind === "request" ? requestLine(row.request.title) : row.rule.text;
+  // A held tool call or a held hire reads from its payload. The line under it is the agent's reason.
+  const words = useWaitingWords(row.kind === "request" ? row.request : { title: "", taskTitle: "", held: null, agentName: null }, null);
+  const title = row.kind === "request" ? words.title : row.rule.text;
+  // The line sits inside a sentence that adds its own full stop.
+  const task = (workProduct?.title ?? words.line)?.replace(/[.\s]+$/u, "") ?? null;
   const sub =
     row.kind === "rule"
       ? row.rule.agentName
         ? t("nextRuleSub", { agent: row.rule.agentName, age })
         : t("nextRuleSubNoAgent", { age })
-      : row.functionName
-        ? t("nextSub", { task: workProduct?.title ?? row.request.taskTitle, fn: row.functionName, age })
-        : t("nextSubNoFunction", { task: workProduct?.title ?? row.request.taskTitle, age });
+      : task === null
+        ? row.functionName
+          ? t("nextSubNoTask", { fn: row.functionName, age })
+          : t("nextSubAge", { age })
+        : row.functionName
+          ? t("nextSub", { task, fn: row.functionName, age })
+          : t("nextSubNoFunction", { task, age });
   const href =
     row.kind === "request"
       ? waitingHref(slug, row.request)

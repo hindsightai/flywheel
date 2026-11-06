@@ -79,5 +79,6 @@ export * from "./domain/guardrails";
 export * from "./pricing/rate-card";
 export * from "./pricing/price";
 export * from "./tool-labels";
+export * from "./held-request";
 export * from "./api/agent-actions";
 export * from "./slots";

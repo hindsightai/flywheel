@@ -290,7 +290,7 @@ describe("the shipped skills", () => {
   /** Part 6: an agent's hire starts at once unless a rule from the person holds hires. Part 9: the plan decides who the work needs. */
   it("teach that the plan decides the hires, each with a charter for the job, and that a hire starts at once unless a rule holds it", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "hiring")!;
-    expect(String(skill.frontmatter.version)).toBe("3");
+    expect(String(skill.frontmatter.version)).toBe("4");
     const body = skill.files[0]!.body;
     expect(body).toContain("the hire starts at once");
     expect(body).toContain("a rule from the person holds hires");
@@ -299,6 +299,20 @@ describe("the shipped skills", () => {
     expect(body).not.toMatch(/work that repeats|single piece of work|Do not write a charter/i);
     expect(body).not.toMatch(/waits for the operator|approval/i);
     expect(body).not.toMatch(/```|example|for instance|such as|e\.g\./im);
+  });
+
+  /** WORKPR-46: a held call reached the person with no reason. Only the agent knows it, so the agent explains on the task. */
+  it("teach that an agent explains a held act on the request's task, as a method with no sample text", () => {
+    const asking = shippedSkills().find((candidate) => candidate.slug === "asking-the-operator")!;
+    expect(String(asking.frontmatter.version)).toBe("3");
+    const body = asking.files[0]!.body;
+    expect(body).toContain("## When a rule holds your act");
+    expect(body).toContain("post one comment on that task at once");
+    expect(body).toContain("Write the comment for a person who is not technical");
+    expect(body).toContain("Say what the act changes, and what it does not change.");
+    expect(body).not.toMatch(/```|example|for instance|such as|e\.g\./im);
+    const hiring = shippedSkills().find((candidate) => candidate.slug === "hiring")!.files[0]!.body;
+    expect(hiring).toContain("When a rule holds your act");
   });
 
   /** Part 4: a number goes in as a reading. A Watcher kept counts in its own document and reported 0 after 3. */

@@ -59,25 +59,37 @@ describe("RequestSubject", () => {
       <RequestSubject subject={{ kind: "tool_call", toolName: "notion__create_page", connectionName: "Notion (team)", riskLevel: "write", argumentsPreview: [{ key: "title", value: "Q4 plan" }] }} />,
     );
     // The tool is named in words. Its own name never shows.
-    expect(screen.getByText("Create page")).toBeInTheDocument();
+    expect(screen.getByText(/^Create page ·/u)).toBeInTheDocument();
     expect(screen.queryByText("notion__create_page")).toBeNull();
-    expect(screen.getByText("Notion (team)")).toBeInTheDocument();
-    expect(screen.getByText("Writes")).toBeInTheDocument();
+    expect(screen.getByText(/Through Notion \(team\)/u)).toBeInTheDocument();
+    expect(screen.getByText("Changes data")).toBeInTheDocument();
     expect(screen.getByText("title")).toBeInTheDocument();
     expect(screen.getByText("Q4 plan")).toBeInTheDocument();
   });
 
   // WORKPR-31: the card led with composio__COMPOSIO_MULTI_EXECUTE_TOOL and a JSON dump. It leads with what the call does.
-  it("leads with what the call does, keeps the arguments under Details, and never shows the tool's own name", () => {
+  it("leads with what the call does, shows every argument, and never shows the tool's own name", () => {
     renderWithProviders(
       <RequestSubject
         subject={{ kind: "tool_call", toolName: "composio__COMPOSIO_MULTI_EXECUTE_TOOL", label: "Google Search Console: list sites", connectionName: "Composio", riskLevel: "read", argumentsPreview: [{ key: "thought", value: "List properties." }] }}
       />,
     );
     expect(screen.getByTestId("approval-act")).toHaveTextContent("Run Google Search Console: list sites through Composio, against the real account.");
-    expect(screen.getByText("Google Search Console: list sites")).toBeInTheDocument();
-    expect(screen.getByText("Details").closest("details")).not.toHaveAttribute("open");
+    expect(screen.getByText(/Google Search Console: list sites ·/u)).toBeInTheDocument();
+    expect(screen.queryByText("Details")).toBeNull();
+    expect(screen.getByText("List properties.")).toBeInTheDocument();
     expect(screen.queryByText(/COMPOSIO_MULTI_EXECUTE_TOOL/)).toBeNull();
+  });
+
+  /** WORKPR-46: a code runner was marked "Deletes" and "cannot be undone". Its code decides what it does. */
+  it("says a code runner can run any code, shows the code in a code block, and does not claim it cannot be undone", () => {
+    renderWithProviders(
+      <RequestSubject subject={{ kind: "tool_call", toolName: "composio__COMPOSIO_REMOTE_WORKBENCH", connectionName: "Composio", riskLevel: "destructive", argumentsPreview: [{ key: "code_to_execute", value: "print(1)" }] }} />,
+    );
+    expect(screen.getByTestId("approval-act")).toHaveTextContent("Run the code below through Composio, against the real account. Hindsight OS cannot tell from the code what it changes.");
+    expect(screen.getByTestId("held-chip")).toHaveTextContent("Can run any code");
+    expect(screen.getByTestId("held-code")).toHaveTextContent("print(1)");
+    expect(screen.queryByText(/cannot be undone/u)).toBeNull();
   });
 
   it("a tool call with no arguments says so rather than showing an empty list", () => {
