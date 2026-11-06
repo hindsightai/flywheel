@@ -1,18 +1,18 @@
 # One VM behind a firewall
 
-This runs the open-source install on a GCE VM. A GCP firewall rule allows one IP address. Caddy serves TLS and proxies to
-the two servers on loopback. Hindsight OS has no sign-in check here, so **the firewall is the only control. Do not open
+This runs the open-source install on a GCE VM. A GCP firewall rule allows one IP address on ports 22 and 443. Port 80 is open
+to everyone, because Let's Encrypt checks the name there. Caddy answers that check and redirects everything else, so no app
+sits behind port 80. Caddy serves TLS and proxies to the two servers on loopback. Hindsight OS has no sign-in check here, so **the firewall is the only control. Do not open
 it wider.**
 
 ## 1. Create the VM
 
 ```bash
-PROJECT=hindsight-os-dev MY_IP=<your IPv4 address> HOST=<your host name> deploy/gce/create-vm.sh
+PROJECT=hindsight-os-dev MY_IP=<your IPv4 address> deploy/gce/create-vm.sh
 ```
 
-The script creates its own network, because a project's default network allows ssh from anywhere. It also creates a Cloud
-DNS zone for this one host. It prints four name servers and one IAM command. At your DNS provider, add NS records for the
-host that point at the name servers. Then run the IAM command, which gives the VM's service account its DNS role.
+The script creates its own network, because a project's default network allows ssh from anywhere. It prints the VM's IP
+address. At your DNS provider, add an A record that points your host name at it.
 
 When your home IP changes: `PROJECT=hindsight-os-dev deploy/gce/allow-my-ip.sh`.
 
@@ -41,45 +41,16 @@ Log out and in again, so the docker group applies.
 
 ## 3. Start Caddy
 
-The firewall blocks Let's Encrypt's HTTP check, so Caddy proves the name through Cloud DNS, with the VM's service account.
-No token sits on the disk. Build Caddy with the module:
+Copy `deploy/gce/Caddyfile` to the VM first. Then:
 
 ```bash
-sudo apt-get install -y golang-go
-go install github.com/caddyserver/xcaddy/cmd/xcaddy@latest
-~/go/bin/xcaddy build --with github.com/caddy-dns/googleclouddns
-sudo mv caddy /usr/local/bin/caddy
-sudo setcap cap_net_bind_service=+ep /usr/local/bin/caddy
-sudo mkdir -p /etc/caddy && sudo cp Caddyfile /etc/caddy/Caddyfile
+sudo apt-get install -y caddy
+sudo cp Caddyfile /etc/caddy/Caddyfile
+echo 'HOS_HOST=<your host name>' | sudo tee /etc/default/caddy
+sudo systemctl restart caddy
 ```
 
-Copy `deploy/gce/Caddyfile` to the VM first. Then create `/etc/caddy/env`:
-
-```
-HOS_HOST=<your host name>
-GCP_PROJECT=hindsight-os-dev
-```
-
-Create `/etc/systemd/system/caddy.service`, so Caddy returns after a reboot:
-
-```ini
-[Unit]
-Description=Caddy
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-EnvironmentFile=/etc/caddy/env
-ExecStart=/usr/local/bin/caddy run --config /etc/caddy/Caddyfile
-Restart=on-failure
-
-[Install]
-WantedBy=multi-user.target
-```
-
-```bash
-sudo systemctl daemon-reload && sudo systemctl enable --now caddy
-```
+The package's service starts Caddy after a reboot and reads `/etc/default/caddy`. Caddy gets and renews the certificate.
 
 ## 4. Install Hindsight OS
 
@@ -121,5 +92,5 @@ HOS_BROWSER_RELAY_TOKEN=<the same token>
 
 ## What the firewall blocks
 
-Nothing in use today. OAuth callbacks work, because your own browser makes them. A chat channel, a plugin webhook, a
+Nothing in use today, on port 443. OAuth callbacks work, because your own browser makes them. A chat channel, a plugin webhook, a
 routine webhook or the public MCP address accepts calls only from your IP.
