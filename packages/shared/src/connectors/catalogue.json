@@ -6359,6 +6359,7 @@
       "toolkits": {},
       "branding": {
         "logo": "/brands/openai.svg",
+        "treatment": "none",
         "darkLogo": null,
         "remoteLogo": null
       },
