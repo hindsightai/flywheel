@@ -1,0 +1,75 @@
+# The network policy for agent pods.
+#
+# The operator applies this once per namespace that runs agent Jobs:
+#
+#     kubectl apply -n <namespace> -f deploy/kubernetes/agent-networkpolicy.yaml
+#
+# The Kubernetes provider never creates it. The provider's Service Account has no permission to write a
+# NetworkPolicy.
+#
+# The cluster must have a network plugin that enforces NetworkPolicy. A plugin without enforcement accepts this
+# object and ignores it.
+#
+# What it selects. Every pod of an agent Job has the label `hindsight-os/role: agent`.
+#
+# What it does:
+#
+#   - It denies all ingress to the pod.
+#   - It allows egress to the cluster's DNS. The selector is the one kube-dns and CoreDNS both have
+#     (`k8s-app: kube-dns` in `kube-system`). A cluster with other DNS labels changes that one block.
+#   - It allows egress to public IP addresses, on every port.
+#
+# What this blocks:
+#
+#   - It blocks the cluster: pods, services and the API server, if their addresses are in the private ranges below.
+#   - It blocks private networks.
+#   - It blocks the metadata server at 169.254.169.254.
+#
+# What this does not do:
+#
+#   - It does not limit public hostnames. An agent can reach any public address.
+#   - It protects only the namespace it is in. A namespace without it allows everything.
+#   - A cluster that gives pods or services public addresses needs those addresses added to `except`.
+#   - A server whose public URL resolves to a private address needs one more rule. An agent cannot reach that
+#     server with this policy. Add an egress rule with an `ipBlock` for that address and its port.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: hindsight-agent-egress
+spec:
+  podSelector:
+    matchLabels:
+      hindsight-os/role: agent
+  policyTypes:
+    - Ingress
+    - Egress
+  # No ingress rules: all ingress is denied.
+  ingress: []
+  egress:
+    # The cluster's DNS.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # Public addresses only.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 0.0.0.0/8
+              - 10.0.0.0/8
+              - 100.64.0.0/10
+              - 127.0.0.0/8
+              - 169.254.0.0/16
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 224.0.0.0/4
+              - 240.0.0.0/4
