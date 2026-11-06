@@ -100,6 +100,57 @@ describe("the GitHub client, code calls", () => {
     ]);
   });
 
+  it("listReviewComments asks for the newest first and carries the author's type", async () => {
+    const { fetch, seen } = fakeFetch([["/pulls/5/comments", [{ id: 11, body: "fix", user: { login: "ci[bot]", id: 3, type: "Bot" }, path: "a.ts", created_at: "2026-01-01T00:00:00Z" }]]]);
+    const [first] = await createGithubClient({ fetch }).listReviewComments({ ...base, pullNumber: 5 });
+    expect(first!.authorType).toBe("Bot");
+    expect(seen.find((r) => r.url.includes("/pulls/5/comments"))!.url).toContain("direction=desc");
+  });
+
+  it("listIssueComments reads the conversation, reverses it to newest first and carries author type", async () => {
+    const { fetch, seen } = fakeFetch([
+      ["/issues/5/comments", [{ id: 1, body: "old", user: { login: "sam", id: 3, type: "User" }, created_at: "a" }, { id: 2, body: "new", user: { login: "bot", id: 4, type: "Bot" }, created_at: "b" }]],
+    ]);
+    const result = await createGithubClient({ fetch }).listIssueComments({ ...base, pullNumber: 5 });
+    expect(result.map((c) => [c.id, c.authorLogin, c.authorType])).toEqual([
+      ["2", "bot", "Bot"],
+      ["1", "sam", "User"],
+    ]);
+    expect(seen.some((r) => r.url.includes("/repos/acme/site/issues/5/comments"))).toBe(true);
+  });
+
+  it("listPullRequestReviews reads review summaries, newest first, with state and author type", async () => {
+    const { fetch } = fakeFetch([
+      ["/pulls/5/reviews", [{ id: 1, body: "", state: "APPROVED", user: { login: "sam", id: 3, type: "User" }, submitted_at: "a" }, { id: 2, body: "change it", state: "CHANGES_REQUESTED", user: { login: "bo", id: 4, type: "User" }, submitted_at: "b" }]],
+    ]);
+    const result = await createGithubClient({ fetch }).listPullRequestReviews({ ...base, pullNumber: 5 });
+    expect(result.map((r) => [r.id, r.state, r.authorType])).toEqual([
+      ["2", "CHANGES_REQUESTED", "User"],
+      ["1", "APPROVED", "User"],
+    ]);
+  });
+
+  it("an unsortable list that fills 30 pages throws, so the newest comments are never dropped silently", async () => {
+    const full = Array.from({ length: 100 }, (_, i) => ({ id: i + 1, body: "x", user: { login: "sam", id: 3, type: "User" }, created_at: "a" }));
+    const { fetch } = fakeFetch([["/issues/5/comments", full]]);
+    await expect(createGithubClient({ fetch }).listIssueComments({ ...base, pullNumber: 5 })).rejects.toMatchObject({ githubCode: "too_many_pages" });
+  });
+
+  it("a timeout becomes a 504 error with the code timeout", async () => {
+    const fetch = (async () => {
+      throw new DOMException("The operation timed out", "TimeoutError");
+    }) as unknown as typeof globalThis.fetch;
+    await expect(createGithubClient({ fetch }).getPullRequest({ ...base, pullNumber: 5 })).rejects.toMatchObject({ status: 504, githubCode: "timeout" });
+  });
+
+  it("latestDeployment falls back to target_url when the host sets no environment_url", async () => {
+    const { fetch } = fakeFetch([
+      ["/deployments/42/statuses", [{ state: "success", target_url: "https://t.example.com" }]],
+      ["/deployments?", [{ id: 42, environment: "Preview" }]],
+    ]);
+    expect((await createGithubClient({ fetch }).latestDeployment({ ...base, sha: "abc" }))!.url).toBe("https://t.example.com");
+  });
+
   it("listCheckRuns reads name, status and conclusion for the commit", async () => {
     const { fetch, seen } = fakeFetch([["/commits/abc/check-runs", { check_runs: [{ name: "ci", status: "completed", conclusion: "failure" }, { name: "lint", status: "queued", conclusion: null }] }]]);
     const result = await createGithubClient({ fetch }).listCheckRuns({ ...base, sha: "abc" });

@@ -20,8 +20,11 @@ const GITHUB_WEB = "https://github.com";
 /** The longest one GitHub call may take. A poll runs inside the scheduler tick, so a call cannot wait without limit. */
 const GITHUB_CALL_TIMEOUT_MS = 15_000;
 
-/** The most pages one list call reads. 100 rows a page, so a list stops at 1,000 rows. */
+/** The most pages one sorted list call reads. 100 rows a page, so a list stops at 1,000 rows. These lists are newest first, so the rows dropped are the oldest. */
 const GITHUB_MAX_PAGES = 10;
+
+/** The most pages a list that GitHub cannot sort may use. Past it the call throws, because the rows dropped would be the newest. */
+const GITHUB_MAX_UNSORTED_PAGES = 30;
 
 /** What GitHub's REST API wants on every request, and the version it should be read as. */
 const API_HEADERS = { accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28", "user-agent": "hindsight-os" } as const;
@@ -130,11 +133,28 @@ export interface GithubPullRequest {
   headSha: string;
 }
 
-export interface GithubReviewComment {
+/** Who wrote a comment. `authorType` is GitHub's own word: `User`, `Bot` or `Organization`. A poll uses it to skip bots. */
+interface GithubAuthored {
   id: string;
   body: string;
   authorLogin: string;
   authorId: string;
+  authorType: string;
+}
+
+/** A general comment on the pull request's conversation. */
+export interface GithubIssueComment extends GithubAuthored {
+  createdAt: string;
+}
+
+/** The summary a person leaves when they submit a review. `state` is GitHub's word, such as `APPROVED` or `CHANGES_REQUESTED`. */
+export interface GithubPullRequestReview extends GithubAuthored {
+  state: string;
+  submittedAt: string;
+}
+
+/** An inline comment on the diff. */
+export interface GithubReviewComment extends GithubAuthored {
   /** The root comment of the thread this comment is in. Null when this comment starts a thread. */
   inReplyToId: string | null;
   path: string;
@@ -192,7 +212,7 @@ export interface GithubClient {
   /**
    * A token for one named repository, as the raw string.
    *
-   * Not `Bearer <token>`. Git takes the bare token as a password, and a header prefix would make the push fail.
+   * The token has no `Bearer ` prefix. Git takes the bare token as a password, and a header prefix makes the push fail.
    * The caller must not log it or store it.
    */
   mintRepositoryToken(input: { app: GithubAppIdentity; installationId: string; repo: string }): Promise<string>;
@@ -202,7 +222,22 @@ export interface GithubClient {
   /** Take a pull request out of draft. REST has no call for it, so this sends the GraphQL mutation `markPullRequestReadyForReview`. */
   markReadyForReview(input: GithubRepositoryCall & { pullNumber: number }): Promise<void>;
   getPullRequest(input: GithubRepositoryCall & { pullNumber: number }): Promise<GithubPullRequest>;
+  /**
+   * Inline comments on the diff, newest first.
+   *
+   * The three comment calls all return the newest first. Only this one asks GitHub to sort that way. The other two
+   * cannot sort, so see their notes.
+   */
   listReviewComments(input: GithubRepositoryCall & { pullNumber: number }): Promise<GithubReviewComment[]>;
+  /**
+   * General comments on the conversation, newest first.
+   *
+   * GitHub cannot sort this list and always sends the oldest first. The client reads every page and reverses the
+   * result. Past 30 pages (3,000 comments) it throws `too_many_pages`, so a poll fails loudly and never drops the newest.
+   */
+  listIssueComments(input: GithubRepositoryCall & { pullNumber: number }): Promise<GithubIssueComment[]>;
+  /** Review summaries, newest first. Same limit and same behavior as `listIssueComments`: no sort from GitHub, reversed here. */
+  listPullRequestReviews(input: GithubRepositoryCall & { pullNumber: number }): Promise<GithubPullRequestReview[]>;
   listCheckRuns(input: GithubRepositoryCall & { sha: string }): Promise<GithubCheckRun[]>;
   /** The newest status for each context. */
   listCommitStatuses(input: GithubRepositoryCall & { sha: string }): Promise<GithubCommitStatus[]>;
@@ -264,25 +299,31 @@ export function createGithubClient(deps: { fetch?: typeof fetch; now?: () => Dat
   const now = deps.now ?? ((): Date => new Date());
 
   async function call<T>(path: string, init: { method: "GET" | "POST" | "PATCH"; authorization: string | null; body?: unknown }): Promise<T> {
-    const response = await doFetch(`${GITHUB_API}${path}`, {
-      method: init.method,
-      headers: {
-        ...API_HEADERS,
-        ...(init.authorization ? { authorization: init.authorization } : {}),
-        ...(init.body === undefined ? {} : { "content-type": "application/json" }),
-      },
-      // A redirect is followed by re-sending the Authorization header somewhere we did not choose. Never.
-      redirect: "error",
-      // A slow GitHub must not hold a scheduler tick. The abort surfaces as a thrown error, like any failed call.
-      signal: AbortSignal.timeout(GITHUB_CALL_TIMEOUT_MS),
-      ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
-    });
-    if (!response.ok) {
-      // The body is read and dropped rather than attached: it is GitHub's prose, and the status is the fact.
-      await response.text().catch(() => "");
-      throw new GithubApiError(response.status, `http_${response.status}`);
+    try {
+      const response = await doFetch(`${GITHUB_API}${path}`, {
+        method: init.method,
+        headers: {
+          ...API_HEADERS,
+          ...(init.authorization ? { authorization: init.authorization } : {}),
+          ...(init.body === undefined ? {} : { "content-type": "application/json" }),
+        },
+        // A redirect is followed by re-sending the Authorization header somewhere we did not choose. Never.
+        redirect: "error",
+        // A slow GitHub must not hold a scheduler tick. The abort becomes a 504 below.
+        signal: AbortSignal.timeout(GITHUB_CALL_TIMEOUT_MS),
+        ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+      });
+      if (!response.ok) {
+        // The body is read and dropped rather than attached: it is GitHub's prose, and the status is the fact.
+        await response.text().catch(() => "");
+        throw new GithubApiError(response.status, `http_${response.status}`);
+      }
+      return (await response.json()) as T;
+    } catch (err) {
+      // The timeout can fire while the body is read too, so the catch covers the whole call.
+      if (err instanceof Error && err.name === "TimeoutError") throw new GithubApiError(504, "timeout");
+      throw err;
     }
-    return (await response.json()) as T;
   }
 
   /**
@@ -312,16 +353,25 @@ export function createGithubClient(deps: { fetch?: typeof fetch; now?: () => Dat
   const repoPath = (owner: string, repo: string): string => `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
 
   /** Read a list page by page, until a page is short or the page limit is reached. */
-  async function readPages<T>(path: string, authorization: string, rows: (page: unknown) => T[]): Promise<T[]> {
+  async function readPages<T>(path: string, authorization: string, rows: (page: unknown) => T[], options: { unsorted?: boolean } = {}): Promise<T[]> {
     const all: T[] = [];
-    for (let page = 1; page <= GITHUB_MAX_PAGES; page += 1) {
+    const limit = options.unsorted ? GITHUB_MAX_UNSORTED_PAGES : GITHUB_MAX_PAGES;
+    for (let page = 1; page <= limit; page += 1) {
       const body = await call<unknown>(`${path}${path.includes("?") ? "&" : "?"}per_page=100&page=${page}`, { method: "GET", authorization });
       const got = rows(body);
       all.push(...got);
-      if (got.length < 100) break;
+      if (got.length < 100) return all;
     }
+    // A full last page means there may be more. In a sorted list the missing rows are the oldest. In a list GitHub cannot sort they are the newest.
+    if (options.unsorted) throw new GithubApiError(502, "too_many_pages");
     return all;
   }
+
+  type RawAuthored = { id?: number; body?: string | null; user?: { login?: string; id?: number; type?: string } | null };
+  const toAuthored = (row: RawAuthored): GithubAuthored | null =>
+    row.id === undefined || !row.user?.login || row.user.id === undefined
+      ? null
+      : { id: String(row.id), body: row.body ?? "", authorLogin: row.user.login, authorId: String(row.user.id), authorType: row.user.type ?? "User" };
 
   type RawPull = { number?: number; html_url?: string; node_id?: string; state?: string; merged?: boolean; merged_at?: string | null; draft?: boolean; head?: { sha?: string } };
   const toPullRequest = (raw: RawPull): GithubPullRequest => {
@@ -399,7 +449,7 @@ export function createGithubClient(deps: { fetch?: typeof fetch; now?: () => Dat
     async listRepositories({ app, installationId }) {
       const authorization = await asInstallation(app, installationId);
       let selection: "all" | "selected" = "selected";
-      // A page of 100 raw rows decides whether there is a next page, so the count is of raw rows and not of kept ones.
+      // The count of rows GitHub sent decides whether there is a next page. Rows the filter below drops still count.
       const raw = await readPages<{ full_name?: string; private?: boolean }>("/installation/repositories", authorization, (page) => {
         const body = page as { repository_selection?: string; repositories?: Array<{ full_name?: string; private?: boolean }> };
         if (body.repository_selection === "all") selection = "all";
@@ -454,26 +504,42 @@ export function createGithubClient(deps: { fetch?: typeof fetch; now?: () => Dat
 
     async listReviewComments({ app, installationId, owner, repo, pullNumber }) {
       const authorization = await asInstallation(app, installationId, repo);
-      const raw = await readPages<{ id?: number; body?: string; user?: { login?: string; id?: number }; in_reply_to_id?: number; path?: string; created_at?: string }>(
-        `${repoPath(owner, repo)}/pulls/${pullNumber}/comments?sort=created&direction=asc`,
+      const raw = await readPages<RawAuthored & { in_reply_to_id?: number; path?: string; created_at?: string }>(
+        `${repoPath(owner, repo)}/pulls/${pullNumber}/comments?sort=created&direction=desc`,
         authorization,
         (page) => (Array.isArray(page) ? page : []),
       );
-      return raw.flatMap((row) =>
-        row.id === undefined || !row.user?.login || row.user.id === undefined
-          ? []
-          : [
-              {
-                id: String(row.id),
-                body: row.body ?? "",
-                authorLogin: row.user.login,
-                authorId: String(row.user.id),
-                inReplyToId: row.in_reply_to_id === undefined ? null : String(row.in_reply_to_id),
-                path: row.path ?? "",
-                createdAt: row.created_at ?? "",
-              },
-            ],
-      );
+      return raw.flatMap((row) => {
+        const who = toAuthored(row);
+        return who ? [{ ...who, inReplyToId: row.in_reply_to_id === undefined ? null : String(row.in_reply_to_id), path: row.path ?? "", createdAt: row.created_at ?? "" }] : [];
+      });
+    },
+
+    async listIssueComments({ app, installationId, owner, repo, pullNumber }) {
+      const authorization = await asInstallation(app, installationId, repo);
+      const raw = await readPages<RawAuthored & { created_at?: string }>(`${repoPath(owner, repo)}/issues/${pullNumber}/comments`, authorization, (page) => (Array.isArray(page) ? page : []), {
+        unsorted: true,
+      });
+      // GitHub sends the oldest first and cannot sort, so the list is reversed here to match the other two.
+      return raw
+        .flatMap((row) => {
+          const who = toAuthored(row);
+          return who ? [{ ...who, createdAt: row.created_at ?? "" }] : [];
+        })
+        .reverse();
+    },
+
+    async listPullRequestReviews({ app, installationId, owner, repo, pullNumber }) {
+      const authorization = await asInstallation(app, installationId, repo);
+      const raw = await readPages<RawAuthored & { state?: string; submitted_at?: string }>(`${repoPath(owner, repo)}/pulls/${pullNumber}/reviews`, authorization, (page) => (Array.isArray(page) ? page : []), {
+        unsorted: true,
+      });
+      return raw
+        .flatMap((row) => {
+          const who = toAuthored(row);
+          return who ? [{ ...who, state: row.state ?? "", submittedAt: row.submitted_at ?? "" }] : [];
+        })
+        .reverse();
     },
 
     async listCheckRuns({ app, installationId, owner, repo, sha }) {
@@ -502,9 +568,9 @@ export function createGithubClient(deps: { fetch?: typeof fetch; now?: () => Dat
       const deployments = await call<Array<{ id?: number; environment?: string }>>(`${repoPath(owner, repo)}/deployments?sha=${encodeURIComponent(sha)}&per_page=1`, { method: "GET", authorization });
       const newest = deployments?.[0];
       if (!newest || newest.id === undefined) return null;
-      const statuses = await call<Array<{ state?: string; environment_url?: string | null }>>(`${repoPath(owner, repo)}/deployments/${newest.id}/statuses?per_page=1`, { method: "GET", authorization });
+      const statuses = await call<Array<{ state?: string; environment_url?: string | null; target_url?: string | null }>>(`${repoPath(owner, repo)}/deployments/${newest.id}/statuses?per_page=1`, { method: "GET", authorization });
       const status = statuses?.[0];
-      return { id: String(newest.id), environment: newest.environment ?? "", state: status?.state ?? null, url: status?.environment_url || null };
+      return { id: String(newest.id), environment: newest.environment ?? "", state: status?.state ?? null, url: status?.environment_url || status?.target_url || null };
     },
 
     async replyToReviewComment({ app, installationId, owner, repo, pullNumber, commentId, body }) {

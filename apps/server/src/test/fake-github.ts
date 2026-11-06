@@ -60,6 +60,8 @@ export function createFakeGithub() {
     markReadyForReview: notFaked,
     getPullRequest: notFaked,
     listReviewComments: notFaked,
+    listIssueComments: notFaked,
+    listPullRequestReviews: notFaked,
     listCheckRuns: notFaked,
     listCommitStatuses: notFaked,
     latestDeployment: notFaked,
