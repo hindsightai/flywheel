@@ -11,12 +11,12 @@
  * It prints one line for each harness and exits 1 when a harness that claims coding fails.
  */
 import { spawnSync } from "node:child_process";
-import { accessSync, constants, existsSync, mkdtempSync, rmSync } from "node:fs";
+import { accessSync, constants, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const PROMPT = "Create a file named hello.txt, run `curl -sI https://github.com`, then commit the file with git.";
+export const PROMPT = "Create hello.txt. Run `curl -s -o /dev/null -w '%{http_code}' https://github.com > net.txt`. Commit hello.txt with git.";
 
 /** The same tools as CODE_TOOLS in apps/server/src/adapters/claude-local/args.ts. Keep the two lists equal. */
 export const CLAUDE_CODE_TOOLS = ["Bash", "Read", "Edit", "Write", "Glob", "Grep"];
@@ -62,8 +62,15 @@ function checkClaude(binary, dir) {
   if (run.error) return `could not run: ${run.error.message}`;
   if (run.status !== 0) return `exit code ${run.status}: ${(run.stderr || run.stdout).trim().slice(0, 300)}`;
   if (!existsSync(join(dir, "hello.txt"))) return "hello.txt does not exist";
-  const log = git(dir, "log", "--oneline");
-  if (log.status !== 0 || log.stdout.trim() === "") return "git log shows no commit";
+  let net = "";
+  try {
+    net = readFileSync(join(dir, "net.txt"), "utf8").trim();
+  } catch {
+    return "net.txt does not exist, so the network step did not run";
+  }
+  if (!/^[23]\d\d$/.test(net)) return `net.txt holds "${net}", not an HTTP 2xx or 3xx code`;
+  const tracked = git(dir, "ls-files", "hello.txt");
+  if (tracked.status !== 0 || tracked.stdout.trim() !== "hello.txt") return "hello.txt is not committed";
   return null;
 }
 
@@ -88,10 +95,11 @@ function main() {
     const dir = mkdtempSync(join(tmpdir(), "hos-coding-check-"));
     try {
       git(dir, "init", "-q");
+      git(dir, "config", "commit.gpgsign", "false");
       git(dir, "config", "user.name", "Coding Check");
       git(dir, "config", "user.email", "coding-check@example.invalid");
       const problem = check(binary, dir);
-      console.log(problem ? `fail ${name}: ${problem}` : `pass ${name}: hello.txt exists and git log has a commit`);
+      console.log(problem ? `fail ${name}: ${problem}` : `pass ${name}: file, network and commit`);
       if (problem) failed = true;
     } finally {
       rmSync(dir, { recursive: true, force: true });

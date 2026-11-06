@@ -24,9 +24,13 @@ describe("buildClaudeArgs", () => {
     expect(args).not.toContain("--permission-prompts"); // not an option in claude 2.1.269; print mode denies anything that would prompt
     expect(args).not.toContain("--dangerously-skip-permissions");
   });
-  it("allows the file tools and Bash with codeAccess", () => {
+  it("allows the file tools and Bash with codeAccess", async () => {
     const args = buildClaudeArgs({ ...base, config: { codeAccess: true } });
     expect(args[args.indexOf("--allowedTools") + 1]!.split(",")).toEqual([`mcp__${AGENT_MCP_SERVER_NAME}`, "Bash", "Read", "Edit", "Write", "Glob", "Grep"]);
+    // The real-harness script keeps its own copy of the list. The two must stay equal.
+    // @ts-expect-error The script is plain JavaScript and has no type declaration.
+    const { CLAUDE_CODE_TOOLS } = await import("../../../../../scripts/check-coding-harness.mjs");
+    expect(CLAUDE_CODE_TOOLS).toEqual(["Bash", "Read", "Edit", "Write", "Glob", "Grep"]);
   });
 
   it("allows no shell without codeAccess", () => {

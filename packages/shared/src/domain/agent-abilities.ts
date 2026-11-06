@@ -4,9 +4,10 @@ import type { AgentHarness } from "../api/agents";
  * What an agent can actually do, in words, rather than a harness name everyone has to decode.
  *
  * The harness was on every agent and said `claude_local` or `codex_local`. Neither says that one of them has no
- * shell at all. That is true of Claude only while `codeAccess` is off. On a live company the Chief gave a download-and-checksum task to an agent on Claude, which can
+ * shell at all. On a live company the Chief gave a download-and-checksum task to an agent on Claude, which can
  * read the web and call its tools and nothing else. The agent spent a run finding out, then stopped: "The runner
- * refuses curl, python3, node, shasum, and openssl". Two companies hit the same wall the same way.
+ * refuses curl, python3, node, shasum, and openssl". Two companies hit the same wall the same way. Claude has a
+ * shell only when `codeAccess` is on.
  */
 export interface AgentAbilities {
   /** Can run a command: download a file, hash it, build something, check what it built. */
