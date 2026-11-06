@@ -70,6 +70,9 @@ const TMP_SIZE_LIMIT = "4Gi";
 
 /** A `state.waiting.reason` that means the work will never begin, whatever the Job's status still says. */
 const BLOCKED_WAITING_REASONS = new Set(["ImagePullBackOff", "ErrImagePull", "InvalidImageName", "CreateContainerConfigError", "CreateContainerError"]);
+/** The kubelet and the scheduler retry these. A new node or a registry that recovers can clear them, so a command waits out the startup budget. */
+const RETRIED_WAITING_REASONS = new Set(["ImagePullBackOff", "ErrImagePull"]);
+const canStillStart = (pod: PodView | null): boolean => pod !== null && (pod.unschedulable !== null || (pod.waiting !== null && RETRIED_WAITING_REASONS.has(pod.waiting.reason)));
 
 const DNS_LABEL = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/;
 const DNS_SUBDOMAIN = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$/;
@@ -295,6 +298,9 @@ function readJob(body: unknown): JobView {
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** The cluster answered 404 for an object a command is waiting on, so more reads cannot help. */
+class GoneError extends Error {}
 
 /**
  * Kubernetes, over the REST API, with one `batch/v1` Job per command.
@@ -571,29 +577,49 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
       return nothing(refused);
     }
 
-    const watchUntil = Date.now() + (deadlineSeconds + WATCH_GRACE_SECONDS) * 1000;
+    const startedAt = Date.now();
+    const budgetEndsAt = startedAt + settings.startupBudgetSeconds * 1000;
+    const watchUntil = startedAt + (deadlineSeconds + WATCH_GRACE_SECONDS) * 1000;
+    const podsQuery = `/api/v1/namespaces/${encodeURIComponent(settings.namespace)}/pods?labelSelector=${encodeURIComponent(`batch.kubernetes.io/controller-uid=${uid}`)}`;
     try {
       let pod: PodView | null = null;
       let timedOut = false;
       for (;;) {
-        const job = await readJson(ctx, settings, "GET", jobPath(settings.namespace, name));
-        if (!job.ok) throw new Error(phrase(readApiMessage(job.status, job.body, redact)));
-        const view = readJob(job.body);
-
-        const pods = await readJson(ctx, settings, "GET", `/api/v1/namespaces/${encodeURIComponent(settings.namespace)}/pods?labelSelector=${encodeURIComponent(`batch.kubernetes.io/controller-uid=${uid}`)}`);
-        if (!pods.ok) throw new Error(phrase(readApiMessage(pods.status, pods.body, redact)));
-        pod = readPod(pods.body);
-
-        if (view.finished) {
-          timedOut = view.deadlineExceeded;
-          break;
+        // One failed read does not end a command that runs in the cluster. Only a 404 says that the object is gone.
+        let readFailure: string | null = null;
+        const readOne = async (path: string): Promise<unknown> => {
+          const got = await readJson(ctx, settings, "GET", path);
+          if (got.ok) return got.body;
+          const said = phrase(readApiMessage(got.status, got.body, redact));
+          if (got.status === 404) throw new GoneError(said);
+          readFailure = said;
+          return null;
+        };
+        let jobBody: unknown = null;
+        let podsBody: unknown = null;
+        try {
+          jobBody = await readOne(jobPath(settings.namespace, name));
+          if (jobBody !== null) podsBody = await readOne(podsQuery);
+        } catch (err) {
+          if (err instanceof GoneError) throw err;
+          readFailure = sanitize(err instanceof Error ? err.message : String(err), redact);
         }
-        // Read before waiting: with `backoffLimit: 0` the Job never notices a pod that cannot start, so this is
-        // the only place the cluster's real reason is ever available.
-        const blocked = startFailureOf(pod, redact);
-        if (blocked !== null) return nothing(blocked);
+
+        if (jobBody !== null && podsBody !== null) {
+          const view = readJob(jobBody);
+          pod = readPod(podsBody);
+          if (view.finished) {
+            timedOut = view.deadlineExceeded;
+            break;
+          }
+          // Read before waiting: with `backoffLimit: 0` the Job never notices a pod that cannot start, so this is
+          // the only place the cluster's real reason is ever available.
+          const blocked = startFailureOf(pod, redact);
+          if (blocked !== null && (!canStillStart(pod) || Date.now() >= budgetEndsAt)) return nothing(blocked);
+        }
         if (request.signal.aborted) return { exitCode: null, stdout: "", stderr: "", timedOut: false, startFailure: null };
         if (Date.now() >= watchUntil) {
+          if (readFailure !== null) throw new Error(readFailure);
           timedOut = true;
           break;
         }

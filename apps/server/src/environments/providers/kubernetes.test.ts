@@ -81,7 +81,7 @@ describe("the kubernetes provider", () => {
     // run in a freshly configured cluster fails with a message about a directory nobody chose. Belt and braces:
     // `workingDir` on the container (which the kubelet creates) and `mkdir -p` in the script (which does not
     // depend on that being true of every runtime).
-    const k = recordedKube({ "POST /apis/batch/v1/namespaces/hos/jobs": [JOB_CREATED], "POST /api/v1/namespaces/hos/secrets": [SECRET_CREATED] });
+    const k = recordedKube({ "POST /apis/batch/v1/namespaces/hos/jobs": [JOB_CREATED], "POST /api/v1/namespaces/hos/secrets": [SECRET_CREATED], "GET /apis/batch/v1/namespaces/hos/jobs/j": [{ status: 404, body: { message: "gone" } }] });
     const provider = createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 });
     const lease = await provider.acquire(ctx(), { runId: null, leasePolicy: "ephemeral" });
     await provider.exec(ctx(), lease, { command: "true", args: [], stdin: null, cwd: "/workspace", env: {}, timeoutMs: 1000, signal: new AbortController().signal }).catch(() => undefined);
@@ -120,7 +120,7 @@ describe("the kubernetes provider", () => {
   });
 
   it("runs the script from the Secret volume, so the Job holds the command path and no script text", async () => {
-    const k = recordedKube({ "POST /apis/batch/v1/namespaces/hos/jobs": [JOB_CREATED], "POST /api/v1/namespaces/hos/secrets": [SECRET_CREATED] });
+    const k = recordedKube({ "POST /apis/batch/v1/namespaces/hos/jobs": [JOB_CREATED], "POST /api/v1/namespaces/hos/secrets": [SECRET_CREATED], "GET /apis/batch/v1/namespaces/hos/jobs/j": [{ status: 404, body: { message: "gone" } }] });
     const provider = createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 });
     const lease = await provider.acquire(ctx(), { runId: null, leasePolicy: "ephemeral" });
     await provider.exec(ctx(), lease, { command: "node", args: ["-v"], stdin: null, cwd: "/workspace", env: { SECRET_ISH: "v" }, timeoutMs: 1000, signal: new AbortController().signal }).catch(() => undefined);
@@ -158,7 +158,7 @@ describe("the kubernetes provider", () => {
     });
     const provider = createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 });
     const lease = await provider.acquire(ctx(), { runId: null, leasePolicy: "ephemeral" });
-    const r = await provider.exec(ctx(), lease, { command: "true", args: [], stdin: null, cwd: "/workspace", env: {}, timeoutMs: 1000, signal: new AbortController().signal });
+    const r = await provider.exec(ctx({ startupBudgetSeconds: 0 }), lease, { command: "true", args: [], stdin: null, cwd: "/workspace", env: {}, timeoutMs: 1000, signal: new AbortController().signal });
     expect(r.timedOut).toBe(false);
     expect(r.startFailure).toContain("ImagePullBackOff");
     expect(r.startFailure).toContain("manifest for node:24 not found");
@@ -176,7 +176,7 @@ describe("the kubernetes provider", () => {
     });
     const provider = createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 });
     const lease = await provider.acquire(ctx(), { runId: null, leasePolicy: "ephemeral" });
-    const r = await provider.exec(ctx(), lease, { command: "true", args: [], stdin: null, cwd: "/workspace", env: {}, timeoutMs: 1000, signal: new AbortController().signal });
+    const r = await provider.exec(ctx({ startupBudgetSeconds: 0 }), lease, { command: "true", args: [], stdin: null, cwd: "/workspace", env: {}, timeoutMs: 1000, signal: new AbortController().signal });
     expect(r.startFailure).toContain("insufficient cpu");
   });
 
@@ -397,7 +397,7 @@ describe("the kubernetes provider's script Secret", () => {
       [`DELETE ${JOB}/hos-abc`]: [{ body: {} }],
       [`DELETE ${SECRETS}/hos-abc-script`]: [{ body: {} }],
     });
-    const r = await createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 }).exec(ctx(), lease, request());
+    const r = await createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 }).exec(ctx({ startupBudgetSeconds: 0 }), lease, request());
     expect(r.startFailure).toContain("ErrImagePull");
     expect(r.startFailure).not.toContain(API_KEY);
     expect(paths(k).slice(-2)).toEqual(["DELETE hos-abc-script", "DELETE hos-abc"]);
@@ -418,16 +418,16 @@ describe("the kubernetes provider's script Secret", () => {
     expect(paths(k).slice(-2)).toEqual(["DELETE hos-abc-script", "DELETE hos-abc"]);
   });
 
-  it("deletes the Secret and the Job when a poll fails, and the failure carries no secret value", async () => {
+  it("deletes the Secret and the Job when a poll answers 404, and the failure carries no secret value", async () => {
     const k = recordedKube({
       [`POST ${JOB}`]: [created],
       [`POST ${SECRETS}`]: [SECRET_CREATED],
-      [`GET ${JOB}/hos-abc`]: [{ status: 500, body: { message: `etcd lost ${API_KEY}` } }],
+      [`GET ${JOB}/hos-abc`]: [{ status: 404, body: { message: `the Job is gone ${API_KEY}` } }],
       [`DELETE ${JOB}/hos-abc`]: [{ body: {} }],
       [`DELETE ${SECRETS}/hos-abc-script`]: [{ body: {} }],
     });
     const failure = await createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 }).exec(ctx(), lease, request()).then(() => null, (err: Error) => err);
-    expect(failure?.message).toContain("Kubernetes answered 500");
+    expect(failure?.message).toContain("Kubernetes answered 404");
     expect(failure?.message).not.toContain(API_KEY);
     expect(paths(k).slice(-2)).toEqual(["DELETE hos-abc-script", "DELETE hos-abc"]);
   });
@@ -483,6 +483,89 @@ describe("the kubernetes provider's script Secret", () => {
     await createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 }).exec(ctx(), lease, request());
     const list = k.calls.find((c) => c.method === "GET" && new URL(c.url).pathname.endsWith("/pods"))!;
     expect(new URL(list.url).searchParams.get("labelSelector")).toBe("batch.kubernetes.io/controller-uid=job-uid");
+  });
+
+  describe("while the command runs", () => {
+    const POD_DONE = { body: { items: [{ metadata: { name: "hos-abc-1" }, status: { phase: "Succeeded", containerStatuses: [{ state: { terminated: { exitCode: 0 } } }] } }] } };
+    const JOB_RUNNING = { body: { status: { active: 1 } } };
+    const JOB_DONE = { body: { status: { succeeded: 1, conditions: [{ type: "Complete", status: "True" }] } } };
+    const waitingPod = (reason: string) => ({ body: { items: [{ metadata: { name: "hos-abc-1" }, status: { phase: "Pending", containerStatuses: [{ state: { waiting: { reason, message: "the registry refused" } } }] } }] } });
+    const unschedulablePod = { body: { items: [{ metadata: { name: "hos-abc-1" }, status: { phase: "Pending", conditions: [{ type: "PodScheduled", status: "False", reason: "Unschedulable", message: "0/1 nodes" }] } }] } };
+    const start = { [`POST ${JOB}`]: [created], [`POST ${SECRETS}`]: [SECRET_CREATED] };
+    const exec = (k: ReturnType<typeof recordedKube>, context = ctx(), signal?: AbortSignal) => createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 }).exec(context, lease, request(signal));
+
+    it("a failed Job read does not end the command: it retries and returns the exit code", async () => {
+      const k = recordedKube({ ...start, ...finished, [`GET ${JOB}/hos-abc`]: [{ status: 500, body: { message: "etcd leader changed" } }, { status: 503, body: { message: "no" } }, JOB_DONE] });
+      expect(await exec(k)).toMatchObject({ exitCode: 0, stdout: "done\n", startFailure: null, timedOut: false });
+    });
+
+    it("a failed pod read does not end the command: it retries and returns the exit code", async () => {
+      const k = recordedKube({ ...start, ...finished, "GET /api/v1/namespaces/hos/pods": [{ status: 500, body: { message: "no" } }, POD_DONE] });
+      expect(await exec(k)).toMatchObject({ exitCode: 0, stdout: "done\n", startFailure: null });
+    });
+
+    it("a Job read that throws does not end the command", async () => {
+      const k = recordedKube({ ...start, ...finished });
+      let thrown = false;
+      const fetchImpl: KubeFetch = async (url, init = {}) => {
+        if (!thrown && (init.method ?? "GET") === "GET" && url.endsWith("/jobs/hos-abc")) {
+          thrown = true;
+          throw new Error("socket hang up");
+        }
+        return k.fetchImpl(url, init);
+      };
+      const r = await createKubernetesProvider({ fetchImpl, pollMs: 0 }).exec(ctx(), lease, request());
+      expect(thrown).toBe(true);
+      expect(r).toMatchObject({ exitCode: 0, startFailure: null });
+    });
+
+    it("a finished Job waits for a pod read that succeeds, so the exit code is not lost", async () => {
+      const k = recordedKube({ ...start, ...finished, "GET /api/v1/namespaces/hos/pods": [{ status: 500, body: {} }, POD_DONE] });
+      expect((await exec(k)).exitCode).toBe(0);
+      expect(k.calls.filter((c) => new URL(c.url).pathname.endsWith("/pods")).length).toBe(2);
+    });
+
+    it("reads that fail until the watch ends throw the cluster's words, with no secret value, and both objects are deleted", async () => {
+      let now = 1_000_000;
+      const clock = vi.spyOn(Date, "now").mockImplementation(() => (now += 30_000));
+      try {
+        const k = recordedKube({ ...start, ...finished, [`GET ${JOB}/hos-abc`]: [{ status: 500, body: { message: `etcd lost ${API_KEY}` } }] });
+        const failure = await exec(k).then(() => null, (err: Error) => err);
+        expect(failure?.message).toContain("Kubernetes answered 500");
+        expect(failure?.message).not.toContain(API_KEY);
+        expect(paths(k).slice(-2)).toEqual(["DELETE hos-abc-script", "DELETE hos-abc"]);
+      } finally {
+        clock.mockRestore();
+      }
+    });
+
+    it("an aborted run stops retrying failed reads", async () => {
+      const controller = new AbortController();
+      const k = recordedKube({ ...start, ...finished, [`GET ${JOB}/hos-abc`]: [{ status: 500, body: {} }] });
+      controller.abort();
+      expect(await exec(k, ctx(), controller.signal)).toMatchObject({ exitCode: null, startFailure: null, timedOut: false });
+    });
+
+    for (const [name, pod] of [["Unschedulable", unschedulablePod], ["ErrImagePull", waitingPod("ErrImagePull")], ["ImagePullBackOff", waitingPod("ImagePullBackOff")]] as const) {
+      it(`${name} inside the startup budget keeps waiting, so a node that scales from zero can still run the command`, async () => {
+        const k = recordedKube({ ...start, ...finished, [`GET ${JOB}/hos-abc`]: [JOB_RUNNING, JOB_RUNNING, JOB_DONE], "GET /api/v1/namespaces/hos/pods": [pod, pod, POD_DONE] });
+        expect(await exec(k)).toMatchObject({ exitCode: 0, startFailure: null });
+      });
+
+      it(`${name} is a start failure after the startup budget ends`, async () => {
+        const k = recordedKube({ ...start, ...finished, [`GET ${JOB}/hos-abc`]: [JOB_RUNNING], "GET /api/v1/namespaces/hos/pods": [pod] });
+        const r = await exec(k, ctx({ startupBudgetSeconds: 0 }));
+        expect(r.startFailure).toContain(name);
+        expect(r.exitCode).toBeNull();
+      });
+    }
+
+    for (const reason of ["InvalidImageName", "CreateContainerConfigError", "CreateContainerError"]) {
+      it(`${reason} is final at once, because a retry cannot change it`, async () => {
+        const k = recordedKube({ ...start, ...finished, [`GET ${JOB}/hos-abc`]: [JOB_RUNNING], "GET /api/v1/namespaces/hos/pods": [waitingPod(reason)] });
+        expect((await exec(k)).startFailure).toContain(reason);
+      });
+    }
   });
 
   it("a Secret delete that answers 404 is done and writes no warning", async () => {
