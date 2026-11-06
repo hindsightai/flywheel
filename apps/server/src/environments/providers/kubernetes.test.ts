@@ -447,6 +447,85 @@ describe("the kubernetes provider's script Secret", () => {
   });
 });
 
+/** The containment of an agent's pod. No config field turns any of it off. */
+describe("the kubernetes provider's agent pod", () => {
+  const lease = { providerLeaseId: "hos-abc", metadata: { jobName: "hos-abc" } };
+  type Pod = { metadata: { labels: Record<string, string> }; spec: Record<string, unknown> & { volumes: Array<Record<string, unknown>>; containers: Array<Record<string, unknown> & { volumeMounts: Array<Record<string, unknown>> }> } };
+  /** The pod template of the Job this context makes. The answers stop at the Secret, because only the manifest matters here. */
+  const podOf = async (context: ReturnType<typeof ctx>, cwd = "/workspace") => {
+    const k = recordedKube({ "POST /apis/batch/v1/namespaces/hos/jobs": [{ status: 201, body: { metadata: { name: "hos-abc" } } }] });
+    await createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 }).exec(context, lease, { command: "true", args: [], stdin: null, cwd, env: { TOKEN_VALUE: "env-value-not-for-the-job" }, timeoutMs: 1000, signal: new AbortController().signal });
+    return { job: k.calls[0]?.body as { metadata: { labels: Record<string, string> }; spec: { template: Pod } } | undefined, calls: k.calls };
+  };
+  const template = async (context = ctx(), cwd = "/workspace") => (await podOf(context, cwd)).job!.spec.template;
+
+  it("takes the API token and the service links away from the pod", async () => {
+    expect((await template()).spec).toMatchObject({ automountServiceAccountToken: false, enableServiceLinks: false });
+  });
+
+  it("runs the pod as uid 1000, group 1000, non-root, with the default seccomp profile", async () => {
+    expect((await template()).spec.securityContext).toEqual({ runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: { type: "RuntimeDefault" } });
+  });
+
+  it("gives the container a read-only root, no privilege escalation and no capabilities", async () => {
+    expect((await template()).spec.containers[0]!.securityContext).toEqual({ allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } });
+  });
+
+  it("gives the working directory, the home directory and /tmp a size-limited emptyDir", async () => {
+    const pod = await template();
+    const sizes = Object.fromEntries(pod.spec.volumes.filter((v) => "emptyDir" in v).map((v) => [v.name, (v.emptyDir as { sizeLimit: string }).sizeLimit]));
+    const paths = Object.fromEntries(pod.spec.containers[0]!.volumeMounts.filter((m) => m.name !== "script").map((m) => [m.mountPath, sizes[m.name as string]]));
+    expect(paths).toEqual({ "/workspace": "10Gi", "/home/hos": "2Gi", "/tmp": "4Gi" });
+    for (const mount of pod.spec.containers[0]!.volumeMounts) if (mount.name !== "script") expect(mount).not.toHaveProperty("readOnly");
+  });
+
+  it("sets HOME and TMPDIR in the container env, and only those", async () => {
+    const pod = await template();
+    expect(pod.spec.containers[0]!.env).toEqual([{ name: "HOME", value: "/home/hos" }, { name: "TMPDIR", value: "/tmp" }]);
+    expect(JSON.stringify(pod)).not.toContain("env-value-not-for-the-job");
+  });
+
+  it("labels the pod for the network policy, and leaves the existing labels", async () => {
+    const { job } = await podOf(ctx());
+    expect(job!.spec.template.metadata.labels).toMatchObject({ "hindsight-os/role": "agent", "hindsight-os/company": "11111111-1111-7111-8111-111111111111", "hindsight-os/lease": "hos-abc" });
+  });
+
+  it("keeps the service account, the pull secrets, and the cpu and memory values and defaults", async () => {
+    const set = await template(ctx({ serviceAccountName: "hos-agent", imagePullSecrets: ["ghcr"], cpu: "2", memory: "4Gi" }));
+    expect(set.spec).toMatchObject({ serviceAccountName: "hos-agent", imagePullSecrets: [{ name: "ghcr" }] });
+    expect(set.spec.containers[0]!.resources).toEqual({ requests: { cpu: "2", memory: "4Gi" }, limits: { cpu: "2", memory: "4Gi" } });
+    const plain = await template();
+    expect(plain.spec).not.toHaveProperty("serviceAccountName");
+    expect(plain.spec.containers[0]!.resources).toEqual({ requests: { cpu: "500m", memory: "1Gi" }, limits: { cpu: "500m", memory: "1Gi" } });
+  });
+
+  it("has no config field that changes these settings", async () => {
+    const pod = await template(ctx({ securityContext: { runAsUser: 0 }, automountServiceAccountToken: true, readOnlyRootFilesystem: false, runAsUser: 0 }));
+    expect(pod.spec).toMatchObject({ automountServiceAccountToken: false, securityContext: { runAsUser: 1000 } });
+    expect(pod.spec.containers[0]!.securityContext).toMatchObject({ readOnlyRootFilesystem: true });
+    expect(createKubernetesProvider().configFields.map((f) => f.key).filter((key) => /security|automount|root|privilege|seccomp/i.test(key))).toEqual([]);
+  });
+
+  it("uses one volume for a working directory that is also the home directory or /tmp, because mount paths must be unique", async () => {
+    for (const cwd of ["/tmp", "/tmp/", "/home/hos"]) {
+      const mounts = (await template(ctx(), cwd)).spec.containers[0]!.volumeMounts.map((m) => m.mountPath);
+      expect(new Set(mounts).size, cwd).toBe(mounts.length);
+      expect(mounts).toContain(cwd.replace(/\/$/, ""));
+    }
+  });
+
+  it("refuses a working directory it cannot mount, and calls the cluster for nothing", async () => {
+    for (const cwd of ["/", "relative/path", "/run/hos", "/run/hos/deeper", "/workspace/../run/hos"]) {
+      const { calls } = await podOf(ctx(), cwd);
+      expect(calls, cwd).toEqual([]);
+    }
+    const k = recordedKube({});
+    const r = await createKubernetesProvider({ fetchImpl: k.fetchImpl, pollMs: 0 }).exec(ctx(), lease, { command: "true", args: [], stdin: null, cwd: "/run/hos", env: {}, timeoutMs: 1000, signal: new AbortController().signal });
+    expect(r.startFailure).toContain("/run/hos");
+  });
+
+});
+
 /**
  * A browser is one pod from the browser image (D2), reached through its relay at the pod's own address. The
  * relay is asked through the same `fetchImpl` the cluster is, so one recording answers both.

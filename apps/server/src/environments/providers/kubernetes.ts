@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { posix } from "node:path";
 import type { EnvironmentConfigField, SandboxProviderCapabilities } from "@hindsight-os/shared";
 import { createRelayLauncher, type BrowserEndpoint, type BrowserLaunchOptions } from "../../services/browser-launcher";
 import type { LeasePolicy, ProviderContext, ProviderExecRequest, ProviderExecResult, ProviderLease, ProviderLeaseRef, ProviderProbe, SandboxProviderModule } from "../contract";
@@ -56,6 +57,16 @@ const SCRIPT_KEY = "script";
 const SCRIPT_FILE_MODE = 0o440;
 const scriptSecretName = (jobName: string): string => `${jobName}-script`;
 
+/** The pod label `deploy/kubernetes/agent-networkpolicy.yaml` selects. */
+const ROLE_LABEL = "hindsight-os/role";
+/** Every agent's pod runs as this uid and gid. The root filesystem is read-only, so these are the writable paths. */
+const AGENT_UID = 1000;
+const AGENT_HOME = "/home/hos";
+const AGENT_TMP = "/tmp";
+const WORK_SIZE_LIMIT = "10Gi";
+const HOME_SIZE_LIMIT = "2Gi";
+const TMP_SIZE_LIMIT = "4Gi";
+
 /** A `state.waiting.reason` that means the work will never begin, whatever the Job's status still says. */
 const BLOCKED_WAITING_REASONS = new Set(["ImagePullBackOff", "ErrImagePull", "InvalidImageName", "CreateContainerConfigError", "CreateContainerError"]);
 
@@ -89,7 +100,7 @@ export const KUBERNETES_CONFIG_FIELDS: EnvironmentConfigField[] = [
     derivedSecretKey: KUBERNETES_TOKEN_KEY,
     hint: "From kubectl create token, for a Service Account allowed to create Jobs and Secrets in that namespace.",
   },
-  { key: "image", label: "Image", kind: "text", required: true, default: DEFAULT_IMAGE, hint: "Needs sh and mkdir on its PATH, plus whatever the command itself needs." },
+  { key: "image", label: "Image", kind: "text", required: true, default: DEFAULT_IMAGE, hint: "Runs as uid 1000 with a read-only root. Needs sh and mkdir on its PATH, plus whatever the command itself needs." },
   { key: "imagePullSecrets", label: "Image pull secrets", kind: "stringList", required: false, hint: "Names of secrets that already exist in the namespace." },
   { key: "cpu", label: "CPU", kind: "text", required: false, default: DEFAULT_CPU, hint: "A Kubernetes quantity, asked for and capped at the same value." },
   { key: "memory", label: "Memory", kind: "text", required: false, default: DEFAULT_MEMORY, hint: "A Kubernetes quantity, asked for and capped at the same value." },
@@ -380,6 +391,12 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
    */
   function manifest(ctx: ProviderContext, settings: Settings, lease: ProviderLeaseRef, name: string, cwd: string, deadlineSeconds: number): Record<string, unknown> {
     const labels = labelsOf(ctx, lease);
+    // Kubernetes refuses two mounts at one path, so a working directory at the home directory or /tmp takes that volume's place.
+    const writable = [
+      { name: "work", path: cwd, sizeLimit: WORK_SIZE_LIMIT },
+      { name: "home", path: AGENT_HOME, sizeLimit: HOME_SIZE_LIMIT },
+      { name: "tmp", path: AGENT_TMP, sizeLimit: TMP_SIZE_LIMIT },
+    ].filter((volume, i) => i === 0 || volume.path !== cwd);
     return {
       apiVersion: "batch/v1",
       kind: "Job",
@@ -391,25 +408,36 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
         ttlSecondsAfterFinished: settings.ttlSeconds,
         activeDeadlineSeconds: deadlineSeconds,
         template: {
-          metadata: { labels },
+          metadata: { labels: { ...labels, [ROLE_LABEL]: "agent" } },
           spec: {
             restartPolicy: "Never",
             ...(settings.serviceAccountName === null ? {} : { serviceAccountName: settings.serviceAccountName }),
             ...(settings.imagePullSecrets.length === 0 ? {} : { imagePullSecrets: settings.imagePullSecrets.map((n) => ({ name: n })) }),
+            // These settings satisfy the `restricted` Pod Security Standard. No config field changes them.
+            automountServiceAccountToken: false,
+            enableServiceLinks: false,
+            securityContext: { runAsNonRoot: true, runAsUser: AGENT_UID, runAsGroup: AGENT_UID, fsGroup: AGENT_UID, seccompProfile: { type: "RuntimeDefault" } },
             // The Secret does not exist until the Job has a uid. The kubelet retries the mount until it exists.
-            volumes: [{ name: "script", secret: { secretName: scriptSecretName(name), defaultMode: SCRIPT_FILE_MODE } }],
+            volumes: [
+              { name: "script", secret: { secretName: scriptSecretName(name), defaultMode: SCRIPT_FILE_MODE } },
+              ...writable.map((volume) => ({ name: volume.name, emptyDir: { sizeLimit: volume.sizeLimit } })),
+            ],
             containers: [
               {
                 name: CONTAINER_NAME,
                 image: settings.image,
                 command: ["sh", `${SCRIPT_DIR}/${SCRIPT_KEY}`],
-                volumeMounts: [{ name: "script", mountPath: SCRIPT_DIR, readOnly: true }],
+                securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } },
+                volumeMounts: [{ name: "script", mountPath: SCRIPT_DIR, readOnly: true }, ...writable.map((volume) => ({ name: volume.name, mountPath: volume.path }))],
                 // Both, deliberately. The kubelet creates `workingDir`, and the script's `mkdir -p` does not
                 // depend on that being true of every runtime — and the default image has no /workspace at all.
                 workingDir: cwd,
                 // No secret value goes here: `kubectl describe pod` prints a container's env. The script in the
                 // Secret carries the command's environment, as `exec env K=V`.
-                env: [],
+                env: [
+                  { name: "HOME", value: AGENT_HOME },
+                  { name: "TMPDIR", value: AGENT_TMP },
+                ],
                 resources: { requests: { cpu: settings.cpu, memory: settings.memory }, limits: { cpu: settings.cpu, memory: settings.memory } },
               },
             ],
@@ -484,7 +512,12 @@ export function createKubernetesProvider(deps: { fetchImpl?: KubeFetch | undefin
     if (settings.baseUrl === "") return nothing("No API server URL is configured for this cluster.");
     if (tokenOf(ctx) === null) return nothing("No Service Account token is available for this cluster.");
 
-    const cwd = request.cwd === "" ? KUBERNETES_REMOTE_CWD : request.cwd;
+    const asked = request.cwd === "" ? KUBERNETES_REMOTE_CWD : request.cwd;
+    const cwd = asked === "/" ? asked : posix.normalize(asked).replace(/\/$/, "");
+    // The working directory is a mount. Kubernetes cannot mount at the root, and a mount at the script's directory hides the script.
+    if (!cwd.startsWith("/") || cwd === "/" || cwd === SCRIPT_DIR || cwd.startsWith(`${SCRIPT_DIR}/`)) {
+      return nothing(`The working directory ${asked} cannot be used. It must be an absolute path below the root and outside ${SCRIPT_DIR}.`);
+    }
     const script = buildRemoteScript({
       command: request.command,
       args: request.args,
