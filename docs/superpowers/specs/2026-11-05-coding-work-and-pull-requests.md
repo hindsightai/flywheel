@@ -101,6 +101,9 @@ script passes against the real CLI.
 
 ## 5. The clone
 
+**One clone for each work product.** Each stage opens a new task (`work-products.ts:145-191`). So the clone, the branch and the
+pull request belong to the work product, and a later task finds them. A task with a repository and no work product is refused.
+
 **Why a clone and not a worktree.** A worktree keeps its refs outside the task's directory, which breaks a harness that can
 write only inside its roots.
 
@@ -113,18 +116,19 @@ claim the ability until this passes on Linux, where it uses a different sandbox.
 
 ```
 <instance>/repos/<organization>/<owner>/<name>.git           the mirror
-<instance>/workspaces/<organization>/<task>/repo             the task's files
-<instance>/workspaces/<organization>/<task>/git              the task's git directory
+<instance>/workspaces/<organization>/wp-<work product>/repo   the files
+<instance>/workspaces/<organization>/wp-<work product>/git    the git directory
 ```
 
 **Prepare.** The executor prepares the clone before `adapter.execute`, when the task names a repository and the agent has
 `codeAccess`.
 
-1. It updates the mirror under a lock.
+1. It updates the mirror under a lock. An agent's shell can write the mirror's config, and an `insteadOf` there sends a token to any
+   address (tested). So the token goes only to a new bare repository, and the mirror then fetches from that repository with no token.
 2. With no clone yet, it runs `git clone --no-hardlinks --single-branch --separate-git-dir=<task>/git <mirror> <task>/repo`,
-   so the task does not see the branches of other tasks. It then checks out `hos/<identifier>` in lower case, from the
-   remote if that branch exists.
-3. With a clone already there, it fetches into the clone and leaves the files as they are, because the last run may have
+   so the clone does not see other branches. It then checks out `hos/wp-<last 12 of the id>`, from the remote if that branch
+   exists. A marker file is written last, so a prepare that stopped halfway starts again.
+3. With the marker there, it fetches into the clone and leaves the files as they are, because the last run may have
    left work in them.
 4. It sets the clone's push address to an invalid value, so a plain `git push` fails with a clear error.
 5. It sets `defaultCwd` to `<task>/repo`.
@@ -156,16 +160,18 @@ The server does this, under the mirror's lock:
    `spawn.ts:70` decodes output as UTF-8. So the server reads the file as bytes, on the `local` driver.
 3. Makes a new temporary bare repository that borrows the mirror's objects through `objects/info/alternates`. It fetches
    the bundle there as `+refs/heads/hos/<identifier>`.
-4. Mints a token limited to the one repository, and pushes that one branch to the explicit URL, with hooks off. The push uses
-   `--force-with-lease` against the last commit the server pushed, so an agent's amend works, and a person's commit on that
-   branch is never lost. A lease failure tells the agent to fetch again.
-5. Deletes the temporary repository, and opens the pull request as a draft, or updates the one the task has.
-6. Stores the pull request on the work product, and returns its URL and number.
+4. Reads the branch's tip. A tip that is neither the last commit the server pushed nor in the agent's history is somebody else's
+   commit, such as GitHub's "Update branch" button. The tool then tells the agent to fetch it and put its commits on top.
+5. Mints a token limited to the one repository, and pushes that one branch to the explicit URL, with hooks off, using
+   `--force-with-lease` against that tip. So an agent's amend works, and a person's commit is never lost.
+6. Stores the pushed commit at once, before it calls GitHub again, so a failed call does not lose it. Deletes the temporary
+   repository, clears the old preview, and opens the pull request as a draft or updates the one the work product has.
+7. Returns the URL and the number.
 
 **Why the server pushes, and from a new directory.** Tested: from the clone, the agent can write to the mirror, and a
 `hooks/pre-push` placed in the mirror runs when the mirror pushes. Pushing from either directory with a token would hand the
 token to whatever they hold. The temporary repository reads the mirror's objects and nothing else from it: no config and no
-hooks. Only the mirror's fetch and the bundle run near agent-written files, and neither step has the token.
+hooks. The bundle step runs in the clone and the mirror's own fetch runs in the mirror, and neither has the token.
 
 **What this gives.** A working agent has no token and no way to merge, and it can push only its own branch. Section 9 says
 what this does not stop.
@@ -221,11 +227,13 @@ smallest change, run its build and checks, open the pull request, then answer th
 | Preview | engineer | The page is built on a draft pull request, and the person looks at the finished page. |
 | In pull request | engineer | The person approved the page. The pull request waits for a merge. It has a new flag, `advancedByServer`. |
 
-**The preview.** The server reads the GitHub deployments of the pull request's head commit, and it takes `environment_url`
+**The preview.** A push clears the old preview, so a person never sees the old page. The server reads the GitHub deployments of the pull request's head commit, and it takes `environment_url`
 from the latest successful status. This works with any host that records deployments, such as Vercel and Netlify. The preview
 link is that URL plus `previewPath`. It opens in a new tab, because a host can refuse to be embedded, as Vercel does here.
 
-A site whose host records no deployment gets no preview. The approval request then says so and links to the pull request.
+A head with no deployment yet counts as building. After 15 minutes, a repository that never had a deployment counts as having no
+preview, and the approval request says so and links to the pull request. A repository that has had one stays building, and the task
+says the preview did not build.
 Screenshots from the agent could fill this gap later, and they are not in this design.
 
 **The rules.**
@@ -234,12 +242,15 @@ Screenshots from the agent could fill this gap later, and they are not in this d
    done that moves into a stage with `advancedByServer`. So Preview's done raises the same `approve` request as today, and the
    same send-back works. A Review done no longer raises it.
 2. **A done on Preview needs a pull request.** The server refuses that done unless the head commit is pushed, and the preview is
-   ready or the host records no deployment.
-3. **Only the merge leaves In pull request forward.** Every agent's `update_task` done and `move_work_product` toward Published is
-   refused. Only the server moves it, and no timer does. `sendOutOverdue` can approve Preview after `publishAfterHours`, as
+   ready or counts as none. An agent cannot skip this with `move_work_product`: its forward move into a stage with
+   `advancedByServer` is refused.
+3. **Only the merge leaves In pull request forward.** An agent's `update_task` done is refused before any hold can open, and
+   `move_work_product` toward Published is refused for everybody. Only the server moves it, and no timer does. A move back to an
+   earlier stage is allowed. `sendOutOverdue` can approve Preview after `publishAfterHours`, as
    it can approve any hold today. That moves the page only as far as In pull request, and a person must still merge.
-4. **The wait is a state.** While a preview builds or a person reviews, the engineer's task waits with `waitingOn`, so the run
-   does not end as `no_progress` (`executor.ts:117-124`).
+4. **The wait is a state.** While a preview builds or a person reviews, the engineer's task waits with `waitingOn`. A run that opened
+   a pull request has made progress, so it does not end as `no_progress` (`executor.ts:117-124`), and the executor sends no
+   continuation. The In pull request task opens as waiting, with no wake.
 
 **The path of a page.**
 
@@ -247,7 +258,8 @@ Screenshots from the agent could fill this gap later, and they are not in this d
 2. The engineer changes the clone, runs the checks and calls `open_pull_request`. One page goes in one pull request.
 3. The host builds the preview. The poll sees it and wakes the engineer, who marks Preview done.
 4. The hold raises the approval. The request and the review page link to the finished page.
-5. **If the person asks for a change,** the send-back wakes the engineer on the same task. The engineer commits and calls
+5. **If the person asks for a change,** the same task returns to `todo` and wakes the engineer. A send-back must not cancel it or
+   move to Review, which is what `sendBackWithin` does today. The engineer commits and calls
    `open_pull_request` again, and the preview updates. A change to the words themselves may send the work product back to Draft,
    through `move_work_product`, as a send-back does today.
 6. **If the person approves,** the server marks the pull request ready for review, and the work product moves to In pull request.
@@ -267,7 +279,8 @@ only makes the poll run sooner: `handleGithubRequest` skips `conversationFor`, a
 path's filters: no bots, and linked people only (`chat-channels.ts:950-985`). It keeps a record of comments it has seen, marks
 comment text as untrusted through `sourceTrust`, and stops waking after 3 failed checks in a row on one commit.
 
-**Memory.** Review comments and the send-backs go to memory as the engineer's results. This is the reason to keep the work
+**Memory.** Review comments and the send-backs go to memory as the engineer's results, and the merge runs the same look-back as a
+send-out today. This is the reason to keep the work
 in the product: the agent should not repeat a fault a reviewer named once.
 
 ## 9. Security
@@ -324,7 +337,8 @@ request can change those files, so a reviewer must read such a change.
 - Preview: the URL comes from the head commit's latest successful deployment, an older commit's preview is never shown, and a
   host with no deployment gives a request that says so.
 - Filters: a bot's comment, a stranger's comment and a comment already seen wake nobody.
-- Tokens: each mint names one repository. No token appears in a log, an event or the environment of a run.
+- Keys: a later task on the work product reuses the clone, the branch and the pull request.
+- Tokens: a mirror with a planted `insteadOf` receives no token. Each mint names one repository. No token appears in a log, an event or the environment of a run.
 - Flow: the `fake` adapter takes a work product from Review to Published in the server harness.
 - A walk: the test in section 1, with a real repository, as the last step.
 

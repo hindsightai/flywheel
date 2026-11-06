@@ -14,6 +14,8 @@ One plan. Eleven specs. Three mocks. Everything else is in `archive/`.
 | `specs/2026-10-30-battlecards-hotsauce-vs-paperclip.md` | Run two and its section 11. The archived plan `2026-10-30-a-team-that-runs-on-day-one.md` acted on it. |
 | `specs/2026-10-30-paperclip-vs-hotsauce-one-job.md` | The earlier walk. Defects D1 to D15, all landed by the archived mocks plan. |
 | `specs/2026-11-04-setup-from-an-assistant.md` | `GET /setup.md` and "Copy setup prompt": how an assistant such as Claude Code sets up a team through the API. |
+| `specs/2026-11-05-coding-work-and-pull-requests.md` | Coding work: a clone for each work product, a push by the server, a preview the person approves, and a merge that publishes. |
+| `plans/2026-11-05-coding-work-and-pull-requests.md` | The plan for that spec. Not started. |
 | `specs/2026-10-28-the-ux-we-are-building.md` | The rules. Section 6 must hold. |
 | `specs/2026-10-28-the-solution-catalog.md` | What a catalog entry contains. |
 | `specs/mocks/day-zero.html` | Setup, six screens. |
