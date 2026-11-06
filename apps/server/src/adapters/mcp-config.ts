@@ -15,10 +15,10 @@ export interface McpServerSpec {
 
 /**
  * The stdio MCP server the harnesses load; absolute paths so it works from any cwd. With HOS_AGENT_MCP_BIN set (an
- * installed build, P1's installer) the binary runs directly; otherwise the workspace's .mjs is run through tsx.
+ * installed build) Node runs that bundle, because the file has no execute bit; otherwise Node runs the workspace's .mjs.
  */
 export function agentMcpSpec(env: Record<string, string>, bin?: string | undefined): McpServerSpec {
-  if (bin) return { name: AGENT_MCP_SERVER_NAME, command: bin, args: [], env };
+  if (bin) return { name: AGENT_MCP_SERVER_NAME, command: process.execPath, args: [bin], env };
   const mjs = fileURLToPath(new URL("../../../../packages/agent-mcp/bin/hos-agent-mcp.mjs", import.meta.url));
   return { name: AGENT_MCP_SERVER_NAME, command: process.execPath, args: [mjs], env };
 }

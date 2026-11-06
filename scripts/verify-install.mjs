@@ -72,6 +72,32 @@ function installFromTarball(packDir, installDir) {
   return join(installDir, "node_modules/hindsight-os/dist/index.js");
 }
 
+/** A harness starts the agents' tools the way the server's `agentMcpSpec` says: Node runs the bundle. This asks it to answer `initialize`. */
+function assertAgentToolsStart(bundle) {
+  const request = { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "verify-install", version: "0" } } };
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [bundle], {
+      env: { ...process.env, HOS_API_URL: "http://127.0.0.1:9", HOS_API_KEY: "verify", HOS_COMPANY_ID: "verify", HOS_AGENT_ID: "verify", HOS_AGENT_CLAIMS: "" },
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    let out = "";
+    let err = "";
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      reject(new Error(`the agents' tool server did not answer initialize: ${err.slice(0, 500)}`));
+    }, 15_000);
+    child.stderr.on("data", (chunk) => (err += chunk));
+    child.stdout.on("data", (chunk) => {
+      out += chunk;
+      if (!out.includes('"serverInfo"')) return;
+      clearTimeout(timer);
+      child.kill("SIGTERM");
+      resolve();
+    });
+    child.stdin.write(`${JSON.stringify(request)}\n`);
+  });
+}
+
 async function api(port, method, path, body) {
   const res = await fetch(`http://127.0.0.1:${port}${path}`, {
     method,
@@ -155,6 +181,10 @@ async function main() {
     const page = await fetch(webUrl, { redirect: "manual" });
     if (page.status >= 400) throw new Error(`the web app answered ${page.status} at ${webUrl}`);
     say(`the web app answers at ${webUrl} (${page.status})`);
+
+    say("the agents' tool server, as a harness starts it");
+    await assertAgentToolsStart(join(dirname(cli), "agent-mcp.js"));
+    say("ok: the tool server answered");
 
     say("a company, an agent, and one task");
     const company = await api(port, "POST", "/api/v1/companies", { name: "Verify Co", slug: "verify-co" });
