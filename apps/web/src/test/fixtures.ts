@@ -35,7 +35,7 @@ import type {
   MeResponse,
   OrgChart,
   Overview,
-  OverviewSeries,
+  OverviewTeam,
   Project,
   Run,
   RunEvent,
@@ -444,39 +444,67 @@ export function inbox(overrides: Partial<Inbox> = {}): Inbox {
   };
 }
 
-export function overview(overrides: Partial<Overview> = {}): Overview {
+export const overviewTeamIds = {
+  seo: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a01",
+  video: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a02",
+  support: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a03",
+};
+
+/** One team row of the overview: two items wait, and the main measure has three readings. */
+export function overviewTeam(overrides: Partial<OverviewTeam> = {}): OverviewTeam {
   return {
-    agentsByStatus: { active: 2, paused: 0, retired: 1, pending_approval: 0 },
-    tasksByStatus: { triage: 1, backlog: 0, todo: 2, in_progress: 1, in_review: 1, blocked: 0, done: 3, cancelled: 0 },
-    awaitingYou: 4,
-    recentActivity: [
-      { activity: activity({ id: ids.activity2, kind: "commented", data: { commentId: ids.comment }, createdAt: "2026-10-18T12:30:00.000Z" }), task: taskSummary(task()) },
-      { activity: activity(), task: taskSummary(task()) },
-    ],
-    running: 1,
-    errored: 0,
-    pendingApprovals: 1,
+    id: overviewTeamIds.seo,
+    slug: "seo-team",
+    name: "SEO team",
+    status: "working",
+    waitingCount: 2,
+    oldestWaitingSince: "2026-10-17T12:00:00.000Z",
+    mainMeasure: {
+      id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b01",
+      businessFunctionId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8c01",
+      businessFunctionName: "SEO content",
+      name: "Clicks from search",
+      unit: "count",
+      latest: { value: 1412, readAt: "2026-10-18T23:59:59.000Z" },
+      previous: { value: 1190, readAt: "2026-10-17T23:59:59.000Z" },
+      trend: [
+        { value: 1000, readAt: "2026-10-11T23:59:59.000Z" },
+        { value: 1190, readAt: "2026-10-17T23:59:59.000Z" },
+        { value: 1412, readAt: "2026-10-18T23:59:59.000Z" },
+      ],
+    },
     spendMonthCents: 1234,
     unpricedRunsMonth: 0,
     includedRunsMonth: 0,
-    budgetMonthCents: null,
-    recentRuns: [liveRunItem(), { run: run(), agent: { id: ids.writer, name: "Wren Ito", slug: "writer" }, task: taskSummary(task({ status: "done" })) }],
-    moreRuns: 7,
     ...overrides,
   };
 }
 
-/** Three days, the last one busy. */
-export function overviewSeries(): OverviewSeries {
-  const zero = { triage: 0, backlog: 0, todo: 0, in_progress: 0, in_review: 0, blocked: 0, done: 0, cancelled: 0 };
+/** Three teams: one with work waiting, one whose measure has no reading, and one with no measure. */
+export function overview(overrides: Partial<Overview> = {}): Overview {
+  const seo = overviewTeam();
   return {
-    days: [
-      { date: "2026-10-21", runs: { completed: 2, failed: 1, cancelled: 0 }, tasks: { ...zero, done: 1 }, successRate: 2 / 3 },
-      { date: "2026-10-22", runs: { completed: 0, failed: 0, cancelled: 0 }, tasks: zero, successRate: null },
-      { date: "2026-10-23", runs: { completed: 4, failed: 0, cancelled: 1 }, tasks: { ...zero, todo: 2, in_progress: 1 }, successRate: 1 },
+    waitingCount: 3,
+    oldestWaitingSince: seo.oldestWaitingSince,
+    teams: [
+      seo,
+      overviewTeam({
+        id: overviewTeamIds.support,
+        slug: "support-team",
+        name: "Support team",
+        status: "idle",
+        waitingCount: 0,
+        oldestWaitingSince: null,
+        mainMeasure: { ...seo.mainMeasure!, id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b02", businessFunctionName: "Support queue", name: "Tickets closed", latest: null, previous: null, trend: [] },
+        spendMonthCents: 0,
+        includedRunsMonth: 12,
+      }),
+      overviewTeam({ id: overviewTeamIds.video, slug: "video-team", name: "Video team", status: "setting_up", waitingCount: 0, oldestWaitingSince: null, mainMeasure: null, spendMonthCents: 0 }),
     ],
+    ...overrides,
   };
 }
+
 
 // ---- P2: runtime ----
 
@@ -633,7 +661,10 @@ export function activityHub(overrides: Partial<ActivityHub> = {}): ActivityHub {
   return {
     runs: [run({ id: ids.run2, status: "failed", failureCode: "provider_quota", outcome: "failed", effects: null, costCents: null, billedCents: null, createdAt: "2026-10-19T11:00:00.000Z" }), run()],
     today: { runs: 3, costCents: 5, failed: 1 },
-    feed: overview().recentActivity,
+    feed: [
+      { activity: activity({ id: ids.activity2, kind: "commented", data: { commentId: ids.comment }, createdAt: "2026-10-18T12:30:00.000Z" }), task: taskSummary(task()) },
+      { activity: activity(), task: taskSummary(task()) },
+    ],
     ...overrides,
   };
 }

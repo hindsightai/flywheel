@@ -22,6 +22,13 @@ export function formatDay(iso: string): string {
   return dayOnly.format(new Date(iso));
 }
 
+/** The month and the day of an instant, in the reader's clock. "Oct 28". */
+const monthDay = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
+
+export function formatMonthDay(iso: string): string {
+  return monthDay.format(new Date(iso));
+}
+
 /** The clock time alone, for a list of things that all happened today. "10:01 AM". */
 const timeOnly = new Intl.DateTimeFormat("en-US", { timeStyle: "short" });
 

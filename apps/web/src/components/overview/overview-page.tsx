@@ -1,53 +1,45 @@
 "use client";
 
-import { useState } from "react";
-import { Activity, Bot, Coins, Gavel, ListChecks, Plus, UserPlus } from "lucide-react";
+import { ChevronRight, Network } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { Overview } from "@hindsight-os/shared";
-import { Button, Identity, RelativeTime, SectionLabel, StatTile } from "@hindsight-os/ui";
+import type { OverviewMeasure, OverviewReading, OverviewTeam } from "@hindsight-os/shared";
+import { cn, SectionLabel } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
-import { useAgents } from "@/lib/api/agents";
+import { useWaiting } from "@/lib/api/teams";
 import { useOverview } from "@/lib/api/overview";
-import { formatMoney } from "@/lib/format";
-import { ActivityLine, useProjectKeys } from "@/components/activity-line";
-import { useActorLabel } from "@/components/actor-chip";
-import { HireAgentDialog } from "@/components/agents/hire-agent-dialog";
+import { formatDay, formatMeasureValue, formatMoney, formatMonthDay } from "@/lib/format";
+import { useTeamWork } from "@/lib/team-work";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
-import { WaysToDoBetter } from "@/components/improvements/ways-to-do-better";
-import { AgentStrip } from "@/components/overview/agent-strip";
-import { OverviewCharts } from "@/components/overview/overview-charts";
-import { RecentTasks } from "@/components/overview/recent-tasks";
+import { catalogHref, companyHref, teamHref } from "@/components/nav-items";
 import { CardSkeleton } from "@/components/page-skeleton";
-import { NewTaskDialog } from "@/components/tasks/new-task-dialog";
+import { ageText, NextAction, waitingRows } from "@/components/teams/next-action";
 
 /**
- * P9 W3, top to bottom: the company moving (the latest runs), four tiles each with the line under it that says
- * what the number is made of, three fourteen-day charts, then the activity feed beside the tasks that moved last.
+ * The organization overview: what needs the person, and whether each team moves.
+ *
+ * The brief of 2026-11-07 sets the order. The top band holds the organization's Waiting on you total, the oldest
+ * wait and the same Next for you as Home. Under it is one row per team: its status, its waiting count, its main
+ * measure with the change and a trend line, its spend this month, and a link to open it. Runs and activity are in
+ * Audit, so one link goes there.
  */
 export function OverviewPage() {
   const company = useCompany();
   const t = useTranslations("overview");
   const overview = useOverview(company.id);
-  const projectKeys = useProjectKeys(company.id);
-  const agents = useAgents(company.id);
-  const actorLabel = useActorLabel(company.id);
-  const [hireOpen, setHireOpen] = useState(false);
-  const [taskOpen, setTaskOpen] = useState(false);
 
   if (overview.isPending) {
     return (
       <PageContainer>
         <PageHeader title={t("title")} />
-        <div className="grid gap-4 md:grid-cols-4">
-          <CardSkeleton className="h-[86px]" />
-          <CardSkeleton className="h-[86px]" />
-          <CardSkeleton className="h-[86px]" />
-          <CardSkeleton className="h-[86px]" />
+        <CardSkeleton className="h-[120px]" />
+        <div className="flex flex-col gap-2">
+          <CardSkeleton className="h-[76px]" />
+          <CardSkeleton className="h-[76px]" />
+          <CardSkeleton className="h-[76px]" />
         </div>
-        <CardSkeleton />
       </PageContainer>
     );
   }
@@ -60,133 +52,230 @@ export function OverviewPage() {
     );
   }
   const data = overview.data;
-  const tasksHref = `/c/${company.slug}/tasks`;
-  const enabled = data.agentsByStatus.active + data.agentsByStatus.paused;
 
   return (
     <PageContainer>
       <PageHeader title={t("title")} />
-      <AgentStrip runs={data.recentRuns} more={data.moreRuns} slug={company.slug} companyId={company.id} />
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        <StatTile label={t("agentsEnabled")} value={enabled} sub={t("agentsSub", { running: data.running, paused: data.agentsByStatus.paused, errors: data.errored })} icon={<Bot />} />
-        {/*
-         * Work in hand, not work in one status.
-         *
-         * The tile counted `in_progress` alone and read "Tasks in progress 0" while four agent cards directly
-         * above it said "Finished now" and "Finished 2m ago". Work sitting in review is work, and on a company
-         * here most of it is: the board read In progress 0, In review 1 when the whole company was moving.
-         */}
-        <StatTile
-          label={t("tasksInProgress")}
-          value={data.tasksByStatus.in_progress + data.tasksByStatus.in_review + data.tasksByStatus.blocked}
-          sub={t("tasksSub", { inProgress: data.tasksByStatus.in_progress, review: data.tasksByStatus.in_review, blocked: data.tasksByStatus.blocked })}
-          icon={<ListChecks />}
-          iconBadgeClassName="bg-info/10 text-info-text"
-        />
-        {/*
-          A number that leaves things out says how many. "Month spend $70.16 of $2,500.00" counted 26 Claude runs
-          and silently left out 153 Codex ones, so the tile read as a full account of a month it had not seen.
-
-          A zero says why it is zero. The operator pays one subscription price, so a run on it adds nothing to the
-          figure, and "$0.00" beside 565 runs reads as a broken tile. The sub-line names the plan and the count.
-          The unpriced warning still comes first, because a figure that leaves runs out is the more urgent fact.
-        */}
-        <StatTile
-          label={t("monthSpend")}
-          value={formatMoney(data.spendMonthCents)}
-          sub={data.unpricedRunsMonth > 0 ? t("unpricedRuns", { count: data.unpricedRunsMonth }) : data.includedRunsMonth > 0 ? t("includedRuns", { count: data.includedRunsMonth }) : data.budgetMonthCents === null ? t("unlimited") : t("ofBudget", { budget: formatMoney(data.budgetMonthCents) })}
-          icon={<Coins />}
-          iconBadgeClassName={data.unpricedRunsMonth > 0 ? "bg-warning/10 text-warning-text" : "bg-success/10 text-success-text"}
-        />
-        <StatTile label={t("pendingApprovals")} value={data.pendingApprovals} sub={t("approvalsSub")} icon={<Gavel />} iconBadgeClassName="bg-warning/10 text-warning-text" />
-      </div>
-      {/* Part 1: the ways to do better of every function. They never count in Waiting on you. */}
-      <WaysToDoBetter />
-      <OverviewCharts companyId={company.id} createdAt={company.createdAt} />
-      <div className="grid gap-6 lg:grid-cols-2">
-        <section className="flex flex-col gap-3" aria-labelledby="overview-activity">
-          <SectionLabel id="overview-activity" action={<Link href={`/c/${company.slug}/audit`} className="text-muted-foreground hover:text-foreground hover:underline">{t("allActivity")}</Link>}>
-            {t("activity")}
-          </SectionLabel>
-          {data.recentActivity.length === 0 ? (
-            <EmptyState
-              icon={Activity}
-              title={t("noActivity")}
-              description={t("noActivityHint")}
-              action={
-                <div className="flex flex-wrap justify-center gap-2">
-                  <Button onClick={() => setHireOpen(true)}>
-                    <UserPlus />
-                    {t("hireAgent")}
-                  </Button>
-                  <Button variant="outline" onClick={() => setTaskOpen(true)}>
-                    <Plus />
-                    {t("createTask")}
-                  </Button>
-                </div>
-              }
-            />
-          ) : (
-            <ul aria-labelledby="overview-activity" className="flex flex-col overflow-hidden rounded-lg border border-border bg-card">
-              {foldActivity(data.recentActivity).slice(0, 10).map(({ item: { activity, task }, count }) => {
-                const actorName = actorLabel(activity.actor);
-                if (count > 1) {
-                  return (
-                    <li key={activity.id} className="flex items-start gap-3 border-b border-border/40 px-3 py-2.5 last:border-b-0">
-                      {activity.actor?.kind === "agent" && actorName ? <Identity id={activity.actor.id} name={actorName} size="xs" className="mt-0.5" /> : <span className="mt-0.5 size-5 shrink-0" aria-hidden />}
-                      <p className="min-w-0 flex-1 text-[13px] text-muted-foreground">
-                        <span className="font-medium text-foreground">{actorName}</span> · {t(activity.kind === "commented" ? "folded.comments" : "folded.updates", { count })}{" "}
-                        <Link href={`${tasksHref}/${task.identifier}`} className="font-mono text-[12px] hover:underline">
-                          {task.identifier}
-                        </Link>
-                      </p>
-                      <RelativeTime at={activity.createdAt} className="shrink-0 text-[11px] text-muted-foreground" />
-                    </li>
-                  );
-                }
-                return (
-                  <li key={activity.id} className="flex items-start gap-3 border-b border-border/40 px-3 py-2.5 last:border-b-0">
-                    {activity.actor?.kind === "agent" && actorName ? <Identity id={activity.actor.id} name={actorName} size="xs" className="mt-0.5" /> : <span className="mt-0.5 size-5 shrink-0" aria-hidden />}
-                    <div className="min-w-0 flex-1 text-[13px]">
-                      <ActivityLine activity={activity} companyId={company.id} projectKeys={projectKeys} time="none" />
-                    </div>
-                    <Link href={`${tasksHref}/${task.identifier}`} className="shrink-0 font-mono text-[11px] text-muted-foreground hover:underline">
-                      {task.identifier}
-                    </Link>
-                    <RelativeTime at={activity.createdAt} className="shrink-0 text-[11px] text-muted-foreground" />
-                  </li>
-                );
-              })}
+      <WaitingBand count={data.waitingCount} oldestSince={data.oldestWaitingSince} />
+      <section aria-labelledby="overview-teams" className="flex flex-col gap-3">
+        <SectionLabel
+          id="overview-teams"
+          count={data.teams.length}
+          action={
+            <Link href={companyHref(company.slug, "audit")} className="text-muted-foreground hover:text-foreground hover:underline">
+              {t("allActivity")}
+            </Link>
+          }
+        >
+          {t("teamsHeading")}
+        </SectionLabel>
+        {data.teams.length === 0 ? (
+          <EmptyState
+            icon={Network}
+            title={t("noTeams")}
+            description={t("noTeamsHint")}
+            action={
+              <Link href={catalogHref(company.slug)} className="text-[13px] font-medium text-primary hover:underline">
+                {t("openCatalog")}
+              </Link>
+            }
+          />
+        ) : (
+          <div className="overflow-hidden rounded-lg border border-border bg-card">
+            {/* The column names, for a sighted reader on a wide screen. Each cell carries its own words for a screen reader. */}
+            <div aria-hidden className="hidden grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)_minmax(0,1.7fr)_minmax(0,0.9fr)_auto] gap-4 border-b border-border px-4 py-2 text-[11px] font-semibold uppercase tracking-[0.09em] text-muted-foreground md:grid">
+              <span>{t("columns.team")}</span>
+              <span>{t("columns.waiting")}</span>
+              <span>{t("columns.measure")}</span>
+              <span>{t("columns.spend")}</span>
+              <span className="w-[92px]" />
+            </div>
+            <ul aria-label={t("teamsHeading")} className="flex flex-col">
+              {data.teams.map((team) => (
+                <TeamRow key={team.id} slug={company.slug} team={team} />
+              ))}
             </ul>
-          )}
-        </section>
-        <RecentTasks companyId={company.id} slug={company.slug} />
-      </div>
-      <HireAgentDialog open={hireOpen} onOpenChange={setHireOpen} companyId={company.id} candidates={agents.data ?? []} />
-      <NewTaskDialog open={taskOpen} onOpenChange={setTaskOpen} companyId={company.id} />
+          </div>
+        )}
+      </section>
     </PageContainer>
   );
 }
 
-type FeedItem = Overview["recentActivity"][number];
+/** The top band: the organization's Waiting on you total, the oldest wait, and the one thing to do next. */
+function WaitingBand({ count, oldestSince }: { count: number; oldestSince: string | null }) {
+  const company = useCompany();
+  const t = useTranslations("overview");
+  const tt = useTranslations("teams");
+  const queue = useWaiting(company.id);
+  const { tasks } = useTeamWork(company.id);
+  const rows = waitingRows(queue.data?.groups ?? []);
+  const first = rows[0];
+  const toApprove = rows.filter((row) => row.kind === "request" && row.request.verb === "approve").length;
+  // The sub-line splits the total by verb once the queue is in. Until then it says the oldest wait alone.
+  const sub =
+    count === 0 || oldestSince === null
+      ? tt("waitingNone")
+      : rows.length > 0
+        ? tt("waitingSub", { approve: toApprove, answer: rows.length - toApprove, age: ageText(tt, oldestSince) })
+        : t("waitingOldest", { age: ageText(tt, oldestSince) });
+  const workProduct = first?.kind === "request" ? (tasks.find((item) => item.id === first.request.taskId)?.workProduct ?? null) : null;
+  const waitingPath = companyHref(company.slug, "waiting");
+
+  return (
+    <section aria-labelledby="overview-waiting" className="flex flex-col gap-4 rounded-lg border border-border bg-card p-5">
+      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
+        <div className="min-w-0">
+          <h2 id="overview-waiting" className="text-[13px] font-semibold text-muted-foreground">
+            {t("waitingHeading")}
+          </h2>
+          <p className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <span className={cn("text-[32px] font-semibold leading-none tracking-[-0.02em] tabular-nums", count > 0 ? "text-warning-text" : "text-foreground")}>{count}</span>
+            <span className="text-[13px] text-muted-foreground">{sub}</span>
+          </p>
+        </div>
+        <Link href={waitingPath} className="text-[13px] font-medium text-primary hover:underline">
+          {t("openWaiting")}
+        </Link>
+      </div>
+      {count > 0 && first ? <NextAction slug={company.slug} moreHref={waitingPath} row={first} workProduct={workProduct} more={rows.length - 1} /> : null}
+    </section>
+  );
+}
 
 /**
- * P26: consecutive rows by one actor, of one kind, on one task fold into one row with a count.
- *
- * Ten rows of "Writer commented" on one task said one thing ten times. The newest row of a run stands for it.
+ * One team. The whole row opens the team, through the team's name link. The waiting count is a link of its own,
+ * above the row's link, so a click on it opens the team's Waiting on you.
  */
-export function foldActivity(items: readonly FeedItem[]): { item: FeedItem; count: number }[] {
-  const out: { item: FeedItem; count: number }[] = [];
-  for (const item of items) {
-    const last = out[out.length - 1];
-    const same =
-      last !== undefined &&
-      last.item.task.id === item.task.id &&
-      last.item.activity.kind === item.activity.kind &&
-      last.item.activity.actor?.kind === item.activity.actor?.kind &&
-      last.item.activity.actor?.id === item.activity.actor?.id;
-    if (same) last.count += 1;
-    else out.push({ item, count: 1 });
+function TeamRow({ slug, team }: { slug: string; team: OverviewTeam }) {
+  const t = useTranslations("overview");
+  const label = (text: string) => <span className="text-[11px] font-semibold uppercase tracking-[0.09em] text-muted-foreground md:sr-only">{text}</span>;
+  return (
+    <li className="relative grid grid-cols-1 gap-3 border-b border-border px-4 py-3.5 last:border-b-0 hover:bg-muted/40 has-[a[data-row-link]:focus-visible]:bg-muted/40 sm:grid-cols-2 md:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)_minmax(0,1.7fr)_minmax(0,0.9fr)_auto] md:items-center md:gap-4">
+      <div className="min-w-0 sm:col-span-2 md:col-span-1">
+        <Link
+          href={teamHref(slug, team.slug)}
+          data-row-link
+          aria-label={t("openTeamName", { team: team.name })}
+          className="break-words text-[14px] font-semibold text-foreground outline-none after:absolute after:inset-0 after:rounded-[inherit] focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring hover:underline"
+        >
+          {team.name}
+        </Link>
+        <p className="mt-0.5 flex items-center gap-1.5 text-[12px] text-muted-foreground">
+          <span aria-hidden className={cn("inline-block size-1.5 rounded-full", team.status === "working" ? "bg-success" : team.status === "paused" ? "bg-warning" : "bg-muted-foreground")} />
+          {t(`status.${team.status}`)}
+        </p>
+      </div>
+      <div className="min-w-0">
+        {label(t("columns.waiting"))}
+        {team.waitingCount > 0 ? (
+          <Link
+            href={teamHref(slug, team.slug, "waiting")}
+            aria-label={t("teamWaitingName", { count: team.waitingCount, team: team.name })}
+            className="relative z-10 block w-fit rounded-sm text-[13px] font-medium text-warning-text hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <span className="tabular-nums">{t("teamWaiting", { count: team.waitingCount })}</span>
+          </Link>
+        ) : (
+          <p className="text-[13px] text-muted-foreground">{t("nothingWaits")}</p>
+        )}
+      </div>
+      <div className="min-w-0 sm:col-span-2 md:col-span-1">
+        {label(t("columns.measure"))}
+        <MeasureCell measure={team.mainMeasure} />
+      </div>
+      <div className="min-w-0">
+        {label(t("columns.spend"))}
+        <p className="text-[13px] font-medium tabular-nums text-foreground">{formatMoney(team.spendMonthCents)}</p>
+        {team.unpricedRunsMonth > 0 ? (
+          <p className="text-[12px] text-warning-text">{t("spendUnpriced", { count: team.unpricedRunsMonth })}</p>
+        ) : team.includedRunsMonth > 0 ? (
+          <p className="text-[12px] text-muted-foreground">{t("spendIncluded", { count: team.includedRunsMonth })}</p>
+        ) : null}
+      </div>
+      <span aria-hidden className="hidden w-[92px] items-center justify-end gap-1 text-[12px] font-medium text-primary md:flex">
+        {t("openTeam")}
+        <ChevronRight className="size-3.5" />
+      </span>
+    </li>
+  );
+}
+
+function MeasureCell({ measure }: { measure: OverviewMeasure | null }) {
+  const t = useTranslations("overview");
+  if (measure === null) return <p className="text-[13px] text-muted-foreground">{t("noMeasure")}</p>;
+  const { latest, previous, trend } = measure;
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
+      <div className="min-w-0">
+        <p className="break-words text-[12px] text-muted-foreground">{measure.name}</p>
+        {latest === null ? (
+          <p className="text-[13px] text-muted-foreground">{t("noReading")}</p>
+        ) : (
+          <p className="flex flex-wrap items-baseline gap-x-2">
+            <span title={t("readOn", { date: formatDay(latest.readAt) })} className="text-[15px] font-semibold tabular-nums text-foreground">
+              {formatMeasureValue(latest.value, measure.unit)}
+            </span>
+            <span className="text-[12px] text-muted-foreground">{changeText(t, measure.unit, latest, previous)}</span>
+          </p>
+        )}
+      </div>
+      {trend.length >= 2 ? (
+        <div className="flex items-center gap-2">
+          <TrendLine points={trend} />
+          <span className="text-[12px] text-muted-foreground">{trendText(t, measure.unit, trend)}</span>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+type OverviewT = ReturnType<typeof useTranslations<"overview">>;
+
+/** The latest reading against the one before: "Up from 1,190". */
+function changeText(t: OverviewT, unit: OverviewMeasure["unit"], latest: OverviewReading, previous: OverviewReading | null): string {
+  if (previous === null) return t("firstReading", { date: formatMonthDay(latest.readAt) });
+  const value = formatMeasureValue(previous.value, unit);
+  if (latest.value > previous.value) return t("upFrom", { value });
+  if (latest.value < previous.value) return t("downFrom", { value });
+  return t("sameAs");
+}
+
+/** What the trend line shows, in words: the change from its first day to its last. A percent changes by points. */
+function trendText(t: OverviewT, unit: OverviewMeasure["unit"], trend: readonly OverviewReading[]): string {
+  const from = trend[0]!;
+  const to = trend[trend.length - 1]!;
+  const date = formatMonthDay(from.readAt);
+  if (to.value === from.value) return t("trendFlat", { date });
+  if (unit === "percent") {
+    const points = Math.round(Math.abs(to.value - from.value) * 10) / 10;
+    return to.value > from.value ? t("trendUpPoints", { count: points, date }) : t("trendDownPoints", { count: points, date });
   }
-  return out;
+  if (from.value === 0) return t("trendFromZero", { date });
+  const percent = `${Math.round((Math.abs(to.value - from.value) / Math.abs(from.value)) * 100)}%`;
+  return to.value > from.value ? t("trendUp", { percent, date }) : t("trendDown", { percent, date });
+}
+
+const LINE_WIDTH = 72;
+const LINE_HEIGHT = 24;
+
+/** A small line of the trend's days. The text beside it says the same thing, so a screen reader skips it. */
+function TrendLine({ points }: { points: readonly OverviewReading[] }) {
+  const values = points.map((point) => point.value);
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const span = max - min || 1;
+  const pad = 3;
+  const xy = values.map((value, i) => {
+    const x = pad + (i * (LINE_WIDTH - pad * 2)) / (values.length - 1);
+    const y = max === min ? LINE_HEIGHT / 2 : pad + ((max - value) * (LINE_HEIGHT - pad * 2)) / span;
+    return [Math.round(x * 10) / 10, Math.round(y * 10) / 10] as const;
+  });
+  const last = xy[xy.length - 1]!;
+  return (
+    <svg data-trend aria-hidden="true" width={LINE_WIDTH} height={LINE_HEIGHT} viewBox={`0 0 ${LINE_WIDTH} ${LINE_HEIGHT}`} className="shrink-0 text-muted-foreground">
+      <polyline points={xy.map(([x, y]) => `${x},${y}`).join(" ")} fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx={last[0]} cy={last[1]} r={2.25} fill="currentColor" />
+    </svg>
+  );
 }

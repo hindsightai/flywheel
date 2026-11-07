@@ -4,6 +4,7 @@ import { AppHeader } from "@/components/app-header";
 import { CommandPalette } from "@/components/command-palette";
 import { HindsightBanner } from "@/components/hindsight-banner";
 import { ShellProvider } from "@/components/shell/shell-context";
+import { MAIN_CONTENT_ID, SkipLink } from "@/components/shell/skip-link";
 import { SidebarWithInbox } from "@/components/sidebar-with-inbox";
 
 export { PageHeader, type Crumb, type PageHeaderProps } from "@/components/shell/page-header";
@@ -33,6 +34,7 @@ export function AppShell({ slug, bare = false, children }: { slug?: string | und
     */
     <ShellProvider>
       <div className="flex h-dvh overflow-hidden bg-background text-foreground">
+        <SkipLink />
         <SidebarWithInbox slug={slug} />
         <div className="flex min-w-0 flex-1 flex-col">
           {/* Above the outage banner: one is about the instance's plans, the other about its health right now. */}
@@ -43,7 +45,9 @@ export function AppShell({ slug, bare = false, children }: { slug?: string | und
             on the comment boxes, the markdown fields and the rail counts. Without a positioned ancestor, a label far
             down a long thread makes the document taller than the viewport.
           */}
-          <main className="relative min-w-0 flex-1 overflow-y-auto">{children}</main>
+          <main id={MAIN_CONTENT_ID} tabIndex={-1} className="relative min-w-0 flex-1 overflow-y-auto outline-none">
+            {children}
+          </main>
         </div>
         {/* One palette for the organization. ⌘K or the rail's Search opens it. It draws no button of its own here. */}
         <CommandPalette slug={slug} trigger={false} />
