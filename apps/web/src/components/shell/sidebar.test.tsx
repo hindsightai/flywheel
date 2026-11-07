@@ -46,7 +46,7 @@ const withFunctions = (...items: ReturnType<typeof businessFunction>[]) => [
 
 const nav = () => screen.getByRole("navigation", { name: "Navigation" });
 
-/** The dropdown's trigger, which names the team the rail shows. */
+/** The switcher, which names the team the rail shows. */
 const changeTeam = (name: string) => new RegExp(`^Change team\\. Now showing ${name} in Acme Video`);
 
 const twoTeams = [team(), team({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f99", name: "Support", slug: "support", agentIds: [] })];
@@ -62,7 +62,7 @@ describe("Sidebar, the top-level menu", () => {
     expect(await within(nav()).findByRole("link", { name: /^Casey Morgan, lead, idle/ })).toHaveTextContent("Lead");
   });
 
-  it("draws Search, Home, Waiting on you, the team dropdown, then the team's rows, in that order", async () => {
+  it("draws the switcher, Search, Home, Waiting on you, then the team's rows, in that order", async () => {
     renderSidebar("/c/acme/overview");
     expect(await screen.findByText("Acme Video")).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: changeTeam("Video Production") })).toBeInTheDocument();
@@ -132,7 +132,7 @@ describe("Sidebar, the top-level menu", () => {
     expect(await screen.findByRole("button", { name: changeTeam("Video Production") })).toBeInTheDocument();
   });
 
-  it("offers Add a team in place of the dropdown when the organization has no team", async () => {
+  it("offers Add a team in the rail when the organization has no team", async () => {
     renderSidebar("/c/acme/overview", { teams: [], functions: [] });
     expect(await within(nav()).findByRole("link", { name: "Add a team" })).toHaveAttribute("href", "/catalog/acme");
     expect(screen.queryByRole("button", { name: /Change team/ })).toBeNull();
@@ -208,7 +208,7 @@ describe("Sidebar, the top-level menu", () => {
     expect(screen.getByTestId("palette-open")).toHaveTextContent("true");
   });
 
-  it("is the icon rail when collapsed: the organization rows, the dropdown, the team's rows, and no agents", async () => {
+  it("is the icon rail when collapsed: the switcher, the organization rows, the team's rows, and no agents", async () => {
     window.localStorage.setItem("hos-sidebar", "collapsed");
     renderSidebar("/c/acme/overview");
     expect(await screen.findByRole("button", { name: changeTeam("Video Production") })).toHaveAttribute("title", "Video Production. No agent works now.");

@@ -9,9 +9,10 @@ import { SidebarWithInbox } from "@/components/sidebar-with-inbox";
 export { PageHeader, type Crumb, type PageHeaderProps } from "@/components/shell/page-header";
 
 /**
- * P9 W1. Inside a company: the sidebar on the left (it carries the company, the navigation and the viewer), the two
- * banners, and a scrolling main area; no global header — each page brings its own 48px one. Outside a company
- * (onboarding, the instance pages): a bare header with the wordmark and the theme toggle over the page.
+ * P9 W1. Inside an organization: the rail on the left, the two banners, and a scrolling main area. The rail
+ * carries the organization, the navigation and the viewer. There is no global header. Each page brings its own
+ * 48px header. Outside an organization, on onboarding and the instance pages, a bare header with the wordmark and
+ * the theme toggle sits over the page.
  */
 export function AppShell({ slug, bare = false, children }: { slug?: string | undefined; bare?: boolean; children: React.ReactNode }) {
   if (!slug) {
@@ -38,13 +39,13 @@ export function AppShell({ slug, bare = false, children }: { slug?: string | und
           <AnnouncementsBanner />
           <HindsightBanner />
           {/*
-            `relative` is load-bearing. Tailwind's `sr-only` is `position: absolute`, and this app has several — the
-            hidden labels on the comment boxes and markdown fields. Without a positioned ancestor their containing
-            block is the page itself and a label far down a long thread grows the document past the viewport.
+            Keep `relative`. Tailwind's `sr-only` is `position: absolute`, and the app uses it for the hidden labels
+            on the comment boxes, the markdown fields and the rail counts. Without a positioned ancestor, a label far
+            down a long thread makes the document taller than the viewport.
           */}
           <main className="relative min-w-0 flex-1 overflow-y-auto">{children}</main>
         </div>
-        {/* One palette for the company, opened by ⌘K or the sidebar's Search; it renders no button of its own here. */}
+        {/* One palette for the organization. ⌘K or the rail's Search opens it. It draws no button of its own here. */}
         <CommandPalette slug={slug} trigger={false} />
       </div>
     </ShellProvider>

@@ -12,7 +12,7 @@ import { Sidebar } from "@/components/shell/sidebar";
 import { LiveToasts } from "@/components/live-toasts";
 
 /**
- * The rail, with the company resolved and the live-run signal attached.
+ * The rail, with the organization resolved and the live-run signal attached. Below 768px it also holds the drawer.
  *
  * P2.6 took the Inbox row out of the rail, so this no longer reads the badge counts. The one number the rail
  * carries is what the person owes, and the rail reads that from the queue the row opens.
@@ -21,8 +21,8 @@ export function SidebarWithInbox({ slug }: { slug: string }) {
   const company = useCompanyBySlug(slug);
   const companyId = company.data?.id ?? "";
   /**
-   * The same query the Overview's live-run list uses, so the signal and the list can never disagree — and it
-   * already backs itself off to 15 s while nothing is live, which is what makes a poll on every page acceptable.
+   * The Overview's live-run list uses the same query, so the signal and the list agree. The query polls every 15 s
+   * while nothing is live, so a poll on every page costs little.
    */
   const live = useLiveRuns(companyId, { enabled: companyId !== "" });
   const t = useTranslations("nav");
@@ -35,9 +35,9 @@ export function SidebarWithInbox({ slug }: { slug: string }) {
   /*
    * The rail sits outside `CompanyProvider`, which wraps only the page.
    *
-   * So `useCompanyMaybe()` in the rail was always null, and the teams block never rendered: no teams, no
-   * business functions, no Add a team. The rail's own tests passed because they hand it a company the real
-   * tree never gave it. This component already resolves the company, so it provides it.
+   * So `useCompanyMaybe()` in the rail was always null, and the teams block never rendered. The rail's own tests
+   * passed, because they hand it an organization that the real tree never gave it. This component resolves the
+   * organization, so it provides it.
    */
   return (
     <CompanyContext.Provider value={company.data ?? null}>
@@ -53,8 +53,8 @@ export function SidebarWithInbox({ slug }: { slug: string }) {
         </SheetContent>
       </Sheet>
       {/*
-        Mounted beside the sidebar because this is the one component that is on every page of a company and
-        nowhere else — the same reason the inbox count lives here. It renders nothing; it listens.
+        This component is on every page of an organization and nowhere else, so the toasts mount here.
+        They render nothing until a run reports.
       */}
       {companyId ? <LiveToasts companyId={companyId} slug={slug} /> : null}
     </CompanyContext.Provider>

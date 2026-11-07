@@ -33,7 +33,7 @@ export interface PageHeaderProps {
 }
 
 /**
- * P9 W1: a 48px row at the top of every page inside a company, sticky to the scroller. Left: the sidebar toggle, the
+ * P9 W1: a 48px row at the top of every page inside an organization, sticky to the scroller. Left: the rail toggle, the
  * section in small caps, a breadcrumb on detail pages. Right: the page's actions, at most one of them filled. It
  * pulls itself out of the container's padding so it spans the container edge to edge.
  */

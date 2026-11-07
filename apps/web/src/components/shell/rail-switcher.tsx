@@ -95,7 +95,7 @@ export function RailSwitcher({
             type="button"
             aria-label={label}
             title={teamName ? `${teamName}. ${state}.` : (organizationName ?? undefined)}
-            className={cn("flex h-12 w-full min-w-0 items-center gap-2.5 rounded-md px-2 text-left transition-colors hover:bg-accent", icon ? "justify-center px-0" : layout === "responsive" && "justify-center px-0 md:justify-start md:px-2")}
+            className={cn("relative flex h-12 w-full min-w-0 items-center gap-2.5 rounded-md px-2 text-left transition-colors hover:bg-accent", icon ? "justify-center px-0" : layout === "responsive" && "justify-center px-0 md:justify-start md:px-2")}
           >
             {mark}
             {icon ? null : (
@@ -104,7 +104,7 @@ export function RailSwitcher({
                   {organizationName ? (
                     <span className="truncate text-[11px] leading-4 text-muted-foreground">{organizationName}</span>
                   ) : (
-                    <Skeleton data-testid="company-switcher-skeleton" className="my-0.5 h-3 w-20" />
+                    <Skeleton data-testid="organization-switcher-skeleton" className="my-0.5 h-3 w-20" />
                   )}
                   {teamName ? (
                     <span className="truncate text-[13px] font-semibold leading-5 text-foreground">{teamName}</span>

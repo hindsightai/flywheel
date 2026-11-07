@@ -25,10 +25,13 @@ import { useShell } from "@/components/shell/shell-context";
 /**
  * The rail.
  *
- * One menu on every page: the organization and its switcher, Search, Home, Waiting on you, then one team:
- * its dropdown, its work rows, its business functions, its agents and its settings. Organization settings is in
- * the account menu at the foot of the rail. The organization's Agents, Connectors, Audit and the plugin pages are in the settings nav. 240px expanded,
- * 56px as the icon rail, the icon rail always below `md`.
+ * One menu on every page. At the top, one switcher names the organization over the team. Then come Search, Home
+ * and Waiting on you. Then one team: its work rows, its business functions, its agents and its settings. The
+ * account menu at the foot holds Organization settings. The organization's Agents, Connectors, Audit and plugin
+ * pages are in the settings sections.
+ *
+ * The rail is 240px wide, or 56px as the icon rail. Below `md` it is the icon rail, and the page header opens the
+ * full rail as a drawer. `drawer` draws the full rail at every width.
  */
 export function Sidebar({ slug, runningCount = 0, drawer = false }: { slug: string; runningCount?: number | undefined; drawer?: boolean }) {
   const t = useTranslations("nav");
