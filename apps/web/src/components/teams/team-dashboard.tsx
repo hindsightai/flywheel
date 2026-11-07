@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, Clock, Send, Settings, Sparkles, Workflow } from "lucide-react";
+import { ArrowRight, Clock, Send, Sparkles, Workflow } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { Agent, Artifact, BusinessFunction, Routine, TaskWorkProduct, WaitingQuestion, WaitingRule, WorkProductListItem } from "@hindsight-os/shared";
 import {
@@ -161,18 +161,8 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
 
   return (
     <PageContainer>
-      <PageHeader
-        title={t("title")}
-        crumbs={[{ label: team.team.name }]}
-        actions={
-          <Button asChild variant="outline" size="sm">
-            <Link href={teamHref(company.slug, team.team.slug, "settings")}>
-              <Settings className="size-4" aria-hidden />
-              {t("settingsButton")}
-            </Link>
-          </Button>
-        }
-      />
+      {/* Team settings is a row of the rail on every team page, so the header does not repeat it. */}
+      <PageHeader title={t("title")} crumbs={[{ label: team.team.name }]} />
 
       <header>
         <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">

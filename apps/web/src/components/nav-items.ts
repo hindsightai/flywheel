@@ -77,18 +77,25 @@ export interface NavItem {
 }
 
 /**
- * The two rows above the team dropdown: where a person goes first, and what waits on them.
+ * The two rows under Search: where a person goes first, and what waits on them.
  *
  * UX spec section 4. The rail is read top to bottom and the person's own queue is the second thing on it,
  * because the one question they open the product with is what the team cannot do without them.
+ *
+ * Home is the one start. It opens the dashboard of the team the rail shows, which is where `/c/<slug>` lands.
+ * The rail supplies that path, so the segment here is the organization root, which redirects to the same team.
+ * The organization overview keeps its route and is in the palette.
  */
 export const RAIL_ITEMS: readonly NavItem[] = [
-  { id: "home", icon: Home, group: "rail", segment: "overview" },
+  { id: "home", icon: Home, group: "rail", segment: "" },
   { id: "needsYou", icon: CircleAlert, group: "rail", segment: "waiting" },
 ];
 
-/** The rows under one team in the rail. The rail leaves out Waiting on you, because the organization row counts it. */
-export type TeamNavId = "teamDashboard" | "teamWork" | "teamWaiting" | "teamBoard" | "teamPublished";
+/**
+ * The rows under one team in the rail. The rail leaves out Waiting on you, because the organization row counts it.
+ * The team's dashboard has no row, because Home opens it.
+ */
+export type TeamNavId = "teamWork" | "teamWaiting" | "teamBoard" | "teamPublished";
 
 /** Which number the row carries. Null for a row that carries none. */
 export type TeamNavCount = "work" | "waiting" | "board" | "published";
@@ -113,7 +120,6 @@ export interface TeamNavItem {
 }
 
 export const TEAM_ITEMS: readonly TeamNavItem[] = [
-  { id: "teamDashboard", icon: LayoutDashboard, segment: "", count: null, needsGallery: false },
   { id: "teamWork", icon: LayoutGrid, segment: "work", count: "work", needsGallery: false },
   { id: "teamWaiting", icon: CircleAlert, segment: "waiting", count: "waiting", needsGallery: false },
   { id: "teamBoard", icon: SquareKanban, segment: "board", count: "board", needsGallery: false },

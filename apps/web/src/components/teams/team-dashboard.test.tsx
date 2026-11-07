@@ -541,8 +541,10 @@ describe("TeamDashboard agents and settings", () => {
     expect(screen.getByRole("link", { name: "Casey Morgan" })).toBeInTheDocument();
   });
 
-  it("opens the team settings from the page header", async () => {
+  /** The rail's Team settings row is on every team page. The header does not repeat it. */
+  it("leaves Team settings out of the page header", async () => {
     render();
-    expect(await screen.findByRole("link", { name: "Team settings" })).toHaveAttribute("href", "/c/acme/teams/video-production/settings");
+    expect(await screen.findByTestId("page-header")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Team settings" })).toBeNull();
   });
 });

@@ -10,7 +10,7 @@ import { useAgents } from "@/lib/api/agents";
 import { rememberLastTeam } from "@/lib/last-team";
 import type { TeamWork } from "@/lib/team-work";
 import { useCompanyMaybe } from "@/components/company-context";
-import { agentsHref, catalogHref, functionHref, teamHref, TEAM_ITEMS, type TeamNavCount } from "@/components/nav-items";
+import { agentsHref, catalogHref, companyHref, functionHref, teamHref, TEAM_ITEMS, type TeamNavCount } from "@/components/nav-items";
 import { navRowClass } from "@/components/shell/nav-row";
 import { RailCount } from "@/components/shell/rail-count";
 
@@ -191,6 +191,9 @@ function agentNote(agent: Agent): "paused" | "agentNeedsHelp" | "agentNeedsAppro
   return null;
 }
 
+/** The rail lists this many agents of a team, and links to the rest. */
+const AGENT_ROWS = 5;
+
 /** What waits on the person from each agent of the team: its questions and the rules it proposed. */
 function waitingByAgent(work: TeamWork): Map<string, number> {
   const counts = new Map<string, number>();
@@ -205,7 +208,8 @@ function waitingByAgent(work: TeamWork): Map<string, number> {
 /**
  * The team's agents under a label. Each row says its state in a word: working, idle, paused, needs help or
  * approval. A dot repeats the state in colour. Needs help and approval take the warning colour, because the person
- * acts on them. An amber count says how many things of the agent wait on the person.
+ * acts on them. An amber count says how many things of the agent wait on the person. After five agents, All agents
+ * links to the full list.
  *
  * The live runs are the query the rail already polls for its running signal, so this adds no request. The poll is
  * what makes the state change without a reload. A retired agent does no work, so it gets no row. An agent opens
@@ -221,15 +225,30 @@ function TeamAgents({ slug, work, pathname, working }: { slug: string; work: Tea
   if (members.length === 0) return null;
   const waiting = waitingByAgent(work);
   const root = agentsHref(slug, work.team.slug);
+  const isActive = (agent: Agent) => {
+    const href = `${root}/${agent.id}`;
+    return pathname === href || pathname.startsWith(`${href}/`);
+  };
+  // The rail shows five agents. An agent that needs the person, or whose page is open, always keeps its row.
+  const needed = (agent: Agent) => isActive(agent) || (waiting.get(agent.id) ?? 0) > 0 || (!working.has(agent.id) && (agentNote(agent) === "agentNeedsHelp" || agentNote(agent) === "agentNeedsApproval"));
+  const room = Math.max(0, AGENT_ROWS - members.filter(needed).length);
+  let filled = 0;
+  const shownAgents = members.filter((agent) => {
+    if (needed(agent)) return true;
+    if (filled >= room) return false;
+    filled += 1;
+    return true;
+  });
+  const allAgents = companyHref(slug, "agents");
 
   return (
     <div className="hidden flex-col gap-0.5 md:flex">
       <RailSeparator />
       <div className={labelClass}>{t("teamAgents")}</div>
       <ul className="flex flex-col gap-0.5">
-        {members.map((agent) => {
+        {shownAgents.map((agent) => {
           const href = `${root}/${agent.id}`;
-          const active = pathname === href || pathname.startsWith(`${href}/`);
+          const active = isActive(agent);
           const runs = working.has(agent.id);
           const note = runs ? null : agentNote(agent);
           const warn = note === "agentNeedsHelp" || note === "agentNeedsApproval";
@@ -250,6 +269,15 @@ function TeamAgents({ slug, work, pathname, working }: { slug: string; work: Tea
             </li>
           );
         })}
+        {members.length > shownAgents.length ? (
+          <li>
+            <Link href={allAgents} className={navRowClass(false, false)}>
+              <span aria-hidden className="mx-[5px] size-1.5 shrink-0" />
+              <span className="min-w-0 flex-1 truncate">{t("allAgents")}</span>
+              <RailCount count={members.length} tone="plain" />
+            </Link>
+          </li>
+        ) : null}
       </ul>
     </div>
   );

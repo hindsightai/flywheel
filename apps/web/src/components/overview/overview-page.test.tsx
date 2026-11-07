@@ -19,12 +19,12 @@ const routes = (data = overview()): MockRoute[] => [
 ];
 
 describe("OverviewPage", () => {
-  /** P11: the rail, the header and the tab name this page with one word. */
-  it("is called Home in the header, the tab title and the rail", async () => {
+  /** The rail's Home opens the team's dashboard. This page is the organization overview, and it names itself so. */
+  it("is called Organization overview in the header and the palette, so it does not compete with Home", async () => {
     mockFetch(routes());
     renderWithProviders(<OverviewPage />, { company: company() });
-    expect(await screen.findByRole("heading", { name: "Home" })).toBeInTheDocument();
-    expect(messages.nav.overview).toBe("Home");
+    expect(await screen.findByRole("heading", { name: "Organization overview" })).toBeInTheDocument();
+    expect(messages.nav.overview).toBe("Organization overview");
     expect(messages.nav.home).toBe("Home");
   });
 

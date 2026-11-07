@@ -24,7 +24,7 @@
   },
   "nav": {
     "sidebar": "Navigation",
-    "overview": "Home",
+    "overview": "Organization overview",
     "agents": "Agents",
     "skills": "Skills",
     "chats": "Chats",
@@ -70,9 +70,9 @@
     "businessFunctions": "Business functions",
     "addTeam": "Add a team",
     "teamDashboard": "Dashboard",
-    "teamWork": "Work",
+    "teamWork": "Work in progress",
     "teamWaiting": "Waiting on you",
-    "teamBoard": "Task Board",
+    "teamBoard": "Tasks",
     "teamPublished": "Published work",
     "paused": "paused",
     "settingUp": "setup",
@@ -89,7 +89,8 @@
     "teamWorking": "An agent works now",
     "teamIdle": "No agent works now",
     "changeTeamWaiting": "Change team. Now showing {name} in {organization}. {count, plural, one {1 item waits} other {# items wait}} on you.",
-    "teams": "Teams"
+    "teams": "Teams",
+    "allAgents": "All agents"
   },
   "palette": {
     "open": "Search",
@@ -187,7 +188,7 @@
     }
   },
   "overview": {
-    "title": "Home",
+    "title": "Organization overview",
     "subtitle": "What the organization is doing right now.",
     "activeAgents": "Active agents",
     "openTasks": "Open tasks",
@@ -3478,7 +3479,6 @@
     "nameLabel": "Team name",
     "nameHint": "The team has the name of its business function until you change it here.",
     "nameSave": "Rename the team",
-    "settingsButton": "Team settings",
     "agentsLabel": "Agents",
     "agentWorking": "{name}, working now",
     "deliveredThisWeek": "Delivered this week",
@@ -3486,7 +3486,7 @@
     "inFlight": "In flight",
     "inFlightSub": "{working, plural, =0 {No agent works on one now.} one {An agent works on 1 of them now.} other {Agents work on # of them now.}}",
     "workingOn": "What we are working on",
-    "openWork": "Open Work",
+    "openWork": "See work in progress",
     "stripThisWeek": "This week",
     "stripWaiting": "Waiting on you",
     "stripBlocked": "{count} blocked",
@@ -3628,7 +3628,7 @@
       "inFlight": "In progress",
       "waitingOnYou": "Waiting on you",
       "doneThisWeek": "Done in 7 days",
-      "openWork": "Open Work"
+      "openWork": "See work in progress"
     }
   },
   "waiting": {
@@ -4038,12 +4038,12 @@
     }
   },
   "workBoard": {
-    "title": "Work",
+    "title": "Work in progress",
     "heading": "{count, plural, =0 {Nothing is in flight} one {1 work product is in flight} other {# work products are in flight}}",
     "opensWorkProduct": "A card is one work product. It opens its page.",
     "views": "Views",
     "byStage": "By stage",
-    "taskBoard": "Task Board",
+    "taskBoard": "Tasks",
     "types": "Work product types",
     "filterBoard": "Filter the work",
     "filter": {
@@ -4165,7 +4165,7 @@
     }
   },
   "taskBoard": {
-    "title": "Task Board",
+    "title": "Tasks",
     "heading": "{count, plural, =0 {Nothing is open} one {1 task is open} other {# tasks are open}}",
     "filter": {
       "all": "All",

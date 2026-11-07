@@ -88,8 +88,8 @@ describe("WorkBoardPage", () => {
     expect(within(card).getByTestId("card-blocked-reason")).toHaveTextContent("Blocked by WORKPR-9 until it is done.");
   });
 
-  it("links to the Task Board of the team", async () => {
+  it("links to the tasks of the team", async () => {
     render([]);
-    expect(await screen.findByRole("link", { name: "Task Board" })).toHaveAttribute("href", "/c/acme/teams/video-production/board");
+    expect(await screen.findByRole("link", { name: "Tasks" })).toHaveAttribute("href", "/c/acme/teams/video-production/board");
   });
 });

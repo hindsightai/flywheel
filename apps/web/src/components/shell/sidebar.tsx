@@ -78,15 +78,16 @@ export function Sidebar({ slug, runningCount = 0 }: { slug: string; runningCount
   const locationHref = useMemo(() => {
     if (!detail || shown === null) return null;
     const origin = readRailOrigin(slug);
-    const exact = [companyHref(slug, "waiting"), ...TEAM_ITEMS.map((item) => teamHref(slug, shown.team.slug, item.segment))];
+    const exact = [teamHref(slug, shown.team.slug), companyHref(slug, "waiting"), ...TEAM_ITEMS.map((item) => teamHref(slug, shown.team.slug, item.segment))];
     const functions = shown.functions.map((fn) => functionHref(slug, fn.slug));
     const fromOrigin = origin === null ? undefined : (exact.find((href) => href === origin) ?? functions.find((href) => origin === href || origin.startsWith(`${href}/`)));
     return fromOrigin ?? teamHref(slug, shown.team.slug, "work");
   }, [detail, shown, slug]);
 
   const renderItem = (item: NavItem) => {
-    const href = companyHref(slug, item.segment);
-    const page = pathname === href || (item.segment !== "" && pathname.startsWith(`${href}/`));
+    // Home opens the dashboard of the team the rail shows.
+    const href = item.id === "home" && shown ? teamHref(slug, shown.team.slug) : companyHref(slug, item.segment);
+    const page = pathname === href || (item.id !== "home" && pathname.startsWith(`${href}/`));
     const location = !page && href === locationHref;
     const Icon = item.icon;
     const label = t(item.id);

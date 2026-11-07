@@ -68,10 +68,10 @@ describe("Sidebar, the top-level menu", () => {
     expect(await screen.findByRole("button", { name: changeTeam("Video Production") })).toBeInTheDocument();
     await within(nav()).findByRole("link", { name: /^Casey Morgan, idle/ });
     const links = within(nav()).getAllByRole("link").map((link) => link.getAttribute("href"));
+    // Home opens the team's dashboard, so the team has no Dashboard row of its own.
     expect(links).toEqual([
-      "/c/acme/overview",
-      "/c/acme/waiting",
       "/c/acme/teams/video-production",
+      "/c/acme/waiting",
       "/c/acme/teams/video-production/work",
       "/c/acme/teams/video-production/board",
       "/c/acme/teams/video-production/published",
@@ -82,7 +82,9 @@ describe("Sidebar, the top-level menu", () => {
     expect(within(nav()).getByRole("button", { name: "Search" })).toBeInTheDocument();
     expect(within(nav()).getByText("Business functions")).toBeInTheDocument();
     expect(within(nav()).getByText("Agents")).toBeInTheDocument();
-    expect(within(nav()).getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page");
+    // The organization overview is not Home, so Home is not marked there.
+    expect(within(nav()).getByRole("link", { name: "Home" })).not.toHaveAttribute("aria-current");
+    expect(within(nav()).queryByRole("link", { name: "Dashboard" })).toBeNull();
     expect(await screen.findByRole("button", { name: /Account menu/ })).toBeInTheDocument();
   });
 
@@ -108,8 +110,7 @@ describe("Sidebar, the top-level menu", () => {
   it("shows only the team the page is inside when there are several teams", async () => {
     renderSidebar("/c/acme/teams/support", { teams: twoTeams });
     expect(await screen.findByRole("button", { name: changeTeam("Support") })).toBeInTheDocument();
-    expect(within(nav()).getByRole("link", { name: "Dashboard" })).toHaveAttribute("href", "/c/acme/teams/support");
-    expect(within(nav()).getAllByRole("link", { name: "Dashboard" })).toHaveLength(1);
+    expect(within(nav()).getByRole("link", { name: "Home" })).toHaveAttribute("href", "/c/acme/teams/support");
     expect(within(nav()).queryByRole("link", { name: "Video Production" })).toBeNull();
   });
 
@@ -183,9 +184,8 @@ describe("Sidebar, the top-level menu", () => {
     expect(within(nav()).getAllByRole("link").map((link) => link.getAttribute("title"))).toEqual([
       "Home",
       "Waiting on you",
-      "Dashboard",
-      "Work",
-      "Task Board",
+      "Work in progress",
+      "Tasks",
       "Published work",
       "Generated Genius AI",
       "Team settings",
@@ -242,15 +242,15 @@ describe("Sidebar, what needs the person", () => {
     window.localStorage.setItem("hos-last-team:acme", "support");
     renderSidebar("/c/acme/tasks/MEDA-387", { teams: [otherTeam, team()], tasks: [deliverable()] });
     expect(await screen.findByRole("button", { name: changeTeam("Video Production") })).toBeInTheDocument();
-    expect(within(nav()).getByRole("link", { name: /^Work/ })).toHaveAttribute("aria-current", "location");
+    expect(within(nav()).getByRole("link", { name: /^Work in progress/ })).toHaveAttribute("aria-current", "location");
   });
 
   it("marks the row the person came from on a task page", async () => {
     window.sessionStorage.setItem("hos-rail-origin:acme", "/c/acme/teams/video-production/board");
     renderSidebar("/c/acme/review/MEDA-387", { tasks: [deliverable()] });
-    const board = await within(nav()).findByRole("link", { name: /Task Board/ });
+    const board = await within(nav()).findByRole("link", { name: /^Tasks/ });
     await waitFor(() => expect(board).toHaveAttribute("aria-current", "location"));
-    expect(within(nav()).getByRole("link", { name: /^Work/ })).not.toHaveAttribute("aria-current");
+    expect(within(nav()).getByRole("link", { name: /^Work in progress/ })).not.toHaveAttribute("aria-current");
   });
 
   it("marks Waiting on you when the person opened the task from it", async () => {
@@ -261,7 +261,7 @@ describe("Sidebar, what needs the person", () => {
 
   it("remembers the rail row of the page as the origin", async () => {
     renderSidebar("/c/acme/teams/video-production/board");
-    await within(nav()).findByRole("link", { name: /Task Board/ });
+    await within(nav()).findByRole("link", { name: /^Tasks/ });
     expect(window.sessionStorage.getItem("hos-rail-origin:acme")).toBe("/c/acme/teams/video-production/board");
   });
 });
@@ -275,9 +275,9 @@ describe("Sidebar, the rows under a team", () => {
   it("keeps the organization rows inside a team: Search, Home and the organization queue", async () => {
     // The Published work row counts the team's sent-out work products of PRODUCES types.
     renderSidebar("/c/acme/teams/video-production", { workProducts: [workProductItem({ sentOutAt: "2026-10-29T09:00:00.000Z" })] });
-    expect(await within(nav()).findByRole("link", { name: "Dashboard" })).toHaveAttribute("aria-current", "page");
+    await waitFor(() => expect(within(nav()).getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page"));
     expect(within(nav()).getByRole("button", { name: "Search" })).toBeInTheDocument();
-    expect(within(nav()).getByRole("link", { name: "Home" })).toHaveAttribute("href", "/c/acme/overview");
+    expect(within(nav()).getByRole("link", { name: "Home" })).toHaveAttribute("href", "/c/acme/teams/video-production");
     // One queue row, the organization's. The team has no row for it.
     expect(within(nav()).getAllByRole("link", { name: /Waiting on you/ })).toHaveLength(1);
     expect(within(nav()).getByRole("link", { name: /Waiting on you/ })).toHaveAttribute("href", "/c/acme/waiting");
@@ -300,10 +300,10 @@ describe("Sidebar, the rows under a team", () => {
       </ShellProvider>,
       { company: company() },
     );
-    const row = await within(nav()).findByRole("link", { name: /^Work/ });
+    const row = await within(nav()).findByRole("link", { name: /^Work in progress/ });
     expect(row).toHaveAttribute("href", "/c/acme/teams/video-production/work");
     expect(row).toHaveAttribute("aria-current", "page");
-    await waitFor(() => expect(row).toHaveTextContent("Work2"));
+    await waitFor(() => expect(row).toHaveTextContent(/^Work in progress2/));
   });
 
   /** Spec 2026-11-03: a work product's page sits under no team path. Its function names the team the rail shows. */
@@ -311,14 +311,14 @@ describe("Sidebar, the rows under a team", () => {
     window.localStorage.setItem("hos-last-team:acme", "other-team");
     renderSidebar(`/c/acme/work/${workProductIds.first}`, { teams: [team({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f99", slug: "other-team", name: "Other team", agentIds: [] }), team()], workProductDetails: [workProductDetail()] });
     expect(await screen.findByRole("button", { name: changeTeam("Video Production") })).toBeInTheDocument();
-    expect(within(nav()).getByRole("link", { name: /^Work/ })).toHaveAttribute("href", "/c/acme/teams/video-production/work");
+    expect(within(nav()).getByRole("link", { name: /^Work in progress/ })).toHaveAttribute("href", "/c/acme/teams/video-production/work");
   });
 
-  it("counts the open tasks beside Task Board", async () => {
+  it("counts the open tasks beside Tasks", async () => {
     renderSidebar("/c/acme/teams/video-production/board");
-    const row = await within(nav()).findByRole("link", { name: /Task Board/ });
+    const row = await within(nav()).findByRole("link", { name: /^Tasks/ });
     expect(row).toHaveAttribute("aria-current", "page");
-    expect(row.textContent).toMatch(/^Task Board\d*$/);
+    expect(row.textContent).toMatch(/^Tasks\d*/);
   });
 
   it("marks the function row on the function's plan page", async () => {
@@ -429,6 +429,51 @@ describe("Sidebar, the rows under a team", () => {
 });
 
 describe("Sidebar, the team's agents", () => {
+  const many = Array.from({ length: 7 }, (_, index) =>
+    agent({ id: `019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4a7${index}`, name: `Agent ${index + 1}`, slug: `agent-${index + 1}` }),
+  );
+
+  it("shows five agents and an All agents link when the team has more", async () => {
+    mockFetch(routes({ agents: many, teams: [team({ agentIds: many.map((entry) => entry.id) })], groups: [] }));
+    globalThis.__hosTestPathname = "/c/acme/teams/video-production";
+    renderWithProviders(
+      <ShellProvider>
+        <Sidebar slug="acme" />
+      </ShellProvider>,
+      { company: company() },
+    );
+    await within(nav()).findByRole("link", { name: /^Agent 1,/ });
+    expect(within(nav()).getAllByRole("link", { name: /^Agent \d,/ })).toHaveLength(5);
+    expect(within(nav()).getByRole("link", { name: /^All agents\s*, 7 items$/ })).toHaveAttribute("href", "/c/acme/agents");
+  });
+
+  it("keeps an agent past the fifth on the rail while it needs the person", async () => {
+    const helpless = { ...many[6]!, runtime: { ...many[6]!.runtime, lastError: "The harness exited." } };
+    mockFetch(routes({ agents: [...many.slice(0, 6), helpless], teams: [team({ agentIds: many.map((entry) => entry.id) })], groups: [] }));
+    globalThis.__hosTestPathname = "/c/acme/teams/video-production";
+    renderWithProviders(
+      <ShellProvider>
+        <Sidebar slug="acme" />
+      </ShellProvider>,
+      { company: company() },
+    );
+    expect(await within(nav()).findByRole("link", { name: "Agent 7, needs help" })).toBeInTheDocument();
+    expect(within(nav()).queryByRole("link", { name: /^Agent 6,/ })).toBeNull();
+  });
+
+  it("shows no All agents link for five agents or fewer", async () => {
+    mockFetch(routes({ agents: many.slice(0, 5), teams: [team({ agentIds: many.slice(0, 5).map((entry) => entry.id) })], groups: [] }));
+    globalThis.__hosTestPathname = "/c/acme/teams/video-production";
+    renderWithProviders(
+      <ShellProvider>
+        <Sidebar slug="acme" />
+      </ShellProvider>,
+      { company: company() },
+    );
+    expect(await within(nav()).findAllByRole("link", { name: /^Agent \d,/ })).toHaveLength(5);
+    expect(within(nav()).queryByRole("link", { name: /All agents/ })).toBeNull();
+  });
+
   beforeEach(() => {
     resetRecentTasksCache();
     window.localStorage.clear();

@@ -189,7 +189,7 @@ describe("BusinessFunctionPage", () => {
     expect(within(row).getByTestId("done-this-week")).toHaveTextContent("1");
     // A fact sheet has no stages, so it takes no row.
     expect(within(products).queryByText("Fact sheet")).toBeNull();
-    expect(within(products).getByRole("link", { name: "Open Work" })).toHaveAttribute("href", "/c/acme/teams/video-production/work");
+    expect(within(products).getByRole("link", { name: "See work in progress" })).toHaveAttribute("href", "/c/acme/teams/video-production/work");
   });
 
   it("draws no work products box for a function with no type that has stages", async () => {
