@@ -20,7 +20,7 @@ import { matches } from "@/components/catalog/search";
 import { readCategory } from "@/components/catalog/solution-lines";
 
 /** The grid of cards: four columns on a wide screen, two on a tablet, one on a phone. */
-const GRID = "grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4";
+const GRID = "grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4";
 
 /** The catalog link with the search in it, so a person can send a filtered page. */
 function catalogLink(organizationSlug: string, category: SolutionCategory | null, query: string): string {
@@ -175,9 +175,9 @@ function CatalogSkeleton() {
   return (
     <div data-testid="catalog-skeleton" aria-busy="true" className={GRID}>
       {Array.from({ length: 8 }, (_, at) => (
-        <div key={at} className="flex flex-col rounded-xl border border-border bg-card p-5">
-          <Skeleton className="size-11 rounded-[11px]" />
-          <Skeleton className="mt-4 h-4 w-3/4" />
+        <div key={at} className="flex flex-col rounded-[14px] border border-border bg-card p-4">
+          <Skeleton className="size-7 rounded-[7px]" />
+          <Skeleton className="mt-3 h-3.5 w-3/4" />
           <div className="mt-2 flex flex-col gap-1.5">
             <Skeleton className="h-4 w-full" />
             <Skeleton className="h-4 w-full" />

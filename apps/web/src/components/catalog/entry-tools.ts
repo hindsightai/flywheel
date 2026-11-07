@@ -17,8 +17,8 @@ const TOOLS_OF_ENTRY: Record<string, readonly EntryTool[]> = {
   "get-recommended-in-ai-tools": [{ slug: "openai", name: "ChatGPT" }],
   "publish-long-form-content": [{ slug: "googleanalytics", name: "Google Analytics" }],
   "distribute-content-on-social": [
-    { slug: "wordpresscom", name: "WordPress.com" },
     { slug: "linkedin", name: "LinkedIn" },
+    { slug: "twitter", name: "X" },
   ],
   "run-social-media": [
     { slug: "twitter", name: "X" },
