@@ -65,8 +65,8 @@ async function startedOf(db: Executor, companyId: string, taskId: string): Promi
  * What the person's answer on a task did, for the page of the answered question.
  *
  * The newest answered setup request of the task is the answer. The page then names the task the answer started, or
- * the request that must be answered before the team starts. It also lists the other requests of the same business
- * function that wait on the person, oldest first. A task with no answered setup request gets nothing.
+ * the request that must be answered before the team starts. It also lists the other setup requests of the same
+ * business function that wait on the person, oldest first. A task with no answered setup request gets nothing.
  */
 export async function answerOutcomeOf(db: Executor, companyId: string, taskId: string): Promise<AnswerOutcome> {
   const task = await findTask(db, companyId, taskId);
@@ -88,18 +88,19 @@ export async function answerOutcomeOf(db: Executor, companyId: string, taskId: s
     .innerJoin(tasks, eq(tasks.id, taskInteractions.taskId))
     .where(and(eq(tasks.companyId, companyId), eq(tasks.businessFunctionId, task.businessFunctionId), notInArray(tasks.status, ["done", "cancelled"]), eq(taskInteractions.status, "pending")))
     .orderBy(asc(taskInteractions.createdAt), asc(taskInteractions.id));
-  const others = pending.filter((row) => row.taskId !== taskId && row.taskId !== startedId);
+  // Setup requests only. The function's later approvals belong to the work, and Waiting on you lists them.
+  const others = pending.filter((row) => isSetupRequest(row) && row.taskId !== taskId && row.taskId !== startedId);
   const waitOf = (row: (typeof others)[number]): AnswerOutcomeWait => ({
     taskId: row.taskId,
     identifier: row.identifier,
     title: row.title,
-    // A setup request with no tool slot asks a question. A connect task and every agent's request ask for something else.
-    kind: isSetupRequest(row) && row.setupSlotKey === null ? "question" : "request",
+    // A setup request with no tool slot asks a question. A connect task asks for a tool.
+    kind: row.setupSlotKey === null ? "question" : "request",
   });
 
   // While the function sets up, the first request that holds the start says what the team waits for.
   const fn = started ? null : await findFunction(db, companyId, task.businessFunctionId);
-  const holding = fn?.status === "setting_up" ? others.find((row) => isSetupRequest(row) && !isOptionalRequest(row.payload)) : undefined;
+  const holding = fn?.status === "setting_up" ? others.find((row) => !isOptionalRequest(row.payload)) : undefined;
   return {
     interactionId: answered.id,
     started,
