@@ -78,6 +78,14 @@ describe("waysToConnect", () => {
     expect(found.ways.some((way) => way.kind === "aggregator" && way.provider === "composio")).toBe(false);
   });
 
+  it("lists a Composio connection once when Arcade names the same toolkit", async () => {
+    // YouTube has the toolkit "youtube" at Composio and at Arcade. The connection is at Composio only.
+    const connectionId = await authorizedInComposio("youtube");
+    const found = await ways("youtube");
+    expect(found.ways.filter((way) => way.kind === "connected")).toEqual([{ kind: "connected", through: "composio", connectionId }]);
+    expect(found.ways).toContainEqual({ kind: "aggregator", provider: "arcade", held: false });
+  });
+
   it("reads a saved login on the tool's sign-in page as connected through the browser", async () => {
     const connectionId = await aConnection("browser-use", "Browser Use");
     await ctx.db.insert(browserIdentities).values({

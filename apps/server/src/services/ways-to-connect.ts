@@ -17,10 +17,13 @@ const originOf = (url: string | null | undefined): string | null => {
   }
 };
 
+const toolkitKey = (provider: string, toolkit: string): string => `${provider}:${toolkit.toLowerCase()}`;
+
 /** What the organization already holds, read once for a list of tools. */
 interface Held {
   direct: Map<string, string>;
-  toolkits: Map<string, { connectionId: string; provider: string }>;
+  /** By provider and toolkit, as `composio:youtube`. Two aggregators may name a toolkit the same way. */
+  toolkits: Map<string, string>;
   logins: Map<string, string>;
   aggregators: Set<string>;
 }
@@ -40,7 +43,7 @@ async function heldBy(db: Executor, companyId: string): Promise<Held> {
   ]);
   return {
     direct: new Map(direct.map((row) => [connectorIdentity(row.name), row.id])),
-    toolkits: new Map(snapshots.map((row) => [row.toolkit.toLowerCase(), { connectionId: row.connectionId, provider: row.provider }])),
+    toolkits: new Map(snapshots.map((row) => [toolkitKey(row.provider, row.toolkit), row.connectionId])),
     logins: new Map(logins.flatMap((row) => row.origins.map((origin) => [originOf(origin) ?? origin, row.connectionId] as const))),
     aggregators: new Set(accounts.map((row) => row.provider)),
   };
@@ -50,9 +53,12 @@ function waysOf(entry: ConnectorDefinition, held: Held): ToolWays {
   const ways: ConnectWay[] = [];
   const direct = held.direct.get(entry.identity);
   if (direct) ways.push({ kind: "connected", through: "direct", connectionId: direct });
-  for (const toolkit of Object.values(entry.toolkits)) {
-    const found = held.toolkits.get(toolkit.toLowerCase());
-    if (found && (found.provider === "composio" || found.provider === "arcade")) ways.push({ kind: "connected", through: found.provider, connectionId: found.connectionId });
+  // One look per aggregator, for its own toolkit. A lookup by toolkit name alone found one Composio connection
+  // twice when Composio and Arcade both call the toolkit "youtube".
+  for (const provider of AGGREGATORS) {
+    const toolkit = entry.toolkits[provider];
+    const connectionId = toolkit ? held.toolkits.get(toolkitKey(provider, toolkit)) : undefined;
+    if (connectionId) ways.push({ kind: "connected", through: provider, connectionId });
   }
   const login = held.logins.get(originOf(entry.signInUrl) ?? "");
   if (login) ways.push({ kind: "connected", through: "browser", connectionId: login });
