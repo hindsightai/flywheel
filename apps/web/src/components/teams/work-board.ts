@@ -217,7 +217,17 @@ export function whatDoneDoes<S extends StageLike>(
   return nextStep(detail.stages, detail.transitions, detail.stage?.id ?? null, detail.type.isDeliverable);
 }
 
-/** One box of a dashboard strip: a stage, its count, and what in it needs attention. */
+/**
+ * The open work products of the dashboard's In progress list, in the order the owner reads them.
+ *
+ * A work product that waits on you comes first. Then the one furthest along its stages. Then the newest activity.
+ */
+export function inProgressOrder(items: readonly WorkProductListItem[]): WorkProductListItem[] {
+  const waits = (item: WorkProductListItem) => (item.flags.waitingOnYou ? 0 : 1);
+  return items.filter(isOpenWork).sort((a, b) => waits(a) - waits(b) || (b.stage?.position ?? -1) - (a.stage?.position ?? -1) || Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+}
+
+/** One box of a function page strip: a stage, its count, and what in it needs attention. */
 export interface StripBox {
   stage: PipelineStage;
   terminal: boolean;
@@ -231,7 +241,7 @@ export interface StripBox {
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
- * The strip of one type on the team dashboard: a box per stage, in order. Spec 2026-11-03, section 4.
+ * The strip of one type on the function page: a box per stage, in order. Spec 2026-11-03, section 4.
  *
  * A box counts the open work products in its stage. The last box counts the work products that went out or closed
  * in the seven days before `now`. Only the open boxes carry attention: waiting on you, blocked, being worked.

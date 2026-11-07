@@ -21,12 +21,12 @@ import {
   waitingQuestion,
   workProduct,
 } from "@/components/teams/test-fixtures";
-import { pipeline } from "@/components/pipelines/test-fixtures";
+import { pipeline, stage } from "@/components/pipelines/test-fixtures";
 import { inStage, workProductIds, workProductItem } from "@/components/work-products/test-fixtures";
 import type { TaskListItem } from "@hindsight-os/shared";
 import { TeamDashboard } from "./team-dashboard";
 
-/** The Ford video went out yesterday. The published list and the last box of the strip show it. */
+/** The Ford video went out yesterday. The published cards show it. */
 const sentFord = () => workProductItem({ stage: inStage("done"), sentOutAt: new Date(Date.now() - 86_400_000).toISOString() });
 /** The LEGO video, in Working. */
 const openLego = (overrides: Parameters<typeof workProductItem>[0] = {}) => workProductItem({ id: workProductIds.second, title: "LEGO in 60 seconds", ...overrides });
@@ -382,33 +382,85 @@ describe("TeamDashboard", () => {
     });
   });
 
-  /** The guide of 2026-11-02: what the team did last, beside the function card. */
-  /** Spec 2026-11-03, section 4: "What we are working on" replaces "Recent activity". One strip per type, one box per stage. */
-  it("draws a strip per work product type, a box per stage with its count, and words only for what needs attention", async () => {
-    render({
-      functions: [businessFunction({ deliverableTypes: [deliverableType({ pipelineId: pipeline().id })] })],
-      workProducts: [
-        sentFord(),
-        openLego({ stage: inStage("triage"), flags: { waitingOnYou: true, blocked: false, blockedReason: null } }),
-        openLego({ id: workProductIds.third, stage: inStage("working"), flags: { waitingOnYou: false, blocked: true, blockedReason: null } }),
-      ],
+  /** The owner's choice of 2026-11-07: the work in progress by name, with its stage and who has it. No count boxes. */
+  describe("in progress", () => {
+    const staged = () => [businessFunction({ deliverableTypes: [deliverableType({ pipelineId: pipeline().id })] })];
+    const writerNow = { agent: { id: ids.writer, name: "Wren Ito" }, task: { id: deliverable().id, identifier: "MEDA-9", title: "Draft" }, since: "2026-10-28T09:00:00.000Z" };
+    const owned = pipeline({ stages: [stage("triage", { ownerAgentName: "Maya Chen" }), stage("working"), stage("done")] });
+    const open = (n: number, overrides: Parameters<typeof workProductItem>[0]) => workProductItem({ id: `019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b1${n}`, title: `Open ${n}`, ...overrides });
+
+    it("names each open work product, with what waits on you first, then the one furthest along", async () => {
+      render({
+        functions: staged(),
+        pipelines: [owned],
+        workProducts: [
+          sentFord(),
+          open(1, { title: "Picked in triage", stage: inStage("triage"), updatedAt: "2026-10-30T09:00:00.000Z" }),
+          open(2, { title: "Being written", stage: inStage("working"), workingNow: writerNow, updatedAt: "2026-10-29T09:00:00.000Z" }),
+          open(3, { title: "Stuck in working", stage: inStage("working"), flags: { waitingOnYou: false, blocked: true, blockedReason: null }, updatedAt: "2026-10-28T09:00:00.000Z" }),
+          open(4, { title: "Waits in triage", stage: inStage("triage"), flags: { waitingOnYou: true, blocked: false, blockedReason: null }, updatedAt: "2026-10-01T09:00:00.000Z" }),
+        ],
+      });
+      const list = await screen.findByTestId("in-progress");
+      expect(within(list).getByRole("heading", { name: "In progress" })).toBeInTheDocument();
+      const rows = await within(list).findAllByTestId("in-progress-row");
+      expect(rows.map((row) => within(row).getByRole("link").textContent)).toEqual(["Waits in triage", "Being written", "Stuck in working", "Picked in triage"]);
+      // The title is the link. It opens the work product page and carries the full title for a truncated line.
+      const first = within(rows[0]!).getByRole("link", { name: "Waits in triage" });
+      expect(first).toHaveAttribute("href", "/c/acme/work/019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b14");
+      expect(first).toHaveAttribute("title", "Waits in triage");
+      // The step indicator lights the stages up to the work product's own, and says so in words.
+      expect(within(rows[0]!).getByTestId("in-progress-stage")).toHaveTextContent("Stage 1 of 3: Triage");
+      expect(within(rows[1]!).getByTestId("in-progress-stage")).toHaveTextContent("Stage 2 of 3: Working");
+      expect(within(rows[1]!).getByTestId("stage-dots").querySelectorAll('[data-lit="true"]')).toHaveLength(2);
+      expect(within(rows[1]!).getByTestId("stage-dots")).toHaveAttribute("aria-hidden", "true");
+      // Who has it: you in the warning colour, a blocked task in the danger colour, the agent at work, or the stage owner.
+      expect(within(rows[0]!).getByText("Waits on you")).toHaveClass("text-warning-text");
+      expect(within(rows[1]!).getByTestId("in-progress-who")).toHaveTextContent("Wren Ito, working now");
+      expect(within(rows[2]!).getByText("Blocked")).toHaveClass("text-danger-text");
+      expect(within(rows[3]!).getByTestId("in-progress-who")).toHaveTextContent("Maya Chen");
+      // The published work is not in progress, and no count box is left.
+      expect(within(list).queryByText("Ford Model T in 60 seconds")).toBeNull();
+      expect(screen.queryByTestId("stage-strip")).toBeNull();
+      expect(screen.queryByTestId("strip-box")).toBeNull();
+      expect(screen.queryByText("This week")).toBeNull();
     });
-    const strip = await screen.findByTestId("stage-strip");
-    expect(screen.queryByTestId("recent-activity")).toBeNull();
-    expect(strip).toHaveAttribute("data-type", deliverableType().key);
-    // The function has one type, so the strip carries no name of its own. The section label names the function.
-    expect(within(strip).queryByRole("heading")).toBeNull();
-    expect(within(screen.getByTestId("team-work")).getByRole("link", { name: businessFunction().name })).toHaveAttribute("href", `/c/acme/f/${businessFunction().slug}`);
-    const boxes = await within(strip).findAllByTestId("strip-box");
-    expect(boxes.map((box) => box.getAttribute("data-tone"))).toEqual(["waiting", "blocked", "done"]);
-    expect(boxes[0]).toHaveTextContent("Triage1Waiting on you");
-    expect(boxes[1]).toHaveTextContent("Working11 blocked");
-    expect(boxes[2]).toHaveTextContent("Done1This week");
-    for (const box of boxes) expect(box).toHaveAttribute("href", "/c/acme/teams/video-production/work");
+
+    it("lists five at most, and links to the Work page for the rest", async () => {
+      render({ functions: staged(), workProducts: [1, 2, 3, 4, 5, 6].map((n) => open(n, {})) });
+      const list = await screen.findByTestId("in-progress");
+      expect(await within(list).findAllByTestId("in-progress-row")).toHaveLength(5);
+      expect(within(list).getByRole("link", { name: "See all work in progress" })).toHaveAttribute("href", "/c/acme/teams/video-production/work");
+    });
+
+    it("has no See all link when every open work product is listed", async () => {
+      render({ functions: staged() });
+      const list = await screen.findByTestId("in-progress");
+      expect(await within(list).findAllByTestId("in-progress-row")).toHaveLength(1);
+      expect(within(list).queryByRole("link", { name: "See all work in progress" })).toBeNull();
+    });
+
+    it("says Nothing in progress in one quiet line when no work product is open", async () => {
+      render({ functions: staged(), workProducts: [sentFord()] });
+      const line = await screen.findByTestId("nothing-in-progress");
+      expect(line).toHaveTextContent("Nothing in progress");
+      expect(line.tagName).toBe("P");
+      expect(screen.queryByTestId("in-progress")).toBeNull();
+    });
   });
 
-  /** The newest published work shows under the boxes as a card with the picture of the finished work. */
-  it("shows the published work under the boxes as cards, and opens its work product", async () => {
+  /** The label over the cards tells the truth: "this week" only when every card went out in the last seven days. */
+  it("says Published this week over cards of this week, and Recently published when one is older", async () => {
+    const sent = (n: number, days: number) => workProductItem({ id: `019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a0${n}`, title: `Video ${n}`, stage: inStage("done"), sentOutAt: new Date(Date.now() - days * 86_400_000).toISOString() });
+    const view = render({ workProducts: [sent(1, 1), sent(2, 3)] });
+    expect(await screen.findByTestId("published-label")).toHaveTextContent("Published this week");
+    view.unmount();
+    render({ workProducts: [sent(1, 1), sent(2, 12)] });
+    await waitFor(() => expect(screen.getByTestId("published-label")).toHaveTextContent("Recently published"));
+  });
+
+  /** The newest published work shows under the work in progress as a card with the picture of the finished work. */
+  it("shows the published work under the work in progress as cards, and opens its work product", async () => {
     render();
     const cards = await screen.findByTestId("published-cards");
     expect(within(cards).getAllByTestId("sent-out-card")).toHaveLength(1);
@@ -666,14 +718,16 @@ describe("TeamDashboard hand-overs of a work product", () => {
  * and 800px is checked in a browser.
  */
 describe("TeamDashboard on a phone", () => {
-  it("holds the page to one shrinkable column of one reading width, and wraps the stage names", async () => {
+  it("holds the page to one shrinkable column of one reading width, and stacks each row of the work in progress", async () => {
     render({ functions: [businessFunction({ deliverableTypes: [deliverableType({ pipelineId: pipeline().id })] })] });
     const work = await screen.findByTestId("team-work");
     expect(work).toHaveClass("min-w-0");
     expect(work.parentElement).toHaveClass("min-w-0", "max-w-4xl", "mx-auto");
-    const strip = await screen.findByTestId("stage-strip");
-    expect(within(strip).getAllByTestId("strip-box")[0]!.parentElement).toHaveClass("grid-cols-2");
-    for (const box of within(strip).getAllByTestId("strip-box")) expect(box.firstElementChild).not.toHaveClass("truncate");
+    // On a phone a row is a column: the title on one line, the stage and who on the next. From sm up the rows share three columns.
+    const row = (await within(work).findAllByTestId("in-progress-row"))[0]!;
+    expect(row).toHaveClass("flex-col", "min-w-0", "sm:grid-cols-subgrid");
+    expect(row.parentElement).toHaveClass("grid-cols-1", "sm:grid-cols-[minmax(0,1fr)_auto_auto]");
+    expect(within(row).getByRole("link")).toHaveClass("truncate", "min-w-0");
     // The published cards stack in one shrinkable column, and each card can shrink.
     const cards = await within(work).findByTestId("published-cards");
     expect(cards).toHaveClass("grid-cols-1");
