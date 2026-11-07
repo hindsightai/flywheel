@@ -43,6 +43,9 @@ const render = (key = "publish-a-daily-video", extra: Parameters<typeof catalogR
   return { calls, ...renderWithProviders(<SolutionDetail organizationSlug="acme" solutionKey={key} />, { company: company() }) };
 };
 
+/** Opens the harness and model choice under the "Runs on" line. */
+const openRunsOn = async () => userEvent.click(await screen.findByRole("button", { name: "Change" }));
+
 /** The routes a pick needs: the call it makes, and the team list it reads on the way out. */
 const startRoutes = [
   { method: "POST" as const, path: api(`/companies/${ids.company}/solutions/publish-a-daily-video/instantiate`), body: made },
@@ -107,6 +110,19 @@ describe("SolutionDetail", () => {
     expect(screen.getByText("1 tool you can connect later.")).toBeInTheDocument();
   });
 
+  /** The count alone hid what the question was. Each blocking question and each required tool is named. */
+  it("names each question to answer and each tool to connect", async () => {
+    render();
+    const items = await screen.findByTestId("setup-items");
+    expect(within(items).getByText("Answer: What is the channel about, and in what format?")).toBeInTheDocument();
+    expect(within(items).getByText(/^Connect: /)).toBeInTheDocument();
+  });
+
+  it("says under the button that nobody is hired until the plan is accepted", async () => {
+    render();
+    expect(await screen.findByText("Nobody is hired until you accept the plan.")).toBeInTheDocument();
+  });
+
   it("does not count a question that does not block, or a recommended tool, as setup", async () => {
     const entry = videoSolution();
     render("publish-a-daily-video", {
@@ -169,6 +185,14 @@ describe("SolutionDetail", () => {
     expect(within(rows[1]!).getByText("Editor")).toBeInTheDocument();
   });
 
+  /** One line of work is no choice, so it has no switch, no number and no count. */
+  it("draws one line of work with no switch and no count", async () => {
+    render("publish-a-daily-video", { solutions: [videoSolution({ strategies: STRATEGIES.slice(0, 1) })] });
+    expect(await screen.findByRole("heading", { name: "Line of work" })).toBeInTheDocument();
+    expect(screen.queryByRole("switch")).toBeNull();
+    expect(screen.queryByText(/lines of work on/)).toBeNull();
+  });
+
   /** A function with no line of output has nothing to make, so the last switch on cannot be switched off. */
   it("refuses to switch the last strategy off", async () => {
     render("publish-a-daily-video", { solutions: [videoSolution({ strategies: STRATEGIES })] });
@@ -204,6 +228,7 @@ describe("SolutionDetail", () => {
   it("offers the harnesses on the machine and the models that harness has", async () => {
     render();
     expect(await screen.findByTestId("runs-on")).toBeInTheDocument();
+    await openRunsOn();
     const harness = screen.getByRole("radiogroup", { name: "Harness" });
     expect(within(harness).getByRole("radio", { name: /Claude Code/ })).toBeChecked();
     expect(within(harness).getByText("2.1.269")).toBeInTheDocument();
@@ -215,6 +240,7 @@ describe("SolutionDetail", () => {
   it("says every role runs the harness default when the harness has none of the roles' models", async () => {
     const codex = detectedHarness({ kind: "codex_local", label: "Codex", status: "ready", models: [{ id: "gpt-5.6-sol", detail: "" }, { id: "gpt-5.6-terra", detail: "" }], defaultModel: "gpt-5.6-terra" });
     render("publish-a-daily-video", { harnesses: [detectedHarness(), codex] });
+    await openRunsOn();
     await userEvent.click(await screen.findByRole("radio", { name: /Codex/ }));
     expect(await screen.findByText("Under Codex every role runs gpt-5.6-terra. Pick a model to change that for the whole team.")).toBeInTheDocument();
   });
@@ -222,6 +248,7 @@ describe("SolutionDetail", () => {
   /** Nothing is preselected, so the line says each role keeps the model its job asks for. */
   it("picks no model until the person picks one", async () => {
     render();
+    await openRunsOn();
     expect(await screen.findByText("Each role runs the model its job asks for. Pick one for the whole team.")).toBeInTheDocument();
     const model = screen.getByRole("radiogroup", { name: "Model" });
     expect(within(model).getAllByRole("radio").every((option) => option.getAttribute("aria-checked") === "false")).toBe(true);
@@ -235,8 +262,26 @@ describe("SolutionDetail", () => {
     expect(screen.getByRole("button", { name: "Check again" })).toBeInTheDocument();
   });
 
+  /** The harness and model are one line. The choice stays closed until the person asks to change it. */
+  it("says what the team runs on in one line, and opens the choice on Change", async () => {
+    render();
+    expect(await screen.findByText("Runs on Claude Code · opus, sonnet")).toBeInTheDocument();
+    expect(screen.queryByRole("radiogroup", { name: "Model" })).not.toBeInTheDocument();
+    await openRunsOn();
+    await userEvent.click(within(screen.getByRole("radiogroup", { name: "Model" })).getByRole("radio", { name: /haiku/ }));
+    expect(screen.getByText("Runs on Claude Code · haiku")).toBeInTheDocument();
+  });
+
+  /** A signed-out harness needs the person, so its choice is open without a click. */
+  it("opens the choice by itself when the harness is not signed in", async () => {
+    render("publish-a-daily-video", { harnesses: [detectedHarness({ status: "needs_login", account: null })], recommended: null });
+    expect(await screen.findByText("Claude Code is not signed in. Sign in before you build the team.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Done" })).toHaveAttribute("aria-expanded", "true");
+  });
+
   it("sends the harness the person chose, and the one model they named for the whole team", async () => {
     const { calls } = render("publish-a-daily-video", {}, startRoutes);
+    await openRunsOn();
     const model = await screen.findByRole("radiogroup", { name: "Model" });
     await userEvent.click(within(model).getByRole("radio", { name: /sonnet/ }));
     await userEvent.click(screen.getByRole("button", { name: "Build this team" }));

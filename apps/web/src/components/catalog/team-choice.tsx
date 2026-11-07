@@ -3,7 +3,7 @@
 import { useId, useState } from "react";
 import { useTranslations } from "next-intl";
 import { ANY_WORK_CATEGORY, defaultTeamName, type SolutionCategory, type SolutionTeamChoice } from "@hindsight-os/shared";
-import { cn, Input, Label, RadioGroup, RadioGroupItem, SectionLabel } from "@hindsight-os/ui";
+import { cn, Input, Label, RadioGroup, RadioGroupItem } from "@hindsight-os/ui";
 
 /** The radio value of "New team". A team id is a uuid, so it never equals this. */
 const NEW = "new";
@@ -54,17 +54,17 @@ export function TeamChoice({
     onChange({ kind: "new", name: next });
   };
   const nameField = (labelled: boolean) => (
-    <Input id={`${id}-name`} value={name} aria-label={labelled ? undefined : t("teamName")} onChange={(event) => rename(event.target.value)} className="max-w-[320px]" />
+    <Input id={`${id}-name`} value={name} aria-label={labelled ? undefined : t("teamName")} onChange={(event) => rename(event.target.value)} className="h-11 max-w-[320px] text-sm sm:h-9" />
   );
 
   return (
     <div className={cn("flex flex-col gap-3", className)}>
-      <SectionLabel as="h3" id={`${id}-label`}>
+      <h2 id={`${id}-label`} className="text-base font-semibold text-foreground">
         {t("team")}
-      </SectionLabel>
+      </h2>
       {teams.length === 0 ? (
         <div className="flex flex-col gap-2">
-          <Label htmlFor={`${id}-name`} className="text-[13px]">
+          <Label htmlFor={`${id}-name`} className="text-sm">
             {t("teamName")}
           </Label>
           {nameField(true)}
@@ -78,14 +78,14 @@ export function TeamChoice({
           {teams.map((team) => (
             <div key={team.id} className="flex items-center gap-3">
               <RadioGroupItem id={`${id}-${team.id}`} value={team.id} />
-              <Label htmlFor={`${id}-${team.id}`} className="text-[13px] font-normal">
+              <Label htmlFor={`${id}-${team.id}`} className="flex min-h-11 flex-1 cursor-pointer items-center text-sm font-normal sm:min-h-8">
                 {t("addToTeam", { name: team.name })}
               </Label>
             </div>
           ))}
           <div className="flex items-center gap-3">
             <RadioGroupItem id={`${id}-${NEW}`} value={NEW} />
-            <Label htmlFor={`${id}-${NEW}`} className="text-[13px] font-normal">
+            <Label htmlFor={`${id}-${NEW}`} className="flex min-h-11 flex-1 cursor-pointer items-center text-sm font-normal sm:min-h-8">
               {t("newTeam")}
             </Label>
           </div>

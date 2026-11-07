@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowRight, ChevronRight, LayoutGrid } from "lucide-react";
+import { ChevronRight, LayoutGrid } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { defaultTeamName, findKind, strategyIsOn, tallySolution, type Solution, type SolutionConnection, type SolutionDelivery, type SolutionStrategy, type SolutionTeamChoice } from "@hindsight-os/shared";
 import { Button, cn, Switch } from "@hindsight-os/ui";
@@ -16,21 +16,20 @@ import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { catalogHref, functionHref, teamHref } from "@/components/nav-items";
 import { OrganizationBar } from "@/components/catalog/organization-bar";
-import { RunsOn, type RunsOnChoice } from "@/components/catalog/runs-on";
+import { RunsOnLine, type RunsOnChoice } from "@/components/catalog/runs-on";
 import { defaultTeamChoice, TeamChoice } from "@/components/catalog/team-choice";
 import { ConnectorLogo } from "@/components/connectors/connector-logo";
 import { WaysList } from "@/components/connectors/ways-list";
 
-/** A colour per role chip, so a team reads as a set of people rather than a list. */
-const ROLE_DOTS = ["bg-chart-1", "bg-chart-3", "bg-chart-5", "bg-chart-2", "bg-chart-4", "bg-chart-6"];
+/** The one size of a section heading on this page. */
+const H2 = "text-xl font-semibold tracking-tight text-foreground";
 
 /**
- * One process, before anybody picks it.
+ * One catalog entry, before anybody picks it.
  *
- * The numbers it will report, each with the way to connect what feeds it. Then how it runs: a numbered row per
- * strategy with its output, its cadence and the agents it needs, and a switch on each. Then what the team runs
- * on. Then the team the function joins, and the one button that starts it, under a line saying exactly what is
- * about to be hired.
+ * The outcome first: the numbers the team will improve, then its lines of work. Then one line saying what the
+ * team runs on, with Change to open the choice. Then the tools to connect, the team the function joins, and the
+ * one button, with what setup asks of the person named item by item.
  */
 export function SolutionDetail({ organizationSlug, solutionKey }: { organizationSlug: string; solutionKey: string }) {
   const t = useTranslations("catalog");
@@ -89,10 +88,12 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
   // A new team needs a name. The button waits until the field holds one.
   const teamNamed = team.kind === "existing" || team.name.trim() !== "";
   // Spec section 8: the line counts only what blocks the start. A question that does not block waits for nobody.
-  const asks = entry.startingWork.asks.filter((ask) => ask.blocks).length;
+  const blockingAsks = entry.startingWork.asks.filter((ask) => ask.blocks);
+  const asks = blockingAsks.length;
   // The read slots only. A delivery is a home the lead picks in the plan, so setup makes no task for it.
   // The tally holds no suggested slot. A required one blocks the start. A recommended one can come later.
-  const required = tally.connections.filter((slot) => slot.level === "required").length;
+  const requiredSlots = tally.connections.filter((slot) => slot.level === "required");
+  const required = requiredSlots.length;
   const later = tally.connections.filter((slot) => slot.level === "recommended").length;
   const mayBeSuggested = entry.startingWork.connections.some((slot) => slot.level === "suggested");
   const homes = entry.deliveries.length;
@@ -112,24 +113,23 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
   return (
     <Shell>
       <OrganizationBar organization={organization} />
-      <nav aria-label={t("breadcrumb")} className="mt-8 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em]">
-        <Link href={catalogHref(organizationSlug)} className="text-muted-foreground hover:text-foreground">
+      <nav aria-label={t("breadcrumb")} className="mt-6 flex flex-wrap items-center gap-1 text-sm">
+        <Link href={catalogHref(organizationSlug)} className="inline-flex min-h-11 items-center text-info-text underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:min-h-0">
           {t("solutions")}
         </Link>
-        <ChevronRight className="size-3 text-muted-foreground" aria-hidden />
-        <Link href={catalogHref(organizationSlug, entry.identity.category)} className="text-primary hover:underline">
+        <ChevronRight className="size-3.5 text-muted-foreground" aria-hidden />
+        <Link href={catalogHref(organizationSlug, entry.identity.category)} className="inline-flex min-h-11 items-center text-info-text underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:min-h-0">
           {t(`category.${entry.identity.category}`)}
         </Link>
       </nav>
 
-      <header className="mt-5">
-        <h1 className="text-[38px] font-semibold leading-[1.08] tracking-[-0.03em] text-foreground">{entry.identity.name}</h1>
-        <p className="mt-3 max-w-[56ch] text-[14.5px] leading-[1.55] text-muted-foreground">{entry.identity.oneLine}</p>
-        {/* The team, as chips. One per role the solution declares, whatever is switched on. */}
-        <ul className="mt-6 flex flex-wrap gap-2">
-          {entry.roles.map((role, at) => (
-            <li key={role.key} className="flex items-center gap-2 rounded-full border border-border bg-card py-1.5 pl-3 pr-3.5 text-[12.5px] text-foreground shadow-sm">
-              <span className={cn("size-[6px] rounded-full", ROLE_DOTS[at % ROLE_DOTS.length])} aria-hidden />
+      <header className="mt-4">
+        <h1 className="text-3xl font-semibold tracking-tight text-balance text-foreground">{entry.identity.name}</h1>
+        <p className="mt-3 max-w-[60ch] text-base leading-relaxed text-muted-foreground">{entry.identity.oneLine}</p>
+        {/* The team, by role. One per role the entry declares, whatever is switched on. */}
+        <ul className="mt-5 flex flex-wrap gap-2" aria-label={t("theTeam")}>
+          {entry.roles.map((role) => (
+            <li key={role.key} className="rounded-md border border-border bg-card px-2.5 py-1 text-sm text-foreground">
               {role.title}
             </li>
           ))}
@@ -143,43 +143,41 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
        * and a card that read "Volume / Signal 01" said the opposite.
        */}
       {entry.reports.length > 0 ? (
-        <section className="mt-10">
-          <h2 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">{t("reportsHeading")}</h2>
-          <ul className="mt-3 grid overflow-hidden rounded-lg border border-border bg-card shadow-sm sm:grid-cols-3">
+        <section className="mt-12" aria-labelledby="entry-improves">
+          <h2 id="entry-improves" className={H2}>
+            {t("reportsHeading")}
+          </h2>
+          <ul className="mt-4 grid overflow-hidden rounded-lg border border-border bg-card sm:grid-cols-3">
             {entry.reports.map((report) => (
               <li key={report.name} data-testid="solution-number" className="border-b border-border p-5 last:border-b-0 sm:border-b-0 sm:border-r sm:last:border-r-0">
-                <div className="text-[17px] font-semibold leading-tight tracking-[-0.015em] text-foreground">{report.name}</div>
+                <h3 className="text-base font-semibold text-foreground">{report.name}</h3>
                 {/* What the team does about the number. A metric name alone says nothing to somebody deciding. */}
-                {report.does ? <p className="mt-2 text-[13px] leading-[1.55] text-muted-foreground">{report.does}</p> : null}
+                {report.does ? <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{report.does}</p> : null}
               </li>
             ))}
           </ul>
         </section>
       ) : null}
 
-      {/* How it runs. The switches are the point: the team the pick hires is the team this leaves on. */}
+      {/* The lines of work. With more than one, the switches choose the team the pick hires. */}
       {entry.strategies.length > 0 ? (
-        <section className="mt-16 grid gap-10 lg:grid-cols-[320px_minmax(0,1fr)]">
-          <div>
-            <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-primary">{t("operatingEyebrow")}</div>
-            <h2 className="mt-3 text-[30px] font-semibold leading-[1.1] tracking-[-0.025em] text-foreground text-balance">{t("operatingHeading")}</h2>
-            <p className="mt-3 text-[13.5px] leading-[1.55] text-muted-foreground">{t("operatingDetail")}</p>
-            <p className="mt-7 flex items-baseline gap-2 text-[13px] text-muted-foreground">
-              <span className="text-[34px] font-semibold leading-none tabular-nums text-foreground">{tally.strategiesOn}</span>
-              <span className="text-[34px] font-semibold leading-none tabular-nums text-muted-foreground/40">/{tally.strategiesTotal}</span>
-              {t("strategiesActive")}
-            </p>
+        <section className="mt-12" aria-labelledby="entry-lines">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+            <h2 id="entry-lines" className={H2}>
+              {t("linesHeading", { count: entry.strategies.length })}
+            </h2>
+            {entry.strategies.length > 1 ? <p className="text-sm tabular-nums text-muted-foreground">{t("linesOn", { on: tally.strategiesOn, total: tally.strategiesTotal })}</p> : null}
           </div>
-
-          <ul className="flex flex-col">
-            {entry.strategies.map((strategy, at) => (
+          {entry.strategies.length > 1 ? <p className="mt-1 text-sm text-muted-foreground">{t("operatingDetail")}</p> : null}
+          <ul className="mt-4 divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
+            {entry.strategies.map((strategy) => (
               <StrategyRow
                 key={strategy.key}
                 strategy={strategy}
-                number={at + 1}
                 agents={strategy.roles.map((key) => entry.roles.find((role) => role.key === key)?.title ?? key)}
                 on={on.includes(strategy.key)}
                 lastOn={on.length === 1 && on[0] === strategy.key}
+                switchable={entry.strategies.length > 1}
                 onToggle={() => toggleStrategy(strategy.key)}
                 t={t}
               />
@@ -188,25 +186,20 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
         </section>
       ) : null}
 
-      {/* What the team runs on. The install detects it; this says which one the pick takes. */}
-      <section className="mt-16 grid gap-10 lg:grid-cols-[320px_minmax(0,1fr)]">
-        <div>
-          <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-primary">{t("runsOn.eyebrow")}</div>
-          <h2 className="mt-3 text-[30px] font-semibold leading-[1.1] tracking-[-0.025em] text-foreground text-balance">{t("runsOn.title")}</h2>
-          <p className="mt-3 text-[13.5px] leading-[1.55] text-muted-foreground">{t("runsOn.detail")}</p>
-        </div>
-        <RunsOn companyId={organization?.id ?? ""} value={runsOn} onChange={setRunsOn} roleModels={entry.roles.flatMap((role) => role.models)} />
+      {/* What the team runs on: one line. Change opens the harness and the model in place. */}
+      <section className="mt-8 rounded-lg border border-border bg-card px-5 py-4" aria-label={t("runsOn.label")}>
+        <RunsOnLine companyId={organization?.id ?? ""} value={runsOn} onChange={setRunsOn} roleModels={entry.roles.flatMap((role) => role.models)} />
       </section>
 
       {/* What the team connects: each read slot by kind, with the tools of the kind. Then the homes the lead picks. */}
       {tally.connections.length + entry.deliveries.length > 0 || mayBeSuggested ? (
-        <section className="mt-16 grid gap-10 lg:grid-cols-[320px_minmax(0,1fr)]">
-          <div>
-            <h2 className="text-[30px] font-semibold leading-[1.1] tracking-[-0.025em] text-foreground text-balance">{t("connectsHeading")}</h2>
-            <p className="mt-3 text-[13.5px] leading-[1.55] text-muted-foreground">{t("connectsDetail")}</p>
-            {mayBeSuggested ? <p className="mt-3 text-[13.5px] leading-[1.55] text-muted-foreground">{t("connectsSuggested")}</p> : null}
-          </div>
-          <ul className="flex flex-col">
+        <section className="mt-12" aria-labelledby="entry-connects">
+          <h2 id="entry-connects" className={H2}>
+            {t("connectsHeading")}
+          </h2>
+          <p className="mt-1 max-w-[70ch] text-sm leading-relaxed text-muted-foreground">{t("connectsDetail")}</p>
+          {mayBeSuggested ? <p className="mt-1 max-w-[70ch] text-sm leading-relaxed text-muted-foreground">{t("connectsSuggested")}</p> : null}
+          <ul className="mt-4 divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
             {tally.connections.map((slot) => (
               <ReadSlot key={slot.key} slot={slot} companyId={organization?.id ?? null} t={t} />
             ))}
@@ -218,37 +211,46 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
       ) : null}
 
       {/*
-       * The end of the page, and it says two different things.
+       * The end of the page: the team the function joins, what the button builds, and what setup asks.
        *
-       * Running already: this organization has the team, and the only thing left is the way to it.
-       * Not running: what the button is about to build, and what it will still need from a person.
+       * Running already: this organization has the team, and the way to it sits under the button.
        */}
-      <section className="mt-16 rounded-lg border border-border bg-card p-8 shadow-sm">
+      <section className="mt-12 rounded-lg border border-border bg-card p-5 sm:p-8">
         {/* The team the function joins. Above the button, because the button builds into it. */}
-        <TeamChoice teams={teamOptions} defaultName={defaultTeamName(entry.identity.category)} value={team} onChange={setTeamChosen} className="mb-8 border-b border-border pb-8" />
-        <div className="flex flex-wrap items-center justify-between gap-6">
+        <TeamChoice teams={teamOptions} defaultName={defaultTeamName(entry.identity.category)} value={team} onChange={setTeamChosen} className="border-b border-border pb-6" />
+        <div className="mt-6 flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
           <div className="min-w-0">
-            <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-primary">{running.length > 0 ? t("alreadyRunning", { count: running.length }) : t("yourTeam")}</div>
-            <p className="mt-2 text-[26px] font-semibold leading-tight tracking-[-0.02em] text-foreground">
+            {running.length > 0 ? <p className="mb-1 text-sm text-muted-foreground">{t("alreadyRunning", { count: running.length })}</p> : null}
+            <p className="text-xl font-semibold tracking-tight text-foreground">
               {tally.agents === 0
                 ? t("nothingSelected")
                 : harnessName
                   ? t("teamLine", { agents: tally.agents, harness: harnessName })
                   : t("teamLinePlain", { agents: tally.agents })}
             </p>
-            {/* What setup asks of the person, by kind. "One thing needs you" said nothing about what. */}
-            <p className="mt-2 text-[13.5px] leading-[1.55] text-muted-foreground">
+            {/* What setup asks of the person, by kind, and then each item by name. */}
+            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
               {asks + required === 0 ? t("setupNeedsNothing") : t("setupNeeds", { asks, required, both: asks > 0 && required > 0 ? "yes" : "no" })}
             </p>
-            {later > 0 ? <p className="mt-1 text-[13.5px] leading-[1.55] text-muted-foreground">{t("setupLater", { count: later })}</p> : null}
-            {homes > 0 ? <p className="mt-1 text-[13.5px] leading-[1.55] text-muted-foreground">{t("homesLine", { homes })}</p> : null}
-            {entry.firstOutputWithin ? <p className="mt-1 text-[13.5px] leading-[1.55] text-muted-foreground">{t("firstOutput", { when: entry.firstOutputWithin })}</p> : null}
+            {asks + required > 0 ? (
+              <ul className="mt-1 flex flex-col gap-1 text-sm leading-relaxed text-foreground" data-testid="setup-items">
+                {blockingAsks.map((ask) => (
+                  <li key={ask.key}>{t("setupAsk", { title: ask.title })}</li>
+                ))}
+                {requiredSlots.map((slot) => (
+                  <li key={slot.key}>{t("setupConnect", { label: findKind(slot.kind)?.label ?? slot.label })}</li>
+                ))}
+              </ul>
+            ) : null}
+            {later > 0 ? <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t("setupLater", { count: later })}</p> : null}
+            {homes > 0 ? <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{t("homesLine", { homes })}</p> : null}
+            {entry.firstOutputWithin ? <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{t("firstOutput", { when: entry.firstOutputWithin })}</p> : null}
           </div>
-          <div className="flex shrink-0 flex-col items-stretch gap-2">
-            <Button variant="gradient" size="lg" disabled={tally.agents === 0 || !organization || !teamNamed || pick.isPending} onClick={start}>
+          <div className="flex shrink-0 flex-col items-stretch gap-2 md:items-end">
+            <Button className="h-11 px-6 text-sm" disabled={tally.agents === 0 || !organization || !teamNamed || pick.isPending} onClick={start}>
               {pick.isPending ? t("settingUp") : t("setUpThisProcess")}
-              <ArrowRight aria-hidden />
             </Button>
+            <p className="text-sm text-muted-foreground md:text-right">{t("nobodyHired")}</p>
             {/*
              * A way to what exists already, under the button rather than in place of it.
              *
@@ -256,7 +258,7 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
              * Generated Genius AI" tells a person nothing about where it goes.
              */}
             {running.length > 0 ? (
-              <Link href={functionHref(organization?.slug ?? "", running[0]!.slug)} className="text-center text-[12.5px] text-muted-foreground hover:text-foreground">
+              <Link href={functionHref(organization?.slug ?? "", running[0]!.slug)} className="inline-flex min-h-11 items-center text-sm text-info-text underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring md:justify-end sm:min-h-0">
                 {t("goToExisting", { count: running.length })}
               </Link>
             ) : null}
@@ -271,35 +273,31 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
 function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-dvh bg-background">
-      <div className="mx-auto w-full max-w-[1180px] px-6 py-12">{children}</div>
+      <div className="mx-auto w-full max-w-[880px] px-4 py-6 sm:px-6 sm:py-8">{children}</div>
     </div>
   );
 }
 
 /**
- * One read slot: the kind, why the team reads it, and the tools of the kind with their ways.
- *
- * The page draws no Connect button. Nothing is installed yet. With no organization, the slot shows the kind alone.
- */
-/**
  * One read slot. A required slot is needed to start. A recommended one is optional: the row says what it unlocks
- * and what the team does until the person connects it. The page lists no suggested slot.
+ * and what the team does until the person connects it. The page draws no Connect button: nothing is installed
+ * yet. With no organization, the slot shows the kind alone. The page lists no suggested slot.
  */
 function ReadSlot({ slot, companyId, t }: { slot: SolutionConnection; companyId: string | null; t: ReturnType<typeof useTranslations<"catalog">> }) {
   const tools = useKindTools(companyId ?? "", slot.kind, slot.suggested, { enabled: companyId !== null });
   const label = findKind(slot.kind)?.label ?? slot.label;
   const optional = slot.level !== "required";
   return (
-    <li data-testid={`read-slot-${slot.key}`} className="border-t border-border py-6 last:border-b">
+    <li data-testid={`read-slot-${slot.key}`} className="p-5">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h3 className="text-[17px] font-semibold tracking-[-0.01em] text-foreground">{label}</h3>
-        <span className={cn("text-[11px] font-semibold uppercase tracking-[0.12em]", optional ? "text-muted-foreground" : "text-primary")}>{optional ? t("levelRecommended") : t("levelRequired")}</span>
+        <h3 className="text-base font-semibold text-foreground">{label}</h3>
+        <span className={cn("text-sm", optional ? "text-muted-foreground" : "font-medium text-foreground")}>{optional ? t("levelRecommended") : t("levelRequired")}</span>
       </div>
-      <p className="mt-1.5 max-w-[62ch] text-[13.5px] leading-[1.55] text-muted-foreground">{slot.purpose}</p>
+      <p className="mt-1.5 max-w-[65ch] text-sm leading-relaxed text-muted-foreground">{slot.purpose}</p>
       {optional ? (
         <>
-          <p className="mt-1 max-w-[62ch] text-[13.5px] leading-[1.55] text-muted-foreground">{t("slotUnlocks", { unlocks: slot.unlocks })}</p>
-          {slot.fallback.trim() ? <p className="mt-1 max-w-[62ch] text-[13.5px] leading-[1.55] text-muted-foreground">{t("slotFallback", { fallback: slot.fallback })}</p> : null}
+          <p className="mt-1 max-w-[65ch] text-sm leading-relaxed text-muted-foreground">{t("slotUnlocks", { unlocks: slot.unlocks })}</p>
+          {slot.fallback.trim() ? <p className="mt-1 max-w-[65ch] text-sm leading-relaxed text-muted-foreground">{t("slotFallback", { fallback: slot.fallback })}</p> : null}
         </>
       ) : null}
       {companyId !== null && tools.data ? (
@@ -308,7 +306,7 @@ function ReadSlot({ slot, companyId, t }: { slot: SolutionConnection; companyId:
             <li key={tool.identity} className="flex flex-col gap-2">
               <div className="flex items-center gap-2.5">
                 <ConnectorLogo slug={tool.identity} name={tool.name} logo={tool.logo} size={24} />
-                <span className="text-[13.5px] font-medium text-foreground">{tool.name}</span>
+                <span className="text-sm font-medium text-foreground">{tool.name}</span>
               </div>
               <WaysList tool={tool} />
             </li>
@@ -322,59 +320,65 @@ function ReadSlot({ slot, companyId, t }: { slot: SolutionConnection; companyId:
 /** One home for the work. The lead picks the tool in the plan, so the row names the kind and no tool. */
 function DeliveryRow({ delivery, t }: { delivery: SolutionDelivery; t: ReturnType<typeof useTranslations<"catalog">> }) {
   return (
-    <li data-testid={`delivery-${delivery.key}`} className="border-t border-border py-6 last:border-b">
-      <h3 className="text-[17px] font-semibold tracking-[-0.01em] text-foreground">{delivery.label}</h3>
-      <p className="mt-1.5 max-w-[62ch] text-[13.5px] leading-[1.55] text-muted-foreground">{t("deliveryLine", { kind: delivery.kinds.map((kind) => findKind(kind)?.label ?? kind).join(" or ") })}</p>
-      <p className="mt-1 max-w-[62ch] text-[13.5px] leading-[1.55] text-muted-foreground">{delivery.purpose}</p>
-      <p className="mt-1 max-w-[62ch] text-[13.5px] leading-[1.55] text-muted-foreground">{t("deliveryFallback")}</p>
+    <li data-testid={`delivery-${delivery.key}`} className="p-5">
+      <h3 className="text-base font-semibold text-foreground">{delivery.label}</h3>
+      <p className="mt-1.5 max-w-[65ch] text-sm leading-relaxed text-muted-foreground">{t("deliveryLine", { kind: delivery.kinds.map((kind) => findKind(kind)?.label ?? kind).join(" or ") })}</p>
+      <p className="mt-1 max-w-[65ch] text-sm leading-relaxed text-muted-foreground">{delivery.purpose}</p>
+      <p className="mt-1 max-w-[65ch] text-sm leading-relaxed text-muted-foreground">{t("deliveryFallback")}</p>
     </li>
   );
 }
 
+/**
+ * One line of work: its name, what it makes, and the agents it needs.
+ *
+ * An entry with one line of work draws no switch: there is nothing to choose. With more, each line has a switch.
+ */
 function StrategyRow({
   strategy,
-  number,
   agents,
   on,
   lastOn,
+  switchable,
   onToggle,
   t,
 }: {
   strategy: SolutionStrategy;
-  number: number;
   /** The roles this line of work needs, by title. Which agents do which part is why somebody reads this. */
   agents: readonly string[];
   on: boolean;
   /** The only one left on. Its switch stays on, because a function with no line of output has nothing to make. */
   lastOn: boolean;
+  /** False when the entry has one line of work. */
+  switchable: boolean;
   onToggle: () => void;
   t: ReturnType<typeof useTranslations<"catalog">>;
 }) {
   return (
-    <li data-testid="strategy" data-on={on} className={cn("flex gap-6 border-t border-border py-7 transition-opacity last:border-b", on ? null : "opacity-50")}>
-      <span className="font-mono text-[26px] font-semibold leading-none tabular-nums text-primary">{String(number).padStart(2, "0")}</span>
-      <div className="min-w-0 flex-1">
-        <div className="flex items-start justify-between gap-4">
-          <div className="min-w-0">
-            <h3 className="text-[17px] font-semibold tracking-[-0.01em] text-foreground">{strategy.name}</h3>
-            <p className="mt-1.5 max-w-[62ch] text-[13.5px] leading-[1.55] text-muted-foreground">{strategy.description}</p>
-            {/* Who does this part. The chips at the top are the whole team; these are the ones this line needs. */}
-            <ul className="mt-3.5 flex flex-wrap gap-1.5">
-              {agents.map((title) => (
-                <li key={title} className="rounded-full bg-muted px-2.5 py-1 text-[11.5px] text-muted-foreground">
-                  {title}
-                </li>
-              ))}
-            </ul>
-          </div>
-          <div className="flex shrink-0 flex-col items-end gap-1">
-            <Switch checked={on} disabled={lastOn} onCheckedChange={onToggle} aria-label={t("includeStrategy", { name: strategy.name })} />
-            {lastOn ? <span className="text-[11px] text-muted-foreground">{t("keepOne")}</span> : null}
-          </div>
-        </div>
-
+    <li data-testid="strategy" data-on={on} className={cn("flex items-start justify-between gap-6 p-5 transition-opacity", on ? null : "opacity-60")}>
+      <div className="min-w-0">
+        <h3 className="text-base font-semibold text-foreground">{strategy.name}</h3>
+        <p className="mt-1.5 max-w-[65ch] text-sm leading-relaxed text-muted-foreground">{strategy.description}</p>
+        {/*
+         * Who does this part. The roles at the top are the whole team; these are the ones this line needs. With one
+         * line of work they are the whole team again, so the row does not repeat them.
+         */}
+        {switchable ? (
+          <ul className="mt-3 flex flex-wrap gap-1.5" aria-label={t("agentsLabel")}>
+            {agents.map((title) => (
+              <li key={title} className="rounded-md bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                {title}
+              </li>
+            ))}
+          </ul>
+        ) : null}
       </div>
+      {switchable ? (
+        <div className="flex min-h-11 shrink-0 flex-col items-end justify-start gap-1 sm:min-h-0">
+          <Switch className="relative after:absolute after:-inset-3 after:content-['']" checked={on} disabled={lastOn} onCheckedChange={onToggle} aria-label={t("includeStrategy", { name: strategy.name })} />
+          {lastOn ? <span className="text-xs text-muted-foreground">{t("keepOne")}</span> : null}
+        </div>
+      ) : null}
     </li>
   );
 }
-

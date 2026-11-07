@@ -30,7 +30,61 @@ export interface RunsOnChoice {
 }
 
 /**
- * What the team runs on, before anybody picks the process.
+ * The model or models the team will run, in words, for the "Runs on" line.
+ *
+ * A model the person picked runs for everyone. With none picked, each role runs its own model, unless the harness
+ * has none of them; then every role runs the harness default.
+ */
+export function modelsInUse(current: DetectedHarness | undefined, value: RunsOnChoice | null, roleModels: readonly string[]): string {
+  if (value?.model) return value.model;
+  const known = current?.models.map((model) => model.id) ?? [];
+  const noneKnown = known.length > 0 && roleModels.length > 0 && !roleModels.some((model) => known.includes(model));
+  if (noneKnown) return current?.defaultModel ?? known[0] ?? "";
+  return [...new Set(roleModels)].join(", ");
+}
+
+/**
+ * One line that says what the team runs on, and a Change button that opens the full choice in place.
+ *
+ * The choice stays mounted while it is closed, so its default is taken on arrival, as before. It opens by itself
+ * when the chosen harness is not ready, because the person must act before the team can run.
+ */
+export function RunsOnLine({ companyId, value, onChange, roleModels = [] }: { companyId: string; value: RunsOnChoice | null; onChange: (next: RunsOnChoice) => void; roleModels?: readonly string[] }) {
+  const t = useTranslations("catalog.runsOn");
+  const tc = useTranslations("onboarding.connect");
+  const harnesses = useHarnesses(companyId || null);
+  const [open, setOpen] = useState<boolean | null>(null);
+  const current = harnesses.data?.items.find((item) => item.kind === value?.kind);
+  const notReady = harnesses.data !== undefined && (!current || current.status !== "ready");
+  const shown = open ?? notReady;
+  const models = modelsInUse(current, value, roleModels);
+  const id = "runs-on-choice";
+
+  const line = harnesses.isPending ? tc("detecting") : current ? (models ? t("line", { harness: current.label, model: models }) : t("linePlain", { harness: current.label })) : t("lineNone");
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+        <div className="min-w-0">
+          <p className="text-base font-medium text-foreground" data-testid="runs-on-line">
+            {line}
+          </p>
+          {current && current.status !== "ready" ? <p className="mt-1 text-sm text-muted-foreground">{t("notReady", { harness: current.label })}</p> : null}
+        </div>
+        <Button variant="outline" className="h-11 sm:h-9" aria-expanded={shown} aria-controls={id} onClick={() => setOpen(!shown)}>
+          {shown ? t("done") : t("change")}
+        </Button>
+      </div>
+      <div id={id} hidden={!shown}>
+        <p className="mb-4 text-sm text-muted-foreground">{t("detail")}</p>
+        <RunsOn companyId={companyId} value={value} onChange={onChange} roleModels={roleModels} />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * What the team runs on, before anybody picks the entry.
  *
  * Two decisions, in the order a person makes them. First the default for the whole team, on the detection the
  * install already does: the tile says what is on the machine, whether it is signed in, and offers the sign-in
@@ -64,7 +118,7 @@ export function RunsOn({ companyId, value, onChange, className, roleModels = [] 
   if (harnesses.isPending)
     return (
       <div className={cn("flex flex-col gap-3", className)}>
-        <p role="status" className="text-[13px] text-muted-foreground">
+        <p role="status" className="text-sm text-muted-foreground">
           {tc("detecting")}
         </p>
         <CardSkeleton />
@@ -80,7 +134,7 @@ export function RunsOn({ companyId, value, onChange, className, roleModels = [] 
 
   return (
     <div className={cn("flex flex-col gap-4", className)} data-testid="runs-on">
-      {tiles.every((item) => item.status === "missing") ? <p className="text-[13px] text-muted-foreground">{tc("noHarness")}</p> : null}
+      {tiles.every((item) => item.status === "missing") ? <p className="text-sm text-muted-foreground">{tc("noHarness")}</p> : null}
 
       <div role="radiogroup" aria-label={t("harness")} className="grid gap-3 sm:grid-cols-2">
         {tiles.map((item) => (
@@ -90,12 +144,12 @@ export function RunsOn({ companyId, value, onChange, className, roleModels = [] 
 
       {/* Not ready: the way to make it ready, rather than a tile the person cannot act on. */}
       {current && current.status !== "ready" ? (
-        <div className="flex flex-col gap-4 rounded-lg border border-border bg-card p-[21px]">
+        <div className="flex flex-col gap-4 rounded-lg border border-border bg-card p-5">
           {current.status === "needs_login" && !keyMode ? (
             current.kind === "claude_local" ? (
               <ClaudeSignIn companyId={companyId} onSignedIn={() => void harnesses.refetch()} />
             ) : (
-              <p className="text-[13px] text-muted-foreground">{tc("orTerminal", { command: `${current.binary ?? current.kind} login` })}</p>
+              <p className="text-sm text-muted-foreground">{tc("orTerminal", { command: `${current.binary ?? current.kind} login` })}</p>
             )
           ) : null}
           {keyMode && current.apiKeyEnv ? <ApiKeyForm companyId={companyId} envKey={current.apiKeyEnv} harnessMissing={current.status === "missing"} onSaved={() => void harnesses.refetch()} /> : null}
@@ -116,8 +170,8 @@ export function RunsOn({ companyId, value, onChange, className, roleModels = [] 
       {current && current.models.length > 0 ? (
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap items-baseline justify-between gap-3">
-            <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">{t("modelFor", { name: current.label })}</span>
-            <span className="text-[12.5px] text-muted-foreground">{line}</span>
+            <span className="text-sm font-medium text-foreground">{t("modelFor", { name: current.label })}</span>
+            <span className="text-sm text-muted-foreground">{line}</span>
           </div>
           <div role="radiogroup" aria-label={t("model")} className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
             {current.models.map((model) => {
@@ -129,18 +183,18 @@ export function RunsOn({ companyId, value, onChange, className, roleModels = [] 
                   role="radio"
                   aria-checked={picked}
                   onClick={() => set({ model: model.id })}
-                  className={cn("flex w-full items-center gap-3 border-b border-border px-4 py-3.5 text-left transition-colors last:border-b-0", picked ? "bg-muted/60" : "hover:bg-muted/30")}
+                  className={cn("flex min-h-11 w-full items-center gap-3 border-b border-border px-4 py-3 text-left transition-colors last:border-b-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring", picked ? "bg-primary/5" : "hover:bg-muted/40")}
                 >
                   <span className={cn("flex size-4 shrink-0 items-center justify-center rounded-full border", picked ? "border-primary" : "border-border")} aria-hidden>
                     {picked ? <span className="size-2 rounded-full bg-primary" /> : null}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block font-mono text-[13px] text-foreground">{model.id}</span>
+                    <span className="block font-mono text-sm text-foreground">{model.id}</span>
                     {/* The adapter's own words. Empty where nobody has written one, rather than a guess. */}
-                    {model.detail ? <span className="mt-0.5 block text-[12.5px] text-muted-foreground">{model.detail}</span> : null}
+                    {model.detail ? <span className="mt-0.5 block text-xs text-muted-foreground">{model.detail}</span> : null}
                   </span>
                   {/* The harness's own default, named by its adapter rather than taken from the list's order. */}
-                  {model.id === current.defaultModel ? <span className="shrink-0 text-[12px] text-muted-foreground">{t("harnessDefault")}</span> : null}
+                  {model.id === current.defaultModel ? <span className="shrink-0 text-xs text-muted-foreground">{t("harnessDefault")}</span> : null}
                 </button>
               );
             })}
