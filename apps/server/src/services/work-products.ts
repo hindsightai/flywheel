@@ -543,9 +543,16 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
        * A move back out of a stage that a pull request serves ends that stage's task. An agent cannot close a task in a
        * stage with `advancedByServer`, and an open task stops the later stages. The pull request stays with the work product.
        */
-      if (backward && from && (from.advancedByServer || forwardOf(graph, from.id).some((stage) => stage.advancedByServer))) {
+      /*
+       * Any other send-back ends the open tasks of the stage it leaves, except the task that sends it back. Their pending
+       * requests are withdrawn with them, so a person is never asked to approve a version that went back.
+       */
+      if (backward && from) {
+        const servedByPullRequest = from.advancedByServer || forwardOf(graph, from.id).some((stage) => stage.advancedByServer);
         for (const task of await repo.openTasksOf(tx, input.companyId, workProduct.id)) {
-          if (task.workProductStageId === from.id) await deps.tasks.cancelWithin(tx, input.companyId, task.id, input.by ? { kind: input.by.kind, id: input.by.id } : SYSTEM_ACTOR);
+          if (task.workProductStageId !== from.id) continue;
+          if (!servedByPullRequest && task.id === input.taskId) continue;
+          await deps.tasks.cancelWithin(tx, input.companyId, task.id, input.by ? { kind: input.by.kind, id: input.by.id } : SYSTEM_ACTOR);
         }
       }
       const note = input.note?.trim() ? input.note.trim() : null;

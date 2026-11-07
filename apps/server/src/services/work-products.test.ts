@@ -220,6 +220,26 @@ describe("rule 5: a send-back moves it back", () => {
     expect(sentBack).toEqual([expect.objectContaining({ fromStageId: stages.get("review"), toStageId: stages.get("draft"), note: "Name the source of the numbers." })]);
   });
 
+  it("ends the open task of the stage it leaves", async () => {
+    await articleStages();
+    const { workProduct, openedTask } = await anArticle();
+    const reviewTask = (await done(openedTask!.id))!.openedTask!;
+
+    await moveTo(workProduct.id, "draft", "Use the new card format.");
+    const review = (await tasksOf(workProduct.id)).find((task) => task.id === reviewTask.id);
+    expect(review!.status).toBe("cancelled");
+  });
+
+  it("keeps open the task that sends it back", async () => {
+    await articleStages();
+    const { workProduct, openedTask } = await anArticle();
+    const reviewTask = (await done(openedTask!.id))!.openedTask!;
+
+    await ctx.db.transaction((tx) => ctx.services.workProducts.moveWithin(tx, { companyId, workProductId: workProduct.id, toStageKey: "draft", by: by(), note: "Name the source.", taskId: reviewTask.id }));
+    const review = (await tasksOf(workProduct.id)).find((task) => task.id === reviewTask.id);
+    expect(review!.status).not.toBe("cancelled");
+  });
+
   it("refuses a forward move with no transition", async () => {
     await articleStages();
     const { workProduct } = await anArticle();
