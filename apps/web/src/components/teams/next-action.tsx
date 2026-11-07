@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import type { TaskWorkProduct, WaitingGroup, WaitingQuestion, WaitingRule } from "@hindsight-os/shared";
 import { Button } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
-import { useWaitingWords, waitingActionKey, waitingHref } from "@/components/teams/waiting-card";
+import { useWaitingWords, waitingAction, waitingHref } from "@/components/teams/waiting-card";
 
 /** One thing that waits on the person: a request on a task, or a rule an agent proposed. */
 export type WaitingRow =
@@ -28,6 +28,16 @@ export function ageText(t: ReturnType<typeof useTranslations<"teams">>, since: s
   if (minutes >= 24 * 60) return t("ageDays", { count: Math.floor(minutes / (24 * 60)) });
   if (minutes >= 60) return t("ageHours", { count: Math.floor(minutes / 60) });
   return t("ageMinutes", { count: minutes });
+}
+
+/**
+ * What waits, split by verb, and how long the oldest waited. A zero is left out: "3 to approve", not "3 to approve and 0 to answer".
+ */
+export function waitingSplit(t: ReturnType<typeof useTranslations<"teams">>, approve: number, answer: number, since: string): string {
+  const age = ageText(t, since);
+  if (approve > 0 && answer > 0) return t("waitingSub", { approve, answer, age });
+  if (approve > 0) return t("waitingSubApprove", { approve, age });
+  return t("waitingSubAnswer", { answer, age });
 }
 
 /**
@@ -55,10 +65,10 @@ export function NextAction({
   const tw = useTranslations("waiting");
   // What the person must do comes first. The task's name follows in the line under it.
   // A held tool call or a held hire reads from its payload. The line under it is the agent's reason.
-  const words = useWaitingWords(row.kind === "request" ? row.request : { title: "", taskTitle: "", held: null, agentName: null }, null);
+  const words = useWaitingWords(row.kind === "request" ? row.request : { title: "", taskTitle: "", taskIdentifier: "", held: null, agentName: null, reads: null }, null, workProduct);
   const title = row.kind === "request" ? words.title : row.rule.text;
-  // The line sits inside a sentence that adds its own full stop.
-  const task = (workProduct?.title ?? words.line)?.replace(/[.\s]+$/u, "") ?? null;
+  // The line sits inside a sentence that adds its own full stop. A title that names the work already says it.
+  const task = words.namesWork ? null : ((workProduct?.title ?? words.line)?.replace(/[.\s]+$/u, "") ?? null);
   const sub =
     row.kind === "rule"
       ? row.rule.agentName
@@ -77,15 +87,15 @@ export function NextAction({
       : row.rule.teamSlug
         ? `/c/${slug}/teams/${row.rule.teamSlug}/settings#rules`
         : `/c/${slug}/teams`;
-  const action = row.kind === "rule" ? t("nextDecide") : tw(`action.${waitingActionKey(row.request)}`);
+  const action = row.kind === "rule" ? t("nextDecide") : waitingAction(tw, row.request, workProduct);
   return (
     <div data-testid="next-action" className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-primary/20 bg-primary/5 p-4">
       <div className="flex min-w-0 items-center gap-4">
-        <span className="flex size-11 shrink-0 items-center justify-center rounded-[12px] bg-primary text-primary-foreground [&_svg]:size-[18px]">
+        <span className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground [&_svg]:size-[18px]">
           <Sparkles aria-hidden />
         </span>
         <div className="min-w-0">
-          <div className="text-[11px] font-semibold uppercase tracking-[0.09em] text-primary">{t("nextAction")}</div>
+          <div className="text-[11px] font-semibold uppercase tracking-[0.09em] text-info-text">{t("nextAction")}</div>
           <p title={title} className="mt-0.5 line-clamp-2 break-words text-[15px] font-medium text-foreground">{title}</p>
           <p className="text-[12px] text-muted-foreground">{sub}</p>
         </div>
@@ -93,7 +103,7 @@ export function NextAction({
       {/* The link and the button wrap under each other on a phone, so neither runs past the band. */}
       <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
         {more > 0 ? (
-          <Link href={moreHref} className="text-[12px] text-primary hover:underline">
+          <Link href={moreHref} className="text-[12px] text-info-text hover:underline">
             {t("nextMore", { count: more })}
           </Link>
         ) : null}

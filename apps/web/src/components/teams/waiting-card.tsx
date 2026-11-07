@@ -33,16 +33,37 @@ export const requestLine = (title: string): string =>
     .replace(/\*\*|`/gu, "")
     .trim();
 
+/** A request title can end with its task's key: "Send out the article: WORKPR-28". A person reads a name there. */
+export const withoutTaskKey = (title: string, taskIdentifier: string, name: string): string =>
+  title.endsWith(`: ${taskIdentifier}`) ? `${title.slice(0, -taskIdentifier.length)}${name}` : title;
+
 /**
- * What a row says about a request: the title, and the line under it.
+ * What a row says about a request: the title, the line under it, and whether the title names the work.
  *
  * A held tool call or a held hire reads from its payload: "Editor wants to run code in Composio". The line under it
  * is the agent's reason. Its task exists only for the request, so the task's name says nothing new.
+ *
+ * A deliverable to review on a step of a work product says what the person does and names the work product:
+ * "Review the article: Ford Model T". The button says the same verb. A title never shows a task key.
  */
-export function useWaitingWords(request: Pick<WaitingQuestion, "title" | "taskTitle" | "held" | "agentName">, agentName: string | null): { title: string; line: string | null } {
+export function useWaitingWords(
+  request: Pick<WaitingQuestion, "title" | "taskTitle" | "taskIdentifier" | "held" | "agentName" | "reads">,
+  agentName: string | null,
+  workProduct: TaskWorkProduct | null = null,
+): { title: string; line: string | null; namesWork: boolean } {
   const t = useTranslations("interactions.held");
-  if (!request.held) return { title: requestLine(request.title), line: request.taskTitle };
-  return { title: heldTitle(t, request.held, agentName ?? request.agentName), line: request.held.reason };
+  const tw = useTranslations("waiting");
+  if (request.held) return { title: heldTitle(t, request.held, agentName ?? request.agentName), line: request.held.reason, namesWork: false };
+  if (request.reads === "deliverable" && workProduct) return { title: tw("reviewWork", { type: workProduct.typeLabel.toLowerCase(), title: workProduct.title }), line: request.taskTitle, namesWork: true };
+  const title = requestLine(request.title);
+  const named = withoutTaskKey(title, request.taskIdentifier, workProduct?.title ?? request.taskTitle);
+  return { title: named, line: request.taskTitle, namesWork: named !== title };
+}
+
+/** The words of the button that opens a request. A deliverable of a work product names its type: "Review the article". */
+export function waitingAction(tw: ReturnType<typeof useTranslations<"waiting">>, request: Pick<WaitingQuestion, "kind" | "reads">, workProduct: TaskWorkProduct | null): string {
+  if (request.reads === "deliverable" && workProduct) return tw("action.deliverableOf", { type: workProduct.typeLabel.toLowerCase() });
+  return tw(`action.${waitingActionKey(request)}`);
 }
 
 /** The verb label of a request, as the mock draws it: APPROVE or ANSWER. */
@@ -89,7 +110,7 @@ export function WaitingCard({
   const agentName = request.agentId
     ? label({ id: request.agentId, name: request.agentName })
     : null;
-  const words = useWaitingWords(request, agentName);
+  const words = useWaitingWords(request, agentName, workProduct);
   return (
     <article
       data-testid="waiting-card"
@@ -108,7 +129,8 @@ export function WaitingCard({
         </h3>
         <VerbLabel verb={request.verb} />
       </div>
-      {workProduct || words.line ? (
+      {/* The title names the work product when it is the thing to review, so the line does not repeat it. */}
+      {(workProduct || words.line) && !words.namesWork ? (
         <p data-testid="waiting-task" className="min-w-0 truncate text-[12.5px] text-foreground">
           {workProduct ? workProduct.title : words.line}
         </p>
@@ -130,7 +152,7 @@ export function WaitingCard({
         </p>
       )}
       <p data-testid="waiting-action" className="flex items-center gap-1 text-[12px] font-medium text-primary">
-        {t(`action.${waitingActionKey(request)}`)}
+        {waitingAction(t, request, workProduct)}
         <ArrowRight aria-hidden className="size-3" />
       </p>
       {oldest ? <OldestMark /> : null}

@@ -3413,6 +3413,8 @@
     "nextRuleSubNoAgent": "A proposed rule. It has waited {age}.",
     "waitingOnAPerson": "Waiting on you",
     "waitingSub": "{approve} to approve and {answer} to answer. The oldest has waited {age}.",
+    "waitingSubApprove": "{approve} to approve. The oldest has waited {age}.",
+    "waitingSubAnswer": "{answer} to answer. The oldest has waited {age}.",
     "waitingNone": "Nothing waits on you.",
     "ageDays": "{count, plural, one {# day} other {# days}}",
     "ageHours": "{count, plural, one {# hour} other {# hours}}",
@@ -3628,11 +3630,13 @@
   },
   "waiting": {
     "title": "Waiting on you",
+    "reviewWork": "Review the {type}: {title}",
     "action": {
       "plan": "Read the plan",
       "document": "Read the document",
       "preview": "Review the page",
       "deliverable": "Review the deliverable",
+      "deliverableOf": "Review the {type}",
       "hire": "Review the hire",
       "action": "Review the action",
       "approve": "Approve or send back",

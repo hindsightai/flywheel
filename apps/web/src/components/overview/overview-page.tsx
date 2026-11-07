@@ -15,7 +15,7 @@ import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { catalogHref, companyHref, teamHref } from "@/components/nav-items";
 import { CardSkeleton } from "@/components/page-skeleton";
-import { ageText, NextAction, waitingRows } from "@/components/teams/next-action";
+import { ageText, NextAction, waitingRows, waitingSplit } from "@/components/teams/next-action";
 
 /**
  * The organization overview: what needs the person, and whether each team moves.
@@ -117,7 +117,7 @@ function WaitingBand({ count, oldestSince }: { count: number; oldestSince: strin
     count === 0 || oldestSince === null
       ? tt("waitingNone")
       : rows.length === count
-        ? tt("waitingSub", { approve: toApprove, answer: rows.length - toApprove, age: ageText(tt, oldestSince) })
+        ? waitingSplit(tt, toApprove, rows.length - toApprove, oldestSince)
         : t("waitingOldest", { age: ageText(tt, oldestSince) });
   const workProduct = first?.kind === "request" ? (tasks.find((item) => item.id === first.request.taskId)?.workProduct ?? null) : null;
   const waitingPath = companyHref(company.slug, "waiting");
