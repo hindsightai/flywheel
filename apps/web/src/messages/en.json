@@ -93,7 +93,9 @@
     "allAgents": "All agents",
     "backTo": "Back to {name}",
     "backHome": "Back to Home",
-    "settingsSection": "Settings section"
+    "settingsSection": "Settings section",
+    "countRow": "{label}, {count, plural, one {1 item} other {# items}}",
+    "openMenu": "Open the menu"
   },
   "palette": {
     "open": "Search",

@@ -18,7 +18,8 @@ import { RailSeparator, TeamRail } from "@/components/shell/team-rail";
 import { RunningSignal } from "@/components/running-signal";
 import { SidebarAccount } from "@/components/shell/sidebar-account";
 import { RailSwitcher } from "@/components/shell/rail-switcher";
-import { navRowClass } from "@/components/shell/nav-row";
+import { navRowClass, wideOnly, type RailLayout } from "@/components/shell/nav-row";
+import { RailCount } from "@/components/shell/rail-count";
 import { useShell } from "@/components/shell/shell-context";
 
 /**
@@ -29,10 +30,12 @@ import { useShell } from "@/components/shell/shell-context";
  * the account menu at the foot of the rail. The organization's Agents, Connectors, Audit and the plugin pages are in the settings nav. 240px expanded,
  * 56px as the icon rail, the icon rail always below `md`.
  */
-export function Sidebar({ slug, runningCount = 0 }: { slug: string; runningCount?: number | undefined }) {
+export function Sidebar({ slug, runningCount = 0, drawer = false }: { slug: string; runningCount?: number | undefined; drawer?: boolean }) {
   const t = useTranslations("nav");
   const pathname = usePathname();
   const { collapsed } = useShell();
+  const layout: RailLayout = drawer ? "full" : collapsed ? "icon" : "responsive";
+  const icon = layout === "icon";
   const company = useCompanyMaybe();
   const { work, tasks, isPending: teamsLoading } = useTeamWork(company?.id ?? "");
   // The agents that work now. The team dot and the agent rows read the same set, so they agree.
@@ -91,33 +94,46 @@ export function Sidebar({ slug, runningCount = 0 }: { slug: string; runningCount
     const location = !page && href === locationHref;
     const Icon = item.icon;
     const label = t(item.id);
+    const waitingRow = item.id === "needsYou" && needsYou > 0;
     return (
       <li key={item.id}>
-        <Link href={href} aria-current={page ? "page" : location ? "location" : undefined} title={label} className={navRowClass(page || location, collapsed)}>
+        <Link
+          href={href}
+          aria-current={page ? "page" : location ? "location" : undefined}
+          // The count has its own words in the name, so the name never reads "Waiting on you3".
+          aria-label={waitingRow ? t("countRow", { label, count: needsYou }) : undefined}
+          title={label}
+          className={navRowClass(page || location, layout)}
+        >
           <Icon className="size-4 shrink-0" />
-          {collapsed ? null : <span className="hidden min-w-0 flex-1 truncate md:block">{label}</span>}
-          {!collapsed && item.id === "needsYou" && needsYou > 0 ? (
-            <span className="hidden rounded-full bg-primary/10 px-1.5 text-[11px] font-medium tabular-nums text-primary md:block">{needsYou}</span>
+          {icon ? null : <span className={cn("min-w-0 flex-1 truncate", wideOnly(layout))}>{label}</span>}
+          {waitingRow && layout !== "full" ? (
+            // The icon rail keeps the number. It sits on the icon's corner.
+            <span aria-hidden className={cn("absolute left-1/2 top-0.5 ml-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-card", layout === "responsive" && "md:hidden")}>
+              <span className="flex h-4 min-w-4 items-center justify-center rounded-full border border-warning/40 bg-warning/10 px-1 text-[10px] font-semibold tabular-nums text-warning-text">{needsYou > 99 ? "99+" : needsYou}</span>
+            </span>
           ) : null}
+          {waitingRow && !icon ? <RailCount count={needsYou} tone="waiting" className={wideOnly(layout)} /> : null}
         </Link>
       </li>
     );
   };
 
   return (
-    <aside className={cn("flex h-full shrink-0 flex-col border-r border-border bg-card transition-all duration-300", collapsed ? "w-14" : "w-14 md:w-60")}>
-      <div className="px-2 pt-2">
-        <RailSwitcher slug={slug} work={work} shown={shown} working={working} loading={teamsLoading} layout={collapsed ? "icon" : "responsive"} />
+    <aside className={cn("flex h-full shrink-0 flex-col bg-card transition-all duration-300", layout === "full" ? "w-full" : "border-r border-border", layout === "icon" ? "w-14" : layout === "responsive" && "w-14 md:w-60")}>
+      {/* In the drawer the close button sits at the top right, so the switcher leaves room for it. */}
+      <div className={cn("px-2 pt-2", layout === "full" && "pr-12")}>
+        <RailSwitcher slug={slug} work={work} shown={shown} working={working} loading={teamsLoading} layout={layout} />
       </div>
       <nav aria-label={t("sidebar")} className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-2 pb-2 pt-1">
         <ul className="flex flex-col gap-0.5">
           <li>
-            <button type="button" onClick={() => setPaletteOpen(true)} title={t("search")} aria-label={t("search")} className={navRowClass(false, collapsed)}>
+            <button type="button" onClick={() => setPaletteOpen(true)} title={t("search")} aria-label={t("search")} className={navRowClass(false, layout)}>
               <Search className="size-4 shrink-0" />
-              {collapsed ? null : (
+              {icon ? null : (
                 <>
-                  <span className="hidden min-w-0 flex-1 truncate text-left md:block">{t("search")}</span>
-                  <kbd className="hidden rounded-[4px] border border-border bg-muted px-1 font-mono text-[11px] text-muted-foreground md:block">⌘K</kbd>
+                  <span className={cn("min-w-0 flex-1 truncate text-left", wideOnly(layout))}>{t("search")}</span>
+                  <kbd className={cn("rounded-[4px] border border-border bg-muted px-1 font-mono text-[11px] text-muted-foreground", layout === "full" ? "hidden" : "hidden md:block")}>⌘K</kbd>
                 </>
               )}
             </button>
@@ -132,7 +148,7 @@ export function Sidebar({ slug, runningCount = 0 }: { slug: string; runningCount
               work={work}
               shown={shown}
               current={teamSlug}
-              collapsed={collapsed}
+              layout={layout}
               loading={teamsLoading}
               working={working}
               locationHref={locationHref}
@@ -143,10 +159,10 @@ export function Sidebar({ slug, runningCount = 0 }: { slug: string; runningCount
         ) : null}
         <div className="flex-1" />
         {/* The state of the organization, pinned where the eye rests after reading the list; gone when nothing is running. */}
-        <RunningSignal slug={slug} count={runningCount} collapsed={collapsed} />
+        <RunningSignal slug={slug} count={runningCount} layout={layout} />
       </nav>
       <div className="border-t border-border px-2 py-2">
-        <SidebarAccount slug={slug} collapsed={collapsed} />
+        <SidebarAccount slug={slug} layout={layout} />
       </div>
     </aside>
   );

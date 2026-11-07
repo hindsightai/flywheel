@@ -3,10 +3,14 @@ import { api, company, ids } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { teamRoutes } from "@/components/teams/test-fixtures";
+import userEvent from "@testing-library/user-event";
+import { PageHeader } from "@/components/shell/page-header";
+import { ShellProvider } from "@/components/shell/shell-context";
 import { SidebarWithInbox } from "./sidebar-with-inbox";
 
 const routes = () => [
   { path: api("/companies/by-slug/acme"), body: company() },
+  { path: api("/companies"), body: { items: [company()] } },
   { path: api(`/companies/${ids.company}/runs/live`), body: { items: [] } },
   { path: api(`/companies/${ids.company}/plugins`), body: { items: [] } },
   ...teamRoutes(),
@@ -41,7 +45,7 @@ describe("SidebarWithInbox", () => {
     mockFetch(routes());
     renderWithProviders(<SidebarWithInbox slug="acme" />, { company: company() });
     const [link] = await screen.findAllByRole("link", { name: /Waiting on you/ });
-    expect(await within(link!).findByText("1")).toBeInTheDocument();
+    await waitFor(() => expect(link).toHaveAccessibleName("Waiting on you, 1 item"));
   });
 
   it("shows no count when nothing waits, rather than a zero", async () => {
@@ -52,5 +56,29 @@ describe("SidebarWithInbox", () => {
     await waitFor(() => expect(global.fetch).toHaveBeenCalledWith(expect.stringContaining("/waiting"), expect.anything()));
     expect(within(link!).queryByText("0")).toBeNull();
     expect(link).toHaveTextContent(/^Waiting on you$/);
+  });
+
+  /** Below 768px the menu button in the page header opens the full rail as a drawer. */
+  it("opens the full rail as a drawer from the page header's menu button, with the team, its counts and its agents", async () => {
+    globalThis.__hosTestPathname = "/c/acme/teams/video-production";
+    mockFetch(routes());
+    renderWithProviders(
+      <ShellProvider>
+        <SidebarWithInbox slug="acme" />
+        <PageHeader title="Team" />
+      </ShellProvider>,
+      { company: company() },
+    );
+    const open = screen.getByRole("button", { name: "Open the menu" });
+    expect(open).toHaveClass("md:hidden");
+    await userEvent.setup().click(open);
+    const drawer = await screen.findByRole("dialog", { name: "Navigation" });
+    expect(drawer).toHaveClass("md:hidden");
+    expect(await within(drawer).findByRole("button", { name: /^Change team\. Now showing Video Production in Acme Video/ })).toBeInTheDocument();
+    expect(within(drawer).getByText("Video Production")).toBeInTheDocument();
+    expect(await within(drawer).findByRole("link", { name: /^Casey Morgan,/ })).toBeInTheDocument();
+    expect(within(drawer).getByRole("link", { name: "Waiting on you, 1 item" })).toBeInTheDocument();
+    // The drawer draws the full rail at every width: its labels carry no breakpoint.
+    expect(within(drawer).getByText("Tasks")).not.toHaveClass("hidden");
   });
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRight, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { ChevronRight, Menu, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { cn, IconButton } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
@@ -39,12 +39,16 @@ export interface PageHeaderProps {
  */
 export function PageHeader({ title, titleHref, crumbs, actions, className, titleIsHeading = true }: PageHeaderProps) {
   const t = useTranslations("nav");
-  const { collapsed, toggle } = useShell();
+  const { collapsed, toggle, setDrawerOpen } = useShell();
   const hasCrumbs = Boolean(crumbs && crumbs.length > 0);
   // A page whose body carries its own title keeps one h1: the section name is then a plain crumb.
   const Title = titleIsHeading ? "h1" : "span";
   return (
     <header data-testid="page-header" className={cn("sticky top-0 z-20 -mx-6 -mt-6 flex h-12 shrink-0 items-center gap-3 border-b border-border bg-background/95 px-4 backdrop-blur", className)}>
+      {/* Below 768px the rail is icons only. This button opens the full rail as a drawer. */}
+      <IconButton aria-label={t("openMenu")} aria-haspopup="dialog" onClick={() => setDrawerOpen(true)} className="md:hidden">
+        <Menu />
+      </IconButton>
       <IconButton aria-label={collapsed ? t("expand") : t("collapse")} aria-expanded={!collapsed} onClick={toggle} className="hidden md:inline-flex">
         {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
       </IconButton>

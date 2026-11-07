@@ -6,6 +6,7 @@ import { Avatar, cn, DropdownMenu, DropdownMenuContent, DropdownMenuItem, Dropdo
 import { Link } from "@/i18n/navigation";
 import { useProfile } from "@/lib/api/people";
 import { useTheme, type ThemeMode } from "@/lib/theme-context";
+import { wideOnly, type RailLayout } from "@/components/shell/nav-row";
 
 const MODES: { mode: ThemeMode; icon: typeof Sun }[] = [
   { mode: "light", icon: Sun },
@@ -19,7 +20,7 @@ const MODES: { mode: ThemeMode; icon: typeof Sun }[] = [
  * The name comes from the person's row, so a rename shows here at once. While the row loads, the menu shows a
  * placeholder and no name.
  */
-export function SidebarAccount({ slug, collapsed }: { slug: string; collapsed: boolean }) {
+export function SidebarAccount({ slug, layout }: { slug: string; layout: RailLayout }) {
   const t = useTranslations("auth");
   const tn = useTranslations("nav");
   const tt = useTranslations("theme");
@@ -33,13 +34,17 @@ export function SidebarAccount({ slug, collapsed }: { slug: string; collapsed: b
         <button
           type="button"
           aria-label={t("account", { name })}
-          className={cn("flex h-12 w-full min-w-0 items-center gap-2.5 rounded-md px-2 text-left transition-colors hover:bg-accent", collapsed && "justify-center px-0")}
+          className={cn(
+            "flex h-12 w-full min-w-0 items-center gap-2.5 rounded-md px-2 text-left transition-colors hover:bg-accent",
+            layout === "icon" ? "justify-center px-0" : layout === "responsive" && "justify-center px-0 md:justify-start md:px-2",
+          )}
         >
           <Avatar name={name} size="sm" aria-hidden />
-          {collapsed ? null : (
+          {/* The icon rail is 56px, so the name and the dots show only on the full rail. */}
+          {layout === "icon" ? null : (
             <>
-              <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">{name}</span>
-              <MoreHorizontal className="size-4 shrink-0 text-muted-foreground" />
+              <span className={cn("min-w-0 flex-1 truncate text-[13px] font-medium text-foreground", wideOnly(layout))}>{name}</span>
+              <MoreHorizontal className={cn("size-4 shrink-0 text-muted-foreground", wideOnly(layout))} aria-hidden />
             </>
           )}
         </button>

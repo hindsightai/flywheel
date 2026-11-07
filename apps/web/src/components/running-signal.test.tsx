@@ -8,7 +8,7 @@ import { renderWithProviders } from "@/test/render";
  * find out whether anything is happening.
  */
 describe("the standing signal that something is running", () => {
-  const open = (count: number, collapsed = false) => renderWithProviders(<RunningSignal slug="acme" count={count} collapsed={collapsed} />);
+  const open = (count: number, collapsed = false) => renderWithProviders(<RunningSignal slug="acme" count={count} layout={collapsed ? "icon" : "responsive"} />);
 
   it("says how many agents are working, and links to where they are listed", () => {
     open(2);

@@ -161,13 +161,29 @@ describe("Sidebar, the top-level menu", () => {
     renderSidebar("/c/acme/overview");
     const row = within(nav()).getByRole("link", { name: /Waiting on you/ });
     expect(row).toHaveAttribute("href", "/c/acme/waiting");
-    expect(await within(row).findByText("1")).toBeInTheDocument();
+    await waitFor(() => expect(row).toHaveAccessibleName("Waiting on you, 1 item"));
   });
 
   /** The rail, the team tile, the board chip and the overview all say 2 for this queue. */
   it("counts a held deliverable and a question as 2, and leaves out the sent-back deliverable", async () => {
     renderSidebar("/c/acme/overview", oneOfEach());
-    expect(await within(within(nav()).getByRole("link", { name: /Waiting on you/ })).findByText("2")).toBeInTheDocument();
+    await waitFor(() => expect(within(nav()).getByRole("link", { name: /Waiting on you/ })).toHaveAccessibleName("Waiting on you, 2 items"));
+  });
+
+  it("keeps a number on Waiting on you and a status dot on the team in the icon rail", async () => {
+    window.localStorage.setItem("hos-sidebar", "collapsed");
+    renderSidebar("/c/acme/overview");
+    const row = within(nav()).getByRole("link", { name: /Waiting on you/ });
+    await waitFor(() => expect(row).toHaveAccessibleName("Waiting on you, 1 item"));
+    expect(within(row).getByText("1")).toHaveClass("text-warning-text");
+    const trigger = await screen.findByRole("button", { name: changeTeam("Video Production") });
+    expect(trigger.querySelector("[aria-hidden] > .rounded-full")).not.toBeNull();
+  });
+
+  it("fits the account control in the icon rail below 768px", async () => {
+    renderSidebar("/c/acme/overview");
+    const account = await screen.findByRole("button", { name: /Account menu/ });
+    expect(await within(account).findByText("Local Operator")).toHaveClass("hidden", "md:block");
   });
 
   it("opens the palette from Search", async () => {

@@ -3,6 +3,7 @@
 import { useTranslations } from "next-intl";
 import { cn } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
+import type { RailLayout } from "@/components/shell/nav-row";
 
 /**
  * A standing signal that something is running, on every page.
@@ -15,7 +16,7 @@ import { Link } from "@/i18n/navigation";
  * answer is one click away on the Overview. And it renders nothing at all when nothing is running: a permanent
  * "0 running" is a thing to learn to ignore, and then a real one is missed.
  */
-export function RunningSignal({ slug, count, collapsed }: { slug: string; count: number; collapsed: boolean }) {
+export function RunningSignal({ slug, count, layout }: { slug: string; count: number; layout: RailLayout }) {
   const t = useTranslations("nav");
   if (count === 0) return null;
   return (
@@ -26,7 +27,7 @@ export function RunningSignal({ slug, count, collapsed }: { slug: string; count:
       title={t("runningTitle", { count })}
       className={cn(
         "flex items-center gap-2 rounded-lg py-2 text-[12px] text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground",
-        collapsed ? "justify-center px-0" : "justify-center px-0 md:justify-start md:px-4",
+        layout === "icon" ? "justify-center px-0" : layout === "full" ? "justify-start px-4" : "justify-center px-0 md:justify-start md:px-4",
       )}
     >
       {/*
@@ -38,7 +39,7 @@ export function RunningSignal({ slug, count, collapsed }: { slug: string; count:
         <span aria-hidden className="absolute inline-flex size-2 animate-ping rounded-full bg-success opacity-75 motion-reduce:hidden" />
         <span aria-hidden className="relative inline-flex size-2 rounded-full bg-success" />
       </span>
-      {collapsed ? <span className="sr-only">{t("runningTitle", { count })}</span> : <span className="hidden tabular-nums md:block">{t("running", { count })}</span>}
+      {layout === "icon" ? <span className="sr-only">{t("runningTitle", { count })}</span> : <span className={cn("tabular-nums", layout === "full" ? "block" : "hidden md:block")}>{t("running", { count })}</span>}
     </Link>
   );
 }

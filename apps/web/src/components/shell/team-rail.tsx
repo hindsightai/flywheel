@@ -11,10 +11,11 @@ import { rememberLastTeam } from "@/lib/last-team";
 import type { TeamWork } from "@/lib/team-work";
 import { useCompanyMaybe } from "@/components/company-context";
 import { agentsHref, catalogHref, companyHref, functionHref, teamHref, TEAM_ITEMS, type TeamNavCount } from "@/components/nav-items";
-import { navRowClass } from "@/components/shell/nav-row";
+import { navRowClass, wideOnly, type RailLayout } from "@/components/shell/nav-row";
 import { RailCount } from "@/components/shell/rail-count";
 
-const labelClass = "hidden px-2.5 pb-1 pt-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground md:block";
+/** The small-caps label over a block of rows. */
+const labelClass = (layout: RailLayout) => cn("px-2.5 pb-1 pt-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground", wideOnly(layout));
 
 /** The line between two blocks of the rail. */
 export function RailSeparator() {
@@ -33,7 +34,7 @@ export function TeamRail({
   work,
   shown,
   current,
-  collapsed,
+  layout,
   loading,
   working,
   locationHref,
@@ -46,7 +47,7 @@ export function TeamRail({
   shown: TeamWork | null;
   /** The team the path is inside, which the rail remembers. Null on a page outside a team. */
   current: string | null;
-  collapsed: boolean;
+  layout: RailLayout;
   /** The agents with a running run. */
   working: ReadonlySet<string>;
   /** On a task page, the row to mark as the person's location. Null on every other page. */
@@ -60,6 +61,7 @@ export function TeamRail({
 }) {
   const t = useTranslations("nav");
   const pathname = usePathname();
+  const icon = layout === "icon";
 
   useEffect(() => {
     if (current !== null) rememberLastTeam(slug, current);
@@ -69,9 +71,9 @@ export function TeamRail({
     if (loading) return null;
     const catalog = catalogHref(slug);
     return (
-      <Link href={catalog} aria-current={pathname === catalog ? "page" : undefined} title={t("addTeam")} className={navRowClass(pathname === catalog, collapsed)}>
+      <Link href={catalog} aria-current={pathname === catalog ? "page" : undefined} title={t("addTeam")} className={navRowClass(pathname === catalog, layout)}>
         <Plus className="size-4 shrink-0" />
-        {collapsed ? null : <span className="hidden min-w-0 flex-1 truncate md:block">{t("addTeam")}</span>}
+        {icon ? null : <span className={cn("min-w-0 flex-1 truncate", wideOnly(layout))}>{t("addTeam")}</span>}
       </Link>
     );
   }
@@ -85,15 +87,15 @@ export function TeamRail({
         work={shown}
         pathname={pathname}
         locationHref={locationHref}
-        collapsed={collapsed}
+        layout={layout}
         workCount={workCounts?.get(shown.team.id) ?? 0}
         publishedCount={publishedCounts?.get(shown.team.id) ?? 0}
       />
-      {collapsed ? null : <TeamAgents slug={slug} work={shown} pathname={pathname} working={working} />}
+      {icon ? null : <TeamAgents slug={slug} work={shown} pathname={pathname} working={working} layout={layout} />}
       <RailSeparator />
-      <Link href={settings} aria-current={pathname === settings ? "page" : undefined} title={t("teamSettings")} className={navRowClass(pathname === settings, collapsed)}>
+      <Link href={settings} aria-current={pathname === settings ? "page" : undefined} title={t("teamSettings")} className={navRowClass(pathname === settings, layout)}>
         <Settings className="size-4 shrink-0" />
-        {collapsed ? null : <span className="hidden min-w-0 flex-1 truncate md:block">{t("teamSettings")}</span>}
+        {icon ? null : <span className={cn("min-w-0 flex-1 truncate", wideOnly(layout))}>{t("teamSettings")}</span>}
       </Link>
     </div>
   );
@@ -111,7 +113,7 @@ function TeamRows({
   work,
   pathname,
   locationHref,
-  collapsed,
+  layout,
   workCount,
   publishedCount,
 }: {
@@ -119,11 +121,12 @@ function TeamRows({
   work: TeamWork;
   pathname: string;
   locationHref: string | null;
-  collapsed: boolean;
+  layout: RailLayout;
   workCount: number;
   publishedCount: number;
 }) {
   const t = useTranslations("nav");
+  const icon = layout === "icon";
   const counts: Record<TeamNavCount, number> = { work: workCount, waiting: work.waitingCount, board: work.boardCount, published: publishedCount };
   const rows = TEAM_ITEMS.filter((item) => item.id !== "teamWaiting" && (!item.needsGallery || work.showsGallery));
   // A function named after its team reads the team's words twice under the team's name. The row keeps the rest.
@@ -142,10 +145,10 @@ function TeamRows({
           const Icon = item.icon;
           return (
             <li key={item.id}>
-              <Link href={href} aria-current={page ? "page" : location ? "location" : undefined} title={label} className={navRowClass(page || location, collapsed)}>
+              <Link href={href} aria-current={page ? "page" : location ? "location" : undefined} title={label} className={navRowClass(page || location, layout)}>
                 <Icon className="size-4 shrink-0" />
-                {collapsed ? null : <span className="hidden min-w-0 flex-1 truncate md:block">{label}</span>}
-                {!collapsed && count > 0 ? <span className="hidden shrink-0 text-[11px] tabular-nums text-muted-foreground md:block">{count}</span> : null}
+                {icon ? null : <span className={cn("min-w-0 flex-1 truncate", wideOnly(layout))}>{label}</span>}
+                {!icon && count > 0 ? <span className={cn("shrink-0 text-[11px] tabular-nums text-muted-foreground", wideOnly(layout))}>{count}</span> : null}
               </Link>
             </li>
           );
@@ -154,7 +157,7 @@ function TeamRows({
       {work.functions.length > 0 ? (
         <>
           <RailSeparator />
-          {collapsed ? null : <div className={labelClass}>{t("businessFunctions")}</div>}
+          {icon ? null : <div className={labelClass(layout)}>{t("businessFunctions")}</div>}
           <ul className="flex flex-col gap-0.5">
             {work.functions.map((fn) => {
               const href = functionHref(slug, fn.slug);
@@ -163,13 +166,13 @@ function TeamRows({
               const label = fn.name.startsWith(prefix) ? fn.name.slice(prefix.length) : fn.name;
               return (
                 <li key={fn.id}>
-                  <Link href={href} aria-current={page ? "page" : location ? "location" : undefined} aria-label={collapsed ? label : undefined} title={fn.name} className={navRowClass(page || location, collapsed)}>
+                  <Link href={href} aria-current={page ? "page" : location ? "location" : undefined} aria-label={icon ? label : undefined} title={fn.name} className={navRowClass(page || location, layout)}>
                     <Workflow className="size-4 shrink-0" />
-                    {collapsed ? null : (
+                    {icon ? null : (
                       <>
-                        <span className="hidden min-w-0 flex-1 truncate md:block">{label}</span>
-                        {fn.status === "paused" ? <span className="hidden shrink-0 text-[11px] text-muted-foreground md:block">{t("paused")}</span> : null}
-                        {fn.status === "setting_up" ? <span className="hidden shrink-0 text-[11px] text-muted-foreground md:block">{t("settingUp")}</span> : null}
+                        <span className={cn("min-w-0 flex-1 truncate", wideOnly(layout))}>{label}</span>
+                        {fn.status === "paused" ? <span className={cn("shrink-0 text-[11px] text-muted-foreground", wideOnly(layout))}>{t("paused")}</span> : null}
+                        {fn.status === "setting_up" ? <span className={cn("shrink-0 text-[11px] text-muted-foreground", wideOnly(layout))}>{t("settingUp")}</span> : null}
                       </>
                     )}
                   </Link>
@@ -215,7 +218,7 @@ function waitingByAgent(work: TeamWork): Map<string, number> {
  * what makes the state change without a reload. A retired agent does no work, so it gets no row. An agent opens
  * inside the team, so the rail stays on the team.
  */
-function TeamAgents({ slug, work, pathname, working }: { slug: string; work: TeamWork; pathname: string; working: ReadonlySet<string> }) {
+function TeamAgents({ slug, work, pathname, working, layout }: { slug: string; work: TeamWork; pathname: string; working: ReadonlySet<string>; layout: RailLayout }) {
   const t = useTranslations("nav");
   const ta = useTranslations("agents");
   const companyId = useCompanyMaybe()?.id ?? "";
@@ -242,9 +245,9 @@ function TeamAgents({ slug, work, pathname, working }: { slug: string; work: Tea
   const allAgents = companyHref(slug, "agents");
 
   return (
-    <div className="hidden flex-col gap-0.5 md:flex">
+    <div className={cn("flex-col gap-0.5", wideOnly(layout, "flex"))}>
       <RailSeparator />
-      <div className={labelClass}>{t("teamAgents")}</div>
+      <div className={labelClass(layout)}>{t("teamAgents")}</div>
       <ul className="flex flex-col gap-0.5">
         {shownAgents.map((agent) => {
           const href = `${root}/${agent.id}`;
@@ -259,7 +262,7 @@ function TeamAgents({ slug, work, pathname, working }: { slug: string; work: Tea
           const label = owed > 0 ? t("agentStateWaiting", { name, state, waiting: t("agentWaiting", { count: owed }) }) : t("agentState", { name, state });
           return (
             <li key={agent.id}>
-              <Link href={href} aria-current={active ? "page" : undefined} aria-label={label} title={agent.name} className={navRowClass(active, false)}>
+              <Link href={href} aria-current={active ? "page" : undefined} aria-label={label} title={agent.name} className={navRowClass(active, layout)}>
                 <span aria-hidden className={cn("mx-[5px] size-1.5 shrink-0 rounded-full", runs ? "bg-success" : warn ? "bg-warning" : "bg-muted-foreground/40")} />
                 <span className="min-w-0 flex-1 truncate">{agent.name}</span>
                 {lead ? <Badge variant="neutral" className="shrink-0 px-1.5">{ta("lead")}</Badge> : null}
@@ -271,7 +274,7 @@ function TeamAgents({ slug, work, pathname, working }: { slug: string; work: Tea
         })}
         {members.length > shownAgents.length ? (
           <li>
-            <Link href={allAgents} className={navRowClass(false, false)}>
+            <Link href={allAgents} className={navRowClass(false, layout)}>
               <span aria-hidden className="mx-[5px] size-1.5 shrink-0" />
               <span className="min-w-0 flex-1 truncate">{t("allAgents")}</span>
               <RailCount count={members.length} tone="plain" />
