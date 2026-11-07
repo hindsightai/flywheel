@@ -3552,19 +3552,19 @@
     "rateAMonth": "{count} a month",
     "windowPromise": "An answer within {minutes, plural, one {1 minute} other {# minutes}}",
     "target": "Target {target}",
-    "countedFromPublished": "Counted from {from}.",
+    "countedFromPublished": "Counted from the published work.",
     "stagePublishedThisWeek": "Reached it in the last 7 days",
     "readBy": {
       "connector": "Read from {from} at {at}.",
       "browser": "Read from the {from} page at {at}.",
-      "count": "Counted from {from} at {at}.",
+      "count": "Counted at {at}.",
       "agentOwn": "An agent reported it at {at}."
     },
     "neverRead": {
       "value": "Never read",
       "connector": "Never read. A connection to {from} fills it.",
       "browser": "Never read. The team reads the {from} page to fill it.",
-      "count": "Never counted. It counts {from}.",
+      "count": "Never counted yet.",
       "agent": "Never read. An agent reads {from} to fill it."
     },
     "unverified": {

@@ -126,7 +126,7 @@ export function KpiTiles({ functionId, published, onlyRead = false, className }:
   if (tiles.length === 0) return null;
   return (
     // One column per tile, up to three. A fixed three-column grid left a grey box beside one tile.
-    <div className={cn("grid gap-px overflow-hidden rounded-lg border border-border bg-border", COLUMNS[Math.min(tiles.length, 3)], className)} data-testid="kpi-tiles">
+    <div className={cn("grid grid-cols-1 gap-px overflow-hidden rounded-lg border border-border bg-border", COLUMNS[Math.min(tiles.length, 3)], className)} data-testid="kpi-tiles">
       {tiles.map((tile) => {
         const warning = unverifiedKey(tile);
         return (
@@ -146,7 +146,7 @@ export function KpiTiles({ functionId, published, onlyRead = false, className }:
             <div className="mt-1 text-[11px] text-muted-foreground">
               {/* Four sources, four sentences. Each one names the act that supplied the number. */}
               {tile.fromPublished
-                ? t("countedFromPublished", { from: tile.from })
+                ? t("countedFromPublished")
                 : tile.readAt === null || tile.readBy === null
                   ? t(`neverRead.${tile.declared}`, { from: tile.from })
                   : // An agent's word says only who reported it and when. The warning under it says what nothing proved.

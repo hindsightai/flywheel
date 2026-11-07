@@ -32,7 +32,7 @@ describe("KpiTiles", () => {
   it.each<[ReportSource, string, string]>([
     ["connector", "YouTube Studio", "Read from YouTube Studio at Oct 28, 2026, 11:45 AM."],
     ["browser", "YouTube Studio", "Read from the YouTube Studio page at Oct 28, 2026, 11:45 AM."],
-    ["count", "video rows", "Counted from video rows at Oct 28, 2026, 11:45 AM."],
+    ["count", "video rows", "Counted at Oct 28, 2026, 11:45 AM."],
     ["agent", "YouTube Studio", "An agent reported it at Oct 28, 2026, 11:45 AM."],
   ])("names what a %s read, and when", async (source, from, line) => {
     render([readBy(source, from)], [measure({ source, from, origin: source === "browser" ? "https://studio.youtube.com" : null })]);
@@ -46,7 +46,7 @@ describe("KpiTiles", () => {
     expect(tiles).toHaveLength(3);
     expect(within(tiles[0]!).getByText("Never read")).toBeInTheDocument();
     expect(within(tiles[0]!).getByText("Never read. The team reads the YouTube Studio page to fill it.")).toBeInTheDocument();
-    expect(within(tiles[2]!).getByText("Never counted. It counts video rows.")).toBeInTheDocument();
+    expect(within(tiles[2]!).getByText("Never counted yet.")).toBeInTheDocument();
     // Never zero. A nought is a number somebody could act on.
     expect(screen.queryByText("0")).toBeNull();
   });
@@ -71,7 +71,7 @@ describe("KpiTiles", () => {
     render([kpiReading({ kpi: kpi({ key: "battlecards-published", name: "Battlecards published" }), measureKey: "battlecards-published", from: "battlecard rows" })], [published], 3);
     const tile = await screen.findByTestId("kpi-tile");
     expect(within(tile).getByText("3")).toBeInTheDocument();
-    expect(within(tile).getByText("Counted from battlecard rows.")).toBeInTheDocument();
+    expect(within(tile).getByText("Counted from the published work.")).toBeInTheDocument();
     expect(within(tile).queryByText(/Never counted/)).toBeNull();
   });
 
