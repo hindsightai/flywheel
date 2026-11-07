@@ -1,4 +1,7 @@
 import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useRouter } from "@/i18n/navigation";
+import { teamRoutes } from "@/components/teams/test-fixtures";
 import { api, company, ids } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
@@ -6,7 +9,9 @@ import { plugin, pluginKey } from "@/components/plugins/test-fixtures";
 import { SettingsLayout } from "./settings-layout";
 
 describe("SettingsLayout", () => {
-  it("puts the fifteen settings pages in four groups on the left, under the organization's name", () => {
+  it("lists the sections beside the rail, with a way back to the team and the technical pages under Advanced", async () => {
+    mockFetch(teamRoutes());
+    window.localStorage.setItem("hos-last-team:acme", "video-production");
     globalThis.__hosTestPathname = "/c/acme/settings/secrets";
     renderWithProviders(
       <SettingsLayout>
@@ -15,21 +20,52 @@ describe("SettingsLayout", () => {
       { company: company() },
     );
     const nav = screen.getByTestId("settings-nav");
+    expect(await within(nav).findByRole("link", { name: "Back to Video Production" })).toHaveAttribute("href", "/c/acme/teams/video-production");
     const links = within(nav).getAllByRole("link").map((link) => link.textContent);
-    // P8: the organization's name leads home. The menu has no "Back to" line, because it is the one menu.
-    expect(links).toEqual(["Acme Video", "Settings", "Agents", "Connectors", "Audit", "Secrets", "Environments", "Tools", "Browsers", "Export", "Import", "Plugins", "Supervisor", "Instance settings", "Instance plugins"]);
-    expect(within(nav).queryByText(/Back to/)).toBeNull();
-    expect(within(nav).getByRole("link", { name: "Acme Video" })).toHaveAttribute("href", "/c/acme");
-    expect(within(nav).getByRole("link", { name: "Browsers" })).toHaveAttribute("href", "/c/acme/settings/browsers");
-    for (const group of ["Organization", "Data", "Extend", "Instance"]) expect(within(nav).getByText(group)).toBeInTheDocument();
-    expect(within(nav).getByRole("link", { name: "Secrets" })).toHaveAttribute("href", "/c/acme/settings/secrets");
+    expect(links).toEqual(["Back to Video Production", "Settings", "Agents", "Connectors", "Audit", "Secrets", "Export", "Import", "Plugins"]);
+    for (const group of ["Organization", "Data", "Extend"]) expect(within(nav).getByText(group)).toBeInTheDocument();
     expect(within(nav).getByRole("link", { name: "Secrets" })).toHaveAttribute("aria-current", "page");
     expect(within(nav).getByRole("link", { name: "Settings" })).not.toHaveAttribute("aria-current");
-    expect(within(nav).getByRole("link", { name: "Instance settings" })).toHaveAttribute("href", "/instance/settings");
     expect(within(nav).getByRole("link", { name: "Agents" })).toHaveAttribute("href", "/c/acme/agents");
     expect(within(nav).getByRole("link", { name: "Connectors" })).toHaveAttribute("href", "/c/acme/connectors");
     expect(within(nav).getByRole("link", { name: "Audit" })).toHaveAttribute("href", "/c/acme/audit");
+    // Advanced starts closed. It holds the six technical pages.
+    const advanced = within(nav).getByRole("button", { name: "Advanced" });
+    expect(advanced).toHaveAttribute("aria-expanded", "false");
+    expect(within(nav).queryByRole("link", { name: "Supervisor" })).toBeNull();
+    await userEvent.setup().click(advanced);
+    expect(advanced).toHaveAttribute("aria-expanded", "true");
+    const more = within(nav).getAllByRole("link").map((link) => link.textContent);
+    expect(more.slice(more.indexOf("Plugins") + 1)).toEqual(["Supervisor", "Environments", "Tools", "Browsers", "Instance settings", "Instance plugins"]);
+    expect(within(nav).getByRole("link", { name: "Browsers" })).toHaveAttribute("href", "/c/acme/settings/browsers");
+    expect(within(nav).getByRole("link", { name: "Instance settings" })).toHaveAttribute("href", "/instance/settings");
     expect(screen.getByText("page")).toBeInTheDocument();
+  });
+
+  it("opens Advanced on a page inside it", () => {
+    globalThis.__hosTestPathname = "/c/acme/settings/tools";
+    renderWithProviders(<SettingsLayout>x</SettingsLayout>, { company: company() });
+    const nav = screen.getByTestId("settings-nav");
+    expect(within(nav).getByRole("button", { name: "Advanced" })).toHaveAttribute("aria-expanded", "true");
+    expect(within(nav).getByRole("link", { name: "Tools" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("goes back to Home when the organization has no team", async () => {
+    mockFetch(teamRoutes({ teams: [], functions: [] }));
+    globalThis.__hosTestPathname = "/c/acme/settings";
+    renderWithProviders(<SettingsLayout>x</SettingsLayout>, { company: company() });
+    expect(await within(screen.getByTestId("settings-nav")).findByRole("link", { name: "Back to Home" })).toHaveAttribute("href", "/c/acme");
+  });
+
+  it("offers the sections as a select on a phone, and opens the one picked", async () => {
+    globalThis.__hosTestPathname = "/c/acme/settings/secrets";
+    renderWithProviders(<SettingsLayout>x</SettingsLayout>, { company: company() });
+    const select = screen.getByRole("combobox", { name: "Settings section" });
+    expect(select.closest("[data-testid=settings-phone]")).toHaveClass("md:hidden");
+    expect(select).toHaveValue("/c/acme/settings/secrets");
+    expect(within(select).getAllByRole("option")).toHaveLength(14);
+    await userEvent.setup().selectOptions(select, "/c/acme/settings/tools");
+    expect(useRouter().push).toHaveBeenCalledWith("/c/acme/settings/tools");
   });
 
   it("marks Agents on an agent's own page, where the settings nav also draws", () => {
@@ -49,7 +85,7 @@ describe("SettingsLayout", () => {
     expect(within(nav).getByRole("link", { name: "Hello" })).toHaveAttribute("aria-current", "page");
     expect(within(nav).queryByRole("link", { name: "Hidden" })).toBeNull();
     const links = within(nav).getAllByRole("link").map((link) => link.textContent);
-    expect(links.slice(links.indexOf("Plugins"), links.indexOf("Instance settings"))).toEqual(["Plugins", "Supervisor", "Weekly report", "Hello"]);
+    expect(links.slice(links.indexOf("Plugins"))).toEqual(["Plugins", "Weekly report", "Hello"]);
   });
 
   it("marks General only at the area's root", () => {

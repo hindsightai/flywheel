@@ -24,28 +24,18 @@ describe("SidebarWithInbox", () => {
     expect(global.fetch).not.toHaveBeenCalledWith(expect.stringContaining("/sidebar-badges"), expect.anything());
   });
 
-  /** P8: settings drew two sidebars, 485 px wide together. On a settings page the settings menu is the one menu. */
-  it("hides the rail on a wide screen inside settings", async () => {
-    globalThis.__hosTestPathname = "/c/acme/settings/secrets";
-    mockFetch(routes());
-    renderWithProviders(<SidebarWithInbox slug="acme" />, { company: company() });
-    expect(await screen.findByTestId("shell-rail")).toHaveClass("md:hidden");
-    globalThis.__hosTestPathname = "/c/acme/tasks";
-  });
-
-  it.each(["/c/acme/agents", "/c/acme/connectors/019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f00", "/c/acme/audit", "/c/acme/p/acme.hello/home"])("hides the rail on a wide screen on %s, which draws the settings nav", async (pathname) => {
-    globalThis.__hosTestPathname = pathname;
-    mockFetch(routes());
-    renderWithProviders(<SidebarWithInbox slug="acme" />, { company: company() });
-    expect(await screen.findByTestId("shell-rail")).toHaveClass("md:hidden");
-  });
-
-  it("shows the rail outside settings", async () => {
-    globalThis.__hosTestPathname = "/c/acme/tasks";
-    mockFetch(routes());
-    renderWithProviders(<SidebarWithInbox slug="acme" />, { company: company() });
-    expect(await screen.findByTestId("shell-rail")).not.toHaveClass("md:hidden");
-  });
+  /** The owner keeps the rail and the account menu inside Organization settings. The settings sections sit beside the rail. */
+  it.each(["/c/acme/settings/secrets", "/c/acme/agents", "/c/acme/connectors/019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f00", "/c/acme/audit", "/c/acme/p/acme.hello/home", "/c/acme/tasks"])(
+    "keeps the rail on %s",
+    async (pathname) => {
+      globalThis.__hosTestPathname = pathname;
+      mockFetch(routes());
+      renderWithProviders(<SidebarWithInbox slug="acme" />, { company: company() });
+      expect(await screen.findByTestId("shell-rail")).not.toHaveClass("md:hidden");
+      expect(await screen.findByRole("button", { name: /Account menu/ })).toBeInTheDocument();
+      globalThis.__hosTestPathname = "/c/acme/tasks";
+    },
+  );
 
   it("shows the count beside Waiting on you", async () => {
     mockFetch(routes());

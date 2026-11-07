@@ -21,15 +21,17 @@ export interface SubNavProps extends React.HTMLAttributes<HTMLElement> {
   groups: SubNavGroup[];
   /** The router's Link; defaults to a plain anchor. */
   linkComponent?: React.ElementType;
-  /** Something above the groups — a "Back to …" link. */
+  /** Something above the groups, such as a "Back to" link. */
   header?: React.ReactNode;
+  /** Something below the groups, such as a closed group the person opens. */
+  footer?: React.ReactNode;
 }
 
 /**
  * P9: the vertical sub-navigation a settings area, an agent page or a routine page carries on its left. Groups with
  * a small-caps label, items with an icon and a label, the active one filled the way the sidebar fills its own.
  */
-export function SubNav({ groups, linkComponent: Link = "a", header, className, ...props }: SubNavProps) {
+export function SubNav({ groups, linkComponent: Link = "a", header, footer, className, ...props }: SubNavProps) {
   return (
     <nav className={cn("flex w-[220px] shrink-0 flex-col gap-4", className)} {...props}>
       {header}
@@ -56,6 +58,7 @@ export function SubNav({ groups, linkComponent: Link = "a", header, className, .
           </ul>
         </div>
       ))}
+      {footer}
     </nav>
   );
 }

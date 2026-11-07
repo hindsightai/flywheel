@@ -54,7 +54,7 @@
       "company": "Organization",
       "data": "Data",
       "extend": "Extend",
-      "instance": "Instance"
+      "advanced": "Advanced"
     },
     "browsers": "Browsers",
     "expand": "Expand sidebar",
@@ -90,7 +90,10 @@
     "teamIdle": "No agent works now",
     "changeTeamWaiting": "Change team. Now showing {name} in {organization}. {count, plural, one {1 item waits} other {# items wait}} on you.",
     "teams": "Teams",
-    "allAgents": "All agents"
+    "allAgents": "All agents",
+    "backTo": "Back to {name}",
+    "backHome": "Back to Home",
+    "settingsSection": "Settings section"
   },
   "palette": {
     "open": "Search",

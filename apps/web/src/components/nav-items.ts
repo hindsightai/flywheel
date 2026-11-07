@@ -63,7 +63,8 @@ export type NavId =
 /** `rail` is the two rows above the team dropdown; `folded` is reachable from the palette and from inside other pages; `settings` is the settings area's own nav. */
 export type NavGroup = "rail" | "folded" | "settings";
 
-export type SettingsGroup = "company" | "data" | "extend" | "instance";
+/** The blocks of the settings nav. `advanced` holds the technical pages, behind a closed disclosure. */
+export type SettingsGroup = "company" | "data" | "extend" | "advanced";
 
 export interface NavItem {
   /** Also the `nav.<id>` message key. */
@@ -153,18 +154,19 @@ export const SETTINGS_ITEMS: readonly NavItem[] = [
   { id: "connectors", icon: Plug, group: "settings", segment: "connectors", settingsGroup: "company" },
   { id: "audit", icon: Activity, group: "settings", segment: "audit", settingsGroup: "company" },
   { id: "secrets", icon: KeyRound, group: "settings", segment: "settings/secrets", settingsGroup: "company" },
-  { id: "environments", icon: Server, group: "settings", segment: "settings/environments", settingsGroup: "company" },
-  { id: "tools", icon: ShieldCheck, group: "settings", segment: "settings/tools", settingsGroup: "company" },
-  { id: "browsers", icon: Globe, group: "settings", segment: "settings/browsers", settingsGroup: "company" },
+  { id: "supervisor", icon: Eye, group: "settings", segment: "settings/supervisor", settingsGroup: "advanced" },
+  { id: "environments", icon: Server, group: "settings", segment: "settings/environments", settingsGroup: "advanced" },
+  { id: "tools", icon: ShieldCheck, group: "settings", segment: "settings/tools", settingsGroup: "advanced" },
+  { id: "browsers", icon: Globe, group: "settings", segment: "settings/browsers", settingsGroup: "advanced" },
   { id: "export", icon: Download, group: "settings", segment: "settings/export", settingsGroup: "data" },
   { id: "import", icon: Upload, group: "settings", segment: "settings/import", settingsGroup: "data" },
   { id: "plugins", icon: Puzzle, group: "settings", segment: "settings/plugins", settingsGroup: "extend" },
-  { id: "supervisor", icon: Eye, group: "settings", segment: "settings/supervisor", settingsGroup: "extend" },
-  { id: "instanceSettings", icon: Building2, group: "settings", segment: "/instance/settings", settingsGroup: "instance" },
-  { id: "instancePlugins", icon: Puzzle, group: "settings", segment: "/instance/plugins", settingsGroup: "instance" },
+  { id: "instanceSettings", icon: Building2, group: "settings", segment: "/instance/settings", settingsGroup: "advanced" },
+  { id: "instancePlugins", icon: Puzzle, group: "settings", segment: "/instance/plugins", settingsGroup: "advanced" },
 ];
 
-export const SETTINGS_GROUPS: readonly SettingsGroup[] = ["company", "data", "extend", "instance"];
+/** The groups the settings nav always shows. Advanced follows them, closed until the person opens it. */
+export const SETTINGS_GROUPS: readonly SettingsGroup[] = ["company", "data", "extend"];
 
 /** Every page the palette can jump to, rail first. Each page is listed once, and the first one wins. */
 export const ALL_NAV_ITEMS: readonly NavItem[] = [...RAIL_ITEMS, ...FOLDED_ITEMS, ...SETTINGS_ITEMS].filter(
@@ -222,7 +224,7 @@ export const reviewHref = (slug: string, taskIdentifier: string, requestId?: str
 /** The segments whose pages draw the settings nav: Settings, Agents, Connectors, Audit and the plugin pages (`p`). */
 export const SETTINGS_AREA_SEGMENTS: readonly string[] = ["settings", "agents", "connectors", "audit", "p"];
 
-/** True on every page of an organization's settings area, where the settings menu stands in for the rail (P8). */
+/** True on every page of an organization's settings area, which draws the settings sections beside the rail. */
 export function inSettings(slug: string, pathname: string): boolean {
   return SETTINGS_AREA_SEGMENTS.some((segment) => {
     const root = companyHref(slug, segment);
