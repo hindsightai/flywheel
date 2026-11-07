@@ -76,6 +76,19 @@ export const SOLUTIONS: Record<string, Solution> = {
   [START_FROM_NOTHING.key]: START_FROM_NOTHING,
 };
 
+/**
+ * The entries the catalog shows first, larger, in this order.
+ *
+ * The five entries PRODUCT.md names as shipped. The catalog screen reads this list and nothing else to pick them.
+ */
+export const FEATURED_SOLUTION_KEYS: readonly string[] = [
+  RUN_A_YOUTUBE_CHANNEL.key,
+  AUTOMATE_SEO_STRATEGY.key,
+  TURN_VISITORS_INTO_CUSTOMERS.key,
+  WATCH_COMPETITORS.key,
+  LOOK_FOR_INVESTMENT_OPPORTUNITIES.key,
+];
+
 /** The solution with that key, or null. The route answers 404 rather than guessing. */
 export function findSolution(key: string): Solution | null {
   return SOLUTIONS[key] ?? null;
@@ -92,6 +105,7 @@ export function solutionSummary(solution: Solution): SolutionSummary {
     // Task 9.4: the team the draft plan suggests. The install hires only the lead; the lead hires the rest.
     roleCount: suggestedTeamSize(solution),
     routineCount: solution.routines.length,
+    measures: solution.reports.map((report) => report.name),
   };
 }
 

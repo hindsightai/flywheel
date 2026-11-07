@@ -887,7 +887,17 @@ export type SolutionInput = z.input<typeof Solution>;
 
 /** The solutions a person can pick, and the one entry in the catalog. */
 export const SolutionSummary = z
-  .object({ key: Slug, name: z.string(), oneLine: z.string(), category: SolutionCategory, behavesLike: PresetName, roleCount: z.number().int().positive(), routineCount: z.number().int().nonnegative() })
+  .object({
+    key: Slug,
+    name: z.string(),
+    oneLine: z.string(),
+    category: SolutionCategory,
+    behavesLike: PresetName,
+    roleCount: z.number().int().positive(),
+    routineCount: z.number().int().nonnegative(),
+    /** The names of the numbers the team reports, from REPORTS, in order. Empty for an entry that reports none. */
+    measures: z.array(z.string()).default([]),
+  })
   .meta({ id: "SolutionSummary" });
 export type SolutionSummary = z.infer<typeof SolutionSummary>;
 

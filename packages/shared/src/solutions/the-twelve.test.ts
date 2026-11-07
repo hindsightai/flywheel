@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ANY_WORK_CATEGORY, PLAN_HEADINGS, PRESETS, SOLUTION_CATEGORIES, SolutionCategory, defaultTeamName, SUGGESTED_CHARTER_MAX_CHARS, Solution, draftPlanOf, emptyPlanSections, installHiresOf, startingPlan, suggestedTeamOf, suggestedTeamSize, type PresetName } from "../api/solutions";
 import { slugify } from "../domain/slug";
 import { AGENT_ROLE_CAPABILITIES, HOW_YOU_WORK } from "../domain/roles";
-import { SOLUTIONS, START_FROM_NOTHING, findSolution, solutionSummaries } from "./index";
+import { FEATURED_SOLUTION_KEYS, SOLUTIONS, START_FROM_NOTHING, findSolution, solutionSummaries } from "./index";
 import { connectionWorkTitle } from "./connection-work";
 import { CONNECTOR_KINDS, findKind } from "../connectors/kinds";
 
@@ -542,7 +542,7 @@ describe("the entry that starts from nothing", () => {
     expect(entry().roles).toHaveLength(1);
     expect(entry().roles[0]).toMatchObject({ key: "lead", name: "Team lead", title: "Team lead", count: 1, lead: true, canHire: true });
     expect(entry().roles[0]!.toolsDenied).not.toContain("Agent");
-    expect(solutionSummaries().find((summary) => summary.key === "start-from-nothing")).toMatchObject({ roleCount: 1, routineCount: 0 });
+    expect(solutionSummaries().find((summary) => summary.key === "start-from-nothing")).toMatchObject({ roleCount: 1, routineCount: 0, measures: [] });
   });
 
   it("starts with the seven headings of the plan and nothing under any of them", () => {
@@ -840,6 +840,16 @@ describe("the first look", () => {
       if (!solution.plan?.firstLook) continue;
       const lead = solution.roles.find((role) => role.lead)!;
       expect(lead.webAccess ?? AGENT_ROLE_CAPABILITIES[lead.role].webAccess, solution.key).toBe(true);
+    }
+  });
+});
+
+describe("the featured entries", () => {
+  it("names the five shipped entries, each one in the catalog, with the numbers it reports", () => {
+    expect(FEATURED_SOLUTION_KEYS).toEqual(["run-a-youtube-channel", "automate-seo-strategy", "turn-visitors-into-customers", "watch-competitors", "look-for-investment-opportunities"]);
+    for (const key of FEATURED_SOLUTION_KEYS) {
+      expect(findSolution(key), key).not.toBeNull();
+      expect(solutionSummaries().find((summary) => summary.key === key)?.measures.length, key).toBeGreaterThan(0);
     }
   });
 });

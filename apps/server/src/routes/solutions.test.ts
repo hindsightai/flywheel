@@ -27,7 +27,7 @@ const instantiate = async (body: Record<string, unknown> = {}, company = company
 
 describe("GET /api/v1/solutions", () => {
   /**
-   * Eighteen cards, and every one carries the six fields a card draws.
+   * Eighteen cards, and every one carries the fields a card draws, with the names of the numbers it reports.
    *
    * The category is what the chips filter on, so every entry has one. The whole list is not written out here:
    * each solution has its own tests, and this says what the route answers per entry.
@@ -37,12 +37,12 @@ describe("GET /api/v1/solutions", () => {
     expect(res.status).toBe(200);
     const { items } = (await res.json()) as { items: Record<string, unknown>[] };
     expect(items).toHaveLength(18);
-    for (const item of items) expect(Object.keys(item).sort()).toEqual(["behavesLike", "category", "key", "name", "oneLine", "roleCount", "routineCount"]);
-    expect(items[0]).toEqual({ key: "run-a-youtube-channel", name: "Run a YouTube channel", oneLine: "Publishes short videos on a schedule and reports how they performed.", category: "marketing", behavesLike: "artifact", roleCount: 5, routineCount: 7 });
-    expect(items.find((item) => item.key === "order-to-cash")).toEqual({ key: "order-to-cash", name: "Send invoices and collect payment", oneLine: "Watches the CRM for closed deals and runs each one until the money arrives.", category: "finance", behavesLike: "case", roleCount: 2, routineCount: 4 });
+    for (const item of items) expect(Object.keys(item).sort()).toEqual(["behavesLike", "category", "key", "measures", "name", "oneLine", "roleCount", "routineCount"]);
+    expect(items[0]).toEqual({ key: "run-a-youtube-channel", name: "Run a YouTube channel", oneLine: "Publishes short videos on a schedule and reports how they performed.", category: "marketing", behavesLike: "artifact", roleCount: 5, routineCount: 7, measures: ["Video views", "Watch time", "Video engagement"] });
+    expect(items.find((item) => item.key === "order-to-cash")).toEqual({ key: "order-to-cash", name: "Send invoices and collect payment", oneLine: "Watches the CRM for closed deals and runs each one until the money arrives.", category: "finance", behavesLike: "case", roleCount: 2, routineCount: 4, measures: ["Invoices approved with no change", "Days from close to cash", "Amount outstanding"] });
     // The six chips the catalog draws. Every card sits behind one of them, except the card for any work.
     expect(new Set(items.map((item) => item.category))).toEqual(new Set(["marketing", "support", "finance", "people", "sales", "research", "general"]));
-    expect(items.at(-1)).toEqual({ key: "start-from-nothing", name: "Build your own", oneLine: expect.any(String), category: "general", behavesLike: "artifact", roleCount: 1, routineCount: 0 });
+    expect(items.at(-1)).toEqual({ key: "start-from-nothing", name: "Build your own", oneLine: expect.any(String), category: "general", behavesLike: "artifact", roleCount: 1, routineCount: 0, measures: [] });
   });
 
   it("reads one entry with all twenty parts, and answers 404 for a key nothing declares", async () => {

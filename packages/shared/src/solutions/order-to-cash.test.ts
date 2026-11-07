@@ -18,7 +18,7 @@ describe("order to cash", () => {
   it("is in the catalog, under finance", () => {
     expect(findSolution("order-to-cash")).toBe(ORDER_TO_CASH);
     expect(solutionSummaries().map((entry) => entry.key)).toContain("order-to-cash");
-    expect(solutionSummaries().find((entry) => entry.key === "order-to-cash")).toEqual({ key: "order-to-cash", name: "Send invoices and collect payment", oneLine: ORDER_TO_CASH.identity.oneLine, category: "finance", behavesLike: "case", roleCount: 2, routineCount: 4 });
+    expect(solutionSummaries().find((entry) => entry.key === "order-to-cash")).toEqual({ key: "order-to-cash", name: "Send invoices and collect payment", oneLine: ORDER_TO_CASH.identity.oneLine, category: "finance", behavesLike: "case", roleCount: 2, routineCount: 4, measures: ["Invoices approved with no change", "Days from close to cash", "Amount outstanding"] });
   });
 
   /** The line the plan turns on: a case has no deliverable, so nothing this function makes leaves the company. */
