@@ -26,9 +26,9 @@ const DENIED_TO_WORKERS = [...DENIED_TO_ALL, "Agent"];
 const definition: SolutionInput = {
   key: "write-and-send-the-newsletter",
   identity: {
-    name: "Write and send the newsletter",
+    name: "Send a weekly newsletter",
     functionName: "Newsletter",
-    oneLine: "Writes one issue a week, reads it before it goes, and sends it to the list.",
+    oneLine: "Writes one issue a week for your list. Mailchimp sends it after you approve it.",
     forWho: "Somebody with a list who has sent nothing for months.",
     category: "marketing",
     icon: "mail",

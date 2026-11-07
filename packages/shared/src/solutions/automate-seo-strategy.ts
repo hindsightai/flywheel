@@ -29,9 +29,9 @@ const DENIED_TO_WORKERS = [...DENIED_TO_ALL, "Agent"];
 const definition: SolutionInput = {
   key: "automate-seo-strategy",
   identity: {
-    name: "Automate SEO strategy",
+    name: "Grow clicks from Google search",
     functionName: "SEO content",
-    oneLine: "Writes pages people find in search and reports what search sent.",
+    oneLine: "Writes three pages a week on terms buyers search. Search Console shows what to fix.",
     forWho: "Somebody who pays for every visitor and wants pages that bring visitors for free.",
     category: "marketing",
     icon: "search",

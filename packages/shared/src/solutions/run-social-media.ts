@@ -29,9 +29,9 @@ const DENIED_TO_WORKERS = [...DENIED_TO_ALL, "Agent"];
 const definition: SolutionInput = {
   key: "run-social-media",
   identity: {
-    name: "Run social media",
+    name: "Run your social accounts",
     functionName: "Social media",
-    oneLine: "Writes the posts, reads each one before it goes out, and publishes at the slot.",
+    oneLine: "Plans a week of posts and publishes up to three a day. You approve each post first.",
     forWho: "Somebody whose accounts go quiet for weeks because posting is nobody's job.",
     category: "marketing",
     icon: "share",

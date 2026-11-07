@@ -29,9 +29,9 @@ const DENIED_TO_RESEARCHER = [...DENIED_TO_ALL, "Agent"];
 const definition: SolutionInput = {
   key: "book-qualified-meetings",
   identity: {
-    name: "Book qualified meetings",
+    name: "Book sales meetings",
     functionName: "Outbound sales",
-    oneLine: "Finds the people worth talking to, writes to them, and books the meeting.",
+    oneLine: "Writes to leads from Gmail and answers each reply. Books the meeting in Calendly.",
     forWho: "Somebody whose calendar is empty because nobody is doing the writing and the chasing.",
     category: "sales",
     icon: "calendar",

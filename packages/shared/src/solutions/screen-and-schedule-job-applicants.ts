@@ -27,9 +27,9 @@ const DENIED_TO_WORKERS = [...DENIED_TO_ALL, "Agent"];
 const definition: SolutionInput = {
   key: "screen-and-schedule-job-applicants",
   identity: {
-    name: "Screen and schedule job applicants",
+    name: "Screen applicants and book interviews",
     functionName: "Recruiting",
-    oneLine: "Reads every application against the written bar, answers it, and books the interview.",
+    oneLine: "Screens each application in 2 days. Books interviews on Google Calendar.",
     forWho: "Somebody whose applications sit unread for two weeks and whose best applicants take another job.",
     category: "people",
     icon: "clipboard",

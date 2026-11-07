@@ -642,7 +642,7 @@ describe("the SEO entry", () => {
   it("has no entry for Grow organic traffic, and SEO content in its place", () => {
     expect(findSolution("grow-organic-traffic")).toBeNull();
     const seo = findSolution("automate-seo-strategy")!;
-    expect(seo.identity.name).toBe("Automate SEO strategy");
+    expect(seo.identity.name).toBe("Grow clicks from Google search");
     expect(seo.identity.functionName).toBe("SEO content");
   });
 });
@@ -650,7 +650,7 @@ describe("the SEO entry", () => {
 describe("the AI optimization entry", () => {
   it("get-recommended-in-ai-tools names its card and its function", () => {
     const entry = findSolution("get-recommended-in-ai-tools")!;
-    expect(entry.identity.name).toBe("Get recommended in AI tools");
+    expect(entry.identity.name).toBe("Get cited by ChatGPT");
     expect(entry.identity.functionName).toBe("AI optimization");
     expect(entry.identity.category).toBe("marketing");
   });
@@ -659,7 +659,7 @@ describe("the AI optimization entry", () => {
 describe("the Content marketing entry", () => {
   it("publish-long-form-content names its card and its function", () => {
     const entry = findSolution("publish-long-form-content")!;
-    expect(entry.identity.name).toBe("Publish long-form content");
+    expect(entry.identity.name).toBe("Publish articles and explainer videos");
     expect(entry.identity.functionName).toBe("Content marketing");
     expect(entry.identity.category).toBe("marketing");
   });
@@ -676,7 +676,7 @@ describe("the Content marketing entry", () => {
 describe("the Social distribution entry", () => {
   it("distribute-content-on-social names its card and its function", () => {
     const entry = findSolution("distribute-content-on-social")!;
-    expect(entry.identity.name).toBe("Distribute content on social");
+    expect(entry.identity.name).toBe("Share what you publish on social");
     expect(entry.identity.functionName).toBe("Social distribution");
     expect(entry.identity.category).toBe("marketing");
   });

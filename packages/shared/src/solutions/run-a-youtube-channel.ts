@@ -42,7 +42,7 @@ const definition: SolutionInput = {
   identity: {
     name: "Run a YouTube channel",
     functionName: "YouTube channel",
-    oneLine: "Publishes short videos on a schedule and reports how they performed.",
+    oneLine: "Publishes short videos on your schedule. Tests one hook, length or topic at a time.",
     forWho: "Somebody who wants a channel that publishes every day without them making each video.",
     category: "marketing",
     icon: "video",

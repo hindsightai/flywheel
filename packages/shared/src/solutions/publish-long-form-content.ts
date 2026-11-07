@@ -30,9 +30,9 @@ const DENIED_TO_WORKERS = [...DENIED_TO_ALL, "Agent"];
 const definition: SolutionInput = {
   key: "publish-long-form-content",
   identity: {
-    name: "Publish long-form content",
+    name: "Publish articles and explainer videos",
     functionName: "Content marketing",
-    oneLine: "Researches what buyers search for, and writes long-form articles and explainer videos on a monthly schedule.",
+    oneLine: "Makes two articles and a video each month. Google Analytics shows what to update.",
     forWho: "Somebody whose buyers search to learn before they buy, and find another seller's guide.",
     category: "marketing",
     icon: "file-text",

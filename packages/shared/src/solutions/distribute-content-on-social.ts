@@ -34,9 +34,9 @@ const DENIED_TO_WORKERS = [...DENIED_TO_ALL, "Agent"];
 const definition: SolutionInput = {
   key: "distribute-content-on-social",
   identity: {
-    name: "Distribute content on social",
+    name: "Share what you publish on social",
     functionName: "Social distribution",
-    oneLine: "Makes a channel version of each piece the organization published, and schedules it.",
+    oneLine: "Turns each piece you publish into a post for every network you name. Posts one a day.",
     forWho: "Somebody who publishes good work that few people see, because nobody shares it after it goes live.",
     category: "marketing",
     icon: "send",

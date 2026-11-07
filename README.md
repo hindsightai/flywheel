@@ -125,24 +125,24 @@ Each entry is a complete team: the roles, the plan, the routines, the measures a
 
 | Entry | What the team does |
 | --- | --- |
-| Run a YouTube channel | Publishes short videos on a schedule and reports how they performed. |
-| Automate SEO strategy | Writes pages people find in search and reports what search sent. |
-| Get recommended in AI tools | Finds the questions buyers ask AI tools, and writes the pages that get you cited. |
-| Publish long-form content | Researches what buyers search for, and writes articles and explainer videos each month. |
-| Run social media | Writes the posts, reads each one before it goes out, and publishes at the slot. |
-| Distribute content on social | Makes a channel version of each piece you published, and schedules it. |
-| Write and send the newsletter | Writes one issue a week, reads it before it goes, and sends it to the list. |
-| Turn visitors into customers | Runs one test at a time on the pages people land on, and keeps what wins. |
-| Book qualified meetings | Finds the people worth talking to, writes to them, and books the meeting. |
-| Watch competitors | Reads what each competitor changed and keeps one current battlecard per competitor. |
-| Answer support tickets | Answers every ticket inside the window and says what the answers keep being about. |
-| Keep documentation up to date | Watches what the product changed, rewrites the pages it made wrong, and publishes them. |
-| Send invoices and collect payment | Watches the CRM for closed deals and runs each one until the money arrives. |
-| Process vendor invoices | Reads every vendor invoice, matches it, gets it approved, and schedules the payment. |
-| Screen and schedule job applicants | Reads every application against the written bar, answers it, and books the interview. |
-| Onboard new employees | Gets the accounts, the equipment and the first week ready before a new person starts. |
-| Look for investment opportunities | Finds businesses worth a look, screens each one against your rules, and writes the memo. |
-| Build your own | One agent and an empty plan. It writes the plan and hires the team the plan names. |
+| Run a YouTube channel | Publishes short videos on your schedule. Tests one hook, length or topic at a time. |
+| Grow clicks from Google search | Writes three pages a week on terms buyers search. Search Console shows what to fix. |
+| Get cited by ChatGPT | Asks ChatGPT what your buyers ask. Writes source pages so its answers cite you. |
+| Publish articles and explainer videos | Makes two articles and a video each month. Google Analytics shows what to update. |
+| Run your social accounts | Plans a week of posts and publishes up to three a day. You approve each post first. |
+| Share what you publish on social | Turns each piece you publish into a post for every network you name. Posts one a day. |
+| Send a weekly newsletter | Writes one issue a week for your list. Mailchimp sends it after you approve it. |
+| Turn visitors into signups | Tests one change at a time on your landing page. PostHog counts the signups. |
+| Book sales meetings | Writes to leads from Gmail and answers each reply. Books the meeting in Calendly. |
+| Keep a battlecard on each competitor | Reads each competitor's docs twice a week. Every claim on a card has a source. |
+| Answer support tickets | Answers each Intercom ticket and email on time. Logs the topics that repeat. |
+| Keep docs true to each release | Reads each merged GitHub change and rewrites the pages it made wrong. |
+| Collect payment on closed deals | Sends an invoice when a deal closes in HubSpot. Chases it until the money arrives. |
+| Match and pay vendor bills | Matches each invoice from Gmail to its order, then records the bill in Xero. |
+| Screen applicants and book interviews | Screens each application in 2 days. Books interviews on Google Calendar. |
+| Get new hires ready for day one | Prepares accounts and equipment for day one. Books week one in Google Calendar. |
+| Screen investment opportunities | Screens funding records against your rules. Writes a memo on each match. |
+| Build your own | One lead agent takes your first task and writes a plan. It hires the team after you accept. |
 
 ## Quick start
 

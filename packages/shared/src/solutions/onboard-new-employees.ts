@@ -27,9 +27,9 @@ const DENIED_TO_COORDINATOR = [...DENIED_TO_ALL, "Agent"];
 const definition: SolutionInput = {
   key: "onboard-new-employees",
   identity: {
-    name: "Onboard new employees",
+    name: "Get new hires ready for day one",
     functionName: "Employee onboarding",
-    oneLine: "Gets the accounts, the equipment and the first week ready before a new person starts.",
+    oneLine: "Prepares accounts and equipment for day one. Books week one in Google Calendar.",
     forWho: "Somebody whose new people spend their first week waiting for a laptop and a password.",
     category: "people",
     icon: "user-check",
