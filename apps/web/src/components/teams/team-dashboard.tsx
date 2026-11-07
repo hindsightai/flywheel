@@ -1,10 +1,9 @@
 "use client";
 
-import { ArrowRight, Clock, Send, Sparkles, Workflow } from "lucide-react";
+import { Clock, Send, Workflow } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { Agent, Artifact, BusinessFunction, Routine, TaskWorkProduct, WaitingQuestion, WaitingRule, WorkProductListItem } from "@hindsight-os/shared";
+import type { Agent, Artifact, BusinessFunction, Routine, TaskWorkProduct, WorkProductListItem } from "@hindsight-os/shared";
 import {
-  Button,
   cn,
   RelativeTime,
   SectionLabel,
@@ -30,7 +29,7 @@ import { CardSkeleton } from "@/components/page-skeleton";
 import { FunctionCard } from "@/components/teams/function-card";
 import { SetupProgress } from "@/components/teams/setup-progress";
 import { TeamProgress } from "@/components/teams/team-progress";
-import { useWaitingWords, waitingActionKey, waitingHref } from "@/components/teams/waiting-card";
+import { ageText, NextAction, waitingRows } from "@/components/teams/next-action";
 import {
   whyNothingRuns,
   WhyNothingRunsBar,
@@ -110,24 +109,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
     team.functions.find((fn) => fn.id === id) ?? null;
   // What waits on you, oldest first across every function. The rules an agent proposed count, because the tile
   // above adds them. Four of them, and the rest behind "See all". Task 9: the first one is marked as the oldest.
-  const requests = team.waiting
-    .flatMap((group) => [
-      ...group.questions.map((request) => ({
-        kind: "request" as const,
-        id: request.id,
-        since: request.since,
-        request,
-        functionName: group.businessFunctionName,
-      })),
-      ...group.rules.map((rule) => ({
-        kind: "rule" as const,
-        id: rule.id,
-        since: rule.since,
-        rule,
-        functionName: group.businessFunctionName,
-      })),
-    ])
-    .sort((a, b) => a.since.localeCompare(b.since));
+  const requests = waitingRows(team.waiting);
   const toApprove = requests.filter(
     (row) => row.kind === "request" && row.request.verb === "approve",
   ).length;
@@ -247,7 +229,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
           ) : requests[0] ? (
             <NextAction
               slug={company.slug}
-              teamSlug={team.team.slug}
+              moreHref={teamHref(company.slug, team.team.slug, "waiting")}
               row={requests[0]}
               workProduct={requests[0].kind === "request" ? (workProductOf.get(requests[0].request.taskId) ?? null) : null}
               more={team.waitingCount - 1}
@@ -435,96 +417,6 @@ function CountTile({
 const handOverHref = (slug: string, artifact: Artifact, workProduct: TaskWorkProduct | null): string =>
   workProduct ? workProductPath(slug, workProduct.id) : artifactHref(slug, artifact);
 
-type WaitingRow =
-  | { kind: "request"; id: string; since: string; request: WaitingQuestion; functionName: string | null }
-  | { kind: "rule"; id: string; since: string; rule: WaitingRule; functionName: string | null };
-
-/**
- * The one thing to do next: the request that waited longest. The queue holds the rest.
- *
- * It replaces the grid of requests. Four cards side by side asked the person to choose. This names one.
- */
-function NextAction({
-  slug,
-  teamSlug,
-  row,
-  workProduct,
-  more,
-}: {
-  slug: string;
-  teamSlug: string;
-  row: WaitingRow;
-  /** The work product the request's task is a step of. Null for a one-off task and for a rule. */
-  workProduct: TaskWorkProduct | null;
-  more: number;
-}) {
-  const t = useTranslations("teams");
-  const age = ageText(t, row.since);
-  const tw = useTranslations("waiting");
-  // What the person must do comes first. The task's name follows in the line under it.
-  // A held tool call or a held hire reads from its payload. The line under it is the agent's reason.
-  const words = useWaitingWords(row.kind === "request" ? row.request : { title: "", taskTitle: "", held: null, agentName: null }, null);
-  const title = row.kind === "request" ? words.title : row.rule.text;
-  // The line sits inside a sentence that adds its own full stop.
-  const task = (workProduct?.title ?? words.line)?.replace(/[.\s]+$/u, "") ?? null;
-  const sub =
-    row.kind === "rule"
-      ? row.rule.agentName
-        ? t("nextRuleSub", { agent: row.rule.agentName, age })
-        : t("nextRuleSubNoAgent", { age })
-      : task === null
-        ? row.functionName
-          ? t("nextSubNoTask", { fn: row.functionName, age })
-          : t("nextSubAge", { age })
-        : row.functionName
-          ? t("nextSub", { task, fn: row.functionName, age })
-          : t("nextSubNoFunction", { task, age });
-  const href =
-    row.kind === "request"
-      ? waitingHref(slug, row.request)
-      : row.rule.teamSlug
-        ? `/c/${slug}/teams/${row.rule.teamSlug}/settings#rules`
-        : `/c/${slug}/teams`;
-  const action = row.kind === "rule" ? t("nextDecide") : tw(`action.${waitingActionKey(row.request)}`);
-  return (
-    <div
-      data-testid="next-action"
-      className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-primary/20 bg-primary/5 p-4"
-    >
-      <div className="flex min-w-0 items-center gap-4">
-        <span className="flex size-11 shrink-0 items-center justify-center rounded-[12px] bg-primary text-primary-foreground [&_svg]:size-[18px]">
-          <Sparkles aria-hidden />
-        </span>
-        <div className="min-w-0">
-          <div className="text-[11px] font-semibold uppercase tracking-[0.09em] text-primary">
-            {t("nextAction")}
-          </div>
-          <p className="mt-0.5 line-clamp-2 break-words text-[15px] font-medium text-foreground">
-            {title}
-          </p>
-          <p className="text-[12px] text-muted-foreground">{sub}</p>
-        </div>
-      </div>
-      <div className="flex shrink-0 items-center gap-4">
-        {more > 0 ? (
-          <Link
-            href={teamHref(slug, teamSlug, "waiting")}
-            className="text-[12px] text-primary hover:underline"
-          >
-            {t("nextMore", { count: more })}
-          </Link>
-        ) : null}
-        <Button asChild>
-          <Link href={href}>
-            {action}
-            <ArrowRight aria-hidden />
-          </Link>
-        </Button>
-      </div>
-    </div>
-  );
-}
-
 /** What a box of the strip says. Only what needs attention gets words: waiting on you, blocked, being worked. */
 function boxText(t: ReturnType<typeof useTranslations<"teams">>, box: StripBox): string | null {
   if (box.terminal) return box.count > 0 ? t("stripThisWeek") : null;
@@ -578,20 +470,6 @@ function StageStrip({ tab, boxes, href }: { tab: WorkTab; boxes: StripBox[]; hre
 }
 
 /** How long a request has waited, in its largest whole unit: "9 days", "3 hours" or "12 minutes". */
-function ageText(
-  t: ReturnType<typeof useTranslations<"teams">>,
-  since: string,
-): string {
-  const minutes = Math.max(
-    0,
-    Math.floor((Date.now() - new Date(since).getTime()) / 60_000),
-  );
-  if (minutes >= 24 * 60)
-    return t("ageDays", { count: Math.floor(minutes / (24 * 60)) });
-  if (minutes >= 60) return t("ageHours", { count: Math.floor(minutes / 60) });
-  return t("ageMinutes", { count: minutes });
-}
-
 /** The routines of the team: those of its functions, and those its own agents own outside a function. */
 function routinesOfTeam(
   routines: readonly Routine[],

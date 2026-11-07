@@ -1,0 +1,108 @@
+"use client";
+
+import { ArrowRight, Sparkles } from "lucide-react";
+import { useTranslations } from "next-intl";
+import type { TaskWorkProduct, WaitingGroup, WaitingQuestion, WaitingRule } from "@hindsight-os/shared";
+import { Button } from "@hindsight-os/ui";
+import { Link } from "@/i18n/navigation";
+import { useWaitingWords, waitingActionKey, waitingHref } from "@/components/teams/waiting-card";
+
+/** One thing that waits on the person: a request on a task, or a rule an agent proposed. */
+export type WaitingRow =
+  | { kind: "request"; id: string; since: string; request: WaitingQuestion; functionName: string | null }
+  | { kind: "rule"; id: string; since: string; rule: WaitingRule; functionName: string | null };
+
+/** Every request and proposed rule of the groups, oldest first. */
+export function waitingRows(groups: readonly WaitingGroup[]): WaitingRow[] {
+  return groups
+    .flatMap((group) => [
+      ...group.questions.map((request) => ({ kind: "request" as const, id: request.id, since: request.since, request, functionName: group.businessFunctionName })),
+      ...group.rules.map((rule) => ({ kind: "rule" as const, id: rule.id, since: rule.since, rule, functionName: group.businessFunctionName })),
+    ])
+    .sort((a, b) => a.since.localeCompare(b.since));
+}
+
+/** How long something has waited, in minutes, hours or days. */
+export function ageText(t: ReturnType<typeof useTranslations<"teams">>, since: string): string {
+  const minutes = Math.max(0, Math.floor((Date.now() - new Date(since).getTime()) / 60_000));
+  if (minutes >= 24 * 60) return t("ageDays", { count: Math.floor(minutes / (24 * 60)) });
+  if (minutes >= 60) return t("ageHours", { count: Math.floor(minutes / 60) });
+  return t("ageMinutes", { count: minutes });
+}
+
+/**
+ * The one thing to do next: the request that waited longest. The queue holds the rest.
+ *
+ * It replaces the grid of requests. Four cards side by side asked the person to choose. This names one.
+ * The team dashboard and the organization overview show it. `moreHref` opens the queue the rest are in.
+ */
+export function NextAction({
+  slug,
+  moreHref,
+  row,
+  workProduct,
+  more,
+}: {
+  slug: string;
+  moreHref: string;
+  row: WaitingRow;
+  /** The work product the request's task is a step of. Null for a one-off task and for a rule. */
+  workProduct: TaskWorkProduct | null;
+  more: number;
+}) {
+  const t = useTranslations("teams");
+  const age = ageText(t, row.since);
+  const tw = useTranslations("waiting");
+  // What the person must do comes first. The task's name follows in the line under it.
+  // A held tool call or a held hire reads from its payload. The line under it is the agent's reason.
+  const words = useWaitingWords(row.kind === "request" ? row.request : { title: "", taskTitle: "", held: null, agentName: null }, null);
+  const title = row.kind === "request" ? words.title : row.rule.text;
+  // The line sits inside a sentence that adds its own full stop.
+  const task = (workProduct?.title ?? words.line)?.replace(/[.\s]+$/u, "") ?? null;
+  const sub =
+    row.kind === "rule"
+      ? row.rule.agentName
+        ? t("nextRuleSub", { agent: row.rule.agentName, age })
+        : t("nextRuleSubNoAgent", { age })
+      : task === null
+        ? row.functionName
+          ? t("nextSubNoTask", { fn: row.functionName, age })
+          : t("nextSubAge", { age })
+        : row.functionName
+          ? t("nextSub", { task, fn: row.functionName, age })
+          : t("nextSubNoFunction", { task, age });
+  const href =
+    row.kind === "request"
+      ? waitingHref(slug, row.request)
+      : row.rule.teamSlug
+        ? `/c/${slug}/teams/${row.rule.teamSlug}/settings#rules`
+        : `/c/${slug}/teams`;
+  const action = row.kind === "rule" ? t("nextDecide") : tw(`action.${waitingActionKey(row.request)}`);
+  return (
+    <div data-testid="next-action" className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-primary/20 bg-primary/5 p-4">
+      <div className="flex min-w-0 items-center gap-4">
+        <span className="flex size-11 shrink-0 items-center justify-center rounded-[12px] bg-primary text-primary-foreground [&_svg]:size-[18px]">
+          <Sparkles aria-hidden />
+        </span>
+        <div className="min-w-0">
+          <div className="text-[11px] font-semibold uppercase tracking-[0.09em] text-primary">{t("nextAction")}</div>
+          <p title={title} className="mt-0.5 line-clamp-2 break-words text-[15px] font-medium text-foreground">{title}</p>
+          <p className="text-[12px] text-muted-foreground">{sub}</p>
+        </div>
+      </div>
+      <div className="flex shrink-0 items-center gap-4">
+        {more > 0 ? (
+          <Link href={moreHref} className="text-[12px] text-primary hover:underline">
+            {t("nextMore", { count: more })}
+          </Link>
+        ) : null}
+        <Button asChild>
+          <Link href={href}>
+            {action}
+            <ArrowRight aria-hidden />
+          </Link>
+        </Button>
+      </div>
+    </div>
+  );
+}
