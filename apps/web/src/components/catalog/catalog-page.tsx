@@ -130,7 +130,6 @@ export function CatalogPage({ organizationSlug }: { organizationSlug: string }) 
           </div>
           <div className="flex flex-col items-start gap-2 lg:shrink-0 lg:items-end lg:text-right">
             <CopySetupPrompt />
-            <p className="text-xs leading-normal text-muted-foreground">{t("setupPrompt.line")}</p>
           </div>
         </header>
 

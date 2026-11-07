@@ -5,7 +5,6 @@ import { Plus, ScanSearch, TrendingUp, type LucideIcon } from "lucide-react";
 import { ANY_WORK_CATEGORY, type SolutionSummary } from "@hindsight-os/shared";
 import { cn } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
-import { ConnectorLogo } from "@/components/connectors/connector-logo";
 import { toolsOfEntry } from "@/components/catalog/entry-tools";
 
 /** One entry, inside the organization that would build it. */
@@ -17,28 +16,39 @@ const MARK_OF_ENTRY: Record<string, LucideIcon> = {
   "look-for-investment-opportunities": TrendingUp,
 };
 
-const TILE = 40;
+/**
+ * One tile for every mark: a white plate with a hairline edge, in both themes. A provider's logo is drawn for a white
+ * ground, so the plate keeps every logo visible on the dark theme too. One plate for all marks keeps the row calm.
+ */
+const PLATE = "flex size-11 shrink-0 items-center justify-center rounded-xl bg-white ring-1 ring-black/[0.06] dark:ring-white/10";
 
 /** The logos of the tools the team works in, or one plain mark when the entry names none. */
 function Marks({ summary }: { summary: SolutionSummary }) {
   const tools = toolsOfEntry(summary.key);
-  if (tools.length > 0)
-    return (
-      <div className="flex gap-1.5">
-        {tools.map((tool) => (
-          <ConnectorLogo key={tool.slug} slug={tool.slug} name={tool.name} logo={`/brands/${tool.slug}.svg`} size={TILE} />
-        ))}
-      </div>
-    );
   const anyWork = summary.category === ANY_WORK_CATEGORY;
-  const Mark = anyWork ? Plus : (MARK_OF_ENTRY[summary.key] ?? ScanSearch);
+  if (anyWork)
+    return (
+      <span className="flex size-11 items-center justify-center rounded-xl border border-dashed border-foreground/25 text-muted-foreground">
+        <Plus aria-hidden className="size-5" strokeWidth={1.75} />
+      </span>
+    );
+  if (tools.length === 0) {
+    const Mark = MARK_OF_ENTRY[summary.key] ?? ScanSearch;
+    return (
+      <span className={PLATE}>
+        {/* The plate is white in both themes, so the mark keeps one dark ink. */}
+        <Mark aria-hidden className="size-5 text-neutral-800" strokeWidth={1.75} /> {/* token-lint-ignore */}
+      </span>
+    );
+  }
   return (
-    <span
-      style={{ width: TILE, height: TILE }}
-      className={cn("flex items-center justify-center rounded-lg", anyWork ? "border border-dashed border-foreground/30 text-muted-foreground" : "bg-muted text-foreground")}
-    >
-      <Mark aria-hidden className="size-5" strokeWidth={1.75} />
-    </span>
+    <div className="flex gap-2">
+      {tools.map((tool) => (
+        <span key={tool.slug} className={PLATE}>
+          <img src={`/brands/${tool.slug}.svg`} alt="" width={24} height={24} loading="lazy" decoding="async" className="size-6 object-contain" />
+        </span>
+      ))}
+    </div>
   );
 }
 
@@ -56,21 +66,21 @@ export function EntryCard({ summary, organizationSlug, runningTeamHref = null }:
     <li
       data-testid="solution-card"
       className={cn(
-        "relative flex flex-col rounded-xl border p-5 transition-colors",
+        "relative flex flex-col rounded-2xl border p-6 transition-colors",
         anyWork ? "border-dashed border-border hover:border-foreground/30" : "border-border bg-card hover:border-foreground/25",
       )}
     >
       <Marks summary={summary} />
-      <h3 className="mt-4 text-base font-medium leading-snug text-foreground">
+      <h3 className="mt-5 text-[17px] font-medium leading-snug tracking-tight text-foreground">
         <Link
           href={solutionHref(organizationSlug, summary.key)}
-          className="after:absolute after:inset-0 after:rounded-xl after:content-[''] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-ring"
+          className="after:absolute after:inset-0 after:rounded-2xl after:content-[''] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-ring"
         >
           {summary.name}
         </Link>
       </h3>
-      <p className="mt-1.5 line-clamp-3 text-sm leading-relaxed text-muted-foreground">{summary.oneLine}</p>
-      <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-2 pt-4">
+      <p className="mt-2 line-clamp-3 text-[15px] leading-relaxed text-muted-foreground">{summary.oneLine}</p>
+      <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-2 pt-5">
         <span className="rounded-md bg-muted px-2 py-1 font-mono text-[11px] uppercase tracking-wide text-muted-foreground">{t(`category.${summary.category}`)}</span>
         {runningTeamHref ? (
           <Link

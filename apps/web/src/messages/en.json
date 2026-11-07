@@ -4041,8 +4041,7 @@
       "sentence": "Set up Hindsight OS for me. Follow the steps at {url}. Ask me each question and send only my answers. I connect each tool myself.",
       "copy": "Copy",
       "copied": "Copied. Paste it into your assistant.",
-      "copyFailed": "The browser did not allow the copy. Select the text and copy it.",
-      "line": "It copies a prompt that sets up a team from your coding assistant."
+      "copyFailed": "The browser did not allow the copy. Select the text and copy it."
     },
     "theTeam": "The team",
     "linesHeading": "{count, plural, one {Line of work} other {Lines of work}}",
