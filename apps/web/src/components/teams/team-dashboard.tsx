@@ -140,7 +140,6 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
   const running = new Set((live.data?.items ?? []).filter((item) => item.run.status === "running").map((item) => item.agent.id));
   const state: TeamState = teamIsWorking(team, running) ? "working" : team.waitingCount > 0 ? "waiting" : "idle";
   const mainMeasure = overview.data?.teams.find((row) => row.id === team.team.id)?.mainMeasure ?? null;
-  const publishedCount = new Map(team.functions.map((fn) => [fn.id, published.filter((item) => item.function.id === fn.id).length]));
   const why = whyNothingRuns(company.slug, team, agents.data ?? [], liveAgentIds);
   const single = team.functions.length === 1 ? team.functions[0]! : null;
   const unplaced = handedOver.filter((artifact) => {
@@ -192,7 +191,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
         )}
 
         {/* Block 2. It opens on the main measure, the one the organization overview shows. */}
-        <TeamProgress functions={team.functions} main={mainMeasure} published={publishedCount} />
+        <TeamProgress functions={team.functions} main={mainMeasure} />
 
         {/* Block 3. */}
         <section data-testid="team-work" aria-labelledby="team-work-title" className="flex min-w-0 flex-col gap-4">

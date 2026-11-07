@@ -56,73 +56,85 @@ const mainViews = (overrides: Partial<OverviewMeasure> = {}): OverviewMeasure =>
 });
 
 const figure = () => screen.getByTestId("measure-figure");
-const others = () => within(screen.getByRole("group", { name: "Other measures" }));
+const tab = (name: RegExp) => screen.getByRole("tab", { name });
 
 describe("TeamProgress", () => {
-  /** The owner's layout: the main measure leads in large figures, with the change and the verdict, and its chart is under it. */
-  it("leads with the main measure, its change and Better or Worse, and draws its chart", async () => {
+  /**
+   * The verdict compares the latest reading with the first reading on the chart. A rise on the last day of a fall
+   * is not Better. The change since the reading before is a quiet line over the chart.
+   */
+  it("judges the main measure over the period on the chart, and says the change since the last reading quietly", async () => {
     mockFetch([
       { path: api(`/companies/${ids.company}/business-functions/${functionIds.shorts}/progress`), body: progress() },
       { path: api("/me"), body: me() },
     ]);
-    renderWithProviders(<TeamProgress functions={[businessFunction()]} main={mainViews({ previous: { value: 8_000, readAt: "2026-10-19T16:45:00.000Z" } })} />, { company: company() });
+    renderWithProviders(<TeamProgress functions={[businessFunction()]} main={mainViews({ latest: { value: 900, readAt: "2026-10-20T16:45:00.000Z" }, previous: { value: 800, readAt: "2026-10-19T16:45:00.000Z" } })} />, { company: company() });
     expect(await screen.findByTestId("progress-chart")).toHaveAttribute("data-measure", "video-views");
     expect(screen.getByRole("heading", { name: "Is this team getting better?" })).toBeInTheDocument();
-    expect(figure()).toHaveTextContent("Video views");
-    expect(figure()).toHaveTextContent("9,000");
-    expect(figure()).toHaveTextContent("Up 1,000 from 8,000");
-    expect(within(figure()).getByText("Better")).toHaveClass("text-success-text");
+    const views = tab(/Video views/);
+    expect(views).toHaveAttribute("aria-selected", "true");
+    expect(views).toHaveTextContent("900");
+    expect(views).toHaveTextContent("Down 300 since 17 Oct");
+    expect(within(views).getByText("Worse")).toHaveClass("text-danger-text");
+    expect(figure()).toHaveTextContent("Up 100 since the last reading");
+    expect(within(figure()).getByTestId("since-last")).not.toHaveClass("text-success-text");
     expect(screen.getByTestId("progress-chart")).toHaveAccessibleName(/^Video views per day/);
-    // The chart keeps its numbers in text.
     expect(screen.getByText("Show the numbers")).toBeInTheDocument();
-    // The other measure sits in the row under the chart, with its own value and verdict. The main value shows once,
-    // outside the closed table of numbers.
-    expect(others().getByRole("button", { name: /Video engagement/ })).toHaveTextContent("41Better");
-    expect(screen.getAllByText("9,000").filter((element) => element.closest("details") === null)).toHaveLength(1);
   });
 
-  /** A measure has no target field yet. The panel says so under the change, and links to the plan, where a target goes. */
-  it("says No target set under the main measure, and links to the plan of its function", async () => {
+  /** Every measure is a tab, the shown one too, in a fixed order. The pressed tab is selected and has the focus. */
+  it("draws one tab per measure, marks the shown one selected, and keeps the order when another is pressed", async () => {
+    renderProgress();
+    await screen.findByTestId("progress-chart");
+    const names = () => screen.getAllByRole("tab").map((element) => element.dataset.measure);
+    expect(screen.getByRole("tablist", { name: "Measures" })).toBeInTheDocument();
+    expect(names()).toEqual(["video-views", "video-engagement"]);
+    expect(tab(/Video views/)).toHaveAttribute("aria-selected", "true");
+    expect(tab(/Video engagement/)).toHaveAttribute("aria-selected", "false");
+    expect(tab(/Video engagement/)).toHaveTextContent("41BetterUp 29 since 17 Oct");
+    fireEvent.click(tab(/Video engagement/));
+    expect(screen.getByTestId("progress-chart")).toHaveAttribute("data-measure", "video-engagement");
+    expect(tab(/Video engagement/)).toHaveAttribute("aria-selected", "true");
+    expect(tab(/Video views/)).toHaveAttribute("aria-selected", "false");
+    expect(names()).toEqual(["video-views", "video-engagement"]);
+    expect(figure()).toHaveTextContent("Up 11 since the last reading");
+    // The arrow keys move between the tabs, and the focus goes with the selection.
+    fireEvent.keyDown(tab(/Video engagement/), { key: "ArrowLeft" });
+    expect(tab(/Video views/)).toHaveAttribute("aria-selected", "true");
+    expect(tab(/Video views/)).toHaveFocus();
+  });
+
+  /** A measure has no target field yet. The panel says so, and links to the plan, where a target goes. */
+  it("says No target set over the chart, and links to the plan of its function", async () => {
     renderProgress();
     await screen.findByTestId("progress-chart");
     const line = within(figure()).getByTestId("no-target");
     expect(line).toHaveTextContent("No target set");
-    expect(line).toHaveClass("text-muted-foreground");
     expect(within(line).getByRole("link", { name: "Set one in the plan" })).toHaveAttribute("href", `/c/acme/f/${businessFunction().slug}/plan`);
-    // The verdict stays as it was: one line of change and verdict above, the target line under it.
-    expect(figure().lastElementChild).toBe(line);
   });
 
-  it("puts a measure in the large figures and on the chart when the person presses it", async () => {
-    renderProgress();
-    expect(await screen.findByTestId("progress-chart")).toHaveAttribute("data-measure", "video-views");
-    fireEvent.click(others().getByRole("button", { name: /Video engagement/ }));
-    expect(screen.getByTestId("progress-chart")).toHaveAttribute("data-measure", "video-engagement");
-    expect(figure()).toHaveTextContent("Video engagement");
-    expect(figure()).toHaveTextContent("Up 11 from 30");
-    // The measure that led moves to the row.
-    expect(others().getByRole("button", { name: /Video views/ })).toHaveTextContent("9,000Worse");
-  });
-
-  /** A position in search gets better as it falls. The figure and the row say so. */
-  it("says Lower is better, and calls a fall Better, on a measure where lower is better", async () => {
+  /** A position in search gets better as it falls. A fall over the period is Better, and the chart turns its axis over. */
+  it("calls a fall Better on a measure where lower is better, and puts lower values at the top", async () => {
     const reports = [{ name: "Video engagement", does: "", source: "count" as const, from: "video rows", origin: null, readAt: null, unit: "count" as const, better: "lower" as const }];
     mockFetch([
-      { path: api(`/companies/${ids.company}/business-functions/${functionIds.shorts}/progress`), body: progress() },
+      { path: api(`/companies/${ids.company}/business-functions/${functionIds.shorts}/progress`), body: progress({ measures: [series({ measureId: measureIds.engaged, key: "video-engagement", name: "Video engagement" }, [41, null, 30, 12])] }) },
       { path: api("/solutions/run-a-youtube-channel"), body: solution({ reports }) },
       { path: api("/me"), body: me() },
     ]);
-    renderWithProviders(<TeamProgress functions={[businessFunction()]} main={mainViews({ id: measureIds.engaged, latest: { value: 41, readAt: "2026-10-20T16:45:00.000Z" }, previous: { value: 45, readAt: "2026-10-19T16:45:00.000Z" } })} />, { company: company() });
-    expect(await screen.findByTestId("progress-chart")).toHaveAttribute("data-measure", "video-engagement");
+    renderWithProviders(<TeamProgress functions={[businessFunction()]} />, { company: company() });
     expect(await screen.findByTestId("lower-is-better")).toHaveTextContent("Lower is better");
-    expect(within(figure()).getByText("Better")).toHaveClass("text-success-text");
-    // Video views gets better as it goes up, so its figure says nothing about direction.
-    fireEvent.click(others().getByRole("button", { name: /Video views/ }));
-    expect(screen.queryByTestId("lower-is-better")).toBeNull();
-    expect(others().getByRole("button", { name: /Video engagement/ })).toHaveTextContent("Lower is better");
+    expect(within(tab(/Video engagement/)).getByText("Better")).toHaveClass("text-success-text");
+    expect(tab(/Video engagement/)).toHaveTextContent("Down 29 since 17 Oct");
+    const chart = screen.getByTestId("progress-chart");
+    expect(chart).toHaveAttribute("data-axis", "inverted");
+    // The smallest tick sits at the top of the plot.
+    const ticks = within(chart).getAllByText(/^\d+$/).filter((element) => element.getAttribute("text-anchor") === "end");
+    const y = (element: Element) => Number(element.getAttribute("y"));
+    expect(y(ticks[0]!)).toBeLessThan(y(ticks.at(-1)!));
+    expect(Number(ticks[0]!.textContent)).toBeLessThan(Number(ticks.at(-1)!.textContent));
   });
 
-  it("opens on the first measure that has readings when no main measure is named", async () => {
+  it("opens on the first measure that has readings when no main measure is named, and keeps the card height for a measure with no chart", async () => {
     renderProgress(
       progress({
         measures: [
@@ -132,18 +144,19 @@ describe("TeamProgress", () => {
       }),
     );
     expect(await screen.findByTestId("progress-chart")).toHaveAttribute("data-measure", "video-engagement");
-    // The measure with no reading is still there to press. It says so, and it draws no chart.
-    expect(others().getByRole("button", { name: /Video views/ })).toHaveTextContent("No reading yet");
-    fireEvent.click(others().getByRole("button", { name: /Video views/ }));
-    expect(figure()).toHaveTextContent("Video viewsNo reading yet");
+    expect(tab(/Video views/)).toHaveTextContent("No reading yet");
+    fireEvent.click(tab(/Video views/));
     expect(screen.queryByTestId("progress-chart")).toBeNull();
+    expect(screen.getByTestId("no-chart")).toHaveTextContent("No readings yet. The chart starts at the second reading.");
+    expect(screen.getByTestId("no-chart").style.height).toBe("210px");
   });
 
-  /** One value is in the large figures. A chart of one point says nothing more. */
+  /** One value is in the tab. A chart of one point says nothing more. */
   it("draws no chart for one reading, and names the day of the first reading", async () => {
     renderProgress(progress({ measures: [series({ measureId: measureIds.views, key: "delivered", name: "Delivered battlecards" }, [null, null, null, 3])] }));
-    expect(await screen.findByTestId("measure-figure")).toHaveTextContent("Delivered battlecards3First reading, 20 Oct");
+    expect(await screen.findByRole("tab", { name: /Delivered battlecards/ })).toHaveTextContent("Delivered battlecards3First reading, 20 Oct");
     expect(screen.queryByTestId("progress-chart")).toBeNull();
+    expect(screen.getByTestId("no-chart")).toHaveTextContent("One reading so far.");
   });
 
   it("says No measure yet when no function reports a number", async () => {
@@ -152,15 +165,25 @@ describe("TeamProgress", () => {
     expect(screen.queryByTestId("measure-figure")).toBeNull();
   });
 
-  /** Task 6.3: a published count with no reading shows the published count, so it agrees with the box of published work. */
-  it("shows the published count for a count of published work that nothing has read", async () => {
-    mockFetch([
-      { path: api(`/companies/${ids.company}/business-functions/${functionIds.shorts}/progress`), body: progress({ measures: [series({ measureId: measureIds.views, key: "articles-published", name: "Articles published" }, [null, null, null, null])] }) },
-      { path: api("/me"), body: me() },
-    ]);
-    renderWithProviders(<TeamProgress functions={[businessFunction()]} published={new Map([[functionIds.shorts, 2]])} />, { company: company() });
-    expect(await screen.findByTestId("measure-figure")).toHaveTextContent("Articles published2Counted from the published work");
-    expect(within(figure()).queryByText("Better")).toBeNull();
+  /** The work block shows the published work. A count of published work that nothing read would only repeat it. */
+  it("leaves out a count of published work that nothing has read", async () => {
+    renderProgress(progress({ measures: [series({ measureId: measureIds.views, key: "articles-published", name: "Articles published" }, [null, null, null, null]), series({ measureId: measureIds.engaged, key: "video-engagement", name: "Video engagement" }, [12, null, 30, 41])] }));
+    expect(await screen.findByTestId("progress-chart")).toHaveAttribute("data-measure", "video-engagement");
+    expect(screen.queryByRole("tab", { name: /Articles published/ })).toBeNull();
+  });
+
+  /** The plot ends at the last reading. A line says so when that reading is older than two days. */
+  it("ends the plot at the last reading, and says when no reading came since", async () => {
+    renderProgress(progress({ measures: [series({ measureId: measureIds.views, key: "video-views", name: "Video views" }, [10, 20, null, null])] }));
+    const chart = await screen.findByTestId("progress-chart");
+    expect(chart).toHaveAccessibleName(/Oct 17, 2026 to Oct 18, 2026$/);
+    expect(screen.queryByTestId("stale-reading")).toBeNull();
+  });
+
+  it("says No reading since the last day read when that day is more than two days before the end of the window", async () => {
+    const points = ["2026-10-17", "2026-10-18", "2026-10-19", "2026-10-20", "2026-10-21"].map((day, index) => ({ day, value: index < 2 ? 10 + index : null, readings: index < 2 ? 1 : 0 }));
+    renderProgress(progress({ measures: [series({ measureId: measureIds.views, key: "video-views", name: "Video views", points }, [])] }));
+    expect(await screen.findByTestId("stale-reading")).toHaveTextContent("No reading since 18 Oct");
   });
 
   /** Task 9: the changes are internal records. The dashboard chart draws no marker for them. */
@@ -189,6 +212,16 @@ describe("TeamProgress", () => {
     expect(within(chart).getByText("0")).toBeInTheDocument();
   });
 
+  /** The axis fits the values. 594 to 827 on an axis from 0 to 1,500 drew a flat line. */
+  it("fits the y axis to the values with a margin, and does not start it at zero", async () => {
+    renderProgress(progress({ measures: [series({ measureId: measureIds.views, key: "clicks", name: "Clicks" }, [827, 761, 594, 610])] }));
+    const chart = await screen.findByTestId("progress-chart");
+    expect(within(chart).getByText("500")).toBeInTheDocument();
+    expect(within(chart).getByText("900")).toBeInTheDocument();
+    expect(within(chart).queryByText("0")).toBeNull();
+    expect(tab(/Clicks/)).toHaveTextContent("610WorseDown 217 since 17 Oct");
+  });
+
   /** With two functions, every measure of both is in the row, and each names its function. */
   it("puts the measures of every function in one row, each named with its function", async () => {
     const other = businessFunction({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f99", name: "LinkedIn posts", slug: "linkedin-posts" });
@@ -199,9 +232,9 @@ describe("TeamProgress", () => {
     ]);
     renderWithProviders(<TeamProgress functions={[businessFunction(), other]} />, { company: company() });
     expect(await screen.findByTestId("progress-chart")).toHaveAttribute("data-measure", "video-views");
-    expect(figure()).toHaveTextContent(`Video views, ${businessFunction().name}`);
-    fireEvent.click(others().getByRole("button", { name: /Impressions, LinkedIn posts/ }));
+    expect(tab(/Video views, /)).toHaveTextContent(`Video views, ${businessFunction().name}`);
+    fireEvent.click(tab(/Impressions, LinkedIn posts/));
     expect(screen.getByTestId("progress-chart")).toHaveAttribute("data-measure", "impressions");
-    expect(figure()).toHaveTextContent("Up 10 from 30");
+    expect(figure()).toHaveTextContent("Up 10 since the last reading");
   });
 });

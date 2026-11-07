@@ -656,18 +656,19 @@ describe("TeamDashboard main measure", () => {
   };
 
   /** The owner's choice: lead with the main measure, the one the organization overview shows, over its chart. */
-  it("leads the panel with the main measure, the latest reading, the change and Better", async () => {
+  it("leads the panel with the main measure, the latest reading, the change over the period and Better", async () => {
     renderMain(main());
-    const figure = await screen.findByTestId("measure-figure");
-    await waitFor(() => expect(figure).toHaveAttribute("data-measure", "video-views"));
-    expect(figure).toHaveTextContent("Video views");
-    expect(figure).toHaveTextContent("1,412");
-    expect(figure).toHaveTextContent("Up 222 from 1,190");
-    expect(within(figure).getByText("Better")).toHaveClass("text-success-text");
-    expect(figure).not.toHaveTextContent("Lower is better");
+    const tab = await screen.findByRole("tab", { name: /Video views/ });
+    await waitFor(() => expect(tab).toHaveAttribute("aria-selected", "true"));
+    expect(tab).toHaveTextContent("1,412");
+    expect(tab).toHaveTextContent("Up 222 since 17 Oct");
+    expect(within(tab).getByText("Better")).toHaveClass("text-success-text");
+    expect(screen.queryByTestId("lower-is-better")).toBeNull();
     expect(screen.getByTestId("progress-chart")).toHaveAttribute("data-measure", "video-views");
-    // The other measure is in the row, and says it has no reading.
-    expect(within(screen.getByRole("group", { name: "Other measures" })).getByRole("button", { name: /Video engagement/ })).toHaveTextContent("No reading yet");
+    // The main measure leads the tabs. The other measure follows, and says it has no reading.
+    const tabs = screen.getAllByRole("tab");
+    expect(tabs[0]).toBe(tab);
+    expect(tabs[1]).toHaveTextContent("Video engagementNo reading yet");
     // The main value is on the page once, outside the closed table of numbers.
     expect(screen.getAllByText("1,412").filter((element) => element.closest("details") === null)).toHaveLength(1);
   });
@@ -675,9 +676,10 @@ describe("TeamDashboard main measure", () => {
   it("says Worse when a measure where lower is better goes up, and says that lower is better", async () => {
     const reports = [{ name: "Video views", does: "", source: "connector" as const, from: "YouTube Studio", origin: null, readAt: "07:00", unit: "count" as const, better: "lower" as const }];
     renderMain(main(), { solution: { reports } });
-    const figure = await screen.findByTestId("measure-figure");
-    expect(await within(figure).findByText("Worse")).toHaveClass("text-danger-text");
-    expect(figure).toHaveTextContent("Lower is better");
+    const tab = await screen.findByRole("tab", { name: /Video views/ });
+    expect(await within(tab).findByText("Worse")).toHaveClass("text-danger-text");
+    expect(screen.getByTestId("lower-is-better")).toHaveTextContent("Lower is better");
+    expect(screen.getByTestId("progress-chart")).toHaveAttribute("data-axis", "inverted");
   });
 
   it("says No measure yet for a team with no measure", async () => {
