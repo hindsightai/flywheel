@@ -37,6 +37,7 @@ export const queryKeys = {
   inbox: (companyId: string) => ["company", companyId, "inbox"] as const,
   /** The requests on one task. They hang off the task, so a task refresh refreshes them too. */
   interactions: (companyId: string, taskId: string) => ["company", companyId, "tasks", "detail", taskId, "interactions"] as const,
+  answerOutcome: (companyId: string, taskId: string) => ["company", companyId, "tasks", "detail", taskId, "answer-outcome"] as const,
   /** The overview is per scope: the agent's Budget tab and the company's settings card are different questions. */
   budgets: (companyId: string, scope?: { scopeKind: string; scopeId: string } | undefined) => ["company", companyId, "budgets", scope ? `${scope.scopeKind}:${scope.scopeId}` : "all"] as const,
   costSummary: (companyId: string, range: unknown) => ["company", companyId, "costs", "summary", range] as const,

@@ -1047,6 +1047,17 @@
     "rejected": "You declined",
     "withdrawn": "The agent took this back.",
     "noAnswer": "Nothing was recorded.",
+    "outcome": {
+      "started": "Your answer started this work",
+      "working": "Working now",
+      "queued": "Waits to start",
+      "waitsForYou": "Waits for you: {title}",
+      "lastRunFailed": "The last run failed",
+      "moreQuestions": "{count, plural, one {1 more question waits for you} other {# more questions wait for you}}",
+      "moreRequests": "{count, plural, one {1 more request waits for you} other {# more requests wait for you}}",
+      "startsWhen": "The team starts when you answer",
+      "noted": "The team has your answer."
+    },
     "handoff": {
       "woke": "Answered. The agent has been woken and will pick this up.",
       "notWoken": "Answered, but nobody was woken.",

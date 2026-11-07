@@ -10,6 +10,7 @@ import { useApiErrorMessage } from "@/lib/api/errors";
 import { useCreateRule, useStopHolding } from "@/lib/api/rules";
 import { Disclosure } from "@/components/disclosure";
 import { Markdown } from "@/components/markdown";
+import { AnswerOutcomeBlock } from "@/components/tasks/answer-outcome";
 import { RequestSubject } from "@/components/tasks/request-subject";
 import { HeldRequestBody, useRequestWords } from "@/components/tasks/held-request";
 import { ApprovalChain } from "@/components/teams/approval-chain";
@@ -65,14 +66,17 @@ export function InteractionCard({
   companyId,
   reviewHref = null,
   hideAccept = false,
+  slug = null,
 }: {
   interaction: TaskInteraction;
   companyId: string;
   reviewHref?: string | null | undefined;
   /** A connect task draws "I connected it" beside the browser way, so the card draws no accept. The decline stays. */
   hideAccept?: boolean | undefined;
+  /** The team's slug. An answered setup request with a slug says what the answer did, with links. */
+  slug?: string | null | undefined;
 }) {
-  if (interaction.status !== "pending") return <ResolvedCard interaction={interaction} companyId={companyId} />;
+  if (interaction.status !== "pending") return <ResolvedCard interaction={interaction} companyId={companyId} slug={slug} />;
   switch (interaction.kind) {
     case "approve":
       return <ApproveForm interaction={interaction} companyId={companyId} reviewHref={reviewHref} />;
@@ -547,7 +551,7 @@ const asRecords = (value: unknown): Record<string, unknown>[] => (Array.isArray(
 const asStrings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : []);
 
 /** What was answered, in the operator's own choices, with no buttons: the thread is the record, not a second form. */
-function ResolvedCard({ interaction, companyId }: { interaction: TaskInteraction; companyId: string }) {
+function ResolvedCard({ interaction, companyId, slug }: { interaction: TaskInteraction; companyId: string; slug: string | null | undefined }) {
   const t = useTranslations("interactions");
   const { title } = useRequestWords(interaction, companyId);
   const labels = labelsOf(interaction);
@@ -586,6 +590,8 @@ function ResolvedCard({ interaction, companyId }: { interaction: TaskInteraction
           </div>
         ))
       )}
+      {/* A setup answer can start the team's work. The card says what it started, so the page is never silent. */}
+      {slug && interaction.payload.setup === true && interaction.status !== "withdrawn" ? <AnswerOutcomeBlock companyId={companyId} taskId={interaction.taskId} interactionId={interaction.id} slug={slug} /> : null}
     </Shell>
   );
 }

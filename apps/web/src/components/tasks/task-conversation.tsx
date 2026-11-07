@@ -247,7 +247,7 @@ export function TaskConversation({
             ) : (
               // The record of what was answered. The live form closes the thread, once.
               <li key={`interaction-${entry.item.interaction.id}`}>
-                <InteractionCard interaction={entry.item.interaction} companyId={companyId} />
+                <InteractionCard interaction={entry.item.interaction} companyId={companyId} slug={slug} />
               </li>
             ),
           )}

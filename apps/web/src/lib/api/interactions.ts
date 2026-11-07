@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { TaskInteraction, TaskInteractionList, type InteractionAccept, type InteractionReject, type InteractionRequestChange, type InteractionRespond, type InteractionVerdicts } from "@hindsight-os/shared";
+import { AnswerOutcome, TaskInteraction, TaskInteractionList, type InteractionAccept, type InteractionReject, type InteractionRequestChange, type InteractionRespond, type InteractionVerdicts } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";
@@ -21,6 +21,25 @@ export const acceptInteraction = (companyId: string, interactionId: string, body
 
 export function useTaskInteractions(companyId: string, taskId: string, options: { enabled?: boolean } = {}) {
   return useQuery({ queryKey: queryKeys.interactions(companyId, taskId), queryFn: ({ signal }) => fetchTaskInteractions(companyId, taskId, signal), enabled: options.enabled ?? true });
+}
+
+/**
+ * What the person's answer on the task did: the work it started, and what still waits on the person.
+ *
+ * It refetches every 5 s while the started work is open and nothing waits on the person, so the page follows the
+ * agent from "waits to start" to the result. While the started work waits on the person, it refetches every 30 s.
+ */
+export function useAnswerOutcome(companyId: string, taskId: string, options: { enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: queryKeys.answerOutcome(companyId, taskId),
+    queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/tasks/${taskId}/answer-outcome`, { schema: AnswerOutcome, signal }),
+    enabled: options.enabled ?? true,
+    refetchInterval: (query) => {
+      const started = query.state.data?.started;
+      if (!started || started.status === "done" || started.status === "cancelled") return false;
+      return started.waitsOn ? 30000 : 5000;
+    },
+  });
 }
 
 /**
