@@ -27,6 +27,8 @@ import { teamIsWorking } from "@/components/shell/rail-switcher";
 import { whyNothingRuns, WhyNothingRunsBar } from "@/components/teams/why-nothing-runs";
 import { stripBoxes, workTabs, type StripBox, type WorkTab } from "@/components/teams/work-board";
 import { workProductPath } from "@/components/work-products/part-of-chip";
+import { SentOutCard } from "@/components/work-products/sent-out-card";
+import { listsAsRows } from "@/lib/traits";
 
 /** The most published work products and hand-overs one function lists. The published work page lists every one. */
 const LISTED = 3;
@@ -209,6 +211,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
                     ))}
                   <WorkList
                     slug={company.slug}
+                    fn={fn}
                     published={own}
                     handed={handedHere}
                     hrefOf={(artifact) => handOverHref(company.slug, artifact, workProductIdOf(artifact))}
@@ -219,7 +222,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
             })
           )}
           {unplaced.length > 0 ? (
-            <WorkList slug={company.slug} published={[]} handed={unplaced} hrefOf={(artifact) => handOverHref(company.slug, artifact, workProductIdOf(artifact))} allHref={teamHref(company.slug, team.team.slug, "published")} />
+            <WorkList slug={company.slug} fn={null} published={[]} handed={unplaced} hrefOf={(artifact) => handOverHref(company.slug, artifact, workProductIdOf(artifact))} allHref={teamHref(company.slug, team.team.slug, "published")} />
           ) : null}
         </section>
 
@@ -263,16 +266,19 @@ function FunctionHeading({ slug, fn, heading = false }: { slug: string; fn: Busi
 /**
  * The newest published work of a function, and what the team handed over that is not published work.
  *
- * Three of each at most. "See all" opens the published work page, which lists every one.
+ * Published work shows as cards with the picture of the finished work. A function with many small instances lists
+ * rows, as the published work page does. Three of each at most. "See all" opens the published work page, which lists every one.
  */
 function WorkList({
   slug,
+  fn,
   published,
   handed,
   hrefOf,
   allHref,
 }: {
   slug: string;
+  fn: BusinessFunction | null;
   published: readonly WorkProductListItem[];
   handed: readonly Artifact[];
   hrefOf: (artifact: Artifact) => string;
@@ -281,12 +287,22 @@ function WorkList({
   const t = useTranslations("teams");
   if (published.length === 0 && handed.length === 0) return null;
   const more = published.length > LISTED || handed.length > LISTED;
+  const cards = !listsAsRows(fn);
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex flex-col gap-2">
+      {cards && published.length > 0 ? (
+        <div data-testid="published-cards" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {published.slice(0, LISTED).map((item, index) => (
+            <SentOutCard key={item.id} slug={slug} item={item} fn={fn} index={index} />
+          ))}
+        </div>
+      ) : null}
       <ul data-testid="work-list" className="flex flex-col">
-        {published.slice(0, LISTED).map((item) => (
-          <WorkRow key={item.id} kind={t("publishedRow")} title={item.title} href={workProductPath(slug, item.id)} at={item.sentOutAt!} prefix={t("out")} />
-        ))}
+        {cards
+          ? null
+          : published.slice(0, LISTED).map((item) => (
+              <WorkRow key={item.id} kind={t("publishedRow")} title={item.title} href={workProductPath(slug, item.id)} at={item.sentOutAt!} prefix={t("out")} />
+            ))}
         {handed.slice(0, LISTED).map((artifact) => (
           <WorkRow key={artifact.id} kind={t("handedOver")} title={artifact.title} href={hrefOf(artifact)} at={artifact.createdAt} />
         ))}

@@ -407,13 +407,13 @@ describe("TeamDashboard", () => {
     for (const box of boxes) expect(box).toHaveAttribute("href", "/c/acme/teams/video-production/work");
   });
 
-  /** The newest published work lists under the boxes: its title, when it went out, and a link to its page. */
-  it("lists the published work under the boxes, and opens its work product", async () => {
+  /** The newest published work shows under the boxes as a card with the picture of the finished work. */
+  it("shows the published work under the boxes as cards, and opens its work product", async () => {
     render();
-    const list = await screen.findByTestId("work-list");
-    const link = await within(list).findByRole("link", { name: "Ford Model T in 60 seconds" });
+    const cards = await screen.findByTestId("published-cards");
+    expect(within(cards).getAllByTestId("sent-out-card")).toHaveLength(1);
+    const link = await within(cards).findByRole("link", { name: "Ford Model T in 60 seconds" });
     expect(link).toHaveAttribute("href", `/c/acme/work/${workProductIds.first}`);
-    expect(link.closest("li")).toHaveTextContent(/^PublishedFord Model T in 60 secondsOut 1d ago$/);
     expect(screen.queryByRole("link", { name: "See all published work" })).toBeNull();
   });
 
@@ -421,8 +421,8 @@ describe("TeamDashboard", () => {
   it("lists three published work products, and links to the rest", async () => {
     const sent = (n: number) => workProductItem({ id: `019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a0${n}`, title: `Video ${n}`, stage: inStage("done"), sentOutAt: new Date(Date.now() - n * 86_400_000).toISOString() });
     render({ workProducts: [1, 2, 3, 4].map(sent) });
-    const list = await screen.findByTestId("work-list");
-    await waitFor(() => expect(within(list).getAllByRole("link").map((link) => link.textContent)).toEqual(["Video 1", "Video 2", "Video 3"]));
+    const cards = await screen.findByTestId("published-cards");
+    await waitFor(() => expect(within(cards).getAllByTestId("sent-out-card").map((card) => within(card).getAllByRole("link")[0]!.textContent)).toEqual(["Video 1", "Video 2", "Video 3"]));
     expect(screen.getByRole("link", { name: "See all published work" })).toHaveAttribute("href", "/c/acme/teams/video-production/published");
   });
 
@@ -430,6 +430,7 @@ describe("TeamDashboard", () => {
     render({ functions: [sreFunction()], tasks: [], workProducts: [], artifacts: [] });
     expect(await screen.findByTestId("team-work")).toBeInTheDocument();
     expect(screen.queryByTestId("work-list")).toBeNull();
+    expect(screen.queryByTestId("published-cards")).toBeNull();
   });
 });
 
@@ -673,8 +674,9 @@ describe("TeamDashboard on a phone", () => {
     const strip = await screen.findByTestId("stage-strip");
     expect(within(strip).getAllByTestId("strip-box")[0]!.parentElement).toHaveClass("grid-cols-2");
     for (const box of within(strip).getAllByTestId("strip-box")) expect(box.firstElementChild).not.toHaveClass("truncate");
-    // A long title truncates inside its row, and the row can shrink.
-    const row = (await within(work).findByRole("link", { name: "Ford Model T in 60 seconds" })).closest("li");
-    expect(row).toHaveClass("min-w-0");
+    // The published cards stack in one shrinkable column, and each card can shrink.
+    const cards = await within(work).findByTestId("published-cards");
+    expect(cards).toHaveClass("grid-cols-1");
+    for (const card of within(cards).getAllByTestId("sent-out-card")) expect(card).toHaveClass("min-w-0");
   });
 });
