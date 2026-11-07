@@ -3401,7 +3401,11 @@
   "teams": {
     "title": "Team",
     "handedOver": "Handed over",
-    "teamLine": "{functions, plural, one {1 business function} other {# business functions}}. {agents, plural, one {1 agent} other {# agents}}.",
+    "state": {
+      "working": "Working now",
+      "waiting": "Waits on you",
+      "idle": "Idle"
+    },
     "goal": {
       "nameOf": "{name}, {fn}",
       "noMeasure": "No measure yet",
@@ -3533,7 +3537,7 @@
   "businessFunction": {
     "cardEyebrow": "Business function",
     "running": "Running",
-    "delivered": "{done} of {total} delivered",
+    "delivered": "{done} published of {total} started",
     "viewFunction": "Open the function",
     "title": "Business function",
     "headerLine": "Business function of the {team} team. {approver} approves its work.",

@@ -57,7 +57,7 @@ export function FunctionCard({ slug, fn, published, filed, waitingCount, approve
   const deliverables = deliverableLabels(fn);
 
   return (
-    <article data-testid="function-card" className="flex flex-col gap-4 rounded-xl border border-border bg-card p-5">
+    <article data-testid="function-card" className="flex min-w-0 flex-col gap-4 rounded-xl border border-border bg-card p-5">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
@@ -101,7 +101,7 @@ export function FunctionCard({ slug, fn, published, filed, waitingCount, approve
         <PlanLine fn={fn} />
       </div>
 
-      {/* How many deliverables are out of all the function filed. No bar before the function files one. */}
+      {/* How many deliverables went out of all the function started. No bar before the function starts one. */}
       {filed > 0 ? (
         <div className="flex flex-col gap-1.5">
           <div className="text-right text-[12px] font-medium text-foreground">{t("delivered", { done: published, total: filed })}</div>

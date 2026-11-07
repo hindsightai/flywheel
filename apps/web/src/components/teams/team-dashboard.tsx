@@ -2,20 +2,15 @@
 
 import { Clock, Send, Workflow } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { Agent, Artifact, BusinessFunction, Routine, TaskWorkProduct, WorkProductListItem } from "@hindsight-os/shared";
-import {
-  cn,
-  RelativeTime,
-  SectionLabel,
-} from "@hindsight-os/ui";
+import type { Agent, Artifact, BusinessFunction, WorkProductListItem } from "@hindsight-os/shared";
+import { cn, RelativeTime, SectionLabel } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
 import { useMe } from "@/lib/api/me";
-import { useRoutines } from "@/lib/api/routines";
 import { usePipelines } from "@/lib/api/pipelines";
 import { useLiveRuns } from "@/lib/api/runs";
+import { useOverview } from "@/lib/api/overview";
 import { useWorkProducts } from "@/lib/api/work-products";
-import { lateRoutinesOf } from "@/lib/late-routines";
 import { useArtifacts } from "@/lib/api/artifacts";
 import { isPublishedWork, sentOutSince, teamHandOvers, useTeamWork, type TeamWork } from "@/lib/team-work";
 import { listsAsRows } from "@/lib/traits";
@@ -29,7 +24,9 @@ import { CardSkeleton } from "@/components/page-skeleton";
 import { FunctionCard } from "@/components/teams/function-card";
 import { SetupProgress } from "@/components/teams/setup-progress";
 import { TeamProgress } from "@/components/teams/team-progress";
-import { ageText, NextAction, waitingRows } from "@/components/teams/next-action";
+import { GoalLine } from "@/components/teams/goal-line";
+import { NextAction, waitingRows, waitingSplit } from "@/components/teams/next-action";
+import { teamIsWorking } from "@/components/shell/rail-switcher";
 import {
   whyNothingRuns,
   WhyNothingRunsBar,
@@ -49,8 +46,9 @@ const HANDED_ON_THE_DASHBOARD = 5;
  *
  * The guide of 2026-11-02 sets the layout: three counts, each with one sentence; the one thing to do next, or the
  * cause when something is wrong; what the team is working on, one strip per work product type; one card per
- * business function; the published work; the routines; then whether the team gets better, only when there is a
- * line to draw. Spec 2026-11-03: the counts and the strips count work products, not tasks. Task 9: what the
+ * business function; the published work; then whether the team gets better, only when there is a line to draw.
+ * The owner chose to lead with the team's main measure: one line under the next thing to do. The routines are on
+ * the function pages and the team's settings, so the dashboard does not list them. Spec 2026-11-03: the counts and the strips count work products, not tasks. Task 9: what the
  * team learned and the list of plan revisions are not on the dashboard. The mission and the rules are on the
  * team's settings page (`TeamSettings`). The function cards are the heart of the screen: four of them side by
  * side, each with different numbers and a different approver, is what makes the model legible.
@@ -61,10 +59,11 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
   const { work, isPending, error, refetch } = useTeamWork(company.id);
   const me = useMe();
   const agents = useAgents(company.id);
-  const routines = useRoutines(company.id);
   const live = useLiveRuns(company.id);
   const handed = useArtifacts(company.id, {});
   const pipelines = usePipelines(company.id);
+  // The main measure of each team, by the rule the organization overview uses: the first measure of its first function.
+  const overview = useOverview(company.id);
   const team = work.find((candidate) => candidate.team.slug === teamSlug);
   const teamId = team?.team.id;
   const openWork = useWorkProducts(company.id, { teamId, open: true, limit: WORK_LIMIT }, teamId !== undefined);
@@ -74,7 +73,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
     return (
       <PageContainer>
         <PageHeader title={t("title")} />
-        <div className="grid gap-4 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           <CardSkeleton className="h-[86px]" />
           <CardSkeleton className="h-[86px]" />
           <CardSkeleton className="h-[86px]" />
@@ -113,7 +112,6 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
   const toApprove = requests.filter(
     (row) => row.kind === "request" && row.request.verb === "approve",
   ).length;
-  const teamRoutines = routinesOfTeam(routines.data?.items ?? [], team);
   const inFlight = openWork.data?.items ?? [];
   const finished = finishedWork.data?.items ?? [];
   const now = Date.now();
@@ -121,19 +119,25 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
   // The gallery holds the work products of PRODUCES types that went out, newest first.
   const published = finished.filter(isPublishedWork).sort((a, b) => Date.parse(b.sentOutAt!) - Date.parse(a.sentOutAt!));
   const publishedShown = published.slice(0, PUBLISHED_ON_THE_DASHBOARD);
-  // The dashboard never repeats itself: a document of a task of published work already shows under Published work.
+  // The dashboard never repeats itself: a document of published work already shows under Published work.
   const publishedIds = new Set(published.map((item) => item.id));
-  // The work product of each task. A request or a hand-over on a step of a work product opens the work product page.
+  // The work product of each task. A request on a step of a work product opens the work product page.
   const workProductOf = new Map(team.items.flatMap((item) => (item.workProduct ? [[item.id, item.workProduct] as const] : [])));
-  const publishedTaskIds = new Set(team.items.filter((item) => item.workProduct !== null && publishedIds.has(item.workProduct.id)).map((item) => item.id));
-  const handedOver = teamHandOvers(team, handed.data?.items ?? []).filter(
-    (artifact) => artifact.taskId === null || !publishedTaskIds.has(artifact.taskId),
-  );
+  // An artifact names its work product, or its task does. A plan task of the function can hand over a work product's document.
+  const workProductIdOf = (artifact: Artifact): string | null => artifact.workProductId ?? (artifact.taskId ? (workProductOf.get(artifact.taskId)?.id ?? null) : null);
+  const handedOver = teamHandOvers(team, handed.data?.items ?? []).filter((artifact) => {
+    const id = workProductIdOf(artifact);
+    return id === null || !publishedIds.has(id);
+  });
   const strips = workTabs(team.functions, pipelines.data?.items ?? [], [...inFlight, ...finished]).filter((tab) => tab.stages.length > 0);
   const workHref = teamHref(company.slug, team.team.slug, "work");
   const liveAgentIds = live.data
     ? new Set(live.data.items.map((item) => item.agent.id))
     : undefined;
+  // The agents that run now. The rail reads the same set, so the dot, the agent chips and the rail agree.
+  const running = new Set((live.data?.items ?? []).filter((item) => item.run.status === "running").map((item) => item.agent.id));
+  const state: TeamState = teamIsWorking(team, running) ? "working" : team.waitingCount > 0 ? "waiting" : "idle";
+  const mainMeasure = overview.data?.teams.find((row) => row.id === team.team.id)?.mainMeasure ?? null;
   const why = whyNothingRuns(
     company.slug,
     team,
@@ -146,25 +150,11 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
       {/* Team settings is a row of the rail on every team page, so the header does not repeat it. */}
       <PageHeader title={t("title")} crumbs={[{ label: team.team.name }]} />
 
-      <header>
-        <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">
-          <span
-            className={cn(
-              "inline-block size-1.5 rounded-full",
-              why ? "bg-danger" : team.runningCount > 0 ? "bg-success" : "bg-muted-foreground",
-            )}
-            aria-hidden
-          />
-          {t("teamLine", {
-            functions: team.functions.length,
-            agents: team.team.agentIds.length,
-          })}
-        </div>
-        <h2 className="mt-2 text-[28px] font-semibold leading-tight tracking-[-0.02em] text-foreground">
-          {team.team.name}
-        </h2>
-        <TeamAgents slug={company.slug} team={team} agents={agents.data ?? []} working={liveAgentIds} />
-      </header>
+      {/* The breadcrumb names the team, so the body does not repeat its name. DESIGN.md, the vocabulary, rule 3. */}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <TeamStateLine state={state} />
+        <TeamAgents slug={company.slug} team={team} agents={agents.data ?? []} working={running} />
+      </div>
 
       {/* Setup, one panel per function that has not started. The counts are that function's own tasks. */}
       {team.functions
@@ -189,7 +179,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
       */}
       <div data-testid="team-summary" className="flex flex-col gap-6">
       {/* Three counts. Spec section 6.2 rule 3: no figure here is a platform's number, so nothing is added across platforms. */}
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         <CountTile
           label={t("deliveredThisWeek")}
           value={deliveredThisWeek.length}
@@ -200,13 +190,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
           label={t("waitingOnAPerson")}
           value={team.waitingCount}
           sub={
-            requests[0]
-              ? t("waitingSub", {
-                  approve: toApprove,
-                  answer: requests.length - toApprove,
-                  age: ageText(t, requests[0].since),
-                })
-              : t("waitingNone")
+            requests[0] ? waitingSplit(t, toApprove, requests.length - toApprove, requests[0].since) : t("waitingNone")
           }
           icon={<Clock />}
           iconClassName="bg-warning/10 text-warning-text"
@@ -221,9 +205,9 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
       </div>
 
       {/* One cause when something stops the team. Otherwise the one thing to do next, which is the request that waited longest.
-          A team that finished its work draws no bar: nothing is wrong, and nothing waits on the person. */}
-      {why || requests[0] ? (
-        <div className="max-md:order-first">
+          A team that finished its work draws no bar: nothing is wrong, and nothing waits on the person.
+          The team's main measure follows in one line, so the person sees first what to do and whether the team gets better. */}
+      <div className="flex flex-col gap-3 max-md:order-first">
           {why ? (
             <WhyNothingRunsBar why={why} />
           ) : requests[0] ? (
@@ -235,8 +219,8 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
               more={team.waitingCount - 1}
             />
           ) : null}
-        </div>
-      ) : null}
+          {overview.data ? <GoalLine measure={mainMeasure} functions={team.functions} several={team.functions.length > 1} /> : null}
+      </div>
       </div>
 
       {strips.length > 0 ? (
@@ -261,7 +245,8 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
             description={t("noFunctionsDetail")}
           />
         ) : (
-          <div className="grid gap-4 lg:grid-cols-2">
+          // One column below lg. A bare grid sizes its column to the widest line, and a truncated line is that wide.
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             {team.functions.map((fn: BusinessFunction) => (
               <FunctionCard
                 key={fn.id}
@@ -291,7 +276,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
             action={
               <Link
                 href={teamHref(company.slug, team.team.slug, "published")}
-                className="text-primary hover:underline"
+                className="text-info-text hover:underline"
               >
                 {t("seeAll")}
               </Link>
@@ -320,7 +305,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
               }))}
             />
           ) : (
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
               {publishedShown.map((item: WorkProductListItem, index: number) => (
                 <SentOutCard key={item.id} slug={company.slug} item={item} fn={functionOf(item.function.id)} index={index} />
               ))}
@@ -342,7 +327,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
               >
                 <div className="min-w-0">
                   <Link
-                    href={handOverHref(company.slug, artifact, artifact.taskId ? (workProductOf.get(artifact.taskId) ?? null) : null)}
+                    href={handOverHref(company.slug, artifact, workProductIdOf(artifact))}
                     className="block truncate text-[13px] text-foreground hover:underline"
                   >
                     {artifact.title}
@@ -363,15 +348,8 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
         </section>
       ) : null}
 
-      {/* UX spec section 5.2 block 6. */}
-      <TeamRoutines
-        slug={company.slug}
-        routines={teamRoutines}
-        late={lateRoutinesOf(teamRoutines, team.functions).length}
-      />
-
-      {/* UX spec section 5.9 block 3. */}
-      <TeamProgress functions={team.functions} />
+      {/* UX spec section 5.9 block 3. It opens on the main measure of the line above. */}
+      <TeamProgress functions={team.functions} main={mainMeasure ? { functionId: mainMeasure.businessFunctionId, measureId: mainMeasure.id } : null} />
     </PageContainer>
   );
 }
@@ -394,7 +372,7 @@ function CountTile({
     <div className="flex items-start gap-4 rounded-xl border border-border bg-card p-5">
       <span
         className={cn(
-          "flex size-11 shrink-0 items-center justify-center rounded-[12px] [&_svg]:size-[18px]",
+          "flex size-11 shrink-0 items-center justify-center rounded-lg [&_svg]:size-[18px]",
           iconClassName ?? "bg-primary/10 text-primary",
         )}
       >
@@ -413,9 +391,23 @@ function CountTile({
   );
 }
 
-/** Where a hand-over on the dashboard opens: the work product page when its task is a step of one, else the task. */
-const handOverHref = (slug: string, artifact: Artifact, workProduct: TaskWorkProduct | null): string =>
-  workProduct ? workProductPath(slug, workProduct.id) : artifactHref(slug, artifact);
+/** Where a hand-over on the dashboard opens: the page of its work product when it has one, else the task. */
+const handOverHref = (slug: string, artifact: Artifact, workProductId: string | null): string =>
+  workProductId ? workProductPath(slug, workProductId) : artifactHref(slug, artifact);
+
+/** What the team does now. The rail's dot follows the same rule: green only while an agent of the team runs. */
+type TeamState = "working" | "waiting" | "idle";
+
+/** The team's state in a word, with a dot that repeats it. The words are on the screen, so the dot is decoration. */
+function TeamStateLine({ state }: { state: TeamState }) {
+  const t = useTranslations("teams");
+  return (
+    <p data-testid="team-state" data-state={state} className="flex items-center gap-2 text-[12px] font-medium text-foreground">
+      <span aria-hidden className={cn("inline-block size-2 rounded-full", state === "working" ? "bg-success" : state === "waiting" ? "bg-warning" : "bg-muted-foreground")} />
+      <span className={cn(state === "waiting" && "text-warning-text")}>{t(`state.${state}`)}</span>
+    </p>
+  );
+}
 
 /** What a box of the strip says. Only what needs attention gets words: waiting on you, blocked, being worked. */
 function boxText(t: ReturnType<typeof useTranslations<"teams">>, box: StripBox): string | null {
@@ -430,7 +422,10 @@ function boxText(t: ReturnType<typeof useTranslations<"teams">>, box: StripBox):
  * One strip of "What we are working on": a box per stage of one work product type, with its count.
  *
  * The last box is green and counts what went out or closed this week. An open box is amber when a work product in
- * it waits on you and red when one is blocked. A box opens the Work page.
+ * it waits on you and red when one is blocked. A box opens the Work page. The Work page has no filter by stage, so
+ * every box opens the whole board.
+ *
+ * On a phone the boxes sit two to a row, so each stage name has room. From sm up they sit in one row.
  */
 function StageStrip({ tab, boxes, href }: { tab: WorkTab; boxes: StripBox[]; href: string }) {
   const t = useTranslations("teams");
@@ -443,7 +438,7 @@ function StageStrip({ tab, boxes, href }: { tab: WorkTab; boxes: StripBox[]; hre
           {t("openWork")}
         </Link>
       </div>
-      <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${boxes.length}, minmax(0, 1fr))` }}>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-[repeat(var(--stages),minmax(0,1fr))]" style={{ "--stages": boxes.length } as React.CSSProperties}>
         {boxes.map((box) => {
           const text = boxText(t, box);
           return (
@@ -455,115 +450,17 @@ function StageStrip({ tab, boxes, href }: { tab: WorkTab; boxes: StripBox[]; hre
               className={cn(
                 "flex min-w-0 flex-col gap-1 rounded-lg border px-3 py-2.5 transition-colors hover:border-foreground/30",
                 box.terminal ? "border-success/30 bg-success/10" : box.waiting ? "border-warning/40 bg-warning/10" : box.blocked > 0 ? "border-danger/30 bg-danger/10" : "border-border bg-background",
-                box.count === 0 && !box.terminal && "opacity-60",
               )}
             >
-              <span className="truncate text-[11px] font-medium uppercase tracking-wider text-muted-foreground">{box.stage.name}</span>
-              <span className="text-[22px] font-semibold leading-none tabular-nums text-foreground">{box.count}</span>
+              {/* The name wraps, so a long stage name is read in full. An empty stage shows its nought in the muted colour. */}
+              <span className="break-words text-[11px] font-medium uppercase tracking-wider text-muted-foreground">{box.stage.name}</span>
+              <span className={cn("text-[22px] font-semibold leading-none tabular-nums", box.count === 0 && !box.terminal ? "text-muted-foreground" : "text-foreground")}>{box.count}</span>
               <span className={cn("min-h-[16px] truncate text-[11.5px]", box.terminal ? "text-success-text" : box.waiting ? "text-warning-text" : box.blocked > 0 ? "text-danger-text" : "text-muted-foreground")}>{text}</span>
             </Link>
           );
         })}
       </div>
     </article>
-  );
-}
-
-/** How long a request has waited, in its largest whole unit: "9 days", "3 hours" or "12 minutes". */
-/** The routines of the team: those of its functions, and those its own agents own outside a function. */
-function routinesOfTeam(
-  routines: readonly Routine[],
-  team: TeamWork,
-): Routine[] {
-  const functionIds = new Set(team.functions.map((fn) => fn.id));
-  const agentIds = new Set(team.team.agentIds);
-  return routines.filter((routine) =>
-    routine.businessFunctionId === null
-      ? routine.agentId !== null && agentIds.has(routine.agentId)
-      : functionIds.has(routine.businessFunctionId),
-  );
-}
-
-/**
- * UX spec section 5.2 block 6: the team's routines, as the mock draws them.
- *
- * One row per routine: its name, what it is for, and how its last run went. The routines page holds the switch
- * and Run now. A team with no routine draws no block.
- */
-function TeamRoutines({
-  slug,
-  routines,
-  late,
-}: {
-  slug: string;
-  routines: readonly Routine[];
-  late: number;
-}) {
-  const t = useTranslations("teams");
-  const tr = useTranslations("routines");
-  if (routines.length === 0) return null;
-  return (
-    <section data-testid="team-routines" className="flex flex-col gap-3">
-      <SectionLabel
-        count={routines.length}
-        action={
-          late > 0 ? (
-            <Link
-              href={`/c/${slug}/routines`}
-              className="text-warning-text hover:underline"
-            >
-              {t("routinesMissed", { count: late })}
-            </Link>
-          ) : null
-        }
-      >
-        {t("routines")}
-      </SectionLabel>
-      <ul className="divide-y divide-border rounded-lg border border-border bg-card">
-        {routines.map((routine) => (
-          <li
-            key={routine.id}
-            className="flex items-center justify-between gap-3 px-4 py-2.5"
-          >
-            <div className="min-w-0">
-              <Link
-                href={`/c/${slug}/routines/${routine.id}`}
-                className={cn(
-                  "block truncate text-[13px] font-medium text-foreground hover:underline",
-                  !routine.enabled && "text-muted-foreground",
-                )}
-              >
-                {routine.name}
-              </Link>
-              {routine.description ? (
-                <div className="truncate text-[12px] text-muted-foreground">
-                  {routine.description}
-                </div>
-              ) : null}
-            </div>
-            <div className="shrink-0 text-right text-[12px] text-muted-foreground">
-              <div className={cn(routine.late && "font-medium text-warning-text")}>
-                {routine.late
-                  ? tr("late")
-                  : routine.enabled
-                    ? t("routineActive")
-                    : t("routinePaused")}
-              </div>
-              <div>
-                {routine.lastRun ? (
-                  <>
-                    {tr(`outcome.${routine.lastRun.outcome}`)} ·{" "}
-                    <RelativeTime at={routine.lastRun.createdAt} />
-                  </>
-                ) : (
-                  tr("neverRan")
-                )}
-              </div>
-            </div>
-          </li>
-        ))}
-      </ul>
-    </section>
   );
 }
 
