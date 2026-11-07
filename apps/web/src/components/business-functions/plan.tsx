@@ -255,7 +255,7 @@ export function PlanLine({ fn }: { fn: BusinessFunction }) {
       <span className="shrink-0 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{t("title")}</span>
       <span className="min-w-0 flex-1 truncate text-foreground">{plan.data.document ? summary || t("noSummary") : t("writing")}</span>
       {plan.data.document ? (
-        <Link href={readHref} className="shrink-0 text-primary hover:underline">
+        <Link href={readHref} className="shrink-0 text-info-text hover:underline">
           {t("read")}
         </Link>
       ) : null}

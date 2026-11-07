@@ -17,7 +17,7 @@ export function SectionLabel({ count, action, as: Tag = "h2", className, childre
           {children}
         </Tag>
         {/* Beside the heading, not inside it: a region named by the heading should be "Needs you", not "Needs you 3". */}
-        {count !== undefined ? <span className="font-medium tabular-nums opacity-70">{count}</span> : null}
+        {count !== undefined ? <span className="font-medium tabular-nums">{count}</span> : null}
       </div>
       {action ? <div className="flex shrink-0 items-center gap-2 text-[12px]">{action}</div> : null}
     </div>

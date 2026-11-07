@@ -92,7 +92,7 @@ export function SentOutCard({ slug, item, fn, index = 0 }: { slug: string; item:
         ) : null}
         {preview?.by ? (
           <div data-testid="deliverable-agent" className="mt-auto flex items-center gap-2.5 border-t border-border pt-4 text-[12px] text-muted-foreground">
-            <span className="flex size-7 items-center justify-center rounded-full bg-primary/10 text-[11px] font-semibold text-primary" aria-hidden>
+            <span className="flex size-7 items-center justify-center rounded-full bg-primary/10 text-[11px] font-semibold text-info-text" aria-hidden>
               {preview.by.charAt(0).toUpperCase()}
             </span>
             {preview.by}
