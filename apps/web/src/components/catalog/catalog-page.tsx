@@ -14,7 +14,7 @@ import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { CopySetupPrompt } from "@/components/catalog/copy-setup-prompt";
 import { OrganizationBar } from "@/components/catalog/organization-bar";
-import { BuildYourOwnRow, EntryRow, FeaturedEntry } from "@/components/catalog/solution-card";
+import { EntryCard } from "@/components/catalog/solution-card";
 import { catalogHref, teamHref } from "@/components/nav-items";
 import { matches } from "@/components/catalog/search";
 import { readCategory } from "@/components/catalog/solution-lines";
@@ -103,38 +103,19 @@ export function CatalogPage({ organizationSlug }: { organizationSlug: string }) 
         </div>
       );
 
+    // One grid. The featured entries lead, then the rest in category order, then "Build your own". Each card names its category.
+    const ordered = [...featured, ...groups.flatMap((group) => group.rows), ...anyWork];
     return (
-      <div className="flex flex-col gap-12">
-        {featured.length > 0 ? (
-          <section aria-labelledby="catalog-featured">
-            <h2 id="catalog-featured" className="text-xl font-semibold tracking-tight text-foreground">
-              {t("featuredHeading")}
-            </h2>
-            <ul className="mt-4 grid gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-2 lg:grid-cols-6">
-              {featured.map((item, at) => (
-                <FeaturedEntry key={item.key} summary={item} organizationSlug={organizationSlug} runningTeamHref={runningTeamHref.get(item.key) ?? null} position={at} count={featured.length} />
-              ))}
-            </ul>
-          </section>
-        ) : null}
-
-        {groups.map((group) => (
-          <section key={group.name} aria-labelledby={`catalog-${group.name}`}>
-            <h2 id={`catalog-${group.name}`} className="text-base font-semibold text-foreground">
-              {t(`category.${group.name}`)}
-            </h2>
-            <ul className="mt-3 divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
-              {group.rows.map((item) => (
-                <EntryRow key={item.key} summary={item} organizationSlug={organizationSlug} runningTeamHref={runningTeamHref.get(item.key) ?? null} />
-              ))}
-            </ul>
-          </section>
-        ))}
-
-        {anyWork.map((item) => (
-          <BuildYourOwnRow key={item.key} summary={item} organizationSlug={organizationSlug} />
-        ))}
-      </div>
+      <section aria-labelledby="catalog-entries">
+        <h2 id="catalog-entries" className="sr-only">
+          {t("entriesHeading")}
+        </h2>
+        <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {ordered.map((item) => (
+            <EntryCard key={item.key} summary={item} organizationSlug={organizationSlug} runningTeamHref={runningTeamHref.get(item.key) ?? null} />
+          ))}
+        </ul>
+      </section>
     );
   };
 
@@ -187,25 +168,18 @@ function Pill({ href, label, active }: { href: string; label: string; active: bo
   );
 }
 
-/** The page's shape while the list loads: the featured block, then rows. */
+/** The page's shape while the list loads: a grid of cards. */
 function CatalogSkeleton() {
   return (
-    <div data-testid="catalog-skeleton" aria-busy="true" className="flex flex-col gap-12">
-      <div className="flex flex-col gap-4">
-        <Skeleton className="h-6 w-48" />
-        <Skeleton className="h-72 w-full rounded-lg" />
-      </div>
-      <div className="flex flex-col gap-3">
-        <Skeleton className="h-5 w-32" />
-        <div className="flex flex-col divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
-          {Array.from({ length: 4 }, (_, at) => (
-            <div key={at} className="flex flex-col gap-2 px-5 py-4">
-              <Skeleton className="h-4 w-56" />
-              <Skeleton className="h-3.5 w-80 max-w-full" />
-            </div>
-          ))}
+    <div data-testid="catalog-skeleton" aria-busy="true" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      {Array.from({ length: 6 }, (_, at) => (
+        <div key={at} className="flex flex-col gap-3 rounded-xl border border-border bg-card p-5">
+          <Skeleton className="size-10 rounded-lg" />
+          <Skeleton className="h-4 w-48" />
+          <Skeleton className="h-3.5 w-full" />
+          <Skeleton className="h-3.5 w-3/4" />
         </div>
-      </div>
+      ))}
     </div>
   );
 }

@@ -4044,14 +4044,13 @@
       "copyFailed": "The browser did not allow the copy. Select the text and copy it.",
       "line": "It copies a prompt that sets up a team from your coding assistant."
     },
-    "featuredHeading": "Start with one of these",
-    "measures": "Measures",
     "theTeam": "The team",
     "linesHeading": "{count, plural, one {Line of work} other {Lines of work}}",
     "linesOn": "{on} of {total} lines of work on",
     "setupAsk": "Answer: {title}",
     "setupConnect": "Connect: {label}",
-    "nobodyHired": "Nobody is hired until you accept the plan."
+    "nobodyHired": "Nobody is hired until you accept the plan.",
+    "entriesHeading": "Every entry"
   },
   "workBoard": {
     "title": "Work in progress",
