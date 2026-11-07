@@ -19,6 +19,9 @@ import { catalogHref, teamHref } from "@/components/nav-items";
 import { matches } from "@/components/catalog/search";
 import { readCategory } from "@/components/catalog/solution-lines";
 
+/** The grid of cards: four columns on a wide screen, two on a tablet, one on a phone. */
+const GRID = "grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4";
+
 /** The catalog link with the search in it, so a person can send a filtered page. */
 function catalogLink(organizationSlug: string, category: SolutionCategory | null, query: string): string {
   const base = catalogHref(organizationSlug, category ?? undefined);
@@ -110,7 +113,7 @@ export function CatalogPage({ organizationSlug }: { organizationSlug: string }) 
         <h2 id="catalog-entries" className="sr-only">
           {t("entriesHeading")}
         </h2>
-        <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <ul className={GRID}>
           {ordered.map((item) => (
             <EntryCard key={item.key} summary={item} organizationSlug={organizationSlug} runningTeamHref={runningTeamHref.get(item.key) ?? null} />
           ))}
@@ -121,7 +124,7 @@ export function CatalogPage({ organizationSlug }: { organizationSlug: string }) 
 
   return (
     <div className="min-h-dvh bg-background">
-      <div className="mx-auto flex w-full max-w-[1120px] flex-col gap-10 px-4 py-6 sm:px-6 sm:py-8">
+      <div className="mx-auto flex w-full max-w-[1240px] flex-col gap-10 px-4 py-6 sm:px-6 sm:py-8">
         <OrganizationBar organization={organization} />
         <header className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
           <div className="max-w-[60ch]">
@@ -167,16 +170,20 @@ function Pill({ href, label, active }: { href: string; label: string; active: bo
   );
 }
 
-/** The page's shape while the list loads: a grid of cards. */
+/** The page's shape while the list loads: the same grid, with cards in the shape of a real card. */
 function CatalogSkeleton() {
   return (
-    <div data-testid="catalog-skeleton" aria-busy="true" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-      {Array.from({ length: 6 }, (_, at) => (
-        <div key={at} className="flex flex-col gap-3 rounded-xl border border-border bg-card p-5">
-          <Skeleton className="size-10 rounded-lg" />
-          <Skeleton className="h-4 w-48" />
-          <Skeleton className="h-3.5 w-full" />
-          <Skeleton className="h-3.5 w-3/4" />
+    <div data-testid="catalog-skeleton" aria-busy="true" className={GRID}>
+      {Array.from({ length: 8 }, (_, at) => (
+        <div key={at} className="flex flex-col rounded-2xl border border-border bg-card p-5">
+          <Skeleton className="size-14 rounded-[14px]" />
+          <Skeleton className="mt-5 h-5 w-3/4" />
+          <div className="mt-2.5 flex flex-col gap-2">
+            <Skeleton className="h-4 w-full" />
+            <Skeleton className="h-4 w-full" />
+            <Skeleton className="h-4 w-2/3" />
+          </div>
+          <Skeleton className="mt-6 h-6 w-24 rounded-md" />
         </div>
       ))}
     </div>

@@ -1,33 +1,34 @@
 /**
- * The tools a card shows, by entry: the tool each entry suggests for its first connection, then a second one it
- * also reads. The logos come from `public/brands`, so the catalog loads no image from another host.
+ * The tools a card shows, by entry. The first tool leads the card. It is the tool that is distinctive to that entry,
+ * so Gmail never leads. A second tool sits smaller over the corner of the first.
  *
- * An entry that names no tool shows no logo. Its card draws a plain mark in the same tile, so every card keeps
- * one shape.
+ * Each tool is the `suggested` tool of one of the entry's connections. Three entries have a connection with no
+ * suggested tool: social posting, the site where work is published, and where applications arrive. For those, the
+ * card shows a tool from that connection's kind in `connectors/kinds.ts`. Marks that are not legible at 40px, such
+ * as Mercury, are left out. The logos come from `public/brands`, so the catalog loads no image from another host.
+ *
+ * An entry with no tool here gets a mark the product draws on the same plate.
  */
 export type EntryTool = { slug: string; name: string };
 
 const TOOLS_OF_ENTRY: Record<string, readonly EntryTool[]> = {
   "run-a-youtube-channel": [{ slug: "youtube", name: "YouTube" }],
-  "automate-seo-strategy": [
-    { slug: "googlesearchconsole", name: "Google Search Console" },
-    { slug: "googleanalytics", name: "Google Analytics" },
-  ],
-  "get-recommended-in-ai-tools": [
-    { slug: "openai", name: "ChatGPT" },
-    { slug: "perplexityai", name: "Perplexity" },
-  ],
+  "automate-seo-strategy": [{ slug: "googlesearchconsole", name: "Google Search Console" }],
+  "get-recommended-in-ai-tools": [{ slug: "openai", name: "ChatGPT" }],
   "publish-long-form-content": [{ slug: "googleanalytics", name: "Google Analytics" }],
   "distribute-content-on-social": [
+    { slug: "wordpresscom", name: "WordPress.com" },
     { slug: "linkedin", name: "LinkedIn" },
-    { slug: "buffer", name: "Buffer" },
+  ],
+  "run-social-media": [
+    { slug: "twitter", name: "X" },
+    { slug: "linkedin", name: "LinkedIn" },
   ],
   "turn-visitors-into-customers": [{ slug: "posthog", name: "PostHog" }],
   "book-qualified-meetings": [
-    { slug: "gmail", name: "Gmail" },
     { slug: "calendly", name: "Calendly" },
+    { slug: "gmail", name: "Gmail" },
   ],
-  "run-social-media": [{ slug: "linkedin", name: "LinkedIn" }],
   "write-and-send-the-newsletter": [{ slug: "mailchimp", name: "Mailchimp" }],
   "answer-support-tickets": [
     { slug: "intercom", name: "Intercom" },
@@ -38,17 +39,14 @@ const TOOLS_OF_ENTRY: Record<string, readonly EntryTool[]> = {
     { slug: "xero", name: "Xero" },
     { slug: "gmail", name: "Gmail" },
   ],
-  "order-to-cash": [
-    { slug: "hubspot", name: "HubSpot" },
-    { slug: "mercury", name: "Mercury" },
-  ],
+  "order-to-cash": [{ slug: "hubspot", name: "HubSpot" }],
   "screen-and-schedule-job-applicants": [
+    { slug: "greenhouse", name: "Greenhouse" },
     { slug: "googlecalendar", name: "Google Calendar" },
-    { slug: "gmail", name: "Gmail" },
   ],
   "onboard-new-employees": [
-    { slug: "gmail", name: "Gmail" },
     { slug: "googlecalendar", name: "Google Calendar" },
+    { slug: "gmail", name: "Gmail" },
   ],
 };
 

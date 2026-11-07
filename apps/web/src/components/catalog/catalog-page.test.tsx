@@ -39,18 +39,24 @@ describe("CatalogPage", () => {
   });
 
   /**
-   * A card says what the entry is and nothing more: the tools it works in, its name, its one line and its category.
-   *
-   * It used to carry a cadence, a monthly output, the numbers it measures and an agent count. A card full of facts
-   * read as a wall of text. The entry page carries those facts.
+   * A card says what the entry is: the tools it works in, its name, its one line and the first number the team
+   * moves. The category is already the filter above the grid, so the card does not repeat it. The entry page
+   * carries the cadence, the other numbers and the agent count.
    */
-  it("gives the name, the one line and the category, and no measures or agent count", async () => {
+  it("gives the name, the one line and the first number the team moves, and no category or agent count", async () => {
     render();
     const card = await cardNamed("Publish a daily video");
     expect(within(card).getByText("Makes a short video every day and reports how it did.")).toBeInTheDocument();
-    expect(within(card).getByText("Marketing")).toBeInTheDocument();
-    expect(within(card).queryByText(/Video views/)).toBeNull();
+    expect(within(card).getByText("Video views")).toBeInTheDocument();
+    expect(within(card).queryByText("Engaged views")).toBeNull();
+    expect(within(card).queryByText("Marketing")).toBeNull();
     expect(within(card).queryByText("3 agents")).toBeNull();
+  });
+
+  it("shows no number chip for an entry that reports none", async () => {
+    render({ summaries: [summary({ key: "quiet-entry", name: "Quiet entry", measures: [] })] });
+    const card = await cardNamed("Quiet entry");
+    expect(card.querySelector(".font-mono")).toBeNull();
   });
 
   it("draws the logos of the tools an entry works in", async () => {
@@ -61,7 +67,7 @@ describe("CatalogPage", () => {
 
   it("names the page in one heading and the entries in one list", async () => {
     render();
-    expect(await screen.findByRole("heading", { level: 1, name: "Pick the work a team will run." })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Pick the work a team of agents will run." })).toBeInTheDocument();
     expect(await screen.findByRole("heading", { level: 2, name: "Every entry" })).toBeInTheDocument();
   });
 
@@ -176,7 +182,7 @@ describe("CatalogPage", () => {
     const team = { id: teamId, companyId: company().id, name: "Media Network", slug: "media-network", leadAgentId: null, leadAgentName: null, agentIds: [], createdAt: "2026-10-28T09:00:00.000Z", updatedAt: "2026-10-28T09:00:00.000Z" };
     render({ functions: [runningFunction()], teams: [team] });
     const card = await cardNamed("Publish a daily video");
-    expect(await within(card).findByRole("link", { name: "Running here" })).toHaveAttribute("href", "/c/acme/teams/media-network");
+    expect(await within(card).findByRole("link", { name: "Running here. Open the team that runs Publish a daily video." })).toHaveAttribute("href", "/c/acme/teams/media-network");
     expect(within(await cardNamed("Collect the money")).queryByText("Running here")).toBeNull();
   });
 

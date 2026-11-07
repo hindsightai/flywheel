@@ -3936,6 +3936,7 @@
     "openFunction": "Open {name}",
     "running": "Running",
     "runningHere": "Running here",
+    "openRunningTeam": "Running here. Open the team that runs {name}.",
     "backToCatalog": "Catalog",
     "notFound": "No catalog entry by that key",
     "notFoundDetail": "Open the catalog and pick one.",
@@ -4001,8 +4002,8 @@
       "change": "Change",
       "done": "Done"
     },
-    "hero": "Pick the work a team will run.",
-    "heroDetail": "The team writes a plan, does the work, measures it and keeps what works. You approve the plan before anyone is hired.",
+    "hero": "Pick the work a team of agents will run.",
+    "heroDetail": "The lead agent writes a plan and hires no one until you approve it. Then the team works in your tools and changes the plan from its own numbers.",
     "perMonth": "{count} {label} / month",
     "runningLabel": "Running as",
     "breadcrumb": "Breadcrumb",
