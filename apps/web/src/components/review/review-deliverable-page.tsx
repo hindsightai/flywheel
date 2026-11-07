@@ -27,7 +27,7 @@ import { functionHref } from "@/components/nav-items";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { ApprovalChain } from "@/components/teams/approval-chain";
 import { DeliverableMedia, DeliverableText, useDeliverableMedia } from "@/components/teams/deliverable-media";
-import { CommitmentLine } from "@/components/teams/function-card";
+import { CommitmentLine } from "@/components/business-functions/commitment";
 import { useAfterDecision } from "@/components/teams/use-after-decision";
 
 const CHANGES_SHOWN = 6;

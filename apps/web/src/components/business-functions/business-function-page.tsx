@@ -26,7 +26,7 @@ import { ErrorState } from "@/components/error-state";
 import { WaysToDoBetter } from "@/components/improvements/ways-to-do-better";
 import { teamHref } from "@/components/nav-items";
 import { CardSkeleton } from "@/components/page-skeleton";
-import { CommitmentLine, deliverableLabels, promises } from "@/components/teams/function-card";
+import { CommitmentLine, deliverableLabels, promises } from "@/components/business-functions/commitment";
 import { KpiTiles } from "@/components/teams/kpi-tiles";
 import { TeamLearned } from "@/components/teams/team-learned";
 import { serverHolds } from "@/components/teams/team-rules";
