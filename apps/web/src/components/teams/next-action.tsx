@@ -90,7 +90,8 @@ export function NextAction({
           <p className="text-[12px] text-muted-foreground">{sub}</p>
         </div>
       </div>
-      <div className="flex shrink-0 items-center gap-4">
+      {/* The link and the button wrap under each other on a phone, so neither runs past the band. */}
+      <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
         {more > 0 ? (
           <Link href={moreHref} className="text-[12px] text-primary hover:underline">
             {t("nextMore", { count: more })}

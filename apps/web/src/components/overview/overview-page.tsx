@@ -112,11 +112,11 @@ function WaitingBand({ count, oldestSince }: { count: number; oldestSince: strin
   const rows = waitingRows(queue.data?.groups ?? []);
   const first = rows[0];
   const toApprove = rows.filter((row) => row.kind === "request" && row.request.verb === "approve").length;
-  // The sub-line splits the total by verb once the queue is in. Until then it says the oldest wait alone.
+  // The split by verb shows only when the queue holds the same items as the total, so the two never disagree.
   const sub =
     count === 0 || oldestSince === null
       ? tt("waitingNone")
-      : rows.length > 0
+      : rows.length === count
         ? tt("waitingSub", { approve: toApprove, answer: rows.length - toApprove, age: ageText(tt, oldestSince) })
         : t("waitingOldest", { age: ageText(tt, oldestSince) });
   const workProduct = first?.kind === "request" ? (tasks.find((item) => item.id === first.request.taskId)?.workProduct ?? null) : null;
@@ -149,10 +149,11 @@ function WaitingBand({ count, oldestSince }: { count: number; oldestSince: strin
  */
 function TeamRow({ slug, team }: { slug: string; team: OverviewTeam }) {
   const t = useTranslations("overview");
-  const label = (text: string) => <span className="text-[11px] font-semibold uppercase tracking-[0.09em] text-muted-foreground md:sr-only">{text}</span>;
+  // On a phone each cell names itself in a line above it. From md up the column names say it, so a screen reader alone reads these.
+  const label = (text: string) => <span className="block text-[12px] text-muted-foreground md:sr-only">{text}</span>;
   return (
-    <li className="relative grid grid-cols-1 gap-3 border-b border-border px-4 py-3.5 last:border-b-0 hover:bg-muted/40 has-[a[data-row-link]:focus-visible]:bg-muted/40 sm:grid-cols-2 md:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)_minmax(0,1.7fr)_minmax(0,0.9fr)_auto] md:items-center md:gap-4">
-      <div className="min-w-0 sm:col-span-2 md:col-span-1">
+    <li className="relative grid grid-cols-2 gap-x-4 gap-y-3 border-b border-border px-4 py-3.5 last:border-b-0 hover:bg-muted/40 has-[a[data-row-link]:focus-visible]:bg-muted/40 md:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)_minmax(0,1.7fr)_minmax(0,0.9fr)_auto] md:items-center md:gap-4">
+      <div className="col-span-2 min-w-0 md:col-span-1">
         <Link
           href={teamHref(slug, team.slug)}
           data-row-link
@@ -180,7 +181,8 @@ function TeamRow({ slug, team }: { slug: string; team: OverviewTeam }) {
           <p className="text-[13px] text-muted-foreground">{t("nothingWaits")}</p>
         )}
       </div>
-      <div className="min-w-0 sm:col-span-2 md:col-span-1">
+      {/* On a phone the measure takes the last full line, so the waiting count and the spend sit side by side. No cell after the team's links is focusable, so the keyboard order stays the reading order. */}
+      <div className="col-span-2 min-w-0 max-md:order-last md:col-span-1">
         {label(t("columns.measure"))}
         <MeasureCell measure={team.mainMeasure} />
       </div>
