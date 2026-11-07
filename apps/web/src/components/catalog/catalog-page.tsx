@@ -128,8 +128,8 @@ export function CatalogPage({ organizationSlug }: { organizationSlug: string }) 
         <OrganizationBar organization={organization} />
         <header className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
           <div className="max-w-[60ch]">
-            <h1 className="text-3xl font-semibold tracking-tight text-balance text-foreground">{t("hero")}</h1>
-            <p className="mt-3 text-base leading-relaxed text-muted-foreground">{t("heroDetail")}</p>
+            <h1 className="text-2xl font-semibold tracking-tight text-balance text-foreground">{t("hero")}</h1>
+            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t("heroDetail")}</p>
           </div>
           <div className="flex flex-col items-start gap-2 lg:shrink-0 lg:items-end lg:text-right">
             <CopySetupPrompt />
@@ -175,15 +175,15 @@ function CatalogSkeleton() {
   return (
     <div data-testid="catalog-skeleton" aria-busy="true" className={GRID}>
       {Array.from({ length: 8 }, (_, at) => (
-        <div key={at} className="flex flex-col rounded-2xl border border-border bg-card p-5">
-          <Skeleton className="size-14 rounded-[14px]" />
-          <Skeleton className="mt-5 h-5 w-3/4" />
-          <div className="mt-2.5 flex flex-col gap-2">
+        <div key={at} className="flex flex-col rounded-xl border border-border bg-card p-5">
+          <Skeleton className="size-11 rounded-[11px]" />
+          <Skeleton className="mt-4 h-4 w-3/4" />
+          <div className="mt-2 flex flex-col gap-1.5">
             <Skeleton className="h-4 w-full" />
             <Skeleton className="h-4 w-full" />
             <Skeleton className="h-4 w-2/3" />
           </div>
-          <Skeleton className="mt-6 h-6 w-24 rounded-md" />
+          <Skeleton className="mt-5 h-5 w-24 rounded" />
         </div>
       ))}
     </div>
