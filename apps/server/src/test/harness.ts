@@ -406,6 +406,7 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
       await services.toolRuntime.stopAll();
       await services.plugins.stopAll();
       await settle();
+      await services.organizationEvents.stop();
       await t.close();
     },
     async request(method, path, body, headers) {

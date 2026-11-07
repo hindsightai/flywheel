@@ -91,6 +91,8 @@ import { overviewRoutes } from "./routes/overview";
 import { projectRoutes } from "./routes/projects";
 import { teamRoutes } from "./routes/teams";
 import { runRoutes } from "./routes/runs";
+import { organizationEventRoutes } from "./routes/organization-events";
+import { createOrganizationEventService } from "./services/organization-events";
 import { secretProposalRoutes } from "./routes/secret-proposals";
 import { aggregatorRoutes } from "./routes/aggregators";
 import { chatChannelRoutes, chatUnknownProviderRoute } from "./routes/chat-channels";
@@ -344,6 +346,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Run rows, events, and logs; the bus fans every event out to SSE subscribers in this process.
   const bus = new RunEventBus();
   const runs = createRunService({ db: deps.db, log: deps.log, bus, logMaxBytes: config.runLogMaxBytes, wakes });
+  // The live events of each organization: Postgres tells this process of each committed change, and every open page hears of it.
+  const organizationEvents = createOrganizationEventService({ db: deps.db, sql: deps.sql, log: deps.log });
+  void organizationEvents.start();
   // Built right after the run service, so its finish and usage listeners are attached before any run can finish: the
   // ledger books a run's cost on the finish's own transaction and can never drift from the runs it bills.
   const costs = createCostService({ db: deps.db, log: deps.log, runs });
@@ -802,7 +807,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       await pluginsService.pruneLogs();
     },
   });
-  return { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, facts, kpis, rules, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, pullRequests, codeDelivery, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
+  return { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, facts, kpis, rules, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, pullRequests, codeDelivery, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
@@ -828,7 +833,7 @@ function selfHostedBrowserHost(config: Config, log: Logger, dataDir: string): Lo
 }
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, waiting, teams, businessFunctions, functionRemoval, progress, facts, memory, kpis, rules, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, trust, interactions, bus, runs, costs, budgets, agents, agentApi, projects, tasks, workProducts, documents, environments, inbox, overview, activity, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, pullRequests, codeDelivery, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime } = services;
+  const { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, waiting, teams, businessFunctions, functionRemoval, progress, facts, memory, kpis, rules, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, trust, interactions, bus, organizationEvents, runs, costs, budgets, agents, agentApi, projects, tasks, workProducts, documents, environments, inbox, overview, activity, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, pullRequests, codeDelivery, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -896,7 +901,8 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", ruleRoutes({ rules, ruleHolds, principal }));
   app.route("/", solutionRoutes({ solutions, companies, currentActor }));
   app.route("/", taskRoutes({ tasks, currentActor, principal, agentApi, runs, bus, trust, db: deps.db }));
-  app.route("/", runRoutes({ runs, bus, watchdog: runtime.watchdog, currentActor, principal, db: deps.db, companies }));
+  app.route("/", runRoutes({ runs, bus, watchdog: runtime.watchdog, currentActor }));
+  app.route("/", organizationEventRoutes({ bus: organizationEvents.bus, principal, db: deps.db, companies }));
   app.route("/", documentRoutes({ documents, currentActor, principal, trust }));
   app.route("/", searchRoutes({ search: createSearchService({ db: deps.db }) }));
   app.route("/", environmentRoutes({ environments }));

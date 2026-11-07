@@ -2,6 +2,7 @@ import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { taskActivity, tasks, type Executor } from "@hindsight-os/db";
 import type { TaskActivity } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
+import { notifyOrganization } from "./organization-notify";
 import type { TaskRow } from "./tasks";
 
 export type ActivityRow = typeof taskActivity.$inferSelect;
@@ -19,9 +20,15 @@ export function toTaskActivity(row: ActivityRow): TaskActivity {
   };
 }
 
-/** Append-only (spec §5): there is no update or delete; rows go with their task through the FK cascade. */
+/**
+ * Append-only (spec §5): there is no update or delete; rows go with their task through the FK cascade.
+ *
+ * Every task change writes a row here, so this is the one place that tells the live stream about it. The run
+ * rows are left out: the run service tells the stream about a run itself, with or without a task.
+ */
 export async function insertActivity(db: Executor, row: NewActivityRow): Promise<void> {
   await db.insert(taskActivity).values(row);
+  if (row.kind !== "run_started" && row.kind !== "run_finished") await notifyOrganization(db, { source: "activity", id: row.id, companyId: row.companyId });
 }
 
 /** Oldest first; rows written in one transaction share `created_at`, so the time-ordered id breaks the tie. */

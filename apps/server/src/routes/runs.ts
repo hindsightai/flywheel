@@ -1,16 +1,13 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import { streamSSE } from "hono/streaming";
-import { LiveRuns, Run, RunEventList, RunEventsQuery, RunList, RunListQuery, RunLogChunk, RunLogRange, TERMINAL_RUN_STATUSES, WakeupResult, WatchdogDecision, WatchdogDecisionCreate, WatchdogDecisionList, type RunEvent } from "@hindsight-os/shared";
-import type { Database } from "@hindsight-os/db";
-import { requireUser, type CurrentActorResolver, type PrincipalResolver } from "../auth/current-actor";
+import { LiveRuns, Run, RunEventList, RunEventsQuery, RunList, RunListQuery, RunLogChunk, RunLogRange, WakeupResult, WatchdogDecision, WatchdogDecisionCreate, WatchdogDecisionList, type RunEvent } from "@hindsight-os/shared";
+import type { CurrentActorResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import { ForbiddenError } from "../errors";
 import type { RunEventBus } from "../runtime/event-bus";
 import type { RunService } from "../runtime/runs";
-import type { CompanyService } from "../services/companies";
 import type { Watchdog } from "../runtime/watchdog";
-import { isParticipant } from "../services/task-participation";
 import { CompanyIdParam, CompanyScopedIdParam } from "./params";
 import { errorResponse } from "./responses";
 
@@ -47,26 +44,6 @@ const streamRoute = createRoute({
   summary: "Server-sent events: replays events after `after`, then streams new ones until the client disconnects",
   request: { params: CompanyScopedIdParam, query: z.object({ after: z.coerce.number().int().min(0).default(0) }) },
   responses: { 200: { description: "text/event-stream of RunEvent frames; `event` is the kind, `id` the seq", content: { "text/event-stream": { schema: z.string() } } }, 404: errorResponse("Not found") },
-});
-
-/**
- * Everything notable happening in this company, for a client that is on some other page.
- *
- * The one stream whose consumer is not already watching a particular run or task: the live toasts, which exist
- * so an operator on the Documents page still learns that a run has failed. It carries terminal `status` frames
- * and nothing else — a stream of every assistant token to every page would be a firehose nobody reads, and
- * `/runs/{id}/events/stream` is still there for a client that wants one run in full.
- *
- * No replay. A toast about something that finished before the page was opened is a notification about history;
- * the inbox and the Overview are where history is read.
- */
-const companyStreamRoute = createRoute({
-  method: "get",
-  path: "/api/v1/companies/{companyId}/events/stream",
-  tags,
-  summary: "Server-sent events: the terminal status frames of this company's runs, for a page that is watching none of them",
-  request: { params: CompanyIdParam },
-  responses: { 200: { description: "text/event-stream of RunEvent frames; `event` is the kind, `id` the seq", content: { "text/event-stream": { schema: z.string() } } }, 404: errorResponse("Company not found") },
 });
 
 export interface StreamOptions {
@@ -147,7 +124,7 @@ export function streamRunEvents(c: Context<AppEnv>, bus: RunEventBus, options: S
   return response;
 }
 
-export function runRoutes(deps: { runs: RunService; bus: RunEventBus; watchdog: Watchdog; currentActor: CurrentActorResolver; principal: PrincipalResolver; db: Database; companies: Pick<CompanyService, "get"> }) {
+export function runRoutes(deps: { runs: RunService; bus: RunEventBus; watchdog: Watchdog; currentActor: CurrentActorResolver }) {
   const app = new OpenAPIHono<AppEnv>();
   app.openapi(listRoute, async (c) => c.json(await deps.runs.list(c.req.valid("param").companyId, c.req.valid("query")), 200));
   app.openapi(liveRoute, async (c) => c.json(await deps.runs.live(c.req.valid("param").companyId), 200));
@@ -189,38 +166,6 @@ export function runRoutes(deps: { runs: RunService; bus: RunEventBus; watchdog: 
     const { after } = c.req.valid("query");
     await deps.runs.get(companyId, id); // 404 before the stream opens
     return streamRunEvents(c, deps.bus, { channel: id, replay: async () => (await deps.runs.events(companyId, id, after, 1000)).items });
-  });
-  app.openapi(companyStreamRoute, async (c) => {
-    const { companyId } = c.req.valid("param");
-    await deps.companies.get(companyId); // 404 before the stream opens, as the per-run stream does
-    const reader = await requireUser(deps.principal, c);
-    /**
-     * One answer per task for the life of the stream.
-     *
-     * Participation can only grow while somebody is watching — a comment adds a participant, nothing removes
-     * one — so a cached `true` can never become wrong, and a cached `false` is at worst one missed toast for
-     * somebody who joined the conversation seconds ago and is therefore looking at the task anyway.
-     */
-    const decided = new Map<string, Promise<boolean>>();
-    return streamRunEvents(c, deps.bus, {
-      channel: `company:${companyId}`,
-      replay: async () => [],
-      // Terminal frames only. A run that has only just started is already visible in the standing signal.
-      accept: (event) => event.kind === "status" && TERMINAL_RUN_STATUSES.includes(String(event.data.status)),
-      /**
-       * The participation rule, now that there is more than one person to apply it to.
-       *
-       * A run with no task is company-wide work and reaches everybody: there is no task to be part of, so
-       * there is nobody it is not for.
-       */
-      allow: async (event) => {
-        const taskId = typeof event.data.taskId === "string" ? event.data.taskId : null;
-        if (!taskId) return true;
-        const cached = decided.get(taskId) ?? isParticipant(deps.db, companyId, taskId, reader.id);
-        decided.set(taskId, cached);
-        return cached;
-      },
-    });
   });
   return app;
 }

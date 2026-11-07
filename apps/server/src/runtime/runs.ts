@@ -6,6 +6,7 @@ import type { Logger } from "../log";
 import { insertRunEvent, listRunEvents, toRunEvent } from "../repos/run-events";
 import { insertLogChunk, listAllChunks, listChunksFrom, MAX_LOG_CHUNK_BYTES, nextLogPosition } from "../repos/run-logs";
 import * as repo from "../repos/runs";
+import { notifyOrganization } from "../repos/organization-notify";
 import { insertActivity } from "../repos/task-activity";
 import { findTask, toTaskSummary, updateTask } from "../repos/tasks";
 import type { WakeService } from "../services/wakes";
@@ -161,6 +162,8 @@ export function createRunService(deps: RunServiceDeps) {
         const now = new Date();
         const updated = (await repo.updateRun(tx, id, { status: "running", startedAt: now }))!;
         await record(tx, updated, "run_started", { invocationSource: run.invocationSource });
+        // The live stream hears of the start when this transaction commits.
+        await notifyOrganization(tx, { source: "run", id, companyId: run.companyId, status: "running" });
         if (run.taskId) {
           const task = await findTask(tx, run.companyId, run.taskId);
           if (task && (task.status === "todo" || task.status === "backlog" || task.status === "triage" || task.status === "blocked")) {
@@ -216,6 +219,8 @@ export function createRunService(deps: RunServiceDeps) {
         // The ledger books this run's cost and settles its reservations on this very transaction, so a crash between
         // the two is impossible and the `run:<id>` key makes a replay a no-op.
         for (const listener of finishedListeners) await listener(updated, tx);
+        // The live stream hears of the end when this transaction commits, and never of a finish that rolled back.
+        await notifyOrganization(tx, { source: "run", id, companyId: run.companyId, status: input.status });
         return updated;
       };
       const row = executor ? await apply(executor) : await db.transaction(apply);

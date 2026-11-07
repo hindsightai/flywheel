@@ -1,6 +1,7 @@
 import { and, asc, eq, isNotNull, notInArray, sql } from "drizzle-orm";
 import { agents, functionDeliveries, newId, pipelineStages, pipelineTransitions, pullRequests, repositories, tasks, workProductActivity, workProducts, type Executor } from "@hindsight-os/db";
 import type { Actor, TaskStatus } from "@hindsight-os/shared";
+import { notifyOrganization } from "./organization-notify";
 
 export type WorkProductRow = typeof workProducts.$inferSelect;
 export type NewWorkProductRow = typeof workProducts.$inferInsert;
@@ -65,6 +66,8 @@ export async function insertWorkProductActivity(
     })
     .returning();
   if (!inserted) throw new Error("insert into work_product_activity returned no row");
+  // Every stage change writes a row here, so this is the one place that tells the live stream about it.
+  await notifyOrganization(db, { source: "work_product", id: inserted.id, companyId: inserted.companyId });
   return inserted;
 }
 
