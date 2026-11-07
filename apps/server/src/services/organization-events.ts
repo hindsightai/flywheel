@@ -259,9 +259,13 @@ export function createOrganizationEventService(deps: OrganizationEventServiceDep
     bus,
     /** Starts the LISTEN once. A failure is logged: the pages fall back to their polling. */
     start(): Promise<void> {
-      listening ??= deps.sql.listen(ORGANIZATION_EVENTS_CHANNEL, (payload) => {
-        chain = chain.then(() => handle(payload));
-      });
+      // A client that cannot listen, such as the stand-in of a test with no database, gets no live events.
+      if (typeof deps.sql.listen !== "function") return Promise.resolve();
+      listening ??= Promise.resolve().then(() =>
+        deps.sql.listen(ORGANIZATION_EVENTS_CHANNEL, (payload) => {
+          chain = chain.then(() => handle(payload));
+        }),
+      );
       return listening.then(
         () => undefined,
         (err: unknown) => {
