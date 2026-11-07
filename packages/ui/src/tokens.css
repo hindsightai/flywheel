@@ -133,7 +133,12 @@
      are the opposite theme's own surfaces, so a plated tile reads as a tile from the other mode rather than as
      a hole punched in this one. */
   --logo-plate: #F3F5F9;
-  --logo-plate-inverse: #172036;
+  --logo-plate-inverse: #1F1F23;
+
+  /* The plate behind a catalog mark. It is light grey in light mode and white in dark mode, so a logo drawn for
+     a white ground stays visible in both themes. The ink is for a mark the product draws on that plate. */
+  --brand-plate: #F4F4F5;
+  --brand-plate-ink: #18181B;
 
   /* P9 status vocabulary. One hue per task or run state, used identically by the glyph in a list, the badge
      on a detail page and a bar in a chart, so an operator learns the colour once. Review gets its own hue:
@@ -168,26 +173,28 @@
 }
 
 .dark {
-  /* Figma redesign palette — dark mode. */
-  --background: #080C17;
-  --foreground: #DCE8FF;
-  --card: #0F1724;
-  --card-foreground: #DCE8FF;
-  --popover: #0F1724;
-  --popover-foreground: #DCE8FF;
+  /* Dark mode: neutral greys with no blue tint. The page is near black, a card is one step lighter, and an edge is
+     a white hairline at 8%. The accent, success, warning, danger and info hues stay the same as before. */
+  --background: #0A0A0B;
+  --foreground: #F5F5F5;
+  --card: #141416;
+  --card-foreground: #F5F5F5;
+  --popover: #141416;
+  --popover-foreground: #F5F5F5;
   --primary: #5BB0FF;
-  --primary-foreground: #080C17;
+  --primary-foreground: #0A0A0B;
   --primary-gradient: linear-gradient(135deg, #0074d9 0%, #009296 100%);
-  --secondary: #172036;
-  --secondary-foreground: #DCE8FF;
-  --muted: #172036;
-  --muted-foreground: #94A8C9;
-  --accent: #172036;
-  --accent-foreground: #DCE8FF;
+  --secondary: #1F1F23;
+  --secondary-foreground: #F5F5F5;
+  --muted: #1F1F23;
+  /* #A1A1AA is 7.2:1 on the card and 7.7:1 on the page. */
+  --muted-foreground: #A1A1AA;
+  --accent: #1C1C1F;
+  --accent-foreground: #F5F5F5;
   --destructive: #C0183A;
   --destructive-foreground: #FFFFFF;
-  --border: rgba(100, 160, 255, 0.10);
-  --input: rgba(100, 160, 255, 0.10);
+  --border: rgba(255, 255, 255, 0.08);
+  --input: rgba(255, 255, 255, 0.12);
   --ring: #5BB0FF;
   --chart-1: #2C82F5;
   --chart-2: #10B981;
@@ -195,38 +202,37 @@
   --chart-4: #F59E0B;
   --chart-5: #EC4899;
   --chart-6: #00BBA7;
-  --sidebar: #0A1020;
-  --sidebar-foreground: #6E8AAF;
+  --sidebar: #0F0F11;
+  --sidebar-foreground: #A1A1AA;
   --sidebar-primary: #5BB0FF;
-  --sidebar-primary-foreground: #080C17;
-  --sidebar-accent: #172036;
-  --sidebar-accent-foreground: #DCE8FF;
-  --sidebar-border: rgba(100, 160, 255, 0.07);
+  --sidebar-primary-foreground: #0A0A0B;
+  --sidebar-accent: #1C1C1F;
+  --sidebar-accent-foreground: #F5F5F5;
+  --sidebar-border: rgba(255, 255, 255, 0.06);
   --sidebar-ring: #5BB0FF;
 
-  /* Hindsight design tokens (dark) — see :root block above for rationale. */
-  --hs-surface-page: #080C17;
-  --hs-surface-card: #0F1724;
-  --hs-surface-sidebar: #0A1020;
-  --hs-surface-hover: #172036;
-  --hs-surface-muted: #172036;
+  /* Hindsight design tokens (dark). See the :root block above for the reason for each token. */
+  --hs-surface-page: #0A0A0B;
+  --hs-surface-card: #141416;
+  --hs-surface-sidebar: #0F0F11;
+  --hs-surface-hover: #1C1C1F;
+  --hs-surface-muted: #1F1F23;
 
-  --hs-fg-primary: #DCE8FF;
-  --hs-fg-muted: #94A8C9;
+  --hs-fg-primary: #F5F5F5;
+  --hs-fg-muted: #A1A1AA;
   --hs-fg-on-accent: #FFFFFF;
 
-  --hs-border-default: rgba(100, 160, 255, 0.10);
-  --hs-border-subtle: rgba(100, 160, 255, 0.07);
+  --hs-border-default: rgba(255, 255, 255, 0.08);
+  --hs-border-subtle: rgba(255, 255, 255, 0.06);
 
-  /* Dark mode: Figma uses #00D492 (more vivid) for Progress %, but #00BC7D
-     for stat values. Use the vivid one as the primary success in dark — it
-     reads better against the dark navy bg. */
+  /* Dark mode uses the vivid success green. It reads better on the near-black ground. */
   --hs-success: #00D492;
   --hs-warning: #FBB040;
   --hs-danger: #C0183A;
   --hs-info: #5BB0FF;
-  --hs-neutral: #6E8AAF;
-  /* Status text on the dark card and its tints. The danger fill is too dark for text, so its text is lighter. */
+  --hs-neutral: #8B8B94;
+  /* Status text on the dark card and its tints. Each is at least 4.5:1 on a 10% tint of its hue over the card.
+     The danger fill is too dark for text, so its text is lighter. */
   --hs-success-text: #00D492;
   --hs-warning-text: #FBB040;
   --hs-info-text: #5BB0FF;
@@ -235,30 +241,33 @@
   /* Brand stops are mode-invariant; gradient stays as --primary-gradient. */
 
   /* Chip treatment on the dark surface (see :root for rationale). */
-  --chip-tag: #1c2836; /* slate */
-  --chip-tag-border: #2e4056;
-  --chip-entity: #272f45; /* indigo-ward */
-  --chip-entity-border: #3b4463;
-  --chip-meta: #141b24; /* darker — metadata recedes toward the page */
-  --chip-meta-border: #232d3a;
-  --chip-fg: #94a8bc;
+  --chip-tag: #1F1F23;
+  --chip-tag-border: #2E2E34;
+  --chip-entity: #23222B; /* indigo-ward */
+  --chip-entity-border: #35343F;
+  --chip-meta: #18181B; /* darker: metadata recedes toward the page */
+  --chip-meta-border: #26262B;
+  --chip-fg: #A1A1AA;
   --chip-accent: var(--primary);
 
+  /* The plate behind a catalog mark: white in dark mode. */
+  --brand-plate: #FFFFFF;
+
   /* P9 status vocabulary, lifted for the dark surface. */
-  --status-triage: #6E8AAF;
-  --status-backlog: #7F93B4;
-  --status-todo: #94A8C9;
+  --status-triage: #8B8B94;
+  --status-backlog: #85858E;
+  --status-todo: #A1A1AA;
   --status-in-progress: #5BB0FF;
   --status-in-review: #A78BFA;
   --status-blocked: #FF5C7A;
   --status-done: #00D492;
-  --status-cancelled: #7F93B4;
-  --status-run-queued: #7F93B4;
+  --status-cancelled: #85858E;
+  --status-run-queued: #85858E;
   --status-run-running: #5BB0FF;
   --status-run-retry: #FBB040;
   --status-run-completed: #00D492;
   --status-run-failed: #FF5C7A;
-  --status-run-cancelled: #7F93B4;
+  --status-run-cancelled: #85858E;
 }
 
 @theme inline {
@@ -270,6 +279,8 @@
   --color-chip-meta-border: var(--chip-meta-border);
   --color-chip-fg: var(--chip-fg);
   --color-chip-accent: var(--chip-accent);
+  --color-brand-plate: var(--brand-plate);
+  --color-brand-plate-ink: var(--brand-plate-ink);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
