@@ -10,7 +10,9 @@ import { useApiErrorMessage } from "@/lib/api/errors";
 import { useSolutionsByKey } from "@/lib/api/solutions";
 import { formatDate, formatDay, formatMeasureValue, formatMonthDay } from "@/lib/format";
 import { isBetter } from "@/lib/measure-better";
+import { Link } from "@/i18n/navigation";
 import { useCompany } from "@/components/company-context";
+import { planHref } from "@/components/nav-items";
 
 /*
  * The chart geometry. One viewBox unit is one pixel: the chart reads its own width, so its labels stay 11px on a
@@ -250,9 +252,14 @@ function Verdict({ verdict, className }: { verdict: boolean | null; className?: 
   return <span className={cn("font-medium", verdict ? "text-success-text" : "text-danger-text", className)}>{verdict ? t("better") : t("worse")}</span>;
 }
 
-/** The measure on the chart, in large figures. */
+/**
+ * The measure on the chart, in large figures.
+ *
+ * A measure has no target yet, so a quiet line says so and links to the plan of its function, where the target goes.
+ */
 function MeasureFigure({ item, several }: { item: MeasureItem; several: boolean }) {
   const t = useTranslations("progress");
+  const company = useCompany();
   const name = useItemName(item, several);
   const change = changeText(t, item);
   return (
@@ -276,6 +283,13 @@ function MeasureFigure({ item, several }: { item: MeasureItem; several: boolean 
           <Verdict verdict={verdictOf(item)} className="text-[13px]" />
         </div>
       )}
+      <p data-testid="no-target" className="text-[12px] text-muted-foreground">
+        {t("noTarget")}
+        <span aria-hidden> · </span>
+        <Link href={planHref(company.slug, item.fn.slug)} className="text-info-text hover:underline">
+          {t("setTarget")}
+        </Link>
+      </p>
     </div>
   );
 }

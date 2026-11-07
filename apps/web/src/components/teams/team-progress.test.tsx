@@ -81,6 +81,18 @@ describe("TeamProgress", () => {
     expect(screen.getAllByText("9,000").filter((element) => element.closest("details") === null)).toHaveLength(1);
   });
 
+  /** A measure has no target field yet. The panel says so under the change, and links to the plan, where a target goes. */
+  it("says No target set under the main measure, and links to the plan of its function", async () => {
+    renderProgress();
+    await screen.findByTestId("progress-chart");
+    const line = within(figure()).getByTestId("no-target");
+    expect(line).toHaveTextContent("No target set");
+    expect(line).toHaveClass("text-muted-foreground");
+    expect(within(line).getByRole("link", { name: "Set one in the plan" })).toHaveAttribute("href", `/c/acme/f/${businessFunction().slug}/plan`);
+    // The verdict stays as it was: one line of change and verdict above, the target line under it.
+    expect(figure().lastElementChild).toBe(line);
+  });
+
   it("puts a measure in the large figures and on the chart when the person presses it", async () => {
     renderProgress();
     expect(await screen.findByTestId("progress-chart")).toHaveAttribute("data-measure", "video-views");

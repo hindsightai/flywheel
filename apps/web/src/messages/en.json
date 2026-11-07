@@ -3845,6 +3845,8 @@
     "better": "Better",
     "worse": "Worse",
     "counted": "Counted from the published work",
+    "noTarget": "No target set",
+    "setTarget": "Set one in the plan",
     "lowerIsBetter": "Lower is better",
     "chartLabel": "{name} per day, {from} to {to}",
     "readings": "{count, plural, one {# reading} other {# readings}}",
