@@ -29,7 +29,7 @@ const definition: SolutionInput = {
   identity: {
     name: "Get new hires ready for day one",
     functionName: "Employee onboarding",
-    oneLine: "Prepares accounts and equipment for day one. Books week one in Google Calendar.",
+    oneLine: "Prepares accounts and equipment for day one. Books the first week on the calendar.",
     forWho: "Somebody whose new people spend their first week waiting for a laptop and a password.",
     category: "people",
     icon: "user-check",

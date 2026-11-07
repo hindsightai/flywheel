@@ -126,21 +126,21 @@ Each entry is a complete team: the roles, the plan, the routines, the measures a
 | Entry | What the team does |
 | --- | --- |
 | Run a YouTube channel | Publishes short videos on your schedule. Tests one hook, length or topic at a time. |
-| Grow clicks from Google search | Writes three pages a week on terms buyers search. Search Console shows what to fix. |
-| Get cited by ChatGPT | Asks ChatGPT what your buyers ask. Writes source pages so its answers cite you. |
-| Publish articles and explainer videos | Makes two articles and a video each month. Google Analytics shows what to update. |
+| Grow clicks from search | Writes three pages a week on terms buyers search. Your search data shows what to fix. |
+| Get cited by AI assistants | Asks AI assistants what your buyers ask. Writes source pages so their answers cite you. |
+| Publish articles and explainer videos | Makes two articles and a video each month. Your analytics show what to update. |
 | Run your social accounts | Plans a week of posts and publishes up to three a day. You approve each post first. |
 | Share what you publish on social | Turns each piece you publish into a post for every network you name. Posts one a day. |
-| Send a weekly newsletter | Writes one issue a week for your list. Mailchimp sends it after you approve it. |
-| Turn visitors into signups | Tests one change at a time on your landing page. PostHog counts the signups. |
-| Book sales meetings | Writes to leads from Gmail and answers each reply. Books the meeting in Calendly. |
+| Send a weekly newsletter | Writes one issue a week for your list. It goes out after you approve it. |
+| Turn visitors into signups | Tests one change at a time on your landing page. Your product analytics count the signups. |
+| Book sales meetings | Finds leads that fit your buyer and follows up on every reply. Books the meeting on your calendar. |
 | Keep a battlecard on each competitor | Reads each competitor's docs twice a week. Every claim on a card has a source. |
-| Answer support tickets | Answers each Intercom ticket and email on time. Logs the topics that repeat. |
-| Keep docs true to each release | Reads each merged GitHub change and rewrites the pages it made wrong. |
-| Collect payment on closed deals | Sends an invoice when a deal closes in HubSpot. Chases it until the money arrives. |
-| Match and pay vendor bills | Matches each invoice from Gmail to its order, then records the bill in Xero. |
-| Screen applicants and book interviews | Screens each application in 2 days. Books interviews on Google Calendar. |
-| Get new hires ready for day one | Prepares accounts and equipment for day one. Books week one in Google Calendar. |
+| Answer support tickets | Answers each ticket and email in your help desk on time. Logs the topics that repeat. |
+| Keep docs true to each release | Reads each merged code change and rewrites the docs pages it made wrong. |
+| Collect payment on closed deals | Sends an invoice when a deal closes in your CRM. Chases it until the money arrives. |
+| Match and pay vendor bills | Matches each emailed invoice to its order, then records the bill in your accounting tool. |
+| Screen applicants and book interviews | Screens each application within 2 days. Books interviews on your calendar. |
+| Get new hires ready for day one | Prepares accounts and equipment for day one. Books the first week on the calendar. |
 | Screen investment opportunities | Screens funding records against your rules. Writes a memo on each match. |
 | Build your own | One lead agent takes your first task and writes a plan. It hires the team after you accept. |
 

@@ -24,6 +24,7 @@ export const summary = (overrides: Partial<SolutionSummary> = {}): SolutionSumma
   roleCount: 3,
   routineCount: 1,
   measures: ["Video views", "Engaged views"],
+  tools: ["youtube"],
   ...overrides,
 });
 

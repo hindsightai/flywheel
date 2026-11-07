@@ -30,7 +30,7 @@ const definition: SolutionInput = {
   identity: {
     name: "Match and pay vendor bills",
     functionName: "Accounts payable",
-    oneLine: "Matches each invoice from Gmail to its order, then records the bill in Xero.",
+    oneLine: "Matches each emailed invoice to its order, then records the bill in your accounting tool.",
     forWho: "Somebody who pays invoices late, twice, or without anybody checking what was ordered.",
     category: "finance",
     icon: "receipt",

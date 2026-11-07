@@ -59,10 +59,11 @@ describe("CatalogPage", () => {
     expect(card.querySelector(".font-mono")).toBeNull();
   });
 
-  it("draws the logos of the tools an entry works in", async () => {
-    render({ summaries: [summary({ key: "run-a-youtube-channel", name: "Run a YouTube channel" })] });
+  /** Several tools of each kind, so a person sees that their own tool works. */
+  it("draws a logo for every tool the entry can use", async () => {
+    render({ summaries: [summary({ key: "run-a-youtube-channel", name: "Run a YouTube channel", tools: ["youtube", "vimeo", "chatgpt"] })] });
     const card = await cardNamed("Run a YouTube channel");
-    expect(card.querySelector("img[src='/brands/youtube.svg']")).not.toBeNull();
+    expect([...card.querySelectorAll("img")].map((img) => img.getAttribute("src"))).toEqual(["/brands/youtube.svg", "/brands/vimeo.svg", "/brands/openai.svg"]);
   });
 
   it("names the page in one heading and the entries in one list", async () => {

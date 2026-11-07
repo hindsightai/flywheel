@@ -31,7 +31,7 @@ const definition: SolutionInput = {
   identity: {
     name: "Book sales meetings",
     functionName: "Outbound sales",
-    oneLine: "Writes to leads from Gmail and answers each reply. Books the meeting in Calendly.",
+    oneLine: "Finds leads that fit your buyer and follows up on every reply. Books the meeting on your calendar.",
     forWho: "Somebody whose calendar is empty because nobody is doing the writing and the chasing.",
     category: "sales",
     icon: "calendar",

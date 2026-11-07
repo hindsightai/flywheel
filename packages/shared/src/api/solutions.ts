@@ -897,6 +897,8 @@ export const SolutionSummary = z
     routineCount: z.number().int().nonnegative(),
     /** The names of the numbers the team reports, from REPORTS, in order. Empty for an entry that reports none. */
     measures: z.array(z.string()).default([]),
+    /** Tools of the kinds the entry connects to, by catalogue identity: a few from each kind, the needed kinds first. */
+    tools: z.array(z.string()).default([]),
   })
   .meta({ id: "SolutionSummary" });
 export type SolutionSummary = z.infer<typeof SolutionSummary>;

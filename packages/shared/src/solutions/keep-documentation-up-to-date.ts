@@ -31,7 +31,7 @@ const definition: SolutionInput = {
   identity: {
     name: "Keep docs true to each release",
     functionName: "Documentation",
-    oneLine: "Reads each merged GitHub change and rewrites the pages it made wrong.",
+    oneLine: "Reads each merged code change and rewrites the docs pages it made wrong.",
     forWho: "Somebody whose documentation describes a product from six releases ago.",
     category: "support",
     icon: "book",

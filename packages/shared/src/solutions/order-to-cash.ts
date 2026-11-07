@@ -37,7 +37,7 @@ const definition: SolutionInput = {
   identity: {
     name: "Collect payment on closed deals",
     functionName: "Accounts receivable",
-    oneLine: "Sends an invoice when a deal closes in HubSpot. Chases it until the money arrives.",
+    oneLine: "Sends an invoice when a deal closes in your CRM. Chases it until the money arrives.",
     forWho: "Somebody whose closed deals turn into cash weeks late, because nobody chases them.",
     category: "finance",
     icon: "wallet",

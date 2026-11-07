@@ -29,7 +29,7 @@ const definition: SolutionInput = {
   identity: {
     name: "Answer support tickets",
     functionName: "Customer support",
-    oneLine: "Answers each Intercom ticket and email on time. Logs the topics that repeat.",
+    oneLine: "Answers each ticket and email in your help desk on time. Logs the topics that repeat.",
     forWho: "Somebody whose customers wait days for an answer because support is one person's spare time.",
     category: "support",
     icon: "life-buoy",

@@ -32,7 +32,7 @@ const definition: SolutionInput = {
   identity: {
     name: "Publish articles and explainer videos",
     functionName: "Content marketing",
-    oneLine: "Makes two articles and a video each month. Google Analytics shows what to update.",
+    oneLine: "Makes two articles and a video each month. Your analytics show what to update.",
     forWho: "Somebody whose buyers search to learn before they buy, and find another seller's guide.",
     category: "marketing",
     icon: "file-text",

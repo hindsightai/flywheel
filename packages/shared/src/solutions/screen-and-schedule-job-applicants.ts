@@ -29,7 +29,7 @@ const definition: SolutionInput = {
   identity: {
     name: "Screen applicants and book interviews",
     functionName: "Recruiting",
-    oneLine: "Screens each application in 2 days. Books interviews on Google Calendar.",
+    oneLine: "Screens each application within 2 days. Books interviews on your calendar.",
     forWho: "Somebody whose applications sit unread for two weeks and whose best applicants take another job.",
     category: "people",
     icon: "clipboard",

@@ -1,4 +1,5 @@
 import { suggestedTeamSize, type Solution, type SolutionSummary } from "../api/solutions";
+import { findKind } from "../connectors/kinds";
 import { ANSWER_SUPPORT_TICKETS } from "./answer-support-tickets";
 import { AUTOMATE_SEO_STRATEGY } from "./automate-seo-strategy";
 import { BOOK_QUALIFIED_MEETINGS } from "./book-qualified-meetings";
@@ -106,7 +107,35 @@ export function solutionSummary(solution: Solution): SolutionSummary {
     roleCount: suggestedTeamSize(solution),
     routineCount: solution.routines.length,
     measures: solution.reports.map((report) => report.name),
+    tools: toolsOfSolution(solution),
   };
+}
+
+const LEVEL_ORDER = { required: 0, recommended: 1, suggested: 2 } as const;
+const TOOLS_SHOWN = 5;
+
+/**
+ * Tools of the kinds the entry connects to, so a card shows that any tool of the kind works.
+ *
+ * The first needed kind gives up to three, because it names the work. The other kinds then take turns. A slot's
+ * suggested tool leads its kind. A website slot is where the work comes from, so a card shows none of its tools.
+ */
+export function toolsOfSolution(solution: Solution): string[] {
+  const slots = [...solution.startingWork.connections].filter((slot) => slot.kind !== "website").sort((a, b) => LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level]);
+  const queues = slots.map((slot) => {
+    const tools = (findKind(slot.kind)?.tools ?? []).map((entry) => entry.identity);
+    return slot.suggested ? [slot.suggested, ...tools.filter((identity) => identity !== slot.suggested)] : tools;
+  });
+  const picked: string[] = [];
+  const take = (identity: string | undefined) => {
+    if (identity && !picked.includes(identity) && picked.length < TOOLS_SHOWN) picked.push(identity);
+  };
+  (queues[0] ?? []).slice(0, 3).forEach(take);
+  for (let round = 0; picked.length < TOOLS_SHOWN && queues.some((queue) => queue.length > round); round++) {
+    for (const queue of queues.slice(1)) take(queue[round]);
+    take(queues[0]?.[round + 3]);
+  }
+  return picked;
 }
 
 export function solutionSummaries(): SolutionSummary[] {

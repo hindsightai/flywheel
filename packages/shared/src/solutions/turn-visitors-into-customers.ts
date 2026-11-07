@@ -35,7 +35,7 @@ const definition: SolutionInput = {
   identity: {
     name: "Turn visitors into signups",
     functionName: "Website conversion",
-    oneLine: "Tests one change at a time on your landing page. PostHog counts the signups.",
+    oneLine: "Tests one change at a time on your landing page. Your product analytics count the signups.",
     forWho: "Somebody who already has visitors and loses most of them before they sign up.",
     category: "sales",
     icon: "zap",

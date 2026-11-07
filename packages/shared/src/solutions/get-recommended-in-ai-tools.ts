@@ -29,9 +29,9 @@ const DENIED_TO_WORKERS = [...DENIED_TO_ALL, "Agent"];
 const definition: SolutionInput = {
   key: "get-recommended-in-ai-tools",
   identity: {
-    name: "Get cited by ChatGPT",
+    name: "Get cited by AI assistants",
     functionName: "AI optimization",
-    oneLine: "Asks ChatGPT what your buyers ask. Writes source pages so its answers cite you.",
+    oneLine: "Asks AI assistants what your buyers ask. Writes source pages so their answers cite you.",
     forWho: "Somebody whose buyers ask an AI tool what to buy, and hear another name.",
     category: "marketing",
     icon: "sparkles",

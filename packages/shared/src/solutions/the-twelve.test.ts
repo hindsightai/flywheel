@@ -642,7 +642,7 @@ describe("the SEO entry", () => {
   it("has no entry for Grow organic traffic, and SEO content in its place", () => {
     expect(findSolution("grow-organic-traffic")).toBeNull();
     const seo = findSolution("automate-seo-strategy")!;
-    expect(seo.identity.name).toBe("Grow clicks from Google search");
+    expect(seo.identity.name).toBe("Grow clicks from search");
     expect(seo.identity.functionName).toBe("SEO content");
   });
 });
@@ -650,7 +650,7 @@ describe("the SEO entry", () => {
 describe("the AI optimization entry", () => {
   it("get-recommended-in-ai-tools names its card and its function", () => {
     const entry = findSolution("get-recommended-in-ai-tools")!;
-    expect(entry.identity.name).toBe("Get cited by ChatGPT");
+    expect(entry.identity.name).toBe("Get cited by AI assistants");
     expect(entry.identity.functionName).toBe("AI optimization");
     expect(entry.identity.category).toBe("marketing");
   });

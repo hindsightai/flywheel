@@ -5,7 +5,6 @@ import { useTranslations } from "next-intl";
 import { ANY_WORK_CATEGORY, type SolutionSummary } from "@hindsight-os/shared";
 import { cn } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
-import { toolsOfEntry, type EntryTool } from "@/components/catalog/entry-tools";
 
 /** One entry, inside the organization that would build it. */
 export const solutionHref = (organizationSlug: string, key: string): string => `/catalog/${organizationSlug}/${key}`;
@@ -54,17 +53,20 @@ const GLYPH_OF_ENTRY: Record<string, () => ReactNode> = {
   "look-for-investment-opportunities": PortfolioGlyph,
 };
 
-function ToolLogo({ tool, className }: { tool: EntryTool; className: string }) {
-  return <img src={`/brands/${tool.slug}.svg`} alt="" width={40} height={40} decoding="async" className={cn("object-contain", className)} />;
+/** Logo files saved under a name other than the tool's catalogue identity. */
+const LOGO_FILE: Record<string, string> = { chatgpt: "openai", perplexity: "perplexityai" };
+
+function ToolLogo({ identity }: { identity: string }) {
+  return <img src={`/brands/${LOGO_FILE[identity] ?? identity}.svg`} alt="" width={16} height={16} decoding="async" className="size-4 object-contain" />;
 }
 
 /**
- * The mark at the top of a card: a 28px plate with the logo at its middle. A second tool sits on a plate of the same
- * size behind the first and to its right. A ring in the card color cuts the front plate out of the back one.
+ * The mark at the top of a card: a row of 28px plates, one per tool the team can use. Each plate overlaps the one
+ * before it, and a ring in the card color cuts it out. Several tools of a kind say that the person's own tool works.
  */
 function Marks({ summary }: { summary: SolutionSummary }) {
-  const [lead, second] = toolsOfEntry(summary.key);
-  if (!lead) {
+  const tools = summary.tools;
+  if (tools.length === 0) {
     const Glyph = summary.category === ANY_WORK_CATEGORY ? PlusGlyph : (GLYPH_OF_ENTRY[summary.key] ?? BattlecardGlyph);
     return (
       <span className={cn(PLATE, "size-7 rounded-[7px] text-brand-plate-ink")}>
@@ -74,14 +76,11 @@ function Marks({ summary }: { summary: SolutionSummary }) {
   }
   return (
     <span className="flex w-fit">
-      <span className={cn(PLATE, "relative z-10 size-7 rounded-[7px]", second ? "ring-2 ring-card" : null)}>
-        <ToolLogo tool={lead} className="size-4" />
-      </span>
-      {second ? (
-        <span className={cn(PLATE, "-ml-1 size-7 rounded-[7px]")}>
-          <ToolLogo tool={second} className="ml-0.5 size-4" />
+      {tools.map((identity, at) => (
+        <span key={identity} style={{ zIndex: tools.length - at }} className={cn(PLATE, "relative size-7 rounded-[7px] ring-2 ring-card", at > 0 ? "-ml-1" : null)}>
+          <ToolLogo identity={identity} />
         </span>
-      ) : null}
+      ))}
     </span>
   );
 }

@@ -28,7 +28,7 @@ const definition: SolutionInput = {
   identity: {
     name: "Send a weekly newsletter",
     functionName: "Newsletter",
-    oneLine: "Writes one issue a week for your list. Mailchimp sends it after you approve it.",
+    oneLine: "Writes one issue a week for your list. It goes out after you approve it.",
     forWho: "Somebody with a list who has sent nothing for months.",
     category: "marketing",
     icon: "mail",
