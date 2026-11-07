@@ -3,7 +3,7 @@ import type { FunctionProgress, ProgressMeasure } from "@hindsight-os/shared";
 import { agent, api, company, ids, me } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
-import { businessFunction, functionIds, measureIds } from "@/components/teams/test-fixtures";
+import { businessFunction, functionIds, measureIds, solution } from "@/components/teams/test-fixtures";
 import { TeamProgress } from "./team-progress";
 
 const days = ["2026-10-17", "2026-10-18", "2026-10-19", "2026-10-20"];
@@ -47,6 +47,22 @@ const fetchedProgress = () =>
   (globalThis.fetch as jest.Mock).mock.calls.some(([url]) => String(url).includes(`/business-functions/${functionIds.shorts}/progress`));
 
 describe("TeamProgress", () => {
+  /** The dashboard names the main measure in one line. The chart opens on the same number, and says when lower is better. */
+  it("opens on the team's main measure, and says Lower is better on a measure where lower is better", async () => {
+    const reports = [{ name: "Video engagement", does: "", source: "count" as const, from: "video rows", origin: null, readAt: null, unit: "count" as const, better: "lower" as const }];
+    mockFetch([
+      { path: api(`/companies/${ids.company}/business-functions/${functionIds.shorts}/progress`), body: progress() },
+      { path: api("/solutions/run-a-youtube-channel"), body: solution({ reports }) },
+      { path: api("/me"), body: me() },
+    ]);
+    renderWithProviders(<TeamProgress functions={[businessFunction()]} main={{ functionId: functionIds.shorts, measureId: measureIds.engaged }} />, { company: company() });
+    expect(await screen.findByTestId("progress-chart")).toHaveAttribute("data-measure", "video-engagement");
+    expect(await screen.findByTestId("lower-is-better")).toHaveTextContent("Lower is better");
+    // Video views gets better as it goes up, so its view says nothing about direction.
+    fireEvent.click(within(screen.getByRole("group", { name: "Pick the number" })).getByRole("button", { name: "Video views" }));
+    expect(screen.queryByTestId("lower-is-better")).toBeNull();
+  });
+
   it("draws one chart per measure, and the pills pick the measure", async () => {
     renderProgress();
     const chart = await screen.findByTestId("progress-chart");

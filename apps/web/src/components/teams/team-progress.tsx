@@ -12,6 +12,7 @@ import { SectionLabel, cn } from "@hindsight-os/ui";
 import { progressQuery, useProgress } from "@/lib/api/business-functions";
 import { useApiErrorMessage } from "@/lib/api/errors";
 import { formatDate, formatMeasureValue } from "@/lib/format";
+import { useBetter } from "@/lib/measure-better";
 import { useCompany } from "@/components/company-context";
 
 /*
@@ -95,11 +96,15 @@ export const hasChart = (progress: FunctionProgress): boolean =>
  *
  * The section shows only when a function has a line to draw. A new team has no readings, and a box that says
  * so tells the person nothing. A function with nothing to draw gets no pill.
+ *
+ * `main` is the team's main measure, which the dashboard names in one line above. The chart opens on it.
  */
 export function TeamProgress({
   functions,
+  main = null,
 }: {
   functions: readonly BusinessFunction[];
+  main?: { functionId: string; measureId: string } | null;
 }) {
   const company = useCompany();
   const t = useTranslations("progress");
@@ -113,7 +118,7 @@ export function TeamProgress({
   });
   if (charted.length === 0) return null;
   const fn =
-    charted.find((candidate) => candidate.id === picked) ?? charted[0]!;
+    charted.find((candidate) => candidate.id === (picked ?? main?.functionId)) ?? charted[0]!;
   return (
     <section
       id="progress"
@@ -139,7 +144,7 @@ export function TeamProgress({
             ))}
           </div>
         ) : null}
-        <FunctionProgressView key={fn.id} fn={fn} />
+        <FunctionProgressView key={fn.id} fn={fn} mainMeasureId={fn.id === main?.functionId ? main.measureId : null} />
       </div>
     </section>
   );
@@ -171,12 +176,15 @@ function Pill({
   );
 }
 
-function FunctionProgressView({ fn }: { fn: BusinessFunction }) {
+function FunctionProgressView({ fn, mainMeasureId }: { fn: BusinessFunction; mainMeasureId: string | null }) {
   const company = useCompany();
   const t = useTranslations("progress");
   const errorMessage = useApiErrorMessage();
   const progress = useProgress(company.id, fn.id);
   const [pickedKey, setPickedKey] = useState<string | null>(null);
+  // The key of the measure on screen, so the direction is read before any early return.
+  const shownKey = progress.data ? (shownMeasure(progress.data, pickedKey, mainMeasureId)?.key ?? null) : null;
+  const better = useBetter(fn, shownKey);
 
   if (progress.isPending)
     return <p className="text-[13px] text-muted-foreground">{t("loading")}</p>;
@@ -194,13 +202,7 @@ function FunctionProgressView({ fn }: { fn: BusinessFunction }) {
     );
   if (hasNoReadings(data))
     return <p className="text-[13px] text-muted-foreground">{t("empty")}</p>;
-  // The view opens on the first number that has readings in the window.
-  const firstRead =
-    data.measures.find((candidate) =>
-      candidate.points.some((point) => point.readings > 0),
-    ) ?? data.measures[0]!;
-  const measure =
-    data.measures.find((candidate) => candidate.key === pickedKey) ?? firstRead;
+  const measure = shownMeasure(data, pickedKey, mainMeasureId)!;
   // The axis starts at the first reading. The days before it held nothing to draw.
   const firstIndex = measure.points.findIndex((point) => point.value !== null);
   const points = firstIndex < 0 ? [] : measure.points.slice(firstIndex);
@@ -225,6 +227,8 @@ function FunctionProgressView({ fn }: { fn: BusinessFunction }) {
           ))}
         </div>
       ) : null}
+      {/* A position in search gets better as it falls. The chart draws it upright, so a line says which way is better. */}
+      {better === "lower" ? <p data-testid="lower-is-better" className="text-[12px] text-muted-foreground">{t("lowerIsBetter")}</p> : null}
       {valued.length === 0 ? (
         <p className="text-[13.5px] font-semibold text-foreground">
           {t("noReading", { name: measure.name })}
@@ -244,6 +248,21 @@ function FunctionProgressView({ fn }: { fn: BusinessFunction }) {
         </>
       )}
     </div>
+  );
+}
+
+/**
+ * The measure the view shows: the one the person picked, else the team's main measure when it has a reading in
+ * the window, else the first measure with a reading. Null when the function has no measure.
+ */
+function shownMeasure(data: FunctionProgress, pickedKey: string | null, mainMeasureId: string | null): ProgressMeasure | null {
+  const read = (candidate: ProgressMeasure) => candidate.points.some((point) => point.readings > 0);
+  return (
+    data.measures.find((candidate) => candidate.key === pickedKey) ??
+    data.measures.find((candidate) => candidate.measureId === mainMeasureId && read(candidate)) ??
+    data.measures.find(read) ??
+    data.measures[0] ??
+    null
   );
 }
 
