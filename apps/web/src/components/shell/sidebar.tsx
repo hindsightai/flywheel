@@ -78,21 +78,22 @@ export function Sidebar({ slug, runningCount = 0, drawer = false }: { slug: stri
   // A task page or a work product page sits under no row. The rail marks the row the person came from, when the
   // rail shows it, and the team's Work row otherwise.
   const detail = place !== null && ("taskIdentifier" in place || "workProductId" in place);
+  // Home opens the organization overview when there are two teams or more. With one team it opens that team's dashboard.
+  const homeHref = work.length >= 2 ? companyHref(slug, "overview") : shown ? teamHref(slug, shown.team.slug) : companyHref(slug, "");
   useEffect(() => {
     if (!detail) rememberRailOrigin(slug, pathname);
   }, [detail, slug, pathname]);
   const locationHref = useMemo(() => {
     if (!detail || shown === null) return null;
     const origin = readRailOrigin(slug);
-    const exact = [teamHref(slug, shown.team.slug), companyHref(slug, "waiting"), ...TEAM_ITEMS.map((item) => teamHref(slug, shown.team.slug, item.segment))];
+    const exact = [homeHref, companyHref(slug, "waiting"), ...TEAM_ITEMS.map((item) => teamHref(slug, shown.team.slug, item.segment))];
     const functions = shown.functions.map((fn) => functionHref(slug, fn.slug));
     const fromOrigin = origin === null ? undefined : (exact.find((href) => href === origin) ?? functions.find((href) => origin === href || origin.startsWith(`${href}/`)));
     return fromOrigin ?? teamHref(slug, shown.team.slug, "work");
-  }, [detail, shown, slug]);
+  }, [detail, shown, slug, homeHref]);
 
   const renderItem = (item: NavItem) => {
-    // Home opens the dashboard of the team the rail shows.
-    const href = item.id === "home" && shown ? teamHref(slug, shown.team.slug) : companyHref(slug, item.segment);
+    const href = item.id === "home" ? homeHref : companyHref(slug, item.segment);
     const page = pathname === href || (item.id !== "home" && pathname.startsWith(`${href}/`));
     const location = !page && href === locationHref;
     const Icon = item.icon;

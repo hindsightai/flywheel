@@ -56,7 +56,8 @@ The rail is the organization's menu, on every page inside an organization. From 
    and a status dot. The dot is green while an agent of the team works now. Its menu lists every team with its
    waiting count and its state in a word, then Add a team. The organization comes last in quiet type: its name
    and Create an organization, or the list of organizations when there are more than one.
-2. Search, Home and Waiting on you. Home opens the dashboard of the team the rail shows. Waiting on you carries
+2. Search, Home and Waiting on you. With two teams or more, Home opens the organization overview. With one
+   team, it opens the dashboard of that team. Waiting on you carries
    the organization's count in the warning tokens.
 3. The team's rows: Work in progress, Tasks and Published work, each with its count. Then the business functions,
    then up to five agents and All agents, then Team settings.
@@ -71,6 +72,8 @@ came from, or the team's Work in progress row, with `aria-current="location"`.
 The rail is 240px wide, or 56px as the icon rail. The icon rail keeps the number on Waiting on you and the dot on
 the team. Below `md` the rail is the icon rail, and a menu button in the page header opens the full rail as a
 drawer.
+
+The first stop of the keyboard on every organization page is a Skip to content link. It moves focus past the rail.
 
 There is no global header. Each page carries a 48px header with the section name, a breadcrumb for detail pages,
 and its actions. Organization settings keeps the rail. Its sections are a second `SubNav` column beside the rail,

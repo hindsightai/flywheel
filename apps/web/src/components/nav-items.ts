@@ -83,9 +83,9 @@ export interface NavItem {
  * UX spec section 4. The rail is read top to bottom and the person's own queue is the second thing on it,
  * because the one question they open the product with is what the team cannot do without them.
  *
- * Home is the one start. It opens the dashboard of the team the rail shows, which is where `/c/<slug>` lands.
- * The rail supplies that path, so the segment here is the organization root, which redirects to the same team.
- * The organization overview keeps its route and is in the palette.
+ * Home is the one start, and it opens where `/c/<slug>` lands. With two teams or more, that is the organization
+ * overview. With one team, it is the dashboard of that team. The rail supplies that path, so the segment here is
+ * the organization root, which redirects to the same page. The organization overview is also in the palette.
  */
 export const RAIL_ITEMS: readonly NavItem[] = [
   { id: "home", icon: Home, group: "rail", segment: "" },

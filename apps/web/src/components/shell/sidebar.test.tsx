@@ -110,8 +110,24 @@ describe("Sidebar, the top-level menu", () => {
   it("shows only the team the page is inside when there are several teams", async () => {
     renderSidebar("/c/acme/teams/support", { teams: twoTeams });
     expect(await screen.findByRole("button", { name: changeTeam("Support") })).toBeInTheDocument();
-    expect(within(nav()).getByRole("link", { name: "Home" })).toHaveAttribute("href", "/c/acme/teams/support");
+    // Two teams: Home opens the organization overview, and the switcher keeps every team.
+    expect(within(nav()).getByRole("link", { name: "Home" })).toHaveAttribute("href", "/c/acme/overview");
+    expect(within(nav()).getByRole("link", { name: "Home" })).not.toHaveAttribute("aria-current");
     expect(within(nav()).queryByRole("link", { name: "Video Production" })).toBeNull();
+  });
+
+  it("marks Home on the organization overview when there are two teams", async () => {
+    renderSidebar("/c/acme/overview", { teams: twoTeams });
+    await screen.findByRole("button", { name: changeTeam("Video Production") });
+    await waitFor(() => expect(within(nav()).getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page"));
+    expect(within(nav()).getByRole("link", { name: "Home" })).toHaveAttribute("href", "/c/acme/overview");
+  });
+
+  it("keeps Home on the team dashboard with one team, and marks it there", async () => {
+    renderSidebar("/c/acme/teams/video-production");
+    await screen.findByRole("button", { name: changeTeam("Video Production") });
+    expect(within(nav()).getByRole("link", { name: "Home" })).toHaveAttribute("href", "/c/acme/teams/video-production");
+    expect(within(nav()).getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page");
   });
 
   it("shows the last team the person was inside on a page outside a team", async () => {
