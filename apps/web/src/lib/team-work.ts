@@ -18,15 +18,8 @@ export function indexTypes(functions: readonly BusinessFunction[]): TypeIndex {
   return index;
 }
 
-const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
-
 /** A work product of a PRODUCES type that went out. The gallery holds these and nothing else. */
 export const isPublishedWork = (item: Pick<WorkProductListItem, "sentOutAt" | "type">): boolean => item.sentOutAt !== null && item.type.isDeliverable;
-
-/** The work products sent out inside the seven days before `now`. */
-export function sentOutSince<T extends Pick<WorkProductListItem, "sentOutAt">>(items: readonly T[], now: number, windowMs = SEVEN_DAYS_MS): T[] {
-  return items.filter((item) => item.sentOutAt !== null && now - Date.parse(item.sentOutAt) <= windowMs);
-}
 
 /**
  * What one team is doing, counted from tasks.

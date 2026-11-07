@@ -241,24 +241,3 @@ export function PlanHero({ fn }: { fn: BusinessFunction }) {
     </section>
   );
 }
-
-/** The plan in one line, for the function card on the team page: the summary and a link to the plan. */
-export function PlanLine({ fn }: { fn: BusinessFunction }) {
-  const company = useCompany();
-  const t = useTranslations("plan");
-  const plan = usePlan(company.id, fn.id);
-  const readHref = usePlanReadHref(fn, plan.data);
-  if (!plan.data) return null;
-  const summary = plan.data.document ? planSummary(plan.data.document.currentRevision.body, plan.data.headings) : "";
-  return (
-    <div data-testid="plan-line" className="flex items-baseline gap-2 text-[12px]">
-      <span className="shrink-0 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{t("title")}</span>
-      <span className="min-w-0 flex-1 truncate text-foreground">{plan.data.document ? summary || t("noSummary") : t("writing")}</span>
-      {plan.data.document ? (
-        <Link href={readHref} className="shrink-0 text-info-text hover:underline">
-          {t("read")}
-        </Link>
-      ) : null}
-    </div>
-  );
-}
