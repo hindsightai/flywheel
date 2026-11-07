@@ -39,6 +39,12 @@ describe("mergeThread", () => {
     const items = mergeThread([comment("02", 1000)], [activity("01", 1000, "created"), activity("03", 1000, "commented")]);
     expect(describeItems(items)).toEqual(["activity:01", "comment:02"]);
   });
+
+  it("marks a status change the answer wrote in its own transaction, and no other", () => {
+    const items = mergeThread([], [activity("01", 1000), activity("02", 1000, "question_answered"), activity("03", 2000)]);
+    const marks = items.flatMap((item) => (item.type === "activity" ? [`${item.activity.id}:${item.activity.data.byAnswer === true}`] : []));
+    expect(marks).toEqual(["01:true", "03:false"]);
+  });
 });
 
 describe("normalizeRelation", () => {

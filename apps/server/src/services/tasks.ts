@@ -160,13 +160,17 @@ export interface AddCommentOptions {
  * share a timestamp, so the time-ordered id breaks ties.
  */
 export function mergeThread(commentRows: readonly comments.CommentRow[], activityRows: readonly ActivityRow[], interactionRows: readonly InteractionRow[] = []): ThreadItem[] {
+  // An answer that closes its task writes the status change and the answer in one transaction, so the two rows share
+  // the actor and the timestamp. The status line is then marked `byAnswer`: the answer closed the task, by no edit.
+  const answers = new Set(activityRows.filter((row) => row.kind === "question_answered").map((row) => `${row.actorId}@${row.createdAt.getTime()}`));
+  const byAnswer = (row: ActivityRow) => row.kind === "status_changed" && answers.has(`${row.actorId}@${row.createdAt.getTime()}`);
   const keyed: { at: number; id: string; item: ThreadItem }[] = [
     ...commentRows.map((row) => ({ at: row.createdAt.getTime(), id: row.id, item: { type: "comment" as const, comment: comments.toTaskComment(row) } })),
     ...activityRows
       .filter((row) => row.kind !== "commented")
       // The card carries the question and its answer, so the two activity rows beside it would say it twice.
       .filter((row) => row.kind !== "question_asked" && row.kind !== "question_answered")
-      .map((row) => ({ at: row.createdAt.getTime(), id: row.id, item: { type: "activity" as const, activity: toTaskActivity(row) } })),
+      .map((row) => ({ at: row.createdAt.getTime(), id: row.id, item: { type: "activity" as const, activity: toTaskActivity(byAnswer(row) ? { ...row, data: { ...row.data, byAnswer: true } } : row) } })),
     ...interactionRows.map((row) => ({ at: row.createdAt.getTime(), id: row.id, item: { type: "interaction" as const, interaction: toTaskInteraction(row) } })),
   ];
   keyed.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
