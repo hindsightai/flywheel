@@ -285,11 +285,10 @@ function EmptySlot() {
 }
 
 /**
- * A small page that stands for a written work product. It carries no title and no number: the card's title says
- * which work it is. The page shows the opening of the work's own text in very small type, so each page looks like
- * its work. A draft page, or a page with no text, is paler and has grey lines.
+ * A small page that stands for a written work product. It carries no title, no number and no text: the card's
+ * title says which work it is. A draft page is paler and dashed.
  */
-function DrawnSheet({ draft = false, text = "" }: { draft?: boolean; text?: string }) {
+function DrawnSheet({ draft = false }: { draft?: boolean; text?: string }) {
   return (
     <div
       data-testid="deliverable-sheet"
@@ -299,15 +298,9 @@ function DrawnSheet({ draft = false, text = "" }: { draft?: boolean; text?: stri
       )}
     >
       <span className={cn("h-1.5 w-2/3 shrink-0 rounded-full", draft ? "bg-foreground/15" : "bg-foreground/70")} />
-      {/* The text shows from sm up. On a phone the page is too narrow for it, and grey lines stand in. */}
-      {text && !draft ? (
-        <p data-testid="deliverable-sheet-text" className="hidden text-[6.5px] leading-[9px] text-muted-foreground sm:block">
-          {text}
-        </p>
-      ) : null}
-      <span className={cn("h-1 w-full rounded-full bg-muted", text && !draft && "sm:hidden")} />
-      <span className={cn("h-1 w-full rounded-full bg-muted", text && !draft && "sm:hidden")} />
-      {draft ? null : <span className={cn("h-1 w-5/6 rounded-full bg-muted", text && "sm:hidden")} />}
+      <span className="h-1 w-full rounded-full bg-muted" />
+      <span className="h-1 w-full rounded-full bg-muted" />
+      {draft ? null : <span className="h-1 w-5/6 rounded-full bg-muted" />}
     </div>
   );
 }
@@ -320,7 +313,7 @@ function Who({ item, owner }: { item: WorkProductListItem; owner: string | null 
     return (
       <>
         {dot}
-        <span className="shrink-0 text-warning-text">{t("waitsOnYou")}</span>
+        <span className="shrink-0 font-medium text-foreground">{t("waitsOnYou")}</span>
       </>
     );
   if (item.flags.blocked)

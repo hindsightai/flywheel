@@ -434,7 +434,7 @@ describe("TeamDashboard", () => {
       expect(rows.map((row) => within(row).getByRole("link").textContent)).toEqual(["Waits in triage", "Being written", "Stuck in working", "Picked in triage"]);
       expect(within(rows[0]!).getByRole("link")).toHaveAttribute("href", "/c/acme/work/019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b14");
       expect(within(rows[0]!).getByTestId("in-progress-stage")).toHaveTextContent("Stage 1 of 3: Triage·Waits on you");
-      expect(within(rows[0]!).getByText("Waits on you")).toHaveClass("text-warning-text");
+      expect(within(rows[0]!).getByText("Waits on you")).not.toHaveClass("text-warning-text");
       expect(within(rows[1]!).getByTestId("in-progress-stage")).toHaveTextContent("Wren Ito, working now");
       expect(within(rows[2]!).getByText("Blocked")).toHaveClass("text-danger-text");
       expect(within(rows[3]!).getByTestId("in-progress-stage")).toHaveTextContent("Maya Chen");
@@ -461,14 +461,14 @@ describe("TeamDashboard", () => {
       expect(screen.getByRole("link", { name: "1 more in progress" })).toBeInTheDocument();
     });
 
-    /** The picture of a written work product shows the work's own text. Page data such as a title tag stays out. */
-    it("draws a small page with the work's opening text, and no title, number or page data", async () => {
+    /** The picture of a written work product is a plain drawn page. It carries no text, title or number. */
+    it("draws a small page with no text, title, number or page data", async () => {
       const preview = { title: "Ford", text: "**Title tag:** Ford Model T | Cars\n**Meta description:** A short film on the Ford Model T.\n\n# Ford Model T\n\nThe Ford Model T put a country on wheels in nineteen years.", mediaArtifactId: null, by: "Wren Ito" };
       render({ workProducts: [workProductItem({ stage: inStage("done"), sentOutAt: new Date(Date.now() - 86_400_000).toISOString(), preview })] });
       const card = await screen.findByTestId("sent-out-card");
       const sheet = within(card).getByTestId("deliverable-sheet");
-      expect(within(sheet).getByTestId("deliverable-sheet-text")).toHaveTextContent("The Ford Model T put a country on wheels in nineteen years.");
-      expect(sheet).not.toHaveTextContent(/Title tag|Meta description|Ford Model T \| Cars/);
+      expect(sheet).toHaveTextContent("");
+      expect(within(sheet).queryByTestId("deliverable-sheet-text")).toBeNull();
       expect(screen.queryByTestId("deliverable-number")).toBeNull();
       expect(screen.queryByTestId("deliverable-sheet-title")).toBeNull();
     });
