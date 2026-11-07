@@ -1,4 +1,4 @@
-import { and, asc, count, eq, isNotNull, isNull, lte, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { agents, type Executor } from "@hindsight-os/db";
 import { agentAbilities, type Agent, type AgentHarness, type AgentPermissions, type AgentStatus, type BlockedReasonParams, type HeartbeatPolicy } from "@hindsight-os/shared";
 import { toBlockedReason } from "../db/blocked";
