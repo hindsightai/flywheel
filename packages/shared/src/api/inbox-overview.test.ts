@@ -52,26 +52,44 @@ describe("Inbox", () => {
 });
 
 describe("Overview", () => {
-  it("requires a count for every agent and task status", () => {
-    const full = {
-      agentsByStatus: { active: 2, paused: 0, retired: 1, pending_approval: 1 },
-      tasksByStatus: { triage: 1, backlog: 0, todo: 0, in_progress: 0, in_review: 1, blocked: 0, done: 0, cancelled: 0 },
-      awaitingYou: 1,
-      recentActivity: [],
-      // P9 W3: the dashboard's tiles and strip.
-      running: 0,
-      errored: 0,
-      pendingApprovals: 1,
-      spendMonthCents: 250,
-      budgetMonthCents: null,
-      recentRuns: [],
-      moreRuns: 0,
-      unpricedRunsMonth: 0,
-      includedRunsMonth: 0,
-    };
-    expect(Overview.parse(full).awaitingYou).toBe(1);
-    expect(Overview.safeParse({ ...full, recentRuns: undefined }).success).toBe(false);
-    expect(Overview.safeParse({ ...full, tasksByStatus: { triage: 1 } }).success).toBe(false);
-    expect(Overview.safeParse({ ...full, agentsByStatus: { active: 2, paused: 0, retired: 1 } }).success).toBe(false);
+  const team = {
+    id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f51",
+    slug: "seo",
+    name: "SEO",
+    status: "idle",
+    waitingCount: 2,
+    oldestWaitingSince: "2026-11-01T10:00:00.000Z",
+    mainMeasure: {
+      id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f52",
+      businessFunctionId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f53",
+      businessFunctionName: "SEO content",
+      name: "Clicks from search",
+      unit: "count",
+      latest: { value: 1412, readAt: "2026-11-04T23:59:59.000Z" },
+      previous: { value: 1190, readAt: "2026-11-03T23:59:59.000Z" },
+      trend: [
+        { value: 1190, readAt: "2026-11-03T23:59:59.000Z" },
+        { value: 1412, readAt: "2026-11-04T23:59:59.000Z" },
+      ],
+    },
+    spendMonthCents: 250,
+    unpricedRunsMonth: 0,
+    includedRunsMonth: 3,
+  };
+  const full = { waitingCount: 2, oldestWaitingSince: "2026-11-01T10:00:00.000Z", teams: [team] };
+
+  it("reads the waiting total and one row per team", () => {
+    expect(Overview.parse(full).teams[0]!.mainMeasure!.latest!.value).toBe(1412);
+  });
+
+  it("accepts a team with no measure and a measure with no reading", () => {
+    expect(Overview.safeParse({ ...full, teams: [{ ...team, mainMeasure: null }] }).success).toBe(true);
+    const unread = { ...team.mainMeasure, latest: null, previous: null, trend: [] };
+    expect(Overview.safeParse({ ...full, oldestWaitingSince: null, teams: [{ ...team, mainMeasure: unread }] }).success).toBe(true);
+  });
+
+  it("refuses an unknown team status and a negative count", () => {
+    expect(Overview.safeParse({ ...full, teams: [{ ...team, status: "busy" }] }).success).toBe(false);
+    expect(Overview.safeParse({ ...full, waitingCount: -1 }).success).toBe(false);
   });
 });

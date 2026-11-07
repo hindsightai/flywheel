@@ -161,16 +161,6 @@ export async function reparentReports(db: Executor, companyId: string, fromManag
   return rows.length;
 }
 
-/** Agents whose last run left an error they have not cleared. */
-export async function countAgentsInError(db: Executor, companyId: string): Promise<number> {
-  const [row] = await db.select({ n: count() }).from(agents).where(and(eq(agents.companyId, companyId), isNotNull(agents.lastError)));
-  return row?.n ?? 0;
-}
-
-export async function countAgentsByStatus(db: Executor, companyId: string): Promise<{ status: AgentRow["status"]; n: number }[]> {
-  return db.select({ status: agents.status, n: count() }).from(agents).where(eq(agents.companyId, companyId)).groupBy(agents.status);
-}
-
 // ---- P2 blocked reasons (written only by services/blockers.ts) ----
 
 export interface AgentBlockedColumns {

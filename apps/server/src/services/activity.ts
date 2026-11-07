@@ -1,5 +1,5 @@
 import type { Database } from "@hindsight-os/db";
-import { OVERVIEW_ACTIVITY_LIMIT, type ActivityHub } from "@hindsight-os/shared";
+import { ACTIVITY_FEED_LIMIT, type ActivityHub } from "@hindsight-os/shared";
 import { utcDayWindow } from "../db/dates";
 import { NotFoundError } from "../errors";
 import { findCompanyById } from "../repos/companies";
@@ -23,7 +23,7 @@ export function createActivityService(deps: { db: Database; costs: Pick<CostServ
         countCompanyRunsInWindow(db, companyId, window.start, window.end, ["failed"]),
         // The priced ledger, not `runs.cost_cents`: the hub's today tile and the Costs page answer from one place.
         deps.costs.summary(companyId, { from: window.start.toISOString(), to: window.end.toISOString() }),
-        listRecentActivity(db, companyId, OVERVIEW_ACTIVITY_LIMIT),
+        listRecentActivity(db, companyId, ACTIVITY_FEED_LIMIT),
       ]);
       return { runs: runs.map(toRun), today: { runs: startedToday, costCents: Math.round(summary.costCents), failed: failedToday }, feed: feed.map((row) => ({ activity: toTaskActivity(row.activity), task: toTaskSummary(row.task) })) };
     },

@@ -97,12 +97,10 @@ describe("POST .../agents (hire)", () => {
     expect((await hire({ name: "Yves", title: "T", reportsToAgentId: gone.id })).res.status).toBe(409);
   });
 
-  it("never produces draft: hire and patch reject it, and the overview counts every status the API has", async () => {
+  it("never produces draft: hire and patch reject it", async () => {
     expect((await hire({ role: "qa", status: "draft" })).res.status).toBe(400);
     const agent = (await hire({ role: "qa" })).body;
     expect((await ctx.request("PATCH", `${base(companyId)}/${agent.id}`, { status: "draft" })).status).toBe(400);
-    const overview = await (await ctx.request("GET", `/api/v1/companies/${companyId}/overview`)).json();
-    expect(Object.keys(overview.agentsByStatus).sort()).toEqual(["active", "paused", "pending_approval", "retired"]);
   });
 });
 

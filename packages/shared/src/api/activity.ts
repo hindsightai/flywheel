@@ -1,9 +1,15 @@
 import { z } from "zod";
 import { Id } from "../domain/slug";
-import { ActivityFeedItem } from "./overview";
 import { Actor } from "./actors";
 import { Run, type WakeReason } from "./runtime";
-import type { TaskOrigin } from "./tasks";
+import { TaskActivity, TaskSummary, type TaskOrigin } from "./tasks";
+
+/** One activity row with the task it belongs to, so the feed needs no second query. */
+export const ActivityFeedItem = z.object({ activity: TaskActivity, task: TaskSummary }).meta({ id: "ActivityFeedItem" });
+export type ActivityFeedItem = z.infer<typeof ActivityFeedItem>;
+
+/** The feed holds the 20 most recent activity rows. */
+export const ACTIVITY_FEED_LIMIT = 20;
 
 /** The company Activity hub: recent runs, today's run and cost counts, and the activity feed. Costs beyond the two numbers are P3. */
 export const ActivityHub = z

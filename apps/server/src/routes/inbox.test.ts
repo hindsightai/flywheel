@@ -78,16 +78,14 @@ describe("GET .../inbox", () => {
     expect((await inbox()).unreadCount).toBe(1);
   });
 
-  it("dismisses a task on POST .../dismiss until new activity brings it back, and the overview follows", async () => {
+  it("dismisses a task on POST .../dismiss until new activity brings it back", async () => {
     const mine = await createTask(ctx, companyId, { title: "Mine", assignee: me() });
     expect((await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${mine.id}/dismiss`)).status).toBe(204);
     expect((await inbox()).items).toEqual([]);
-    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/overview`)).json()).awaitingYou).toBe(0);
     await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${mine.id}`, { priority: 1 });
     const body = await inbox();
     expect(body.items.map((i: { task: { title: string } }) => i.task.title)).toEqual(["Mine"]);
     expect(body.items[0].unread).toBe(true);
-    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/overview`)).json()).awaitingYou).toBe(1);
   });
 
   it("404s read and dismiss for an unknown task, a task of another company, and an unknown company, and 400s a malformed id", async () => {

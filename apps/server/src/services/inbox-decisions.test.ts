@@ -85,8 +85,6 @@ describe("the decisions inbox", () => {
     expect(inbox.items.map((item: { reason: string }) => item.reason)).toEqual(["assigned_to_you"]);
     expect(inbox.unreadCount).toBe(1);
     expect(inbox.decisions).toHaveLength(1);
-    const overview = await (await ctx.request("GET", `/api/v1/companies/${company.id}/overview`)).json();
-    expect(overview.awaitingYou).toBe(2);
     void mine;
   });
 

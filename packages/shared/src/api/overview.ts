@@ -1,70 +1,88 @@
 import { z } from "zod";
-import { AgentStatus } from "./agents";
-import { LiveRun } from "./runtime";
-import { TaskActivity, TaskStatus, TaskSummary } from "./tasks";
-
-/** One activity row with the task it belongs to, so the overview feed needs no second query. */
-export const ActivityFeedItem = z.object({ activity: TaskActivity, task: TaskSummary }).meta({ id: "ActivityFeedItem" });
-export type ActivityFeedItem = z.infer<typeof ActivityFeedItem>;
+import { Id, Slug } from "../domain/slug";
+import { MeasureUnit } from "./solutions";
 
 const Count = z.number().int().nonnegative();
+const Instant = z.iso.datetime();
 
-/** Spec §6 overview: counts (every status key present) and the 20 most recent activity rows. */
+/**
+ * What a team does now, in one word.
+ *
+ * `working`: an agent of the team has a run in progress. `setting_up`: a function of the team is still in setup.
+ * `paused`: the team has functions and every one is paused. `idle`: anything else.
+ */
+export const OverviewTeamStatus = z.enum(["working", "setting_up", "paused", "idle"]);
+export type OverviewTeamStatus = z.infer<typeof OverviewTeamStatus>;
+
+/** The value of one measure on one UTC day, and the newest reading time of that day. */
+export const OverviewReading = z.object({ value: z.number(), readAt: Instant }).meta({ id: "OverviewReading" });
+export type OverviewReading = z.infer<typeof OverviewReading>;
+
+/** The overview reads this many days with a reading for the trend line. */
+export const OVERVIEW_TREND_DAYS = 8;
+
+/**
+ * The main measure of a team.
+ *
+ * It is the first measure that the team's first business function declared. A day's value follows the progress
+ * screen: each deliverable counts once with its newest reading, a count is a sum, and a percent is a mean.
+ */
+export const OverviewMeasure = z
+  .object({
+    id: Id,
+    businessFunctionId: Id,
+    businessFunctionName: z.string(),
+    name: z.string(),
+    unit: MeasureUnit,
+    /** The newest day with a reading. Null when the measure has no reading. */
+    latest: OverviewReading.nullable(),
+    /** The day with a reading before `latest`. Null when there is one reading or none. */
+    previous: OverviewReading.nullable(),
+    /** Up to `OVERVIEW_TREND_DAYS` days with a reading, oldest first. The last one is `latest`. */
+    trend: z.array(OverviewReading),
+  })
+  .meta({ id: "OverviewMeasure" });
+export type OverviewMeasure = z.infer<typeof OverviewMeasure>;
+
+/** One team of the organization, as the overview row shows it. */
+export const OverviewTeam = z
+  .object({
+    id: Id,
+    slug: Slug,
+    name: z.string(),
+    status: OverviewTeamStatus,
+    /** The requests and proposed rules of the team in Waiting on you. The rail counts the same list. */
+    waitingCount: Count,
+    /** When the oldest of those started to wait. Null when nothing waits. */
+    oldestWaitingSince: Instant.nullable(),
+    /** Null when no function of the team declares a measure. */
+    mainMeasure: OverviewMeasure.nullable(),
+    /**
+     * The cost events of this calendar month (UTC), in cents.
+     *
+     * An event counts for the team of its task's function. An event with no task, or with a task under no
+     * function, counts for the team of its agent. An event with neither counts for no team.
+     */
+    spendMonthCents: Count,
+    /** This month's events of the team that no price covers. The figure above leaves them out. */
+    unpricedRunsMonth: Count,
+    /** This month's events of the team that a subscription paid for. They add zero to the figure. */
+    includedRunsMonth: Count,
+  })
+  .meta({ id: "OverviewTeam" });
+export type OverviewTeam = z.infer<typeof OverviewTeam>;
+
+/**
+ * The organization overview: what waits on the person, and one row per team.
+ *
+ * The teams with the oldest waiting item come first. The teams with nothing waiting follow, by name.
+ */
 export const Overview = z
   .object({
-    agentsByStatus: z.record(AgentStatus, Count),
-    tasksByStatus: z.record(TaskStatus, Count),
-    /** The current user's inbox size. */
-    awaitingYou: Count,
-    recentActivity: z.array(ActivityFeedItem),
-    /** P9 W3: the sub-lines under the tiles and the strip of who did what. */
-    running: Count,
-    errored: Count,
-    pendingApprovals: Count,
-    spendMonthCents: Count,
-    /**
-     * How many of this month's runs the figure above does not include, because nothing could price them.
-     *
-     * "Month spend $70.16 of $2,500.00" counted 26 Claude runs and silently left out 153 Codex ones, so a
-     * Codex-only company could never reach its cap and the tile read as a full account of the month. A number
-     * that leaves things out has to say how many.
-     */
-    unpricedRunsMonth: Count,
-    /**
-     * How many of this month's runs a subscription paid for, so they cost zero.
-     *
-     * A tile reading "$0.00" beside a company that ran 565 times looks broken. The figure is right, because the
-     * operator pays one plan price and no run adds to it. The count says why the figure is zero.
-     */
-    includedRunsMonth: Count,
-    /** The company's own monthly policy, or null when it has none ("Unlimited"). */
-    budgetMonthCents: Count.nullable(),
-    /** The latest runs, live first, with who ran them and on what. */
-    recentRuns: z.array(LiveRun),
-    /** How many runs the company had in the last seven days beyond the ones above. */
-    moreRuns: Count,
+    /** Everything in Waiting on you, for the whole organization. A request under no team counts here too. */
+    waitingCount: Count,
+    oldestWaitingSince: Instant.nullable(),
+    teams: z.array(OverviewTeam),
   })
   .meta({ id: "Overview" });
 export type Overview = z.infer<typeof Overview>;
-
-export const OVERVIEW_ACTIVITY_LIMIT = 20;
-
-/** P9 W3: one bucket per calendar day (UTC), oldest first. Tasks are bucketed by the day they were created and segmented by where they are now. */
-export const OverviewSeriesDay = z
-  .object({
-    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-    runs: z.object({ completed: Count, failed: Count, cancelled: Count }),
-    tasks: z.record(TaskStatus, Count),
-    /** completed / (completed + failed) for the day, or null when nothing finished. */
-    successRate: z.number().min(0).max(1).nullable(),
-  })
-  .meta({ id: "OverviewSeriesDay" });
-export type OverviewSeriesDay = z.infer<typeof OverviewSeriesDay>;
-
-export const OverviewSeries = z.object({ days: z.array(OverviewSeriesDay) }).meta({ id: "OverviewSeries" });
-export type OverviewSeries = z.infer<typeof OverviewSeries>;
-
-export const OverviewSeriesQuery = z.object({ days: z.coerce.number().int().min(1).max(90).default(14) });
-export type OverviewSeriesQuery = z.infer<typeof OverviewSeriesQuery>;
-
-export const OVERVIEW_RECENT_RUNS = 4;
