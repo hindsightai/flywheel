@@ -9,7 +9,7 @@ import { useCompanyBySlug } from "@/lib/api/companies";
 import { CompanyContext } from "@/components/company-context";
 import { useLiveRuns } from "@/lib/api/runs";
 import { Sidebar } from "@/components/shell/sidebar";
-import { LiveToasts } from "@/components/live-toasts";
+import { OrganizationEvents } from "@/components/organization-events";
 
 /**
  * The rail, with the organization resolved and the live-run signal attached. Below 768px it also holds the drawer.
@@ -53,10 +53,10 @@ export function SidebarWithInbox({ slug }: { slug: string }) {
         </SheetContent>
       </Sheet>
       {/*
-        This component is on every page of an organization and nowhere else, so the toasts mount here.
-        They render nothing until a run reports.
+        This component is on every page of an organization and nowhere else, so the live stream mounts here.
+        It renders nothing. It refreshes the open page and says what needs a toast.
       */}
-      {companyId ? <LiveToasts companyId={companyId} slug={slug} /> : null}
+      {companyId ? <OrganizationEvents companyId={companyId} slug={slug} /> : null}
     </CompanyContext.Provider>
   );
 }

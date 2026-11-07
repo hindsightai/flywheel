@@ -457,19 +457,6 @@
     "snoozed": "Waiting 30 more minutes",
     "dismissed": "Marked as fine",
     "stopped": "Run stopped; it will be retried",
-    "toast": {
-      "failed": {
-        "named": "{agent} stopped on {task}",
-        "agent": "{agent} stopped without finishing",
-        "plain": "A run stopped without finishing"
-      },
-      "cancelled": {
-        "named": "{agent} was cancelled on {task}",
-        "agent": "{agent} was cancelled",
-        "plain": "A run was cancelled"
-      },
-      "open": "Open"
-    },
     "whyFailed": {
       "adapter_failed": "The agent's harness stopped before it finished.",
       "auth_required": "The agent's harness is not signed in.",
@@ -4302,5 +4289,27 @@
     "appWaiting": "Finish the steps on GitHub, then install the App on one repository. This page reads the result.",
     "noLead": "This team has no lead, so the App has nobody to answer it. Name a lead first.",
     "previewHost": "Previews of this repository come from {host}. The server shows a preview from no other domain."
+  },
+  "live": {
+    "started": "{agent} started {task}",
+    "finished": "{agent} finished {task}",
+    "leftWaiting": "{count, plural, one {One request waits for you.} other {# requests wait for you.}}",
+    "leftWorkProducts": "{count, plural, one {It made one work product.} other {It made # work products.}}",
+    "leftDocuments": "{count, plural, one {It wrote one document.} other {It wrote # documents.}}",
+    "stopped": {
+      "named": "{agent} stopped on {task}",
+      "agent": "{agent} stopped before the work was done",
+      "plain": "A run stopped before the work was done"
+    },
+    "cancelled": {
+      "named": "Cancelled: {agent} on {task}",
+      "agent": "Cancelled: a run of {agent}",
+      "plain": "Cancelled: a run"
+    },
+    "waits": "{kind, select, approval {Approval} question {Question} held_tool {Approval} held_hire {Hire} other {Request}} waits for you: {title}",
+    "more": "{count, plural, one {# more update} other {# more updates}}",
+    "open": "Open",
+    "openWaiting": "Open Waiting on you",
+    "openActivity": "Open activity"
   }
 }
