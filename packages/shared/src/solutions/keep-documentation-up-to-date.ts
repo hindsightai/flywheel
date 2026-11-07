@@ -70,9 +70,9 @@ const definition: SolutionInput = {
    * `COUNTS` in `apps/server/src/services/facts.ts` holds both counts.
    */
   reports: [
-    { name: "Open documentation issues", does: "Agents will answer each one with a fixed page.", source: "connector", from: "GitHub", unit: "count" },
+    { name: "Open documentation issues", does: "Agents will answer each one with a fixed page.", source: "connector", from: "GitHub", unit: "count", better: "lower" },
     { name: "Pages published", does: "Agents will read every merged change and rewrite the page it touched.", source: "count", from: "page rows", unit: "count" },
-    { name: "Days from flag to published page", does: "Agents will fix a flagged page the week it is flagged.", source: "count", from: "page rows", unit: "count" },
+    { name: "Days from flag to published page", does: "Agents will fix a flagged page the week it is flagged.", source: "count", from: "page rows", unit: "count", better: "lower" },
   ],
   /**
    * The rules this entry starts with. Every team also gets the six standard guardrails.

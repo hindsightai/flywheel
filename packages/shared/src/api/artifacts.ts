@@ -35,6 +35,8 @@ export const Artifact = z
     taskId: Id.nullable(),
     taskIdentifier: z.string().nullable(),
     taskTitle: z.string().nullable(),
+    /** The work product the artifact belongs to. Null for an artifact of a one-off task. The default reads an older answer. */
+    workProductId: Id.nullable().default(null),
     producedByRunId: Id.nullable(),
     producedByAgentId: Id.nullable(),
     producedByAgentName: z.string().nullable(),

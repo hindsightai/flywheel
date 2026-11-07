@@ -87,9 +87,9 @@ const definition: SolutionInput = {
    * the measure is declared, no count is added, and a recount of it is refused with a sentence.
    */
   reports: [
-    { name: "Bills awaiting payment", does: "Agents will file each invoice the day it arrives and get it approved before it is due.", source: "connector", from: "Xero", unit: "count" },
+    { name: "Bills awaiting payment", does: "Agents will file each invoice the day it arrives and get it approved before it is due.", source: "connector", from: "Xero", unit: "count", better: "lower" },
     { name: "Invoices approved with no change", does: "Agents will match each invoice to its order so that you approve it with no change asked.", source: "count", from: "invoice rows", unit: "percent" },
-    { name: "Days from receipt to approval", does: "Agents will get each invoice approved the week it arrives.", source: "count", from: "invoice rows", unit: "count" },
+    { name: "Days from receipt to approval", does: "Agents will get each invoice approved the week it arrives.", source: "count", from: "invoice rows", unit: "count", better: "lower" },
     { name: "Amount approved this month", does: "Agents will approve what matches an order and flag what does not.", source: "count", from: "invoice rows", unit: "money_cents" },
   ],
   /**

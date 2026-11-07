@@ -59,6 +59,7 @@ export function createArtifactService(deps: ArtifactServiceDeps) {
     taskId: row.artifact.taskId,
     taskIdentifier: row.taskIdentifier,
     taskTitle: row.taskTitle,
+    workProductId: row.artifact.workProductId,
     producedByRunId: row.artifact.producedByRunId,
     producedByAgentId: row.artifact.producedByAgentId,
     producedByAgentName: row.agentName,

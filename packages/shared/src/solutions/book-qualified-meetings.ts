@@ -79,7 +79,7 @@ const definition: SolutionInput = {
   reports: [
     { name: "Meetings booked", does: "Agents will find the people worth talking to and write to them until they book a meeting.", source: "connector", from: "Calendly", unit: "count" },
     { name: "Leads approved with no change", does: "Agents will write to each lead in words you approve with no change asked.", source: "count", from: "lead rows", unit: "percent" },
-    { name: "Days from first contact to a meeting", does: "Agents will follow up every lead until it books a meeting.", source: "count", from: "lead rows", unit: "count" },
+    { name: "Days from first contact to a meeting", does: "Agents will follow up every lead until it books a meeting.", source: "count", from: "lead rows", unit: "count", better: "lower" },
   ],
   /**
    * The rules this entry starts with. Every team also gets the six standard guardrails.

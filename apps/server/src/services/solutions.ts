@@ -26,10 +26,10 @@ import {
   type KpiDefine,
   type Measure,
   type MeasureDefine,
+  measureKeyOf,
   type PipelineStageCreate,
   type PipelineTransition,
   type Solution,
-  type SolutionReport,
   type SolutionAsk,
   type SolutionConnection,
   type SolutionInstantiate,
@@ -216,11 +216,8 @@ export function lifecycleTypeKeyOf(solution: Solution): string | null {
   return solution.produces[0]?.key ?? solution.tracks?.key ?? null;
 }
 
-/** The key a REPORTS line gets: the slug of its name. A name no slug survives falls back to its position. */
-export function measureKeyOf(report: SolutionReport, index: number): string {
-  const derived = slugify(report.name);
-  return Slug.safeParse(derived).success ? derived : `measure-${index + 1}`;
-}
+/** The key a REPORTS line gets. The rule lives in the shared package, so a screen derives the same key. */
+export { measureKeyOf };
 
 /**
  * The measures the solution's REPORTS lines become. One per line.

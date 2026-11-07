@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { artifacts } from "@hindsight-os/db";
 import { ArtifactCreate } from "@hindsight-os/shared";
-import { boundAgent, createCompany, createTask, hireAgent, startRun } from "../test/fixtures";
+import { aWorkProduct, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 import { agentWorkDir, companySharedDir } from "../runtime/workdir";
 
@@ -255,6 +255,21 @@ describe("the artifact gallery", () => {
    * The gallery card shows a document's opening lines, because a title and a grey mark look the same on every card.
    * One deliverable fetched by id must say the same thing, because the project page shows exactly one.
    */
+  /** The team dashboard shows a document of a work product once. It needs to know the work product, whatever task handed it over. */
+  it("names the work product an artifact belongs to, and null for one that belongs to none", async () => {
+    const team = await createTeam(ctx, companyId, { name: "Site", slug: "site" });
+    const fn = await createBusinessFunction(ctx, companyId, { teamId: team.id, name: "Site", slug: "site", deliverableTypes: [{ key: "article", label: "Article", isDeliverable: true, fields: [] }] });
+    const { workProduct } = await aWorkProduct(ctx, companyId, { functionId: fn.id, typeId: fn.deliverableTypes[0]!.id, title: "What is agent memory" });
+    await ctx.db.insert(artifacts).values([
+      { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f81", companyId, kind: "text", title: "Ready to publish", body: "The article.", workProductId: workProduct.id },
+      { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f82", companyId, kind: "text", title: "A note", body: "No work product." },
+    ]);
+    const gallery = await (await ctx.request("GET", `${base()}/artifacts`)).json();
+    const byTitle = new Map(gallery.items.map((item: { title: string; workProductId: string | null }) => [item.title, item.workProductId]));
+    expect(byTitle.get("Ready to publish")).toBe(workProduct.id);
+    expect(byTitle.get("A note")).toBeNull();
+  });
+
   it("gives one deliverable the same opening lines the gallery gives it", async () => {
     const agent = await hireAgent(ctx, companyId, { role: "researcher", name: "Reader" });
     const task = await createTask(ctx, companyId, { title: "Find out what is true" });

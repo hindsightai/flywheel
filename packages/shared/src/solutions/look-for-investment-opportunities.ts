@@ -104,7 +104,7 @@ const definition: SolutionInput = {
    */
   reports: [
     { name: "Opportunities screened", does: "Agents will read the sources weekly and write a memo on each business worth one.", source: "count", from: "opportunity rows", unit: "count" },
-    { name: "Days from found to decided", does: "Agents will bring you each memo with a recommendation the day they write it.", source: "count", from: "opportunity rows", unit: "count" },
+    { name: "Days from found to decided", does: "Agents will bring you each memo with a recommendation the day they write it.", source: "count", from: "opportunity rows", unit: "count", better: "lower" },
     { name: "Amount committed", does: "Agents will find the deals worth the money and bring each one to you.", source: "count", from: "opportunity rows", unit: "money_cents" },
   ],
   /**

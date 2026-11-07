@@ -40,8 +40,8 @@ export const videoSolution = (overrides: Partial<Solution> = {}): Solution =>
     ],
     promises: { kind: "clock_slot", times: ["08:00", "18:00"], timezone: "America/Chicago", count: null, periodMinutes: null, withinMinutes: null, wipCap: 4 },
     reports: [
-      { name: "Video views", does: "", source: "browser", from: "the studio", origin: "https://example.test/studio", readAt: "07:00", unit: "count" },
-      { name: "Engaged views", does: "", source: "count", from: "video rows", origin: null, readAt: null, unit: "count" },
+      { name: "Video views", does: "", source: "browser", from: "the studio", origin: "https://example.test/studio", readAt: "07:00", unit: "count", better: "higher" },
+      { name: "Engaged views", does: "", source: "count", from: "video rows", origin: null, readAt: null, unit: "count", better: "higher" },
     ],
     rules: [{ text: "Hold every video for my approval before it goes out.", act: "send_out_deliverable" }],
     roles: [
@@ -79,7 +79,7 @@ export const invoiceSolution = (overrides: Partial<Solution> = {}): Solution =>
     produces: [],
     behavesLike: "case",
     promises: { kind: "response_window", times: [], timezone: null, count: null, periodMinutes: null, withinMinutes: 2880, wipCap: null },
-    reports: [{ name: "Days from close to cash", does: "", source: "count", from: "deal rows", origin: null, readAt: null, unit: "count" }],
+    reports: [{ name: "Days from close to cash", does: "", source: "count", from: "deal rows", origin: null, readAt: null, unit: "count", better: "higher" }],
     deliveries: [],
     startingWork: { asks: [], connections: [{ key: "bank", label: "Your bank", level: "required", unlocks: "The payment date.", fallback: "", purpose: "Confirm the money arrived.", needs: null, kind: "bank", suggested: null }], begins: [] },
     ...overrides,

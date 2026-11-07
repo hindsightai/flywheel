@@ -90,8 +90,8 @@ const definition: SolutionInput = {
    */
   reports: [
     { name: "Invoices approved with no change", does: "Agents will write each invoice so that you approve it with no change asked.", source: "count", from: "deal rows", unit: "percent" },
-    { name: "Days from close to cash", does: "Agents will send the invoice the day the deal closes and chase it until it is paid.", source: "count", from: "deal rows", unit: "count" },
-    { name: "Amount outstanding", does: "Agents will chase every unpaid invoice until it is paid.", source: "count", from: "deal rows", unit: "money_cents" },
+    { name: "Days from close to cash", does: "Agents will send the invoice the day the deal closes and chase it until it is paid.", source: "count", from: "deal rows", unit: "count", better: "lower" },
+    { name: "Amount outstanding", does: "Agents will chase every unpaid invoice until it is paid.", source: "count", from: "deal rows", unit: "money_cents", better: "lower" },
   ],
   /**
    * The rules this entry starts with. Every team also gets the six standard guardrails.

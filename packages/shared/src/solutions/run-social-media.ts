@@ -72,7 +72,7 @@ const definition: SolutionInput = {
   reports: [
     { name: "Posts published", does: "Agents will write and publish one post every day.", source: "count", from: "post rows", unit: "count" },
     { name: "Posts approved with no change", does: "Agents will write posts that you approve with no change asked.", source: "count", from: "post rows", unit: "percent" },
-    { name: "Days from idea to published post", does: "Agents will publish each idea as a post the same week.", source: "count", from: "post rows", unit: "count" },
+    { name: "Days from idea to published post", does: "Agents will publish each idea as a post the same week.", source: "count", from: "post rows", unit: "count", better: "lower" },
   ],
   /**
    * The rules this entry starts with. Every team also gets the six standard guardrails.

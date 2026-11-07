@@ -340,6 +340,7 @@ export function artifact(overrides: Partial<Artifact> = {}): Artifact {
     taskId: ids.task1,
     taskIdentifier: "ACME-1",
     taskTitle: "Quarterly report",
+    workProductId: null,
     producedByRunId: ids.run1,
     producedByAgentId: ids.writer,
     producedByAgentName: "Wren Ito",

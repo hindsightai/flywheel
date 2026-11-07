@@ -79,7 +79,7 @@ const definition: SolutionInput = {
     { name: "Tickets opened", does: "Agents will read every new ticket the hour it opens.", source: "connector", from: "Intercom", unit: "count" },
     { name: "Tickets resolved", does: "Agents will work each ticket until the person has the answer, then close it.", source: "count", from: "ticket rows", unit: "count" },
     { name: "Tickets approved with no change", does: "Agents will draft answers that you approve with no change asked.", source: "count", from: "ticket rows", unit: "percent" },
-    { name: "Days to resolve a ticket", does: "Agents will answer a ticket the hour it opens and close it the same day.", source: "count", from: "ticket rows", unit: "count" },
+    { name: "Days to resolve a ticket", does: "Agents will answer a ticket the hour it opens and close it the same day.", source: "count", from: "ticket rows", unit: "count", better: "lower" },
   ],
   /**
    * The rules this entry starts with. Every team also gets the six standard guardrails.

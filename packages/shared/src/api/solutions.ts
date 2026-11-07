@@ -250,6 +250,11 @@ export const MEASURE_UNITS = ["count", "percent", "money_cents", "seconds"] as c
 export const MeasureUnit = z.enum(MEASURE_UNITS);
 export type MeasureUnit = z.infer<typeof MeasureUnit>;
 
+/** Which way a number gets better: as it goes up, or as it goes down. */
+export const MEASURE_BETTER = ["higher", "lower"] as const;
+export const MeasureBetter = z.enum(MEASURE_BETTER);
+export type MeasureBetter = z.infer<typeof MeasureBetter>;
+
 export const SolutionReport = z
   .object({
     name: z.string().min(1).max(120),
@@ -274,6 +279,11 @@ export const SolutionReport = z
     readAt: ClockTime.nullable().default(null),
     /** What it is measured in. The tile formats on this, so a percent never renders as a count. */
     unit: MeasureUnit.default("count"),
+    /**
+     * Which way the number gets better. Most numbers get better as they go up. A position in search, a count of
+     * days or an amount still owed gets better as it goes down. The screens read it to say "better" or "worse".
+     */
+    better: MeasureBetter.default("higher"),
   })
   .refine((report) => report.source !== "browser" || report.origin !== null, {
     message: "A number read in the browser names the page it is read on",
@@ -281,6 +291,23 @@ export const SolutionReport = z
   })
   .meta({ id: "SolutionReport" });
 export type SolutionReport = z.infer<typeof SolutionReport>;
+
+/** The key a REPORTS line gets: the slug of its name. A name no slug survives falls back to its position. */
+export function measureKeyOf(report: Pick<SolutionReport, "name">, index: number): string {
+  const derived = slugify(report.name);
+  return Slug.safeParse(derived).success ? derived : `measure-${index + 1}`;
+}
+
+/**
+ * Which way a measure of a function gets better, from the REPORTS line it came from.
+ *
+ * A measure is a row the install wrote from a REPORTS line, and its key is that line's `measureKeyOf`. A measure
+ * that no line of the solution declares gets better as it goes up.
+ */
+export function betterOf(solution: Pick<Solution, "reports"> | null | undefined, measureKey: string): MeasureBetter {
+  const index = solution?.reports.findIndex((report, position) => measureKeyOf(report, position) === measureKey) ?? -1;
+  return index < 0 ? "higher" : solution!.reports[index]!.better;
+}
 
 // ---- RULES ----
 
