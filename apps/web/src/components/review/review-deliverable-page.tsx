@@ -28,7 +28,8 @@ import { CardSkeleton } from "@/components/page-skeleton";
 import { ApprovalChain } from "@/components/teams/approval-chain";
 import { DeliverableMedia, DeliverableText, useDeliverableMedia } from "@/components/teams/deliverable-media";
 import { CommitmentLine } from "@/components/business-functions/commitment";
-import { useAfterDecision } from "@/components/teams/use-after-decision";
+import { DecidedBar, useAfterDecision } from "@/components/teams/use-after-decision";
+import { requestLine, withoutTaskKey } from "@/components/teams/waiting-card";
 
 const CHANGES_SHOWN = 6;
 
@@ -164,7 +165,7 @@ export function ReviewDeliverablePage({ taskId, requestId }: { taskId: string; r
   const parsedHold = ApprovePayload.safeParse(held?.payload);
   const errorMessage = useApiErrorMessage();
   const gate = usePreviewGate(company.id, parsedHold.data ?? null, { unreadable: held !== null && !parsedHold.success });
-  const after = useAfterDecision(company.id, company.slug, work?.businessFunctionId ?? null);
+  const { decided, after } = useAfterDecision(company.id, company.slug, work?.businessFunctionId ?? null);
 
   if (item.isPending || workPending) {
     return (
@@ -184,6 +185,8 @@ export function ReviewDeliverablePage({ taskId, requestId }: { taskId: string; r
   }
 
   const taskHref = `/c/${company.slug}/tasks/${work.identifier}`;
+  // A request title can end with a task key. The person reads the name of the work there.
+  const stepTitle = step ? withoutTaskKey(requestLine(step.title), work.identifier, workProduct.data?.title ?? work.title) : null;
 
   // The function says whether a person looks at its output. A person chases one invoice and never looks at it.
   if (requests.isPending) {
@@ -233,7 +236,7 @@ export function ReviewDeliverablePage({ taskId, requestId }: { taskId: string; r
 
       {/* What the person must do comes first. The task's name is secondary. */}
       <header>
-        <h2 className="text-[20px] font-semibold text-foreground">{step ? step.title : work.title}</h2>
+        <h2 className="text-[20px] font-semibold text-foreground">{stepTitle ?? work.title}</h2>
         {step ? <p className="mt-1 text-[13px] text-foreground">{work.title}</p> : null}
         <p className="mt-1 text-[13px] text-muted-foreground">{type ? t("whatItIs", { type: type.label, fn: fn?.name ?? "" }) : t("whatItIsUntyped", { fn: fn?.name ?? "" })}</p>
       </header>
@@ -336,15 +339,17 @@ export function ReviewDeliverablePage({ taskId, requestId }: { taskId: string; r
         </div>
       </div>
 
-      {step ? (
+      {decided ? (
+        <DecidedBar decided={decided} />
+      ) : step ? (
         <DecisionBar
           key={step.id}
-          title={step.title}
+          title={stepTitle ?? step.title}
           approveLabel={type?.completedBy && !gate.applies ? t("approveAnd", { act: type.completedBy }) : t("approve")}
           approveDisabled={gate.block !== null || loading || missing}
           busy={busy}
-          onApprove={() => approve.mutate({ interactionId: step.id, body: gate.accept }, { onSuccess: () => after(step.id, t("approvedToast", { title: step.title })) })}
-          onAskForAChange={(note) => revise.mutate({ interactionId: step.id, body: { note } }, { onSuccess: () => after(step.id, t("changeToast", { title: step.title })) })}
+          onApprove={() => approve.mutate({ interactionId: step.id, body: gate.accept }, { onSuccess: () => after(step.id, t("approvedToast", { title: stepTitle ?? step.title })) })}
+          onAskForAChange={(note) => revise.mutate({ interactionId: step.id, body: { note } }, { onSuccess: () => after(step.id, t("changeToast", { title: stepTitle ?? step.title })) })}
         >
           {missing ? (
             <p role="status" className="text-[12px] text-danger-text">

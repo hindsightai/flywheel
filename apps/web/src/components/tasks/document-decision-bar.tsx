@@ -9,7 +9,7 @@ import { rolesInPlan } from "@/lib/plan-hires";
 import type { RequestedDocument } from "@/lib/requested-documents";
 import { useAgentLabel } from "@/components/actor-chip";
 import { DecisionBar } from "@/components/review/decision-bar";
-import { useAfterDecision } from "@/components/teams/use-after-decision";
+import { DecidedBar, useAfterDecision } from "@/components/teams/use-after-decision";
 
 /**
  * What accepting a plan starts, in one or two sentences: the revision, the roles the team lead hires next, and
@@ -61,11 +61,12 @@ export function DocumentDecisionBar({
   const errorMessage = useApiErrorMessage();
   const accept = useAcceptInteraction(companyId);
   const change = useRequestChange(companyId);
-  const after = useAfterDecision(companyId, slug, businessFunctionId);
+  const { decided, after } = useAfterDecision(companyId, slug, businessFunctionId);
   const detail = usePlanDetail(requested, companyId);
   const { request } = requested;
   const isPlan = requested.subject?.kind === "plan";
   const failed = accept.error ?? change.error;
+  if (decided) return <DecidedBar decided={decided} />;
   return (
     <DecisionBar
       title={request.title}

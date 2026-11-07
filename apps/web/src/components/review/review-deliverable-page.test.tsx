@@ -232,25 +232,31 @@ describe("ReviewDeliverablePage", () => {
     expect(await screen.findByRole("heading", { level: 2, name: "Approve the second thing" })).toBeInTheDocument();
   });
 
-  it("confirms the decision and goes to the next request", async () => {
-    const next = waitingQuestion({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f49", kind: "approve", reads: "deliverable", taskIdentifier: "MEDA-389" });
+  /** The page stays on the request the person decided. It says what they did, and the next request is one click away. */
+  it("confirms the decision in place and links to the next request", async () => {
+    const next = waitingQuestion({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f49", kind: "approve", reads: "deliverable", taskIdentifier: "MEDA-389", title: "Send out the video: MEDA-389", taskTitle: "Ford Model A" });
     const decided = waitingQuestion({ id: approvalId, kind: "approve", reads: "deliverable", taskIdentifier: "MEDA-387" });
     render({ groups: [waitingGroup({ questions: [decided, next] })] });
     const user = userEvent.setup();
     const button = await screen.findByRole("button", { name: "Approve and publish" });
     await waitFor(() => expect(button).toBeEnabled());
     await user.click(button);
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("You approved: Send out the Ford video"));
-    expect(useRouter().push).toHaveBeenCalledWith(`/c/acme/review/MEDA-389?request=${next.id}`);
+    const bar = await screen.findByTestId("decided-bar");
+    expect(bar).toHaveTextContent("You approved it: Send out the Ford video.");
+    expect(within(bar).getByRole("link", { name: "Next: Send out the video: Ford Model A" })).toHaveAttribute("href", `/c/acme/review/MEDA-389?request=${next.id}`);
+    expect(useRouter().push).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("decision-bar")).toBeNull();
   });
 
-  it("goes to the team when nothing else waits", async () => {
+  it("links back to the team when nothing else waits", async () => {
     render({ groups: [waitingGroup({ questions: [waitingQuestion({ id: approvalId, kind: "approve", reads: "deliverable", taskIdentifier: "MEDA-387" })] })] });
     const user = userEvent.setup();
     const button = await screen.findByRole("button", { name: "Approve and publish" });
     await waitFor(() => expect(button).toBeEnabled());
     await user.click(button);
-    await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith("/c/acme/teams/video-production"));
+    const bar = await screen.findByTestId("decided-bar");
+    expect(within(bar).getByRole("link", { name: "Nothing else waits. Back to the team" })).toHaveAttribute("href", "/c/acme/teams/video-production");
+    expect(useRouter().push).not.toHaveBeenCalled();
   });
 
   /** The decision moves the person on. The second click of a double click must not approve the next request. */

@@ -718,14 +718,14 @@ describe("TaskPage", () => {
       spy.mockRestore();
     });
 
-    it("approves, confirms and leaves the task", async () => {
+    it("approves, stays on the task and says what the person did", async () => {
       const calls = mockFetch(routes());
       const user = userEvent.setup();
       open();
       await user.click(await screen.findByRole("button", { name: "Accept the plan" }));
       await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url.endsWith("/accept"))).toBe(true));
-      await waitFor(() => expect(toast.success).toHaveBeenCalledWith("You approved: Accept the plan of SEO content"));
-      expect(useRouter().push).toHaveBeenCalled();
+      expect(await screen.findByTestId("decided-bar")).toHaveTextContent("You approved it: Accept the plan of SEO content.");
+      expect(useRouter().push).not.toHaveBeenCalled();
     });
 
     it("asks for a change with a note in the bar", async () => {
