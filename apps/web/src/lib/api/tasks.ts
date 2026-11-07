@@ -20,6 +20,7 @@ import {
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";
+import { pollWhileClosed } from "@/lib/live/stream-state";
 
 /** Spec §6 task filters as the page holds them. */
 export interface TaskFilters {
@@ -138,7 +139,8 @@ export function useTaskByIdentifier(companyId: string, identifier: string, optio
   return useQuery({
     queryKey: queryKeys.taskByIdentifier(companyId, identifier),
     queryFn: ({ signal }) => fetchTaskByIdentifier(companyId, identifier, signal),
-    refetchInterval: options.refetchInterval ?? false,
+    // The live events refresh the task, so the poll slows while the stream is open.
+    refetchInterval: () => pollWhileClosed(options.refetchInterval ?? false),
     enabled: options.enabled ?? true,
   });
 }
@@ -162,7 +164,7 @@ export function useThread(companyId: string, taskId: string, options: { refetchI
   return useQuery({
     queryKey: queryKeys.thread(companyId, taskId),
     queryFn: ({ signal }) => fetchThread(companyId, taskId, signal),
-    refetchInterval: options.refetchInterval ?? false,
+    refetchInterval: () => pollWhileClosed(options.refetchInterval ?? false),
     enabled: options.enabled ?? true,
   });
 }

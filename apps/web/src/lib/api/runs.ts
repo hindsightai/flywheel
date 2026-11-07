@@ -3,6 +3,7 @@ import { LiveRuns, Run, RunElsewhereList, RunTaskIds, RunEventList, RunList, Run
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";
+import { pollWhileClosed } from "@/lib/live/stream-state";
 
 export interface RunFilters {
   agentId?: string | undefined;
@@ -80,7 +81,7 @@ export function useLiveRuns(companyId: string, options: { enabled?: boolean } = 
     queryKey: queryKeys.liveRuns(companyId),
     queryFn: ({ signal }) => fetchLiveRuns(companyId, signal),
     enabled: options.enabled ?? true,
-    refetchInterval: (query) => (query.state.data ? (query.state.data.items.length > 0 ? 5000 : 15000) : false),
+    refetchInterval: (query) => pollWhileClosed(query.state.data ? (query.state.data.items.length > 0 ? 5000 : 15000) : false),
   });
 }
 
@@ -88,7 +89,7 @@ export function useRun(companyId: string, runId: string) {
   return useQuery({
     queryKey: queryKeys.run(companyId, runId),
     queryFn: ({ signal }) => fetchRun(companyId, runId, signal),
-    refetchInterval: (query) => (query.state.data && isLiveStatus(query.state.data.status) ? 5000 : false),
+    refetchInterval: (query) => pollWhileClosed(query.state.data && isLiveStatus(query.state.data.status) ? 5000 : false),
   });
 }
 
@@ -120,7 +121,7 @@ export function useTaskRuns(companyId: string, taskId: string, options: { enable
     queryKey: queryKeys.taskRuns(companyId, taskId),
     queryFn: ({ signal }) => fetchTaskRuns(companyId, taskId, signal),
     enabled: options.enabled ?? true,
-    refetchInterval: (query) => (query.state.data?.items.some((run) => isLiveStatus(run.status)) ? 5000 : false),
+    refetchInterval: (query) => pollWhileClosed(query.state.data?.items.some((run) => isLiveStatus(run.status)) ? 5000 : false),
   });
 }
 
@@ -129,7 +130,7 @@ export function useTaskRunsElsewhere(companyId: string, taskId: string) {
   return useQuery({
     queryKey: queryKeys.taskRunsElsewhere(companyId, taskId),
     queryFn: ({ signal }) => fetchTaskRunsElsewhere(companyId, taskId, signal),
-    refetchInterval: (query) => (query.state.data?.items.some((run) => isLiveStatus(run.status)) ? 5000 : false),
+    refetchInterval: (query) => pollWhileClosed(query.state.data?.items.some((run) => isLiveStatus(run.status)) ? 5000 : false),
   });
 }
 

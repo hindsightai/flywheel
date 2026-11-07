@@ -3,6 +3,7 @@ import { Agent, AgentHired, AgentList, EnvironmentTest, RunList, WakeupResult, t
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";
+import { pollWhileClosed } from "@/lib/live/stream-state";
 
 export async function fetchAgents(companyId: string, signal?: AbortSignal): Promise<Agent[]> {
   return (await apiFetch(`/companies/${companyId}/agents`, { schema: AgentList, signal })).items;
@@ -113,6 +114,6 @@ export function useAgentRuns(companyId: string, agentId: string) {
     queryFn: ({ pageParam, signal }) => fetchAgentRuns(companyId, agentId, pageParam, signal),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
-    refetchInterval: 5000,
+    refetchInterval: () => pollWhileClosed(5000),
   });
 }
