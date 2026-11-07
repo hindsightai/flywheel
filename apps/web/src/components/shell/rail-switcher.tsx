@@ -60,12 +60,14 @@ export function RailSwitcher({
   const waiting = shown?.waitingCount ?? 0;
   const isWorking = shown !== null && teamIsWorking(shown, working);
 
+  // The dot says in colour whether an agent of the team works now. The name and the title say it in words.
+  const state = isWorking ? t("teamWorking") : t("teamIdle");
   const label =
     teamName === null
       ? ts("switchCompany")
       : waiting > 0
-        ? t("changeTeamWaiting", { name: teamName, organization: organizationName ?? slug, count: waiting })
-        : t("changeTeam", { name: teamName, organization: organizationName ?? slug });
+        ? t("changeTeamWaiting", { name: teamName, organization: organizationName ?? slug, count: waiting, state })
+        : t("changeTeam", { name: teamName, organization: organizationName ?? slug, state });
 
   const go = (nextSlug: string) => {
     rememberLastCompany(nextSlug);
@@ -92,7 +94,7 @@ export function RailSwitcher({
           <button
             type="button"
             aria-label={label}
-            title={teamName ?? organizationName ?? undefined}
+            title={teamName ? `${teamName}. ${state}.` : (organizationName ?? undefined)}
             className={cn("flex h-12 w-full min-w-0 items-center gap-2.5 rounded-md px-2 text-left transition-colors hover:bg-accent", icon ? "justify-center px-0" : layout === "responsive" && "justify-center px-0 md:justify-start md:px-2")}
           >
             {mark}

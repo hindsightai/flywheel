@@ -148,7 +148,7 @@ function TeamRows({
               <Link href={href} aria-current={page ? "page" : location ? "location" : undefined} title={label} className={navRowClass(page || location, layout)}>
                 <Icon className="size-4 shrink-0" />
                 {icon ? null : <span className={cn("min-w-0 flex-1 truncate", wideOnly(layout))}>{label}</span>}
-                {!icon && count > 0 ? <span className={cn("shrink-0 text-[11px] tabular-nums text-muted-foreground", wideOnly(layout))}>{count}</span> : null}
+                {!icon && count > 0 ? <RailCount count={count} tone="plain" className={wideOnly(layout)} /> : null}
               </Link>
             </li>
           );
@@ -171,8 +171,18 @@ function TeamRows({
                     {icon ? null : (
                       <>
                         <span className={cn("min-w-0 flex-1 truncate", wideOnly(layout))}>{label}</span>
-                        {fn.status === "paused" ? <span className={cn("shrink-0 text-[11px] text-muted-foreground", wideOnly(layout))}>{t("paused")}</span> : null}
-                        {fn.status === "setting_up" ? <span className={cn("shrink-0 text-[11px] text-muted-foreground", wideOnly(layout))}>{t("settingUp")}</span> : null}
+                        {fn.status === "paused" ? (
+                          <span className={cn("shrink-0 text-[11px] text-muted-foreground", wideOnly(layout))}>
+                            <span className="sr-only">, </span>
+                            {t("paused")}
+                          </span>
+                        ) : null}
+                        {fn.status === "setting_up" ? (
+                          <span className={cn("shrink-0 text-[11px] text-muted-foreground", wideOnly(layout))}>
+                            <span className="sr-only">, </span>
+                            {t("settingUp")}
+                          </span>
+                        ) : null}
                       </>
                     )}
                   </Link>

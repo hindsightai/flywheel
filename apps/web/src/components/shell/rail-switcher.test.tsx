@@ -58,7 +58,7 @@ describe("The switcher at the top of the rail", () => {
 
   it("names what waits on the team in the control", async () => {
     render({ extra: { groups: [waitingGroup()] } });
-    await waitFor(async () => expect(await trigger()).toHaveAccessibleName("Change team. Now showing Video Production in Acme Video. 1 item waits on you."));
+    await waitFor(async () => expect(await trigger()).toHaveAccessibleName("Change team. Now showing Video Production in Acme Video. 1 item waits on you. No agent works now."));
   });
 
   it("lists every team with its count and its state, then Add a team, and keeps every team option past five", async () => {

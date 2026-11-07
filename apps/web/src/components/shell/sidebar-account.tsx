@@ -50,7 +50,8 @@ export function SidebarAccount({ slug, layout }: { slug: string; layout: RailLay
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" side="top" className="w-[260px]">
-        <DropdownMenuLabel className="flex flex-col gap-0.5">
+        {/* The label's base style is small caps for section names. A name and an email keep their own case. */}
+        <DropdownMenuLabel className="flex flex-col gap-0.5 normal-case tracking-normal">
           <span className="text-[13px] font-medium text-foreground">{name}</span>
           {profile.data?.email ? <span className="text-[12px] font-normal text-muted-foreground">{profile.data.email}</span> : null}
         </DropdownMenuLabel>

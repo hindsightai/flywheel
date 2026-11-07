@@ -149,6 +149,22 @@ describe("Sidebar, the top-level menu", () => {
     expect(screen.queryByTestId("plugin-nav")).toBeNull();
   });
 
+  it("writes the account menu's name and email in normal case", async () => {
+    renderSidebar("/c/acme/overview");
+    await userEvent.setup().click(await screen.findByRole("button", { name: /Account menu/ }));
+    const menu = await screen.findByRole("menu");
+    const header = within(menu).getByText("Local Operator").parentElement!;
+    expect(header).toHaveClass("normal-case");
+    expect(header.className).not.toMatch(/(^|\s)uppercase(\s|$)/);
+  });
+
+  it("says in words whether an agent of the team works now", async () => {
+    renderSidebar("/c/acme/teams/video-production");
+    const trigger = await screen.findByRole("button", { name: changeTeam("Video Production") });
+    await waitFor(() => expect(trigger).toHaveAccessibleName(/No agent works now\.$/));
+    expect(trigger).toHaveAttribute("title", expect.stringContaining("No agent works now"));
+  });
+
   it("keeps Organization settings in the account menu and off the rail", async () => {
     renderSidebar("/c/acme/overview");
     await screen.findByRole("button", { name: changeTeam("Video Production") });
@@ -195,7 +211,7 @@ describe("Sidebar, the top-level menu", () => {
   it("is the icon rail when collapsed: the organization rows, the dropdown, the team's rows, and no agents", async () => {
     window.localStorage.setItem("hos-sidebar", "collapsed");
     renderSidebar("/c/acme/overview");
-    expect(await screen.findByRole("button", { name: changeTeam("Video Production") })).toHaveAttribute("title", "Video Production");
+    expect(await screen.findByRole("button", { name: changeTeam("Video Production") })).toHaveAttribute("title", "Video Production. No agent works now.");
     await within(nav()).findByRole("link", { name: "Generated Genius AI" });
     expect(within(nav()).getAllByRole("link").map((link) => link.getAttribute("title"))).toEqual([
       "Home",
@@ -320,6 +336,8 @@ describe("Sidebar, the rows under a team", () => {
     expect(row).toHaveAttribute("href", "/c/acme/teams/video-production/work");
     expect(row).toHaveAttribute("aria-current", "page");
     await waitFor(() => expect(row).toHaveTextContent(/^Work in progress2/));
+    // The count has its own words, so the name never reads "Work2".
+    expect(row).toHaveAccessibleName(/^Work in progress\s*, 2 items$/);
   });
 
   /** Spec 2026-11-03: a work product's page sits under no team path. Its function names the team the rail shows. */
@@ -399,7 +417,9 @@ describe("Sidebar, the rows under a team", () => {
       </ShellProvider>,
       { company: company() },
     );
-    expect(await within(nav()).findByRole("link", { name: /Generated Genius AI/ })).toHaveTextContent("paused");
+    const row = await within(nav()).findByRole("link", { name: /Generated Genius AI/ });
+    expect(row).toHaveTextContent("paused");
+    expect(row).toHaveAccessibleName(/^Generated Genius AI\s*, paused$/);
   });
 
   /** D14: "Video Production" over "Video Production Shorts" read the team's name twice. The row keeps the rest. */
