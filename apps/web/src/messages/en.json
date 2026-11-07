@@ -627,6 +627,8 @@
     "activity": {
       "created": "created this task",
       "status_changed": "changed the status",
+      "closedByAnswer": "The answer closed this task.",
+      "cancelledByAnswer": "The answer cancelled this task.",
       "transitioned": "moved it to another stage",
       "reopened": "reopened this task",
       "priority_changed": "changed the priority",

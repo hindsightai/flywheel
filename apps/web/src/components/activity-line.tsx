@@ -69,9 +69,16 @@ export function ActivityLine({
   const verb: string = t(activity.kind);
   // A normal wait is no failure. The sentence says who waits and for what, so the line drops "could not continue".
   const blockedCode = activity.kind === "blocked" ? BlockedReason.shape.code.safeParse(activity.data.code) : null;
-  const sentenceOnly = blockedCode?.success === true && isNormalWait(blockedCode.data);
+  // The server marks a status change that an answer wrote. The person answered and made no edit, so the line says so.
+  const closedTo = activity.kind === "status_changed" && activity.data.byAnswer === true ? TaskStatus.safeParse(change.after).data : undefined;
+  const byAnswer = closedTo === "done" || closedTo === "cancelled";
+  const sentenceOnly = (blockedCode?.success === true && isNormalWait(blockedCode.data)) || byAnswer;
   switch (activity.kind) {
     case "status_changed": {
+      if (byAnswer) {
+        detail = <span className="text-foreground">{closedTo === "cancelled" ? t("cancelledByAnswer") : t("closedByAnswer")}</span>;
+        break;
+      }
       const before = TaskStatus.safeParse(change.before);
       const after = TaskStatus.safeParse(change.after);
       detail = <Transition before={before.success ? <TaskStatusBadge status={before.data} /> : null} after={after.success ? <TaskStatusBadge status={after.data} /> : null} />;

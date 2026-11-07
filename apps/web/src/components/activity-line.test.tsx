@@ -90,6 +90,18 @@ describe("activity line", () => {
     expect(screen.getByText("moved it to another stage")).toBeInTheDocument();
   });
 
+  /** WORKPR-52: the answer closed the task in its own write. The line read as if the person changed the status by hand. */
+  it("says the answer closed the task when the server marks the status change", () => {
+    renderWithProviders(<ActivityLine activity={line("status_changed", { before: "todo", after: "done", byAnswer: true })} companyId={ids.company} projectKeys={new Map()} />);
+    expect(screen.getByText("The answer closed this task.")).toBeInTheDocument();
+    expect(screen.queryByText("changed the status")).not.toBeInTheDocument();
+  });
+
+  it("names the people's status change as before when nothing marks it", () => {
+    renderWithProviders(<ActivityLine activity={line("status_changed", { before: "todo", after: "done" })} companyId={ids.company} projectKeys={new Map()} />);
+    expect(screen.getByText("changed the status")).toBeInTheDocument();
+  });
+
   it("names the one thing each governance and tool kind carries, and never a secret's value", () => {
     const cases: [string, Record<string, unknown>, string][] = [
       ["approval_requested", { title: "Spend $200 on ads" }, "Spend $200 on ads"],
