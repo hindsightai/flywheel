@@ -2,9 +2,9 @@
 
 import { useEffect } from "react";
 import type { Agent } from "@hindsight-os/shared";
-import { Check, ChevronsUpDown, Plus, Settings, Users, Workflow } from "lucide-react";
+import { Plus, Settings, Workflow } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { Badge, cn, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@hindsight-os/ui";
+import { Badge, cn } from "@hindsight-os/ui";
 import { Link, usePathname } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
 import { rememberLastTeam } from "@/lib/last-team";
@@ -21,18 +21,9 @@ export function RailSeparator() {
   return <div role="separator" className="mx-2.5 my-1 border-t border-border" />;
 }
 
-/** True while an agent of the team has a running run. The team dot and the agent rows read the same set, so they agree. */
-export function teamIsWorking(work: TeamWork, working: ReadonlySet<string>): boolean {
-  return work.team.agentIds.some((id) => working.has(id));
-}
-
-/** The dot beside a team name: green while an agent of the team works now, grey otherwise. */
-function statusDotClass(isWorking: boolean): string {
-  return isWorking ? "bg-success" : "bg-muted-foreground/40";
-}
-
 /**
- * The team block of the rail: the team dropdown, then one team's work rows, business functions, agents and settings.
+ * The team block of the rail: one team's work rows, business functions, agents and settings. The switcher at the
+ * top of the rail names the team and changes it.
  *
  * The team the page is inside is the team the rail shows. On a page outside a team, the rail shows the last team
  * the person was inside. If that team is gone, or there is no last team, the rail shows the first team.
@@ -89,8 +80,6 @@ export function TeamRail({
 
   return (
     <div className="flex flex-col gap-0.5">
-      <TeamDropdown slug={slug} work={work} shown={shown} collapsed={collapsed} working={working} />
-      <RailSeparator />
       <TeamRows
         slug={slug}
         work={shown}
@@ -107,50 +96,6 @@ export function TeamRail({
         {collapsed ? null : <span className="hidden min-w-0 flex-1 truncate md:block">{t("teamSettings")}</span>}
       </Link>
     </div>
-  );
-}
-
-/** The row that names the team the rail shows, and opens the list of teams. Add a team opens the catalog, because picking a solution is what makes a team. */
-function TeamDropdown({ slug, work, shown, collapsed, working }: { slug: string; work: readonly TeamWork[]; shown: TeamWork; collapsed: boolean; working: ReadonlySet<string> }) {
-  const t = useTranslations("nav");
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        {/* The row truncates a long name. The title carries the whole of it. */}
-        <button type="button" title={shown.team.name} aria-label={t("changeTeam", { name: shown.team.name })} className={cn(navRowClass(false, collapsed), "text-left font-medium text-foreground")}>
-          {collapsed ? (
-            <Users className="size-4 shrink-0" />
-          ) : (
-            <>
-              <Users className="size-4 shrink-0 md:hidden" />
-              <span className={cn("hidden size-1.5 shrink-0 rounded-full md:block", statusDotClass(teamIsWorking(shown, working)))} aria-hidden />
-              <span className="hidden min-w-0 flex-1 truncate md:block">{shown.team.name}</span>
-              {shown.waitingCount > 0 ? <RailCount count={shown.waitingCount} tone="waiting" className="hidden md:block" /> : null}
-              <ChevronsUpDown className="hidden size-3.5 shrink-0 text-muted-foreground md:block" />
-            </>
-          )}
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-56">
-        {work.map((entry) => (
-          <DropdownMenuItem key={entry.team.id} asChild>
-            <Link href={teamHref(slug, entry.team.slug)} title={entry.team.name} className="flex items-center gap-2">
-              <span className={cn("size-1.5 shrink-0 rounded-full", statusDotClass(teamIsWorking(entry, working)))} aria-hidden />
-              <span className="min-w-0 flex-1 truncate">{entry.team.name}</span>
-              {entry.waitingCount > 0 ? <RailCount count={entry.waitingCount} tone="waiting" /> : null}
-              {entry.team.id === shown.team.id ? <Check className="size-4 shrink-0 text-primary" /> : null}
-            </Link>
-          </DropdownMenuItem>
-        ))}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem asChild>
-          <Link href={catalogHref(slug)} className="flex items-center gap-2">
-            <Plus className="size-4 shrink-0" />
-            {t("addTeam")}
-          </Link>
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
   );
 }
 

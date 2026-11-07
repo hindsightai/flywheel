@@ -66,7 +66,7 @@
     "home": "Home",
     "needsYou": "Waiting on you",
     "organizationSettings": "Organization settings",
-    "changeTeam": "Change team. Now showing {name}",
+    "changeTeam": "Change team. Now showing {name} in {organization}.",
     "businessFunctions": "Business functions",
     "addTeam": "Add a team",
     "teamDashboard": "Dashboard",
@@ -87,7 +87,9 @@
     "agentWaiting": "{count, plural, one {1 waits on you} other {# wait on you}}",
     "agentStateWaiting": "{name}, {state}, {waiting}",
     "teamWorking": "An agent works now",
-    "teamIdle": "No agent works now"
+    "teamIdle": "No agent works now",
+    "changeTeamWaiting": "Change team. Now showing {name} in {organization}. {count, plural, one {1 item waits} other {# items wait}} on you.",
+    "teams": "Teams"
   },
   "palette": {
     "open": "Search",
