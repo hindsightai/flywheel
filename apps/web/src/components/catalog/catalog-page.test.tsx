@@ -1,5 +1,6 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { FEATURED_SOLUTION_KEYS } from "@hindsight-os/shared";
 import { company } from "@/test/fixtures";
 import { useRouter } from "@/i18n/navigation";
 import { mockFetch } from "@/test/mock-fetch";
@@ -38,17 +39,72 @@ describe("CatalogPage", () => {
   });
 
   /**
-   * The card says what the solution is and how many agents run it. Nothing else.
+   * The row says what the entry is, what the team measures and how many agents run it. Nothing else.
    *
    * It used to carry a cadence, a monthly output and a deliverable name. Nobody had chosen any of those: how
-   * often the team publishes is the person's call after they build it, so the card no longer asserts it.
+   * often the team publishes is the person's call after they build it, so the row no longer asserts it. The
+   * category is the heading over the rows, so no row repeats it.
    */
-  it("gives the name, the one line, the category and the agent count", async () => {
+  it("gives the name, the one line, what the team measures and the agent count", async () => {
     render();
     const card = await cardNamed("Publish a daily video");
     expect(within(card).getByText("Makes a short video every day and reports how it did.")).toBeInTheDocument();
-    expect(within(card).getByText("Marketing")).toBeInTheDocument();
+    expect(within(card).getByText("Video views · Engaged views")).toBeInTheDocument();
     expect(within(card).getByText("3 agents")).toBeInTheDocument();
+    expect(within(card).queryByText("Marketing")).toBeNull();
+  });
+
+  it("draws no measures line for an entry that reports nothing", async () => {
+    render({ summaries: [summary({ measures: [] })] });
+    const card = await cardNamed("Publish a daily video");
+    expect(within(card).queryByText("Measures")).toBeNull();
+  });
+
+  /** An older server sends no measures. The list still draws. */
+  it("draws a row when the list has no measures field", async () => {
+    const { measures: _measures, ...older } = summary();
+    render({ summaries: [older as ReturnType<typeof summary>] });
+    const card = await cardNamed("Publish a daily video");
+    expect(within(card).queryByText("Measures")).toBeNull();
+  });
+
+  it("puts each entry under a heading for its category", async () => {
+    render();
+    expect(await screen.findByRole("heading", { level: 2, name: "Marketing" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Finance" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Pick the work a team will run." })).toBeInTheDocument();
+  });
+
+  /** The featured entries come first, in a block of their own, and only on the whole catalog. */
+  const featuredSummaries = () => [
+    summary({ key: FEATURED_SOLUTION_KEYS[0]!, name: "Featured one" }),
+    summary({ key: FEATURED_SOLUTION_KEYS[1]!, name: "Featured two" }),
+    invoiceSummary(),
+  ];
+
+  it("shows the featured entries first, and not again in the list", async () => {
+    render({ summaries: featuredSummaries() });
+    const block = (await screen.findByRole("heading", { level: 2, name: "Start with one of these" })).closest("section")!;
+    expect(within(block).getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent)).toEqual(["Featured one", "Featured two"]);
+    expect(screen.getAllByRole("heading", { name: "Featured one" })).toHaveLength(1);
+    expect(screen.queryByRole("heading", { level: 2, name: "Marketing" })).toBeNull();
+  });
+
+  it("shows no featured block with a category on", async () => {
+    globalThis.__hosTestSearch = "category=marketing";
+    render({ summaries: featuredSummaries() });
+    expect(await screen.findByRole("heading", { level: 2, name: "Marketing" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Start with one of these" })).toBeNull();
+  });
+
+  it("reads the search from the URL and writes it back", async () => {
+    globalThis.__hosTestSearch = "q=money";
+    render();
+    expect(await screen.findByRole("heading", { name: "Collect the money" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Publish a daily video" })).toBeNull();
+    expect(screen.getByRole("searchbox")).toHaveValue("money");
+    await userEvent.type(screen.getByRole("searchbox"), "s");
+    expect(useRouter().replace).toHaveBeenLastCalledWith("/catalog/acme?q=moneys", { scroll: false });
   });
 
   it("claims no cadence and no monthly output", async () => {
@@ -83,14 +139,15 @@ describe("CatalogPage", () => {
       startingWork: { asks: [{ key: "first-task", title: "What do you want this team to do first?", detail: "", ask: { verb: "do", instruction: "Say it.", confirmLabel: "Give the team this task", inWords: true }, blocks: true }], connections: [], begins: [] },
     });
 
-  it("draws the card for any work as every other card is drawn", async () => {
-    render({ summaries: [summary(), blankSummary()], solutions: [videoSolution(), blankSolution()] });
+  /** "Build your own" is one quiet row after the list, with its own heading. */
+  it("draws the entry for any work as one row at the end", async () => {
+    render({ summaries: [blankSummary(), summary()], solutions: [videoSolution(), blankSolution()] });
     const card = await cardNamed("Build your own");
-    const other = await cardNamed("Publish a daily video");
-    expect(card.className).toBe(other.className);
+    expect(screen.getByRole("heading", { level: 2, name: "Build your own" })).toBeInTheDocument();
+    const cards = screen.getAllByTestId("solution-card");
+    expect(cards.at(-1)).toBe(card);
+    expect(within(card).getByRole("link", { name: "Build your own" })).toHaveAttribute("href", "/catalog/acme/start-from-nothing");
     expect(within(card).queryByText(/What do you want this team to do first\?/)).not.toBeInTheDocument();
-    expect(within(card).queryByText("A payment or a paid plan")).not.toBeInTheDocument();
-    expect(within(card).getByText("1 agent")).toBeInTheDocument();
   });
 
   it("shows the card for any work under every category", async () => {
@@ -158,7 +215,7 @@ describe("CatalogPage", () => {
     await userEvent.type(screen.getByRole("searchbox"), "zzz");
     expect(screen.getByText("Nothing matches zzz.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Clear search" })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "See every solution" }));
+    await userEvent.click(screen.getByRole("button", { name: "See every entry" }));
     expect(screen.getByRole("searchbox")).toHaveValue("");
     expect(useRouter().push).toHaveBeenCalledWith("/catalog/acme");
   });
@@ -169,7 +226,7 @@ describe("CatalogPage", () => {
     render();
     expect(await screen.findByText("Nothing in this category yet.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Clear search" })).toBeNull();
-    expect(screen.getByRole("button", { name: "See every solution" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "See every entry" })).toBeInTheDocument();
   });
 
   it("clears only the box on Clear search", async () => {
@@ -184,6 +241,6 @@ describe("CatalogPage", () => {
 
   it("says the catalog is empty when the route returns nothing", async () => {
     render({ summaries: [], solutions: [] });
-    expect(await screen.findByText("The catalog has no solution yet")).toBeInTheDocument();
+    expect(await screen.findByText("The catalog has no entry yet")).toBeInTheDocument();
   });
 });

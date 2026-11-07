@@ -23,6 +23,7 @@ export const summary = (overrides: Partial<SolutionSummary> = {}): SolutionSumma
   behavesLike: "artifact",
   roleCount: 3,
   routineCount: 1,
+  measures: ["Video views", "Engaged views"],
   ...overrides,
 });
 
@@ -86,7 +87,7 @@ export const invoiceSolution = (overrides: Partial<Solution> = {}): Solution =>
   });
 
 export const invoiceSummary = (): SolutionSummary =>
-  summary({ key: "collect-the-money", name: "Collect the money", oneLine: "Chases every closed deal until the money arrives.", category: "finance", behavesLike: "case", roleCount: 2 });
+  summary({ key: "collect-the-money", name: "Collect the money", oneLine: "Chases every closed deal until the money arrives.", category: "finance", behavesLike: "case", roleCount: 2, measures: ["Days from close to cash"] });
 
 export const runningFunction = (overrides: Partial<BusinessFunction> = {}): BusinessFunction =>
   ({

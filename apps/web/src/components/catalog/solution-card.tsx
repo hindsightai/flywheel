@@ -1,134 +1,106 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import {
-  ArrowRight,
-  BarChart3,
-  Book,
-  CalendarDays,
-  ClipboardList,
-  Eye,
-  FileText,
-  LifeBuoy,
-  Mail,
-  Megaphone,
-  Plus,
-  Receipt,
-  Search,
-  Send,
-  Share2,
-  Sparkles,
-  UserCheck,
-  Users,
-  Video,
-  Wallet,
-  Zap,
-  type LucideIcon,
-} from "lucide-react";
-import { type BusinessFunction, type SolutionCategory, type SolutionSummary } from "@hindsight-os/shared";
+import { type SolutionSummary } from "@hindsight-os/shared";
 import { cn } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
-import { useSolution } from "@/lib/api/solutions";
 
-/** One solution, inside the organization that would build it. */
+/** One entry, inside the organization that would build it. */
 export const solutionHref = (organizationSlug: string, key: string): string => `/catalog/${organizationSlug}/${key}`;
 
 /**
- * The colour that stands for a part of the company.
+ * The link that makes a whole row or card the control.
  *
- * One identity colour per category, from the chart tokens: the colour is the category's identity, which is the
- * one use `DESIGN.md` admits beyond the semantic set. It washes the card's top corner and tints the mark.
+ * Its box stretches over the row, so a click anywhere opens the entry. The focus ring is drawn on that box, so a
+ * keyboard user sees the whole row as the focused control.
  */
-const LOOK: Record<SolutionCategory, { wash: string; tint: string; ink: string; icon: LucideIcon }> = {
-  marketing: { wash: "bg-chart-1/[0.07]", tint: "bg-chart-1/10", ink: "text-chart-1", icon: Megaphone },
-  sales: { wash: "bg-chart-4/[0.07]", tint: "bg-chart-4/10", ink: "text-chart-4", icon: BarChart3 },
-  support: { wash: "bg-chart-2/[0.07]", tint: "bg-chart-2/10", ink: "text-chart-2", icon: LifeBuoy },
-  finance: { wash: "bg-chart-3/[0.07]", tint: "bg-chart-3/10", ink: "text-chart-3", icon: Wallet },
-  people: { wash: "bg-chart-5/[0.07]", tint: "bg-chart-5/10", ink: "text-chart-5", icon: Users },
-  research: { wash: "bg-chart-6/[0.07]", tint: "bg-chart-6/10", ink: "text-chart-6", icon: Search },
-  // The card for any work is drawn as every other card, in the primary colour.
-  general: { wash: "bg-primary/[0.07]", tint: "bg-primary/10", ink: "text-primary", icon: Plus },
-};
+const STRETCHED_LINK =
+  "after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring";
 
-/** The mark a solution names. One per solution, so six marketing cards are six different cards. */
-const MARKS: Record<string, LucideIcon> = {
-  video: Video,
-  search: Search,
-  "file-text": FileText,
-  sparkles: Sparkles,
-  zap: Zap,
-  calendar: CalendarDays,
-  share: Share2,
-  send: Send,
-  mail: Mail,
-  "life-buoy": LifeBuoy,
-  book: Book,
-  receipt: Receipt,
-  wallet: Wallet,
-  clipboard: ClipboardList,
-  "user-check": UserCheck,
-  "bar-chart": BarChart3,
-  eye: Eye,
-  plus: Plus,
-};
-
-/**
- * One card in the catalog.
- *
- * The category washes the top corner behind the mark. Then the name, the one line, and what it takes to run:
- * how many agents and on what cadence. A solution that runs in this organization says so, with a link to its team.
- */
-export function SolutionCard({ summary, organizationSlug, runningTeamHref = null }: { summary: SolutionSummary; organizationSlug: string; runningTeamHref?: string | null }) {
+/** What the team measures, from the entry's reports. An entry that reports nothing draws no line. */
+function Measures({ names, className }: { names: readonly string[] | undefined; className?: string }) {
   const t = useTranslations("catalog");
-  const solution = useSolution(summary.key).data;
-  const look = LOOK[summary.category];
-  // The solution's own mark, else the category's. A name nothing draws falls back rather than drawing nothing.
-  const Mark = (solution?.identity.icon ? MARKS[solution.identity.icon] : undefined) ?? look.icon;
-
+  if (!names || names.length === 0) return null;
   return (
-    <article
-      data-testid="solution-card"
-      className="group relative flex flex-col overflow-hidden rounded-lg border border-border bg-card shadow-sm transition-all duration-150 hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-md"
-    >
-      {/* The category, washed into the corner behind the mark. */}
-      <span className={cn("pointer-events-none absolute -left-10 -top-16 size-44 rounded-full", look.wash)} aria-hidden />
-
-      <div className="relative flex flex-1 flex-col p-6">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-[10px]", look.tint, look.ink)}>
-              <Mark className="size-[19px]" aria-hidden />
-            </span>
-            <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">{t(`category.${summary.category}`)}</span>
-          </div>
-          {/* The way in. It fills on hover, so the whole card reads as one control. */}
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-background text-muted-foreground transition-colors group-hover:border-primary group-hover:bg-primary group-hover:text-primary-foreground">
-            <ArrowRight className="size-4" aria-hidden />
-          </span>
-        </div>
-
-        <h3 className="mt-7 text-[19px] font-semibold leading-[1.25] tracking-[-0.02em] text-foreground">
-          <Link href={solutionHref(organizationSlug, summary.key)} className="after:absolute after:inset-0 focus-visible:outline-none">
-            {summary.name}
-          </Link>
-        </h3>
-        <p className="mt-2 text-[13.5px] leading-[1.55] text-muted-foreground">{summary.oneLine}</p>
-
-        <div className="mt-auto flex flex-wrap items-center gap-x-5 gap-y-1.5 pt-6 text-[12.5px] text-muted-foreground">
-          <span className="flex items-center gap-1.5">
-            <Users className="size-3.5" aria-hidden />
-            {t("agents", { count: summary.roleCount })}
-          </span>
-          {runningTeamHref ? (
-            // Above the card's own link, so a click here opens the team and not the solution.
-            <Link href={runningTeamHref} className="relative z-10 rounded-md bg-success/10 px-2 py-0.5 text-[12px] font-medium text-success-text hover:underline">
-              {t("runningHere")}
-            </Link>
-          ) : null}
-        </div>
-
-      </div>
-    </article>
+    <p className={cn("text-sm text-foreground", className)}>
+      <span className="text-muted-foreground">{t("measures")} </span>
+      {names.join(" · ")}
+    </p>
   );
 }
 
+/** The agent count, and "Running here" with a link to the team when the organization runs the entry. */
+function Facts({ summary, runningTeamHref, className }: { summary: SolutionSummary; runningTeamHref: string | null; className?: string }) {
+  const t = useTranslations("catalog");
+  return (
+    <div className={cn("flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground", className)}>
+      <span className="tabular-nums">{t("agents", { count: summary.roleCount })}</span>
+      {runningTeamHref ? (
+        // Above the row's own link, so a click here opens the team and not the entry.
+        <Link
+          href={runningTeamHref}
+          className="relative z-10 inline-flex min-h-11 items-center font-medium text-success-text underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:min-h-0"
+        >
+          {t("runningHere")}
+        </Link>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * One featured entry: the name, the one line, what the team measures, and the facts.
+ *
+ * On a wide screen the block is six columns: the first two entries take half a row each, the next three a third
+ * each. A last entry left alone in a two-column row takes the whole row.
+ */
+export function FeaturedEntry({ summary, organizationSlug, runningTeamHref = null, position, count }: { summary: SolutionSummary; organizationSlug: string; runningTeamHref?: string | null; position: number; count: number }) {
+  const alone = count % 2 === 1 && position === count - 1;
+  return (
+    <li
+      data-testid="solution-card"
+      className={cn("relative flex flex-col gap-3 bg-card p-6 transition-colors hover:bg-accent/40", position < 2 ? "lg:col-span-3" : "lg:col-span-2", alone ? "sm:col-span-2" : null)}
+    >
+      <h3 className="text-xl font-semibold tracking-tight text-balance text-foreground">
+        <Link href={solutionHref(organizationSlug, summary.key)} className={STRETCHED_LINK}>
+          {summary.name}
+        </Link>
+      </h3>
+      <p className="max-w-[48ch] text-sm leading-relaxed text-muted-foreground">{summary.oneLine}</p>
+      <Measures names={summary.measures} className="mt-auto pt-3" />
+      <Facts summary={summary} runningTeamHref={runningTeamHref} />
+    </li>
+  );
+}
+
+/** One entry in the list: one row, with the name and one line, what the team measures, and the facts. */
+export function EntryRow({ summary, organizationSlug, runningTeamHref = null }: { summary: SolutionSummary; organizationSlug: string; runningTeamHref?: string | null }) {
+  return (
+    <li data-testid="solution-card" className="relative grid gap-x-8 gap-y-2 px-5 py-4 transition-colors hover:bg-accent/40 md:grid-cols-[minmax(0,5fr)_minmax(0,4fr)_auto] md:items-baseline">
+      <div className="min-w-0">
+        <h3 className="text-base font-medium text-foreground">
+          <Link href={solutionHref(organizationSlug, summary.key)} className={STRETCHED_LINK}>
+            {summary.name}
+          </Link>
+        </h3>
+        <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{summary.oneLine}</p>
+      </div>
+      <Measures names={summary.measures} />
+      <Facts summary={summary} runningTeamHref={runningTeamHref} className="md:justify-end" />
+    </li>
+  );
+}
+
+/** "Build your own": one quiet row after the list, with its own heading. */
+export function BuildYourOwnRow({ summary, organizationSlug }: { summary: SolutionSummary; organizationSlug: string }) {
+  return (
+    <section data-testid="solution-card" className="relative rounded-lg border border-dashed border-border px-5 py-4 transition-colors hover:bg-accent/40">
+      <h2 className="text-base font-medium text-foreground">
+        <Link href={solutionHref(organizationSlug, summary.key)} className={STRETCHED_LINK}>
+          {summary.name}
+        </Link>
+      </h2>
+      <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{summary.oneLine}</p>
+    </section>
+  );
+}

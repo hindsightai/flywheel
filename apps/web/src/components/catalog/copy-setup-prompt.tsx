@@ -20,7 +20,7 @@ export function CopySetupPrompt() {
   const sentence = prompt.data ? t("sentence", { url: prompt.data.setupUrl }) : null;
   return (
     <>
-      <Button variant="outline" size="sm" disabled={sentence === null} onClick={() => setOpen(true)}>
+      <Button variant="outline" className="h-11 sm:h-9" disabled={sentence === null} onClick={() => setOpen(true)}>
         {t("open")}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
@@ -29,7 +29,7 @@ export function CopySetupPrompt() {
             <DialogTitle>{t("title")}</DialogTitle>
             <DialogDescription>{t("detail")}</DialogDescription>
           </DialogHeader>
-          <pre className="select-all whitespace-pre-wrap rounded-md border border-border bg-muted px-3 py-2 font-mono text-[12.5px] leading-[1.5] text-foreground">{sentence}</pre>
+          <pre className="select-all whitespace-pre-wrap rounded-md border border-border bg-muted px-3 py-2 font-mono text-xs leading-normal text-foreground">{sentence}</pre>
           <DialogFooter>
             <Button
               onClick={() => {
