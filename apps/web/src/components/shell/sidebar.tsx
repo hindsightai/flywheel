@@ -1,16 +1,19 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { Search } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { cn } from "@hindsight-os/ui";
 import { Link, usePathname } from "@/i18n/navigation";
 import { setPaletteOpen } from "@/lib/palette-store";
 import { useWaiting } from "@/lib/api/teams";
+import { useLiveRuns } from "@/lib/api/runs";
+import { readLastTeam } from "@/lib/last-team";
+import { readRailOrigin, rememberRailOrigin } from "@/lib/rail-origin";
 import { useWorkProduct, useWorkProducts } from "@/lib/api/work-products";
 import { isPublishedWork, useTeamWork, waitingOnPerson } from "@/lib/team-work";
 import { useCompanyMaybe } from "@/components/company-context";
-import { companyHref, RAIL_ITEMS, teamOfPath, type NavItem } from "@/components/nav-items";
+import { companyHref, functionHref, RAIL_ITEMS, TEAM_ITEMS, teamHref, teamOfPath, type NavItem } from "@/components/nav-items";
 import { RailSeparator, TeamRail } from "@/components/shell/team-rail";
 import { RunningSignal } from "@/components/running-signal";
 import { SidebarAccount } from "@/components/shell/sidebar-account";
@@ -31,7 +34,10 @@ export function Sidebar({ slug, runningCount = 0 }: { slug: string; runningCount
   const pathname = usePathname();
   const { collapsed } = useShell();
   const company = useCompanyMaybe();
-  const { work, isPending: teamsLoading } = useTeamWork(company?.id ?? "");
+  const { work, tasks, isPending: teamsLoading } = useTeamWork(company?.id ?? "");
+  // The agents that work now. The team dot and the agent rows read the same set, so they agree.
+  const live = useLiveRuns(company?.id ?? "", { enabled: company !== null });
+  const working = useMemo(() => new Set((live.data?.items ?? []).filter((item) => item.run.status === "running").map((item) => item.agent.id)), [live.data]);
   // What the person owes, counted from the list the Waiting on you row opens. The two can never disagree.
   const queue = useWaiting(company?.id ?? "");
   const needsYou = waitingOnPerson(queue.data, { kind: "organization" }).count;
@@ -44,10 +50,11 @@ export function Sidebar({ slug, runningCount = 0 }: { slug: string; runningCount
   const publishedCounts = useMemo(() => countByTeam((sentOut.data?.items ?? []).filter(isPublishedWork), teamOfFunction), [sentOut.data, teamOfFunction]);
 
   // The team the path is inside. A function page names its function, and the rail shows the team that holds it. A work
-  // product page names its work product, whose function names the team.
+  // product page names its work product, and a task page names its task. The function of each names the team.
   const place = teamOfPath(slug, pathname);
   const workProductId = place !== null && "workProductId" in place ? place.workProductId : "";
   const workProduct = useWorkProduct(company?.id ?? "", workProductId);
+  const teamOfFunctionId = (functionId: string | null | undefined) => (functionId ? (work.find((candidate) => candidate.functions.some((fn) => fn.id === functionId))?.team.slug ?? null) : null);
   const teamSlug =
     place === null
       ? null
@@ -55,16 +62,37 @@ export function Sidebar({ slug, runningCount = 0 }: { slug: string; runningCount
         ? place.teamSlug
         : "functionSlug" in place
           ? (work.find((candidate) => candidate.functions.some((fn) => fn.slug === place.functionSlug))?.team.slug ?? null)
-          : (work.find((candidate) => candidate.functions.some((fn) => fn.id === workProduct.data?.function.id))?.team.slug ?? null);
+          : "taskIdentifier" in place
+            ? teamOfFunctionId(tasks.find((task) => task.identifier === place.taskIdentifier)?.businessFunctionId)
+            : teamOfFunctionId(workProduct.data?.function.id);
+  // On a page outside a team, the rail shows the last team the person was inside. If that team is gone, it shows the first.
+  const last = teamSlug === null ? readLastTeam(slug) : null;
+  const shown = work.find((entry) => entry.team.slug === (teamSlug ?? last)) ?? work[0] ?? null;
+
+  // A task page or a work product page sits under no row. The rail marks the row the person came from, when the
+  // rail shows it, and the team's Work row otherwise.
+  const detail = place !== null && ("taskIdentifier" in place || "workProductId" in place);
+  useEffect(() => {
+    if (!detail) rememberRailOrigin(slug, pathname);
+  }, [detail, slug, pathname]);
+  const locationHref = useMemo(() => {
+    if (!detail || shown === null) return null;
+    const origin = readRailOrigin(slug);
+    const exact = [companyHref(slug, "waiting"), ...TEAM_ITEMS.map((item) => teamHref(slug, shown.team.slug, item.segment))];
+    const functions = shown.functions.map((fn) => functionHref(slug, fn.slug));
+    const fromOrigin = origin === null ? undefined : (exact.find((href) => href === origin) ?? functions.find((href) => origin === href || origin.startsWith(`${href}/`)));
+    return fromOrigin ?? teamHref(slug, shown.team.slug, "work");
+  }, [detail, shown, slug]);
 
   const renderItem = (item: NavItem) => {
     const href = companyHref(slug, item.segment);
-    const active = pathname === href || (item.segment !== "" && pathname.startsWith(`${href}/`));
+    const page = pathname === href || (item.segment !== "" && pathname.startsWith(`${href}/`));
+    const location = !page && href === locationHref;
     const Icon = item.icon;
     const label = t(item.id);
     return (
       <li key={item.id}>
-        <Link href={href} aria-current={active ? "page" : undefined} title={label} className={navRowClass(active, collapsed)}>
+        <Link href={href} aria-current={page ? "page" : location ? "location" : undefined} title={label} className={navRowClass(page || location, collapsed)}>
           <Icon className="size-4 shrink-0" />
           {collapsed ? null : <span className="hidden min-w-0 flex-1 truncate md:block">{label}</span>}
           {!collapsed && item.id === "needsYou" && needsYou > 0 ? (
@@ -98,7 +126,18 @@ export function Sidebar({ slug, runningCount = 0 }: { slug: string; runningCount
         {company ? (
           <>
             <RailSeparator />
-            <TeamRail slug={slug} work={work} current={teamSlug} collapsed={collapsed} loading={teamsLoading} workCounts={workCounts} publishedCounts={publishedCounts} />
+            <TeamRail
+              slug={slug}
+              work={work}
+              shown={shown}
+              current={teamSlug}
+              collapsed={collapsed}
+              loading={teamsLoading}
+              working={working}
+              locationHref={locationHref}
+              workCounts={workCounts}
+              publishedCounts={publishedCounts}
+            />
           </>
         ) : null}
         <div className="flex-1" />

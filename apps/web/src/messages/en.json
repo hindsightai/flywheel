@@ -79,10 +79,15 @@
     "teamSettings": "Team settings",
     "teamAgents": "Agents",
     "agentState": "{name}, {state}",
-    "workingNow": "working now",
+    "workingNow": "working",
     "idle": "idle",
     "agentNeedsHelp": "needs help",
-    "agentNeedsApproval": "approval"
+    "agentNeedsApproval": "approval",
+    "countItems": "{count, plural, one {1 item} other {# items}}",
+    "agentWaiting": "{count, plural, one {1 waits on you} other {# wait on you}}",
+    "agentStateWaiting": "{name}, {state}, {waiting}",
+    "teamWorking": "An agent works now",
+    "teamIdle": "No agent works now"
   },
   "palette": {
     "open": "Search",

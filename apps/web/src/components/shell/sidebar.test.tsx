@@ -5,7 +5,7 @@ import { mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { rememberRecentTask, resetRecentTasksCache } from "@/lib/recent-tasks";
 import { usePaletteOpen } from "@/lib/palette-store";
-import { businessFunction, oneOfEach, sreFunction, team, teamRoutes, withTrait } from "@/components/teams/test-fixtures";
+import { businessFunction, deliverable, oneOfEach, sreFunction, team, teamRoutes, waitingGroup, waitingQuestion, withTrait } from "@/components/teams/test-fixtures";
 import { workProductDetail, workProductIds, workProductItem } from "@/components/work-products/test-fixtures";
 import { ShellProvider } from "./shell-context";
 import { Sidebar } from "./sidebar";
@@ -59,14 +59,14 @@ describe("Sidebar, the top-level menu", () => {
 
   it("marks the team's lead in the rail, and in the row's accessible name", async () => {
     renderSidebar("/c/acme/overview", { teams: [team({ leadAgentId: ids.cmo })] });
-    expect(await within(nav()).findByRole("link", { name: "Casey Morgan, lead, idle" })).toHaveTextContent("Lead");
+    expect(await within(nav()).findByRole("link", { name: /^Casey Morgan, lead, idle/ })).toHaveTextContent("Lead");
   });
 
   it("draws Search, Home, Waiting on you, the team dropdown, then the team's rows, in that order", async () => {
     renderSidebar("/c/acme/overview");
     expect(await screen.findByText("Acme Video")).toBeInTheDocument();
     expect(await within(nav()).findByRole("button", { name: changeTeam("Video Production") })).toBeInTheDocument();
-    await within(nav()).findByRole("link", { name: "Casey Morgan, idle" });
+    await within(nav()).findByRole("link", { name: /^Casey Morgan, idle/ });
     const links = within(nav()).getAllByRole("link").map((link) => link.getAttribute("href"));
     expect(links).toEqual([
       "/c/acme/overview",
@@ -192,6 +192,76 @@ describe("Sidebar, the top-level menu", () => {
     expect(within(nav()).getByRole("button", { name: "Search" })).toBeInTheDocument();
     expect(within(nav()).queryByText("Agents")).toBeNull();
     expect(nav().parentElement).toHaveClass("w-14");
+  });
+});
+
+describe("Sidebar, what needs the person", () => {
+  beforeEach(() => {
+    resetRecentTasksCache();
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+  });
+
+  const otherTeam = team({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f99", name: "Support", slug: "support", agentIds: [] });
+
+  it("counts what waits on each team beside the team's name and in the team menu", async () => {
+    renderSidebar("/c/acme/teams/video-production", { teams: [team(), otherTeam], groups: [waitingGroup()] });
+    const trigger = await within(nav()).findByRole("button", { name: /Change team/ });
+    await waitFor(() => expect(within(trigger).getByText("1").parentElement).toHaveClass("text-warning-text"));
+    await userEvent.setup().click(trigger);
+    const items = await screen.findAllByRole("menuitem");
+    expect(items[0]).toHaveTextContent(/Video Production.*1/);
+    expect(items[0]).toHaveAccessibleName(/Video Production.*1 item/);
+    // Nothing waits on Support, so its item carries no count.
+    expect(items[1]).not.toHaveTextContent(/\d/);
+  });
+
+  it("marks a team working only while one of its agents has a running run", async () => {
+    renderSidebar("/c/acme/teams/video-production", { teams: [team()], functions: [businessFunction({ status: "running" })] });
+    const trigger = await within(nav()).findByRole("button", { name: /Change team/ });
+    await waitFor(() => expect(trigger.querySelector("[aria-hidden].rounded-full")).not.toBeNull());
+    // The function runs, but no agent works now, so the dot is grey and agrees with the agent rows.
+    expect(trigger.querySelector("[aria-hidden].rounded-full")).not.toHaveClass("bg-success");
+  });
+
+  it("marks the team green while one of its agents works now", async () => {
+    mockFetch(routes({}, { items: [liveRunItem({ agent: { id: ids.cmo, name: "Casey Morgan", slug: "cmo" } })] }));
+    globalThis.__hosTestPathname = "/c/acme/teams/video-production";
+    renderWithProviders(
+      <ShellProvider>
+        <Sidebar slug="acme" />
+      </ShellProvider>,
+      { company: company() },
+    );
+    const trigger = await within(nav()).findByRole("button", { name: /Change team/ });
+    await waitFor(() => expect(trigger.querySelector("[aria-hidden].rounded-full")).toHaveClass("bg-success"));
+  });
+
+  it("shows the task's own team on a task page, and marks its Work row", async () => {
+    window.localStorage.setItem("hos-last-team:acme", "support");
+    renderSidebar("/c/acme/tasks/MEDA-387", { teams: [otherTeam, team()], tasks: [deliverable()] });
+    expect(await within(nav()).findByRole("button", { name: changeTeam("Video Production") })).toBeInTheDocument();
+    expect(within(nav()).getByRole("link", { name: /^Work/ })).toHaveAttribute("aria-current", "location");
+  });
+
+  it("marks the row the person came from on a task page", async () => {
+    window.sessionStorage.setItem("hos-rail-origin:acme", "/c/acme/teams/video-production/board");
+    renderSidebar("/c/acme/review/MEDA-387", { tasks: [deliverable()] });
+    const board = await within(nav()).findByRole("link", { name: /Task Board/ });
+    await waitFor(() => expect(board).toHaveAttribute("aria-current", "location"));
+    expect(within(nav()).getByRole("link", { name: /^Work/ })).not.toHaveAttribute("aria-current");
+  });
+
+  it("marks Waiting on you when the person opened the task from it", async () => {
+    window.sessionStorage.setItem("hos-rail-origin:acme", "/c/acme/waiting");
+    renderSidebar("/c/acme/tasks/MEDA-387", { tasks: [deliverable()] });
+    await waitFor(() => expect(within(nav()).getByRole("link", { name: /Waiting on you/ })).toHaveAttribute("aria-current", "location"));
+  });
+
+  it("remembers the rail row of the page as the origin", async () => {
+    renderSidebar("/c/acme/teams/video-production/board");
+    await within(nav()).findByRole("link", { name: /Task Board/ });
+    expect(window.sessionStorage.getItem("hos-rail-origin:acme")).toBe("/c/acme/teams/video-production/board");
   });
 });
 
@@ -376,14 +446,17 @@ describe("Sidebar, the team's agents", () => {
 
   it("marks an agent with a running run as working", async () => {
     member({}, undefined, { items: [liveRunItem({ agent: { id: ids.cmo, name: "Casey Morgan", slug: "cmo" } })] });
-    const row = await within(nav()).findByRole("link", { name: "Casey Morgan, working now" });
+    const row = await within(nav()).findByRole("link", { name: /^Casey Morgan, working/ });
     expect(row.querySelector("[aria-hidden]")).toHaveClass("bg-success");
+    expect(row).toHaveTextContent("working");
   });
 
   it("marks every other active agent as idle", async () => {
     member({});
-    const row = await within(nav()).findByRole("link", { name: "Casey Morgan, idle" });
+    const row = await within(nav()).findByRole("link", { name: /^Casey Morgan, idle/ });
     expect(row.querySelector("[aria-hidden]")).not.toHaveClass("bg-success");
+    // The word carries the state. The dot is a second signal.
+    expect(row).toHaveTextContent("idle");
   });
 
   it("says paused for a paused agent", async () => {
@@ -393,7 +466,29 @@ describe("Sidebar, the team's agents", () => {
 
   it("says needs help for an agent that stopped on an error", async () => {
     member({ runtime: { pausedAt: null, lastError: "The harness exited.", blockedReason: null, lastRunAt: null, nextCheckInAt: null, runningRuns: 0 } } as Parameters<typeof agent>[0]);
-    expect(await within(nav()).findByRole("link", { name: /Casey Morgan/ })).toHaveTextContent("needs help");
+    const row = await within(nav()).findByRole("link", { name: /Casey Morgan/ });
+    expect(row).toHaveTextContent("needs help");
+    expect(within(row).getByText("needs help")).toHaveClass("text-warning-text");
+    expect(row.querySelector("[aria-hidden].rounded-full")).toHaveClass("bg-warning");
+  });
+
+  it("says approval in the warning colour for an agent that waits for approval", async () => {
+    member({ status: "pending_approval" });
+    const row = await within(nav()).findByRole("link", { name: /Casey Morgan/ });
+    expect(within(row).getByText("approval")).toHaveClass("text-warning-text");
+  });
+
+  it("puts an amber count on an agent that has something waiting on the person", async () => {
+    mockFetch(routes({ agents: [agent()], groups: [waitingGroup({ questions: [waitingQuestion(), waitingQuestion({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9b72" })] })] }));
+    globalThis.__hosTestPathname = "/c/acme/teams/video-production";
+    renderWithProviders(
+      <ShellProvider>
+        <Sidebar slug="acme" />
+      </ShellProvider>,
+      { company: company() },
+    );
+    const row = await within(nav()).findByRole("link", { name: "Casey Morgan, idle, 2 wait on you" });
+    expect(within(row).getByText("2").parentElement).toHaveClass("text-warning-text");
   });
 
   it("leaves a retired agent out", async () => {
@@ -404,6 +499,6 @@ describe("Sidebar, the team's agents", () => {
 
   it("marks the agent's row on its pages, which stay inside the team", async () => {
     member({}, `/c/acme/teams/video-production/agents/${ids.cmo}/overview`);
-    expect(await within(nav()).findByRole("link", { name: "Casey Morgan, idle" })).toHaveAttribute("aria-current", "page");
+    expect(await within(nav()).findByRole("link", { name: /^Casey Morgan, idle/ })).toHaveAttribute("aria-current", "page");
   });
 });
