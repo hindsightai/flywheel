@@ -1,32 +1,34 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import type {
-  BusinessFunction,
-  FunctionProgress,
-  ProgressMeasure,
-} from "@hindsight-os/shared";
-import { SectionLabel, cn } from "@hindsight-os/ui";
-import { progressQuery, useProgress } from "@/lib/api/business-functions";
+import { betterOf, PUBLISHED_COUNT_KEYS, type BusinessFunction, type MeasureBetter, type OverviewMeasure, type ProgressMeasure } from "@hindsight-os/shared";
+import { SectionLabel, Skeleton, cn } from "@hindsight-os/ui";
+import { progressQuery } from "@/lib/api/business-functions";
 import { useApiErrorMessage } from "@/lib/api/errors";
-import { formatDate, formatMeasureValue } from "@/lib/format";
-import { useBetter } from "@/lib/measure-better";
+import { useSolutionsByKey } from "@/lib/api/solutions";
+import { formatDate, formatDay, formatMeasureValue, formatMonthDay } from "@/lib/format";
+import { isBetter } from "@/lib/measure-better";
 import { useCompany } from "@/components/company-context";
 
 /*
- * The chart geometry, in viewBox units. The mock (`steady-state.html`, "Is this team getting better?") draws
- * 720 by 212: the day labels sit below the plot.
+ * The chart geometry. One viewBox unit is one pixel: the chart reads its own width, so its labels stay 11px on a
+ * phone and on a wide screen. The mock (`steady-state.html`, "Is this team getting better?") draws 720 by 212: the
+ * day labels sit below the plot. 720 is the width before the chart reads its own.
  */
 const W = 720;
 const H = 212;
 const LEFT = 50;
-const RIGHT = 700;
+/** The space right of the plot, so the last day label fits. */
+const RIGHT_GAP = 20;
 const TOP = 30;
 const BOTTOM = 180;
-/** About six day labels on the axis, whatever the window. */
+/** About six day labels on the axis, or three on a narrow chart. */
 const AXIS_LABELS = 6;
+const NARROW_AXIS_LABELS = 3;
+/** Below this width the axis carries three day labels. */
+const NARROW = 480;
 
 /** A short day for the axis: "17 Oct". */
 const shortDay = (day: string) =>
@@ -78,212 +80,239 @@ export function axisOf(values: readonly number[]): {
   return { low, high: ticks.at(-1)!, ticks };
 }
 
-/** True when no measure of the function has a reading in the window. */
-const hasNoReadings = (progress: FunctionProgress) =>
-  progress.measures.every((measure) =>
-    measure.points.every((point) => point.readings === 0),
-  );
+/** One measure of one function, with what the panel says about it. */
+export interface MeasureItem {
+  fn: BusinessFunction;
+  measure: ProgressMeasure;
+  /** The newest value, with its day in words. Null while nothing read the measure. */
+  latest: { value: number; readOn: string; firstOn: string } | null;
+  /** The value before `latest`. Null when there is one reading or none. */
+  previous: number | null;
+  /** True when the value is the published count of the function, and no reading is behind it. */
+  counted: boolean;
+  better: MeasureBetter;
+}
 
-/** True when a measure of the function has two readings or more in the window: enough to draw a line. */
-export const hasChart = (progress: FunctionProgress): boolean =>
-  progress.measures.some((measure) => measure.points.filter((point) => point.value !== null).length >= 2);
+/**
+ * Every measure of the team, one item each, in the order of the functions and then of the server.
+ *
+ * The values come from the progress of each function: the newest day with a value and the day before it. The
+ * main measure takes the overview's two readings, so this panel and the organization overview name the same
+ * number. A published count with no reading shows the count of published work, as the function page does.
+ */
+export function measureItems(
+  functions: readonly BusinessFunction[],
+  progress: readonly ({ measures: ProgressMeasure[] } | undefined)[],
+  main: OverviewMeasure | null,
+  published: ReadonlyMap<string, number>,
+  betterOfMeasure: (fn: BusinessFunction, key: string) => MeasureBetter,
+): MeasureItem[] {
+  return functions.flatMap((fn, index) =>
+    (progress[index]?.measures ?? []).map((measure): MeasureItem => {
+      const valued = measure.points.filter((point) => point.value !== null);
+      const last = valued.at(-1);
+      const before = valued.at(-2);
+      const better = betterOfMeasure(fn, measure.key);
+      if (main && main.id === measure.measureId && main.latest) {
+        return {
+          fn,
+          measure,
+          latest: { value: main.latest.value, readOn: formatDay(main.latest.readAt), firstOn: formatMonthDay(main.latest.readAt) },
+          previous: main.previous?.value ?? null,
+          counted: false,
+          better,
+        };
+      }
+      if (last) {
+        return { fn, measure, latest: { value: last.value!, readOn: formatDate(last.day), firstOn: shortDay(last.day) }, previous: before?.value ?? null, counted: false, better };
+      }
+      const count = published.get(fn.id);
+      if (count !== undefined && count > 0 && PUBLISHED_COUNT_KEYS.includes(measure.key)) {
+        return { fn, measure, latest: { value: count, readOn: "", firstOn: "" }, previous: null, counted: true, better };
+      }
+      return { fn, measure, latest: null, previous: null, counted: false, better };
+    }),
+  );
+}
+
+/** The verdict of an item: true when better, false when worse, null when there is nothing to compare. */
+const verdictOf = (item: MeasureItem): boolean | null =>
+  item.latest && item.previous !== null && !item.counted ? isBetter(item.better, item.latest.value, item.previous) : null;
 
 /**
  * UX spec section 5.9 block 3: "Is this team getting better?"
  *
- * One chart per measure. The person picks the measure and the function with the pills. Task 9: the chart draws
- * no change markers, because the changes are internal records. The x axis starts at the first reading.
+ * One panel. The main measure leads in large figures: the latest value, the change from the value before, and
+ * Better or Worse. The chart of that measure is under it. The other measures of the team sit in one row under the
+ * chart, each with its value and its verdict. A press on one puts it in the large figures and on the chart.
  *
- * The section shows only when a function has a line to draw. A new team has no readings, and a box that says
- * so tells the person nothing. A function with nothing to draw gets no pill.
- *
- * `main` is the team's main measure, which the dashboard names in one line above. The chart opens on it.
+ * `main` is the team's main measure, which the organization overview shows. The panel opens on it.
+ * `published` is the count of published work of each function, by function id.
  */
 export function TeamProgress({
   functions,
   main = null,
+  published = new Map(),
 }: {
   functions: readonly BusinessFunction[];
-  main?: { functionId: string; measureId: string } | null;
+  main?: OverviewMeasure | null;
+  published?: ReadonlyMap<string, number>;
 }) {
   const company = useCompany();
   const t = useTranslations("progress");
+  const errorMessage = useApiErrorMessage();
   const [picked, setPicked] = useState<string | null>(null);
   const progress = useQueries({
     queries: functions.map((fn) => progressQuery(company.id, fn.id)),
   });
-  const charted = functions.filter((_, index) => {
-    const data = progress[index]?.data;
-    return data !== undefined && hasChart(data);
-  });
-  if (charted.length === 0) return null;
-  const fn =
-    charted.find((candidate) => candidate.id === (picked ?? main?.functionId)) ?? charted[0]!;
+  const keys = [...new Set(functions.map((fn) => fn.solutionKey).filter((key) => key !== ""))];
+  const solutions = useSolutionsByKey(keys);
+  const solutionOf = new Map(keys.map((key, index) => [key, solutions[index]?.data]));
+  const several = functions.length > 1;
+
+  let body: React.ReactNode;
+  if (progress.some((query) => query.isPending && query.fetchStatus !== "idle")) {
+    body = <Skeleton aria-busy="true" className="h-56 w-full rounded-md" />;
+  } else {
+    const items = measureItems(
+      functions,
+      progress.map((query) => query.data),
+      main,
+      published,
+      (fn, key) => betterOf(solutionOf.get(fn.solutionKey), key),
+    );
+    const failed = progress.find((query) => query.error)?.error ?? null;
+    if (items.length === 0) {
+      body = failed ? (
+        <p role="alert" className="text-[13px] text-danger-text">
+          {errorMessage(failed)}
+        </p>
+      ) : (
+        <p className="text-[13px] text-muted-foreground">{t("noMeasure")}</p>
+      );
+    } else {
+      const read = (item: MeasureItem) => item.latest !== null;
+      const shown =
+        items.find((item) => item.measure.measureId === picked) ??
+        items.find((item) => item.measure.measureId === main?.id) ??
+        items.find(read) ??
+        items[0]!;
+      const others = items.filter((item) => item !== shown);
+      body = (
+        <>
+          <MeasureFigure item={shown} several={several} />
+          <MeasureView key={shown.measure.measureId} item={shown} />
+          {others.length > 0 ? (
+            <div className="border-t border-border pt-3">
+              <div role="group" aria-label={t("otherMeasures")} className="-mx-3 flex flex-wrap gap-x-2 gap-y-1">
+                {others.map((item) => (
+                  <MeasureButton key={item.measure.measureId} item={item} several={several} onPress={() => setPicked(item.measure.measureId)} />
+                ))}
+              </div>
+            </div>
+          ) : null}
+        </>
+      );
+    }
+  }
+
   return (
-    <section
-      id="progress"
-      className="flex scroll-mt-4 flex-col gap-3"
-      data-testid="team-progress"
-    >
-      <SectionLabel>{t("title")}</SectionLabel>
-      <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-5">
-        {charted.length > 1 ? (
-          <div
-            role="group"
-            aria-label={t("pickFunction")}
-            className="flex flex-wrap gap-2"
-          >
-            {charted.map((candidate) => (
-              <Pill
-                key={candidate.id}
-                active={candidate.id === fn.id}
-                onClick={() => setPicked(candidate.id)}
-              >
-                {candidate.name}
-              </Pill>
-            ))}
-          </div>
-        ) : null}
-        <FunctionProgressView key={fn.id} fn={fn} mainMeasureId={fn.id === main?.functionId ? main.measureId : null} />
-      </div>
+    <section id="progress" aria-labelledby="team-progress-title" className="flex scroll-mt-4 flex-col gap-3" data-testid="team-progress">
+      <SectionLabel id="team-progress-title">{t("title")}</SectionLabel>
+      <div className="flex flex-col gap-4 rounded-lg border border-border bg-card p-5">{body}</div>
     </section>
   );
 }
 
-function Pill({
-  active,
-  onClick,
-  children,
-}: {
-  active: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={active}
-      className={cn(
-        "rounded-full border px-3 py-1 text-[12px] transition-colors",
-        active
-          ? "border-primary/40 bg-primary/10 text-foreground"
-          : "border-border/60 text-muted-foreground hover:text-foreground",
-      )}
-    >
-      {children}
-    </button>
-  );
+/** The name of an item. With two functions or more, the name of the function follows it. */
+function useItemName(item: MeasureItem, several: boolean): string {
+  const t = useTranslations("progress");
+  return several ? t("nameOf", { name: item.measure.name, fn: item.fn.name }) : item.measure.name;
 }
 
-function FunctionProgressView({ fn, mainMeasureId }: { fn: BusinessFunction; mainMeasureId: string | null }) {
-  const company = useCompany();
+/** The change from the value before, in words: "Up 16 from 594". */
+function changeText(t: ReturnType<typeof useTranslations<"progress">>, item: MeasureItem): string | null {
+  const { latest, previous, counted, measure } = item;
+  if (latest === null) return null;
+  if (counted) return t("counted");
+  if (previous === null) return t("first", { date: latest.firstOn });
+  if (latest.value === previous) return t("same");
+  return t(latest.value > previous ? "up" : "down", {
+    change: formatMeasureValue(Math.abs(latest.value - previous), measure.unit),
+    previous: formatMeasureValue(previous, measure.unit),
+  });
+}
+
+/** Better in the success colour, Worse in the danger colour. The word carries the meaning, so the colour only repeats it. */
+function Verdict({ verdict, className }: { verdict: boolean | null; className?: string }) {
   const t = useTranslations("progress");
-  const errorMessage = useApiErrorMessage();
-  const progress = useProgress(company.id, fn.id);
-  const [pickedKey, setPickedKey] = useState<string | null>(null);
-  // The key of the measure on screen, so the direction is read before any early return.
-  const shownKey = progress.data ? (shownMeasure(progress.data, pickedKey, mainMeasureId)?.key ?? null) : null;
-  const better = useBetter(fn, shownKey);
+  if (verdict === null) return null;
+  return <span className={cn("font-medium", verdict ? "text-success-text" : "text-danger-text", className)}>{verdict ? t("better") : t("worse")}</span>;
+}
 
-  if (progress.isPending)
-    return <p className="text-[13px] text-muted-foreground">{t("loading")}</p>;
-  if (progress.error) {
-    return (
-      <p role="alert" className="text-[13px] text-danger-text">
-        {errorMessage(progress.error)}
-      </p>
-    );
-  }
-  const data = progress.data;
-  if (data.measures.length === 0)
-    return (
-      <p className="text-[13px] text-muted-foreground">{t("noMeasures")}</p>
-    );
-  if (hasNoReadings(data))
-    return <p className="text-[13px] text-muted-foreground">{t("empty")}</p>;
-  const measure = shownMeasure(data, pickedKey, mainMeasureId)!;
-  // The axis starts at the first reading. The days before it held nothing to draw.
-  const firstIndex = measure.points.findIndex((point) => point.value !== null);
-  const points = firstIndex < 0 ? [] : measure.points.slice(firstIndex);
-  const valued = points.filter((point) => point.value !== null);
-
+/** The measure on the chart, in large figures. */
+function MeasureFigure({ item, several }: { item: MeasureItem; several: boolean }) {
+  const t = useTranslations("progress");
+  const name = useItemName(item, several);
+  const change = changeText(t, item);
   return (
-    <div className="flex flex-col gap-3">
-      {data.measures.length > 1 ? (
-        <div
-          role="group"
-          aria-label={t("pickMeasure")}
-          className="flex flex-wrap gap-2"
-        >
-          {data.measures.map((candidate) => (
-            <Pill
-              key={candidate.key}
-              active={candidate.key === measure.key}
-              onClick={() => setPickedKey(candidate.key)}
-            >
-              {candidate.name}
-            </Pill>
-          ))}
-        </div>
-      ) : null}
-      {/* A position in search gets better as it falls. The chart draws it upright, so a line says which way is better. */}
-      {better === "lower" ? <p data-testid="lower-is-better" className="text-[12px] text-muted-foreground">{t("lowerIsBetter")}</p> : null}
-      {valued.length === 0 ? (
-        <p className="text-[13.5px] font-semibold text-foreground">
-          {t("noReading", { name: measure.name })}
-        </p>
-      ) : valued.length === 1 ? (
-        <p className="text-[13.5px] font-semibold text-foreground">
-          {t("oneReading", {
-            name: measure.name,
-            value: formatMeasureValue(valued[0]!.value!, measure.unit),
-            day: shortDay(valued[0]!.day),
-          })}
-        </p>
+    <div data-testid="measure-figure" data-measure={item.measure.key} className="flex flex-col gap-1.5">
+      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+        <h3 className="text-[13px] font-medium text-muted-foreground">{name}</h3>
+        {item.better === "lower" ? (
+          <span data-testid="lower-is-better" className="text-[12px] text-muted-foreground">
+            {t("lowerIsBetter")}
+          </span>
+        ) : null}
+      </div>
+      {item.latest === null ? (
+        <p className="text-[15px] font-medium text-muted-foreground">{t("noReading")}</p>
       ) : (
-        <>
-          <Headline measure={measure} />
-          <MeasureChart key={measure.key} measure={measure} points={points} />
-        </>
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <span title={item.latest.readOn ? t("readOn", { date: item.latest.readOn }) : undefined} className="text-[28px] font-semibold leading-none tracking-tight tabular-nums text-foreground">
+            {formatMeasureValue(item.latest.value, item.measure.unit)}
+          </span>
+          {change ? <span className="text-[13px] text-muted-foreground">{change}</span> : null}
+          <Verdict verdict={verdictOf(item)} className="text-[13px]" />
+        </div>
       )}
     </div>
   );
 }
 
-/**
- * The measure the view shows: the one the person picked, else the team's main measure when it has a reading in
- * the window, else the first measure with a reading. Null when the function has no measure.
- */
-function shownMeasure(data: FunctionProgress, pickedKey: string | null, mainMeasureId: string | null): ProgressMeasure | null {
-  const read = (candidate: ProgressMeasure) => candidate.points.some((point) => point.readings > 0);
+/** One other measure: its name, its value and its verdict. A press puts it on the chart. */
+function MeasureButton({ item, several, onPress }: { item: MeasureItem; several: boolean; onPress: () => void }) {
+  const t = useTranslations("progress");
+  const name = useItemName(item, several);
   return (
-    data.measures.find((candidate) => candidate.key === pickedKey) ??
-    data.measures.find((candidate) => candidate.measureId === mainMeasureId && read(candidate)) ??
-    data.measures.find(read) ??
-    data.measures[0] ??
-    null
+    <button
+      type="button"
+      onClick={onPress}
+      data-testid="measure-button"
+      className="flex min-w-0 flex-col items-start gap-0.5 rounded-md px-3 py-2 text-left transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <span className="max-w-full truncate text-[12px] text-muted-foreground">{name}</span>
+      <span className="flex flex-wrap items-baseline gap-x-2">
+        {item.latest === null ? (
+          <span className="text-[13px] text-muted-foreground">{t("noReading")}</span>
+        ) : (
+          <span className="text-[15px] font-semibold tabular-nums text-foreground">{formatMeasureValue(item.latest.value, item.measure.unit)}</span>
+        )}
+        <Verdict verdict={verdictOf(item)} className="text-[12px]" />
+        {item.better === "lower" ? <span className="text-[12px] text-muted-foreground">{t("lowerIsBetter")}</span> : null}
+      </span>
+    </button>
   );
 }
 
-/** One sentence: where the number started in the window and where it is now. */
-function Headline({ measure }: { measure: ProgressMeasure }) {
-  const t = useTranslations("progress");
-  const valued = measure.points.filter((point) => point.value !== null);
-  const first = valued[0];
-  const last = valued.at(-1);
-  if (!first || !last) return null;
-  return (
-    <p className="text-[13.5px] font-semibold text-foreground">
-      {t("moved", {
-        name: measure.name,
-        first: formatMeasureValue(first.value!, measure.unit),
-        firstDay: formatDate(first.day),
-        last: formatMeasureValue(last.value!, measure.unit),
-        lastDay: formatDate(last.day),
-      })}
-    </p>
-  );
+/** The chart of the measure on screen, when it has two values or more. One value is already in the large figures. */
+function MeasureView({ item }: { item: MeasureItem }) {
+  const { measure } = item;
+  // The axis starts at the first reading. The days before it held nothing to draw.
+  const firstIndex = measure.points.findIndex((point) => point.value !== null);
+  const points = firstIndex < 0 ? [] : measure.points.slice(firstIndex);
+  if (points.filter((point) => point.value !== null).length < 2) return null;
+  return <MeasureChart measure={measure} points={points} />;
 }
 
 /** The chart of one measure, from its first reading to the end of the window. */
@@ -296,10 +325,23 @@ function MeasureChart({
 }) {
   const t = useTranslations("progress");
   const [hover, setHover] = useState<number | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(W);
+  useEffect(() => {
+    const element = box.current;
+    if (!element || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => {
+      const measured = Math.round(entry?.contentRect.width ?? 0);
+      if (measured > 0) setWidth(measured);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const right = width - RIGHT_GAP;
 
   const n = points.length;
   const xOf = (index: number) =>
-    n <= 1 ? (LEFT + RIGHT) / 2 : LEFT + (index * (RIGHT - LEFT)) / (n - 1);
+    n <= 1 ? (LEFT + right) / 2 : LEFT + (index * (right - LEFT)) / (n - 1);
   const valued = points
     .map((point, index) => ({ point, index }))
     .filter((entry) => entry.point.value !== null);
@@ -318,7 +360,7 @@ function MeasureChart({
     valued.length > 1
       ? `M${xOf(valued[0]!.index).toFixed(1)},${base} L${line.split(" ").join(" L")} L${xOf(valued.at(-1)!.index).toFixed(1)},${base} Z`
       : null;
-  const labelEvery = Math.max(1, Math.ceil((n - 1) / (AXIS_LABELS - 1)));
+  const labelEvery = Math.max(1, Math.ceil((n - 1) / ((width < NARROW ? NARROW_AXIS_LABELS : AXIS_LABELS) - 1)));
   // Every few days, and the last day. A last label too close to the one before it takes that one's place.
   const regular = points
     .map((_, index) => index)
@@ -330,15 +372,15 @@ function MeasureChart({
         ? [...regular, n - 1]
         : [...regular.slice(0, -1), n - 1];
   const onMove = (event: React.PointerEvent<SVGRectElement>) => {
-    const box = event.currentTarget.ownerSVGElement?.getBoundingClientRect();
-    if (!box || box.width === 0 || n === 0) return;
-    const x = ((event.clientX - box.left) / box.width) * W;
+    const bounds = event.currentTarget.ownerSVGElement?.getBoundingClientRect();
+    if (!bounds || bounds.width === 0 || n === 0) return;
+    const x = ((event.clientX - bounds.left) / bounds.width) * width;
     setHover(
       n <= 1
         ? 0
         : Math.min(
             n - 1,
-            Math.max(0, Math.round(((x - LEFT) / (RIGHT - LEFT)) * (n - 1))),
+            Math.max(0, Math.round(((x - LEFT) / (right - LEFT)) * (n - 1))),
           ),
     );
   };
@@ -346,9 +388,9 @@ function MeasureChart({
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="relative overflow-x-auto">
+      <div ref={box} className="relative">
         <svg
-          viewBox={`0 0 ${W} ${H}`}
+          viewBox={`0 0 ${width} ${H}`}
           role="group"
           aria-label={t("chartLabel", {
             name: measure.name,
@@ -357,13 +399,13 @@ function MeasureChart({
           })}
           data-testid="progress-chart"
           data-measure={measure.key}
-          className="w-full min-w-[480px]"
+          className="w-full"
         >
           {ticks.map((tick) => (
             <g key={tick}>
               <line
                 x1={LEFT}
-                x2={RIGHT}
+                x2={right}
                 y1={yOf(tick)}
                 y2={yOf(tick)}
                 className="stroke-border"
@@ -430,7 +472,7 @@ function MeasureChart({
           <rect
             x={LEFT}
             y={TOP - 6}
-            width={RIGHT - LEFT}
+            width={right - LEFT}
             height={BOTTOM - TOP + 6}
             fill="transparent"
             onPointerMove={onMove}
@@ -441,7 +483,7 @@ function MeasureChart({
           <div
             role="tooltip"
             className="pointer-events-none absolute top-6 z-10 -translate-x-1/2 rounded-md border border-border bg-popover px-2 py-1 text-[11.5px] shadow-sm"
-            style={{ left: `${(xOf(hover) / W) * 100}%` }}
+            style={{ left: `${(xOf(hover) / width) * 100}%` }}
           >
             <div className="text-muted-foreground">
               {formatDate(hovered.day)}
