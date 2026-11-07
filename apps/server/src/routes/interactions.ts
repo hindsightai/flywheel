@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
-import { InteractionAccept, InteractionReject, InteractionRequestChange, InteractionRespond, InteractionVerdicts, TaskInteraction, TaskInteractionList } from "@hindsight-os/shared";
+import { AnswerOutcome, InteractionAccept, InteractionReject, InteractionRequestChange, InteractionRespond, InteractionVerdicts, TaskInteraction, TaskInteractionList } from "@hindsight-os/shared";
 import type { CurrentActorResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { InteractionService } from "../services/interactions";
@@ -23,6 +23,15 @@ const listRoute = createRoute({
   summary: "Everything an agent has asked about this task, oldest first, with what the operator answered",
   request: { params: CompanyScopedIdParam },
   responses: { 200: { description: "Interactions", content: { "application/json": { schema: TaskInteractionList } } }, 404: errorResponse("Task not found") },
+});
+
+const outcomeRoute = createRoute({
+  method: "get",
+  path: "/api/v1/companies/{companyId}/tasks/{id}/answer-outcome",
+  tags,
+  summary: "What the person's answer on this task did: the work it started, and the requests of the same function that still wait",
+  request: { params: CompanyScopedIdParam },
+  responses: { 200: { description: "Answer outcome", content: { "application/json": { schema: AnswerOutcome } } }, 404: errorResponse("Task not found") },
 });
 
 const respondRoute = createRoute({
@@ -84,6 +93,10 @@ export function interactionRoutes(deps: InteractionRouteDeps) {
   app.openapi(listRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
     return c.json(await deps.interactions.list(companyId, id), 200);
+  });
+  app.openapi(outcomeRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await deps.interactions.outcome(companyId, id), 200);
   });
   app.openapi(respondRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");

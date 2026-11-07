@@ -1,5 +1,6 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
 import type {
+  AnswerOutcome,
   Actor,
   ApprovePayload,
   InteractionAccept,
@@ -29,6 +30,7 @@ import { sentences } from "./sentences";
 import type { TaskService } from "./tasks";
 import type { WakeService } from "./wakes";
 import { isOptionalRequest } from "./setup";
+import { answerOutcomeOf } from "./answer-outcome";
 
 export interface InteractionServiceDeps {
   db: Database;
@@ -74,7 +76,7 @@ export interface SetupAnswerSeam {
   /** Before the request is locked: the sign-in a declined connect task carries. */
   lockDeclineWithin(tx: Executor, companyId: string, interactionId: string): Promise<AccessRequestRow | null>;
   /** After the request is locked and before it is written. It throws to refuse an answer that does not fit. */
-  answeredWithin(tx: Executor, row: repo.InteractionRow, status: "answered" | "accepted" | "rejected", result: Record<string, unknown>, by: Actor, request: AccessRequestRow | null): Promise<void>;
+  answeredWithin(tx: Executor, row: repo.InteractionRow, status: "answered" | "accepted" | "rejected", result: Record<string, unknown>, by: Actor, request: AccessRequestRow | null): Promise<{ startedTaskId: string | null } | void>;
 }
 
 /** The two codes an open interaction can put on a task: a question asks for a choice, a confirmation for a yes or no. */
@@ -244,7 +246,8 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       const request = status === "rejected" && deps.setup ? await deps.setup.lockDeclineWithin(tx, companyId, id) : null;
       const row = await load(tx, companyId, id);
       refuseApprove(row);
-      if (deps.setup) await deps.setup.answeredWithin(tx, row, status, result, by, request);
+      const setupOutcome = deps.setup ? await deps.setup.answeredWithin(tx, row, status, result, by, request) : undefined;
+      const startedTaskId = setupOutcome ? setupOutcome.startedTaskId : null;
       if (onAccept) await onAccept(tx, row, by);
       // A request the install made has no agent to wake. Nothing is owed a delivery.
       const delivery = row.requestedByAgentId ? await deliver(tx, row, by) : "not_applicable";
@@ -258,7 +261,8 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         deliveryAttempts: delivery === "not_applicable" ? 0 : 1,
         ...(delivery === "pending" ? { deliveredAt: new Date() } : {}),
       }))!;
-      await insertActivity(tx, { id: newId(), companyId, taskId: row.taskId, actorKind: by.kind, actorId: by.id, kind: "question_answered", data: { interactionId: id, status, kind: row.kind } });
+      // The task the answer started goes on the answer's row, so the question's page can name it.
+      await insertActivity(tx, { id: newId(), companyId, taskId: row.taskId, actorKind: by.kind, actorId: by.id, kind: "question_answered", data: { interactionId: id, status, kind: row.kind, ...(startedTaskId ? { startedTaskId } : {}) } });
       if (row.requestedByAgentId && (row.payload as { setup?: unknown }).setup !== true) await releaseAgentTask(tx, row, by);
       else await deps.governance.release(tx, { companyId, taskId: row.taskId, codes: REQUEST_CODES, resolvedBy: "operator" });
       answered = row;
@@ -654,6 +658,9 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       await insertActivity(tx, { id: newId(), companyId, taskId: row.taskId, actorKind: by.kind, actorId: by.id, kind: "question_answered", data: { interactionId: id, status, kind: row.kind } });
       await deps.governance.release(tx, { companyId, taskId: row.taskId, codes: REQUEST_CODES, resolvedBy: "operator" });
     },
+
+    /** What the person's answer on the task did: the work it started, or what the team still waits for. */
+    outcome: (companyId: string, taskId: string): Promise<AnswerOutcome> => answerOutcomeOf(db, companyId, taskId),
 
     async list(companyId: string, taskId: string): Promise<TaskInteractionList> {
       if (!(await findTask(db, companyId, taskId))) throw new NotFoundError("Task not found", { taskId });

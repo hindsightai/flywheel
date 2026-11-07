@@ -170,6 +170,11 @@ export function setupResolutionOf(row: Pick<interactionRepo.InteractionRow, "kin
   throw new ValidationError("A setup request is a question or a confirmation", { kind: row.kind });
 }
 
+/** What a setup answer did: the plan task it started, or null when it started nothing. */
+export interface SetupAnswerOutcome {
+  startedTaskId: string | null;
+}
+
 export interface SetupServiceDeps {
   log: Logger;
   tasks: {
@@ -259,6 +264,11 @@ export function createSetupService(deps: SetupServiceDeps) {
    * memory. It is on this transaction: the start and the wakes commit together, or neither does.
    */
   async function startFunctionIfNothingOwed(tx: Executor, companyId: string, businessFunctionId: string | null): Promise<boolean> {
+    return (await startFunctionWithin(tx, companyId, businessFunctionId)) !== false;
+  }
+
+  /** The start itself. False when the function does not start; else the plan task it made, or null when it made none. */
+  async function startFunctionWithin(tx: Executor, companyId: string, businessFunctionId: string | null): Promise<Task | null | false> {
     if (!businessFunctionId) return false;
     // The lock serializes two last answers. The second reads the first's close, so the function starts once.
     // NO KEY UPDATE. Each answer updates its task twice before this point. In Postgres, a second update of a row
@@ -294,8 +304,7 @@ export function createSetupService(deps: SetupServiceDeps) {
       if (task.status === "backlog") await deps.tasks.releaseFromBacklogWithin(tx, companyId, task.id, null);
       else await deps.tasks.addCommentInTx(tx, companyId, task.id, { body: SETUP_DONE }, null);
     }
-    await assignPlanWithin(tx, companyId, businessFunctionId);
-    return true;
+    return assignPlanWithin(tx, companyId, businessFunctionId);
   }
 
   /** The current body of the function's answers document, or null when it has none. */
@@ -367,12 +376,15 @@ export function createSetupService(deps: SetupServiceDeps) {
    * The answer goes into "What the person told the team". The task closes with the answer as its resolution. A
    * decline on a connect task declines its sign-in too, so nothing reads the account as still owed. Then the
    * function starts, if this was the last thing anybody owed it.
+   *
+   * The answer names the plan task it started. The answer's activity row keeps that id, so the question's page can
+   * show what the answer started.
    */
-  async function answeredWithin(tx: Executor, row: interactionRepo.InteractionRow, status: InteractionStatus, result: Record<string, unknown>, by: Actor, request: AccessRequestRow | null): Promise<void> {
-    if (!isSetupRequest(row)) return;
+  async function answeredWithin(tx: Executor, row: interactionRepo.InteractionRow, status: InteractionStatus, result: Record<string, unknown>, by: Actor, request: AccessRequestRow | null): Promise<SetupAnswerOutcome> {
+    if (!isSetupRequest(row)) return { startedTaskId: null };
     const resolution = setupResolutionOf(row, status, result);
     const task = await findTask(tx, row.companyId, row.taskId);
-    if (!task) return;
+    if (!task) return { startedTaskId: null };
     // The locked sign-in is still pending, so nobody decided it in between.
     if (request && status === "rejected") await decideAccessRequest(tx, request.id, "declined", by, null);
     // Before the task update: the answers document takes the company lock, and the company row comes first.
@@ -380,8 +392,9 @@ export function createSetupService(deps: SetupServiceDeps) {
     await deps.tasks.doneWithin(tx, row.companyId, task.id, resolution, by);
     // An optional request is never the last thing owed, so its answer starts nothing. It also takes no lock on the
     // function: a blocking answer at the same moment may hold that lock and wait on this transaction.
-    const started = isOptionalRequest(row.payload) ? false : await startFunctionIfNothingOwed(tx, row.companyId, task.businessFunctionId);
-    log.info("setup request answered", { companyId: row.companyId, taskId: task.id, businessFunctionId: task.businessFunctionId, kind: row.kind, started });
+    const started = isOptionalRequest(row.payload) ? false : await startFunctionWithin(tx, row.companyId, task.businessFunctionId);
+    log.info("setup request answered", { companyId: row.companyId, taskId: task.id, businessFunctionId: task.businessFunctionId, kind: row.kind, started: started !== false });
+    return { startedTaskId: started ? started.id : null };
   }
 
   /**

@@ -1285,3 +1285,56 @@ describe("the team a pick goes into", () => {
     expect(rows.every((row) => row.fn === made.businessFunctionId)).toBe(true);
   });
 });
+
+/**
+ * The page of an answered setup question says what the answer did. On 2026-11-07 the owner answered the site
+ * question of Watch competitors. The answer started the plan task, and the page said nothing about it.
+ */
+describe("what a setup answer did", () => {
+  const install = () => ctx.services.solutions.instantiate(companyId, WATCH_COMPETITORS.key, { name: "", variables: {} }, { kind: "user", id: operatorId });
+  const SITE = "Which site is ours?";
+  const MAY_WE_SAY = "What may a seller say about a competitor?";
+
+  it("names the plan task the last blocking answer started, its agent, and the question that still waits", async () => {
+    const made = await install();
+    const site = (await setupRequestsOf(ctx, companyId, made.businessFunctionId)).find(({ task }) => task.title === SITE)!;
+    await answerSetupRequest(ctx, companyId, site.request, "https://example.com");
+    const outcome = await ctx.services.interactions.outcome(companyId, site.task.id);
+    expect(outcome.interactionId).toBe(site.request.id);
+    expect(outcome.started).toMatchObject({ title: "Write the plan", status: "todo", waitsOn: null });
+    expect(outcome.started?.agent?.name).toBeTruthy();
+    expect(outcome.startsWhen).toBeNull();
+    expect(outcome.waiting.map((wait) => [wait.title, wait.kind])).toEqual([[MAY_WE_SAY, "question"]]);
+  });
+
+  it("finds the plan task of an answer written before the answer named it, by the one transaction", async () => {
+    const made = await install();
+    const site = (await setupRequestsOf(ctx, companyId, made.businessFunctionId)).find(({ task }) => task.title === SITE)!;
+    await answerSetupRequest(ctx, companyId, site.request, "https://example.com");
+    await ctx.db.execute(sql`update hindsight_os.task_activity set data = data - 'startedTaskId' where task_id = ${site.task.id} and kind = 'question_answered'`);
+    expect((await ctx.services.interactions.outcome(companyId, site.task.id)).started?.title).toBe("Write the plan");
+  });
+
+  it("names the question the team waits for when the answer starts nothing", async () => {
+    // Both asks block in this copy of the entry. It keeps its key, because its skills are found by the key.
+    SOLUTIONS[WATCH_COMPETITORS.key] = Solution.parse({ ...WATCH_COMPETITORS, startingWork: { ...WATCH_COMPETITORS.startingWork, asks: WATCH_COMPETITORS.startingWork.asks.map((ask) => ({ ...ask, blocks: true })) } });
+    try {
+      const made = await install();
+      const owed = await setupRequestsOf(ctx, companyId, made.businessFunctionId);
+      const mayWeSay = owed.find(({ task }) => task.title === MAY_WE_SAY)!;
+      await answerSetupRequest(ctx, companyId, mayWeSay.request, "Only what is public.");
+      const outcome = await ctx.services.interactions.outcome(companyId, mayWeSay.task.id);
+      expect(outcome.started).toBeNull();
+      expect(outcome.startsWhen).toMatchObject({ title: SITE, kind: "question" });
+      expect(outcome.waiting).toEqual([]);
+    } finally {
+      SOLUTIONS[WATCH_COMPETITORS.key] = WATCH_COMPETITORS;
+    }
+  });
+
+  it("says nothing for a task with no answered setup request", async () => {
+    const made = await install();
+    const site = (await setupRequestsOf(ctx, companyId, made.businessFunctionId)).find(({ task }) => task.title === SITE)!;
+    expect(await ctx.services.interactions.outcome(companyId, site.task.id)).toEqual({ interactionId: null, started: null, startsWhen: null, waiting: [] });
+  });
+});
