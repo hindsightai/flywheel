@@ -260,3 +260,41 @@ describe("recording a fact", () => {
     ).rejects.toMatchObject({ status: 404, details: { field: "measureId" } });
   });
 });
+
+/**
+ * Work that went out before a move recounted has no count reading. The boot counts each count measure once.
+ * A second boot on the same day with no change writes nothing. A number read on a page is left alone.
+ */
+describe("the recount at boot", () => {
+  it("writes a reading for each count measure, once a day, and leaves a page number alone", async () => {
+    const team = await createTeam(ctx, companyId, { name: "Sales", slug: "sales" });
+    const watching = await createBusinessFunction(ctx, companyId, { teamId: team.id, name: "Watch competitors", slug: "watch-competitors", deliverableTypes: [{ key: "battlecard", label: "Battlecard" }] });
+    const battlecard = watching.deliverableTypes[0]!.id;
+    const count = (key: string, name: string, unit: "count" | "percent") =>
+      ctx.services.facts.define(companyId, watching.id, MeasureDefine.parse({ key, name, unit, source: "count", from: "our own work items", origin: null, readAtClock: null }));
+    const published = await count("battlecards-published", "Battlecards published", "count");
+    const clean = await count("battlecards-approved-with-no-change", "Battlecards approved with no change", "percent");
+    const days = await count("days-from-a-change-to-a-published-card", "Days from a change to a published card", "count");
+    const uncounted = await count("amount-committed", "Amount committed", "count");
+    const views = await define();
+    const changed = await aCard(watching.id, battlecard, "Acme");
+    await sendBack(changed.id);
+    await sendOut(changed.id, 4);
+    await sendOut((await aCard(watching.id, battlecard, "Globex")).id, 2);
+
+    expect(await ctx.services.facts.recountOnBoot()).toBe(3);
+    const valueOf = async (id: string) => (await ctx.services.facts.listFacts(companyId, id)).map((fact) => ({ value: fact.value, source: fact.source }));
+    expect(await valueOf(published.id)).toEqual([{ value: 2, source: "count" }]);
+    expect(await valueOf(clean.id)).toEqual([{ value: 50, source: "count" }]);
+    expect(await valueOf(days.id)).toEqual([{ value: 3, source: "count" }]);
+    expect(await valueOf(uncounted.id)).toEqual([]);
+    expect(await valueOf(views.id)).toEqual([]);
+
+    // The same day, nothing changed: no second reading.
+    expect(await ctx.services.facts.recountOnBoot()).toBe(0);
+    // A third card went out since: only the numbers that changed get a reading.
+    await sendOut((await aCard(watching.id, battlecard, "Initech")).id, 2);
+    expect(await ctx.services.facts.recountOnBoot()).toBe(3);
+    expect((await ctx.services.facts.listFacts(companyId, published.id))[0]).toMatchObject({ value: 3 });
+  });
+});

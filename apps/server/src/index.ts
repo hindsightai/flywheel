@@ -101,6 +101,10 @@ export async function main() {
     .ensureFirst()
     .catch((err) => log.error("could not make the first organization", { error: describeError(err) }));
 
+  // A move recounts the count measures of its function. Work that moved before that rule has no reading, so the
+  // boot counts every count measure once. A restart with no change on the same day writes nothing.
+  void services.facts.recountOnBoot().catch((err) => log.error("could not recount the count measures", { error: describeError(err) }));
+
   // Loopback unless HOS_SERVER_HOST says otherwise: everything that talks to this API — the web app, the CLI, the
   // coding agents it spawns — runs on this machine, so there is nothing to gain from answering the network and a
   // company's data and its agents' keys to lose.
