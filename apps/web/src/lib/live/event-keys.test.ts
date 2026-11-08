@@ -91,4 +91,16 @@ describe("the queries each event refreshes", () => {
     has(keys, queryKeys.functionDeliveries(c, ids.project));
     has(keys, queryKeys.task(c, ids.task1));
   });
+
+  /**
+   * A move writes the count readings of its function in the same commit. So the stage change refreshes the
+   * numbers too: the progress, the measures and the KPI tiles sit under the function's key.
+   */
+  it("a stage change refreshes the numbers of the function", () => {
+    const keys = queryKeysForEvent(events.stageChanged());
+    const refreshes = (key: readonly unknown[]) => keys.some((one) => (one as readonly unknown[]).every((part, index) => key[index] === part));
+    for (const key of [queryKeys.progress(c, ids.project), queryKeys.measures(c, ids.project), queryKeys.kpis(c, ids.project)]) expect(refreshes(key)).toBe(true);
+    // Another function's numbers stay as they are.
+    expect(refreshes(queryKeys.progress(c, ids.task1))).toBe(false);
+  });
 });
