@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { betterOf, PUBLISHED_COUNT_KEYS, type BusinessFunction, type MeasureBetter, type OverviewMeasure, type ProgressMeasure } from "@hindsight-os/shared";
-import { SectionLabel, Skeleton, cn } from "@hindsight-os/ui";
+import { SectionLabel, Skeleton, Tabs, TabsList, TabsTrigger, cn } from "@hindsight-os/ui";
 import { progressQuery } from "@/lib/api/business-functions";
 import { useApiErrorMessage } from "@/lib/api/errors";
 import { useSolutionsByKey } from "@/lib/api/solutions";
@@ -152,6 +152,10 @@ export function TeamProgress({ functions, main = null }: { functions: readonly B
   const t = useTranslations("progress");
   const errorMessage = useApiErrorMessage();
   const [picked, setPicked] = useState<string | null>(null);
+  // With two functions or more, a selector shows one function's measures at a time. The function of the main
+  // measure is shown first.
+  const [pickedFn, setPickedFn] = useState<string | null>(null);
+  const shownFn = functions.find((fn) => fn.id === pickedFn) ?? functions.find((fn) => fn.id === main?.businessFunctionId) ?? functions[0] ?? null;
   const progress = useQueries({
     queries: functions.map((fn) => progressQuery(company.id, fn.id)),
   });
@@ -159,14 +163,15 @@ export function TeamProgress({ functions, main = null }: { functions: readonly B
   const solutions = useSolutionsByKey(keys);
   const solutionOf = new Map(keys.map((key, index) => [key, solutions[index]?.data]));
   const several = functions.length > 1;
+  const shownIndex = shownFn ? functions.indexOf(shownFn) : -1;
 
   let body: React.ReactNode;
   if (progress.some((query) => query.isPending && query.fetchStatus !== "idle")) {
     body = <Skeleton aria-busy="true" className="h-72 w-full rounded-lg" />;
   } else {
     const items = measureItems(
-      functions,
-      progress.map((query) => query.data),
+      shownIndex >= 0 ? [functions[shownIndex]!] : functions,
+      shownIndex >= 0 ? [progress[shownIndex]?.data] : progress.map((query) => query.data),
       main,
       (fn, key) => betterOf(solutionOf.get(fn.solutionKey), key),
     );
@@ -190,13 +195,32 @@ export function TeamProgress({ functions, main = null }: { functions: readonly B
         items.find((item) => item.measure.measureId === main?.id) ??
         items.find(read) ??
         items[0]!;
-      body = <MeasurePanel items={items} shown={shown} several={several} onPick={setPicked} />;
+      body = <MeasurePanel items={items} shown={shown} several={false} onPick={setPicked} />;
     }
   }
 
   return (
     <section id="progress" aria-labelledby="team-progress-title" className="flex scroll-mt-4 flex-col gap-3" data-testid="team-progress">
-      <SectionLabel id="team-progress-title">{t("title")}</SectionLabel>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <SectionLabel id="team-progress-title">{t("title")}</SectionLabel>
+        {several && shownFn ? (
+          <Tabs
+            value={shownFn.id}
+            onValueChange={(id) => {
+              setPickedFn(id);
+              setPicked(null);
+            }}
+          >
+            <TabsList aria-label={t("functionPicker")}>
+              {functions.map((fn) => (
+                <TabsTrigger key={fn.id} value={fn.id}>
+                  {fn.name}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
+        ) : null}
+      </div>
       {body}
     </section>
   );

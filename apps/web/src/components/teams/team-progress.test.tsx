@@ -223,7 +223,8 @@ describe("TeamProgress", () => {
   });
 
   /** With two functions, every measure of both is in the row, and each names its function. */
-  it("puts the measures of every function in one row, each named with its function", async () => {
+  /** With two functions, a selector shows one function's measures at a time, and no name carries its function. */
+  it("shows one function at a time, picked with a selector", async () => {
     const other = businessFunction({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f99", name: "LinkedIn posts", slug: "linkedin-posts" });
     mockFetch([
       { path: api(`/companies/${ids.company}/business-functions/${functionIds.shorts}/progress`), body: progress() },
@@ -232,9 +233,12 @@ describe("TeamProgress", () => {
     ]);
     renderWithProviders(<TeamProgress functions={[businessFunction(), other]} />, { company: company() });
     expect(await screen.findByTestId("progress-chart")).toHaveAttribute("data-measure", "video-views");
-    expect(tab(/Video views, /)).toHaveTextContent(`Video views, ${businessFunction().name}`);
-    fireEvent.click(tab(/Impressions, LinkedIn posts/));
+    expect(tab(/^Video views/)).not.toHaveTextContent(businessFunction().name);
+    expect(screen.queryByRole("tab", { name: /Impressions/ })).toBeNull();
+    const picker = screen.getByRole("tablist", { name: "Business function" });
+    fireEvent.mouseDown(within(picker).getByRole("tab", { name: "LinkedIn posts" }));
+    expect(await screen.findByRole("tab", { name: /^Impressions/ })).toBeInTheDocument();
     expect(screen.getByTestId("progress-chart")).toHaveAttribute("data-measure", "impressions");
-    expect(figure()).toHaveTextContent("Up 10 since the last reading");
+    expect(screen.queryByRole("tab", { name: /^Video views/ })).toBeNull();
   });
 });

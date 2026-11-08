@@ -3909,7 +3909,8 @@
     "lowerIsBetterChart": "Lower is better, so lower values sit higher on the chart.",
     "noChart": "No readings yet. The chart starts at the second reading.",
     "oneReading": "One reading so far. The chart starts at the second reading.",
-    "noReadingSince": "No reading since {date}"
+    "noReadingSince": "No reading since {date}",
+    "functionPicker": "Business function"
   },
   "improvements": {
     "heading": "Ways to do better",
