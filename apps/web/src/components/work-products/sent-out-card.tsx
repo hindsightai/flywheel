@@ -36,19 +36,19 @@ export function SentOutCard({ slug, item, fn, index = 0 }: { slug: string; item:
   const playable = media.data?.asset?.contentType.startsWith("video/") || media.data?.asset?.contentType.startsWith("image/");
   const excerpt = summaryOf(preview?.text ?? "");
   return (
-    <article data-testid="sent-out-card" className="relative flex min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-sm transition-colors hover:border-foreground/30">
-      <div className={cn("relative h-44 overflow-hidden", TINTS[index % TINTS.length])} aria-hidden>
+    <article data-testid="sent-out-card" className="relative flex min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-card transition-colors hover:border-foreground/30">
+      <div className={cn("relative h-28 overflow-hidden", TINTS[index % TINTS.length])} aria-hidden>
         {preview?.mediaArtifactId && media.data && playable ? (
-          <div className="absolute inset-x-6 bottom-0 top-5">
+          <div className="absolute inset-x-5 bottom-0 top-4">
             <DeliverableMedia artifact={media.data} autoPlayable={false} className="h-full rounded-b-none border-b-0" />
           </div>
         ) : (
-          <div data-testid="deliverable-sheet" className="absolute inset-x-10 -bottom-2 top-6 -rotate-2 rounded-lg border border-border bg-card px-5 pt-4 shadow-md">
-            <div className="truncate text-[11px] font-semibold uppercase tracking-[0.12em] text-primary">{item.type.label}</div>
-            <div data-testid="deliverable-sheet-title" className="mt-2 line-clamp-2 text-[20px] font-semibold leading-tight text-foreground">
+          <div data-testid="deliverable-sheet" className="absolute inset-x-6 -bottom-2 top-4 -rotate-2 rounded-md border border-border bg-card px-3.5 pt-3 shadow-sm">
+            <div className="truncate text-[9px] font-semibold uppercase tracking-[0.12em] text-primary">{item.type.label}</div>
+            <div data-testid="deliverable-sheet-title" className="mt-1 line-clamp-2 text-[13px] font-semibold leading-tight text-foreground">
               {preview?.title ?? item.title}
             </div>
-            <div className="mt-3 flex flex-col gap-2">
+            <div className="mt-2 flex flex-col gap-1.5">
               <span className="h-1.5 w-full rounded-full bg-muted" />
               <span className="h-1.5 w-full rounded-full bg-muted" />
               <span className="h-1.5 w-2/3 rounded-full bg-muted" />
@@ -56,7 +56,7 @@ export function SentOutCard({ slug, item, fn, index = 0 }: { slug: string; item:
           </div>
         )}
       </div>
-      <div className="flex flex-1 flex-col gap-2 p-5">
+      <div className="flex flex-1 flex-col gap-1.5 p-3.5">
         <div className="flex items-center justify-between gap-2">
           {platform ? (
             <Badge variant="outline" data-testid="platform-chip">
@@ -67,13 +67,13 @@ export function SentOutCard({ slug, item, fn, index = 0 }: { slug: string; item:
           )}
           {item.sentOutAt ? <span className="shrink-0 text-[11px] text-muted-foreground">{t("sentOutOn", { date: formatDay(item.sentOutAt) })}</span> : null}
         </div>
-        <h3 className="line-clamp-2 min-w-0 break-words text-[17px] font-medium leading-snug text-foreground">
+        <h3 className="line-clamp-2 min-w-0 break-words text-[14px] font-medium leading-snug text-foreground">
           <Link href={workProductPath(slug, item.id)} className="after:absolute after:inset-0 hover:underline">
             {item.title}
           </Link>
         </h3>
         {excerpt ? (
-          <p data-testid="deliverable-summary" className="line-clamp-2 text-[13px] leading-5 text-muted-foreground">
+          <p data-testid="deliverable-summary" className="line-clamp-2 text-[12px] leading-[17px] text-muted-foreground">
             {excerpt}
           </p>
         ) : null}
@@ -88,8 +88,8 @@ export function SentOutCard({ slug, item, fn, index = 0 }: { slug: string; item:
           </dl>
         ) : null}
         {preview?.by ? (
-          <div data-testid="deliverable-agent" className="mt-auto flex items-center gap-2.5 border-t border-border pt-4 text-[12px] text-muted-foreground">
-            <span className="flex size-7 items-center justify-center rounded-full bg-primary/10 text-[11px] font-semibold text-info-text" aria-hidden>
+          <div data-testid="deliverable-agent" className="mt-auto flex items-center gap-2 border-t border-border pt-2.5 text-[12px] text-muted-foreground">
+            <span className="flex size-5 items-center justify-center rounded-full bg-primary/10 text-[10px] font-semibold text-info-text" aria-hidden>
               {preview.by.charAt(0).toUpperCase()}
             </span>
             {preview.by}

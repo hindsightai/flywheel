@@ -57,6 +57,9 @@ export function AppShell({ slug, bare = false, children }: { slug?: string | und
 }
 
 /** Content width staircase (1024 / 1280 / 1440) with 24px side padding; the page header pulls itself to the edges. */
+/** One column at one reading width, inside a page container. A line at the full width of a wide screen is too long to read. */
+export const READING_COLUMN = "mx-auto flex w-full min-w-0 max-w-4xl flex-col";
+
 export function PageContainer({ children, className }: { children: React.ReactNode; className?: string | undefined }) {
   return <div className={cn("mx-auto flex w-full max-w-[1024px] flex-col gap-6 px-6 py-6 xl:max-w-[1280px] 2xl:max-w-[1440px]", className)}>{children}</div>;
 }

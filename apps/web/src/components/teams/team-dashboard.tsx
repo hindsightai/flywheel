@@ -12,7 +12,7 @@ import { useOverview } from "@/lib/api/overview";
 import { useWorkProducts } from "@/lib/api/work-products";
 import { useArtifacts } from "@/lib/api/artifacts";
 import { isPublishedWork, teamHandOvers, useTeamWork, type TeamWork } from "@/lib/team-work";
-import { PageContainer, PageHeader } from "@/components/app-shell";
+import { PageContainer, PageHeader, READING_COLUMN } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
@@ -32,8 +32,7 @@ const LISTED = 3;
 /** The most work products one list reads. The server caps one list at 500. */
 const WORK_LIMIT = 500;
 
-/** One column at one reading width. A line at the full width of a wide screen is too long to read. */
-const COLUMN = "mx-auto flex w-full min-w-0 max-w-4xl flex-col gap-8";
+const COLUMN = cn(READING_COLUMN, "gap-8");
 
 /**
  * One team, in four blocks, top to bottom.
