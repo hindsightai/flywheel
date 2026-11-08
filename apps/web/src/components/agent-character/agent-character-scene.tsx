@@ -204,16 +204,43 @@ type Materials = {
   catchlight: THREE.MeshBasicMaterial;
 };
 
+let grainTexture: THREE.DataTexture | null = null;
+
+/** A fine, tiling value-noise grain, made once in memory. No image is fetched. */
+function getGrainTexture(): THREE.DataTexture {
+  if (grainTexture) return grainTexture;
+  const size = 128;
+  const data = new Uint8Array(size * size * 4);
+  let seed = 7;
+  const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < size * size; i++) {
+    const value = 112 + Math.floor(random() * 32);
+    data.set([value, value, value, 255], i * 4);
+  }
+  grainTexture = new THREE.DataTexture(data, size, size);
+  grainTexture.wrapS = grainTexture.wrapT = THREE.RepeatWrapping;
+  grainTexture.repeat.set(6, 6);
+  grainTexture.magFilter = THREE.LinearFilter;
+  grainTexture.minFilter = THREE.LinearMipmapLinearFilter;
+  grainTexture.generateMipmaps = true;
+  grainTexture.needsUpdate = true;
+  return grainTexture;
+}
+
 function useMaterials(): Materials {
   const materials = useMemo<Materials>(
     () => ({
+      // Soft-touch vinyl: a matte base with a faint satin coat and a velvet sheen at the edges. A fine grain in the
+      // bump map breaks up the highlight, so the body reads as a material and not as wet plastic.
       body: new THREE.MeshPhysicalMaterial({
-        roughness: 0.32,
-        clearcoat: 1,
-        clearcoatRoughness: 0.06,
-        sheen: 0.35,
-        sheenRoughness: 0.45,
+        roughness: 0.68,
+        clearcoat: 0.18,
+        clearcoatRoughness: 0.55,
+        sheen: 0.6,
+        sheenRoughness: 0.8,
         sheenColor: new THREE.Color(1, 1, 1),
+        bumpMap: getGrainTexture(),
+        bumpScale: 0.6,
         side: THREE.DoubleSide,
       }),
       sclera: new THREE.MeshPhysicalMaterial({
