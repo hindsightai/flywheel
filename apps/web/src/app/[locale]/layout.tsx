@@ -9,6 +9,7 @@ import { ThemeProvider } from "@/lib/theme-context";
 import { THEME_INIT_SCRIPT } from "@/lib/theme-init-script";
 import { QueryProvider } from "@/lib/query-provider";
 import { ThemedToaster } from "@/components/themed-toaster";
+import { AgentCharacterLayer } from "@/components/agent-character/agent-character-layer";
 import "../globals.css";
 
 // The repository holds these two files, so a clean build needs no font download.
@@ -40,6 +41,8 @@ export default async function LocaleLayout({ children, params }: { children: Rea
               <NextIntlClientProvider>{children}</NextIntlClientProvider>
             </TooltipProvider>
             <ThemedToaster />
+            {/* The one WebGL canvas for every agent character. It loads three.js only on a page with a character. */}
+            <AgentCharacterLayer />
           </ThemeProvider>
         </QueryProvider>
       </body>

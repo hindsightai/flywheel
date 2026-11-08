@@ -1,13 +1,13 @@
 "use client";
 /* eslint-disable react/no-unknown-property -- react-three-fiber elements take three.js props, which this rule does not know. */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { ContactShadows, Environment, Lightformer } from "@react-three/drei";
+import { ContactShadows, PerspectiveCamera, View } from "@react-three/drei";
 import * as THREE from "three";
 
 import { luminanceGrey, oklchToSrgb, type Oklch } from "./colors";
-import type { AgentCharacterState } from "./agent-character";
+import type { AgentCharacterState, CharacterEntry } from "./character-registry";
 
 /* ------------------------------------------------------------------------------------------------
  * Tuning. Units are scene units. The body is about 2.4 wide.
@@ -522,9 +522,9 @@ function hopAt(t: number): { y: number; sx: number; sy: number } {
  * The character.
  * ---------------------------------------------------------------------------------------------- */
 
-function Character({ color, state, reducedMotion }: { color: Oklch; state: AgentCharacterState; reducedMotion: boolean }) {
+function Character({ color, state, reducedMotion, track }: { color: Oklch; state: AgentCharacterState; reducedMotion: boolean; track: RefObject<HTMLDivElement | null> }) {
   const materials = useMaterials();
-  const { camera, gl } = useThree();
+  const camera = useThree((s) => s.camera);
   const body = useMemo(makeBodyGeometry, []);
   useEffect(() => () => body.dispose(), [body]);
 
@@ -610,10 +610,11 @@ function Character({ color, state, reducedMotion }: { color: Oklch; state: Agent
     rig.eyeOpen = rig.awake * (1 - blink);
 
     // Pointer tracking.
-    const rect = gl.domElement.getBoundingClientRect();
+    // The box of this character, not the shared canvas, which covers the whole window.
+    const rect = track.current?.getBoundingClientRect();
     const p = pointer.current;
     let near = false;
-    if (p.present && rect.width > 0) {
+    if (p.present && rect && rect.width > 0) {
       const dx = Math.max(rect.left - p.x, 0, p.x - rect.right);
       const dy = Math.max(rect.top - p.y, 0, p.y - rect.bottom);
       near = Math.hypot(dx, dy) <= TRACK_RADIUS_PX;
@@ -680,18 +681,51 @@ function Character({ color, state, reducedMotion }: { color: Oklch; state: Agent
   );
 }
 
-/** A studio of soft area lights. It is built in the scene, so it needs no network. */
-function Studio() {
-  return (
-    <Environment resolution={256} frames={1}>
-      <Lightformer form="rect" intensity={2.2} position={[0, 6, 3]} scale={[10, 5, 1]} />
-      <Lightformer form="rect" intensity={1.6} position={[-6, 2, 4]} scale={[3, 8, 1]} />
-      <Lightformer form="rect" intensity={0.8} position={[6, 1, 3]} scale={[3, 8, 1]} />
-      <Lightformer form="ring" intensity={2.4} position={[4, 3, -6]} scale={3} />
-      <Lightformer form="rect" intensity={0.35} position={[0, -5, 2]} scale={[12, 12, 1]} />
-    </Environment>
-  );
+/* ------------------------------------------------------------------------------------------------
+ * The studio light. One environment map for every character on the page.
+ * ---------------------------------------------------------------------------------------------- */
+
+/** One soft area light: a bright card that faces the middle of the scene. */
+function addLight(scene: THREE.Scene, form: "rect" | "ring", intensity: number, position: Vec3, scale: Vec3) {
+  const geometry = form === "ring" ? new THREE.RingGeometry(0.5, 1, 64) : new THREE.PlaneGeometry(1, 1);
+  const material = new THREE.MeshBasicMaterial({ color: new THREE.Color(intensity, intensity, intensity), side: THREE.DoubleSide, toneMapped: false });
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.position.set(...position);
+  mesh.scale.set(...scale);
+  mesh.lookAt(0, 0, 0);
+  scene.add(mesh);
 }
+
+/** The studio of soft area lights, made once per renderer as a prefiltered map. It needs no network. */
+function useStudioMap(): THREE.Texture {
+  const gl = useThree((s) => s.gl);
+  const map = useMemo(() => {
+    const scene = new THREE.Scene();
+    addLight(scene, "rect", 2.2, [0, 6, 3], [10, 5, 1]);
+    addLight(scene, "rect", 1.6, [-6, 2, 4], [3, 8, 1]);
+    addLight(scene, "rect", 0.8, [6, 1, 3], [3, 8, 1]);
+    addLight(scene, "ring", 2.4, [4, 3, -6], [3, 3, 3]);
+    addLight(scene, "rect", 0.35, [0, -5, 2], [12, 12, 1]);
+    const generator = new THREE.PMREMGenerator(gl);
+    const target = generator.fromScene(scene, 0, 0.1, 50, { size: 256 });
+    generator.dispose();
+    scene.traverse((node) => {
+      if (node instanceof THREE.Mesh) {
+        node.geometry.dispose();
+        (node.material as THREE.Material).dispose();
+      }
+    });
+    return target;
+  }, [gl]);
+  useEffect(() => () => map.dispose(), [map]);
+  return map.texture;
+}
+
+const StudioContext = createContext<THREE.Texture | null>(null);
+
+/* ------------------------------------------------------------------------------------------------
+ * One view per character, inside the shared canvas.
+ * ---------------------------------------------------------------------------------------------- */
 
 /**
  * Camera framing. An icon has no room for the floor and the air above the head, so the compact framing comes
@@ -700,41 +734,156 @@ function Studio() {
 const FULL_FRAME = { position: [0, 2.3, 9.8] as [number, number, number], fov: 28, lookY: 0.5 };
 const COMPACT_FRAME = { position: [0, 1.3, 9.8] as [number, number, number], fov: 22, lookY: 0.75 };
 
-export default function AgentCharacterScene({ color, state, compact = false }: { color: Oklch; state: AgentCharacterState; compact?: boolean }) {
-  const frame = compact ? COMPACT_FRAME : FULL_FRAME;
-  const reducedMotion = usePrefersReducedMotion();
-  const host = useRef<HTMLDivElement>(null);
-  const [visible, setVisible] = useState(true);
+/** The ancestors of `node` that clip their content: a scroll box, or a box with hidden overflow. */
+function clippingAncestors(node: HTMLElement): HTMLElement[] {
+  const list: HTMLElement[] = [];
+  for (let el = node.parentElement; el && el !== document.body; el = el.parentElement) {
+    const style = getComputedStyle(el);
+    if (style.overflowX !== "visible" || style.overflowY !== "visible") list.push(el);
+  }
+  return list;
+}
 
-  // Draw only while the canvas is on screen.
+/** True when the top element at (x, y) is `host` or inside it. A menu, a dialog or a sticky bar over the box says false. */
+function showsAt(host: HTMLElement, x: number, y: number): boolean {
+  const top = document.elementFromPoint(x, y);
+  return top !== null && (top === host || host.contains(top));
+}
+
+/**
+ * The scene of one character. The drei view draws it in the box of `track`. This part narrows the draw to the part
+ * of the box that a scroll box does not clip, and draws nothing where another element covers the box.
+ */
+function CharacterView({ entry, reducedMotion }: { entry: CharacterEntry; reducedMotion: boolean }) {
+  const frame = entry.compact ? COMPACT_FRAME : FULL_FRAME;
+  const studio = useContext(StudioContext);
+  const scene = useThree((s) => s.scene);
+  const camera = useRef<THREE.PerspectiveCamera>(null);
+  const clip = useRef<{ ancestors: HTMLElement[]; x: number; y: number; w: number; h: number }>({ ancestors: [], x: 0, y: 0, w: 0, h: 0 });
+
+  useLayoutEffect(() => {
+    camera.current?.lookAt(0, frame.lookY, 0);
+  }, [frame.lookY]);
+
   useEffect(() => {
-    const node = host.current;
-    if (!node || typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver(([entry]) => setVisible(Boolean(entry?.isIntersecting)), { rootMargin: "120px" });
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, []);
+    scene.environment = studio;
+  }, [scene, studio]);
+
+  useEffect(() => {
+    const host = entry.track.current;
+    if (host) clip.current.ancestors = clippingAncestors(host);
+  }, [entry.track]);
+
+  // Before the view draws: find the part of the box that shows, in canvas pixels from the bottom left.
+  useFrame((state) => {
+    const host = entry.track.current;
+    const c = clip.current;
+    c.w = 0;
+    c.h = 0;
+    if (!host) return;
+    // Inside the view, `state.size` is the size of the box. The canvas element gives the size of the window.
+    const canvas = state.gl.domElement;
+    const box = host.getBoundingClientRect();
+    let left = Math.max(box.left, 0);
+    let top = Math.max(box.top, 0);
+    let right = Math.min(box.right, canvas.clientWidth);
+    let bottom = Math.min(box.bottom, canvas.clientHeight);
+    for (const ancestor of c.ancestors) {
+      const r = ancestor.getBoundingClientRect();
+      left = Math.max(left, r.left);
+      top = Math.max(top, r.top);
+      right = Math.min(right, r.right);
+      bottom = Math.min(bottom, r.bottom);
+    }
+    if (right - left < 1 || bottom - top < 1) return;
+    // Sample the middle and four points near the corners of the part that shows.
+    const ix = (right - left) * 0.2;
+    const iy = (bottom - top) * 0.2;
+    const points: [number, number][] = [
+      [(left + right) / 2, (top + bottom) / 2],
+      [left + ix, top + iy],
+      [right - ix, top + iy],
+      [left + ix, bottom - iy],
+      [right - ix, bottom - iy],
+    ];
+    if (!points.every(([x, y]) => showsAt(host, x, y))) return;
+    c.x = left;
+    c.y = canvas.clientHeight - bottom;
+    c.w = right - left;
+    c.h = bottom - top;
+  });
+
+  // The view sets the scissor to the whole box, then draws. Narrow it here, as the draw starts.
+  useEffect(() => {
+    const previous = scene.onBeforeRender;
+    scene.onBeforeRender = (renderer, _scene, _camera, target) => {
+      if (target) return;
+      const c = clip.current;
+      renderer.setScissor(c.x, c.y, c.w, c.h);
+    };
+    return () => {
+      scene.onBeforeRender = previous;
+    };
+  }, [scene]);
 
   return (
-    <div ref={host} style={{ position: "absolute", inset: 0 }}>
+    <>
+      <PerspectiveCamera ref={camera} makeDefault position={frame.position} fov={frame.fov} near={0.1} far={50} />
+      <directionalLight position={[-3, 5, 5]} intensity={1.5} color={[1, 0.97, 0.93]} />
+      <directionalLight position={[4, 1.5, 4]} intensity={0.45} color={[0.93, 0.96, 1]} />
+      <directionalLight position={[1.5, 3, -5]} intensity={2.2} />
+      <Character color={entry.color} state={entry.state} reducedMotion={reducedMotion} track={entry.track} />
+      {entry.compact ? null : <ContactShadows position={[0, FLOOR_Y - 0.01, 0]} opacity={0.42} scale={5.5} blur={2.6} far={2.2} resolution={256} />}
+    </>
+  );
+}
+
+/** Clears the whole canvas at the start of each frame, before the views draw. A view that stops drawing leaves no trace. */
+function ClearEachFrame() {
+  useFrame(({ gl }) => {
+    gl.setScissorTest(false);
+    gl.clear(true, true, true);
+  }, 1);
+  return null;
+}
+
+function Views({ characters, reducedMotion }: { characters: readonly CharacterEntry[]; reducedMotion: boolean }) {
+  const studio = useStudioMap();
+  return (
+    <StudioContext.Provider value={studio}>
+      <ClearEachFrame />
+      {characters.map((entry) => (
+        <View key={entry.id} track={entry.track as RefObject<HTMLElement>} index={2}>
+          <CharacterView entry={entry} reducedMotion={reducedMotion} />
+        </View>
+      ))}
+    </StudioContext.Provider>
+  );
+}
+
+/**
+ * The one WebGL canvas for every character on the page. It covers the window, takes no pointer events and sits over
+ * the page. Each character draws in its own box through a drei view, so a page with many agents stays under the
+ * browser limit on WebGL contexts.
+ */
+export default function SharedCharacterCanvas({ characters }: { characters: readonly CharacterEntry[] }) {
+  const reducedMotion = usePrefersReducedMotion();
+  return (
+    <div aria-hidden style={{ position: "fixed", inset: 0, pointerEvents: "none", zIndex: 60 }}>
       <Canvas
-        frameloop={visible ? "always" : "never"}
+        // The scene loads with ssr false, so `document` is always there. The page body is the event source, so the
+        // canvas takes no pointer events away from the page.
+        eventSource={document.body}
+        eventPrefix="client"
         dpr={[1, 2]}
-        camera={{ position: frame.position, fov: frame.fov, near: 0.1, far: 50 }}
         gl={{ alpha: true, antialias: true, powerPreference: "low-power" }}
-        onCreated={({ gl, camera }) => {
+        onCreated={({ gl }) => {
           gl.toneMapping = THREE.NeutralToneMapping;
           gl.setClearColor(0x000000, 0);
-          camera.lookAt(0, frame.lookY, 0);
         }}
-        style={{ background: "transparent" }}
+        style={{ background: "transparent", pointerEvents: "none" }}
       >
-        <Studio />
-        <directionalLight position={[-3, 5, 5]} intensity={1.5} color={[1, 0.97, 0.93]} />
-        <directionalLight position={[4, 1.5, 4]} intensity={0.45} color={[0.93, 0.96, 1]} />
-        <directionalLight position={[1.5, 3, -5]} intensity={2.2} />
-        <Character color={color} state={state} reducedMotion={reducedMotion} />
-        {compact ? null : <ContactShadows position={[0, FLOOR_Y - 0.01, 0]} opacity={0.42} scale={5.5} blur={2.6} far={2.2} resolution={256} />}
+        <Views characters={characters} reducedMotion={reducedMotion} />
       </Canvas>
     </div>
   );

@@ -15,7 +15,7 @@ const AGENTS: { name: string; palette: number; state: AgentCharacterState }[] = 
   { name: "Researcher", palette: 1, state: "active" },
 ];
 
-/** Three sizes in two states, plus the rail, keep the page under the browser limit of about 16 WebGL canvases. */
+/** The icon sizes to compare. */
 const SIZES = [20, 24, 32];
 
 const colorOf = (palette: number) => agentColorFromHue(AGENT_PALETTE[palette]!.hue);
