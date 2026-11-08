@@ -18,3 +18,10 @@ apps/web/.swc/
 .gstack/
 apps/web/.next-*/
 .claude/
+
+# Local design tooling: never part of the repo.
+.github/agents/
+.github/hooks/
+.github/skills/
+.impeccable/
+PRODUCT.md
