@@ -399,7 +399,7 @@ describe("TeamDashboard", () => {
       render({ functions: weekly(3), pipelines: [owned], workProducts: [sent(1, 1), open(1, { stage: inStage("working"), flags: { waitingOnYou: true, blocked: false, blockedReason: null } })] });
       const work = await screen.findByTestId("team-work");
       expect(within(work).getByRole("heading", { name: "This week" })).toBeInTheDocument();
-      await waitFor(() => expect(within(work).getByTestId("week-sentence")).toHaveTextContent("1 of 3 short videos published this week. 1 in progress waits on you."));
+      await waitFor(() => expect(within(work).getByTestId("week-sentence")).toHaveTextContent("1 of 3 short videos published this week. 1 in progress. It waits on you."));
       expect(await kinds()).toEqual(["published", "progress", "empty"]);
       expect(within(work).getByTestId("empty-slot")).toHaveTextContent("Not started");
       // No separate sub-headings and no stage dots.
