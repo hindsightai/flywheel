@@ -104,13 +104,13 @@ describe("TeamProgress", () => {
     expect(tab(/Video views/)).toHaveFocus();
   });
 
-  /** A measure has no target field yet. The panel says so, and links to the plan, where a target goes. */
-  it("says No target set over the chart, and links to the plan of its function", async () => {
+  /** No screen sets a target yet. The panel says so and offers no link to a page that cannot set one. */
+  it("says No target set over the chart, with no link", async () => {
     renderProgress();
     await screen.findByTestId("progress-chart");
     const line = within(figure()).getByTestId("no-target");
     expect(line).toHaveTextContent("No target set");
-    expect(within(line).getByRole("link", { name: "Set one in the plan" })).toHaveAttribute("href", `/c/acme/f/${businessFunction().slug}/plan`);
+    expect(within(line).queryByRole("link")).toBeNull();
   });
 
   /** A position in search gets better as it falls. A fall over the period is Better, and the chart turns its axis over. */

@@ -10,9 +10,7 @@ import { useApiErrorMessage } from "@/lib/api/errors";
 import { useSolutionsByKey } from "@/lib/api/solutions";
 import { formatDate, formatDay, formatMeasureValue } from "@/lib/format";
 import { isBetter } from "@/lib/measure-better";
-import { Link } from "@/i18n/navigation";
 import { useCompany } from "@/components/company-context";
-import { planHref } from "@/components/nav-items";
 
 /*
  * The chart geometry. One viewBox unit is one pixel: the chart reads its own width, so its labels stay 11px on a
@@ -341,11 +339,10 @@ function MeasureTab({
 
 /**
  * The quiet line over the chart: the change since the reading before, the direction of a lower-is-better measure,
- * and the missing target with the link to the plan of its function, where the target goes.
+ * and the missing target. No screen sets a target yet, so the line links nowhere.
  */
 function MeasureDetail({ item }: { item: MeasureItem }) {
   const t = useTranslations("progress");
-  const company = useCompany();
   const last = lastText(t, item);
   return (
     <div data-testid="measure-figure" data-measure={item.measure.key} className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 text-[12px] text-muted-foreground">
@@ -357,13 +354,7 @@ function MeasureDetail({ item }: { item: MeasureItem }) {
           </span>
         ) : null}
       </p>
-      <p data-testid="no-target">
-        {t("noTarget")}
-        <span aria-hidden> · </span>
-        <Link href={planHref(company.slug, item.fn.slug)} className="text-info-text hover:underline">
-          {t("setTarget")}
-        </Link>
-      </p>
+      <p data-testid="no-target">{t("noTarget")}</p>
     </div>
   );
 }

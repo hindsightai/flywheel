@@ -3890,7 +3890,6 @@
     "better": "Better",
     "worse": "Worse",
     "noTarget": "No target set",
-    "setTarget": "Set one in the plan",
     "chartLabel": "{name} per day, {from} to {to}",
     "noValue": "No reading",
     "showNumbers": "Show the numbers",
