@@ -20,7 +20,7 @@ const TINTS = ["bg-primary/10", "bg-success/10", "bg-warning/10"];
  * One work product that went out, as the gallery draws it. The card opens the work product's page.
  *
  * The top is a picture of the deliverable. A picture or a video plays its own frame. A written deliverable is a small
- * page: its type, its title in large text, grey lines for the text, and its number in the gallery. The body names the
+ * page: its type, its title in large text and grey lines for the text. The body names the
  * type, the day it went out, the title, the first two lines of the deliverable, its newest readings and the agent.
  *
  * A card of a function that reads a platform carries a platform chip, so a view count and an impression count sit in
@@ -55,9 +55,6 @@ export function SentOutCard({ slug, item, fn, index = 0 }: { slug: string; item:
             </div>
           </div>
         )}
-        <span data-testid="deliverable-number" className="absolute bottom-2 right-4 text-[34px] font-semibold tabular-nums text-foreground/15">
-          {String(index + 1).padStart(2, "0")}
-        </span>
       </div>
       <div className="flex flex-1 flex-col gap-2 p-5">
         <div className="flex items-center justify-between gap-2">

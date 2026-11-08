@@ -64,8 +64,8 @@ describe("PublishedWorkPage", () => {
     const sheet = within(cards[0]!).getByTestId("deliverable-sheet");
     expect(sheet).toHaveTextContent("Article");
     expect(within(sheet).getByTestId("deliverable-sheet-title")).toHaveTextContent("Agent memory, explained");
-    expect(within(cards[0]!).getByTestId("deliverable-number")).toHaveTextContent("01");
-    expect(within(cards[1]!).getByTestId("deliverable-number")).toHaveTextContent("02");
+    // The preview carries no number: a gallery position is not a fact about the work product.
+    expect(within(cards[0]!).queryByTestId("deliverable-number")).toBeNull();
     expect(within(cards[0]!).getByTestId("deliverable-summary")).toHaveTextContent("An agent remembers what it learned on the last task and uses it on the next one.");
     expect(within(cards[0]!).getByTestId("deliverable-agent")).toHaveTextContent("Maya Chen");
     // With no deliverable title, the sheet names the work product.
