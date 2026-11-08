@@ -125,7 +125,7 @@ Each entry is a complete team: the roles, the plan, the routines, the measures a
 
 | Entry | What the team does |
 | --- | --- |
-| Run a YouTube channel | Publishes short videos on your schedule. Tests one hook, length or topic at a time. |
+| Run a YouTube channel | Produces videos from scratch. Optimizes content to grow your audience. |
 | Grow organic web traffic | Build and execute an SEO strategy based on your audience. |
 | Get cited by AI assistants | Research cited pages and automate outreach to content owners to mention your product. |
 | Automate content marketing | Research trends and write content tailored for your audience. |
