@@ -744,12 +744,6 @@ function clippingAncestors(node: HTMLElement): HTMLElement[] {
   return list;
 }
 
-/** True when the top element at (x, y) is `host` or inside it. A menu, a dialog or a sticky bar over the box says false. */
-function showsAt(host: HTMLElement, x: number, y: number): boolean {
-  const top = document.elementFromPoint(x, y);
-  return top !== null && (top === host || host.contains(top));
-}
-
 /**
  * The scene of one character. The drei view draws it in the box of `track`. This part narrows the draw to the part
  * of the box that a scroll box does not clip, and draws nothing where another element covers the box.
@@ -796,17 +790,39 @@ function CharacterView({ entry, reducedMotion }: { entry: CharacterEntry; reduce
       bottom = Math.min(bottom, r.bottom);
     }
     if (right - left < 1 || bottom - top < 1) return;
-    // Sample the middle and four points near the corners of the part that shows.
-    const ix = (right - left) * 0.2;
-    const iy = (bottom - top) * 0.2;
-    const points: [number, number][] = [
-      [(left + right) / 2, (top + bottom) / 2],
-      [left + ix, top + iy],
-      [right - ix, top + iy],
-      [left + ix, bottom - iy],
-      [right - ix, bottom - iy],
-    ];
-    if (!points.every(([x, y]) => showsAt(host, x, y))) return;
+    // Sample the middle and four points near the corners of the part that shows. A bar across the whole width, such
+    // as a sticky page header, clips the draw at its edge. Any other cover, such as a menu or a dialog, stops the draw.
+    for (let pass = 0; pass < 2; pass += 1) {
+      const ix = (right - left) * 0.2;
+      const iy = (bottom - top) * 0.2;
+      const points: [number, number][] = [
+        [left + ix, top + iy],
+        [right - ix, top + iy],
+        [left + ix, bottom - iy],
+        [right - ix, bottom - iy],
+        [(left + right) / 2, (top + bottom) / 2],
+      ];
+      let changed = false;
+      for (const [x, y] of points) {
+        const cover = document.elementFromPoint(x, y);
+        if (cover !== null && (cover === host || host.contains(cover))) continue;
+        if (cover === null || pass === 1) return;
+        // The point can hit a child of the bar. Climb to the first box that spans the width, short of a box that holds `host`.
+        let bar: Element | null = cover;
+        let r = bar.getBoundingClientRect();
+        while (bar && !bar.contains(host) && (r.left > left || r.right < right)) {
+          bar = bar.parentElement;
+          if (bar) r = bar.getBoundingClientRect();
+        }
+        if (!bar || bar.contains(host)) return;
+        if (r.top <= top && r.bottom < bottom) top = Math.max(top, r.bottom);
+        else if (r.bottom >= bottom && r.top > top) bottom = Math.min(bottom, r.top);
+        else return;
+        changed = true;
+        if (bottom - top < 1) return;
+      }
+      if (!changed) break;
+    }
     c.x = left;
     c.y = canvas.clientHeight - bottom;
     c.w = right - left;
