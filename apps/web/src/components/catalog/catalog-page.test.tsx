@@ -5,7 +5,7 @@ import { company } from "@/test/fixtures";
 import { useRouter } from "@/i18n/navigation";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
-import { catalogRoutes, invoiceSummary, runningFunction, summary, teamId, videoSolution } from "@/components/catalog/test-fixtures";
+import { catalogRoutes, invoiceSummary, runningFunction, summary, videoSolution } from "@/components/catalog/test-fixtures";
 import { CatalogPage } from "./catalog-page";
 
 const render = (extra: Parameters<typeof catalogRoutes>[0] = {}) => {
@@ -176,15 +176,6 @@ describe("CatalogPage", () => {
     const card = await cardNamed("Publish a daily video");
     expect(within(card).queryByText(/already runs/)).toBeNull();
     expect(within(card).getByRole("link", { name: "Publish a daily video" })).toHaveAttribute("href", "/catalog/acme/publish-a-daily-video");
-  });
-
-  /** The person can see which process already runs here, and reach its team, before building it twice. */
-  it("marks a solution that runs here and links to the team that runs it", async () => {
-    const team = { id: teamId, companyId: company().id, name: "Media Network", slug: "media-network", leadAgentId: null, leadAgentName: null, agentIds: [], createdAt: "2026-10-28T09:00:00.000Z", updatedAt: "2026-10-28T09:00:00.000Z" };
-    render({ functions: [runningFunction()], teams: [team] });
-    const card = await cardNamed("Publish a daily video");
-    expect(await within(card).findByRole("link", { name: "Running here. Open the team that runs Publish a daily video." })).toHaveAttribute("href", "/c/acme/teams/media-network");
-    expect(within(await cardNamed("Collect the money")).queryByText("Running here")).toBeNull();
   });
 
   /** The catalog has no rail, so the bar says which organization the team is built into, and the way back. */

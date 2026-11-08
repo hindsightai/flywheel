@@ -9,13 +9,12 @@ import { Button, cn, Input, Skeleton } from "@hindsight-os/ui";
 import { Link, useRouter } from "@/i18n/navigation";
 import { useCompanies } from "@/lib/api/companies";
 import { useSolutions } from "@/lib/api/solutions";
-import { useBusinessFunctions, useTeams } from "@/lib/api/teams";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { CopySetupPrompt } from "@/components/catalog/copy-setup-prompt";
 import { OrganizationBar } from "@/components/catalog/organization-bar";
 import { EntryCard } from "@/components/catalog/solution-card";
-import { catalogHref, teamHref } from "@/components/nav-items";
+import { catalogHref } from "@/components/nav-items";
 import { matches } from "@/components/catalog/search";
 import { readCategory } from "@/components/catalog/solution-lines";
 
@@ -49,14 +48,6 @@ export function CatalogPage({ organizationSlug }: { organizationSlug: string }) 
   const solutions = useSolutions();
   // The organization in the path. Reading "the first one" answered about the wrong organization.
   const organization = organizations.data?.find((row) => row.slug === organizationSlug) ?? null;
-  const functions = useBusinessFunctions(organization?.id ?? "");
-  const teams = useTeams(organization?.id ?? "", { enabled: organization !== null });
-  // An entry that runs here links to the team that runs it, so the person does not build it twice by mistake.
-  const runningTeamHref = new Map<string, string>();
-  for (const fn of functions.data?.items ?? []) {
-    const team = teams.data?.items.find((row) => row.id === fn.teamId);
-    if (team && fn.solutionKey && !runningTeamHref.has(fn.solutionKey)) runningTeamHref.set(fn.solutionKey, teamHref(organizationSlug, team.slug));
-  }
 
   // The box answers at once. The URL follows with replace, so each key press adds no history entry.
   const setQuery = (next: string) => {
@@ -115,7 +106,7 @@ export function CatalogPage({ organizationSlug }: { organizationSlug: string }) 
         </h2>
         <ul className={GRID}>
           {ordered.map((item) => (
-            <EntryCard key={item.key} summary={item} organizationSlug={organizationSlug} runningTeamHref={runningTeamHref.get(item.key) ?? null} />
+            <EntryCard key={item.key} summary={item} organizationSlug={organizationSlug} />
           ))}
         </ul>
       </section>

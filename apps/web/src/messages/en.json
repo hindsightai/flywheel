@@ -3935,8 +3935,6 @@
     "alreadyRunning": "{count, plural, one {You already run one of these} other {You already run # of these}}",
     "openFunction": "Open {name}",
     "running": "Running",
-    "runningHere": "Running here",
-    "openRunningTeam": "Running here. Open the team that runs {name}.",
     "backToCatalog": "Catalog",
     "notFound": "No catalog entry by that key",
     "notFoundDetail": "Open the catalog and pick one.",

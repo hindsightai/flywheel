@@ -1,7 +1,6 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { useTranslations } from "next-intl";
 import { ANY_WORK_CATEGORY, type SolutionSummary } from "@hindsight-os/shared";
 import { cn } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
@@ -92,11 +91,9 @@ const CHIP = "inline-flex h-5 items-center gap-1.5 rounded-full bg-muted px-2 fo
  * One entry as a card: the tools it works in, its name, its one line, and the first number the team moves.
  *
  * The name is the link, and its box stretches over the card, so a click anywhere opens the entry. The focus ring is
- * drawn on that box, so a keyboard user sees the whole card as the control. "Running here" sits in the top row, above
- * that box, and opens the team that runs the entry.
+ * drawn on that box, so a keyboard user sees the whole card as the control.
  */
-export function EntryCard({ summary, organizationSlug, runningTeamHref = null }: { summary: SolutionSummary; organizationSlug: string; runningTeamHref?: string | null }) {
-  const t = useTranslations("catalog");
+export function EntryCard({ summary, organizationSlug }: { summary: SolutionSummary; organizationSlug: string }) {
   const anyWork = summary.category === ANY_WORK_CATEGORY;
   const measure = summary.measures[0] ?? null;
   return (
@@ -117,19 +114,9 @@ export function EntryCard({ summary, organizationSlug, runningTeamHref = null }:
         </Link>
       </h3>
       <p className="mt-1 line-clamp-3 text-[13px] leading-[1.45] text-muted-foreground">{summary.oneLine}</p>
-      {measure || runningTeamHref ? (
-        <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-3">
-          {measure ? <span className={CHIP}>{measure}</span> : null}
-          {runningTeamHref ? (
-            <Link
-              href={runningTeamHref}
-              aria-label={t("openRunningTeam", { name: summary.name })}
-              className={cn(CHIP, "relative z-10 transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring")}
-            >
-              <span aria-hidden className="size-1.5 rounded-full bg-success" />
-              {t("runningHere")}
-            </Link>
-          ) : null}
+      {measure ? (
+        <div className="mt-auto pt-3">
+          <span className={CHIP}>{measure}</span>
         </div>
       ) : null}
     </li>
