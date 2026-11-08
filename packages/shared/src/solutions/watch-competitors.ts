@@ -29,9 +29,9 @@ const DENIED_TO_WORKERS = [...DENIED_TO_ALL, "Agent"];
 const definition: SolutionInput = {
   key: "watch-competitors",
   identity: {
-    name: "Keep a battlecard on each competitor",
+    name: "Automate competitive intelligence",
     functionName: "Battlecards",
-    oneLine: "Reads each competitor's docs twice a week. Every claim on a card has a source.",
+    oneLine: "Track competitors and produce battlecards for sales teams.",
     forWho: "Somebody whose sellers answer a competitor question from memory, out of date by a year.",
     category: "sales",
     icon: "eye",

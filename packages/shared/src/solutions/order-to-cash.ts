@@ -35,9 +35,9 @@ const DENIED_TO_WATCHER = [...DENIED_TO_ALL, "Agent"];
 const definition: SolutionInput = {
   key: "order-to-cash",
   identity: {
-    name: "Collect payment on closed deals",
+    name: "Turn orders into cash",
     functionName: "Accounts receivable",
-    oneLine: "Sends an invoice when a deal closes in your CRM. Chases it until the money arrives.",
+    oneLine: "Track customer orders, send invoices, and ensure you get paid.",
     forWho: "Somebody whose closed deals turn into cash weeks late, because nobody chases them.",
     category: "finance",
     icon: "wallet",

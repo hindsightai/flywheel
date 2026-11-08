@@ -36,10 +36,10 @@ describe("GET /api/v1/solutions", () => {
     const res = await ctx.request("GET", "/api/v1/solutions");
     expect(res.status).toBe(200);
     const { items } = (await res.json()) as { items: Record<string, unknown>[] };
-    expect(items).toHaveLength(18);
+    expect(items).toHaveLength(17);
     for (const item of items) expect(Object.keys(item).sort()).toEqual(["behavesLike", "category", "key", "measures", "name", "oneLine", "roleCount", "routineCount", "tools"]);
     expect(items[0]).toEqual({ key: "run-a-youtube-channel", name: "Run a YouTube channel", oneLine: "Publishes short videos on your schedule. Tests one hook, length or topic at a time.", category: "marketing", behavesLike: "artifact", roleCount: 5, routineCount: 7, measures: ["Video views", "Watch time", "Video engagement"], tools: ["youtube", "vimeo", "wistia"] });
-    expect(items.find((item) => item.key === "order-to-cash")).toEqual({ key: "order-to-cash", name: "Collect payment on closed deals", oneLine: "Sends an invoice when a deal closes in your CRM. Chases it until the money arrives.", category: "finance", behavesLike: "case", roleCount: 2, routineCount: 4, measures: ["Invoices approved with no change", "Days from close to cash", "Amount outstanding"], tools: ["hubspot", "salesforce", "pipedrive", "mercury", "attio"] });
+    expect(items.find((item) => item.key === "order-to-cash")).toEqual({ key: "order-to-cash", name: "Turn orders into cash", oneLine: "Track customer orders, send invoices, and ensure you get paid.", category: "finance", behavesLike: "case", roleCount: 2, routineCount: 4, measures: ["Invoices approved with no change", "Days from close to cash", "Amount outstanding"], tools: ["hubspot", "salesforce", "pipedrive", "mercury", "attio"] });
     // The six chips the catalog draws. Every card sits behind one of them, except the card for any work.
     expect(new Set(items.map((item) => item.category))).toEqual(new Set(["marketing", "support", "finance", "people", "sales", "research", "general"]));
     expect(items.at(-1)).toEqual({ key: "start-from-nothing", name: "Build your own", oneLine: expect.any(String), category: "general", behavesLike: "artifact", roleCount: 1, routineCount: 0, measures: [], tools: [] });

@@ -138,6 +138,15 @@ export function toolsOfSolution(solution: Solution): string[] {
   return picked;
 }
 
+/**
+ * Entries the catalog list leaves out. They stay in SOLUTIONS, so a team built from one still finds its entry.
+ *
+ * "Distribute content on social" says the same as "Run social media", so the catalog shows one social card.
+ */
+export const HIDDEN_SOLUTION_KEYS: readonly string[] = [DISTRIBUTE_CONTENT_ON_SOCIAL.key];
+
 export function solutionSummaries(): SolutionSummary[] {
-  return Object.values(SOLUTIONS).map(solutionSummary);
+  return Object.values(SOLUTIONS)
+    .filter((solution) => !HIDDEN_SOLUTION_KEYS.includes(solution.key))
+    .map(solutionSummary);
 }

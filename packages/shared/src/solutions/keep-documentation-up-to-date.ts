@@ -29,9 +29,9 @@ const DENIED_TO_WORKERS = [...DENIED_TO_ALL, "Agent"];
 const definition: SolutionInput = {
   key: "keep-documentation-up-to-date",
   identity: {
-    name: "Keep docs true to each release",
+    name: "Keep documentation current",
     functionName: "Documentation",
-    oneLine: "Reads each merged code change and rewrites the docs pages it made wrong.",
+    oneLine: "Track product changes to ensure docs are complete and accurate.",
     forWho: "Somebody whose documentation describes a product from six releases ago.",
     category: "support",
     icon: "book",

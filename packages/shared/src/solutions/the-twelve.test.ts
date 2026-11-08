@@ -83,10 +83,10 @@ describe("the twelve solutions", () => {
   });
 
   /** The six chips of the catalog mock, and how many cards sit behind each one. */
-  it("fill all six categories, with the eighteen cards spread across them and one for any work", () => {
+  it("fill all six categories, with the seventeen cards the list shows spread across them and one for any work", () => {
     const counts = new Map<string, number>(SOLUTION_CATEGORIES.map((category) => [category, 0]));
     for (const entry of solutionSummaries()) counts.set(entry.category, (counts.get(entry.category) ?? 0) + 1);
-    expect(Object.fromEntries(counts)).toEqual({ marketing: 7, sales: 3, support: 2, finance: 2, people: 2, research: 1, general: 1 });
+    expect(Object.fromEntries(counts)).toEqual({ marketing: 6, sales: 3, support: 2, finance: 2, people: 2, research: 1, general: 1 });
   });
 
   /**
@@ -642,7 +642,7 @@ describe("the SEO entry", () => {
   it("has no entry for Grow organic traffic, and SEO content in its place", () => {
     expect(findSolution("grow-organic-traffic")).toBeNull();
     const seo = findSolution("automate-seo-strategy")!;
-    expect(seo.identity.name).toBe("Grow clicks from search");
+    expect(seo.identity.name).toBe("Grow organic web traffic");
     expect(seo.identity.functionName).toBe("SEO content");
   });
 });
@@ -659,7 +659,7 @@ describe("the AI optimization entry", () => {
 describe("the Content marketing entry", () => {
   it("publish-long-form-content names its card and its function", () => {
     const entry = findSolution("publish-long-form-content")!;
-    expect(entry.identity.name).toBe("Publish articles and explainer videos");
+    expect(entry.identity.name).toBe("Automate content marketing");
     expect(entry.identity.functionName).toBe("Content marketing");
     expect(entry.identity.category).toBe("marketing");
   });
@@ -851,5 +851,11 @@ describe("the featured entries", () => {
       expect(findSolution(key), key).not.toBeNull();
       expect(solutionSummaries().find((summary) => summary.key === key)?.measures.length, key).toBeGreaterThan(0);
     }
+  });
+
+  /** The two social entries said the same thing, so the list shows one. The hidden entry still resolves by key. */
+  it("leaves the second social entry out of the list, and still finds it by key", () => {
+    expect(solutionSummaries().map((entry) => entry.key)).not.toContain("distribute-content-on-social");
+    expect(findSolution("distribute-content-on-social")).not.toBeNull();
   });
 });

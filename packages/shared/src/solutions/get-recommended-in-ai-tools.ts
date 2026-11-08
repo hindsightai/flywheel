@@ -31,7 +31,7 @@ const definition: SolutionInput = {
   identity: {
     name: "Get cited by AI assistants",
     functionName: "AI optimization",
-    oneLine: "Asks AI assistants what your buyers ask. Writes source pages so their answers cite you.",
+    oneLine: "Research cited pages and automate outreach to content owners to mention your product.",
     forWho: "Somebody whose buyers ask an AI tool what to buy, and hear another name.",
     category: "marketing",
     icon: "sparkles",

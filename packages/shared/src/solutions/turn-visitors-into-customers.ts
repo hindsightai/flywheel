@@ -33,9 +33,9 @@ const DENIED_TO_WORKERS = [...DENIED_TO_ALL, "Agent"];
 const definition: SolutionInput = {
   key: "turn-visitors-into-customers",
   identity: {
-    name: "Turn visitors into signups",
+    name: "Turn visitors into customers",
     functionName: "Website conversion",
-    oneLine: "Tests one change at a time on your landing page. Your product analytics count the signups.",
+    oneLine: "Automate A/B testing to drive conversions and sign ups.",
     forWho: "Somebody who already has visitors and loses most of them before they sign up.",
     category: "sales",
     icon: "zap",

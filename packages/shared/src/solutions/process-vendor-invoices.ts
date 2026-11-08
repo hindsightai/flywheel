@@ -28,9 +28,9 @@ const DENIED_TO_CLERK = [...DENIED_TO_ALL, "Agent"];
 const definition: SolutionInput = {
   key: "process-vendor-invoices",
   identity: {
-    name: "Match and pay vendor bills",
+    name: "Pay vendor bills",
     functionName: "Accounts payable",
-    oneLine: "Matches each emailed invoice to its order, then records the bill in your accounting tool.",
+    oneLine: "Track invoices and make sure vendors get paid.",
     forWho: "Somebody who pays invoices late, twice, or without anybody checking what was ordered.",
     category: "finance",
     icon: "receipt",

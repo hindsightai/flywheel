@@ -30,9 +30,9 @@ const DENIED_TO_WORKERS = [...DENIED_TO_ALL, "Agent"];
 const definition: SolutionInput = {
   key: "publish-long-form-content",
   identity: {
-    name: "Publish articles and explainer videos",
+    name: "Automate content marketing",
     functionName: "Content marketing",
-    oneLine: "Makes two articles and a video each month. Your analytics show what to update.",
+    oneLine: "Research trends and write content tailored for your audience.",
     forWho: "Somebody whose buyers search to learn before they buy, and find another seller's guide.",
     category: "marketing",
     icon: "file-text",
