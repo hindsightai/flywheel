@@ -9,6 +9,34 @@
     "dark": "Dark",
     "system": "Match the system"
   },
+  "devCharacter": {
+    "title": "Agent character",
+    "subtitle": "A prototype of the 3D agent. Move the pointer near a character. Its eyes follow the pointer.",
+    "themeNote": "Use the theme button to see the characters on the dark page.",
+    "state": "State",
+    "idle": "Idle",
+    "active": "Active",
+    "color": "Color",
+    "hue": "Hue",
+    "hueValue": "{hue} degrees",
+    "useColor": "Use {name}",
+    "paletteHeading": "Palette",
+    "paletteDescription": "Ten colors with the same lightness and chroma. The characters alternate between idle and active.",
+    "characterLabel": "{name} agent, {state}",
+    "custom": "Custom",
+    "colors": {
+      "red": "Red",
+      "orange": "Orange",
+      "gold": "Gold",
+      "lime": "Lime",
+      "green": "Green",
+      "teal": "Teal",
+      "blue": "Blue",
+      "indigo": "Indigo",
+      "violet": "Violet",
+      "pink": "Pink"
+    }
+  },
   "design": {
     "title": "Design showcase",
     "subtitle": "Every primitive, in the current theme. Toggle the theme to check both."
