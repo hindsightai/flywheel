@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo } from "react";
 import { LiveRuns, Run, RunElsewhereList, RunTaskIds, RunEventList, RunList, RunLogChunk, WakeupResult, WatchdogDecision, type RunStatus, type WatchdogDecisionCreate } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
@@ -148,4 +149,13 @@ export const useCancelRun = (companyId: string) => useRunMutation(companyId, can
 export const useRetryRun = (companyId: string) => useRunMutation(companyId, retryRun);
 export function useWatchdogDecision(companyId: string, runId: string) {
   return useRunMutation(companyId, (company: string, input: WatchdogDecisionCreate) => decideWatchdog(company, runId, input));
+}
+
+/**
+ * The ids of the agents with a running run. The rail and the agent page read this one set, so the working dot, the
+ * word and the agent character agree. It reads the live runs query, so it adds no request.
+ */
+export function useWorkingAgents(companyId: string, options: { enabled?: boolean } = {}): ReadonlySet<string> {
+  const live = useLiveRuns(companyId, options);
+  return useMemo(() => new Set((live.data?.items ?? []).filter((item) => item.run.status === "running").map((item) => item.agent.id)), [live.data]);
 }

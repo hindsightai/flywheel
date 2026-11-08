@@ -13,6 +13,7 @@ import { useCompanyMaybe } from "@/components/company-context";
 import { agentsHref, catalogHref, companyHref, functionHref, teamHref, TEAM_ITEMS, type TeamNavCount } from "@/components/nav-items";
 import { navRowClass, wideOnly, type RailLayout } from "@/components/shell/nav-row";
 import { RailCount } from "@/components/shell/rail-count";
+import { AgentFace } from "@/components/agent-character/agent-face";
 
 /** The small-caps label over a block of rows. */
 const labelClass = (layout: RailLayout) => cn("px-2.5 pb-1 pt-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground", wideOnly(layout));
@@ -204,6 +205,9 @@ function agentNote(agent: Agent): "paused" | "agentNeedsHelp" | "agentNeedsAppro
   return null;
 }
 
+/** The size of the agent character in a rail row, in CSS pixels. The row is 32px high. */
+const RAIL_FACE = 28;
+
 /** The rail lists this many agents of a team, and links to the rest. */
 const AGENT_ROWS = 5;
 
@@ -219,9 +223,9 @@ function waitingByAgent(work: TeamWork): Map<string, number> {
 }
 
 /**
- * The team's agents under a label. Each row says its state in a word: working, idle, paused, needs help or
- * approval. A dot repeats the state in colour. Needs help and approval take the warning colour, because the person
- * acts on them. An amber count says how many things of the agent wait on the person. After five agents, All agents
+ * The team's agents under a label. Each row shows the agent character and says its state in a word: working, idle,
+ * paused, needs help or approval. The character is awake while the agent works and asleep otherwise. Needs help and
+ * approval take the warning colour, because the person acts on them. An amber count says how many things of the agent wait on the person. After five agents, All agents
  * links to the full list.
  *
  * The live runs are the query the rail already polls for its running signal, so this adds no request. The poll is
@@ -273,7 +277,8 @@ function TeamAgents({ slug, work, pathname, working, layout }: { slug: string; w
           return (
             <li key={agent.id}>
               <Link href={href} aria-current={active ? "page" : undefined} aria-label={label} title={agent.name} className={navRowClass(active, layout)}>
-                <span aria-hidden className={cn("mx-[5px] size-1.5 shrink-0 rounded-full", runs ? "bg-success" : warn ? "bg-warning" : "bg-muted-foreground/40")} />
+                {/* The character is 28px. It starts where the icons of the other rows start, less 6px, so the name moves only 6px. */}
+                <AgentFace agent={agent} working={runs} size={RAIL_FACE} className="-ml-1.5" />
                 <span className="min-w-0 flex-1 truncate">{agent.name}</span>
                 {lead ? <Badge variant="neutral" className="shrink-0 px-1.5">{ta("lead")}</Badge> : null}
                 {owed > 0 ? <RailCount count={owed} tone="waiting" /> : null}
@@ -285,7 +290,7 @@ function TeamAgents({ slug, work, pathname, working, layout }: { slug: string; w
         {members.length > shownAgents.length ? (
           <li>
             <Link href={allAgents} className={navRowClass(false, layout)}>
-              <span aria-hidden className="mx-[5px] size-1.5 shrink-0" />
+              <span aria-hidden className="-ml-1.5 size-7 shrink-0" />
               <span className="min-w-0 flex-1 truncate">{t("allAgents")}</span>
               <RailCount count={members.length} tone="plain" />
             </Link>

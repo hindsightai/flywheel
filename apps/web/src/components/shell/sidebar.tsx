@@ -7,7 +7,7 @@ import { cn } from "@hindsight-os/ui";
 import { Link, usePathname } from "@/i18n/navigation";
 import { setPaletteOpen } from "@/lib/palette-store";
 import { useWaiting } from "@/lib/api/teams";
-import { useLiveRuns } from "@/lib/api/runs";
+import { useWorkingAgents } from "@/lib/api/runs";
 import { readLastTeam } from "@/lib/last-team";
 import { readRailOrigin, rememberRailOrigin } from "@/lib/rail-origin";
 import { useWorkProduct, useWorkProducts } from "@/lib/api/work-products";
@@ -42,8 +42,7 @@ export function Sidebar({ slug, runningCount = 0, drawer = false }: { slug: stri
   const company = useCompanyMaybe();
   const { work, tasks, isPending: teamsLoading } = useTeamWork(company?.id ?? "");
   // The agents that work now. The team dot and the agent rows read the same set, so they agree.
-  const live = useLiveRuns(company?.id ?? "", { enabled: company !== null });
-  const working = useMemo(() => new Set((live.data?.items ?? []).filter((item) => item.run.status === "running").map((item) => item.agent.id)), [live.data]);
+  const working = useWorkingAgents(company?.id ?? "", { enabled: company !== null });
   // What the person owes, counted from the list the Waiting on you row opens. The two can never disagree.
   const queue = useWaiting(company?.id ?? "");
   const needsYou = waitingOnPerson(queue.data, { kind: "organization" }).count;

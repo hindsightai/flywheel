@@ -545,15 +545,16 @@ describe("Sidebar, the team's agents", () => {
   it("marks an agent with a running run as working", async () => {
     member({}, undefined, { items: [liveRunItem({ agent: { id: ids.cmo, name: "Casey Morgan", slug: "cmo" } })] });
     const row = await within(nav()).findByRole("link", { name: /^Casey Morgan, working/ });
-    expect(row.querySelector("[aria-hidden]")).toHaveClass("bg-success");
+    // The character reads the same running signal as the word.
+    expect(within(row).getByRole("img", { name: "Casey Morgan, working" })).toBeInTheDocument();
     expect(row).toHaveTextContent("working");
   });
 
   it("marks every other active agent as idle", async () => {
     member({});
     const row = await within(nav()).findByRole("link", { name: /^Casey Morgan, idle/ });
-    expect(row.querySelector("[aria-hidden]")).not.toHaveClass("bg-success");
-    // The word carries the state. The dot is a second signal.
+    // The word carries the state. The character is a second signal.
+    expect(within(row).getByRole("img", { name: "Casey Morgan, idle" })).toBeInTheDocument();
     expect(row).toHaveTextContent("idle");
   });
 
@@ -567,7 +568,8 @@ describe("Sidebar, the team's agents", () => {
     const row = await within(nav()).findByRole("link", { name: /Casey Morgan/ });
     expect(row).toHaveTextContent("needs help");
     expect(within(row).getByText("needs help")).toHaveClass("text-warning-text");
-    expect(row.querySelector("[aria-hidden].rounded-full")).toHaveClass("bg-warning");
+    // The agent has no running run, so its character sleeps.
+    expect(within(row).getByRole("img", { name: "Casey Morgan, idle" })).toBeInTheDocument();
   });
 
   it("says approval in the warning colour for an agent that waits for approval", async () => {

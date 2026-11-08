@@ -1968,6 +1968,10 @@
     }
   },
   "agents": {
+    "character": {
+      "active": "{name}, working",
+      "idle": "{name}, idle"
+    },
     "lead": "Lead",
     "leadName": "{name}, lead",
     "title": "Agents",

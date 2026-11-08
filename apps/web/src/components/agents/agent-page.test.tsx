@@ -32,7 +32,8 @@ describe("AgentPage", () => {
     const calls = mockFetch(routes());
     renderWithProviders(<AgentPage agentId={ids.writer} />, { company: company() });
     expect(await screen.findByRole("heading", { name: "Wren Ito" })).toBeInTheDocument();
-    expect(within(screen.getByTestId("agent-hero")).getByRole("img", { name: "Wren Ito" })).toHaveAttribute("data-identity-palette");
+    // The agent character stands next to the name. With no running run it sleeps.
+    expect(within(screen.getByTestId("agent-hero")).getByRole("img", { name: "Wren Ito, idle" })).toBeInTheDocument();
     expect(screen.getAllByText("Staff writer").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Engineer").length).toBeGreaterThan(0); // role badge in the hero and the identity card
     const nav = screen.getByTestId("agent-nav");
@@ -362,6 +363,12 @@ describe("AgentPage", () => {
       expect(now()).toHaveTextContent(/since/);
       expect(within(now()).getByRole("link", { name: "Open the run" })).toHaveAttribute("href", `/c/acme/agents/${ids.writer}/runs/${ids.run1}`);
       expect(within(now()).queryByText("Not working now.")).toBeNull();
+    });
+
+    it("wakes the agent character while the agent has a running run", async () => {
+      mockFetch(routes(writer(), { items: [liveRunItem()] }));
+      renderWithProviders(<AgentPage agentId={ids.writer} section="charter" />, { company: company() });
+      expect(await within(await screen.findByTestId("agent-hero")).findByRole("img", { name: "Wren Ito, working" })).toBeInTheDocument();
     });
 
     it("says Not working now. and links its last run", async () => {
