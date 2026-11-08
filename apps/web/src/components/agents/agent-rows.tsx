@@ -2,7 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { isNeedsYou, type Agent, type Team } from "@hindsight-os/shared";
-import { Badge, Identity, RelativeTime, SectionLabel } from "@hindsight-os/ui";
+import { Badge, RelativeTime, SectionLabel } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useHarnesses } from "@/lib/api/harnesses";
 import { useTeams } from "@/lib/api/teams";
@@ -10,6 +10,7 @@ import { useAgentLabel } from "@/components/actor-chip";
 import { renderBlockedSentence } from "@/lib/blocked-reason";
 import { AgentStatusBadge } from "@/components/agent-status-badge";
 import { BlockedPill } from "@/components/inbox/blocked-pill";
+import { AgentAvatar } from "@/components/agent-character/agent-avatar";
 
 /**
  * What this agent runs on: the model first, then what runs it.
@@ -42,7 +43,7 @@ function AgentRow({ agent, slug, manager, labels, lead }: { agent: Agent; slug: 
         title={agent.runtime.blockedReason ? renderBlockedSentence(agent.runtime.blockedReason) : undefined}
         className="flex h-14 items-center gap-3 px-3 transition-colors hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/40"
       >
-        <Identity id={agent.id} name={agent.name} size="md" />
+        <AgentAvatar id={agent.id} name={agent.name} size="md" />
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="flex min-w-0 items-center gap-1.5">
             <span className="truncate text-[13px] font-medium text-foreground">{name}</span>

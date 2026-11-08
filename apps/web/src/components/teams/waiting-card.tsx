@@ -3,13 +3,14 @@
 import { ArrowRight } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { TaskWorkProduct, WaitingQuestion, WaitingRule } from "@hindsight-os/shared";
-import { Badge, cn, Identity, RelativeTime } from "@hindsight-os/ui";
+import { Badge, cn, RelativeTime } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useAgentLabel } from "@/components/actor-chip";
 import { useCompany } from "@/components/company-context";
 import { reviewHref } from "@/components/nav-items";
 import { TypeChip } from "@/components/work-products/part-of-chip";
 import { heldTitle } from "@/lib/held-request";
+import { AgentAvatar } from "@/components/agent-character/agent-avatar";
 
 /**
  * Where a request opens.
@@ -145,7 +146,7 @@ export function WaitingCard({
         </p>
       ) : (
         <p className="flex items-center gap-2 text-[12px] text-muted-foreground">
-          {request.agentId && agentName ? <Identity id={request.agentId} name={agentName} size="xs" /> : null}
+          {request.agentId && agentName ? <AgentAvatar id={request.agentId} name={agentName} size="xs" /> : null}
           <span className="min-w-0">
             {agentName ?? t("anAgent")} · {functionName ?? t("noFunction")} · {request.taskIdentifier} · <RelativeTime at={request.since} prefix={t("waiting")} />
           </span>
@@ -208,7 +209,7 @@ export function WaitingRuleCard({
       ) : null}
       <p className="flex items-center gap-2 text-[12px] text-muted-foreground">
         {rule.agentId && agentName ? (
-          <Identity id={rule.agentId} name={agentName} size="xs" />
+          <AgentAvatar id={rule.agentId} name={agentName} size="xs" />
         ) : null}
         <span className="truncate">
           {agentName ?? t("anAgent")} · {functionName ?? t("noFunction")} ·{" "}

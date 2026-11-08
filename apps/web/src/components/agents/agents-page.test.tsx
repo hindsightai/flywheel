@@ -33,7 +33,8 @@ describe("AgentsPage", () => {
     renderWithProviders(<AgentsPage />, { company: company() });
     const row = await screen.findByRole("link", { name: /Wren Ito/ });
     expect(row).toHaveAttribute("href", `/c/acme/agents/${ids.writer}`);
-    expect(within(row).getByRole("img", { name: "Wren Ito" })).toHaveAttribute("data-identity-palette");
+    // An agent is drawn as its character.
+    expect((within(row).getByRole("img", { name: "Wren Ito" })).closest("[data-agent-avatar]")).not.toBeNull();
     expect(row).toHaveTextContent("Staff writer · reports to Casey Morgan");
     expect(row).not.toHaveTextContent("Engineer · Staff writer");
     expect(await within(row).findByText("claude-opus-5 · Claude Code")).toBeInTheDocument();
@@ -95,7 +96,8 @@ describe("AgentsPage", () => {
     const root = items[0] as HTMLElement;
     expect(within(root).getByRole("link", { name: /Casey Morgan/ })).toHaveAttribute("href", `/c/acme/agents/${ids.cmo}`);
     expect(within(within(root).getByRole("group")).getByRole("link", { name: /Wren Ito/ })).toHaveAttribute("href", `/c/acme/agents/${ids.writer}`);
-    expect(within(root).getByRole("img", { name: "Casey Morgan" })).toHaveAttribute("data-identity-palette");
+    // An agent is drawn as its character.
+    expect((within(root).getByRole("img", { name: "Casey Morgan" })).closest("[data-agent-avatar]")).not.toBeNull();
   });
 
   it("hires from the role alone: no title field, nothing but the role in the request", async () => {

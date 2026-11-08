@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { LayoutGrid } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { WorkProductListItem } from "@hindsight-os/shared";
-import { cn, Identity, RelativeTime } from "@hindsight-os/ui";
+import { cn, RelativeTime } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { usePipelines } from "@/lib/api/pipelines";
 import { renderBlockedSentence } from "@/lib/blocked-reason";
@@ -17,6 +17,7 @@ import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { teamHref } from "@/components/nav-items";
 import { cardLine, fieldRows, isOpenWork, newestFacts, passesWork, WORK_FILTERS, workLanes, workTabs, type WorkFilter, type WorkLane, type WorkTab } from "./work-board";
+import { AgentAvatar } from "@/components/agent-character/agent-avatar";
 
 /** The work products sent out or closed that the last lanes show. The gallery keeps the full list. */
 const FINISHED_SHOWN = 60;
@@ -248,7 +249,7 @@ function WorkProductCard({ item, slug, terminal, declared }: { item: WorkProduct
         {item.workingNow ? (
           <span className="flex items-center gap-2 text-[11.5px] text-muted-foreground">
             <PulseDot />
-            <Identity id={item.workingNow.agent.id} name={item.workingNow.agent.name} size="xs" />
+            <AgentAvatar id={item.workingNow.agent.id} name={item.workingNow.agent.name} size="xs" />
             <span className="min-w-0 flex-1 truncate">{t("isWorking", { name: item.workingNow.agent.name })}</span>
             <RelativeTime at={item.workingNow.since} className="shrink-0 text-[11px]" />
           </span>

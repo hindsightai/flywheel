@@ -5,7 +5,7 @@ import { Play, Plus, Repeat } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import type { Routine } from "@hindsight-os/shared";
-import { Button, cn, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Identity, Input, Label, RelativeTime, Switch, Textarea } from "@hindsight-os/ui";
+import { Button, cn, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input, Label, RelativeTime, Switch, Textarea } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
 import { useCreateRoutine, usePatchRoutine, useRoutines, useRunRoutineNow } from "@/lib/api/routines";
@@ -15,6 +15,7 @@ import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { TableSkeleton } from "@/components/page-skeleton";
 import { formatWeekdayTime } from "@/lib/format";
+import { AgentAvatar } from "@/components/agent-character/agent-avatar";
 
 /** The zone of the routine's first enabled cron schedule. An interval schedule has no zone. */
 function scheduleTimeZone(routine: Routine): string | undefined {
@@ -97,7 +98,7 @@ function RoutineRow({ routine, slug, agentNames, onRun, running }: { routine: Ro
   return (
     <li className="flex h-12 items-center gap-3 px-3" data-testid={`routine-${routine.id}`}>
       <Switch checked={routine.enabled} aria-label={routine.enabled ? t("disabled") : t("enabled")} onCheckedChange={(checked) => patch.mutate({ routineId: routine.id, patch: { enabled: checked } })} />
-      {routine.agentId && agentName ? <Identity id={routine.agentId} name={agentName} size="sm" /> : <span className="size-6 shrink-0 rounded-[6px] border border-dashed border-border" aria-hidden />}
+      {routine.agentId && agentName ? <AgentAvatar id={routine.agentId} name={agentName} size="sm" /> : <span className="size-6 shrink-0 rounded-[6px] border border-dashed border-border" aria-hidden />}
       <div className="flex min-w-0 flex-1 flex-col">
         <Link href={`/c/${slug}/routines/${routine.id}`} className={cn("truncate text-[13px] font-medium text-foreground hover:underline", !routine.enabled && "text-muted-foreground")}>
           {routine.name}

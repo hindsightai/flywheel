@@ -5,7 +5,7 @@ import { Activity, AlertTriangle, Play } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
 import { RunStatus, type RunStatus as RunStatusValue } from "@hindsight-os/shared";
-import { cn, Identity, RelativeTime, SectionLabel, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, StatTile, Toolbar } from "@hindsight-os/ui";
+import { cn, RelativeTime, SectionLabel, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, StatTile, Toolbar } from "@hindsight-os/ui";
 import { Link, usePathname } from "@/i18n/navigation";
 import { useActivity } from "@/lib/api/activity";
 import { useAgents } from "@/lib/api/agents";
@@ -25,6 +25,7 @@ import { CardSkeleton, TableSkeleton } from "@/components/page-skeleton";
 import { RunList } from "@/components/runs/run-list";
 import { StatusPage } from "@/components/status/status-page";
 import { WorkTimeline } from "@/components/audit/work-timeline";
+import { AgentAvatar } from "@/components/agent-character/agent-avatar";
 
 const TABS = ["activity", "runs", "costs", "budgets", "timeline", "actions", "learnings", "watch"] as const;
 type Tab = (typeof TABS)[number];
@@ -107,7 +108,7 @@ function ActivityTab() {
             const actorName = actorLabel(activity.actor);
             return (
               <li key={activity.id} className="flex items-start gap-3 border-b border-border/40 px-3 py-2.5 last:border-b-0">
-                {activity.actor?.kind === "agent" && actorName ? <Identity id={activity.actor.id} name={actorName} size="xs" className="mt-0.5" /> : <span className="mt-0.5 size-5 shrink-0" aria-hidden />}
+                {activity.actor?.kind === "agent" && actorName ? <AgentAvatar id={activity.actor.id} name={actorName} size="xs" className="mt-0.5" /> : <span className="mt-0.5 size-5 shrink-0" aria-hidden />}
                 <div className="min-w-0 flex-1 text-[13px]">
                   <ActivityLine activity={activity} companyId={company.id} projectKeys={projectKeys} time="none" />
                 </div>

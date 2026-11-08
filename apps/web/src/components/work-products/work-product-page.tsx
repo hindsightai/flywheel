@@ -17,7 +17,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-  Identity,
+  
   RelativeTime,
   TaskStatusGlyph,
   Textarea,
@@ -39,6 +39,7 @@ import { PulseDot } from "@/components/teams/work-board-page";
 import { Deliverable, DecisionBar } from "@/components/work-products/work-product-deliverable";
 import { PullRequestCard } from "@/components/work-products/pull-request-card";
 import { fieldRows, isOpenTask, newestFacts, nextStep, stageSteps, tasksByStage, type NextStep } from "@/components/teams/work-board";
+import { AgentAvatar } from "@/components/agent-character/agent-avatar";
 
 const taskHref = (slug: string, identifier: string): string => `/c/${slug}/tasks/${identifier}`;
 
@@ -207,7 +208,7 @@ function NowBox({ item, slug }: { item: WorkProductDetail; slug: string }) {
           </p>
         ) : null}
       </div>
-      {item.workingNow ? <Identity id={item.workingNow.agent.id} name={item.workingNow.agent.name} size="sm" /> : null}
+      {item.workingNow ? <AgentAvatar id={item.workingNow.agent.id} name={item.workingNow.agent.name} size="sm" /> : null}
     </section>
   );
 }
@@ -283,7 +284,7 @@ function Tasks({ item, slug }: { item: WorkProductDetail; slug: string }) {
                         <span className={cn("min-w-0 flex-1 truncate text-foreground", task.id === workingTaskId && "font-medium")}>{task.title}</span>
                         {task.assignee?.name ? (
                           <span className="hidden min-w-0 max-w-[160px] items-center gap-1.5 text-[12px] text-muted-foreground sm:flex">
-                            <Identity id={task.assignee.id} name={task.assignee.name} size="xs" />
+                            <AgentAvatar id={task.assignee.id} name={task.assignee.name} size="xs" />
                             <span className="truncate">{task.assignee.name}</span>
                           </span>
                         ) : null}
@@ -392,7 +393,7 @@ function Properties({ item, slug, declared }: { item: WorkProductDetail; slug: s
         <Row label={t("props.beingWorked")}>
           {item.workingNow ? (
             <span className="flex items-center gap-1.5">
-              <Identity id={item.workingNow.agent.id} name={item.workingNow.agent.name} size="xs" />
+              <AgentAvatar id={item.workingNow.agent.id} name={item.workingNow.agent.name} size="xs" />
               {item.workingNow.agent.name}
             </span>
           ) : (

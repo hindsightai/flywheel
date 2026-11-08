@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, type DragEvent } from "react";
 import { Columns3 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { Actor, Routine, RoutineRun, TaskListItem, TaskStatus } from "@hindsight-os/shared";
-import { cn, Identity, RelativeTime, TaskStatusGlyph } from "@hindsight-os/ui";
+import { cn, RelativeTime, TaskStatusGlyph } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
 import { useRoutineRuns, useRoutines } from "@/lib/api/routines";
@@ -38,6 +38,7 @@ import {
   type BoardFilter,
   type TaskColumn,
 } from "./board-lanes";
+import { AgentAvatar } from "@/components/agent-character/agent-avatar";
 
 /** Three views of the same tasks: the columns, one row each grouped by column, and a column per agent. */
 const VIEWS = ["board", "list", "agents"] as const;
@@ -396,7 +397,7 @@ function Holder({ card, companyId }: { card: BoardCard; companyId: string }) {
   if (!assignee || !name) return <span className="min-w-0 flex-1" />;
   return (
     <span className="flex min-w-0 flex-1 items-center gap-2">
-      <Identity id={assignee.id} name={name} size="xs" />
+      <AgentAvatar id={assignee.id} name={name} size="xs" />
       <span className="min-w-0 flex-1 truncate text-[11.5px] text-muted-foreground">{name}</span>
     </span>
   );

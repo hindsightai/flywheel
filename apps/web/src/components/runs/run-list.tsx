@@ -2,10 +2,11 @@
 
 import { useTranslations } from "next-intl";
 import type { Run } from "@hindsight-os/shared";
-import { Button, Identity, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@hindsight-os/ui";
+import { Button, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import { RunStatusBadge } from "@/components/runs/run-status-badge";
+import { AgentAvatar } from "@/components/agent-character/agent-avatar";
 
 function duration(run: Run): string {
   if (!run.startedAt) return "–";
@@ -64,7 +65,7 @@ export function RunList({
               {agentNames ? (
                 <TableCell className="text-[13px]">
                   <span className="inline-flex items-center gap-2">
-                    <Identity id={run.agentId} name={agentNames.get(run.agentId) ?? t("agent")} size="xs" />
+                    <AgentAvatar id={run.agentId} name={agentNames.get(run.agentId) ?? t("agent")} size="xs" />
                     <span className="truncate">{agentNames.get(run.agentId) ?? t("agent")}</span>
                   </span>
                 </TableCell>

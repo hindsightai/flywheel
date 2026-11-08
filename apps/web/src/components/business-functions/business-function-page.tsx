@@ -34,6 +34,7 @@ import { WorkTable } from "@/components/teams/work-table";
 import { stripBoxes } from "@/components/teams/work-board";
 import { workProductPath } from "@/components/work-products/part-of-chip";
 import { SentOutCard } from "@/components/work-products/sent-out-card";
+import { AgentAvatar } from "@/components/agent-character/agent-avatar";
 
 const DELIVERABLES_ON_THE_PAGE = 3;
 const RULES_ON_THE_PAGE = 5;
@@ -149,7 +150,7 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
         <div className="flex items-center gap-3 rounded-xl border border-border bg-card px-4 py-2.5">
           <div className="flex -space-x-1.5" aria-hidden>
             {teamAgents.slice(0, 4).map((agent: Agent) => (
-              <Initial key={agent.id} name={agentLabel(agent) ?? agent.name} className="size-7 ring-2 ring-card" />
+              <AgentAvatar key={agent.id} id={agent.id} name={agentLabel(agent) ?? agent.name} size={28} className="rounded-full bg-card ring-2 ring-card" />
             ))}
           </div>
           <div>
@@ -173,7 +174,7 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
               const running = agent.runtime.runningRuns > 0;
               return (
                 <Link key={agent.id} href={agentHref(agent)} className="flex min-w-0 items-center gap-3 rounded-lg border border-border px-3 py-2.5 hover:border-foreground/30">
-                  <Initial name={agentLabel(agent) ?? agent.name} className="size-8" />
+                  <AgentAvatar id={agent.id} name={agentLabel(agent) ?? agent.name} size="md" />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[13px] font-medium text-foreground">{agentLabel(agent)}</span>
                     <span className="block truncate text-[11px] text-muted-foreground">{agent.title}</span>
@@ -342,11 +343,6 @@ const initialsOf = (name: string): string =>
     .slice(0, 2)
     .map((word) => word.charAt(0).toUpperCase())
     .join("");
-
-/** An agent's first letter in a circle. */
-function Initial({ name, className }: { name: string; className?: string }) {
-  return <span className={cn("flex shrink-0 items-center justify-center rounded-full bg-primary/10 text-[11px] font-semibold text-primary", className)}>{name.charAt(0).toUpperCase()}</span>;
-}
 
 /** One figure of the approver card: the number over its name. */
 function Stat({ testId, label, value }: { testId: string; label: string; value: number }) {

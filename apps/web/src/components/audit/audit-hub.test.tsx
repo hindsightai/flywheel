@@ -44,7 +44,8 @@ describe("AuditHub", () => {
     const rows = within(screen.getByRole("table")).getAllByRole("row").slice(1);
     expect(rows).toHaveLength(2);
     expect(within(rows[0] as HTMLElement).getByText("Failed")).toBeInTheDocument();
-    expect(await within(rows[0] as HTMLElement).findByRole("img", { name: "Wren Ito" })).toHaveAttribute("data-identity-palette");
+    // An agent is drawn as its character.
+    expect((await within(rows[0] as HTMLElement).findByRole("img", { name: "Wren Ito" })).closest("[data-agent-avatar]")).not.toBeNull();
     expect(within(rows[0] as HTMLElement).getByRole("link")).toHaveAttribute("href", `/c/acme/agents/${ids.writer}/runs/${ids.run2}`);
     expect(within(rows[1] as HTMLElement).getByText("$0.01")).toBeInTheDocument();
     const feed = screen.getByRole("list", { name: "Recent activity" });

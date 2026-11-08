@@ -12,6 +12,8 @@ import { summaryOf } from "@/components/teams/deliverable-card";
 import { DeliverableMedia } from "@/components/teams/deliverable-media";
 import { newestFacts } from "@/components/teams/work-board";
 import { workProductPath } from "@/components/work-products/part-of-chip";
+import { AgentAvatar } from "@/components/agent-character/agent-avatar";
+import { useAgents } from "@/lib/api/agents";
 
 /** The tints of the card's top, in turn, so three cards side by side tell apart. */
 const TINTS = ["bg-primary/10", "bg-success/10", "bg-warning/10"];
@@ -35,6 +37,9 @@ export function SentOutCard({ slug, item, fn, index = 0 }: { slug: string; item:
   const media = useArtifact(company.id, preview?.mediaArtifactId ?? null);
   const playable = media.data?.asset?.contentType.startsWith("video/") || media.data?.asset?.contentType.startsWith("image/");
   const excerpt = summaryOf(preview?.text ?? "");
+  // The preview names the agent by name. The agents list gives its id, so the card shows its character.
+  const agents = useAgents(company.id);
+  const byAgent = preview?.by ? (agents.data ?? []).find((agent) => agent.name === preview.by) : undefined;
   return (
     <article data-testid="sent-out-card" className="relative flex min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-card transition-colors hover:border-foreground/30">
       <div className={cn("relative h-28 overflow-hidden", TINTS[index % TINTS.length])} aria-hidden>
@@ -89,9 +94,7 @@ export function SentOutCard({ slug, item, fn, index = 0 }: { slug: string; item:
         ) : null}
         {preview?.by ? (
           <div data-testid="deliverable-agent" className="mt-auto flex items-center gap-2 border-t border-border pt-2.5 text-[12px] text-muted-foreground">
-            <span className="flex size-5 items-center justify-center rounded-full bg-primary/10 text-[10px] font-semibold text-info-text" aria-hidden>
-              {preview.by.charAt(0).toUpperCase()}
-            </span>
+            {byAgent ? <AgentAvatar id={byAgent.id} name={preview.by} size="xs" /> : null}
             {preview.by}
           </div>
         ) : null}

@@ -5,7 +5,8 @@ import { useCallback, useMemo } from "react";
 import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
 import type { Actor } from "@hindsight-os/shared";
-import { Avatar, Identity, cn } from "@hindsight-os/ui";
+import { Avatar, cn } from "@hindsight-os/ui";
+import { AgentAvatar } from "@/components/agent-character/agent-avatar";
 import { useAgents } from "@/lib/api/agents";
 import { useMe } from "@/lib/api/me";
 import { useTeams } from "@/lib/api/teams";
@@ -77,9 +78,9 @@ export function SystemMark({ size = "xs", className }: { size?: MarkSize | undef
   return <Image src="/hindsight-mark.svg" alt="" aria-hidden width={40} height={40} unoptimized data-testid="system-mark" className={cn(MARK_SIZES[size], "shrink-0 rounded-full", className)} />;
 }
 
-/** P9 rule 5: an agent is an Identity (a face on its palette), a person is an Avatar (initials in a circle). */
+/** P9 rule 5: an agent is its character, a person is an Avatar (initials in a circle). */
 export function ActorMark({ actor, name, size = "xs", className }: { actor: Actor; name: string; size?: MarkSize | undefined; className?: string | undefined }) {
-  if (actor.kind === "agent") return <Identity id={actor.id} name={name} size={size} className={className} />;
+  if (actor.kind === "agent") return <AgentAvatar id={actor.id} name={name} size={size} className={className} />;
   if (actor.kind === "system") return <SystemMark size={size} className={className} />;
   return <Avatar name={name} size={size} className={className} />;
 }

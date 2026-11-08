@@ -2,10 +2,11 @@
 
 import { useTranslations } from "next-intl";
 import type { AnswerOutcome, AnswerOutcomeWait, LiveRuns } from "@hindsight-os/shared";
-import { cn, Identity } from "@hindsight-os/ui";
+import { cn } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useAnswerOutcome } from "@/lib/api/interactions";
 import { useLiveRuns } from "@/lib/api/runs";
+import { AgentAvatar } from "@/components/agent-character/agent-avatar";
 
 type Started = NonNullable<AnswerOutcome["started"]>;
 type Tone = "working" | "queued" | "waits" | "done" | "failed" | "quiet";
@@ -52,7 +53,7 @@ function StartedWork({ started, companyId, slug }: { started: Started; companyId
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] leading-[17px] text-muted-foreground">
         {started.agent ? (
           <span className="inline-flex items-center gap-1.5">
-            <Identity id={started.agent.id} name={started.agent.name} size="xs" />
+            <AgentAvatar id={started.agent.id} name={started.agent.name} size="xs" />
             <span className="text-foreground">{started.agent.name}</span>
           </span>
         ) : null}
