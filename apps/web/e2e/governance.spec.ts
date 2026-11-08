@@ -144,7 +144,8 @@ test("P3 flow: an approval, a question, and a budget hard stop, asked by an agen
       expect(asked.status()).toBe(201);
 
       await page.goto(`/c/${company.slug}/tasks/${task.identifier}`);
-      await expect(page.locator('[data-blocked-code="question_pending"]').first()).toContainText("Writer is waiting for an answer: Which headline?");
+      // The question waits on the task as its own card. The task strip leaves the sentence out, because the card says it.
+      await expect(page.getByRole("region", { name: "Waiting on you" }).getByRole("article", { name: "Which headline?" })).toBeVisible();
       await page.getByRole("radio", { name: "We are live" }).click();
       await page.getByRole("button", { name: "Submit" }).click();
       await expect(page.locator('[data-blocked-code="question_pending"]')).toHaveCount(0);
