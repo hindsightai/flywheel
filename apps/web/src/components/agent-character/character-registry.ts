@@ -51,3 +51,27 @@ const NONE: readonly CharacterEntry[] = [];
 export function getServerCharacters(): readonly CharacterEntry[] {
   return NONE;
 }
+
+/** How far a point is from the box of a character, in CSS pixels. Zero inside the box. */
+export function distanceToBox(rect: { left: number; top: number; right: number; bottom: number }, x: number, y: number): number {
+  return Math.hypot(Math.max(rect.left - x, 0, x - rect.right), Math.max(rect.top - y, 0, y - rect.bottom));
+}
+
+/**
+ * Whether this compact character is the one nearest the pointer, within the radius. Icons in a list sit closer
+ * together than the radius, so without this two neighbours looked at once.
+ */
+export function isNearestCompact(id: string, x: number, y: number, radius: number): boolean {
+  let best: string | null = null;
+  let bestDistance = radius;
+  for (const entry of snapshot) {
+    const rect = entry.compact ? entry.track.current?.getBoundingClientRect() : undefined;
+    if (!rect || rect.width === 0) continue;
+    const distance = distanceToBox(rect, x, y);
+    if (distance <= bestDistance) {
+      best = entry.id;
+      bestDistance = distance;
+    }
+  }
+  return best === id;
+}
