@@ -1,7 +1,7 @@
 ---
 name: writing-a-plan
 description: "How a team lead writes the plan of its business function: the measure, the measures that multiply into it, a process for each, the team, what is not known, what good looks like and where the work is delivered. Then the rules, the person's acceptance, the hires and the first tasks."
-version: 9
+version: 10
 tags: [doctrine, plan, rules]
 requires: [operating-principles]
 ---
@@ -120,11 +120,17 @@ Hire each agent the plan names with `hire_agent`. Write each charter for this jo
 
 Then file the work.
 
-### One task for the result
+### Work that repeats
 
-First file one task for the result the plan promises. Name it for the result, in the words of the first section. Send `parentTaskId` as null. Give `moves`: the key of the number the result moves. Assign it to yourself.
+Each hire brings the routines of its role. Read your function's routines with `list_routines`. A process that runs again and again runs on a routine. Each run of a routine files one task, and that task ends.
 
-Then file the first task of each process with `create_task`, for the agent that owns it. Give its id as `parentTaskId` for each one.
+Create a routine with `create_routine` only when no routine of your function does that work. When a routine does part of the work, change it with `update_routine`. Do not create a second routine for the same work.
+
+### The first tasks
+
+Then file the first task of each process with `create_task`, for the agent that owns it. Send `parentTaskId` as null. Give `moves` when the task moves a number your function reports.
+
+Every task must have an end that an agent can reach. Do not file a task that stays open while the team works. The business function holds the result, and its numbers show it.
 
 When a process makes a deliverable, create a work product for each piece with `create_work_product`. Do not file a task for it. The first stage of its type opens the task for that stage's owner. Each stage after it opens its own task.
 
@@ -157,3 +163,14 @@ Then mark your task done.
 ## Keep the plan current
 
 Revise the plan when the person tells you something new. Revise it when the numbers show that a process works or fails. Give the reason and the evidence for each revision. A revision after the person accepted the plan needs no approval.
+
+## Change the routines
+
+The routines do the work the plan describes. When the plan changes, change the routines too.
+
+- A process that works and needs more: change its routine's schedule with `update_routine`.
+- A process that fails: change its routine's instructions, or stop it with `update_routine` and `enabled` false.
+- A routine that repeats another one: delete it with `delete_routine`.
+- A new chance the numbers show: file a task for it. When the work must repeat, create a routine for it.
+
+Give the numbers as the reason for each change.

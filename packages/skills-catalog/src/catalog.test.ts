@@ -197,7 +197,7 @@ describe("the shipped skills", () => {
   /** The skill teaches the method. It holds no plan, no domain and no sample an agent could copy. */
   it("teach writing a plan as a method, step by step, with no sample to copy and no domain", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "writing-a-plan")!;
-    expect(String(skill.frontmatter.version)).toBe("9");
+    expect(String(skill.frontmatter.version)).toBe("10");
     const body = skill.files[0]!.body;
     for (const step of ["## 1. Find the measure", "## 2. Break the measure into the measures that multiply into it", "## 3. Choose a process for each measure", "## 4. Name the team", "## 5. Name what you do not know", "## 6. Say what good looks like", "## 7. Say where the work is delivered", "## 8. Propose the rules", "## 9. Ask the person to accept the plan", "## 10. Open the work"]) expect(body).toContain(step);
     for (const tool of ["write_plan", "request_plan_approval", "propose_rule", "hire_agent", "create_task", "create_work_product", "list_connections", "suggest_connection", "hand_over"]) expect(body).toContain(tool);
@@ -235,17 +235,19 @@ describe("the shipped skills", () => {
   });
 
   /**
-   * UX fixes, Task 2 (friction item 1b): all the work hung under "Write the plan". The lead files one task named for
-   * the result, and files the work of each process under it.
+   * UX fixes, Task 2 (friction item 1b): all the work hung under "Write the plan". The first tasks have no parent.
+   * A task for the result never ended: WORKPR-6 stayed open for days and looked stuck, because the result is the
+   * function's. Work that repeats runs on routines, and the lead changes them as the numbers show.
    */
-  it("teach the lead to file one task for the result, and the work under it", () => {
-    const skill = shippedSkills().find((candidate) => candidate.slug === "writing-a-plan")!;
-    const body = skill.files[0]!.body;
-    expect(body).toContain("### One task for the result");
-    expect(body).toContain("Name it for the result");
-    expect(body).toContain("Give its id as `parentTaskId`");
+  it("teach the lead to file first tasks that end, run repeating work on routines, and change the routines", () => {
+    const body = shippedSkills().find((candidate) => candidate.slug === "writing-a-plan")!.files[0]!.body;
+    expect(body).not.toContain("One task for the result");
+    expect(body).toContain("Every task must have an end that an agent can reach.");
+    expect(body).toContain("Send `parentTaskId` as null.");
     expect(body).toContain("Do not file work under your plan task");
     expect(body).toMatch(/`moves`/);
+    for (const tool of ["list_routines", "create_routine", "update_routine", "delete_routine"]) expect(body).toContain(tool);
+    expect(body).toContain("Do not create a second routine for the same work.");
   });
 
   /**
@@ -274,7 +276,7 @@ describe("the shipped skills", () => {
    */
   it("teach the lead to learn each subject before it files the subject's task, and to name what to probe", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "writing-a-plan")!;
-    expect(String(skill.frontmatter.version)).toBe("9");
+    expect(String(skill.frontmatter.version)).toBe("10");
     const body = skill.files[0]!.body;
     expect(body).toContain("### One task for each subject");
     expect(body).toContain("learn what is particular about it");

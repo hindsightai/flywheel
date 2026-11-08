@@ -20,12 +20,12 @@ import type {
   TaskStatus,
 } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
-import { NotFoundError, ValidationError } from "../errors";
+import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { findCompanyById } from "../repos/companies";
 import type { Logger } from "../log";
 import { ScheduleError, describeSchedule, nextDueAt, nextFires, validateSchedule } from "./routine-schedule";
 import { hashSecret, mintPublicId, mintSecret, secretMatches } from "./routine-secrets";
-import { requireLeadWhenAgent, requireOnTeam } from "./team-lead";
+import { ONLY_THE_LEAD, requireLeadWhenAgent, requireOnTeam } from "./team-lead";
 
 export interface RoutineServiceDeps {
   db: Database;
@@ -220,6 +220,20 @@ export function createRoutineService(deps: RoutineServiceDeps) {
         updatedAt: row.updatedAt.toISOString(),
       };
     });
+  }
+
+  /** An agent changes a routine only as the lead of the routine's function, and gives the reason. A person passes. */
+  async function requireLeadOfRoutine(companyId: string, row: RoutineRow, actor: RequestActor | null, reason: string | undefined): Promise<void> {
+    if (actor?.kind !== "agent") return;
+    if (!row.businessFunctionId) throw new ForbiddenError(ONLY_THE_LEAD, { routineId: row.id, agentId: actor.id });
+    await requireLeadWhenAgent(db, companyId, row.businessFunctionId, actor, reason);
+  }
+
+  /** The routine's one schedule trigger. A new clock has nowhere to go without one, and no clear place with two. */
+  async function scheduleTriggerOf(companyId: string, routineId: string) {
+    const clocks = await db.select().from(routineTriggers).where(and(eq(routineTriggers.companyId, companyId), eq(routineTriggers.routineId, routineId), eq(routineTriggers.kind, "schedule")));
+    if (clocks.length !== 1) throw new ValidationError(clocks.length === 0 ? "This routine has no schedule to change." : "This routine has more than one schedule. Change each one on the routine's page.", { field: "schedule", routineId });
+    return clocks[0]!;
   }
 
   async function loadRow(companyId: string, routineId: string): Promise<RoutineRow> {
@@ -539,6 +553,10 @@ export function createRoutineService(deps: RoutineServiceDeps) {
     /** Every change writes a revision, so the one before it can always be put back. */
     async patch(companyId: string, routineId: string, input: RoutinePatch, actor: RequestActor | null): Promise<Routine> {
       const before = await loadRow(companyId, routineId);
+      await requireLeadOfRoutine(companyId, before, actor, input.summary);
+      if (actor?.kind === "agent" && input.agentId && before.businessFunctionId) await requireOnTeam(db, companyId, before.businessFunctionId, input.agentId);
+      // The schedule is checked before anything is written, so a refused clock leaves the routine as it was.
+      const clock = input.schedule ? await scheduleTriggerOf(companyId, routineId) : null;
       const changes: Record<string, unknown> = { updatedAt: now() };
       if (input.name !== undefined) changes.name = input.name.trim();
       if (input.description !== undefined) changes.description = input.description;
@@ -561,6 +579,7 @@ export function createRoutineService(deps: RoutineServiceDeps) {
         await writeRevision(tx, companyId, updated, input.summary ?? null, actor);
         return updated;
       });
+      if (clock && input.schedule) await this.patchTrigger(companyId, routineId, clock.id, { schedule: input.schedule });
       // Turned back on with `catch_up`. While it was off the clock recorded each window as "off", so each trigger
       // counts from its newest run that was not one of those.
       if (!before.enabled && after.enabled && after.onMissed === "catch_up") {
@@ -578,7 +597,9 @@ export function createRoutineService(deps: RoutineServiceDeps) {
       return one(companyId, routineId);
     },
 
-    async remove(companyId: string, routineId: string): Promise<void> {
+    async remove(companyId: string, routineId: string, actor: RequestActor | null = null, reason?: string): Promise<void> {
+      await requireLeadOfRoutine(companyId, await loadRow(companyId, routineId), actor, reason);
+      if (actor?.kind === "agent") deps.log.info("the lead deleted a routine", { companyId, routineId, agentId: actor.id, reason });
       const deleted = await db.delete(routines).where(and(eq(routines.companyId, companyId), eq(routines.id, routineId))).returning({ id: routines.id });
       if (deleted.length === 0) throw new NotFoundError("Routine not found", { routineId });
     },

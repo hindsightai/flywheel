@@ -28,8 +28,8 @@ export const PLAN_TASK_TITLE = "Write the plan";
 /**
  * UX fixes, Task 2: whether a task is the lead's plan task, which the system files with no parent.
  *
- * The plan task is never the default parent of new work. The lead files a task for the result and files the work
- * under it.
+ * The plan task is never the default parent of new work. Work that repeats runs on routines, and each first task
+ * has no parent.
  */
 export function isPlanTask(task: { title: string; parentTaskId: string | null; createdByKind: string | null }): boolean {
   return task.title === PLAN_TASK_TITLE && task.parentTaskId === null && task.createdByKind === SYSTEM_ACTOR.kind;

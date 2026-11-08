@@ -7,7 +7,7 @@ import { createTestContext, silentLog, type TestContext } from "../test/harness"
 import { openThePlan } from "../test/open-the-plan";
 import { answerSetupRequest, isConnectRequest, settleSetup, setupRequestsOf } from "../test/setup-requests";
 import { instantOf } from "./routine-schedule";
-import { DEFAULT_DELIVERABLE_HOLD, hiresOf, measuresOf, slugFor, teamSlugFor, typesOf } from "./solutions";
+import { DEFAULT_DELIVERABLE_HOLD, ROUTINE_DECISION, hiresOf, measuresOf, slugFor, teamSlugFor, typesOf } from "./solutions";
 
 let ctx: TestContext;
 let companyId: string;
@@ -680,7 +680,7 @@ const TWELVE: [key: string, left: { agents: number; team: number; routines: numb
   ["process-vendor-invoices", { agents: 1, team: 2, routines: 5, tasks: 5, documents: 5, skills: 10, measures: 4, rules: 9, holds: 0, stages: 6, types: 1 }],
   ["screen-and-schedule-job-applicants", { agents: 1, team: 3, routines: 5, tasks: 5, documents: 5, skills: 10, measures: 3, rules: 9, holds: 0, stages: 5, types: 1 }],
   ["onboard-new-employees", { agents: 1, team: 2, routines: 4, tasks: 4, documents: 4, skills: 10, measures: 3, rules: 8, holds: 0, stages: 5, types: 1 }],
-  ["watch-competitors", { agents: 1, team: 3, routines: 4, tasks: 2, documents: 5, skills: 10, measures: 3, rules: 7, holds: 1, stages: 4, types: 1 }],
+  ["watch-competitors", { agents: 1, team: 3, routines: 4, tasks: 2, documents: 5, skills: 10, measures: 1, rules: 7, holds: 1, stages: 4, types: 1 }],
   ["look-for-investment-opportunities", { agents: 1, team: 3, routines: 4, tasks: 2, documents: 5, skills: 10, measures: 3, rules: 8, holds: 1, stages: 6, types: 2 }],
 ];
 
@@ -985,6 +985,13 @@ describe("work that reads the answers", () => {
     const fns = await ctx.db.select({ id: businessFunctions.id }).from(businessFunctions).where(eq(businessFunctions.companyId, companyId));
     for (const fn of fns) await settleSetup(ctx, companyId, fn.id);
   };
+
+  /** The weekly review ends with a decision on each routine. No other routine is told to change routines. */
+  it("ends the weekly review, and only the weekly review, with the decision on each routine", async () => {
+    await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "Battlecards", variables: {} }, actor());
+    const installed = await ctx.db.select({ name: routines.name, instructions: routines.instructions }).from(routines).where(eq(routines.companyId, companyId));
+    for (const routine of installed) expect(routine.instructions.endsWith(ROUTINE_DECISION), routine.name).toBe(routine.name === "Weekly review");
+  });
 
   /** Task 9.4: the answers start the plan, and nothing else. The lead files the first tasks after the person accepts it. */
   it("files no first task for a role of watch-competitors, before setup or after it", async () => {

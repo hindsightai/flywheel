@@ -194,7 +194,9 @@ export const RoutinePatch = z
     onOverlap: RoutineOnOverlap.optional(),
     onMissed: RoutineOnMissed.optional(),
     skipWhenQuiet: z.boolean().optional(),
-    /** The sentence that goes on the revision this patch writes. */
+    /** A new clock for the routine's one schedule trigger. A routine with no schedule trigger, or with two, is refused. */
+    schedule: RoutineSchedule.optional(),
+    /** The sentence that goes on the revision this patch writes. An agent must give it: it is the reason for the change. */
     summary: z.string().max(500).optional(),
   })
   .meta({ id: "RoutinePatch" });

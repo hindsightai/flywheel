@@ -54,6 +54,8 @@ export const AGENT_ACTION_SENTENCES = Object.freeze({
   "POST /agents/me/lookbacks": "recordLookback",
   "POST /companies/{id}/business-functions/{id}/deliverable-types": "declareDeliverableType",
   "POST /companies/{id}/routines": "createRoutine",
+  "PATCH /companies/{id}/routines/{id}": "updateRoutine",
+  "DELETE /companies/{id}/routines/{id}": "deleteRoutine",
   "POST /companies/{id}/business-functions/{id}/measures": "declareMeasure",
   "POST /agents/me/supervision/wake": "wakeAgent",
   "POST /agents/me/supervision/agents/{id}/pause": "pauseAgent",

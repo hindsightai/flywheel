@@ -48,6 +48,9 @@ export const AGENT_ALLOWLIST: readonly string[] = Object.freeze([
    */
   "POST /api/v1/companies/:companyId/business-functions/:id/deliverable-types", // declare_deliverable_type
   "POST /api/v1/companies/:companyId/routines", // create_routine
+  "GET /api/v1/companies/:companyId/routines", // list_routines
+  "PATCH /api/v1/companies/:companyId/routines/:id", // update_routine
+  "DELETE /api/v1/companies/:companyId/routines/:id", // delete_routine
   "POST /api/v1/companies/:companyId/business-functions/:id/measures", // declare_measure
 
   /**

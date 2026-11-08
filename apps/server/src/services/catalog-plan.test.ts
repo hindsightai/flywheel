@@ -111,7 +111,7 @@ describe("the work the lead files in its plan run", () => {
     expect(((await res.json()) as { parentTaskId: string | null }).parentTaskId).toBeNull();
   });
 
-  it("hangs work under the task for the result when the lead names it", async () => {
+  it("hangs work under a parent the lead names", async () => {
     const { made, lead } = await accepted();
     const result = await resultTaskOf(made, lead.auth);
     const card = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Read the Zep pricing page", parentTaskId: result.id }, lead.auth);

@@ -2656,6 +2656,14 @@
         "done": "{agent} created a routine",
         "tried": "{agent} tried to create a routine"
       },
+      "updateRoutine": {
+        "done": "{agent} changed a routine",
+        "tried": "{agent} tried to change a routine"
+      },
+      "deleteRoutine": {
+        "done": "{agent} deleted a routine",
+        "tried": "{agent} tried to delete a routine"
+      },
       "declareMeasure": {
         "done": "{agent} declared a measure",
         "tried": "{agent} tried to declare a measure"

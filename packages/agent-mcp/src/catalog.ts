@@ -416,6 +416,52 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
       }),
   }),
   define({
+    name: "list_routines",
+    title: "List routines",
+    description:
+      "Every routine in the organization: its id, name, instructions, the agent it is for, its business function, its schedule, and when it last and next runs. Read your function's routines before you create one, so you do not create a second routine for the same work.",
+    input: {},
+    claims: [],
+    sideEffect: "read",
+    call: (_a, api, env) => api("GET", company(env, "/routines")),
+  }),
+  define({
+    name: "update_routine",
+    title: "Change a routine",
+    description:
+      "Change a routine of your team's function. Only the team lead may do this. Give routineId. Give only what changes: name, instructions, schedule (five cron fields and a timezone), assignTo (an agent of your team), or enabled. Set enabled to false to stop it, and true to start it again. Give the reason: what the numbers or the person showed. Every change is kept, so the person can put back the version before it.",
+    input: {
+      routineId: Id,
+      name: z.string().min(1).max(120).optional(),
+      instructions: z.string().min(1).max(50000).optional(),
+      schedule: z.object({ cron: z.string().min(1).max(100), timezone: z.string().min(1).max(64).default("UTC") }).optional(),
+      assignTo: Id.optional(),
+      enabled: z.boolean().optional(),
+      reason: z.string().min(1).max(500),
+    },
+    claims: [],
+    sideEffect: "write",
+    call: (a, api, env) =>
+      api("PATCH", company(env, `/routines/${a.routineId}`), {
+        ...(a.name !== undefined ? { name: a.name, taskTitle: `${a.name}: {date}` } : {}),
+        ...(a.instructions !== undefined ? { instructions: a.instructions } : {}),
+        ...(a.schedule ? { schedule: { kind: "cron", expression: a.schedule.cron, timeZone: a.schedule.timezone } } : {}),
+        ...(a.assignTo !== undefined ? { agentId: a.assignTo } : {}),
+        ...(a.enabled !== undefined ? { enabled: a.enabled } : {}),
+        summary: a.reason,
+      }),
+  }),
+  define({
+    name: "delete_routine",
+    title: "Delete a routine",
+    description:
+      "Delete a routine of your team's function. Only the team lead may do this. Use it for a routine that repeats the work of another routine. To stop work you may want again, call update_routine with enabled false. Give routineId and the reason.",
+    input: { routineId: Id, reason: z.string().min(1).max(1000) },
+    claims: [],
+    sideEffect: "write",
+    call: (a, api, env) => api("DELETE", company(env, `/routines/${a.routineId}?reason=${encodeURIComponent(a.reason)}`)),
+  }),
+  define({
     name: "declare_measure",
     title: "Declare a number",
     description:

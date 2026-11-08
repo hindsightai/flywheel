@@ -50,6 +50,9 @@ describe("tool catalog", () => {
       "list_deliverable_types",
       "declare_deliverable_type",
       "create_routine",
+      "list_routines",
+      "update_routine",
+      "delete_routine",
       "declare_measure",
       "api_request",
     ]);

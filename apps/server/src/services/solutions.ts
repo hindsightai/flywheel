@@ -250,6 +250,17 @@ export function measuresOf(solution: Solution): MeasureDefine[] {
  * The keys come from the measures this pick just wrote, so a task never names a number the function does not
  * report. The agent reads the measure ids from the measures route, because the ids are new on every pick.
  */
+/**
+ * The end of every weekly review: the lead decides what each routine of the function does next. Without it the review
+ * wrote a comment, the routines stayed as the install made them, and the lead added routines that repeated them.
+ */
+export const ROUTINE_DECISION =
+  "Then decide on each routine of your function. Read them with list_routines. Keep it, change it with update_routine, or stop it with update_routine and enabled false. Delete a routine that repeats another one with delete_routine. Give the numbers as the reason for each change. File a task for each new chance the numbers show. Give each task an end that an agent can reach.";
+
+export function withRoutineDecision(key: string, instruction: string): string {
+  return key === "weekly-review" ? `${instruction}\n\n${ROUTINE_DECISION}` : instruction;
+}
+
 export function readingInstruction(instruction: string, functionId: string, measures: Array<{ key: string; name: string; origin: string | null }>): string {
   if (measures.length === 0) return instruction;
   const lines = measures.map((measure) => `- ${measure.key} (${measure.name})${measure.origin ? `, on ${measure.origin}` : ""}`);
@@ -688,7 +699,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         {
           name: fillVariables(routine.name, values),
           description: `Runs for ${name}.`,
-          instructions: readingInstruction(fillVariables(routine.instruction, values), businessFunctionId, reads),
+          instructions: readingInstruction(withRoutineDecision(routine.key, fillVariables(routine.instruction, values)), businessFunctionId, reads),
           taskTitle: `${fillVariables(routine.name, values)}: {date}`,
           agentId: owner,
           projectId: null,
@@ -754,7 +765,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
 
     /*
      * UX fixes, Task 3: the install makes no standing task. What the person asks of every deliverable is a rule of
-     * the function, so it is in the prompt of every run. The lead files the task for the result after the plan.
+     * the function, so it is in the prompt of every run.
      */
 
     const taskIds: string[] = [];

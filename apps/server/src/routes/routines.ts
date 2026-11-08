@@ -34,6 +34,7 @@ const json = <T extends z.ZodType>(description: string, schema: T) => ({ descrip
 const body = <T extends z.ZodType>(schema: T) => ({ body: { content: { "application/json": { schema } } } });
 const notFound = errorResponse("Not found");
 const invalid = errorResponse("Not a schedule this product can keep");
+const forbidden = errorResponse("Only the team lead changes the team's routines");
 
 const TriggerParam = z.object({ companyId: z.uuid(), id: z.uuid(), triggerId: z.uuid() });
 const RevisionParam = z.object({ companyId: z.uuid(), id: z.uuid(), n: z.coerce.number().int().min(1) });
@@ -51,8 +52,8 @@ const routes = {
   list: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/routines", tags, summary: "The company's routines, with who owns each, when it last ran and when it next will", request: { params: CompanyIdParam }, responses: { 200: json("Routines", RoutineList), 404: notFound } }),
   create: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/routines", tags, summary: "Write a recurring piece of work, with its first trigger", request: { params: CompanyIdParam, ...body(RoutineCreate) }, responses: { 201: json("Routine", Routine.extend({ secret: z.string().nullable() })), 400: invalid, 404: notFound } }),
   get: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/routines/{id}", tags, summary: "One routine", request: { params: CompanyScopedIdParam }, responses: { 200: json("Routine", Routine), 404: notFound } }),
-  patch: createRoute({ method: "patch", path: "/api/v1/companies/{companyId}/routines/{id}", tags, summary: "Change it; every change writes a revision", request: { params: CompanyScopedIdParam, ...body(RoutinePatch) }, responses: { 200: json("Routine", Routine), 404: notFound } }),
-  remove: createRoute({ method: "delete", path: "/api/v1/companies/{companyId}/routines/{id}", tags, summary: "Delete it. Turning it off is usually what was meant", request: { params: CompanyScopedIdParam }, responses: { 204: { description: "Gone" }, 404: notFound } }),
+  patch: createRoute({ method: "patch", path: "/api/v1/companies/{companyId}/routines/{id}", tags, summary: "Change it; every change writes a revision", request: { params: CompanyScopedIdParam, ...body(RoutinePatch) }, responses: { 200: json("Routine", Routine), 400: invalid, 403: forbidden, 404: notFound } }),
+  remove: createRoute({ method: "delete", path: "/api/v1/companies/{companyId}/routines/{id}", tags, summary: "Delete it. Turning it off is usually what was meant", request: { params: CompanyScopedIdParam, query: z.object({ reason: z.string().max(1000).optional() }) }, responses: { 204: { description: "Gone" }, 400: invalid, 403: forbidden, 404: notFound } }),
 
   nextFires: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/routines/{id}/next-fires", tags, summary: "The next five fires, and what the routine's policy does with each", request: { params: CompanyScopedIdParam }, responses: { 200: json("Next fires", RoutineNextFires), 404: notFound } }),
   revisions: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/routines/{id}/revisions", tags, summary: "Every version of the definition, newest first", request: { params: CompanyScopedIdParam }, responses: { 200: json("Revisions", RoutineRevisionList), 404: notFound } }),
@@ -88,7 +89,7 @@ export function routineRoutes(deps: RoutineRouteDeps) {
   });
   app.openapi(routes.remove, async (c) => {
     const { companyId, id } = c.req.valid("param");
-    await routines.remove(companyId, id);
+    await routines.remove(companyId, id, await deps.currentActor(c), c.req.valid("query").reason);
     return c.body(null, 204);
   });
 

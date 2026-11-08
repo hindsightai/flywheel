@@ -685,4 +685,31 @@ describe("the lead of a team creates a routine", () => {
     expect((await ctx.request("POST", `${base()}/routines`, weekly(made.businessFunctionId, leadId, { businessFunctionId: null }), lead)).status).toBe(400);
     expect((await ctx.request("POST", `${base()}/routines`, weekly(made.businessFunctionId, otherId), lead)).status).toBe(400);
   });
+
+  /** The lead created routines that repeated the install's, because it could not change one or take one away. */
+  it("lets the lead read, change, stop and delete its function's routines with a reason, and nobody else", async () => {
+    const { made, leadId, other, lead } = await aTeamFromNothing(ctx, companyId);
+    const created = (await (await ctx.request("POST", `${base()}/routines`, weekly(made.businessFunctionId, leadId), lead)).json()) as Created;
+    const listed = (await (await ctx.request("GET", `${base()}/routines`, undefined, lead)).json()) as { items: Routine[] };
+    expect(listed.items.map((routine) => routine.id)).toContain(created.id);
+
+    // A new clock and new words, with the reason on the revision.
+    const daily = { kind: "cron", expression: "0 9 * * *", timeZone: "America/Chicago" };
+    const changed = await ctx.request("PATCH", `${base()}/routines/${created.id}`, { instructions: "Write today's summary.", schedule: daily, summary: "The numbers move each day." }, lead);
+    expect(changed.status, await changed.clone().text()).toBe(200);
+    expect(await changed.json()).toMatchObject({ instructions: "Write today's summary.", triggers: [expect.objectContaining({ schedule: daily })] });
+    const [revision] = (await (await ctx.request("GET", `${base()}/routines/${created.id}/revisions`)).json()).items as Array<{ summary: string }>;
+    expect(revision!.summary).toBe("The numbers move each day.");
+
+    // Stopped, then refused with no reason, and refused for an agent that does not lead.
+    expect(await (await ctx.request("PATCH", `${base()}/routines/${created.id}`, { enabled: false, summary: "It moves no number." }, lead)).json()).toMatchObject({ enabled: false });
+    expect((await ctx.request("PATCH", `${base()}/routines/${created.id}`, { enabled: true }, lead)).status).toBe(400);
+    expect((await ctx.request("PATCH", `${base()}/routines/${created.id}`, { enabled: true, summary: "x" }, other)).status).toBe(403);
+    expect((await ctx.request("DELETE", `${base()}/routines/${created.id}?reason=x`, undefined, other)).status).toBe(403);
+    expect((await ctx.request("DELETE", `${base()}/routines/${created.id}`, undefined, lead)).status).toBe(400);
+
+    const gone = await ctx.request("DELETE", `${base()}/routines/${created.id}?reason=${encodeURIComponent("It repeats the daily summary.")}`, undefined, lead);
+    expect(gone.status).toBe(204);
+    expect(await ctx.db.select().from(routinesTable).where(eq(routinesTable.id, created.id))).toEqual([]);
+  });
 });
