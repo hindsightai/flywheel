@@ -87,14 +87,19 @@ test("P3 flow: an approval, a question, and a budget hard stop, asked by an agen
       await page.goto(`/c/${company.slug}/tasks/${task.identifier}`);
       const card = page.getByRole("article", { name: "Publish the launch post" });
       // Allowed enhancement 2: the thing itself, not an identifier.
-      await expect(card.getByText("The new site is live.")).toBeVisible();
+      // The act line quotes the post too, so the post's own text is matched exactly.
+      await expect(card.getByText("The new site is live.", { exact: true })).toBeVisible();
       await expect(card.getByText("The copy is final.")).toBeVisible();
       for (const button of ["Approve", "Ask for a change"]) await expect(card.getByRole("button", { name: button })).toBeVisible();
       await expect(page.getByRole("button", { name: "Resubmit" })).toHaveCount(0);
     });
 
     await test.step("approving on the card clears the sentence and the row", async () => {
+      // The answer has to land before the page changes, or the navigation cancels it.
+      const accepted = page.waitForResponse((res) => res.url().includes("/accept") && res.request().method() === "POST");
       await page.getByRole("article", { name: "Publish the launch post" }).getByRole("button", { name: "Approve" }).click();
+      expect((await accepted).ok()).toBe(true);
+      await expect(page.getByRole("article", { name: "Publish the launch post" }).getByRole("button", { name: "Approve" })).toHaveCount(0);
       await expect(page.locator('[data-blocked-code="approval_pending"]')).toHaveCount(0);
       await page.goto(`/c/${company.slug}/waiting`);
       await expect(page.getByTestId("waiting-card").filter({ hasText: "Publish the launch post" })).toHaveCount(0);
@@ -120,8 +125,10 @@ test("P3 flow: an approval, a question, and a budget hard stop, asked by an agen
       await expect(card.getByRole("listitem").filter({ hasText: "Positioning and messaging" }).first()).toBeVisible();
       // The giveaway of the old rendering: the markup itself, on screen.
       await expect(page.getByText("## What you own")).toHaveCount(0);
-      await expect(card.getByText("Casey Lin")).toBeVisible();
+      await expect(card.getByText("Casey Lin", { exact: true })).toBeVisible();
+      const accepted = page.waitForResponse((res) => res.url().includes("/accept") && res.request().method() === "POST");
       await card.getByRole("button", { name: "Approve" }).click();
+      expect((await accepted).ok()).toBe(true);
       await expect(page.locator('[data-blocked-code="approval_pending"]')).toHaveCount(0);
     });
 
@@ -184,7 +191,8 @@ test("P3 flow: an approval, a question, and a budget hard stop, asked by an agen
 
       // A budget stop is not a request on a task, so it is not in Waiting on you. The agent's budget page asks it.
       await page.goto(`/c/${company.slug}/agents/${agent.id}/budget`);
-      await expect(page.getByText("Writer has spent its budget for the month and is paused.")).toBeVisible();
+      // The header names the stop too, so the request's own sentence is matched exactly.
+      await expect(page.getByText("Writer has spent its budget for the month and is paused.", { exact: true }).first()).toBeVisible();
       const raise = page.getByRole("button", { name: /Raise to .* and resume/ });
       await expect(raise).toBeVisible();
       await expect(page.getByRole("button", { name: "Keep paused" })).toBeVisible();
@@ -194,8 +202,9 @@ test("P3 flow: an approval, a question, and a budget hard stop, asked by an agen
     });
 
     await test.step("the costs page shows what the runs cost", async () => {
+      // Costs is a tab of the audit page now. The old address forwards there.
       await page.goto(`/c/${company.slug}/costs`);
-      await expect(page.getByRole("heading", { name: "Costs" })).toBeVisible();
+      await expect(page).toHaveURL(/\/audit\?tab=costs$/);
       await expect(page.getByRole("table").getByText("Writer")).toBeVisible();
     });
   } finally {

@@ -9,7 +9,7 @@ import { Button, cn, Dialog, DialogContent, DialogDescription, DialogFooter, Dia
 import { useErrorToast } from "@/lib/api/errors";
 import { acceptInteraction } from "@/lib/api/interactions";
 import { queryKeys } from "@/lib/api/keys";
-import { useTeamWork } from "@/lib/team-work";
+import { useTeamWork, waitingOnPerson } from "@/lib/team-work";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
@@ -39,7 +39,7 @@ interface RuleRow {
 export function WaitingPage({ teamSlug }: { teamSlug?: string }) {
   const company = useCompany();
   const t = useTranslations("waiting");
-  const { work, isPending, error, refetch } = useTeamWork(company.id);
+  const { work, queue, isPending, error, refetch } = useTeamWork(company.id);
   const [functionId, setFunctionId] = useState<string | null | undefined>(undefined);
 
   const teams = teamSlug === undefined ? work : work.filter((team) => team.team.slug === teamSlug);
@@ -62,7 +62,9 @@ export function WaitingPage({ teamSlug }: { teamSlug?: string }) {
     );
   }
 
-  const groups: WaitingGroup[] = teams.flatMap((team) => team.waiting);
+  // The whole organization reads the whole queue, as the count in the rail does. A request on a task in no team
+  // reaches no team, and the page said "Nothing waits on you" under a rail that counted it.
+  const groups: WaitingGroup[] = teamSlug === undefined ? waitingOnPerson(queue, { kind: "organization" }).groups : teams.flatMap((team) => team.waiting);
   // The work product of each request's task. The function tasks carry it, so the page needs no other request.
   const workProductOf = new Map<string, TaskWorkProduct>(teams.flatMap((team) => team.items.flatMap((item) => (item.workProduct ? [[item.id, item.workProduct] as const] : []))));
   const sizeOf = (group: WaitingGroup) => group.questions.length + group.rules.length;

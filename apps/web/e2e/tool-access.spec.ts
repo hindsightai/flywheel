@@ -120,24 +120,23 @@ test.describe.serial("P5a flow: secrets, a connected tool, the rules, and what a
     });
 
     await test.step("they connect a tool and refresh what it can reach", async () => {
-      await page.goto(`/c/${company.slug}/connectors`);
-      await page.getByRole("button", { name: "Connect a tool" }).click();
-      await page.getByLabel("Name").fill("Notion");
-      await page.getByLabel("Address").fill("https://notion.example/mcp");
-      await page.getByRole("combobox", { name: "Credential" }).click();
-      await page.getByRole("option", { name: "NOTION_TOKEN" }).click();
-      await page.getByRole("button", { name: "Connect", exact: true }).click();
-
-      await page.getByRole("link", { name: "Notion" }).click();
-      await expect(page).toHaveURL(new RegExp(`/c/${company.slug}/connectors/[0-9a-f-]+$`));
-      connectionId = page.url().split("/").pop() ?? "";
-      expect(connectionId).toMatch(/^[0-9a-f-]+$/);
+      // The Connectors page connects a tool through the catalog or an aggregator. It has no form for a bare MCP
+      // address any more, so the connection is made over the API, as a draft, and the page takes it from there.
+      const application = await json<{ id: string }>(request.post(`${apiUrl}/api/v1/companies/${companyId}/tool-applications`, { data: { key: "notion", name: "Notion", type: "mcp_http" } }));
+      const connection = await json<{ id: string }>(
+        request.post(`${apiUrl}/api/v1/companies/${companyId}/tool-connections`, {
+          data: { applicationId: application.id, name: "Notion", transport: "mcp_http", config: { url: "https://notion.example/mcp" }, credentialKeys: ["NOTION_TOKEN"] },
+        }),
+      );
+      connectionId = connection.id;
+      await page.goto(`/c/${company.slug}/connectors/${connectionId}`);
 
       await page.getByRole("button", { name: "Refresh tools" }).click();
       // One read tool and one write tool, from the same catalog, so both badges come from the same refresh.
       await expect(page.getByText("2 added, 0 changed, 0 gone.")).toBeVisible();
-      await expect(page.getByText("notion__search_pages")).toBeVisible();
-      await expect(page.getByText("notion__create_page")).toBeVisible();
+      // The table names each tool as its server does. The agent calls it as notion__<name>.
+      await expect(page.getByText("search_pages", { exact: true })).toBeVisible();
+      await expect(page.getByText("create_page", { exact: true })).toBeVisible();
 
       // A connection is created as a draft and disabled on purpose: nothing may call it before its catalog has
       // been read and the operator has looked at it. Turning it on is the last step of connecting one.
@@ -178,17 +177,21 @@ test.describe.serial("P5a flow: secrets, a connected tool, the rules, and what a
 
       // Task 3.16: the held call waits on a task of its own, "Approve <tool> for <team>", with an approve request.
       await page.goto(`/c/${company.slug}/waiting`);
-      const row = page.getByTestId("waiting-card").filter({ hasText: "notion__create_page" });
+      // WORKPR-46: the row names who wants what, in words, and links to the call itself.
+      const row = page.getByTestId("waiting-card").filter({ hasText: "CTO wants to create page in Notion" });
       await expect(row).toHaveAttribute("data-verb", "approve");
-      await row.getByRole("link", { name: /^Approve notion__create_page for / }).click();
-      const card = page.getByRole("article", { name: /^Approve notion__create_page for / });
+      // The title is the row's link: it covers the whole card.
+      await row.getByRole("link", { name: "CTO wants to create page in Notion" }).click();
+      const card = page.getByRole("article").filter({ has: page.getByRole("button", { name: "Decline" }) });
       // Allowed enhancement 2: the thing itself, on the card, with nothing to navigate to before deciding.
       await expect(card.getByText("Q4 plan", { exact: true })).toBeVisible();
       // The call is sealed, so the person approves it or declines it. Nobody can change it.
       await expect(card.getByRole("button", { name: "Decline" })).toBeVisible();
+      const accepted = page.waitForResponse((res) => res.url().includes("/accept") && res.request().method() === "POST");
       await card.getByRole("button", { name: "Approve", exact: true }).click();
+      expect((await accepted).ok()).toBe(true);
       await page.goto(`/c/${company.slug}/waiting`);
-      await expect(page.getByTestId("waiting-card").filter({ hasText: "notion__create_page" })).toHaveCount(0);
+      await expect(page.getByRole("heading", { name: "Nothing waits on you" })).toBeVisible();
     });
 
     await test.step("the same call again waits, and a yes that says do not ask again lets the next one through", async () => {
@@ -196,7 +199,7 @@ test.describe.serial("P5a flow: secrets, a connected tool, the rules, and what a
       expect(again.status).toBe("awaiting_approval");
       // The request card has no "do not ask again" choice. The API takes it, so the rule is made through the API.
       const waiting = await json<{ groups: { questions: { id: string; verb: string; taskTitle: string }[] }[] }>(request.get(`${apiUrl}/api/v1/companies/${companyId}/waiting`));
-      const held = waiting.groups.flatMap((group) => group.questions).find((question) => question.verb === "approve" && question.taskTitle.startsWith("Approve notion__create_page"));
+      const held = waiting.groups.flatMap((group) => group.questions).find((question) => question.verb === "approve");
       expect(held).toBeDefined();
       await json(request.post(`${apiUrl}/api/v1/companies/${companyId}/interactions/${held!.id}/accept`, { data: { rememberForThisTool: true } }));
 
@@ -208,8 +211,8 @@ test.describe.serial("P5a flow: secrets, a connected tool, the rules, and what a
 
     await test.step("an agent under review reaches none of it, and the page says so in a sentence", async () => {
       await setTrust(request, companyId, intern.id, "low_trust_review");
-      await page.goto(`/c/${company.slug}/agents/${intern.id}`);
-      await page.getByRole("tab", { name: "Tools" }).click();
+      // Tools is a section of the agent page, with its own address.
+      await page.goto(`/c/${company.slug}/agents/${intern.id}/tools`);
       await expect(page.getByText("While this agent's work is being reviewed, it cannot use connected tools.")).toBeVisible();
     });
   });

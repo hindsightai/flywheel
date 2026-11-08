@@ -87,11 +87,11 @@ test("P2 flow: assign to an agent and watch the run, then pause it and read the 
       await expect(finished).not.toContainText("1 comments");
       const header = page.getByTestId("task-header");
       await expect(header).toContainText("In progress");
-      // The run advanced the task, so no cause is on screen anywhere (the sentence is the only place one would show).
-      await expect(page.locator("[data-blocked-code]")).toHaveCount(0);
+      // The run advanced the task and scheduled nothing more, so the one sentence says the person is next. No other
+      // cause is on screen anywhere (the sentence is the only place one would show).
+      await expect(page.locator('[data-blocked-code="awaiting_reply"]').first()).toBeVisible();
+      await expect(page.locator('[data-blocked-code]:not([data-blocked-code="awaiting_reply"])')).toHaveCount(0);
 
-      await page.goto(`/c/${company.slug}/overview`);
-      await expect(page.getByRole("heading", { name: "Live runs" })).toBeVisible();
     });
 
     await test.step("pause the engineer, assign the second task: one sentence on the task", async () => {

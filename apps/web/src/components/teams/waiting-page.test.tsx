@@ -34,6 +34,16 @@ describe("WaitingPage", () => {
     expect(screen.queryByText(/Waiting on a person/)).toBeNull();
   });
 
+  /** The e2e flow caught it: a request on a task in no team was counted in the rail, and the page said nothing waits. */
+  it("lists a request on a task in no team on the organization's page", async () => {
+    const loose = waitingGroup({ businessFunctionId: null, businessFunctionName: null, businessFunctionSlug: null, teamId: null });
+    mockFetch(routes({ groups: [loose] }));
+    const { unmount } = renderWithProviders(<WaitingPage />, { company: company() });
+    expect(await screen.findByRole("heading", { name: "1 thing waits on you" })).toBeInTheDocument();
+    expect(screen.getAllByTestId("waiting-card")).toHaveLength(1);
+    unmount();
+  });
+
   /** A person came here to act. The row leads with what they must do. The work product and its stage follow. */
   it("leads with the request's title, then the work product, then its type, its stage, the agent and the wait", async () => {
     const held: TaskListItem = { ...deliverable({ status: "in_review", completedAt: null }), workProduct: { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a01", title: "Ford Model T in 60 seconds", typeLabel: "Short video", stageId: null, stageName: "Working" }, waitsOnPerson: true };

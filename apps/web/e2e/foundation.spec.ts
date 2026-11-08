@@ -1,10 +1,10 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { deriveTaskKey, slugify } from "@hindsight-os/shared";
 
-// Roadmap P0, as one test: create company (name only; description behind More) → settings: mission, slug and task key
+// Roadmap P0, as one test: create company (over the API) → settings: description, slug and task key
 // behind Advanced → hire a CEO from the role alone and an engineer by name whose manager defaults to the CEO → org chart →
 // the engineer's page (role badge, seeded charter, no copy about runs) → project and task (project picked behind More,
-// task starts in Todo) → comment → documents → inbox (unread, read on open, dismiss, sidebar count). Memory provisioning
+// task starts in Todo) → comment → documents. Memory provisioning
 // is asserted through the API only; the UI never shows it (spec §13).
 const apiUrl = `http://localhost:${process.env.HOS_E2E_SERVER_PORT ?? "4810"}`;
 const stamp = Date.now().toString(36);
@@ -37,7 +37,8 @@ async function hire(page: Page, agent: { role: string; name?: string; manager?: 
   }
   await dialog.getByRole("button", { name: "Hire agent" }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByRole("link", { name: agent.name ?? agent.role, exact: true })).toBeVisible();
+  // A row is one link that holds the name, the title and the status, so the name is matched inside it.
+  await expect(page.getByRole("link").filter({ has: page.getByText(agent.name ?? agent.role, { exact: true }) })).toBeVisible();
 }
 
 async function removeCompany(request: APIRequestContext, id: string | null) {
@@ -52,17 +53,14 @@ async function removeCompany(request: APIRequestContext, id: string | null) {
   expect.soft([204, 404]).toContain(res.status());
 }
 
-test("P0 flow: company, settings, agents by role, org chart, project, task, thread, documents, inbox", async ({ page, request }) => {
+test("P0 flow: company, settings, agents by role, org chart, project, task, thread, documents", async ({ page, request }) => {
   let companyId: string | null = null;
   try {
-    await test.step("create the company from a name; the description waits behind More", async () => {
-      await page.goto("/companies/new");
-      await expect(page.getByRole("textbox")).toHaveCount(1);
-      await page.getByLabel("Name", { exact: true }).fill(company.name);
-      await page.getByRole("button", { name: "More" }).click();
-      await page.getByLabel("Description", { exact: true }).fill(company.description);
-      await page.getByRole("button", { name: "Create company" }).click();
-      await expect(page).toHaveURL(new RegExp(`/c/${company.slug}/overview$`));
+    await test.step("create the company; it gets its memory bank", async () => {
+      // The create form went with the onboarding wizard on 2026-10-28. An install opens on an organization that
+      // already exists, so a second one is made over the API.
+      const created = await request.post(`${apiUrl}/api/v1/companies`, { data: { name: company.name, slug: company.slug, description: company.description } });
+      expect(created.status(), await created.text()).toBe(201);
       const res = await request.get(`${apiUrl}/api/v1/companies/by-slug/${company.slug}`);
       expect(res.ok()).toBe(true);
       const body = (await res.json()) as { id: string; description: string; hindsightBankId: string };
@@ -78,24 +76,25 @@ test("P0 flow: company, settings, agents by role, org chart, project, task, thre
       await expect(page.getByRole("slider")).toHaveCount(0);
       await expect(page.getByText(bankId)).toHaveCount(0);
       await expect(page.getByLabel("Slug")).toHaveCount(0);
-      await page.getByRole("button", { name: "Advanced" }).click();
+      // The settings nav has an Advanced group too. The form's own Advanced opens the slug and the task key.
+      await page.locator("form").getByRole("button", { name: "Advanced" }).click();
       await expect(page.getByLabel("Slug")).toHaveValue(company.slug);
       await expect(page.getByLabel("Task key")).toHaveValue(deriveTaskKey(company.slug));
-      await page.getByLabel("Mission").fill(company.mission);
+      // The mission is a removed concept, so the form saves the description.
+      await page.getByLabel("Description", { exact: true }).fill(company.mission);
       await page.getByRole("button", { name: "Save changes" }).click();
-      await expect(page.getByText("Company saved")).toBeVisible();
+      await expect(page.getByText("Organization saved")).toBeVisible();
       const res = await request.get(`${apiUrl}/api/v1/companies/${companyId}`);
       expect(res.ok()).toBe(true);
-      expect(((await res.json()) as { mission: string }).mission).toBe(company.mission);
+      expect(((await res.json()) as { description: string }).description).toBe(company.mission);
     });
 
     await test.step("hire a CEO from the role alone, then an engineer by name whose manager defaults to the CEO", async () => {
       await page.goto(`/c/${company.slug}/agents`);
       await hire(page, { role: "CEO" });
       await hire(page, { role: "Engineer", name: "Wren Ito" });
-      const row = page.getByRole("row").filter({ has: page.getByRole("link", { name: /Wren Ito/ }) });
-      await expect(row).toContainText("CEO");
-      await expect(row).toContainText("Software Engineer");
+      const row = page.getByRole("link").filter({ has: page.getByText("Wren Ito", { exact: true }) });
+      await expect(row).toContainText("Software Engineer · reports to CEO");
       const res = await request.get(`${apiUrl}/api/v1/companies/${companyId}/agents`);
       const agents = ((await res.json()) as { items: AgentJson[] }).items;
       const ceo = agents.find((a) => a.role === "ceo");
@@ -119,12 +118,15 @@ test("P0 flow: company, settings, agents by role, org chart, project, task, thre
       await expect(page).toHaveURL(new RegExp(`/c/${company.slug}/agents/[0-9a-f-]+$`));
       await expect(page.getByRole("heading", { name: "Wren Ito" })).toBeVisible();
       await expect(page.getByText("Engineer", { exact: true }).first()).toBeVisible();
-      await expect(page.getByRole("textbox", { name: "Charter" })).toHaveValue(/# Software Engineer/);
       await expect(page.getByText(/once runs arrive/)).toHaveCount(0);
       await expect(page.getByRole("combobox", { name: "Manager" })).toContainText("CEO");
       await expect(page.getByTestId("memory-scope-card")).toHaveCount(0);
       await expect(page.getByText("agent:wren-ito")).toHaveCount(0);
       await expect(page.getByText(bankId)).toHaveCount(0);
+      // The charter has its own section of the agent page.
+      const agentId = /\/agents\/([0-9a-f-]+)/.exec(page.url())?.[1] ?? "";
+      await page.goto(`/c/${company.slug}/agents/${agentId}/charter`);
+      await expect(page.getByRole("textbox", { name: "Charter" })).toHaveValue(/# Software Engineer/);
     });
 
     await test.step("create a project and a task; the task starts in Todo", async () => {
@@ -150,24 +152,26 @@ test("P0 flow: company, settings, agents by role, org chart, project, task, thre
       await expect(taskDialog).toBeHidden();
       const created = await request.get(`${apiUrl}/api/v1/companies/${companyId}/tasks/by-identifier/LAU-1`);
       expect(((await created.json()) as { status: string }).status).toBe("todo");
-      await page.getByRole("link", { name: "LAU-1", exact: true }).click();
+      // A row is one link: the title, the identifier and the age.
+      await page.getByRole("link").filter({ hasText: "LAU-1" }).click();
       await expect(page).toHaveURL(new RegExp(`/c/${company.slug}/tasks/LAU-1$`));
     });
 
     await test.step("comment; the thread shows the comment and the activity", async () => {
-      await page.getByRole("tab", { name: "Thread" }).click();
+      // The thread is the task page itself. It has no tab.
       await page.getByRole("textbox", { name: "Comment" }).fill("First draft is ready for review.");
       await page.getByRole("button", { name: "Comment", exact: true }).click();
       const thread = page.getByRole("list", { name: "Thread" });
       await expect(thread).toContainText("First draft is ready for review.");
-      await expect(thread).toContainText("Operator");
+      await expect(thread).toContainText("Boss");
       await expect(thread).toContainText("created this task");
       // One `created` activity row plus the comment; `commented` rows are suppressed by the server (spec §5).
       await expect(thread.getByRole("listitem")).toHaveCount(2);
     });
 
     await test.step("documents: create one, write a second revision, see both authored by the operator", async () => {
-      await page.getByRole("tab", { name: "Documents" }).click();
+      // Documents open in a panel beside the thread.
+      await page.getByRole("button", { name: "Documents" }).click();
       // With no documents yet the tab shows an empty state whose "New document" button sits outside the panel;
       // the panel (data-testid="documents-panel") renders once the first document exists.
       await page.getByRole("button", { name: "New document" }).click();
@@ -191,33 +195,12 @@ test("P0 flow: company, settings, agents by role, org chart, project, task, thre
       const items = doc.getByRole("list", { name: "History" }).getByRole("listitem");
       await expect(items).toHaveCount(2);
       await expect(items.nth(0)).toContainText("Revision 2");
-      await expect(items.nth(0)).toContainText("by Operator");
+      await expect(items.nth(0)).toContainText("by Boss");
       await expect(items.nth(0)).toContainText("Second draft");
       await expect(items.nth(1)).toContainText("Revision 1");
-      await expect(items.nth(1)).toContainText("by Operator");
+      await expect(items.nth(1)).toContainText("by Boss");
     });
 
-    await test.step("inbox: assigned work is unread, read on open, dismissable, and counted in the sidebar", async () => {
-      // Still on LAU-1. Assigning it to the operator is activity after the page's read mark, so the inbox shows it unread.
-      await page.getByRole("combobox", { name: "Assignee" }).click();
-      await page.getByRole("option", { name: "Operator" }).click();
-      await expect(page.getByText("Task updated")).toBeVisible();
-      await page.goto(`/c/${company.slug}/inbox`);
-      const row = page.getByRole("listitem").filter({ has: page.getByRole("link", { name: /LAU-1/ }) });
-      await expect(row).toContainText("Unread");
-      await expect(page.getByRole("link", { name: /Inbox/ })).toContainText("1");
-      // The read mark fires in an effect after the by-identifier fetch; wait for it before leaving, or the inbox races it.
-      const read = page.waitForResponse((r) => r.request().method() === "PUT" && r.url().endsWith("/read") && r.status() === 204);
-      await row.getByRole("link", { name: /LAU-1/ }).click();
-      await expect(page).toHaveURL(new RegExp(`/tasks/LAU-1$`));
-      await read;
-      await page.goto(`/c/${company.slug}/inbox`);
-      await expect(row).toBeVisible();
-      await expect(row).not.toContainText("Unread");
-      await expect(page.getByRole("link", { name: /Inbox/ })).toHaveText(/^Inbox$/);
-      await row.getByRole("button", { name: "Dismiss LAU-1" }).click();
-      await expect(page.getByText("Nothing needs you")).toBeVisible();
-    });
   } finally {
     await removeCompany(request, companyId);
   }

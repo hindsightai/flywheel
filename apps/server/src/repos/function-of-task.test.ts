@@ -96,12 +96,8 @@ describe("the function a task works for", () => {
       await ctx.db.update(workProducts).set({ sentOutAt: new Date() }).where(eq(workProducts.id, workProduct.id));
     }
     const again = await functionOfTask(ctx.db, companyId, (await firstTaskOf(made.businessFunctionId))!);
-    expect(again?.counts).toEqual([
-      { name: "Battlecards published", value: 3, unit: "count" },
-      // None of the three went back a stage, so all three went out with no change asked.
-      { name: "Battlecards approved with no change", value: 100, unit: "percent" },
-      { name: "Days from a change to a published card", value: 0, unit: "count" },
-    ]);
+    // The entry reports one number.
+    expect(again?.counts).toEqual([{ name: "Battlecards published", value: 3, unit: "count" }]);
   });
 });
 

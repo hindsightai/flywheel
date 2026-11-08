@@ -153,7 +153,8 @@ test.describe.serial("P4a flow: somewhere for work to run, and a run that takes 
       const runner = await json<AgentJson>(request.post(`${apiUrl}/api/v1/companies/${companyId}/agents`, { data: { role: "engineer", name: "Runner" } }));
       expect(runner.harness?.kind).toBe("fake");
 
-      await page.goto(`/c/${company.slug}/agents/${runner.id}`);
+      // "Where it runs" sits under the harness picker, on the Harness section of the agent page.
+      await page.goto(`/c/${company.slug}/agents/${runner.id}/harness`);
       await pick(page, page, "Where it runs", "Cloud");
       await expect(page.getByText("Where it runs is saved")).toBeVisible();
       expect((await json<AgentJson>(request.get(`${apiUrl}/api/v1/companies/${companyId}/agents/${runner.id}`))).environmentId).toBe(cloudId);
@@ -169,13 +170,15 @@ test.describe.serial("P4a flow: somewhere for work to run, and a run that takes 
 
       await page.goto(`/c/${company.slug}/tasks/${task.identifier}`);
       const thread = page.getByRole("list", { name: "Thread" });
+      // A finished run folds into one "Worked" line. Opening it shows the run's block.
+      await thread.getByRole("button", { name: /Worked/ }).first().click();
       await expect(thread.getByRole("article", { name: "Finished" })).toBeVisible();
       await expect(thread.getByRole("article", { name: "Runner", exact: true })).toContainText("Fake agent received");
       // Nothing stalled. The one sentence there is the one every finished run leaves: the work moved and nothing
       // else is scheduled, so the next move is the operator's. Asserted by name rather than by absence, because
       // "no sentence at all" is exactly the silence that made a first company's task look like it was still working.
-      await expect(page.locator("[data-blocked-code]")).toHaveCount(1);
-      await expect(page.locator('[data-blocked-code="awaiting_reply"]')).toContainText("nothing else is scheduled");
+      await expect(page.locator('[data-blocked-code]:not([data-blocked-code="awaiting_reply"])')).toHaveCount(0);
+      await expect(page.locator('[data-blocked-code="awaiting_reply"]').first()).toContainText("nothing else is scheduled");
     });
 
     await test.step("the lease is on the environment page, and it is closed", async () => {
