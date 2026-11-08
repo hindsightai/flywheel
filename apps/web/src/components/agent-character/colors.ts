@@ -113,9 +113,10 @@ export function relativeLuminance({ r, g, b }: Rgb): number {
   return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
 }
 
-/** The grey with the same relative luminance as the color. The idle character fades to it. */
-export function luminanceGrey(rgb: Rgb): Rgb {
-  const y = relativeLuminance(rgb);
-  const v = toGamma(y);
-  return { r: v, g: v, b: v };
+/** The share of the agent chroma an idle character keeps. Its hue still says whose it is. */
+export const IDLE_CHROMA_SHARE = 0.35;
+
+/** The muted color an idle character fades to: the same lightness and hue, with less chroma. */
+export function idleColor(color: Oklch): Oklch {
+  return { ...color, c: color.c * IDLE_CHROMA_SHARE };
 }

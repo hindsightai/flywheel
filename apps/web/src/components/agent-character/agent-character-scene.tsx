@@ -6,7 +6,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { ContactShadows, PerspectiveCamera, View } from "@react-three/drei";
 import * as THREE from "three";
 
-import { luminanceGrey, oklchToSrgb, type Oklch } from "./colors";
+import { idleColor, oklchToSrgb, type Oklch } from "./colors";
 import type { AgentCharacterState, CharacterEntry } from "./character-registry";
 
 /* ------------------------------------------------------------------------------------------------
@@ -15,6 +15,8 @@ import type { AgentCharacterState, CharacterEntry } from "./character-registry";
 
 /** The pointer tracks the character when it comes this close to the canvas, in CSS pixels. */
 const TRACK_RADIUS_PX = 240;
+/** An icon in a list looks only at a pointer on it or this close to it, so one icon looks and its neighbours do not. */
+const COMPACT_TRACK_RADIUS_PX = 8;
 /** The most that one eye turns away from its rest direction. */
 const MAX_EYE_TURN = THREE.MathUtils.degToRad(35);
 /** The damping rate of the idle-to-active change. The change is about 94 percent done after 400 ms. */
@@ -522,7 +524,7 @@ function hopAt(t: number): { y: number; sx: number; sy: number } {
  * The character.
  * ---------------------------------------------------------------------------------------------- */
 
-function Character({ color, state, reducedMotion, track }: { color: Oklch; state: AgentCharacterState; reducedMotion: boolean; track: RefObject<HTMLDivElement | null> }) {
+function Character({ color, state, reducedMotion, track, compact }: { color: Oklch; state: AgentCharacterState; reducedMotion: boolean; track: RefObject<HTMLDivElement | null>; compact: boolean }) {
   const materials = useMaterials();
   const camera = useThree((s) => s.camera);
   const body = useMemo(makeBodyGeometry, []);
@@ -542,13 +544,13 @@ function Character({ color, state, reducedMotion, track }: { color: Oklch; state
   const lean = useRef<THREE.Group>(null);
   const squash = useRef<THREE.Group>(null);
 
-  // The awake color and its luminance-matched grey, in the renderer's linear space.
+  // The awake color and its muted idle color, in the renderer's linear space.
   const palette = useMemo(() => {
     const rgb = oklchToSrgb(color);
-    const grey = luminanceGrey(rgb);
+    const muted = oklchToSrgb(idleColor(color));
     return {
       awake: new THREE.Color().setRGB(rgb.r, rgb.g, rgb.b, THREE.SRGBColorSpace),
-      asleep: new THREE.Color().setRGB(grey.r, grey.g, grey.b, THREE.SRGBColorSpace),
+      asleep: new THREE.Color().setRGB(muted.r, muted.g, muted.b, THREE.SRGBColorSpace),
     };
   }, [color]);
 
@@ -591,7 +593,7 @@ function Character({ color, state, reducedMotion, track }: { color: Oklch; state
     rig.awake = THREE.MathUtils.damp(rig.awake, active ? 1 : 0, WAKE_RATE, dt);
     if (Math.abs(rig.awake - (active ? 1 : 0)) < 0.001) rig.awake = active ? 1 : 0;
 
-    // Color: from the grey to the agent color as the character wakes.
+    // Color: from the muted color to the agent color as the character wakes.
     materials.body.color.lerpColors(palette.asleep, palette.awake, rig.awake);
     materials.z.color.copy(palette.asleep);
 
@@ -617,7 +619,7 @@ function Character({ color, state, reducedMotion, track }: { color: Oklch; state
     if (p.present && rect && rect.width > 0) {
       const dx = Math.max(rect.left - p.x, 0, p.x - rect.right);
       const dy = Math.max(rect.top - p.y, 0, p.y - rect.bottom);
-      near = Math.hypot(dx, dy) <= TRACK_RADIUS_PX;
+      near = Math.hypot(dx, dy) <= (compact ? COMPACT_TRACK_RADIUS_PX : TRACK_RADIUS_PX);
       if (near) {
         ndc.set(((p.x - rect.left) / rect.width) * 2 - 1, -((p.y - rect.top) / rect.height) * 2 + 1);
         raycaster.setFromCamera(ndc, camera);
@@ -848,7 +850,7 @@ function CharacterView({ entry, reducedMotion }: { entry: CharacterEntry; reduce
       <directionalLight position={[-3, 5, 5]} intensity={1.5} color={[1, 0.97, 0.93]} />
       <directionalLight position={[4, 1.5, 4]} intensity={0.45} color={[0.93, 0.96, 1]} />
       <directionalLight position={[1.5, 3, -5]} intensity={2.2} />
-      <Character color={entry.color} state={entry.state} reducedMotion={reducedMotion} track={entry.track} />
+      <Character color={entry.color} state={entry.state} reducedMotion={reducedMotion} track={entry.track} compact={entry.compact} />
       {entry.compact ? null : <ContactShadows position={[0, FLOOR_Y - 0.01, 0]} opacity={0.42} scale={5.5} blur={2.6} far={2.2} resolution={256} />}
     </>
   );

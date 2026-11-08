@@ -4,7 +4,8 @@ import {
   AGENT_PALETTE,
   agentColorFromHue,
   hashSeed,
-  luminanceGrey,
+  IDLE_CHROMA_SHARE,
+  idleColor,
   oklchToSrgb,
   oklchToSrgbUnclamped,
   paletteColorForSeed,
@@ -68,11 +69,12 @@ describe("paletteColorForSeed", () => {
   });
 });
 
-describe("luminanceGrey", () => {
-  it("keeps the relative luminance of the color", () => {
-    const red = oklchToSrgb(agentColorFromHue(25));
-    const grey = luminanceGrey(red);
-    expect(grey.r).toBeCloseTo(grey.g, 6);
-    expect(relativeLuminance(grey)).toBeCloseTo(relativeLuminance(red), 4);
+describe("idleColor", () => {
+  it("keeps the lightness and the hue, and lowers the chroma", () => {
+    const red = agentColorFromHue(25);
+    expect(idleColor(red)).toEqual({ l: red.l, h: red.h, c: red.c * IDLE_CHROMA_SHARE });
+    // Muted, not grey: the idle color still has a hue.
+    const rgb = oklchToSrgb(idleColor(red));
+    expect(rgb.r - rgb.b).toBeGreaterThan(0.05);
   });
 });
