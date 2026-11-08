@@ -110,9 +110,14 @@ export function WeekOfFunction({
   const thisWeek = published.filter((item) => now - Date.parse(item.sentOutAt!) <= WEEK_MS);
   const waiting = inProgress.filter((item) => item.flags.waitingOnYou).length;
   const deliverables = fn.deliverableTypes.filter((type) => type.isDeliverable);
-  const noun = (count: number) => (deliverables.length === 1 ? nounOf(deliverables[0]!.label, count) : t(count === 1 ? "weekItem" : "weekItems"));
+  // The message picks the plural. It gets both forms of the noun, because the noun is the label of the type.
+  const nouns = deliverables.length === 1 ? { one: nounOf(deliverables[0]!.label, 1), other: nounOf(deliverables[0]!.label, 2) } : { one: t("weekItem"), other: t("weekItems") };
   const publishedSentence =
-    promised !== null ? t("weekPublished", { published: thisWeek.length, count: promised, noun: noun(promised) }) : t("weekPublishedCount", { count: thisWeek.length });
+    promised === null || promised === 0
+      ? t("weekPublishedCount", { count: thisWeek.length, ...nouns })
+      : thisWeek.length < promised
+        ? t("weekPublishedBelow", { published: thisWeek.length, promised, ...nouns })
+        : t("weekPublishedAtPromise", { published: thisWeek.length, promised, ...nouns });
   const progressSentence =
     waiting === 0
       ? t("weekProgress", { count: inProgress.length })

@@ -399,7 +399,7 @@ describe("TeamDashboard", () => {
       render({ functions: weekly(3), pipelines: [owned], workProducts: [sent(1, 1), open(1, { stage: inStage("working"), flags: { waitingOnYou: true, blocked: false, blockedReason: null } })] });
       const work = await screen.findByTestId("team-work");
       expect(within(work).getByRole("heading", { name: "This week" })).toBeInTheDocument();
-      await waitFor(() => expect(within(work).getByTestId("week-sentence")).toHaveTextContent("1 of 3 short videos published. 1 in progress waits on you."));
+      await waitFor(() => expect(within(work).getByTestId("week-sentence")).toHaveTextContent("1 of 3 short videos published this week. 1 in progress waits on you."));
       expect(await kinds()).toEqual(["published", "progress", "empty"]);
       expect(within(work).getByTestId("empty-slot")).toHaveTextContent("Not started");
       // No separate sub-headings and no stage dots.
@@ -412,7 +412,7 @@ describe("TeamDashboard", () => {
       render({ functions: weekly(3), workProducts: [sent(2, 3), sent(1, 1), sent(3, 12), open(1, {})] });
       const cards = await screen.findByTestId("week-cards");
       await waitFor(() => expect(within(cards).getAllByRole("listitem").map((item) => within(item).queryByRole("link")?.textContent)).toEqual(["Video 1", "Video 2", "Open 1"]));
-      expect(screen.getByTestId("week-sentence")).toHaveTextContent("2 of 3 short videos published.");
+      expect(screen.getByTestId("week-sentence")).toHaveTextContent("2 of 3 short videos published this week.");
       // The published card opens its work product and says when it went out.
       const card = within(cards).getAllByTestId("sent-out-card")[0]!;
       expect(within(card).getByRole("link")).toHaveAttribute("href", "/c/acme/work/019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a01");
@@ -440,7 +440,26 @@ describe("TeamDashboard", () => {
       expect(within(rows[3]!).getByTestId("in-progress-stage")).toHaveTextContent("Maya Chen");
       // A card in progress has a dashed edge, so it does not read as published.
       expect(rows[0]).toHaveClass("border-dashed");
-      expect(screen.getByTestId("week-sentence")).toHaveTextContent("0 of 4 short videos published. 4 in progress. 1 waits on you.");
+      expect(screen.getByTestId("week-sentence")).toHaveTextContent("0 of 4 short videos published this week. 4 in progress. 1 waits on you.");
+    });
+
+    /**
+     * Fault: "2 of 1 battlecard published" when the team went past the promise. At or above the promise the
+     * sentence gives the number and then the promise.
+     */
+    it("gives the number and then the promise when the team meets or passes the promise", async () => {
+      render({ functions: weekly(1), workProducts: [sent(1, 1), sent(2, 2)] });
+      await waitFor(() => expect(screen.getByTestId("week-sentence")).toHaveTextContent("2 short videos published this week. The plan promises 1. Nothing in progress."));
+    });
+
+    it("says one in the singular at the promise", async () => {
+      render({ functions: weekly(1), workProducts: [sent(1, 1)] });
+      await waitFor(() => expect(screen.getByTestId("week-sentence")).toHaveTextContent("1 short video published this week. The plan promises 1."));
+    });
+
+    it("says the promise in the singular when it is one and nothing went out", async () => {
+      render({ functions: weekly(1), workProducts: [] });
+      await waitFor(() => expect(screen.getByTestId("week-sentence")).toHaveTextContent("0 of 1 short video published this week. Nothing in progress."));
     });
 
     it("links to the rest of the work in progress when it does not fit in the slots", async () => {
@@ -455,10 +474,20 @@ describe("TeamDashboard", () => {
       render({ workProducts: [sent(1, 1), sent(2, 12), sent(3, 14), sent(4, 20), openLego()] });
       const cards = await screen.findByTestId("week-cards");
       await waitFor(() => expect(within(cards).getAllByRole("listitem").map((item) => within(item).getByRole("link").textContent)).toEqual(["Video 1", "Video 2", "Video 3"]));
-      expect(screen.getByTestId("week-sentence")).toHaveTextContent("1 published this week. 1 in progress.");
+      expect(screen.getByTestId("week-sentence")).toHaveTextContent("1 short video published this week. 1 in progress.");
       expect(screen.queryByTestId("empty-slot")).toBeNull();
       expect(screen.getByRole("link", { name: "See all published work" })).toHaveAttribute("href", "/c/acme/teams/video-production/published");
       expect(screen.getByRole("link", { name: "1 more in progress" })).toBeInTheDocument();
+    });
+
+    it("says the count in the plural with no weekly promise", async () => {
+      render({ workProducts: [sent(1, 1), sent(3, 2), openLego()] });
+      await waitFor(() => expect(screen.getByTestId("week-sentence")).toHaveTextContent("2 short videos published this week. 1 in progress."));
+    });
+
+    it("says nothing went out this week with no weekly promise", async () => {
+      render({ workProducts: [sent(1, 12)] });
+      await waitFor(() => expect(screen.getByTestId("week-sentence")).toHaveTextContent("No short videos published this week. Nothing in progress."));
     });
 
     /** The picture of a written work product is a plain drawn page. It carries no text, title or number. */
@@ -476,7 +505,7 @@ describe("TeamDashboard", () => {
     it("names each function in its sentence when the team has several", async () => {
       render({ functions: [businessFunction({ commitment: rate(2) }), sreFunction()], workProducts: [sentFord()] });
       const sentences = await screen.findAllByTestId("week-sentence");
-      await waitFor(() => expect(sentences[0]).toHaveTextContent("Generated Genius AI: 1 of 2 short videos published. Nothing in progress."));
+      await waitFor(() => expect(sentences[0]).toHaveTextContent("Generated Genius AI: 1 of 2 short videos published this week. Nothing in progress."));
       expect(sentences).toHaveLength(2);
     });
   });
