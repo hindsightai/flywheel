@@ -35,6 +35,15 @@
       "indigo": "Indigo",
       "violet": "Violet",
       "pink": "Pink"
+    },
+    "menu": {
+      "title": "Agent character at icon size",
+      "subtitle": "The character in a mock of the rail, and at three icon sizes. Move the pointer near a character.",
+      "railLabel": "Mock rail",
+      "agents": "Agents",
+      "working": "Working",
+      "idle": "Idle",
+      "sizes": "Icon sizes"
     }
   },
   "design": {

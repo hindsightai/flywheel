@@ -24,6 +24,9 @@ const AgentCharacterScene = dynamic(() => import("./agent-character-scene"), {
   loading: () => null,
 });
 
+/** At this size and below the character is an icon: closer framing and no floor shadow. */
+const COMPACT_MAX = 48;
+
 export function AgentCharacter({ color, state, size, className, label }: AgentCharacterProps) {
   return (
     <div
@@ -32,7 +35,7 @@ export function AgentCharacter({ color, state, size, className, label }: AgentCh
       className={className}
       style={{ width: size, height: size, position: "relative" }}
     >
-      <AgentCharacterScene color={color} state={state} />
+      <AgentCharacterScene color={color} state={state} compact={size <= COMPACT_MAX} />
     </div>
   );
 }

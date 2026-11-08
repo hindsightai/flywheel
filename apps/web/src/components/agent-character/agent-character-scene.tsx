@@ -666,7 +666,15 @@ function Studio() {
   );
 }
 
-export default function AgentCharacterScene({ color, state }: { color: Oklch; state: AgentCharacterState }) {
+/**
+ * Camera framing. An icon has no room for the floor and the air above the head, so the compact framing comes
+ * closer, looks at the body and drops the contact shadow.
+ */
+const FULL_FRAME = { position: [0, 2.3, 9.8] as [number, number, number], fov: 28, lookY: 0.5 };
+const COMPACT_FRAME = { position: [0, 1.3, 9.8] as [number, number, number], fov: 22, lookY: 0.75 };
+
+export default function AgentCharacterScene({ color, state, compact = false }: { color: Oklch; state: AgentCharacterState; compact?: boolean }) {
+  const frame = compact ? COMPACT_FRAME : FULL_FRAME;
   const reducedMotion = usePrefersReducedMotion();
   const host = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(true);
@@ -685,12 +693,12 @@ export default function AgentCharacterScene({ color, state }: { color: Oklch; st
       <Canvas
         frameloop={visible ? "always" : "never"}
         dpr={[1, 2]}
-        camera={{ position: [0, 2.3, 9.8], fov: 28, near: 0.1, far: 50 }}
+        camera={{ position: frame.position, fov: frame.fov, near: 0.1, far: 50 }}
         gl={{ alpha: true, antialias: true, powerPreference: "low-power" }}
         onCreated={({ gl, camera }) => {
           gl.toneMapping = THREE.NeutralToneMapping;
           gl.setClearColor(0x000000, 0);
-          camera.lookAt(0, 0.5, 0);
+          camera.lookAt(0, frame.lookY, 0);
         }}
         style={{ background: "transparent" }}
       >
@@ -699,7 +707,7 @@ export default function AgentCharacterScene({ color, state }: { color: Oklch; st
         <directionalLight position={[4, 1.5, 4]} intensity={0.45} color={[0.93, 0.96, 1]} />
         <directionalLight position={[1.5, 3, -5]} intensity={2.2} />
         <Character color={color} state={state} reducedMotion={reducedMotion} />
-        <ContactShadows position={[0, FLOOR_Y - 0.01, 0]} opacity={0.42} scale={5.5} blur={2.6} far={2.2} resolution={256} />
+        {compact ? null : <ContactShadows position={[0, FLOOR_Y - 0.01, 0]} opacity={0.42} scale={5.5} blur={2.6} far={2.2} resolution={256} />}
       </Canvas>
     </div>
   );
