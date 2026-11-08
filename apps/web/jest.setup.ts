@@ -60,8 +60,10 @@ const mockBuildT = (ns?: string) => {
       mockMissingKeys.add(ns ? `${ns}.${key}` : key);
       return key;
     }
-    v = mockSelect(mockPlural(v, values ?? {}), values ?? {});
-    for (const [k, val] of Object.entries(values ?? {})) v = v.replace(new RegExp(`\\{${k}\\}`, "g"), String(val));
+    // A plain argument goes in first, so a plural arm can hold one: `{count, plural, one {# {one}} other {# {other}}}`.
+    // The pattern `{name}` matches only a plain argument, never the head of `{name, plural, ...}`.
+    const fill = (text: string) => Object.entries(values ?? {}).reduce((out, [k, val]) => out.replace(new RegExp(`\\{${k}\\}`, "g"), String(val)), text);
+    v = fill(mockSelect(mockPlural(fill(v), values ?? {}), values ?? {}));
     // ICU quoting, as next-intl renders it in the product: '{'date'}' is the literal text {date}, '' is one apostrophe.
     v = v.replace(/'\{'/g, "{").replace(/'\}'/g, "}").replace(/''/g, "'");
     return v;
