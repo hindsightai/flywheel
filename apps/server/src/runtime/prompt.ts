@@ -268,6 +268,9 @@ const WAKE_WORDS: Record<WakeReason, string> = {
   look_back: "This deliverable is done. It was sent back or failed a review first. Look back on it.",
 };
 
+const LEAD_PAGE_WORDS =
+  "You lead this team. Nobody moves the team tasks listed below. Read each task and its thread with get_task_context. When its work is done, close it with update_task. When it is not done, add a comment that tells its assignee the next step, or reassign it.";
+
 /** One interaction the operator has resolved, as the prompt renders it: what the agent asked, and what the person did with it. */
 export interface AnsweredInteraction {
   kind: InteractionKind;
@@ -612,8 +615,10 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
   }
   // Right after the Plan: the team's models, quoted as data.
   lines.push(...learnedSection(input.learned ?? []));
-  lines.push("", "## Why you were woken", WAKE_WORDS[input.wakeReason]);
   const payload = input.wakePayload ?? {};
+  // A lead is paged with its team's stalls. It has no company_status, so the supervisor's words would send it to a tool it cannot call.
+  const leadPage = input.wakeReason === "supervision" && typeof payload.teamId === "string";
+  lines.push("", "## Why you were woken", leadPage ? LEAD_PAGE_WORDS : WAKE_WORDS[input.wakeReason]);
   if (typeof payload.supervisorInstructions === "string" && payload.supervisorInstructions.trim()) {
     // Above the comments and the thread: the supervisor woke this agent to say something, and that something is why the run exists.
     lines.push("", "## The supervisor asks", "The company's supervisor woke you with these instructions. Follow them before anything else on this task.", fence(payload.supervisorInstructions));

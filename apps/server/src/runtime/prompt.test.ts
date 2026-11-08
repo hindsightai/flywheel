@@ -254,6 +254,13 @@ describe("the look-back", () => {
 });
 
 describe("P7: the supervisor's brief and the supervisor's instructions", () => {
+  it("a lead's page sends it to the tools it has, and lists its team's stalls", () => {
+    const prompt = buildRunPrompt({ ...base, task: null, wakeReason: "supervision", wakeComments: [], wakePayload: { teamId: "t1", stalls: [{ taskIdentifier: "ACME-7", cause: "awaiting_reply", stoppedForMinutes: 40 }] } }).prompt;
+    expect(prompt).toContain("You lead this team.");
+    expect(prompt).not.toContain("company_status");
+    expect(prompt).toContain('- "ACME-7": awaiting_reply, stopped 40 min');
+  });
+
   it("a supervision wake lists what paged the supervisor, or says it is the schedule", () => {
     const paged = buildRunPrompt({ ...base, task: null, wakeReason: "supervision", wakeComments: [], wakePayload: { stalls: [{ taskIdentifier: "ACME-7", cause: "unproductive_streak", stoppedForMinutes: 190 }, { taskIdentifier: "ACME-9", cause: "approval_pending" }] } }).prompt;
     expect(paged).toContain("## Why you were woken\nYou were woken to supervise.");

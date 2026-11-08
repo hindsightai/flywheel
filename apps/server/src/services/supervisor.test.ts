@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { createCompany, createTask, hireAgent, startRun, wakesFor } from "../test/fixtures";
+import { createCompany, createTask, createTeam, hireAgent, startRun, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -196,6 +196,37 @@ describe("P7: the rules page the supervisor agent", () => {
     await ctx.db.execute(sql`update hindsight_os.task_activity set created_at = ${new Date(now.getTime() - 90 * 60_000).toISOString()}::timestamptz where task_id = ${plain.taskId}`);
     await ctx.runtime.supervisor.sweep(now);
     expect((await actions(plain.companyId)).filter((a) => a.action === "paged")).toHaveLength(0);
+  });
+
+  it("pages the lead of each team with that team's stalls when the organization has no supervisor", async () => {
+    const company = (await createCompany(ctx, { name: "Leads", slug: "leads" })) as { id: string };
+    const companyId = company.id;
+    const hire = async (name: string) => ((await hireAgent(ctx, companyId, { role: "pm", name })) as { id: string }).id;
+    const [editor, writer, analyst, watcher] = [await hire("Editor"), await hire("Writer"), await hire("Analyst"), await hire("Watcher")];
+    await createTeam(ctx, companyId, { name: "Marketing", slug: "marketing", leadAgentId: editor, agentIds: [editor, writer] });
+    await createTeam(ctx, companyId, { name: "Intel", slug: "intel", leadAgentId: analyst, agentIds: [analyst, watcher] });
+    const now = new Date();
+    // A task nobody will touch again, half an hour old, in each team.
+    const parked = async (title: string, assignee: string) => {
+      const task = (await createTask(ctx, companyId, { title, assignee: { kind: "agent", id: assignee } })) as { id: string; identifier: string };
+      await ctx.runtime.blockers.block(null, { companyId, taskId: task.id, cause: "awaiting_reply", params: { agent: "x" } });
+      await ctx.db.execute(sql`update hindsight_os.task_blockers set since = ${new Date(now.getTime() - 31 * 60_000).toISOString()}::timestamptz where task_id = ${task.id} and resolved_at is null`);
+      await ctx.db.execute(sql`update hindsight_os.task_activity set created_at = ${new Date(now.getTime() - 45 * 60_000).toISOString()}::timestamptz where task_id = ${task.id}`);
+      return task;
+    };
+    const draft = await parked("Draft", writer);
+    const check = await parked("Check", watcher);
+    await ctx.runtime.supervisor.sweep(now);
+    const stallsOf = async (agentId: string) => (await page(companyId, agentId)).map((w) => (w.payload as { stalls: Array<{ taskIdentifier: string }>; teamId: string }).stalls.map((s) => s.taskIdentifier));
+    expect(await stallsOf(editor)).toEqual([[draft.identifier]]);
+    expect(await stallsOf(analyst)).toEqual([[check.identifier]]);
+    // A supervisor takes the whole organization back: the leads are not paged too.
+    await ctx.db.execute(sql`delete from hindsight_os.supervisor_actions where company_id = ${companyId}`);
+    await ctx.db.execute(sql`delete from hindsight_os.agent_wakeup_requests where company_id = ${companyId}`);
+    const supervisor = (await hireAgent(ctx, companyId, { role: "supervisor" })) as { id: string };
+    await ctx.runtime.supervisor.sweep(now);
+    expect(await page(companyId, editor)).toHaveLength(0);
+    expect(await stallsOf(supervisor.id)).toHaveLength(1);
   });
 
   it("pages for three no-progress runs in a row and marks the task as being looked at, where nothing stronger is said", async () => {

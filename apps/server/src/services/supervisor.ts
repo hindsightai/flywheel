@@ -1,5 +1,5 @@
 import { and, desc, eq, gte, inArray, isNull, lt, sql } from "drizzle-orm";
-import { agents, newId, runs, supervisorActions, taskActivity, taskBlockers, tasks, type Database } from "@hindsight-os/db";
+import { agents, businessFunctions, newId, runs, supervisorActions, taskActivity, taskBlockers, tasks, teams, type Database } from "@hindsight-os/db";
 import { NEEDS_YOU_CODES, type BlockedReasonCode, type BlockedReasonParams, type SupervisorActionKind, type SupervisorActionList } from "@hindsight-os/shared";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
@@ -59,6 +59,18 @@ const HANDLED: readonly BlockedReasonCode[] = ["retry_exhausted", "restart_stopp
 
 export function createSupervisorService(deps: SupervisorServiceDeps) {
   const { db } = deps;
+
+  /** Of these tasks, the ones in the team: by the team of their business function, or by their assignee's when they have none. */
+  async function tasksInTeam(companyId: string, teamId: string, taskIds: string[]): Promise<Set<string>> {
+    if (taskIds.length === 0) return new Set();
+    const rows = await db
+      .select({ id: tasks.id })
+      .from(tasks)
+      .leftJoin(businessFunctions, eq(businessFunctions.id, tasks.businessFunctionId))
+      .leftJoin(agents, eq(agents.id, tasks.assigneeId))
+      .where(and(eq(tasks.companyId, companyId), inArray(tasks.id, taskIds), sql`coalesce(${businessFunctions.teamId}, ${agents.teamId}) = ${teamId}`));
+    return new Set(rows.map((row) => row.id));
+  }
 
   /**
    * The agent the stall belongs to: the run's when a run is named, else the task's assignee. Nothing is invented —
@@ -196,18 +208,27 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
      * a conversation task (P10a: the Chief's open question to the Boss waits on a person, not on her), and a
      * `supervisor_finding`, which is the supervisor's own sentence. The first real Chief was paged twice in an hour
      * about findings she had written herself, and each page was another run.
+     *
+     * An organization with no supervisor pages the lead of each team instead, with the stalls of that team only. A
+     * task is in a team when its business function is, or, with no function, when its assignee is. Six battlecards
+     * went out while the three tasks that tracked them sat open, and no agent was ever woken to close them.
      */
     async pageSupervisors(now = new Date()): Promise<number> {
       const supervisors = await db.select().from(agents).where(and(eq(agents.status, "active"), inArray(agents.role, [...SUPERVISING_ROLES])));
+      const supervised = new Set(supervisors.map((supervisor) => supervisor.companyId));
+      const leads = await db.select({ agent: agents, teamId: teams.id }).from(teams).innerJoin(agents, eq(agents.id, teams.leadAgentId)).where(eq(agents.status, "active"));
+      const pagers = [...supervisors.map((agent) => ({ agent, teamId: null as string | null })), ...leads.filter((lead) => !supervised.has(lead.agent.companyId))];
       let paged = 0;
-      for (const supervisor of supervisors) {
+      for (const { agent: supervisor, teamId } of pagers) {
         const companyId = supervisor.companyId;
         const limits = deps.supervision ? await deps.supervision.limits(companyId) : { pageAfterMinutes: 30, maxRunsPerHour: 4 };
         const gapMs = Math.floor(3_600_000 / Math.max(1, limits.maxRunsPerHour));
-        const [lastPage] = await db.select({ at: supervisorActions.createdAt, params: supervisorActions.params }).from(supervisorActions).where(and(eq(supervisorActions.companyId, companyId), eq(supervisorActions.action, "paged"))).orderBy(desc(supervisorActions.createdAt)).limit(1);
+        // A lead's bound is its own: the lead of one team does not wait on a page another lead got.
+        const ownPages = and(eq(supervisorActions.companyId, companyId), eq(supervisorActions.action, "paged"), teamId ? eq(supervisorActions.agentId, supervisor.id) : undefined);
+        const [lastPage] = await db.select({ at: supervisorActions.createdAt, params: supervisorActions.params }).from(supervisorActions).where(ownPages).orderBy(desc(supervisorActions.createdAt)).limit(1);
         if (lastPage && now.getTime() - lastPage.at.getTime() < gapMs) continue;
         const recentlyListed = new Set<string>();
-        for (const row of await db.select({ params: supervisorActions.params }).from(supervisorActions).where(and(eq(supervisorActions.companyId, companyId), eq(supervisorActions.action, "paged"), gte(supervisorActions.createdAt, new Date(now.getTime() - 3_600_000))))) {
+        for (const row of await db.select({ params: supervisorActions.params }).from(supervisorActions).where(and(ownPages, gte(supervisorActions.createdAt, new Date(now.getTime() - 3_600_000))))) {
           for (const id of String(row.params.taskIds ?? "").split(",")) if (id) recentlyListed.add(id);
         }
         const stalls: Array<{ taskId: string; taskIdentifier: string; cause: string; stoppedForMinutes: number; needsYou: boolean }> = [];
@@ -233,7 +254,7 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
         }
         // Agents in error that long, and live runs silent that long.
         const agentStalls: Array<{ agent: string; cause: string }> = [];
-        for (const a of await db.select().from(agents).where(and(eq(agents.companyId, companyId), eq(agents.status, "active")))) {
+        for (const a of await db.select().from(agents).where(and(eq(agents.companyId, companyId), eq(agents.status, "active"), teamId ? eq(agents.teamId, teamId) : undefined))) {
           if (a.lastError && a.updatedAt < threshold) agentStalls.push({ agent: a.name, cause: "agent_error" });
         }
         for (const r of await db.select().from(runs).where(and(eq(runs.companyId, companyId), eq(runs.status, "running")))) {
@@ -243,16 +264,18 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
             if (t && !stalls.some((s) => s.taskId === r.taskId)) stalls.push({ taskId: r.taskId, taskIdentifier: t.identifier, cause: "silent_run", stoppedForMinutes: Math.floor((now.getTime() - last.getTime()) / 60_000), needsYou: false });
           }
         }
-        const fresh = stalls.filter((s) => !recentlyListed.has(s.taskId)).slice(0, PAGE_STALLS);
+        const inTeam = teamId ? await tasksInTeam(companyId, teamId, stalls.map((s) => s.taskId)) : null;
+        const fresh = stalls.filter((s) => !recentlyListed.has(s.taskId) && (!inTeam || inTeam.has(s.taskId))).slice(0, PAGE_STALLS);
         if (fresh.length === 0 && agentStalls.length === 0) continue;
-        const payload = { stalls: fresh.map((s) => ({ taskIdentifier: s.taskIdentifier, cause: s.cause, stoppedForMinutes: s.stoppedForMinutes })), agents: agentStalls, supervisorAgentId: supervisor.id };
+        const payload = { stalls: fresh.map((s) => ({ taskIdentifier: s.taskIdentifier, cause: s.cause, stoppedForMinutes: s.stoppedForMinutes })), agents: agentStalls, supervisorAgentId: supervisor.id, ...(teamId ? { teamId } : {}) };
         const outcome = await deps.wakes.enqueue(null, { companyId, agentId: supervisor.id, taskId: null, reason: "supervision", detail: `page:${now.toISOString()}`, requestedBy: null, payload });
         if (outcome.kind === "refused") {
           deps.log.info("supervisor could not be paged", { companyId, supervisor: supervisor.id, code: outcome.code });
           continue;
         }
         // The paged tasks say so, where nothing stronger is already said.
-        for (const s of fresh) if (!s.needsYou) await deps.blockers.block(null, { companyId, taskId: s.taskId, cause: "supervisor_paged", params: { agent: supervisor.name } });
+        // The sentence names the supervisor, so a lead's page writes none.
+        if (!teamId) for (const s of fresh) if (!s.needsYou) await deps.blockers.block(null, { companyId, taskId: s.taskId, cause: "supervisor_paged", params: { agent: supervisor.name } });
         await repo.insertAction(db, { id: newId(), companyId, taskId: null, runId: null, agentId: supervisor.id, cause: "supervisor_judgement", action: "paged", code: "supervisor_paged", params: { agent: supervisor.name, count: fresh.length, taskIds: fresh.map((s) => s.taskId).join(",") } });
         paged += 1;
         deps.log.info("supervisor paged", { companyId, supervisor: supervisor.id, stalls: fresh.length });
