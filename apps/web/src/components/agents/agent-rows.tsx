@@ -93,17 +93,8 @@ function AgentRow({ agent, slug, manager, labels, lead }: { agent: Agent; slug: 
          * the column beside this already says when it last ran. Only a stall a person must clear is shown.
          */}
         {agent.runtime.blockedReason && isNeedsYou(agent.runtime.blockedReason) ? <BlockedPill reason={agent.runtime.blockedReason} /> : null}
-        {/*
-         * Working now, against merely switched on. The page listed eight agents all marked "Active" above
-         * a sidebar reading "3 running". Here "Active" means the agent is not paused or retired, and the
-         * obvious reading of it is the other one.
-         */}
-        {agent.runtime.runningRuns > 0 ? (
-          <Badge variant="default" data-testid="agent-running" title={t("rows.runningMeans")}>
-            {t("rows.running")}
-          </Badge>
-        ) : null}
-        <AgentStatusBadge status={agent.status} runtime={agent.runtime} />
+        {/* Working now, against merely switched on: the badge says which. A second "Working" badge beside it said it twice. */}
+        <AgentStatusBadge status={agent.status} runtime={agent.runtime} working={agent.runtime.runningRuns > 0} />
       </Link>
     </li>
   );

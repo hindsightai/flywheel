@@ -17,7 +17,11 @@ export function isStopped(status: AgentStatus, runtime: Pick<AgentRuntimeState, 
   return status === "active" && reason !== null && reason.code !== "agent_paused" && blockedKind(reason.code) === "agent_stopped";
 }
 
-export function AgentStatusBadge({ status, runtime }: { status: AgentStatus; runtime?: Pick<AgentRuntimeState, "blockedReason"> | undefined }) {
+/**
+ * An active agent reads "Working" while a run of its own is going, and "Idle" when none is. "Active" only said the
+ * agent was not paused or retired, and a person read it as "working now".
+ */
+export function AgentStatusBadge({ status, runtime, working }: { status: AgentStatus; runtime?: Pick<AgentRuntimeState, "blockedReason"> | undefined; working: boolean }) {
   const t = useTranslations("agents.status");
   if (isStopped(status, runtime)) {
     return (
@@ -26,8 +30,15 @@ export function AgentStatusBadge({ status, runtime }: { status: AgentStatus; run
       </Badge>
     );
   }
+  if (status === "active") {
+    return (
+      <Badge variant={working ? "success" : "outline"} dot={working} data-testid="agent-status" data-working={working}>
+        {t(working ? "working" : "idle")}
+      </Badge>
+    );
+  }
   return (
-    <Badge variant={VARIANT[status]} dot={status === "active"}>
+    <Badge variant={VARIANT[status]}>
       {t(status)}
     </Badge>
   );

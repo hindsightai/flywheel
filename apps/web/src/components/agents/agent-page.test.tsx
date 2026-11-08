@@ -44,7 +44,9 @@ describe("AgentPage", () => {
     expect(screen.getByText("Wren Ito has not run yet.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Assign task" })).toBeInTheDocument();
     expect(screen.queryByText(/once runs arrive/)).toBeNull();
-    expect(screen.getAllByText("Active").length).toBeGreaterThan(0);
+    // No run is going, so the agent is idle. "Active" read as "working now".
+    expect(screen.getAllByText("Idle").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Active")).toBeNull();
     expect(await screen.findByRole("combobox", { name: "Manager" })).toHaveTextContent("Casey Morgan");
     expect(screen.getByText("No direct reports")).toBeInTheDocument();
 

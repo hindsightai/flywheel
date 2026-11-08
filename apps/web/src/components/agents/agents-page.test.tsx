@@ -38,7 +38,7 @@ describe("AgentsPage", () => {
     expect(row).not.toHaveTextContent("Engineer · Staff writer");
     expect(await within(row).findByText("claude-opus-5 · Claude Code")).toBeInTheDocument();
     expect(within(row).getByText("3h")).toBeInTheDocument();
-    expect(within(row).getByText("Active")).toBeInTheDocument();
+    expect(within(row).getByText("Idle")).toBeInTheDocument();
     expect(screen.queryByRole("table")).toBeNull();
     expect(screen.getByText("2 agents")).toBeInTheDocument();
   });
@@ -246,7 +246,7 @@ describe("what an agent row says about itself", () => {
     mockFetch([{ path: new RegExp("/agents"), body: { items: [idle] } }]);
     renderWithProviders(<AgentsPage />, { company: company() });
     const row = (await screen.findByText("Reader")).closest("a") as HTMLElement;
-    expect(row).toHaveTextContent("Active");
+    expect(row).toHaveTextContent("Idle");
     expect(row.textContent).not.toContain("stopped");
   });
 
@@ -285,12 +285,13 @@ describe("what an agent row says about itself", () => {
     mockFetch([{ path: new RegExp("/agents"), body: { items: [running, idle] } }]);
     renderWithProviders(<AgentsPage />, { company: company() });
     const runningRow = (await screen.findByText("Builder")).closest("a") as HTMLElement;
-    expect(within(runningRow).getByTestId("agent-running")).toHaveTextContent("Working");
-    // Both are "Active". Only one is working.
-    expect(runningRow).toHaveTextContent("Active");
+    // One badge says it, once.
+    expect(within(runningRow).getByTestId("agent-status")).toHaveTextContent("Working");
+    expect(runningRow.textContent!.match(/Working/g)).toHaveLength(1);
+    expect(runningRow).not.toHaveTextContent("Active");
     const idleRow = (await screen.findByText("Reader")).closest("a") as HTMLElement;
-    expect(within(idleRow).queryByTestId("agent-running")).toBeNull();
-    expect(idleRow).toHaveTextContent("Active");
+    expect(within(idleRow).getByTestId("agent-status")).toHaveTextContent("Idle");
+    expect(idleRow).not.toHaveTextContent("Active");
   });
 
   it("says what an agent is holding, and who they are when they are holding nothing", async () => {

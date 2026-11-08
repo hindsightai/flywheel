@@ -9,6 +9,7 @@ import { Link } from "@/i18n/navigation";
 import { useAgentRuns, usePatchAgent } from "@/lib/api/agents";
 import { useEnvironments } from "@/lib/api/environments";
 import { useHarnesses } from "@/lib/api/harnesses";
+import { useWorkingAgents } from "@/lib/api/runs";
 import { AgentRoleBadge } from "@/components/agent-role-badge";
 import { AgentStatusBadge } from "@/components/agent-status-badge";
 import { ApiKeysRow } from "@/components/agents/api-key-reveal";
@@ -98,6 +99,8 @@ export function AgentOverview({ agent, agents, agentsRoot }: { agent: Agent; age
   const to = useTranslations("agents.overview");
   const patch = usePatchAgent(agent.companyId, agent.id);
   const harnesses = useHarnesses(agent.companyId);
+  // The rail and the page header read the same set, so all three say the same thing.
+  const working = useWorkingAgents(agent.companyId).has(agent.id);
   const environments = useEnvironments(agent.companyId);
   const manager = agents.find((candidate) => candidate.id === agent.reportsToAgentId) ?? null;
   const reports = agents.filter((candidate) => candidate.reportsToAgentId === agent.id && candidate.status !== "retired");
@@ -120,7 +123,7 @@ export function AgentOverview({ agent, agents, agentsRoot }: { agent: Agent; age
             </PropertyRow>
             <PropertyRow label={t("title")}>{agent.title}</PropertyRow>
             <PropertyRow label={t("status")}>
-              <AgentStatusBadge status={agent.status} runtime={agent.runtime} />
+              <AgentStatusBadge status={agent.status} runtime={agent.runtime} working={working} />
             </PropertyRow>
             <PropertyRow label={t("manager")}>
               <ManagerSelect value={agent.reportsToAgentId} candidates={agents} excludeId={agent.id} disabled={locked} onChange={(managerId) => patch.mutate({ reportsToAgentId: managerId }, { onSuccess: () => toast.success(t("managerUpdated")) })} className={CHIP} />

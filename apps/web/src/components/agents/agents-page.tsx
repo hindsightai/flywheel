@@ -9,6 +9,7 @@ import { Button, cn, Toolbar } from "@hindsight-os/ui";
 import { Link, usePathname } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
 import { useOrgChart } from "@/lib/api/org-chart";
+import { useWorkingAgents } from "@/lib/api/runs";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
@@ -48,6 +49,7 @@ export function AgentsPage() {
   const view = search?.get("view") === "chart" ? "chart" : "list";
   const agents = useAgents(company.id);
   const chart = useOrgChart(company.id, { enabled: view === "chart" });
+  const working = useWorkingAgents(company.id, { enabled: view === "chart" });
   const [hireOpen, setHireOpen] = useState(false);
   const href = (next: { status?: Filter; view?: "list" | "chart" }) => {
     const params = new URLSearchParams();
@@ -107,7 +109,7 @@ export function AgentsPage() {
         ) : chart.data.roots.length === 0 ? (
           <EmptyState icon={Network} title={t("empty")} description={t("emptyHint")} />
         ) : (
-          <OrgChartTree roots={chart.data.roots} slug={company.slug} />
+          <OrgChartTree roots={chart.data.roots} slug={company.slug} working={working} />
         )
       ) : agents.isPending ? (
         <TableSkeleton rows={3} />
