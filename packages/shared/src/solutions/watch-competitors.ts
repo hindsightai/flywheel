@@ -60,17 +60,12 @@ const definition: SolutionInput = {
   /** One card refreshed a week, and no more than three rewrites waiting. */
   promises: { kind: "rate", count: 1, periodMinutes: 10_080, timezone: "America/Chicago", wipCap: 3 },
   /**
-   * Three numbers, every one counted from our own rows.
-   *
-   * No connector and no page is declared. A competitor's pricing page is a different page per competitor, and
-   * a `browser` line names one origin, so the solution cannot honestly name it. What this function reports is
-   * what it did: the cards it published, how many went out without a person rewriting them, and how long a
-   * change took to reach a seller. `COUNTS` in `apps/server/src/services/facts.ts` holds all three counts.
+   * One number, counted from our own rows: the cards it published. The work has no business outcome the
+   * product can read, so the count of published cards is the number. `COUNTS` in `apps/server/src/repos/facts.ts`
+   * holds the count.
    */
   reports: [
     { name: "Battlecards published", does: "Agents will keep one current card per competitor and publish each change.", source: "count", from: "battlecard rows", unit: "count" },
-    { name: "Battlecards approved with no change", does: "Agents will write cards that you approve with no change asked.", source: "count", from: "battlecard rows", unit: "percent" },
-    { name: "Days from a change to a published card", does: "Agents will read each competitor twice a week and publish the change the same day.", source: "count", from: "battlecard rows", unit: "count", better: "lower" },
   ],
   /**
    * The rules this entry starts with. Every team also gets the six standard guardrails.

@@ -113,11 +113,8 @@ export function WeekOfFunction({
   // The message picks the plural. It gets both forms of the noun, because the noun is the label of the type.
   const nouns = deliverables.length === 1 ? { one: nounOf(deliverables[0]!.label, 1), other: nounOf(deliverables[0]!.label, 2) } : { one: t("weekItem"), other: t("weekItems") };
   const publishedSentence =
-    promised === null || promised === 0
-      ? t("weekPublishedCount", { count: thisWeek.length, ...nouns })
-      : thisWeek.length < promised
-        ? t("weekPublishedBelow", { published: thisWeek.length, promised, ...nouns })
-        : t("weekPublishedAtPromise", { published: thisWeek.length, promised, ...nouns });
+    // The count alone. A weekly promise comes from the catalog entry and nobody chose it, so the sentence does not quote it.
+    t("weekPublishedCount", { count: thisWeek.length, ...nouns });
   const progressSentence =
     waiting === 0
       ? t("weekProgress", { count: inProgress.length })

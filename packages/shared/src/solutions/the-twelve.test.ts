@@ -461,12 +461,9 @@ describe("the watch-competitors entry agrees with itself", () => {
   const field = (name: string) => entry().tracks!.fields.find((candidate) => candidate.name === name);
   const charterOf = (key: string) => charterOfRole(entry(), key);
 
-  it("names the days the Watcher reads in the third number", () => {
-    const watch = entry().routines.find((routine) => routine.key === "watch-the-competitors")!;
-    expect(watch.cron).toBe("0 6 * * 1,4");
-    const third = entry().reports[2]!;
-    expect(third.does).toMatch(/twice a week/);
-    expect(third.does).not.toMatch(/daily/);
+  /** Battlecards have no business outcome the product can read, so the entry reports one number: the cards it published. */
+  it("reports one number, the battlecards published", () => {
+    expect(entry().reports.map((report) => report.name)).toEqual(["Battlecards published"]);
   });
 
   it("does not require what changed, because a first card follows no change", () => {

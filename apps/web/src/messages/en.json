@@ -3525,8 +3525,6 @@
     "allActivity": "All activity",
     "thisWeek": "This week",
     "weekFunction": "{fn}:",
-    "weekPublishedBelow": "{published} of {promised, plural, one {# {one}} other {# {other}}} published this week.",
-    "weekPublishedAtPromise": "{published, plural, one {# {one}} other {# {other}}} published this week. The plan promises {promised}.",
     "weekPublishedCount": "{count, plural, =0 {No {other} published this week.} one {# {one} published this week.} other {# {other} published this week.}}",
     "weekProgress": "{count, plural, =0 {Nothing in progress.} other {# in progress.}}",
     "weekProgressAllWait": "{count, plural, one {1 in progress. It waits on you.} other {# in progress. All # wait on you.}}",
