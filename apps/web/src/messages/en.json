@@ -2003,6 +2003,22 @@
       "assignTask": "Assign task",
       "defaultModel": "the CLI's default model"
     },
+    "skills": {
+      "hint": "{name} reads every skill here at the start of each run, after its charter.",
+      "given": "Given to {name}",
+      "required": "Read too, because a skill above needs it",
+      "requiredBy": "Needed by {skills}",
+      "version": "Version {version}",
+      "off": "Off",
+      "offMeans": "This skill is off for the organization, so no run reads it.",
+      "remove": "Remove {skill}",
+      "removed": "{skill} removed from {name}",
+      "add": "Add a skill",
+      "added": "{skill} given to {name}",
+      "noneLeft": "{name} has every skill the organization has.",
+      "empty": "{name} has no skills",
+      "emptyHint": "Give a skill to add a method to every run of {name}."
+    },
     "sections": {
       "groups": {
         "agent": "Agent",
@@ -2011,6 +2027,7 @@
       },
       "overview": "Overview",
       "charter": "Charter",
+      "skills": "Skills",
       "harness": "Harness",
       "tools": "Tools",
       "trust": "Trust",

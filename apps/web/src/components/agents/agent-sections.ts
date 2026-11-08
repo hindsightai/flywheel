@@ -3,7 +3,7 @@
  * list to decide whether an address exists, and a constant exported from a "use client" module reaches the server
  * as a client reference, not an array.
  */
-export const AGENT_SECTIONS = ["overview", "charter", "harness", "tools", "trust", "keys", "tasks", "runs", "documents", "budget"] as const;
+export const AGENT_SECTIONS = ["overview", "charter", "skills", "harness", "tools", "trust", "keys", "tasks", "runs", "documents", "budget"] as const;
 export type AgentSection = (typeof AGENT_SECTIONS)[number];
 
 export function isAgentSection(value: string): value is AgentSection {

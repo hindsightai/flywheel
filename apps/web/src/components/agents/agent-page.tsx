@@ -1,6 +1,6 @@
 "use client";
 
-import { BookOpen, Coins, Cpu, FileText, KeyRound, LayoutDashboard, ListChecks, Play, ShieldCheck, Wrench } from "lucide-react";
+import { BookOpen, Coins, Cpu, FileText, GraduationCap, KeyRound, LayoutDashboard, ListChecks, Play, ShieldCheck, Wrench } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { SubNav } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
@@ -19,6 +19,7 @@ import { AgentNow } from "@/components/agents/agent-now";
 import { AgentOverview } from "@/components/agents/agent-overview";
 import { ApiKeysRow } from "@/components/agents/api-key-reveal";
 import { CharterEditor } from "@/components/agents/charter-editor";
+import { AgentSkills } from "@/components/agents/agent-skills";
 import { HarnessSection } from "@/components/agents/harness-section";
 import { ToolsTab } from "@/components/agents/tools-tab";
 import { TrustSection } from "@/components/agents/trust-section";
@@ -30,7 +31,7 @@ import type { AgentSection } from "@/components/agents/agent-sections";
 export { checkInMinutes } from "@/components/agents/agent-overview";
 
 const GROUPS: { key: string; items: { section: AgentSection; icon: typeof LayoutDashboard }[] }[] = [
-  { key: "agent", items: [{ section: "overview", icon: LayoutDashboard }, { section: "charter", icon: BookOpen }] },
+  { key: "agent", items: [{ section: "overview", icon: LayoutDashboard }, { section: "charter", icon: BookOpen }, { section: "skills", icon: GraduationCap }] },
   { key: "runtime", items: [{ section: "harness", icon: Cpu }, { section: "tools", icon: Wrench }, { section: "trust", icon: ShieldCheck }, { section: "keys", icon: KeyRound }] },
   { key: "history", items: [{ section: "tasks", icon: ListChecks }, { section: "runs", icon: Play }, { section: "documents", icon: FileText }, { section: "budget", icon: Coins }] },
 ];
@@ -74,6 +75,8 @@ export function AgentPage({ agentId, section = "overview", teamSlug }: { agentId
       case "charter":
         // Keyed on the id, not updatedAt: a manager change must not discard an unsaved charter draft (nor a harness one).
         return <CharterEditor key={current.id} agent={current} />;
+      case "skills":
+        return <AgentSkills companyId={company.id} slug={company.slug} agent={current} />;
       case "harness":
         return (
           <div className="flex flex-col gap-6">

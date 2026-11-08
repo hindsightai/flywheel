@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  AgentSkillList,
   CatalogList,
   CatalogPreview,
   Skill,
@@ -94,6 +95,15 @@ export function useResetSkill(companyId: string) {
 }
 export function useInstallUpdate(companyId: string) {
   return useSkillWrite(companyId, (skillId: string) => apiFetch(`/companies/${companyId}/skills/${skillId}/install-update`, { method: "POST", schema: SkillDetail }));
+}
+export function useAgentSkills(companyId: string, agentId: string) {
+  return useQuery({ queryKey: queryKeys.agentSkills(companyId, agentId), queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/agents/${agentId}/skills`, { schema: AgentSkillList, signal }) });
+}
+export function useGiveAgentSkill(companyId: string, agentId: string) {
+  return useSkillWrite(companyId, (skillId: string) => apiFetch(`/companies/${companyId}/agents/${agentId}/skills/${skillId}`, { method: "PUT", schema: AgentSkillList }));
+}
+export function useTakeAgentSkill(companyId: string, agentId: string) {
+  return useSkillWrite(companyId, (skillId: string) => apiFetch(`/companies/${companyId}/agents/${agentId}/skills/${skillId}`, { method: "DELETE", schema: AgentSkillList }));
 }
 export function usePutSkillAgents(companyId: string) {
   return useSkillWrite(companyId, ({ skillId, agentIds }: { skillId: string; agentIds: string[] }) => apiFetch(`/companies/${companyId}/skills/${skillId}/agents`, { method: "PUT", body: { agentIds }, schema: SkillDetail }));

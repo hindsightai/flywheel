@@ -19,6 +19,7 @@ import {
 } from "@hindsight-os/db";
 import type {
   Actor,
+  AgentSkillList,
   CatalogEntry,
   CatalogPreview,
   Skill,
@@ -107,6 +108,11 @@ export function createSkillService(deps: SkillServiceDeps) {
   const { db, log } = deps;
   const now = deps.now ?? (() => new Date());
   const catalog = deps.catalog ?? shippedSkills;
+
+  async function requireAgent(companyId: string, agentId: string): Promise<void> {
+    const [row] = await db.select({ id: agents.id }).from(agents).where(and(eq(agents.companyId, companyId), eq(agents.id, agentId))).limit(1);
+    if (!row) throw new NotFoundError("Agent not found", { agentId });
+  }
 
   async function requireCompany(companyId: string): Promise<void> {
     if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
@@ -480,10 +486,63 @@ export function createSkillService(deps: SkillServiceDeps) {
       return service.get(companyId, skillId, userId);
     },
 
-    /** Everything an agent has, from the agent's side: the Skills tab on the agent page. */
-    async forAgentList(companyId: string, agentId: string, userId: string | null): Promise<Skill[]> {
+    /** Everything an agent has, from the agent's side: the Skills section on the agent page. */
+    async forAgentList(companyId: string, agentId: string, userId: string | null): Promise<AgentSkillList> {
+      await requireAgent(companyId, agentId);
       const rows = await db.select({ skill: skills }).from(agentSkills).innerJoin(skills, eq(skills.id, agentSkills.skillId)).where(and(eq(agentSkills.agentId, agentId), eq(skills.companyId, companyId)));
-      return assemble(companyId, rows.map((entry) => entry.skill), userId);
+      const given = rows.map((entry) => entry.skill).sort((a, b) => a.slug.localeCompare(b.slug));
+      // The same walk the prompt makes: an enabled skill's requirements, and theirs, up to ten deep.
+      const all = await db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.enabled, true)));
+      const bySlug = new Map(all.map((row) => [row.slug, row]));
+      const givenIds = new Set(given.map((row) => row.id));
+      const requiredBy = new Map<string, Set<string>>();
+      const requiresOf = async (row: SkillRow): Promise<string[]> => {
+        const main = (await filesOf(row.currentVersionId)).find((file) => file.path === "SKILL.md");
+        if (!main) return [];
+        try {
+          return parseSkillMarkdown(main.body).frontmatter.requires;
+        } catch {
+          return [];
+        }
+      };
+      for (const root of given.filter((row) => row.enabled)) {
+        const seen = new Set<string>([root.id]);
+        const walk = async (row: SkillRow, depth: number) => {
+          if (depth > 10) return;
+          for (const slug of await requiresOf(row)) {
+            const needed = bySlug.get(slug);
+            if (!needed || seen.has(needed.id)) continue;
+            seen.add(needed.id);
+            if (!givenIds.has(needed.id)) requiredBy.set(needed.id, (requiredBy.get(needed.id) ?? new Set()).add(root.slug));
+            await walk(needed, depth + 1);
+          }
+        };
+        await walk(root, 0);
+      }
+      const required = all.filter((row) => requiredBy.has(row.id)).sort((a, b) => a.slug.localeCompare(b.slug));
+      const assembledRequired = await assemble(companyId, required, userId);
+      return {
+        items: await assemble(companyId, given, userId),
+        required: assembledRequired.map((skill) => ({ skill, requiredBy: [...(requiredBy.get(skill.id) ?? [])].sort() })),
+      };
+    },
+
+    /** Give one skill to one agent. The policy decides, as it does for the whole set. */
+    async giveToAgent(companyId: string, agentId: string, skillId: string, userId: string | null): Promise<AgentSkillList> {
+      await requireAgent(companyId, agentId);
+      const row = await loadRow(companyId, skillId);
+      const verdict = evaluate(await policyOf(companyId), row);
+      if (!verdict.allowed) throw new ConflictError(verdict.reason ?? "Not allowed", { field: "skillId" });
+      await db.insert(agentSkills).values({ agentId, skillId }).onConflictDoNothing();
+      return service.forAgentList(companyId, agentId, userId);
+    },
+
+    /** Take one skill away from one agent. The skill stays for everyone else. */
+    async takeFromAgent(companyId: string, agentId: string, skillId: string, userId: string | null): Promise<AgentSkillList> {
+      await requireAgent(companyId, agentId);
+      await loadRow(companyId, skillId);
+      await db.delete(agentSkills).where(and(eq(agentSkills.agentId, agentId), eq(agentSkills.skillId, skillId)));
+      return service.forAgentList(companyId, agentId, userId);
     },
 
     async audit(companyId: string): Promise<{ skillId: string; slug: string; agentIds: string[] }[]> {

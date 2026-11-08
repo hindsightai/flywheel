@@ -145,6 +145,7 @@ export const queryKeys = {
   skillsRoot: (companyId: string) => ["company", companyId, "skills"] as const,
   skills: (companyId: string) => ["company", companyId, "skills", "list"] as const,
   skill: (companyId: string, skillId: string) => ["company", companyId, "skills", "one", skillId] as const,
+  agentSkills: (companyId: string, agentId: string) => ["company", companyId, "skills", "agent", agentId] as const,
   skillCatalog: (companyId: string) => ["company", companyId, "skills", "catalog"] as const,
   skillSources: (companyId: string) => ["company", companyId, "skills", "sources"] as const,
   skillPolicy: (companyId: string) => ["company", companyId, "skills", "policy"] as const,

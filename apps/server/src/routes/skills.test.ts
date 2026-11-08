@@ -1,5 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import type { CatalogEntry, Skill, SkillDetail, SkillSource, SkillTestRun } from "@hindsight-os/shared";
+import type { AgentSkillList, CatalogEntry, Skill, SkillDetail, SkillSource, SkillTestRun } from "@hindsight-os/shared";
 import type { CatalogSkill } from "@hindsight-os/skills-catalog";
 import { createSkillGit, type GitRunner } from "../services/skill-git";
 import { createCompany, createTask, hireAgent } from "../test/fixtures";
@@ -142,9 +142,28 @@ describe("who has it", () => {
     const given = await json<SkillDetail>("PUT", `/skills/${skill.id}/agents`, { agentIds: [a.id, b.id] });
     expect(given.agentCount).toBe(2);
     expect((await json<SkillDetail>("PUT", `/skills/${skill.id}/agents`, { agentIds: [a.id] })).agentIds).toEqual([a.id]);
-    expect((await json<{ items: Skill[] }>("GET", `/agents/${a.id}/skills`)).items.map((item) => item.slug)).toEqual(["review-protocol"]);
-    expect((await json<{ items: Skill[] }>("GET", `/agents/${b.id}/skills`)).items).toEqual([]);
+    expect((await json<AgentSkillList>("GET", `/agents/${a.id}/skills`)).items.map((item) => item.slug)).toEqual(["review-protocol"]);
+    expect((await json<AgentSkillList>("GET", `/agents/${b.id}/skills`)).items).toEqual([]);
     expect((await json<{ items: { slug: string; agentIds: string[] }[] }>("GET", "/skills/audit")).items).toEqual([{ skillId: skill.id, slug: "review-protocol", agentIds: [a.id] }]);
+  });
+
+  /** The agent page lists what each run reads: the skills given, and the skills they need. */
+  it("gives and takes one skill from the agent's side, and names the skills a given one needs", async () => {
+    const rules = await json<SkillDetail>("POST", "/skills", { files: [{ path: "SKILL.md", body: skillMd("house-rules") }] });
+    const review = await json<SkillDetail>("POST", "/skills", { files: [{ path: "SKILL.md", body: skillMd("checking-work", "# Body\n\nDo it.", "requires: [house-rules]\n") }] });
+    const a = (await hireAgent(ctx, companyId, { role: "engineer", name: "Ann" })) as { id: string };
+    const res = await ctx.request("PUT", `${base()}/agents/${a.id}/skills/${review.id}`);
+    expect(res.status, await res.clone().text()).toBe(200);
+    const given = (await res.json()) as AgentSkillList;
+    expect(given.items.map((item) => item.slug)).toEqual(["checking-work"]);
+    expect(given.required.map((entry) => [entry.skill.id, entry.requiredBy])).toEqual([[rules.id, ["checking-work"]]]);
+    // Giving it twice changes nothing.
+    expect((await json<AgentSkillList>("PUT", `/agents/${a.id}/skills/${review.id}`)).items).toHaveLength(1);
+    // A needed skill given too is a given skill, not a needed one.
+    expect((await json<AgentSkillList>("PUT", `/agents/${a.id}/skills/${rules.id}`)).required).toEqual([]);
+    const taken = await json<AgentSkillList>("DELETE", `/agents/${a.id}/skills/${review.id}`);
+    expect(taken.items.map((item) => item.slug)).toEqual(["house-rules"]);
+    expect((await ctx.request("PUT", `${base()}/agents/${review.id}/skills/${review.id}`)).status).toBe(404);
   });
 
   it("refuses an agent from another company", async () => {

@@ -1,5 +1,6 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import {
+  AgentSkillList,
   CatalogInstall,
   CatalogList,
   CatalogPreview,
@@ -54,6 +55,7 @@ const InputParam = z.object({ companyId: z.uuid(), id: z.uuid(), inputId: z.uuid
 const TestRunParam = z.object({ companyId: z.uuid(), id: z.uuid(), testRunId: z.uuid() });
 const SourceParam = z.object({ companyId: z.uuid(), sourceId: z.uuid() });
 const AgentParam = z.object({ companyId: z.uuid(), id: z.uuid() });
+const AgentSkillParam = z.object({ companyId: z.uuid(), id: z.uuid(), skillId: z.uuid() });
 
 const r = {
   list: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/skills", tags, summary: "The company's skills, each with how many agents have it", request: { params: CompanyIdParam }, responses: { 200: json("Skills", SkillList), 404: notFound } }),
@@ -102,7 +104,9 @@ const r = {
   refreshSource: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/skill-sources/{sourceId}/refresh", tags, summary: "Clone or fetch, and record how it went", request: { params: SourceParam }, responses: { 200: json("Source", SkillSource), 404: notFound } }),
   sourceBranches: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/skill-sources/{sourceId}/branches", tags, summary: "The remote's branches, without cloning", request: { params: SourceParam }, responses: { 200: json("Branches", SkillSourceBranches), 404: notFound } }),
 
-  agentSkills: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/agents/{id}/skills", tags, summary: "The skills this agent has", request: { params: AgentParam }, responses: { 200: json("Skills", SkillList), 404: notFound } }),
+  agentSkills: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/agents/{id}/skills", tags, summary: "The skills this agent has, and the skills they need", request: { params: AgentParam }, responses: { 200: json("Skills", AgentSkillList), 404: notFound } }),
+  giveAgentSkill: createRoute({ method: "put", path: "/api/v1/companies/{companyId}/agents/{id}/skills/{skillId}", tags, summary: "Give this agent one skill", request: { params: AgentSkillParam }, responses: { 200: json("Skills", AgentSkillList), 404: notFound, 409: errorResponse("The policy refuses it") } }),
+  takeAgentSkill: createRoute({ method: "delete", path: "/api/v1/companies/{companyId}/agents/{id}/skills/{skillId}", tags, summary: "Take one skill away from this agent", request: { params: AgentSkillParam }, responses: { 200: json("Skills", AgentSkillList), 404: notFound } }),
 };
 
 export function skillRoutes(deps: SkillRouteDeps) {
@@ -260,7 +264,15 @@ export function skillRoutes(deps: SkillRouteDeps) {
   });
   app.openapi(r.agentSkills, async (c) => {
     const { companyId, id } = c.req.valid("param");
-    return c.json({ items: await skills.forAgentList(companyId, id, await reader(c)) }, 200);
+    return c.json(await skills.forAgentList(companyId, id, await reader(c)), 200);
+  });
+  app.openapi(r.giveAgentSkill, async (c) => {
+    const { companyId, id, skillId } = c.req.valid("param");
+    return c.json(await skills.giveToAgent(companyId, id, skillId, await reader(c)), 200);
+  });
+  app.openapi(r.takeAgentSkill, async (c) => {
+    const { companyId, id, skillId } = c.req.valid("param");
+    return c.json(await skills.takeFromAgent(companyId, id, skillId, await reader(c)), 200);
   });
   return app;
 }

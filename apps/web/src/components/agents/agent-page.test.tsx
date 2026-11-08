@@ -37,7 +37,7 @@ describe("AgentPage", () => {
     expect(screen.getAllByText("Staff writer").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Engineer").length).toBeGreaterThan(0); // role badge in the hero and the identity card
     const nav = screen.getByTestId("agent-nav");
-    expect(within(nav).getAllByRole("link").map((link) => link.textContent)).toEqual(["Overview", "Charter", "Harness", "Tools", "Trust", "API keys", "Tasks", "Runs", "Documents", "Budget"]);
+    expect(within(nav).getAllByRole("link").map((link) => link.textContent)).toEqual(["Overview", "Charter", "Skills", "Harness", "Tools", "Trust", "API keys", "Tasks", "Runs", "Documents", "Budget"]);
     expect(within(nav).getByRole("link", { name: "Runs" })).toHaveAttribute("href", `/c/acme/agents/${ids.writer}/runs`);
     expect(within(nav).getByRole("link", { name: "Overview" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByText("Latest run")).toBeInTheDocument();

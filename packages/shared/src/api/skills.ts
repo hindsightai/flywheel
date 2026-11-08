@@ -75,6 +75,18 @@ export const SkillRename = z.object({ slug: Slug }).meta({ id: "SkillRename" });
 export type SkillRename = z.infer<typeof SkillRename>;
 
 export const SkillAgentsPut = z.object({ agentIds: z.array(Id).max(500) }).meta({ id: "SkillAgentsPut" });
+
+/**
+ * The skills of one agent, from the agent's side. `items` are the skills given to it. `required` are the skills it
+ * reads too, because a skill it was given needs them: every run reads them, so the page names them.
+ */
+export const AgentSkillList = z
+  .object({
+    items: z.array(Skill),
+    required: z.array(z.object({ skill: Skill, requiredBy: z.array(Slug) })),
+  })
+  .meta({ id: "AgentSkillList" });
+export type AgentSkillList = z.infer<typeof AgentSkillList>;
 export type SkillAgentsPut = z.infer<typeof SkillAgentsPut>;
 
 export const SkillComment = z.object({ id: Id, body: z.string(), author: Actor.nullable(), createdAt: z.iso.datetime() }).meta({ id: "SkillComment" });
