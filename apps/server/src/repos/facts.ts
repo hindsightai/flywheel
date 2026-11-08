@@ -87,6 +87,11 @@ export async function listMeasures(db: Executor, companyId: string, functionId: 
     .orderBy(asc(measures.key));
 }
 
+/** The measures the server counts from its own rows, in every company. The boot recount reads them. */
+export async function listCountMeasures(db: Executor): Promise<MeasureRow[]> {
+  return db.select().from(measures).where(eq(measures.source, "count")).orderBy(asc(measures.companyId), asc(measures.key));
+}
+
 export async function measuresByIds(db: Executor, ids: string[]): Promise<MeasureRow[]> {
   if (ids.length === 0) return [];
   return db.select().from(measures).where(inArray(measures.id, ids));

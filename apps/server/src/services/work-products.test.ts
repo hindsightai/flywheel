@@ -1,6 +1,6 @@
-import { and, eq } from "drizzle-orm";
-import { agentWakeupRequests, deliverableTypes, functionMilestones, tasks as tasksTable, workProductActivity, workProducts } from "@hindsight-os/db";
-import type { PipelineStageCreate } from "@hindsight-os/shared";
+import { and, desc, eq } from "drizzle-orm";
+import { agentWakeupRequests, deliverableTypes, facts, functionMilestones, tasks as tasksTable, workProductActivity, workProducts } from "@hindsight-os/db";
+import { MeasureDefine, type PipelineStageCreate } from "@hindsight-os/shared";
 import { createBusinessFunction, createCompany, createTeam, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 import type { WorkProductOutcome } from "./work-products";
@@ -308,5 +308,55 @@ describe("rule 7: wouldSendOut", () => {
       ctx.services.tasks.createWithin(tx, companyId, { title: "One-off", description: "", status: "todo", priority: 0, assignee: null, projectId: null, parentTaskId: null, dueDate: null }, by()),
     );
     expect(await wouldSendOut(task.id)).toBe(false);
+  });
+});
+
+/**
+ * Fault: a count measure had no reading after a work product went out. Nothing called the recount.
+ *
+ * Every move now recounts the count measures of the function, on the move's own transaction. A measure that
+ * is read on a page gets no reading from a move.
+ */
+describe("a move recounts the count measures of its function", () => {
+  const declare = (key: string, name: string, unit: "count" | "percent", source: "count" | "browser") =>
+    ctx.services.facts.define(
+      companyId,
+      functionId,
+      MeasureDefine.parse({ key, name, unit, source, from: source === "count" ? "our own work items" : "Search Console", origin: source === "count" ? null : "https://search.google.com", readAtClock: null }),
+    );
+  const newest = async (measureId: string) => (await ctx.db.select().from(facts).where(eq(facts.measureId, measureId)).orderBy(desc(facts.readAt), desc(facts.id)))[0] ?? null;
+
+  it("writes a new count reading when a work product goes out, with the right value", async () => {
+    await articleStages();
+    const published = await declare("articles-published", "Articles published", "count", "count");
+    const clean = await declare("posts-approved-with-no-change", "Posts approved with no change", "percent", "count");
+    const clicks = await declare("clicks-from-search", "Clicks from search", "count", "browser");
+
+    // The first article goes out with no change asked.
+    const first = await anArticle("Agent memory");
+    await done((await done(first.openedTask!.id))!.openedTask!.id);
+    expect(await newest(published.id)).toMatchObject({ source: "count", recordedByKind: null, taskId: null, workProductId: null });
+    expect(Number((await newest(published.id))!.value)).toBe(1);
+    expect(Number((await newest(clean.id))!.value)).toBe(100);
+
+    // The second article goes back to Draft once, then goes out.
+    const second = await anArticle("Agent planning");
+    await done(second.openedTask!.id);
+    await moveTo(second.workProduct.id, "draft", "Name the price.");
+    const redraft = (await tasksOf(second.workProduct.id)).find((task) => task.status !== "done" && task.status !== "cancelled")!;
+    await done((await done(redraft.id))!.openedTask!.id);
+    expect(Number((await newest(published.id))!.value)).toBe(2);
+    expect(Number((await newest(clean.id))!.value)).toBe(50);
+
+    // A number read on a page is not counted by a move.
+    expect(await ctx.db.select().from(facts).where(eq(facts.measureId, clicks.id))).toEqual([]);
+  });
+
+  it("moves the work product when the function has no count measure", async () => {
+    const stages = await articleStages();
+    const { openedTask } = await anArticle();
+    const out = await done((await done(openedTask!.id))!.openedTask!.id);
+    expect(out!.workProduct.stageId).toBe(stages.get("published"));
+    expect(await ctx.db.select().from(facts).where(eq(facts.businessFunctionId, functionId))).toEqual([]);
   });
 });

@@ -11,6 +11,7 @@ import * as reads from "../repos/work-product-reads";
 import * as repo from "../repos/work-products";
 import { readyClone } from "./code-workspaces";
 import { validateTaskFields } from "./deliverable-fields";
+import { recountFunctionWithin } from "./facts";
 import { runGit } from "./git-run";
 import type { MemoryService } from "./memory";
 import { reach } from "./milestones";
@@ -231,12 +232,19 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
     return { workProduct: updated, openedTask: null };
   }
 
-  /** The move itself, after the checks. Records `moved` or `sent_back`, then enters the stage. */
+  /**
+   * The move itself, after the checks. Records `moved` or `sent_back`, then enters the stage.
+   *
+   * Every move goes through here, so every move recounts the count measures of the function. The readings
+   * commit with the move. A count that fails does not fail the move.
+   */
   async function moveTo(tx: Executor, workProduct: repo.WorkProductRow, type: DeliverableTypeRow, graph: Graph, to: repo.StageRow, backward: boolean, by: RequestActor | null, note: string | null, taskId: string | null): Promise<WorkProductOutcome> {
     const moved = await repo.updateWorkProduct(tx, workProduct.companyId, workProduct.id, { stageId: to.id, enteredStageAt: now() });
     if (!moved) throw new NotFoundError("Work product not found", { workProductId: workProduct.id });
     await repo.insertWorkProductActivity(tx, { companyId: workProduct.companyId, workProductId: workProduct.id, kind: backward ? "sent_back" : "moved", fromStageId: workProduct.stageId, toStageId: to.id, actor: actorOf(by), taskId, note });
-    return enter(tx, moved, type, graph, to, by, note, taskId);
+    const outcome = await enter(tx, moved, type, graph, to, by, note, taskId);
+    await recountFunctionWithin(tx, log, workProduct.companyId, workProduct.businessFunctionId);
+    return outcome;
   }
 
   /**

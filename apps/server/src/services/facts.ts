@@ -39,6 +39,61 @@ const CONNECTOR_READ_WINDOW_MS = 60 * 60 * 1000;
 /** The counts this server can take from its own rows, by measure key. `repos/facts.ts` holds the lists. */
 const COUNTS = repo.COUNTS;
 
+/** A count reading: no task, no work product, no dimensions and nobody behind it. */
+function countRow(measure: repo.MeasureRow, value: number, readAt: Date): repo.NewFactRow {
+  return {
+    id: newId(),
+    companyId: measure.companyId,
+    measureId: measure.id,
+    businessFunctionId: measure.businessFunctionId,
+    taskId: null,
+    workProductId: null,
+    value: String(value),
+    dimensions: {},
+    sampleSize: null,
+    source: "count",
+    readAt,
+    recordedByKind: null,
+    recordedById: null,
+  };
+}
+
+/**
+ * Every count measure of one function, counted again, inside the act that changed what it counts.
+ *
+ * A work product that moves can change a count. A send-out adds to "published" and to the days to finish. A
+ * send-back lowers "approved with no change". So the move calls this on its own transaction. The counts read
+ * the rows of the move, and the readings commit with the move. The live event of the move reaches the page
+ * only after that commit, so the page reads the new readings when it refreshes.
+ *
+ * The counts run in a savepoint. A count that fails rolls back only the readings. The server logs it, and the
+ * move goes on. A measure with no count in `COUNTS` gets no reading, because a count nobody wrote is not a zero.
+ */
+export async function recountFunctionWithin(executor: Executor, log: Logger, companyId: string, functionId: string): Promise<number> {
+  try {
+    const written = await executor.transaction(async (inner) => {
+      let n = 0;
+      const readAt = new Date();
+      for (const measure of await repo.listMeasures(inner, companyId, functionId)) {
+        const counter = measure.source === "count" ? COUNTS[measure.key] : undefined;
+        if (!counter) continue;
+        await repo.insertFact(inner, countRow(measure, await counter(inner, companyId, functionId), readAt));
+        n += 1;
+      }
+      return n;
+    });
+    if (written > 0) log.info("count readings recorded", { companyId, businessFunctionId: functionId, readings: written });
+    return written;
+  } catch (err) {
+    // The move matters more than the reading of it.
+    log.warn("count readings not recorded", { companyId, businessFunctionId: functionId, error: err instanceof Error ? err.message : String(err) });
+    return 0;
+  }
+}
+
+/** The UTC day of a time. The progress screen draws one point per UTC day. */
+const utcDay = (at: Date): string => at.toISOString().slice(0, 10);
+
 /**
  * The fact store: the measures a function reports, and the readings of them.
  *
@@ -293,7 +348,8 @@ export function createFactService(deps: FactServiceDeps) {
      * keyed by the measure's key, so adding one is a line there. A measure this server cannot count is
      * refused with a sentence. A zero would read as "nothing happened" when nobody counted.
      *
-     * Nothing in P3 calls this for YouTube. Its three numbers are read on a page.
+     * A move recounts through `recountFunctionWithin`, and the boot through `recountOnBoot`. This counts one
+     * measure on request.
      */
     async recount(companyId: string, measureId: string): Promise<Fact> {
       await requireCompany(companyId);
@@ -311,6 +367,33 @@ export function createFactService(deps: FactServiceDeps) {
       return db.transaction((tx) =>
         recordWithin(tx, companyId, { measureId: measure.id, taskId: null, value, dimensions: {}, sampleSize: null, readAt }, null, "count"),
       );
+    },
+
+    /**
+     * Every count measure, counted at boot, for the data that moved before the move recounted.
+     *
+     * A measure gets a reading when it has none today, or when its newest reading holds another value. So a
+     * restart on the same day with no change writes nothing. A measure with no count in `COUNTS` is skipped.
+     * One measure that fails is logged, and the others go on.
+     */
+    async recountOnBoot(): Promise<number> {
+      let written = 0;
+      for (const measure of await repo.listCountMeasures(db)) {
+        const counter = COUNTS[measure.key];
+        if (!counter) continue;
+        try {
+          const value = await counter(db, measure.companyId, measure.businessFunctionId);
+          const newest = await repo.newestFact(db, measure.id);
+          const readAt = now();
+          if (newest && Number(newest.value) === value && utcDay(newest.readAt) === utcDay(readAt)) continue;
+          await repo.insertFact(db, countRow(measure, value, readAt));
+          written += 1;
+        } catch (err) {
+          log.warn("count reading not recorded at boot", { companyId: measure.companyId, measureKey: measure.key, error: err instanceof Error ? err.message : String(err) });
+        }
+      }
+      if (written > 0) log.info("count readings recorded at boot", { readings: written });
+      return written;
     },
 
     /** Part 6, Task 6.2: a person, or the lead of the function's team with a reason. */
