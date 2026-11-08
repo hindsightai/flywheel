@@ -215,7 +215,7 @@ export function PublishedWorkPage({ teamSlug }: { teamSlug: string }) {
         ) : (
           <div
             data-testid="gallery"
-            className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
+            className="grid gap-x-3 gap-y-5 sm:grid-cols-2 lg:grid-cols-3"
           >
             {chosen.items.map((item, index) => (
               <SentOutCard
