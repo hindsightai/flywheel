@@ -58,6 +58,24 @@ describe("wake enqueue", () => {
     expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}`)).json()).blockedReason.code).toBe("deferred");
   });
 
+  /** CI caught it: a deferred wake wrote over the pending question, and the page hides "deferred", so the task said nothing. */
+  it("a wake deferred behind a run leaves the sentence of a question the person owes", async () => {
+    const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer", harness: { kind: "fake", config: {} } });
+    const task = await createTask(ctx, companyId, { title: "Write", assignee: { kind: "agent", id: agent.id }, status: "todo" });
+    ctx.fakeAdapter.behave({ sleepMs: 60_000 });
+    await ctx.runtime.tick();
+    await ctx.services.interactions.ask(companyId, agent.id, task.id, null, {
+      kind: "questions",
+      title: "Which headline?",
+      payload: { questions: [{ id: "q1", prompt: "Which headline?", options: [{ id: "a", label: "We are live" }, { id: "b", label: "Hello world" }] }] },
+    } as never);
+    const reason = async () => (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}`)).json()).blockedReason.code;
+    expect(await reason()).toBe("question_pending");
+    await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${task.id}/comments`, { body: "Mid-run" });
+    expect((await wakesFor(agent.id)).map((w) => w.status)).toEqual(["claimed", "deferred"]);
+    expect(await reason()).toBe("question_pending");
+  });
+
   /**
    * Several things happening while a run is in flight must add up to one more run, not one each.
    *

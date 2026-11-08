@@ -31,7 +31,7 @@ export const GOVERNANCE_CODES: readonly BlockedReasonCode[] = [
  * The operator's own open questions. A wake being admitted and a run getting work done say the machine moved; neither
  * is an answer to an approval or a question, so these are never cleared by the run path.
  */
-const OPERATOR_OWED_CODES: readonly BlockedReasonCode[] = [
+export const OPERATOR_OWED_CODES: readonly BlockedReasonCode[] = [
   "approval_pending",
   "question_pending",
   "confirmation_pending",

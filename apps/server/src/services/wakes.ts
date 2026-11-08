@@ -7,6 +7,7 @@ import { findRunningRunForTask } from "../repos/runs";
 import { findTask } from "../repos/tasks";
 import { bumpCoalesced, findPendingWakeForTask, insertWake, listWakesForAgent, refusedKey, toWakeupRequest, updateWake, type WakeRow } from "../repos/wakes";
 import type { BlockerService } from "./blockers";
+import { OPERATOR_OWED_CODES } from "./governance-blockers";
 
 export interface WakeServiceDeps {
   db: Database;
@@ -93,7 +94,11 @@ export function createWakeService(deps: WakeServiceDeps) {
       const refusal = refusalFor(agent, input.reason);
       if (refusal) return refuse(tx, input, agent, refusal.code, refusal.params);
       // A done task carries no sentence. Nothing on it waits, so a sentence there tells the person nothing true.
-      const taskIsOpen = input.taskId ? !isClosed(await findTask(tx, input.companyId, input.taskId)) : false;
+      const task = input.taskId ? await findTask(tx, input.companyId, input.taskId) : null;
+      const taskIsOpen = input.taskId ? !isClosed(task) : false;
+      // "Deferred" and "folded into the next run" are the runtime's own bookkeeping. Neither may replace a sentence the
+      // person owes an answer to: the page hides both, so a pending question read as nothing at all until the run ended.
+      const saysWhyItWaits = taskIsOpen && !(task?.blockedReasonCode && OPERATOR_OWED_CODES.includes(task.blockedReasonCode as BlockedReasonCode));
 
       // A timed wake (schedule_wake's not_before) is admitted by the scheduler when it is due, not now: deferring it behind the
       // running run would drop its time and write a "deferred" sentence the agent never caused, and folding it into a pending
@@ -103,7 +108,7 @@ export function createWakeService(deps: WakeServiceDeps) {
         if (running && running.agentId === input.agentId) {
           const row = await insertWake(tx, baseRow(input, "deferred"));
           if (!row) return { kind: "duplicate" };
-          if (taskIsOpen) await blockers.block(tx, { companyId: input.companyId, taskId: input.taskId, cause: "deferred", params: { agent: agent.name }, wakeId: row.id, runId: running.id });
+          if (saysWhyItWaits) await blockers.block(tx, { companyId: input.companyId, taskId: input.taskId, cause: "deferred", params: { agent: agent.name }, wakeId: row.id, runId: running.id });
           return { kind: "deferred", wake: toWakeupRequest(row) };
         }
         // Part 5: a look-back is never folded into another wake. That wake's reason would drop it on the closed task.
@@ -114,7 +119,7 @@ export function createWakeService(deps: WakeServiceDeps) {
           if (!row) return { kind: "duplicate" };
           await bumpCoalesced(tx, pending.id, mergePayload(pending.payload, input.payload));
           // A wake the scheduler parked (slot_full, throttled, a daily cap) keeps that sentence: it says why nothing moves; "folded into the next run" would not.
-          if (!pending.refusedCode && taskIsOpen) await blockers.block(tx, { companyId: input.companyId, taskId: input.taskId, cause: "coalesced", params: { agent: agent.name }, wakeId: pending.id });
+          if (!pending.refusedCode && saysWhyItWaits) await blockers.block(tx, { companyId: input.companyId, taskId: input.taskId, cause: "coalesced", params: { agent: agent.name }, wakeId: pending.id });
           return { kind: "coalesced", into: toWakeupRequest({ ...pending, coalescedCount: pending.coalescedCount + 1 }) };
         }
       }
