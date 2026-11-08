@@ -693,16 +693,14 @@ describe("TeamDashboard main measure", () => {
     const tab = await screen.findByRole("tab", { name: /Video views/ });
     await waitFor(() => expect(tab).toHaveAttribute("aria-selected", "true"));
     expect(tab).toHaveTextContent("1,412");
-    expect(within(tab).getByTestId("measure-change")).toHaveTextContent("Up 222, better");
-    expect(within(tab).getByTestId("measure-change")).toHaveClass("text-success-text");
-    expect(screen.getByTestId("chart-change")).toHaveTextContent("Up 222 since 17 Oct");
+    expect(tab).toHaveTextContent("Up 222 since 17 Oct");
+    expect(within(tab).getByText("Better")).toHaveClass("text-success-text");
     expect(screen.queryByTestId("lower-is-better")).toBeNull();
     expect(screen.getByTestId("progress-chart")).toHaveAttribute("data-measure", "video-views");
-    // The main measure leads its column. The other measure follows as a plain row, and says it has no reading.
-    expect(screen.getAllByRole("tab")).toEqual([tab]);
-    const rows = screen.getAllByTestId(/^measure-(button|row)$/);
-    expect(rows[0]).toBe(tab);
-    expect(rows[1]).toHaveTextContent("Video engagementNo reading yet");
+    // The main measure leads the tabs. The other measure follows, and says it has no reading.
+    const tabs = screen.getAllByRole("tab");
+    expect(tabs[0]).toBe(tab);
+    expect(tabs[1]).toHaveTextContent("Video engagementNo reading yet");
     // The main value is on the page once, outside the closed table of numbers.
     expect(screen.getAllByText("1,412").filter((element) => element.closest("details") === null)).toHaveLength(1);
   });
@@ -711,8 +709,7 @@ describe("TeamDashboard main measure", () => {
     const reports = [{ name: "Video views", does: "", source: "connector" as const, from: "YouTube Studio", origin: null, readAt: "07:00", unit: "count" as const, better: "lower" as const }];
     renderMain(main(), { solution: { reports } });
     const tab = await screen.findByRole("tab", { name: /Video views/ });
-    await waitFor(() => expect(within(tab).getByTestId("measure-change")).toHaveTextContent("Up 222, worse"));
-    expect(within(tab).getByTestId("measure-change")).toHaveClass("text-danger-text");
+    expect(await within(tab).findByText("Worse")).toHaveClass("text-danger-text");
     expect(screen.getByTestId("lower-is-better")).toHaveTextContent("Lower is better");
     expect(screen.getByTestId("progress-chart")).toHaveAttribute("data-axis", "inverted");
   });
