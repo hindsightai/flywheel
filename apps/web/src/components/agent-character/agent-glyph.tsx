@@ -1,45 +1,99 @@
-import { idleColor, oklchToSrgb, rgbToHex, type Oklch } from "./colors";
+"use client";
 
-/** Six stalks, each from the body to an eye at its tip, in a 64-unit box. The two top ones lean in, as in the mark. */
-const STALKS: readonly { d: string; tip: [number, number] }[] = [
-  { d: "M27 26 C26 20 23 16 21 12", tip: [21, 12] },
-  { d: "M37 26 C38 20 41 16 43 12", tip: [43, 12] },
-  { d: "M18 34 C14 32 11 28 9.5 24", tip: [9.5, 24] },
-  { d: "M46 34 C50 32 53 28 54.5 24", tip: [54.5, 24] },
-  { d: "M17 44 C13 45 11 47 9.5 50", tip: [9.5, 50] },
-  { d: "M47 44 C51 45 53 47 54.5 50", tip: [54.5, 50] },
-];
+import { useId } from "react";
+import { oklchToSrgb, rgbToHex, type Oklch } from "./colors";
 
 /**
- * The agent character as a flat, static icon. It costs one SVG, so a card, a thread or an audit row can show the
- * agent without the WebGL canvas the rail and the agent page use. Awake, the eyes are open in the agent's color.
- * Idle, the color is muted and the eyes are closed, as the 3D character shows it.
+ * The favicon's own outline, in its 16-unit box: the body, the six stalks, the six small eye rings and the big eye
+ * socket, as one path. The eye whites are holes in it.
  */
-export function AgentGlyph({ color, awake = false, size = 20, label, className }: { color: Oklch; awake?: boolean; size?: number; label?: string; className?: string }) {
-  const body = rgbToHex(oklchToSrgb(awake ? color : idleColor(color)));
+const BODY =
+  "M13.38,8.39c0.06-0.1,0.24-0.17,0.38-0.18c0.64-0.07,1.05-0.62,0.95-1.28c-0.1-0.63-0.68-1-1.31-0.84 c-0.57,0.15-0.83,0.54-0.81,1.22c0.02,0.45-0.29,0.94-0.7,1.05c-0.14,0.04-0.37,0.01-0.45-0.08C11.2,8,11.02,7.66,10.81,7.34 c0.52-0.48,0.92-1.03,1.1-1.71c0.06-0.23,0.14-0.36,0.4-0.43c0.58-0.16,0.87-0.81,0.67-1.39c-0.18-0.53-0.84-0.85-1.38-0.66 c-0.57,0.2-0.88,0.79-0.64,1.36c0.14,0.32,0.13,0.62-0.03,0.87c-0.26,0.4-0.6,0.75-0.92,1.11C9.9,6.63,9.76,6.62,9.57,6.54 C8.6,6.12,7.6,6.04,6.62,6.48C6.24,6.65,6.01,6.56,5.76,6.32C5.61,6.18,5.45,6.04,5.34,5.87c-0.27-0.42-0.5-0.83-0.28-1.39 c0.22-0.56-0.16-1.18-0.71-1.34C3.8,2.98,3.17,3.32,3.01,3.86C2.84,4.45,3.15,5.02,3.77,5.19c0.2,0.05,0.27,0.15,0.31,0.34 c0.13,0.59,0.42,1.09,0.86,1.51c0.1,0.1,0.2,0.21,0.29,0.31c-0.2,0.29-0.41,0.54-0.54,0.82c-0.16,0.36-0.4,0.31-0.65,0.17 C3.58,8.08,3.37,7.69,3.41,7.15c0.04-0.62-0.42-1.08-1.02-1.1C1.8,6.03,1.3,6.5,1.28,7.09c-0.02,0.6,0.42,1.08,1.04,1.09 c0.21,0,0.29,0.09,0.37,0.26C2.94,8.94,3.33,9.3,3.88,9.46c0.13,0.04,0.26,0.1,0.46,0.17C4.1,9.99,3.9,10.31,3.69,10.61 c-0.16,0.22-0.36,0.27-0.64,0.19c-0.62-0.17-1.18,0.16-1.34,0.75c-0.15,0.53,0.17,1.12,0.69,1.29c0.59,0.19,1.13-0.09,1.37-0.71 c0.04-0.1,0.08-0.21,0.16-0.28c0.28-0.27,0.58-0.52,0.86-0.77c1.67,2.45,4.95,2.19,6.44-0.04c0.21,0.2,0.44,0.39,0.63,0.61 c0.18,0.21,0.34,0.45,0.49,0.7c0.3,0.49,0.88,0.68,1.4,0.45c0.48-0.21,0.73-0.78,0.57-1.29c-0.16-0.51-0.75-0.9-1.27-0.74 c-0.43,0.13-0.65-0.04-0.86-0.33c-0.18-0.26-0.33-0.53-0.51-0.82c0.1-0.04,0.16-0.06,0.21-0.08C12.55,9.38,13.05,9,13.38,8.39z M13.65,6.53c0.35,0,0.59,0.22,0.6,0.55c0.01,0.35-0.21,0.59-0.54,0.61c-0.35,0.02-0.61-0.22-0.62-0.56 C13.09,6.8,13.34,6.53,13.65,6.53z M11.96,3.59c0.33-0.01,0.6,0.23,0.61,0.55c0.01,0.33-0.26,0.63-0.58,0.64 c-0.31,0.01-0.61-0.28-0.61-0.61C11.37,3.85,11.62,3.6,11.96,3.59z M4.02,4.73c-0.32,0-0.58-0.26-0.58-0.58 c0-0.31,0.26-0.57,0.59-0.57c0.34,0,0.58,0.24,0.57,0.57C4.59,4.5,4.35,4.74,4.02,4.73z M2.34,7.67c-0.35,0.01-0.59-0.21-0.6-0.55 c0-0.32,0.28-0.61,0.6-0.61c0.3,0,0.55,0.26,0.56,0.56C2.9,7.41,2.66,7.67,2.34,7.67z M2.74,12.4c-0.34,0.02-0.59-0.21-0.59-0.55 c-0.01-0.34,0.23-0.59,0.56-0.59c0.31,0,0.56,0.25,0.56,0.55C3.28,12.14,3.05,12.39,2.74,12.4z M10.27,9.77 c-0.54,0.78-1.33,1.1-2.2,1.15c-0.97-0.04-1.73-0.38-2.3-1.12c-0.16-0.21-0.16-0.36,0-0.57c1.18-1.49,3.46-1.43,4.52,0.14 C10.35,9.45,10.33,9.67,10.27,9.77z M13.29,11.26c0.33,0,0.59,0.25,0.59,0.58c0,0.33-0.26,0.58-0.58,0.58 c-0.33-0.01-0.57-0.27-0.56-0.6C12.73,11.5,12.97,11.26,13.29,11.26z";
+
+/** The pupils: the big eye's, then one in each small eye. */
+const PUPILS: readonly string[] = [
+  "M8.63,10.32 c-0.36,0.29-0.89,0.28-1.25-0.01C7,10,6.91,9.46,7.16,9.03c0.25-0.42,0.71-0.6,1.19-0.44C8.08,8.82,7.98,9.07,8.25,9.32 c0.23,0.23,0.44,0.1,0.62-0.11C9.06,9.58,8.95,10.06,8.63,10.32z",
+  "M12.01,3.91 C11.83,3.9,11.69,4.06,11.7,4.2c0.01,0.13,0.16,0.25,0.33,0.22c0.12-0.02,0.21-0.12,0.21-0.23C12.26,4.06,12.16,3.93,12.01,3.91z M12.1,4.09c-0.03,0-0.05-0.02-0.05-0.05C12.05,4.02,12.07,4,12.1,4c0.03,0,0.05,0.02,0.05,0.05C12.15,4.07,12.13,4.09,12.1,4.09z",
+  "M2.2,6.84C2.09,6.89,2.03,7,2.04,7.12 c0.01,0.11,0.09,0.2,0.2,0.23c0.21,0,0.36-0.13,0.36-0.25C2.6,6.98,2.44,6.82,2.2,6.84z M2.27,6.97c-0.03,0-0.05-0.02-0.05-0.05 c0-0.03,0.02-0.05,0.05-0.05c0.03,0,0.05,0.02,0.05,0.05C2.32,6.95,2.3,6.97,2.27,6.97z",
+  "M13.77,6.87 c-0.21-0.03-0.36,0.12-0.36,0.24c0,0.11,0.15,0.25,0.35,0.23c0.1-0.03,0.17-0.12,0.18-0.22C13.94,7.01,13.87,6.91,13.77,6.87z M13.86,7.13c-0.03,0-0.05-0.02-0.05-0.05c0-0.03,0.02-0.05,0.05-0.05c0.03,0,0.05,0.02,0.05,0.05C13.9,7.11,13.88,7.13,13.86,7.13 z",
+  "M3.94,3.92C3.82,3.94,3.73,4.03,3.73,4.14 C3.72,4.27,3.82,4.39,3.96,4.4c0.21,0.01,0.36-0.13,0.35-0.25C4.31,4.03,4.15,3.89,3.94,3.92z M3.85,4.1 c-0.03,0-0.05-0.02-0.05-0.05C3.81,4.02,3.83,4,3.85,4C3.88,4,3.9,4.02,3.9,4.05C3.9,4.08,3.88,4.1,3.85,4.1z",
+  "M13.34,11.6 c-0.15-0.02-0.28,0.09-0.28,0.21c0,0.12,0.12,0.24,0.27,0.22c0.11,0,0.21-0.1,0.21-0.21C13.54,11.71,13.45,11.61,13.34,11.6z M13.44,11.79c-0.03,0-0.05-0.02-0.05-0.05c0-0.03,0.02-0.05,0.05-0.05c0.03,0,0.05,0.02,0.05,0.05 C13.49,11.77,13.47,11.79,13.44,11.79z",
+  "M2.57,11.59 c-0.12,0.05-0.18,0.16-0.17,0.28c0.02,0.1,0.09,0.18,0.2,0.21c0.17,0.01,0.3-0.12,0.31-0.23C2.91,11.71,2.76,11.56,2.57,11.59z M2.65,11.72c-0.03,0-0.05-0.02-0.05-0.05c0-0.03,0.02-0.05,0.05-0.05c0.03,0,0.05,0.02,0.05,0.05C2.7,11.69,2.68,11.72,2.65,11.72 z",
+];
+
+/** The small eyes' centres, for the whites behind the holes. A hole would show a dark card through it. */
+const SMALL_EYES: readonly [number, number][] = [
+  [13.65, 7.08],
+  [11.96, 4.18],
+  [4.02, 4.15],
+  [2.33, 7.09],
+  [2.72, 11.83],
+  [13.3, 11.84],
+];
+
+/** The box cropped to the drawing, so the character fills its place with no margin. */
+const VIEW_BOX = "1.2 2.95 13.6 10.1";
+
+/** How much darker the far end of the gradient is, in OKLCH lightness. The favicon runs from #FF0000 to #8B0000. */
+const SHADE = 0.24;
+
+/**
+ * The agent character as a flat, static icon: the favicon, in the agent's own color. It costs one SVG, so a card,
+ * a thread or an audit row can show the agent without the WebGL canvas the rail and the agent page use.
+ */
+export function AgentGlyph({
+  color,
+  size = 20,
+  label,
+  className,
+}: {
+  color: Oklch;
+  size?: number;
+  label?: string;
+  className?: string;
+}) {
+  const gradient = `agent-glyph-${useId().replace(/:/g, "")}`;
+  const light = rgbToHex(oklchToSrgb(color));
+  const dark = rgbToHex(
+    oklchToSrgb({ ...color, l: Math.max(0.2, color.l - SHADE) }),
+  );
   return (
-    <svg viewBox="0 0 64 64" width={size} height={size} role={label ? "img" : undefined} aria-label={label} aria-hidden={label ? undefined : true} className={className} style={{ flexShrink: 0 }}>
-      <g stroke={body} strokeWidth={6} strokeLinecap="round" fill="none">
-        {STALKS.map((stalk) => (
-          <path key={stalk.d} d={stalk.d} />
+    <svg
+      viewBox={VIEW_BOX}
+      width={size}
+      height={size}
+      role={label ? "img" : undefined}
+      aria-label={label}
+      aria-hidden={label ? undefined : true}
+      className={className}
+      style={{ flexShrink: 0 }}
+    >
+      <defs>
+        {/* The favicon's direction: bright at the top right, dark at the bottom left. */}
+        <linearGradient
+          id={gradient}
+          gradientUnits="userSpaceOnUse"
+          x1="15.04"
+          y1="3.44"
+          x2="1.33"
+          y2="13.26"
+        >
+          <stop offset="0" stopColor={light} />
+          <stop offset="1" stopColor={dark} />
+        </linearGradient>
+      </defs>
+      <g fill="#fff">
+        <ellipse cx={8.05} cy={9.52} rx={2.45} ry={1.5} />
+        {SMALL_EYES.map(([x, y]) => (
+          <circle key={`${x}-${y}`} cx={x} cy={y} r={0.64} />
         ))}
       </g>
-      {STALKS.map(({ tip: [x, y] }) => (
-        <g key={`${x}-${y}`}>
-          <circle cx={x} cy={y} r={6} fill={body} />
-          {awake ? <circle cx={x} cy={y} r={2.6} fill="#fff" /> : <path d={`M${x - 2.8} ${y + 0.4} Q${x} ${y + 2.4} ${x + 2.8} ${y + 0.4}`} stroke="#fff" strokeWidth={1.6} strokeLinecap="round" fill="none" />}
-        </g>
-      ))}
-      <ellipse cx={32} cy={39} rx={19.5} ry={17} fill={body} />
-      {awake ? (
-        <>
-          <path d="M17 39 Q32 26 47 39 Q32 52 17 39 Z" fill="#fff" />
-          <circle cx={32} cy={39} r={6} fill={body} />
-          <circle cx={32} cy={39} r={2.2} fill="#fff" />
-        </>
-      ) : (
-        <path d="M19 39 Q32 48 45 39" stroke="#fff" strokeWidth={3.4} strokeLinecap="round" fill="none" />
-      )}
+      <g fill={`url(#${gradient})`}>
+        <path d={BODY} />
+        {PUPILS.map((d) => (
+          <path key={d} d={d} />
+        ))}
+      </g>
     </svg>
   );
 }
