@@ -14,8 +14,8 @@
  *
  * The second check keeps each schema usable by the version before it, so `hindsight-os rollback --keep-data` can run
  * the previous version on the new schema. A file may add a table, a nullable column, a column with a default, or an
- * index. Any other change needs the first line `-- contract: <the release that stopped using it>`. The release script
- * reads that line. Files up to 0055 were written before releases, and this check skips them.
+ * index that is not unique. Any other change needs the first line `-- contract: <the release that stopped using it>`.
+ * The release script reads that line. Files up to 0055 were written before releases, and this check skips them.
  *
  *   node scripts/check-migrations.mjs
  */
@@ -28,33 +28,92 @@ const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), "..", "packa
 /**
  * The labels a migration adds and then uses in the same transaction. Empty means the file is applicable.
  *
- * Exported so the test can drive it with a string. Splitting on the breakpoint and walking statement by
- * statement is deliberate: a regex over the whole file with `[\s\S]*` between the add and the use matches a
- * *correctly* written file too, because the add is always above the use whether or not they are in the same
- * transaction. The transaction boundary is the file, so every statement after an add is a place it may not
- * appear.
+ * Exported so the test can drive it with a string. Walking statement by statement is deliberate: a regex over
+ * the whole file with `[\s\S]*` between the add and the use matches a *correctly* written file too, because the
+ * add is always above the use whether or not they are in the same transaction. The transaction boundary is the
+ * file, so every statement after an add is a place it may not appear.
  */
 export function unsafeEnumUse(sql) {
   const added = [];
   const problems = [];
-  for (const statement of sql.split("--> statement-breakpoint")) {
-    const label = /ALTER TYPE[\s\S]*?ADD VALUE\s*'([^']+)'/i.exec(statement)?.[1];
+  for (const { text } of statementsOf(sql)) {
+    const label = /ALTER TYPE[\s\S]*?ADD VALUE\s*'([^']+)'/i.exec(text)?.[1];
     if (label) {
       added.push(label);
       continue;
     }
-    // A comment is not a statement; stripping them stops a line that *explains* the trap from tripping it.
-    const code = statement.replace(/^\s*--.*$/gm, "");
-    for (const used of added) if (new RegExp(`'${used}'`).test(code)) problems.push(used);
+    for (const used of added) if (text.includes(`'${used}'`)) problems.push(used);
   }
   return [...new Set(problems)];
+}
+
+/**
+ * The statements of a migration, in order. A statement ends at a `;` outside a string, an identifier and a comment, so
+ * a file with no breakpoints splits too. `text` is the statement with no comments. `code` is the same with each string
+ * and dollar-quoted body emptied and each quoted identifier replaced by `"_"`, so the words inside them match nothing.
+ */
+export function statementsOf(sql) {
+  const statements = [];
+  let text = "";
+  let code = "";
+  const end = () => {
+    const t = text.replace(/\s+/g, " ").trim();
+    if (t) statements.push({ text: t, code: code.replace(/\s+/g, " ").trim() });
+    text = "";
+    code = "";
+  };
+  let i = 0;
+  while (i < sql.length) {
+    const c = sql[i];
+    const pair = sql.slice(i, i + 2);
+    if (pair === "--" || pair === "/*") {
+      const close = pair === "--" ? sql.indexOf("\n", i) : sql.indexOf("*/", i + 2);
+      i = close === -1 ? sql.length : pair === "--" ? close : close + 2;
+      text += " ";
+      code += " ";
+      continue;
+    }
+    if (c === "'") {
+      let j = i + 1;
+      while (j < sql.length && !(sql[j] === "'" && sql[j + 1] !== "'")) j += sql[j] === "'" ? 2 : 1;
+      text += sql.slice(i, j + 1);
+      code += "''";
+      i = j + 1;
+      continue;
+    }
+    if (c === '"') {
+      const close = sql.indexOf('"', i + 1);
+      const stop = close === -1 ? sql.length : close + 1;
+      text += sql.slice(i, stop);
+      code += '"_"';
+      i = stop;
+      continue;
+    }
+    const dollar = c === "$" ? /^\$[A-Za-z_]*\$/.exec(sql.slice(i))?.[0] : undefined;
+    if (dollar) {
+      const close = sql.indexOf(dollar, i + dollar.length);
+      const stop = close === -1 ? sql.length : close + dollar.length;
+      text += sql.slice(i, stop);
+      code += "''";
+      i = stop;
+      continue;
+    }
+    if (c === ";") end();
+    else {
+      text += c;
+      code += c;
+    }
+    i += 1;
+  }
+  end();
+  return statements;
 }
 
 /** The first file that the rollback rule reads. Every file before it was written before releases. */
 export const FIRST_RELEASED_MIGRATION = 56;
 
 /** A first line that says the file contracts the schema, and names the release that stopped using the old shape. */
-export const CONTRACT_LINE = /^--\s*contract:\s*\S+/i;
+export const CONTRACT_LINE = /^--\s*contract:\s*\d+\.\d+\.\d+(?:-next\.\d+)?\s*$/i;
 
 /** The number at the start of a migration file name, or null. */
 export function migrationNumber(file) {
@@ -62,57 +121,68 @@ export function migrationNumber(file) {
   return m ? Number(m[1]) : null;
 }
 
-const IDENT = String.raw`(?:"[^"]+"|[\w$]+)`;
-const QUALIFIED = String.raw`${IDENT}(?:\.${IDENT})?`;
-
-/** The changes the previous version cannot run against. Each test reads one statement with no comments. */
-const CONTRACTING = [
-  { reason: "drops a table", test: (s) => /\bDROP\s+TABLE\b/i.test(s) },
-  { reason: "drops a column", test: (s) => /\bDROP\s+COLUMN\b/i.test(s) },
-  // Any rename on a table: RENAME COLUMN, RENAME TO, and the short form RENAME a TO b. A constraint rename is safe.
-  { reason: "renames a table or a column", test: (s) => /\bALTER\s+TABLE\b/i.test(s) && /\bRENAME\s+(?!CONSTRAINT\b)/i.test(s) },
-  { reason: "renames an enum or its value", test: (s) => /\bALTER\s+TYPE\b/i.test(s) && /\bRENAME\b/i.test(s) },
-  { reason: "changes the type of a column", test: (s) => new RegExp(String.raw`\bALTER\s+COLUMN\s+${IDENT}\s+(?:SET\s+DATA\s+)?TYPE\b`, "i").test(s) },
-  { reason: "adds an enum value the previous version cannot read", test: (s) => /\bALTER\s+TYPE\b/i.test(s) && /\bADD\s+VALUE\b/i.test(s) },
-  {
-    reason: "adds a NOT NULL column with no default, so the previous version's inserts fail",
-    test: (s) =>
-      s
-        .split(/,(?=\s*ADD\s+COLUMN\b)/i)
-        .some((part) => /\bADD\s+COLUMN\b/i.test(part) && /\bNOT\s+NULL\b/i.test(part) && !/\b(?:DEFAULT|GENERATED)\b/i.test(part)),
-  },
+/** The changes the previous version cannot run against, for a whole statement. Each test reads `code`. */
+const STATEMENT_RULES = [
+  { reason: "drops a table", test: /^DROP\s+TABLE\b/i },
+  { reason: "drops an index", test: /^DROP\s+INDEX\b/i },
+  { reason: "drops a type", test: /^DROP\s+TYPE\b/i },
+  { reason: "drops a view", test: /^DROP\s+(?:MATERIALIZED\s+)?VIEW\b/i },
+  { reason: "drops a function", test: /^DROP\s+FUNCTION\b/i },
+  { reason: "drops a sequence", test: /^DROP\s+SEQUENCE\b/i },
+  { reason: "drops a schema", test: /^DROP\s+SCHEMA\b/i },
+  { reason: "removes every row of a table", test: /^TRUNCATE\b/i },
+  { reason: "adds a unique index, so the previous version's inserts can fail", test: /^CREATE\s+UNIQUE\s+INDEX\b/i },
+  { reason: "renames an enum or its value", test: /^ALTER\s+TYPE\b.*\bRENAME\b/i },
+  // Every new label. The previous version's zod parse fails on a row with it. This turns off keep-data for the release.
+  { reason: "adds an enum value the previous version cannot read", test: /^ALTER\s+TYPE\b.*\bADD\s+VALUE\b/i },
 ];
 
-/** `table.column` for `ALTER TABLE <table> ALTER COLUMN <column> <rest>`, or null. */
-function alteredColumn(statement, rest) {
-  const m = new RegExp(String.raw`\bALTER\s+TABLE\s+(?:ONLY\s+)?(?:IF\s+EXISTS\s+)?(${QUALIFIED})\s+ALTER\s+COLUMN\s+(${IDENT})\s+${rest}`, "i").exec(statement);
-  return m ? `${m[1]}.${m[2]}`.toLowerCase() : null;
-}
+/** The same, for one clause of an `ALTER TABLE`, with the table name removed. COLUMN is optional, as Postgres has it. */
+const CLAUSE_RULES = [
+  { reason: "drops a constraint", test: /^DROP\s+CONSTRAINT\b/i },
+  { reason: "drops a column", test: /^DROP\b/i },
+  { reason: "renames a constraint", test: /^RENAME\s+CONSTRAINT\b/i, safe: true },
+  { reason: "renames a table or a column", test: /^RENAME\b/i },
+  { reason: "moves a table to another schema", test: /^SET\s+SCHEMA\b/i },
+  { reason: "adds a constraint, so the previous version's writes can fail", test: /^ADD\s+(?:CONSTRAINT|UNIQUE|CHECK|FOREIGN\s+KEY|PRIMARY\s+KEY|EXCLUDE)\b/i },
+  {
+    reason: "adds a NOT NULL column with no default, so the previous version's inserts fail",
+    test: (clause) => {
+      if (!/^ADD\b/i.test(clause)) return false;
+      // `ON DELETE SET DEFAULT` names what a foreign key does. It gives the column no default.
+      const column = clause.replace(/\bON\s+(?:DELETE|UPDATE)\s+SET\s+DEFAULT\b/gi, "");
+      return /\b(?:NOT\s+NULL|PRIMARY\s+KEY)\b/i.test(column) && !/\b(?:DEFAULT|GENERATED)\b/i.test(column);
+    },
+  },
+  { reason: "changes the type of a column", test: /^ALTER\s+(?:COLUMN\s+)?\S+\s+(?:SET\s+DATA\s+)?TYPE\b/i },
+  // Old code can write NULL on purpose, so a default does not make this safe.
+  { reason: "sets NOT NULL on a column, so the previous version's writes can fail", test: /^ALTER\s+(?:COLUMN\s+)?\S+\s+SET\s+NOT\s+NULL\b/i },
+  { reason: "drops the default of a column, so the previous version's inserts can fail", test: /^ALTER\s+(?:COLUMN\s+)?\S+\s+DROP\s+DEFAULT\b/i },
+];
 
-/** A statement with its comments removed, so a comment that names a change does not trip the rule. */
-function codeOf(statement) {
-  return statement.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*--.*$/gm, "").trim();
+const matches = (rule, code) => (typeof rule.test === "function" ? rule.test(code) : rule.test.test(code));
+
+/** The reasons one statement breaks the rule. Each clause of an `ALTER TABLE` is judged on its own. */
+function reasonsOf(code) {
+  const statementRule = STATEMENT_RULES.find((rule) => matches(rule, code));
+  if (statementRule) return [statementRule.reason];
+  const table = /^ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?\S+\s*/i.exec(code);
+  if (!table) return [];
+  return code
+    .slice(table[0].length)
+    .split(/,(?=\s*(?:ADD|ALTER|DROP)\b)/i)
+    .map((clause) => CLAUSE_RULES.find((rule) => matches(rule, clause.trim())))
+    .filter((rule) => rule && !rule.safe)
+    .map((rule) => rule.reason);
 }
 
 /**
  * The statements in a migration that the previous version cannot run against, each with its reason. Empty when the
- * first line is a contract line. `SET NOT NULL` passes when the same file gives that column a default.
+ * first line is a contract line.
  */
 export function contractingStatements(sql) {
   if (CONTRACT_LINE.test(sql.split("\n", 1)[0].trim())) return [];
-  const statements = sql.split("--> statement-breakpoint").map(codeOf).filter(Boolean);
-  const defaults = new Set(statements.map((s) => alteredColumn(s, String.raw`SET\s+DEFAULT\b`)).filter(Boolean));
-  const problems = [];
-  for (const statement of statements) {
-    const found = CONTRACTING.find((rule) => rule.test(statement));
-    if (found) {
-      problems.push({ statement, reason: found.reason });
-      continue;
-    }
-    const notNull = alteredColumn(statement, String.raw`SET\s+NOT\s+NULL\b`);
-    if (notNull && !defaults.has(notNull)) problems.push({ statement, reason: "sets NOT NULL on a column with no default, so the previous version's inserts fail" });
-  }
-  return problems;
+  return statementsOf(sql).flatMap(({ text, code }) => reasonsOf(code).map((reason) => ({ statement: text, reason })));
 }
 
 /** Every problem in one file, each as a line that names the file. The rollback rule skips files up to 0055. */
@@ -121,7 +191,7 @@ export function migrationProblems(file, sql) {
   const number = migrationNumber(file);
   if (number !== null && number >= FIRST_RELEASED_MIGRATION) {
     for (const { statement, reason } of contractingStatements(sql)) {
-      problems.push(`${file}: ${reason}: ${statement.replace(/\s+/g, " ").replace(/;$/, "")}`);
+      problems.push(`${file}: ${reason}: ${statement}`);
     }
   }
   return problems;

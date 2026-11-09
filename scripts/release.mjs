@@ -9,7 +9,8 @@
  * so `npm view` shows the notes before a download. It writes `hindsightOs.contractSince`: the newest release whose
  * migrations contract the schema. A migration added since the last release with a `-- contract:` first line makes it
  * this release. Otherwise the value of the previous release stays. `rollback --keep-data` refuses to go back to a
- * version older than it. It commits, tags `v<version>`, and prints the push command.
+ * version older than it. The last release is the newest `v*` tag that HEAD contains, so each release must be on the
+ * history of the next one. A release from a side branch is not seen. It commits, tags `v<version>`, and prints the push command.
  */
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -21,6 +22,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const packageFile = join(root, "packages", "cli", "package.json");
 const notesFile = join(root, "packages", "cli", "RELEASE_NOTES.md");
 const MIGRATIONS = "packages/db/migrations";
+const PACKAGE_PATH = "packages/cli/package.json";
 
 const VERSION = /^(\d+)\.(\d+)\.(\d+)(?:-next\.(\d+))?$/;
 const KINDS = ["major", "minor", "patch", "next"];
@@ -82,6 +84,7 @@ function withContractSince(text, contractSince) {
   const line = /^( *)"hindsightOs": (\{.*\})(,?)$/m;
   const m = line.exec(text);
   if (!m) {
+    if (/^ *"hindsightOs": \{/m.test(text)) throw new Error("In package.json the hindsightOs object is not on one line. Put it on one line, and run the release again.");
     if (contractSince) throw new Error('package.json has no "hindsightOs" line, so the release cannot record the last change to the schema');
     return text;
   }
@@ -102,22 +105,38 @@ export function contractSinceFor(previousPackage, version, contracts) {
 }
 
 /**
- * The migration files added since the last release. `contractSinceFor` carries an older change forward, so the last
- * tag of any kind is enough. With no release yet, every migration counts. `git` runs a git command and returns its
- * output.
+ * The newest release tag that HEAD contains, or null when there is none. The release commits and tags on one line of
+ * history, so this tag is the release before the new one.
  */
-export function addedMigrations(git) {
-  let tag = null;
+export function lastTag(git) {
   try {
-    tag = git(["describe", "--tags", "--abbrev=0", "--match", "v*"]).trim() || null;
+    return git(["describe", "--tags", "--abbrev=0", "--match", "v*"]).trim() || null;
   } catch {
-    tag = null;
+    return null;
   }
-  const out = tag ? git(["diff", "--name-only", "--diff-filter=A", tag, "HEAD", "--", MIGRATIONS]) : git(["ls-files", MIGRATIONS]);
+}
+
+/**
+ * The migration files added since `tag`. `contractSinceFor` carries an older change forward, so the last tag of any
+ * kind is enough. A rename counts as an add. With no tag, every migration counts. `git` runs a git command and
+ * returns its output.
+ */
+export function addedMigrations(git, tag) {
+  const out = tag ? git(["diff", "--name-only", "--no-renames", "--diff-filter=A", tag, "HEAD", "--", MIGRATIONS]) : git(["ls-files", MIGRATIONS]);
   return out
     .split("\n")
     .map((line) => line.trim())
     .filter((line) => line.endsWith(".sql"));
+}
+
+/** The CLI's package.json as `tag` holds it. Null with no tag, or when the tag has no such file. */
+export function taggedPackage(git, tag) {
+  if (!tag) return null;
+  try {
+    return JSON.parse(git(["show", `${tag}:${PACKAGE_PATH}`]));
+  } catch {
+    return null;
+  }
 }
 
 /** The names of the files in `paths` that contract the schema. Files up to 0055 never count. `read` returns a file's text. */
@@ -172,10 +191,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.error(`Write the release notes for ${version} in packages/cli/RELEASE_NOTES.md, commit them, and run the release again.`);
     process.exit(1);
   }
-  const contracting = contractingMigrations(addedMigrations(git), (path) => readFileSync(join(root, path), "utf8"));
+  const tag = lastTag(git);
+  const contracting = contractingMigrations(addedMigrations(git, tag), (path) => readFileSync(join(root, path), "utf8"));
   if (contracting.length > 0) console.log(`${version} contracts the schema in ${contracting.join(", ")}. \`hindsight-os rollback --keep-data\` refuses to go back from it to an older version.`);
   const packageText = readFileSync(packageFile, "utf8");
-  const contractSince = contractSinceFor(JSON.parse(packageText), version, contracting.length > 0);
+  // The value comes from the last release, so a hand edit of package.json since then does not change it.
+  const contractSince = contractSinceFor(taggedPackage(git, tag), version, contracting.length > 0);
   writeFileSync(packageFile, withRelease(packageText, version, notes, { contractSince }));
   git(["add", packageFile]);
   git(["commit", "-m", `release: v${version}`]);

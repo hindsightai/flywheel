@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { addedMigrations, assertNewTag, contractingMigrations, contractSinceFor, nextVersion, notesFor, withRelease } from "./release.mjs";
+import { addedMigrations, assertNewTag, contractingMigrations, contractSinceFor, lastTag, nextVersion, notesFor, taggedPackage, withRelease } from "./release.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "hos-release-"));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -116,6 +116,12 @@ test("withRelease writes hindsightOs.contractSince, and keeps the memory service
   assert.equal(withRelease(withMemory, "0.3.0", ["One change."]).includes("contractSince"), false, "no contractSince by default");
 });
 
+test("withRelease refuses a hindsightOs object on more than one line", () => {
+  const multi = '{\n  "version": "0.1.0",\n  "hindsightOs": {\n    "memoryPackage": "hindsight-api==1.2.0"\n  }\n}\n';
+  assert.throws(() => withRelease(multi, "0.2.0", ["One change."], { contractSince: "0.2.0" }), /the hindsightOs object is not on one line/);
+  assert.throws(() => withRelease(multi, "0.2.0", ["One change."]), /the hindsightOs object is not on one line/);
+});
+
 test("withRelease refuses contractSince when package.json has no hindsightOs line", () => {
   assert.throws(() => withRelease('{\n  "version": "0.1.0",\n  "name": "x"\n}\n', "0.2.0", ["One change."], { contractSince: "0.2.0" }), /no "hindsightOs" line/);
 });
@@ -138,20 +144,39 @@ function fakeGit(o) {
     }
     if (args[0] === "diff") return o.added.join("\n") + "\n";
     if (args[0] === "ls-files") return o.all.join("\n") + "\n";
+    if (args[0] === "show") {
+      if (o.tagged === undefined) throw new Error("fatal: path does not exist");
+      return o.tagged;
+    }
     throw new Error(`unexpected git ${args.join(" ")}`);
   };
   return { git, calls };
 }
 
-test("addedMigrations names the migrations added since the last release", () => {
-  const { git, calls } = fakeGit({ tag: "v0.2.0", added: ["packages/db/migrations/0056_a.sql", "packages/db/migrations/meta/_journal.json", ""] });
-  assert.deepEqual(addedMigrations(git), ["packages/db/migrations/0056_a.sql"]);
-  assert.deepEqual(calls, ["describe --tags --abbrev=0 --match v*", "diff --name-only --diff-filter=A v0.2.0 HEAD -- packages/db/migrations"]);
+test("lastTag names the newest release tag, and null when there is none", () => {
+  const { git, calls } = fakeGit({ tag: "v0.2.0" });
+  assert.equal(lastTag(git), "v0.2.0");
+  assert.deepEqual(calls, ["describe --tags --abbrev=0 --match v*"]);
+  assert.equal(lastTag(fakeGit({ tag: null }).git), null);
+});
+
+test("addedMigrations names the migrations added since the last release, and a rename never hides one", () => {
+  const { git, calls } = fakeGit({ added: ["packages/db/migrations/0056_a.sql", "packages/db/migrations/meta/_journal.json", ""] });
+  assert.deepEqual(addedMigrations(git, "v0.2.0"), ["packages/db/migrations/0056_a.sql"]);
+  assert.deepEqual(calls, ["diff --name-only --no-renames --diff-filter=A v0.2.0 HEAD -- packages/db/migrations"]);
 });
 
 test("addedMigrations names every migration when there is no release yet", () => {
-  const { git } = fakeGit({ tag: null, all: ["packages/db/migrations/0000_baseline.sql", "packages/db/migrations/0056_a.sql"] });
-  assert.deepEqual(addedMigrations(git), ["packages/db/migrations/0000_baseline.sql", "packages/db/migrations/0056_a.sql"]);
+  const { git } = fakeGit({ all: ["packages/db/migrations/0000_baseline.sql", "packages/db/migrations/0056_a.sql"] });
+  assert.deepEqual(addedMigrations(git, null), ["packages/db/migrations/0000_baseline.sql", "packages/db/migrations/0056_a.sql"]);
+});
+
+test("taggedPackage reads package.json as the last release tagged it, and null when there is no release", () => {
+  const { git, calls } = fakeGit({ tagged: JSON.stringify({ version: "0.2.0", hindsightOs: { contractSince: "0.2.0" } }) });
+  assert.deepEqual(taggedPackage(git, "v0.2.0"), { version: "0.2.0", hindsightOs: { contractSince: "0.2.0" } });
+  assert.deepEqual(calls, ["show v0.2.0:packages/cli/package.json"]);
+  assert.equal(taggedPackage(git, null), null);
+  assert.equal(taggedPackage(fakeGit({}).git, "v0.0.1"), null, "a tag with no package.json");
 });
 
 test("contractingMigrations names each added file with a contract first line, and never a file up to 0055", () => {
