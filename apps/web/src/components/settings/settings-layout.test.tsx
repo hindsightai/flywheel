@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRouter } from "@/i18n/navigation";
 import { teamRoutes } from "@/components/teams/test-fixtures";
@@ -6,6 +6,7 @@ import { api, company, ids } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { plugin, pluginKey } from "@/components/plugins/test-fixtures";
+import { instanceRoute } from "@/test/instance-fixtures";
 import { SettingsLayout } from "./settings-layout";
 
 describe("SettingsLayout", () => {
@@ -93,5 +94,25 @@ describe("SettingsLayout", () => {
     renderWithProviders(<SettingsLayout>x</SettingsLayout>, { company: company() });
     expect(screen.getByRole("link", { name: "Settings" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: "Secrets" })).not.toHaveAttribute("aria-current");
+  });
+
+  it("lists Updates after Secrets when the server runs a released version", async () => {
+    mockFetch([...teamRoutes(), instanceRoute({ version: "0.2.1" })]);
+    globalThis.__hosTestPathname = "/c/acme/settings/updates";
+    renderWithProviders(<SettingsLayout>x</SettingsLayout>, { company: company() });
+    const nav = screen.getByTestId("settings-nav");
+    expect(await within(nav).findByRole("link", { name: "Updates" })).toHaveAttribute("href", "/c/acme/settings/updates");
+    expect(within(nav).getByRole("link", { name: "Updates" })).toHaveAttribute("aria-current", "page");
+    const links = within(nav).getAllByRole("link").map((link) => link.textContent);
+    expect(links.slice(links.indexOf("Secrets"), links.indexOf("Secrets") + 2)).toEqual(["Secrets", "Updates"]);
+  });
+
+  it("has no Updates item when the server runs from a checkout", async () => {
+    const calls = mockFetch([...teamRoutes(), instanceRoute({ version: "development" })]);
+    globalThis.__hosTestPathname = "/c/acme/settings";
+    renderWithProviders(<SettingsLayout>x</SettingsLayout>, { company: company() });
+    await waitFor(() => expect(calls.some((call) => call.url === api("/instance"))).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(within(screen.getByTestId("settings-nav")).queryByRole("link", { name: "Updates" })).toBeNull();
   });
 });

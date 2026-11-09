@@ -2,6 +2,7 @@ import {
   Activity,
   Bot,
   CircleAlert,
+  CircleArrowUp,
   Coins,
   FolderKanban,
   Home,
@@ -58,7 +59,8 @@ export type NavId =
   | "plugins"
   | "supervisor"
   | "instanceSettings"
-  | "instancePlugins";
+  | "instancePlugins"
+  | "updates";
 
 /** `rail` is the two rows above the team dropdown; `folded` is reachable from the palette and from inside other pages; `settings` is the settings area's own nav. */
 export type NavGroup = "rail" | "folded" | "settings";
@@ -75,6 +77,8 @@ export interface NavItem {
   segment: string;
   /** Settings items only: which block of the settings nav they sit in. */
   settingsGroup?: SettingsGroup;
+  /** Shown only when the server runs a released version. A server that runs from a checkout has nothing to update. */
+  needsRelease?: boolean;
 }
 
 /**
@@ -154,6 +158,7 @@ export const SETTINGS_ITEMS: readonly NavItem[] = [
   { id: "connectors", icon: Plug, group: "settings", segment: "connectors", settingsGroup: "company" },
   { id: "audit", icon: Activity, group: "settings", segment: "audit", settingsGroup: "company" },
   { id: "secrets", icon: KeyRound, group: "settings", segment: "settings/secrets", settingsGroup: "company" },
+  { id: "updates", icon: CircleArrowUp, group: "settings", segment: "settings/updates", settingsGroup: "company", needsRelease: true },
   { id: "supervisor", icon: Eye, group: "settings", segment: "settings/supervisor", settingsGroup: "advanced" },
   { id: "environments", icon: Server, group: "settings", segment: "settings/environments", settingsGroup: "advanced" },
   { id: "tools", icon: ShieldCheck, group: "settings", segment: "settings/tools", settingsGroup: "advanced" },
@@ -168,9 +173,12 @@ export const SETTINGS_ITEMS: readonly NavItem[] = [
 /** The groups the settings nav always shows. Advanced follows them, closed until the person opens it. */
 export const SETTINGS_GROUPS: readonly SettingsGroup[] = ["company", "data", "extend"];
 
-/** Every page the palette can jump to, rail first. Each page is listed once, and the first one wins. */
+/**
+ * Every page the palette can jump to, rail first. Each page is listed once, and the first one wins. A page that
+ * needs a released version is left out, because the palette does not know the version.
+ */
 export const ALL_NAV_ITEMS: readonly NavItem[] = [...RAIL_ITEMS, ...FOLDED_ITEMS, ...SETTINGS_ITEMS].filter(
-  (item, index, all) => all.findIndex((other) => other.id === item.id) === index,
+  (item, index, all) => !item.needsRelease && all.findIndex((other) => other.id === item.id) === index,
 );
 
 export const companyHref = (slug: string, segment: string): string => (segment.startsWith("/") ? segment : segment === "" ? `/c/${slug}` : `/c/${slug}/${segment}`);

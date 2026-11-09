@@ -96,6 +96,7 @@ export const queryKeys = {
   userDirectory: (companyId: string) => ["company", companyId, "user-directory"] as const,
   // P6b W2: the instance itself. Not under ["company", …] — these outlive every company on the box.
   instanceGeneral: ["instance", "settings", "general"] as const,
+  instanceInfo: ["instance", "info"] as const,
   instanceExperimental: ["instance", "settings", "experimental"] as const,
   instanceLifecycle: ["instance", "lifecycle"] as const,
   instanceBackups: ["instance", "backups"] as const,

@@ -5,6 +5,7 @@ import { ArrowLeft, ChevronRight, Puzzle } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { cn, SubNav, type SubNavItem } from "@hindsight-os/ui";
 import { Link, usePathname, useRouter } from "@/i18n/navigation";
+import { useRunsRelease } from "@/lib/api/instance";
 import { useTeams } from "@/lib/api/teams";
 import { readLastTeam } from "@/lib/last-team";
 import { useCompany } from "@/components/company-context";
@@ -29,9 +30,10 @@ export function SettingsLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pluginPages = usePluginPages(company.slug);
   const teams = useTeams(company.id);
+  const runsRelease = useRunsRelease();
 
   const itemsOf = (group: SettingsGroup): SubNavItem[] => [
-    ...SETTINGS_ITEMS.filter((item) => item.settingsGroup === group).map((item) => {
+    ...SETTINGS_ITEMS.filter((item) => item.settingsGroup === group && (runsRelease || !item.needsRelease)).map((item) => {
       const href = companyHref(company.slug, item.segment);
       // "Settings" is the area's root, so only an exact match is active there. Every other page owns its subtree.
       const active = item.id === "settings" ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);

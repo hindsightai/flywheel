@@ -17,6 +17,7 @@ import { companyHref, functionHref, RAIL_ITEMS, TEAM_ITEMS, teamHref, teamOfPath
 import { RailSeparator, TeamRail } from "@/components/shell/team-rail";
 import { RunningSignal } from "@/components/running-signal";
 import { SidebarAccount } from "@/components/shell/sidebar-account";
+import { UpdateNotice } from "@/components/shell/update-notice";
 import { RailSwitcher } from "@/components/shell/rail-switcher";
 import { navRowClass, wideOnly, type RailLayout } from "@/components/shell/nav-row";
 import { RailCount } from "@/components/shell/rail-count";
@@ -165,6 +166,7 @@ export function Sidebar({ slug, runningCount = 0, drawer = false }: { slug: stri
         <RunningSignal slug={slug} count={runningCount} layout={layout} />
       </nav>
       <div className="border-t border-border px-2 py-2">
+        <UpdateNotice slug={slug} layout={layout} />
         <SidebarAccount slug={slug} layout={layout} />
       </div>
     </aside>

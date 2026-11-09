@@ -84,6 +84,7 @@
     "supervisor": "Supervisor",
     "instanceSettings": "Instance settings",
     "instancePlugins": "Instance plugins",
+    "updates": "Updates",
     "search": "Search",
     "workSection": "Work",
     "breadcrumb": "Breadcrumb",
@@ -159,6 +160,30 @@
     "memoryDownHint": "Agents can't learn or remember until it is back.",
     "apiDown": "API unreachable",
     "apiDownHint": "Start it with pnpm dev and reload."
+  },
+  "updates": {
+    "running": "You run Hindsight OS {version}.",
+    "available": "{version} is available",
+    "whatChanges": "What changes",
+    "noNotes": "This release has no notes.",
+    "commandLabel": "Run this command on the machine that runs Hindsight OS.",
+    "commandDetail": "It waits for running work to finish, backs up your data, and starts {next}. If {next} fails to start, it puts {current} back.",
+    "copy": "Copy",
+    "copied": "Copied. Paste it into a terminal on that machine.",
+    "copyFailed": "The browser did not allow the copy. Select the command and copy it.",
+    "newest": "This is the newest version. Checked {time}.",
+    "checkFailed": "The last check for a new version failed on {time}. Hindsight OS tries again in 24 hours.",
+    "notChecked": "Hindsight OS checks for a new version once a day. No check has run yet.",
+    "development": "This server runs from a checkout. It has no release to update."
+  },
+  "updateNotice": {
+    "label": "Update available: {version}"
+  },
+  "updatedBanner": {
+    "title": "Hindsight OS is now {version}",
+    "whatChanged": "What changed",
+    "dialogTitle": "What changed in {version}",
+    "noNotes": "This release has no notes."
   },
   "harnessBanner": {
     "title": "No agent can run yet",
