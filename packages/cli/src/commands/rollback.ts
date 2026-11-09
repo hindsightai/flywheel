@@ -1,14 +1,17 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Command } from "commander";
 import pc from "picocolors";
-import { readConfig, writeConfig } from "../config";
+import { browserImage } from "../browser-container";
+import { readConfig, writeConfig, type InstanceConfig } from "../config";
 import { realExec } from "../exec";
 import { currentPaths, type InstancePaths } from "../home";
 import { listBackups, restoreBackup, takeBackup } from "../instance-backup";
 import { activateManagedCli, readManifest } from "../managed-install";
 import { readPid } from "../pid";
 import { assertOneInstance } from "../upgrade-steps";
-import { compareVersions, VERSION } from "../version";
-import { askInTerminal, cannotAsk, managerFor, positiveMinutes, replaceBrowser, serviceInstalledFor, swapVersion, upgradeContext, type UpdateDeps } from "./update";
+import { compareVersions, memoryReleaseOf, VERSION } from "../version";
+import { askInTerminal, cannotAsk, managerFor, memoryVersion, positiveMinutes, replaceBrowser, serviceInstalledFor, swapVersion, upgradeContext, type UpdateDeps } from "./update";
 
 export interface RollbackOptions {
   instance?: string | undefined;
@@ -19,6 +22,8 @@ export interface RollbackOptions {
   waitMinutes?: number | undefined;
   /** Go back although the external database cannot go back with it. */
   keepDatabase?: boolean | undefined;
+  /** Go back with the data as it is now. Refused when the current release contracts the schema. */
+  keepData?: boolean | undefined;
 }
 
 export interface RollbackResult {
@@ -34,10 +39,49 @@ export function formatTakenAt(iso: string): string {
   return `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`;
 }
 
+/** The package.json of an installed version, or null when it cannot be read. */
+function installedPackage(paths: InstancePaths, version: string): unknown {
+  try {
+    return JSON.parse(readFileSync(join(paths.home, "lib", version, "package.json"), "utf8")) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether a release contracts the schema, so the version before it cannot use the database: its package.json has
+ * `hindsightOs.contract: true`. The release script writes it. Null when the package.json cannot be read.
+ */
+export function releaseContracts(paths: InstancePaths, version: string): boolean | null {
+  const manifest = installedPackage(paths, version) as { hindsightOs?: { contract?: unknown } } | null;
+  if (!manifest) return null;
+  return manifest.hindsightOs?.contract === true;
+}
+
+function configOf(paths: InstancePaths): InstanceConfig {
+  const config = readConfig(paths);
+  if (!config) throw new Error(`There is no ${paths.config}. Run \`hindsight-os onboard\` first.`);
+  return config;
+}
+
+/**
+ * The config.json for the previous version on the data as it is now. The browser image of the current release moves
+ * to the image of the previous one. A browser image set by hand stays. The memory service stays, because it wrote
+ * the data.
+ */
+function configKeepingData(config: InstanceConfig, current: string, previous: string): InstanceConfig {
+  if (config.browser?.image !== browserImage(current)) return config;
+  return { ...config, browser: { image: browserImage(previous) } };
+}
+
 /**
  * Goes back to the version that `update` replaced, with the backup that `update` took from it. The data returns to
  * that backup, so work done since then is lost. The current data is backed up first, so a failed rollback restores
  * it. The manifest then has no previous version, so a second rollback does not go forward again.
+ *
+ * With `keepData`, the data stays as it is now, and nothing is backed up or restored. Migration rule E1 keeps each
+ * schema usable by the version before it. A release that breaks the rule has `contract: true`, and `keepData` refuses
+ * it.
  */
 export async function runRollback(options: RollbackOptions, deps: UpdateDeps = {}): Promise<RollbackResult> {
   const exec = deps.exec ?? realExec;
@@ -55,18 +99,36 @@ export async function runRollback(options: RollbackOptions, deps: UpdateDeps = {
     return { rolledBack: false };
   }
   const backup = listBackups(paths).find((b) => b.version === previous);
+  // True: the previous version can use the data as it is now.
+  const contracts = releaseContracts(paths, current);
+  const keepable = contracts === false;
+  if (options.keepData) {
+    if (contracts === null) {
+      say(`Rollback cannot tell whether ${previous} can use the database of ${current}, because ${join(paths.home, "lib", current, "package.json")} is missing. Nothing changed.`);
+      if (backup) say(`To go back, run the rollback without --keep-data. Your data then returns to the backup of ${formatTakenAt(backup.takenAt)}.`);
+      return { rolledBack: false, exitCode: 1 };
+    }
+    if (contracts) {
+      say(`${current} changes the database in a way that ${previous} cannot use, so rollback cannot keep your data.`);
+      say(backup ? `To go back, run the rollback without --keep-data. Your data then returns to the backup of ${formatTakenAt(backup.takenAt)}.` : `There is no backup from ${previous} either, so rollback cannot go back to it. Nothing changed.`);
+      return { rolledBack: false, exitCode: 1 };
+    }
+    return keepDataRollback(options, deps, { paths, config: configOf(paths), current, previous, backupTakenAt: backup?.takenAt ?? null });
+  }
   if (!backup) {
     say(`There is no backup from ${previous} in ${paths.root}, so rollback cannot return your data to it. Nothing changed.`);
+    if (keepable) say(`To go back to ${previous} with your data as it is now, run the rollback with --keep-data.`);
     return { rolledBack: false };
   }
-  const config = readConfig(paths);
-  if (!config) throw new Error(`There is no ${paths.config}. Run \`hindsight-os onboard\` first.`);
+  const config = configOf(paths);
   if (config.database.mode === "external" && !options.keepDatabase) {
-    throw new Error(`Your database is external, so rollback cannot restore it. To go back to ${previous} with the database as it is now, run the rollback with --keep-database.`);
+    const keepAll = keepable ? ` To keep the memory data and config.json as they are now too, run the rollback with --keep-data.` : "";
+    throw new Error(`Your database is external, so rollback cannot restore it. To go back to ${previous} with the database as it is now, run the rollback with --keep-database.${keepAll}`);
   }
   await assertOneInstance(paths.home, serviceInstalledFor(paths, deps, exec));
 
-  const question = `Go back to ${previous}? Your data returns to the backup of ${formatTakenAt(backup.takenAt)}. Work since then is lost.`;
+  const keepLine = keepable ? " To keep your data as it is now, run the rollback with --keep-data." : "";
+  const question = `Go back to ${previous}? Your data returns to the backup of ${formatTakenAt(backup.takenAt)}. Work since then is lost.${keepLine}`;
   if (cannotAsk(options.yes, deps, say, "roll back")) return { rolledBack: false, exitCode: 1 };
   if (!options.yes && !(await (deps.confirm ?? askInTerminal)(question))) {
     say("Nothing changed. To go back without the question, run the rollback with --yes.");
@@ -113,6 +175,60 @@ export async function runRollback(options: RollbackOptions, deps: UpdateDeps = {
   return outcome === "running" ? { rolledBack: true } : { rolledBack: false, restored: true, exitCode: 1 };
 }
 
+/**
+ * Goes back to the previous version on the data as it is now. It drains, stops, swaps the version, starts and checks
+ * health, as a restoring rollback does. Nothing is copied, so an external database needs no `--keep-database`. When the
+ * previous version fails, the current one starts again on the same data.
+ */
+async function keepDataRollback(options: RollbackOptions, deps: UpdateDeps, o: { paths: InstancePaths; config: InstanceConfig; current: string; previous: string; backupTakenAt: string | null }): Promise<RollbackResult> {
+  const { paths, config, current, previous } = o;
+  const exec = deps.exec ?? realExec;
+  const say = deps.say ?? ((line: string) => console.log(line));
+  await assertOneInstance(paths.home, serviceInstalledFor(paths, deps, exec));
+
+  const other = o.backupTakenAt ? `To return to the backup of ${formatTakenAt(o.backupTakenAt)} instead, run the rollback without --keep-data.` : `There is no backup from ${previous} to return to.`;
+  const question = `Go back to ${previous} and keep your data as it is now? ${other}`;
+  if (cannotAsk(options.yes, deps, say, "roll back")) return { rolledBack: false, exitCode: 1 };
+  if (!options.yes && !(await (deps.confirm ?? askInTerminal)(question))) {
+    say("Nothing changed. To go back without the question, run the rollback with --yes.");
+    return { rolledBack: false };
+  }
+
+  const previousMemory = memoryReleaseOf(installedPackage(paths, previous));
+  if (previousMemory && previousMemory.memoryPackage !== config.hindsight.package) {
+    say(`The memory service stays on ${memoryVersion(config.hindsight.package)}, because it keeps the data it wrote since the update.`);
+  }
+  const configForTo = configKeepingData(config, current, previous);
+  const ctx = upgradeContext(paths, config, deps);
+  const manager = await managerFor(paths, deps, exec);
+  const status = manager ? await manager.status() : null;
+  if (!manager || !status?.installed) {
+    if ((deps.supervisorRunning ?? (() => readPid(paths) !== null))()) throw new Error("Hindsight OS runs in a terminal. Stop it, then run the rollback again.");
+    writeConfig(paths, configForTo);
+    activateManagedCli(paths, previous, { previous: null });
+    // The version is in place, so a browser failure only gets a line.
+    await replaceBrowser(ctx, previous, configForTo).catch((err: unknown) => say(err instanceof Error ? err.message : String(err)));
+    say(`Hindsight OS ${previous} is installed, and your data stays as it is now. To run it: ${pc.cyan("hindsight-os start")}.`);
+    return { rolledBack: true };
+  }
+
+  const outcome = await swapVersion(ctx, manager, {
+    from: current,
+    to: previous,
+    active: status.active,
+    wait: options.wait !== false,
+    waitMs: (options.waitMinutes ?? 30) * 60_000,
+    // The data does not change, so there is nothing to back up or restore.
+    backup: false,
+    previousOfFrom: previous,
+    previousOfTo: null,
+    configForTo,
+    afterHealthy: () => replaceBrowser(ctx, previous, configForTo),
+    command: "rollback",
+  });
+  return outcome === "running" ? { rolledBack: true } : { rolledBack: false, restored: true, exitCode: 1 };
+}
+
 export function registerRollbackCommand(program: Command): void {
   program
     .command("rollback")
@@ -121,8 +237,9 @@ export function registerRollbackCommand(program: Command): void {
     .option("--no-wait", "stop without waiting for running work")
     .option("--wait-minutes <minutes>", "how long to wait for running work", positiveMinutes, 30)
     .option("--keep-database", "go back although an external database keeps its current schema", false)
-    .action(async (opts: { yes: boolean; wait: boolean; waitMinutes: number; keepDatabase: boolean }) => {
-      const result = await runRollback({ instance: program.opts<{ instance?: string }>().instance, yes: opts.yes, wait: opts.wait, waitMinutes: opts.waitMinutes, keepDatabase: opts.keepDatabase });
+    .option("--keep-data", "go back and keep the data written since the update, when the previous version can use it", false)
+    .action(async (opts: { yes: boolean; wait: boolean; waitMinutes: number; keepDatabase: boolean; keepData: boolean }) => {
+      const result = await runRollback({ instance: program.opts<{ instance?: string }>().instance, yes: opts.yes, wait: opts.wait, waitMinutes: opts.waitMinutes, keepDatabase: opts.keepDatabase, keepData: opts.keepData });
       if (result.exitCode) process.exitCode = result.exitCode;
     });
 }

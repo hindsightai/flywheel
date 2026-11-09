@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { assertNewTag, nextVersion, notesFor, withRelease } from "./release.mjs";
+import { addedMigrations, assertNewTag, contractingMigrations, nextVersion, notesFor, withRelease } from "./release.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "hos-release-"));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -98,4 +98,59 @@ test("assertNewTag refuses a version whose tag exists", () => {
   assert.throws(() => assertNewTag("0.2.0", exists), /tag v0\.2\.0 exists/);
   assert.deepEqual(calls, ["rev-parse -q --verify refs/tags/v0.2.0"]);
   assert.doesNotThrow(() => assertNewTag("0.2.0", () => false));
+});
+
+const withMemory = '{\n  "name": "@vectorize-io/hindsight-os",\n  "version": "0.2.0",\n  "hindsightOs": { "memoryPackage": "hindsight-api==1.2.0", "memoryImage": "ghcr.io/vectorize-io/hindsight:1.2.0" },\n  "files": ["dist"]\n}\n';
+
+test("withRelease writes hindsightOs.contract when the release contracts the schema, and keeps the memory service", () => {
+  const contracted = withRelease(withMemory, "0.3.0", ["One change."], { contract: true });
+  assert.deepEqual(JSON.parse(contracted).hindsightOs, { memoryPackage: "hindsight-api==1.2.0", memoryImage: "ghcr.io/vectorize-io/hindsight:1.2.0", contract: true });
+  assert.match(contracted, /\n {2}"files": \["dist"\]\n/, "every other line stays as it was");
+  assert.equal(contracted.split("\n").length, withMemory.split("\n").length + 1, "the notes add one line, and the contract adds none");
+
+  // The next release does not contract the schema, so the field goes.
+  const next = withRelease(contracted, "0.3.1", ["Another change."], { contract: false });
+  assert.deepEqual(JSON.parse(next).hindsightOs, { memoryPackage: "hindsight-api==1.2.0", memoryImage: "ghcr.io/vectorize-io/hindsight:1.2.0" });
+  assert.equal(withRelease(withMemory, "0.3.0", ["One change."]).includes("contract"), false, "no contract by default");
+});
+
+test("withRelease refuses a contract when package.json has no hindsightOs line", () => {
+  assert.throws(() => withRelease('{\n  "version": "0.1.0",\n  "name": "x"\n}\n', "0.2.0", ["One change."], { contract: true }), /no "hindsightOs" line/);
+});
+
+function fakeGit(o) {
+  const calls = [];
+  const git = (args) => {
+    calls.push(args.join(" "));
+    if (args[0] === "describe") {
+      if (o.tag === null) throw new Error("fatal: No names found");
+      return `${o.tag}\n`;
+    }
+    if (args[0] === "diff") return o.added.join("\n") + "\n";
+    if (args[0] === "ls-files") return o.all.join("\n") + "\n";
+    throw new Error(`unexpected git ${args.join(" ")}`);
+  };
+  return { git, calls };
+}
+
+test("addedMigrations names the migrations added since the last release that is not a pre-release", () => {
+  const { git, calls } = fakeGit({ tag: "v0.2.0", added: ["packages/db/migrations/0056_a.sql", "packages/db/migrations/meta/_journal.json", ""] });
+  assert.deepEqual(addedMigrations(git), ["packages/db/migrations/0056_a.sql"]);
+  assert.deepEqual(calls, ['describe --tags --abbrev=0 --match v* --exclude v*-next.*', "diff --name-only --diff-filter=A v0.2.0 HEAD -- packages/db/migrations"]);
+});
+
+test("addedMigrations names every migration when there is no release yet", () => {
+  const { git } = fakeGit({ tag: null, all: ["packages/db/migrations/0000_baseline.sql", "packages/db/migrations/0056_a.sql"] });
+  assert.deepEqual(addedMigrations(git), ["packages/db/migrations/0000_baseline.sql", "packages/db/migrations/0056_a.sql"]);
+});
+
+test("contractingMigrations names each added file with a contract first line, and never a file up to 0055", () => {
+  const files = {
+    "packages/db/migrations/0026_drop_approvals_decisions.sql": "-- contract: 0.1.0\nDROP TABLE x;",
+    "packages/db/migrations/0056_acknowledged_version.sql": 'ALTER TABLE "s" ADD COLUMN "v" text;',
+    "packages/db/migrations/0057_drop_stage.sql": "-- contract: 0.2.0\nALTER TABLE \"t\" DROP COLUMN \"stage\";",
+    "packages/db/migrations/0058_note.sql": "CREATE TABLE a (b text);\n-- contract: 0.2.0",
+  };
+  assert.deepEqual(contractingMigrations(Object.keys(files), (path) => files[path]), ["0057_drop_stage.sql"]);
+  assert.deepEqual(contractingMigrations(["packages/db/migrations/0056_acknowledged_version.sql"], (path) => files[path]), []);
 });

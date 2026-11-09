@@ -166,7 +166,7 @@ test("the web app counts as started when it redirects, and not when nothing list
  * One instance with an installed version, a fake registry, a fake server and a fake service. `events` records each
  * step in the order it happened, across all of them.
  */
-function upgradeHarness(id: string, o: { service?: "running" | "stopped" | "none"; healthyStarts?: boolean[]; runs?: number[]; database?: "embedded" | "external"; supervisorRunning?: boolean; download?: "fails"; memory?: { memoryPackage: string; memoryImage: string }; browser?: "ok" | "pull fails" | "run fails"; hindsight?: Partial<ReturnType<typeof defaultConfig>["hindsight"]>; reportsVersion?: string; startThrowsOn?: string; stopThrows?: boolean } = {}) {
+function upgradeHarness(id: string, o: { service?: "running" | "stopped" | "none"; healthyStarts?: boolean[]; runs?: number[]; database?: "embedded" | "external"; supervisorRunning?: boolean; download?: "fails"; memory?: { memoryPackage: string; memoryImage: string }; browser?: "ok" | "pull fails" | "run fails"; hindsight?: Partial<ReturnType<typeof defaultConfig>["hindsight"]>; reportsVersion?: string; startThrowsOn?: string; stopThrows?: boolean; contract?: boolean } = {}) {
   const userHome = join(home, `upgrade-${id}`);
   const paths = instancePaths(join(userHome, ".hindsight-os"), id);
   const base = defaultConfig(id);
@@ -203,7 +203,7 @@ function upgradeHarness(id: string, o: { service?: "running" | "stopped" | "none
     if (file === "tar") {
       mkdirSync(join(options!.cwd!, "package", "dist"), { recursive: true });
       writeFileSync(join(options!.cwd!, "package", "dist", "index.js"), "");
-      writeFileSync(join(options!.cwd!, "package", "package.json"), JSON.stringify({ name: "@vectorize-io/hindsight-os", version: "0.3.0", ...(o.memory ? { hindsightOs: o.memory } : {}) }));
+      writeFileSync(join(options!.cwd!, "package", "package.json"), JSON.stringify({ name: "@vectorize-io/hindsight-os", version: "0.3.0", ...(o.memory || o.contract ? { hindsightOs: { ...o.memory, ...(o.contract ? { contract: true } : {}) } } : {}) }));
       return { code: 0, stdout: "", stderr: "" };
     }
     if (file === "docker" && args[0] === "pull") {
@@ -575,7 +575,7 @@ test("rollback finds the previous version and the newest backup taken from it, a
   const backup = listBackups(h.paths).find((b) => b.version === "0.2.1")!;
   const result = await runRollback({}, { ...h.deps, confirm: async (q) => (h.events.push(`ask: ${q}`), false) });
   assert.equal(result.rolledBack, false);
-  assert.deepEqual(h.events, [`ask: Go back to 0.2.1? Your data returns to the backup of ${formatTakenAt(backup.takenAt)}. Work since then is lost.`]);
+  assert.deepEqual(h.events, [`ask: Go back to 0.2.1? Your data returns to the backup of ${formatTakenAt(backup.takenAt)}. Work since then is lost. To keep your data as it is now, run the rollback with --keep-data.`]);
   assert.equal(h.shimVersion(), "0.3.0");
 });
 
@@ -777,7 +777,7 @@ test("rollback with an external database refuses unless the person keeps it as i
   const h = await updatedHarness("rollback-external", { database: "external" });
   // The update ran with --skip-backup. A backup of the memory data and config.json from 0.2.1 is still here.
   await takeBackup(h.paths, readConfig(h.paths)!, "0.2.1", { userHome: h.userHome, freeBytes: () => 1e12 });
-  await assert.rejects(runRollback({ yes: true }, h.deps), /--keep-database/);
+  await assert.rejects(runRollback({ yes: true }, h.deps), /--keep-database\..*--keep-data/);
   assert.deepEqual(h.events, []);
   const result = await runRollback({ yes: true, keepDatabase: true }, h.deps);
   assert.equal(result.rolledBack, true);
@@ -797,6 +797,125 @@ test("rollback with no service takes a backup of the current data first", async 
   assert.equal(h.shimVersion(), "0.2.1");
   assert.ok(listBackups(h.paths).some((b) => b.version === "0.3.0"), "the data of 0.3.0 is kept");
   assert.equal(readFileSync(join(h.paths.postgres, "PG_VERSION"), "utf8"), "18\n");
+});
+
+test("rollback --keep-data asks a question that names the backup it leaves alone", async () => {
+  const h = await updatedHarness("keep-data-ask");
+  const backup = listBackups(h.paths).find((b) => b.version === "0.2.1")!;
+  const result = await runRollback({ keepData: true }, { ...h.deps, confirm: async (q) => (h.events.push(`ask: ${q}`), false) });
+  assert.equal(result.rolledBack, false);
+  assert.deepEqual(h.events, [`ask: Go back to 0.2.1 and keep your data as it is now? To return to the backup of ${formatTakenAt(backup.takenAt)} instead, run the rollback without --keep-data.`]);
+});
+
+test("rollback --keep-data activates the previous version with no restore, and keeps the data written since the update", async () => {
+  const h = await updatedHarness("keep-data");
+  const backups = listBackups(h.paths).length;
+  const result = await runRollback({ yes: true, keepData: true }, h.deps);
+  assert.equal(result.rolledBack, true);
+  assert.equal(h.shimVersion(), "0.2.1");
+  assert.equal(readFileSync(join(h.paths.postgres, "PG_VERSION"), "utf8"), "19\n", "the data written since the update stays");
+  assert.equal(readManifest(h.paths)?.previous, undefined, "a second rollback does not go forward");
+  assert.deepEqual(h.events, ["drain", "stop (shim 0.3.0)", "start (shim 0.2.1)", "end drain"], "nothing is copied");
+  assert.equal(listBackups(h.paths).length, backups, "no backup is taken or removed");
+  assert.equal(h.lines.at(-1), "Hindsight OS 0.2.1 is running. Your agents start work again now.");
+});
+
+test("rollback --keep-data refuses when the current release contracts the schema, and says why", async () => {
+  const h = await updatedHarness("keep-data-contract", { contract: true });
+  const backup = listBackups(h.paths).find((b) => b.version === "0.2.1")!;
+  const result = await runRollback({ yes: true, keepData: true }, h.deps);
+  assert.equal(result.rolledBack, false);
+  assert.equal(result.exitCode, 1);
+  assert.deepEqual(h.events, []);
+  assert.equal(h.shimVersion(), "0.3.0");
+  assert.deepEqual(h.lines, [
+    "0.3.0 changes the database in a way that 0.2.1 cannot use, so rollback cannot keep your data.",
+    `To go back, run the rollback without --keep-data. Your data then returns to the backup of ${formatTakenAt(backup.takenAt)}.`,
+  ]);
+});
+
+test("when the current release contracts the schema, the rollback question does not offer --keep-data", async () => {
+  const h = await updatedHarness("keep-data-contract-ask", { contract: true });
+  await runRollback({}, { ...h.deps, confirm: async (q) => (h.events.push(`ask: ${q}`), false) });
+  assert.equal(h.events.length, 1);
+  assert.ok(!h.events[0]!.includes("--keep-data"), h.events[0]);
+});
+
+test("rollback --keep-data refuses when it cannot read the current release's package.json", async () => {
+  const h = await updatedHarness("keep-data-unknown");
+  rmSync(join(h.paths.home, "lib", "0.3.0", "package.json"));
+  const result = await runRollback({ yes: true, keepData: true }, h.deps);
+  assert.equal(result.rolledBack, false);
+  assert.equal(result.exitCode, 1);
+  assert.deepEqual(h.events, []);
+  assert.match(h.lines[0]!, /cannot tell whether 0\.2\.1 can use the database of 0\.3\.0/);
+});
+
+test("rollback --keep-data needs no backup from the previous version", async () => {
+  const h = await updatedHarness("keep-data-no-backup");
+  for (const b of listBackups(h.paths)) rmSync(b.dir, { recursive: true });
+  const result = await runRollback({ keepData: true }, { ...h.deps, confirm: async (q) => (h.events.push(`ask: ${q}`), true) });
+  assert.equal(result.rolledBack, true);
+  assert.equal(h.events[0], "ask: Go back to 0.2.1 and keep your data as it is now? There is no backup from 0.2.1 to return to.");
+  assert.equal(h.shimVersion(), "0.2.1");
+});
+
+test("with no backup, rollback names --keep-data when the schema allows it", async () => {
+  const h = await updatedHarness("no-backup-keep-data");
+  for (const b of listBackups(h.paths)) rmSync(b.dir, { recursive: true });
+  await runRollback({ yes: true }, h.deps);
+  assert.match(h.lines.join("\n"), /no backup from 0\.2\.1/);
+  assert.match(h.lines.join("\n"), /--keep-data/);
+});
+
+test("rollback --keep-data with an external database needs no --keep-database, and restores nothing", async () => {
+  for (const keepDatabase of [false, true]) {
+    const h = await updatedHarness(`keep-data-external-${keepDatabase}`, { database: "external" });
+    await takeBackup(h.paths, readConfig(h.paths)!, "0.2.1", { userHome: h.userHome, freeBytes: () => 1e12 });
+    const memory = join(h.userHome, ".pg0", "instances", h.config.hindsight.pg0Instance, "data", "PG_VERSION");
+    writeFileSync(memory, "19\n");
+    h.events.length = 0;
+    const result = await runRollback({ yes: true, keepData: true, keepDatabase }, h.deps);
+    assert.equal(result.rolledBack, true);
+    assert.deepEqual(h.events, ["drain", "stop (shim 0.3.0)", "start (shim 0.2.1)", "end drain"]);
+    assert.equal(readFileSync(memory, "utf8"), "19\n", "the memory data stays");
+    assert.ok(!h.lines.some((l) => l.includes("not restored")), h.lines.join("\n"));
+  }
+});
+
+test("rollback --keep-data moves the browser to the previous release, and keeps the memory service that wrote the data", async () => {
+  const h = await updatedHarness("keep-data-browser", { browser: "ok", memory: NEXT_MEMORY });
+  writeFileSync(join(h.paths.home, "lib", "0.2.1", "package.json"), JSON.stringify({ version: "0.2.1", hindsightOs: { memoryPackage: "hindsight-api==1.2.0", memoryImage: "ghcr.io/vectorize-io/hindsight:1.2.0" } }));
+  await runRollback({ yes: true, keepData: true }, h.deps);
+  const old = "ghcr.io/vectorize-io/hindsight-browser:0.2.1-full";
+  assert.deepEqual(h.events, ["drain", "stop (shim 0.3.0)", "start (shim 0.2.1)", `browser ${old}`, "end drain"]);
+  const config = readConfig(h.paths)!;
+  assert.equal(config.browser?.image, old);
+  assert.equal(config.hindsight.package, NEXT_MEMORY.memoryPackage);
+  assert.ok(h.lines.includes("The memory service stays on 1.3.0, because it keeps the data it wrote since the update."), h.lines.join("\n"));
+});
+
+test("rollback --keep-data with no service activates the previous version and takes no backup", async () => {
+  const h = await updatedHarness("keep-data-no-service", { service: "none", browser: "ok" });
+  const backups = listBackups(h.paths).length;
+  const result = await runRollback({ yes: true, keepData: true }, h.deps);
+  assert.equal(result.rolledBack, true);
+  assert.equal(h.shimVersion(), "0.2.1");
+  assert.equal(listBackups(h.paths).length, backups);
+  assert.equal(readFileSync(join(h.paths.postgres, "PG_VERSION"), "utf8"), "19\n");
+  assert.deepEqual(h.events.filter((e) => e.startsWith("browser")), ["browser ghcr.io/vectorize-io/hindsight-browser:0.2.1-full"]);
+  assert.equal(h.lines.at(-1), "Hindsight OS 0.2.1 is installed, and your data stays as it is now. To run it: hindsight-os start.");
+});
+
+test("when the previous version fails after rollback --keep-data, the current version starts again on the same data", async () => {
+  const h = await updatedHarness("keep-data-fails", { healthyStarts: [true, false, true] });
+  const result = await runRollback({ yes: true, keepData: true }, h.deps);
+  assert.equal(result.rolledBack, false);
+  assert.equal(result.exitCode, 1);
+  assert.equal(h.shimVersion(), "0.3.0");
+  assert.equal(readFileSync(join(h.paths.postgres, "PG_VERSION"), "utf8"), "19\n");
+  assert.ok(!h.events.some((e) => e.startsWith("copy")));
+  assert.equal(readManifest(h.paths)?.previous, "0.2.1", "a later rollback can try again");
 });
 
 test("update fails the command when npm cannot be reached, and when there is no terminal and no --yes", async () => {
