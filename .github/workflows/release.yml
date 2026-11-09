@@ -67,10 +67,11 @@ jobs:
 
   install:
     # The install a person does: `npm pack` the package, install the tarball into an empty directory, and drive it to a
-    # first completed run. Task F1 adds `--upgrade` here. The publish job publishes this same tarball.
+    # first completed run. `--upgrade` then updates this tarball to two tarballs built from it, with higher versions,
+    # and rolls back. The publish job publishes this same tarball.
     needs: check
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -87,7 +88,7 @@ jobs:
           file="$(npm pack --json --pack-destination "$RUNNER_TEMP/package" | node -e 'let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => console.log(JSON.parse(s.slice(s.search(/^\[/m)))[0].filename))')"
           test -f "$RUNNER_TEMP/package/$file"
           echo "file=$file" >> "$GITHUB_OUTPUT"
-      - run: node scripts/verify-install.mjs --home "$RUNNER_TEMP/hindsight-os-verify" --keep --managed --tarball "$RUNNER_TEMP/package/${{ steps.pack.outputs.file }}"
+      - run: node scripts/verify-install.mjs --home "$RUNNER_TEMP/hindsight-os-verify" --keep --managed --upgrade --tarball "$RUNNER_TEMP/package/${{ steps.pack.outputs.file }}"
       - uses: actions/upload-artifact@v4
         with:
           name: package

@@ -7,10 +7,17 @@
 //
 // CI runs it on every push to main; run it yourself before tagging a release:
 //   pnpm verify:install          # pnpm build first, then this
-//   node scripts/verify-install.mjs [--home <dir>] [--harness fake|claude_local|codex_local] [--keep] [--managed] [--tarball <file>]
+//   node scripts/verify-install.mjs [--home <dir>] [--harness fake|claude_local|codex_local] [--keep] [--managed] [--tarball <file>] [--upgrade]
 //
 // `--tarball` installs that file in place of a new `npm pack`. The release workflow uses it to verify the tarball it
 // then publishes.
+//
+// `--upgrade` then tests `update` and `rollback` on the managed copy. It builds two more tarballs from the installed
+// one, with higher versions and one new migration. The second of them has a server that exits at start. It asserts
+// that a good update keeps the data and applies the migration, that a bad update rolls back by itself, and that
+// `rollback` returns to the first version with the data of its backup. No service manager runs the instance: the
+// commands get `--restart-command`, and HOME is a directory in the work directory, so the real services and the real
+// `~/.pg0` of this machine are never touched.
 //
 // The memory service and the coding agent are the two things a verification must not need: with the default
 // `--harness fake` the memory client is the in-memory one (no multi-gigabyte download) and agents run on the test
@@ -19,20 +26,71 @@
 // real thing.
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 export function parseArgs(argv) {
-  const out = { home: mkdtempSync(join(tmpdir(), "hindsight-os-verify-")), harness: "fake", keep: false, managed: false, tarball: null };
+  const out = { home: mkdtempSync(join(tmpdir(), "hindsight-os-verify-")), harness: "fake", keep: false, managed: false, tarball: null, upgrade: false };
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === "--home") out.home = argv[++i];
     else if (argv[i] === "--harness") out.harness = argv[++i];
     else if (argv[i] === "--keep") out.keep = true;
     else if (argv[i] === "--managed") out.managed = true;
     else if (argv[i] === "--tarball") out.tarball = argv[++i];
+    else if (argv[i] === "--upgrade") out.upgrade = true;
   }
+  // `update` and `rollback` move the managed copy, so the upgrade test starts from it.
+  if (out.upgrade) out.managed = true;
   return out;
+}
+
+/** A version `step` releases after `version`: the patch counts up, or the pre-release number of a `-next.N` version. */
+export function higherVersion(version, step) {
+  const match = /^(\d+)\.(\d+)\.(\d+)(?:-next\.(\d+))?$/.exec(version);
+  if (!match) throw new Error(`Not a release version: ${version}`);
+  const [, major, minor, patch, next] = match;
+  if (next !== undefined) return `${major}.${minor}.${patch}-next.${Number(next) + step}`;
+  return `${major}.${minor}.${Number(patch) + step}`;
+}
+
+/** The table that the upgrade migration adds. It holds no rows. Its presence says which schema the database has. */
+export const UPGRADE_TABLE = "hindsight_os.verify_upgrade";
+
+/**
+ * The migration that the upgrade test adds to a built tarball, and the journal with its entry. The migrator applies an
+ * entry whose `when` is newer than the newest applied one, so the entry is one millisecond after the last. The
+ * statement only adds a table, so the migration rule accepts it.
+ */
+export function upgradeMigration(journal) {
+  const last = journal.entries.at(-1);
+  const idx = last.idx + 1;
+  const tag = `${String(idx).padStart(4, "0")}_verify_upgrade`;
+  const [schema, table] = UPGRADE_TABLE.split(".");
+  const sql = `CREATE TABLE IF NOT EXISTS "${schema}"."${table}" ("id" integer);\n`;
+  return { tag, sql, journal: { ...journal, entries: [...journal.entries, { idx, version: last.version, when: last.when + 1, tag, breakpoints: true }] } };
+}
+
+/** The package.json of a built tarball with another version, and release notes that name it. */
+export function variantManifest(text, version) {
+  return `${JSON.stringify({ ...JSON.parse(text), version, releaseNotes: [`The upgrade test built ${version}.`] }, null, 2)}\n`;
+}
+
+/**
+ * The command that `update` and `rollback` run to start the instance, as a service manager would. It starts the shim
+ * in the background and returns. The output goes to `log`, so nothing holds the caller's pipes open.
+ */
+export function restartCommandFor(cli, log) {
+  const quote = (value) => `'${value.replaceAll("'", "'\\''")}'`;
+  return `nohup ${quote(cli)} start --foreground >> ${quote(log)} 2>&1 < /dev/null &`;
+}
+
+/** The organization, the task and the run that the test created are still there. `when` names the step for the message. */
+export function assertDataRemains({ company, tasks, runs }, kept, when) {
+  if (company?.id !== kept.companyId) throw new Error(`The organization ${kept.companyId} is gone ${when}`);
+  if (!tasks.some((t) => t.id === kept.taskId)) throw new Error(`The task ${kept.taskId} is gone ${when}`);
+  if (!runs.some((r) => r.id === kept.runId)) throw new Error(`The run ${kept.runId} is gone ${when}`);
 }
 
 /**
@@ -79,7 +137,66 @@ function installFromTarball(packDir, installDir, given) {
   const bin = join(installDir, "node_modules/.bin/hindsight-os");
   if (!existsSync(bin)) throw new Error("the installed package exposes no hindsight-os command");
   if ((statSync(bin).mode & 0o111) === 0) throw new Error(`${bin} is not executable`);
-  return join(installDir, "node_modules/@vectorize-io/hindsight-os/dist/index.js");
+  return { cli: join(installDir, "node_modules/@vectorize-io/hindsight-os/dist/index.js"), tarball: tarballPath };
+}
+
+/**
+ * A copy of `tarball` with another version and the upgrade migration. With `serverExits`, its server exits at start,
+ * so an update to it must roll back. Returns the path of the new tarball in `outDir`.
+ */
+function buildVariant(tarball, outDir, { version, serverExits = false }) {
+  mkdirSync(outDir, { recursive: true });
+  const dir = mkdtempSync(join(outDir, "build-"));
+  run("tar", ["-xzf", tarball, "-C", dir]);
+  const pkg = join(dir, "package");
+  writeFileSync(join(pkg, "package.json"), variantManifest(readFileSync(join(pkg, "package.json"), "utf8"), version));
+  const migrations = join(pkg, "dist", "migrations");
+  const journalFile = join(migrations, "meta", "_journal.json");
+  const migration = upgradeMigration(JSON.parse(readFileSync(journalFile, "utf8")));
+  writeFileSync(join(migrations, `${migration.tag}.sql`), migration.sql);
+  writeFileSync(journalFile, `${JSON.stringify(migration.journal, null, 2)}\n`);
+  if (serverExits) writeFileSync(join(pkg, "dist", "server.js"), "// The upgrade test: this server exits at start.\nprocess.exit(1);\n");
+  const packed = spawnSync("npm", ["pack", "--ignore-scripts", "--json", "--pack-destination", outDir], { cwd: pkg, encoding: "utf8" });
+  if (packed.status !== 0) throw new Error(`npm pack of ${version} exited ${packed.status}: ${packed.stderr}`);
+  const filename = JSON.parse(packed.stdout.slice(packed.stdout.search(/^\[/m)))[0]?.filename;
+  if (!filename || !existsSync(join(outDir, filename))) throw new Error(`npm pack of ${version} produced no tarball`);
+  rmSync(dir, { recursive: true, force: true });
+  return join(outDir, filename);
+}
+
+/** The pid in the supervisor's pid file when that process is alive, else null. */
+function livePid(pidFile) {
+  try {
+    const pid = Number.parseInt(readFileSync(pidFile, "utf8"), 10);
+    process.kill(pid, 0);
+    return pid;
+  } catch {
+    return null;
+  }
+}
+
+/** Says why an instance that no child handle tracks is gone: it ran and stopped, or it never wrote its pid file. */
+function pidGone(pidFile, graceMs = 60_000) {
+  const started = Date.now();
+  let seen = false;
+  return () => {
+    if (livePid(pidFile) !== null) {
+      seen = true;
+      return null;
+    }
+    if (seen) return "the instance stopped";
+    return Date.now() - started > graceMs ? "the instance did not start" : null;
+  };
+}
+
+/** Stops the supervisor in the pid file the way a service manager does, with SIGTERM, and with SIGKILL after 60 seconds. */
+async function stopPid(pidFile) {
+  const pid = livePid(pidFile);
+  if (pid === null) return;
+  process.kill(pid, "SIGTERM");
+  const deadline = Date.now() + 60_000;
+  while (livePid(pidFile) === pid && Date.now() < deadline) await new Promise((r) => setTimeout(r, 500));
+  if (livePid(pidFile) === pid) process.kill(pid, "SIGKILL");
 }
 
 /** A harness starts the agents' tools the way the server's `agentMcpSpec` says: Node runs the bundle. This asks it to answer `initialize`. */
@@ -109,19 +226,31 @@ function assertAgentToolsStart(bundle) {
 }
 
 async function api(port, method, path, body) {
-  const res = await fetch(`http://127.0.0.1:${port}${path}`, {
-    method,
-    headers: body ? { "content-type": "application/json" } : {},
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  const request = () =>
+    fetch(`http://127.0.0.1:${port}${path}`, {
+      method,
+      headers: body ? { "content-type": "application/json" } : {},
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  let res;
+  try {
+    res = await request();
+  } catch {
+    // fetch keeps the connection to the server open. After a restart that connection is closed, and the first
+    // request on it fails. The second request opens a new connection.
+    await new Promise((r) => setTimeout(r, 500));
+    res = await request();
+  }
   if (!res.ok) throw new Error(`${method} ${path} → ${res.status} ${await res.text()}`);
   return res.status === 204 ? undefined : res.json();
 }
 
-async function waitUntil(check, ms, label, child) {
+/** Waits until `check` passes. `gone` says why the instance is gone, so the wait ends at once. */
+async function waitUntil(check, ms, label, gone) {
   const deadline = Date.now() + ms;
   while (Date.now() < deadline) {
-    if (child?.exitCode !== null && child?.exitCode !== undefined) throw new Error(`the instance stopped (exit ${child.exitCode}) while waiting for ${label}`);
+    const reason = gone?.();
+    if (reason) throw new Error(`${reason} while waiting for ${label}`);
     if (await check().catch(() => false)) return;
     await new Promise((r) => setTimeout(r, 1000));
   }
@@ -150,9 +279,17 @@ async function main() {
   // Whatever this machine's shell says about databases, memory services, and web ports is none of this install's
   // business: a verification that adopted them would not be verifying an install.
   for (const key of ["HOS_DATABASE_URL", "HOS_HINDSIGHT_URL", "HOS_HINDSIGHT_API_KEY", "HOS_API_URL", "HOS_PUBLIC_URL", "PORT", "HOSTNAME"]) delete env[key];
+  if (args.upgrade) {
+    // update and rollback read HOME for the service definitions and ~/.pg0. A HOME of its own keeps this machine's
+    // services and data out of reach. npm keeps its cache in HOME, so the real cache stays in use.
+    const cache = spawnSync("npm", ["config", "get", "cache"], { encoding: "utf8", env }).stdout.trim();
+    env.HOME = join(workDir, "home");
+    mkdirSync(env.HOME, { recursive: true });
+    if (cache) env.npm_config_cache = cache;
+  }
 
   say(`packing and installing the CLI into ${workDir}`);
-  const cli = installFromTarball(join(workDir, "pack"), join(workDir, "install"), args.tarball);
+  const { cli, tarball } = installFromTarball(join(workDir, "pack"), join(workDir, "install"), args.tarball);
   const version = spawnSync(process.execPath, [cli, "--version"], { encoding: "utf8", env });
   const expected = JSON.parse(readFileSync(join(root, "packages/cli/package.json"), "utf8")).version;
   if (version.stdout.trim() !== expected) throw new Error(`the installed command reports version "${version.stdout.trim()}", not ${expected}`);
@@ -175,19 +312,34 @@ async function main() {
     command = join(args.home, "bin", "hindsight-os");
     startArgs = ["start"];
   }
+  const instanceDir = join(args.home, "default");
+  const pidFile = join(instanceDir, "run", "supervisor.pid");
   say("start");
-  const child = spawn(command, startArgs, { stdio: "inherit", env });
+  // The upgrade test starts the instance with the same command that update and rollback get, so no child handle of
+  // this script outlives a restart.
+  let child = null;
+  let restart = null;
+  let gone;
+  if (args.upgrade) {
+    mkdirSync(join(instanceDir, "logs"), { recursive: true });
+    restart = restartCommandFor(command, join(instanceDir, "logs", "verify-start.log"));
+    run("sh", ["-c", restart], { env });
+    gone = pidGone(pidFile);
+  } else {
+    child = spawn(command, startArgs, { stdio: "inherit", env });
+    gone = () => (child.exitCode !== null ? `the instance stopped (exit ${child.exitCode})` : null);
+  }
   try {
     // The first start initialises a PostgreSQL cluster, applies every migration, and starts two Node servers; with a
     // real memory service it also resolves several gigabytes of wheels, which is what the long wait is for.
-    await waitUntil(async () => (await fetch(`http://127.0.0.1:${port}/api/v1/health`)).status === 200, 20 * 60 * 1000, "the API", child);
+    await waitUntil(async () => (await fetch(`http://127.0.0.1:${port}/api/v1/health`)).status === 200, 20 * 60 * 1000, "the API", gone);
     // The wizard's own first screen, from the bundled web app. The API answers before the web child is even
     // spawned, so this waits rather than asking once. A redirect is an answer: the page settles the visitor's
     // language before it renders, so what matters is that it is served and does not fail.
     await waitUntil(async () => {
       await fetch(webUrl, { redirect: "manual" });
       return true;
-    }, 5 * 60 * 1000, "the web app", child);
+    }, 5 * 60 * 1000, "the web app", gone);
     const page = await fetch(webUrl, { redirect: "manual" });
     if (page.status >= 400) throw new Error(`the web app answered ${page.status} at ${webUrl}`);
     say(`the web app answers at ${webUrl} (${page.status})`);
@@ -214,7 +366,7 @@ async function main() {
       async () => (await api(port, "GET", `/api/v1/companies/${company.id}/tasks/${task.id}/runs`)).items.some((r) => r.status === "completed"),
       5 * 60 * 1000,
       "a completed run",
-      child,
+      gone,
     );
     const [agents, tasks, runs] = await Promise.all([
       api(port, "GET", `/api/v1/companies/${company.id}/agents`).then((r) => r.items),
@@ -232,21 +384,111 @@ async function main() {
     const catalogOrganization = await api(port, "POST", "/api/v1/companies", { name: "Verify Catalog", slug: "verify-catalog" });
     await api(port, "POST", `/api/v1/companies/${catalogOrganization.id}/solutions/automate-seo-strategy/instantiate`, { name: "Verify catalog entry", variables: {} });
     say("ok: a catalog entry installed");
+
+    if (args.upgrade) {
+      const runId = runs.find((r) => r.status === "completed").id;
+      await verifyUpgrade({ env, workDir, tarball, shim: command, restart, port, dbPort: config.database.port, version: expected, kept: { companyId: company.id, taskId: task.id, runId } });
+    }
   } finally {
-    child.kill("SIGTERM");
-    await new Promise((resolve) => {
-      const force = setTimeout(() => {
-        child.kill("SIGKILL");
-        resolve();
-      }, 30_000);
-      child.once("exit", () => {
-        clearTimeout(force);
-        resolve();
+    if (child) {
+      child.kill("SIGTERM");
+      await new Promise((resolve) => {
+        const force = setTimeout(() => {
+          child.kill("SIGKILL");
+          resolve();
+        }, 30_000);
+        child.once("exit", () => {
+          clearTimeout(force);
+          resolve();
+        });
       });
-    });
+    } else {
+      await stopPid(pidFile);
+    }
     if (args.keep) say(`kept ${args.home} and ${workDir}`);
     else for (const dir of [args.home, workDir]) rmSync(dir, { recursive: true, force: true });
   }
+}
+
+/** Whether the table of the upgrade migration exists. The test reads the embedded database directly. */
+async function upgradeTableExists(dbPort) {
+  // The CLI package has the client as a development dependency, so this needs nothing new.
+  const postgres = createRequire(join(root, "packages/cli/package.json"))("postgres");
+  const sql = postgres(`postgresql://hos:hos@127.0.0.1:${dbPort}/hindsight_os`, { max: 1, onnotice: () => {} });
+  try {
+    const [row] = await sql`select to_regclass(${UPGRADE_TABLE}) is not null as present`;
+    return row.present;
+  } finally {
+    await sql.end({ timeout: 2 });
+  }
+}
+
+/** The shim and the server both report `version`. */
+async function assertRunning(o, version) {
+  const shim = spawnSync(o.shim, ["--version"], { encoding: "utf8", env: o.env }).stdout.trim();
+  if (shim !== version) throw new Error(`The shim runs ${shim}. It should run ${version}`);
+  const info = await api(o.port, "GET", "/api/v1/instance");
+  if (info.version !== version) throw new Error(`The server reports ${info.version}. It should report ${version}`);
+  return info;
+}
+
+/** The organization, the task and the run, read from the API. */
+async function assertKept(o, when) {
+  const { companyId, taskId } = o.kept;
+  const [company, tasks, runs] = await Promise.all([
+    api(o.port, "GET", `/api/v1/companies/${companyId}`).catch(() => null),
+    api(o.port, "GET", `/api/v1/companies/${companyId}/tasks`).then((r) => r.items),
+    api(o.port, "GET", `/api/v1/companies/${companyId}/tasks/${taskId}/runs`).then((r) => r.items),
+  ]);
+  assertDataRemains({ company, tasks, runs }, o.kept, when);
+}
+
+async function assertDrainEnded(o, when) {
+  const drain = await api(o.port, "GET", "/api/v1/instance/task-drain");
+  if (drain.draining) throw new Error(`New work still waits ${when}: the drain did not end`);
+}
+
+/**
+ * A good update, a bad update and a rollback, on the instance that `main` started and gave data. Each step runs the
+ * managed shim, as a person does.
+ */
+async function verifyUpgrade(o) {
+  const good = higherVersion(o.version, 1);
+  const bad = higherVersion(o.version, 2);
+  say(`building ${good} with one new migration, and ${bad}, whose server exits at start`);
+  const variants = join(o.workDir, "variants");
+  const goodTarball = buildVariant(o.tarball, variants, { version: good });
+  const badTarball = buildVariant(o.tarball, variants, { version: bad, serverExits: true });
+  const cli = (...args) => spawnSync(o.shim, [...args, "--yes", "--restart-command", o.restart], { stdio: "inherit", env: o.env }).status;
+
+  say(`update from ${o.version} to ${good}`);
+  const updated = cli("update", "--from-tarball", goodTarball);
+  if (updated !== 0) throw new Error(`The update to ${good} exited ${updated}`);
+  const info = await assertRunning(o, good);
+  if (info.updated?.version !== good) throw new Error(`GET /api/v1/instance returns updated ${JSON.stringify(info.updated)}. It should name ${good}`);
+  if (JSON.stringify(info.updated.notes) !== JSON.stringify([`The upgrade test built ${good}.`])) throw new Error(`The notes of ${good} are ${JSON.stringify(info.updated.notes)}`);
+  if (!(await upgradeTableExists(o.dbPort))) throw new Error(`The migration of ${good} did not apply`);
+  await assertKept(o, `after the update to ${good}`);
+  await assertDrainEnded(o, `after the update to ${good}`);
+  say(`ok: ${good} runs, its migration applied, the organization, the task and the run remain, and the server says it was updated`);
+
+  say(`update from ${good} to ${bad}, whose server exits at start`);
+  const failed = cli("update", "--from-tarball", badTarball);
+  if (failed === 0) throw new Error(`The update to ${bad} exited 0, but its server cannot start`);
+  await assertRunning(o, good);
+  if (!(await upgradeTableExists(o.dbPort))) throw new Error(`The data of ${good} did not come back after the failed update`);
+  await assertKept(o, `after the failed update to ${bad}`);
+  await assertDrainEnded(o, `after the failed update to ${bad}`);
+  say(`ok: the update to ${bad} rolled back by itself, ${good} runs on its data, and new work starts again`);
+
+  say(`rollback from ${good} to ${o.version}`);
+  const rolledBack = cli("rollback");
+  if (rolledBack !== 0) throw new Error(`The rollback to ${o.version} exited ${rolledBack}`);
+  await assertRunning(o, o.version);
+  if (await upgradeTableExists(o.dbPort)) throw new Error(`The data is not the backup of ${o.version}: the table of the ${good} migration remains`);
+  await assertKept(o, `after the rollback to ${o.version}`);
+  await assertDrainEnded(o, `after the rollback to ${o.version}`);
+  say(`ok: ${o.version} runs again, with the data of the backup taken before the update`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

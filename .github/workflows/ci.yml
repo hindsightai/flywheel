@@ -49,10 +49,12 @@ jobs:
     # The install a stranger would do: `npm pack` the published package, install that tarball into an empty
     # directory, and drive it from nothing to a first completed run. No Postgres service and no coding agent on the
     # runner — the installer brings its own database, memory is simulated, and agents run on the fake harness.
+    # `--upgrade` then updates to two tarballs built from the first, one good and one whose server exits at start, and
+    # rolls back. The runner has no user systemd, so update and rollback get a restart command.
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')
     needs: check
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -62,7 +64,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      - run: node scripts/verify-install.mjs --home "$RUNNER_TEMP/hindsight-os-verify" --keep --managed
+      - run: node scripts/verify-install.mjs --home "$RUNNER_TEMP/hindsight-os-verify" --keep --managed --upgrade
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
