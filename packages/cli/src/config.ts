@@ -33,6 +33,8 @@ export const InstanceConfig = z.object({
     /** Set by ensureHindsight when uvx was unusable: "docker" or "source". */
     runner: z.enum(["uvx", "docker", "source"]).optional(),
   }),
+  /** The dist-tag that `update` follows. With no value, `update` follows `latest`. */
+  release: z.object({ channel: z.enum(["latest", "next"]) }).optional(),
 });
 export type InstanceConfig = z.infer<typeof InstanceConfig>;
 

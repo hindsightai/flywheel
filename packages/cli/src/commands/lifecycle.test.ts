@@ -45,6 +45,37 @@ test("update names the ~/.npmrc line and the token when npm cannot find the scop
   assert.doesNotMatch(text, /online/);
 });
 
+test("update --channel next reads the next dist-tag and records the channel in config.json", async () => {
+  const paths = instancePaths(home, "channel");
+  writeConfig(paths, defaultConfig("channel"));
+  const exec = fakeExec({ "npm view @vectorize-io/hindsight-os dist-tags.next": { stdout: "0.2.0-next.1\n" } });
+  const result = await runUpdate({ instance: "channel", check: true, channel: "next" }, { paths, exec, say: () => {} });
+  assert.equal(result.latest, "0.2.0-next.1");
+  assert.deepEqual(exec.calls, ["npm view @vectorize-io/hindsight-os dist-tags.next"]);
+  assert.equal(JSON.parse(readFileSync(paths.config, "utf8")).release.channel, "next");
+
+  const later = fakeExec({ "npm view @vectorize-io/hindsight-os dist-tags.next": { stdout: "0.2.0-next.2\n" } });
+  await runUpdate({ instance: "channel", check: true }, { paths, exec: later, say: () => {} });
+  assert.deepEqual(later.calls, ["npm view @vectorize-io/hindsight-os dist-tags.next"], "a later update with no flag uses the recorded channel");
+});
+
+test("update never goes backwards, and names rollback for an older version", async () => {
+  const paths = instancePaths(home, "older");
+  writeConfig(paths, defaultConfig("older"));
+  const same: string[] = [];
+  const equal = await runUpdate({ instance: "older", check: false }, { paths, exec: fakeExec({ "npm view @vectorize-io/hindsight-os dist-tags.latest": { stdout: "0.1.0\n" } }), say: (l) => same.push(l) });
+  assert.equal(equal.installed, null);
+  assert.deepEqual(same, ["Hindsight OS 0.1.0 is the newest version on the latest channel."]);
+
+  const lower: string[] = [];
+  const exec = fakeExec({ "npm view @vectorize-io/hindsight-os dist-tags.latest": { stdout: "0.0.9\n" } });
+  const older = await runUpdate({ instance: "older", check: false }, { paths, exec, say: (l) => lower.push(l) });
+  assert.equal(older.installed, null);
+  assert.match(lower.join("\n"), /0\.1\.0 is the newest/);
+  assert.match(lower.join("\n"), /hindsight-os rollback/);
+  assert.ok(!exec.calls.some((c) => c.startsWith("npm pack")), "nothing was downloaded");
+});
+
 /** The promise of `uninstall`: nothing starts at login any more, and a company is never deleted by surprise. */
 test("uninstall removes the service and the program, and keeps the instance unless purged", async () => {
   const paths = instancePaths(home, "gone");

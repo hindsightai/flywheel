@@ -1,14 +1,15 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Command } from "commander";
+import { Option, type Command } from "commander";
 import pc from "picocolors";
 import { realExec, type Exec } from "../exec";
 import { currentPaths, type InstancePaths } from "../home";
 import { installManagedCli, readManifest } from "../managed-install";
-import { checkChannel, download } from "../registry";
+import { readConfig, writeConfig } from "../config";
+import { checkChannel, download, type Channel } from "../registry";
 import { detectServiceManager } from "../service-manager";
-import { PACKAGE_NAME, VERSION } from "../version";
+import { compareVersions, PACKAGE_NAME, VERSION } from "../version";
 
 export interface UpdateDeps {
   paths?: InstancePaths | undefined;
@@ -37,24 +38,29 @@ export interface UpdateResult {
  * runtime dependencies there, and points the shim at it. The swap is a rename, so a
  * running service never sees a half-written directory; it is restarted afterwards when there is one.
  */
-export async function runUpdate(options: { instance?: string | undefined; check: boolean }, deps: UpdateDeps = {}): Promise<UpdateResult> {
+export async function runUpdate(options: { instance?: string | undefined; check: boolean; channel?: Channel | undefined }, deps: UpdateDeps = {}): Promise<UpdateResult> {
   const exec = deps.exec ?? realExec;
   const say = deps.say ?? ((line: string) => console.log(line));
   const paths: InstancePaths = deps.paths ?? currentPaths(options.instance);
   const current = readManifest(paths)?.version ?? VERSION;
-  const check = await checkChannel(exec, "latest");
+  const config = readConfig(paths);
+  // A channel on the command line is the person's choice from now on. Later updates with no flag follow it.
+  if (options.channel && config && config.release?.channel !== options.channel) writeConfig(paths, { ...config, release: { channel: options.channel } });
+  const channel: Channel = options.channel ?? config?.release?.channel ?? "latest";
+  const check = await checkChannel(exec, channel);
   const latest = check.version;
   if (latest === null) {
     if (check.problem === "no-access") sayNoAccess(say);
     else say("Could not reach npm to check for a new version. Try again when you are online.");
     return { installed: null, latest: null, current };
   }
-  if (latest === current) {
-    say(`hindsight-os ${current} is the newest there is.`);
+  if (compareVersions(latest, current) <= 0) {
+    say(`Hindsight OS ${current} is the newest version on the ${channel} channel.`);
+    if (compareVersions(latest, current) < 0) say(`The ${channel} channel has ${latest}, which is older. To go back to the version before this one, run ${pc.cyan("hindsight-os rollback")}.`);
     return { installed: null, latest, current };
   }
   if (options.check) {
-    say(`hindsight-os ${latest} is available; you have ${current}. Install it with ${pc.cyan("hindsight-os update")}.`);
+    say(`Hindsight OS ${latest} is available. You have ${current}. Install it with ${pc.cyan("hindsight-os update")}.`);
     return { installed: null, latest, current };
   }
   const staging = mkdtempSync(join(tmpdir(), "hos-update-"));
@@ -83,7 +89,8 @@ export function registerUpdateCommand(program: Command): void {
     .command("update")
     .description("Install the newest version and restart the background service")
     .option("--check", "only say whether there is a new version", false)
-    .action(async (opts: { check: boolean }) => {
-      await runUpdate({ instance: program.opts<{ instance?: string }>().instance, check: opts.check });
+    .addOption(new Option("--channel <channel>", "follow this channel from now on").choices(["latest", "next"]))
+    .action(async (opts: { check: boolean; channel?: Channel }) => {
+      await runUpdate({ instance: program.opts<{ instance?: string }>().instance, check: opts.check, channel: opts.channel });
     });
 }
