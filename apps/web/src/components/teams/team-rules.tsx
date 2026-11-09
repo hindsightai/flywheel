@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { ACT_KINDS, type ActKind, type BusinessFunction, type Rule, type RuleSetting } from "@hindsight-os/shared";
@@ -12,6 +12,7 @@ import { formatDateTime, formatDay } from "@/lib/format";
 import { useActorLabel } from "@/components/actor-chip";
 import { useCompany } from "@/components/company-context";
 import { Link } from "@/i18n/navigation";
+import { AskOnce } from "@/components/teams/ask-once";
 
 /**
  * The acts the server sees, and so holds, today: a deliverable that goes out, and a call to a connector tool.
@@ -217,7 +218,14 @@ function RuleRow({ rule, fn }: { rule: Rule; fn: BusinessFunction | null }) {
           : t("source.person", { date });
   // A rule sits under its function's heading, or under the organization's, so the row does not repeat where it applies.
   const details = settingWords(t, rule.setting);
-  const [confirming, setConfirming] = useState(false);
+  // Removing or declining a rule changes what the agents may do, so each asks once, on the row. Both went at one click.
+  const [asking, setAsking] = useState<"remove" | "decline" | null>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  const keep = () => {
+    setAsking(null);
+    // Focus goes back to the control that asked, so a keyboard user does not land at the top of the page.
+    requestAnimationFrame(() => opener.current?.focus());
+  };
 
   return (
     <div data-testid="rule" className={cn("grid gap-x-4 gap-y-2 border-t border-border py-3 first:border-t-0 sm:grid-cols-[1fr_auto]", isProposal && "-mx-4 bg-primary/5 px-4")}>
@@ -246,32 +254,21 @@ function RuleRow({ rule, fn }: { rule: Rule; fn: BusinessFunction | null }) {
             <Button size="sm" onClick={() => accept.mutate(rule.id)} disabled={accept.isPending}>
               {t("accept")}
             </Button>
-            <Button size="sm" variant="outline" onClick={() => remove.mutate(rule.id)} disabled={remove.isPending} aria-label={t("declineLabel", { rule: rule.text })}>
+            <Button ref={opener} size="sm" variant="outline" onClick={() => setAsking("decline")} disabled={asking !== null} aria-label={t("declineLabel", { rule: rule.text })}>
               {t("decline")}
             </Button>
           </div>
         ) : (
           <>
             <Badge variant={serverHolds(rule) ? "default" : "neutral"}>{serverHolds(rule) ? t("serverHolds") : t("agentsCheck")}</Badge>
-            {/* Removing a rule stops the agents checking it, so it asks once, on the row. It used to go at one click. */}
-            {confirming ? (
-              <div className="flex flex-wrap items-center justify-end gap-2" role="group" aria-label={t("removeAsk")}>
-                <span className="text-[12px] text-foreground">{t("removeAsk")}</span>
-                <Button size="sm" variant="outline" onClick={() => remove.mutate(rule.id)} disabled={remove.isPending}>
-                  {t("remove")}
-                </Button>
-                <Button size="sm" variant="ghost" onClick={() => setConfirming(false)}>
-                  {t("keep")}
-                </Button>
-              </div>
-            ) : (
+            {asking ? null : (
               <div className="flex gap-3 text-[12px]">
                 {changing ? null : (
                   <button type="button" className="text-primary hover:underline" onClick={() => setChanging(true)} aria-label={t("changeLabel", { rule: rule.text })}>
                     {t("change")}
                   </button>
                 )}
-                <button type="button" className="text-primary hover:underline" onClick={() => setConfirming(true)} aria-label={t("removeLabel", { rule: rule.text })}>
+                <button ref={opener} type="button" className="text-primary hover:underline" onClick={() => setAsking("remove")} aria-label={t("removeLabel", { rule: rule.text })}>
                   {t("remove")}
                 </button>
                 <button type="button" className="text-primary hover:underline" aria-expanded={history} onClick={() => setHistory((open) => !open)} aria-label={t("historyLabel", { rule: rule.text })}>
@@ -282,6 +279,19 @@ function RuleRow({ rule, fn }: { rule: Rule; fn: BusinessFunction | null }) {
           </>
         )}
       </div>
+      {/* The question takes the full width of the row. Beside the rule it squeezed the rule's sentence to one word a line. */}
+      {asking ? (
+        <AskOnce
+          className="sm:col-span-2"
+          question={asking === "decline" ? t("declineAsk") : t(serverHolds(rule) ? "removeAskHeld" : "removeAsk")}
+          act={t(asking)}
+          keep={t("keep")}
+          danger
+          pending={remove.isPending}
+          onAct={() => remove.mutate(rule.id)}
+          onKeep={keep}
+        />
+      ) : null}
     </div>
   );
 }
@@ -293,11 +303,30 @@ function RuleOffer({ rule, offer }: { rule: Rule; offer: RuleSetting }) {
   const take = useTakeRuleOffer(company.id);
   const decline = useDeclineRuleOffer(company.id);
   const sentence = offer.sampleOneIn !== undefined ? t("offer.sample", { clean: rule.cleanInARow, count: offer.sampleOneIn }) : t("offer.other", { clean: rule.cleanInARow, setting: settingWords(t, offer).join(" ") });
+  const [asking, setAsking] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
+  // Accept lets work go out without the person. It says what changes before it changes it.
+  if (asking) {
+    return (
+      <AskOnce
+        className="mt-2"
+        question={offer.sampleOneIn !== undefined ? t("offer.askSample", { count: offer.sampleOneIn, rest: offer.sampleOneIn - 1 }) : t("offer.askOther", { setting: settingWords(t, offer).join(" ") })}
+        act={t("accept")}
+        keep={t("offer.keepAsIs")}
+        pending={take.isPending}
+        onAct={() => take.mutate({ ruleId: rule.id, setting: offer })}
+        onKeep={() => {
+          setAsking(false);
+          requestAnimationFrame(() => opener.current?.focus());
+        }}
+      />
+    );
+  }
   return (
     <div data-testid="rule-offer" className="mt-2 flex flex-wrap items-center gap-3 rounded-md border border-primary/20 bg-primary/5 px-3 py-2">
       <p className="text-[12px] text-foreground">{sentence}</p>
       <div className="flex gap-2">
-        <Button size="sm" onClick={() => take.mutate({ ruleId: rule.id, setting: offer })} disabled={take.isPending || decline.isPending}>
+        <Button ref={opener} size="sm" onClick={() => setAsking(true)} disabled={take.isPending || decline.isPending}>
           {t("accept")}
         </Button>
         <Button size="sm" variant="outline" onClick={() => decline.mutate(rule.id)} disabled={take.isPending || decline.isPending}>

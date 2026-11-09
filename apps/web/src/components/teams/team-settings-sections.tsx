@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import type { Agent, BusinessFunction, Routine, Team } from "@hindsight-os/shared";
@@ -12,27 +13,34 @@ import { useAgentLabel } from "@/components/actor-chip";
 import { AgentAvatar } from "@/components/agent-character/agent-avatar";
 import { useCompany } from "@/components/company-context";
 import { agentsHref, functionHref } from "@/components/nav-items";
+import { AskOnce } from "@/components/teams/ask-once";
 
 const CARD = "divide-y divide-border rounded-lg border border-border bg-card";
 const ROW = "flex flex-wrap items-center justify-between gap-3 px-4 py-2.5";
 
-/** The lead: the one agent a person asks about the whole team. Only an agent of the team can lead it. */
+/**
+ * The lead: the one agent a person asks about the whole team. Only an agent of the team can lead it.
+ *
+ * Picking an agent does not change the lead. It asks once, because the arrow keys in the list picked a new lead at
+ * each press, and the lead writes the plan.
+ */
 export function TeamLead({ team, members }: { team: Team; members: readonly Agent[] }) {
   const company = useCompany();
   const t = useTranslations("teamSettings");
   const patch = usePatchTeam(company.id);
+  const [chosen, setChosen] = useState<string | null>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const nameOf = (id: string | null) => members.find((agent) => agent.id === id)?.name ?? "";
+  const asking = chosen !== null && chosen !== team.leadAgentId;
+  const close = () => {
+    setChosen(null);
+    requestAnimationFrame(() => trigger.current?.focus());
+  };
   return (
     <div className="flex max-w-[480px] flex-col gap-1.5">
       <span className="text-[13px] font-medium text-foreground">{t("leadLabel")}</span>
-      <Select
-        value={team.leadAgentId ?? ""}
-        disabled={members.length === 0 || patch.isPending}
-        onValueChange={(leadAgentId) => {
-          const name = members.find((agent) => agent.id === leadAgentId)?.name ?? "";
-          patch.mutate({ teamId: team.id, patch: { leadAgentId } }, { onSuccess: () => toast.success(t("leadSet", { name })) });
-        }}
-      >
-        <SelectTrigger aria-label={t("leadLabel")} className="w-full">
+      <Select value={chosen ?? team.leadAgentId ?? ""} disabled={members.length === 0 || patch.isPending} onValueChange={setChosen}>
+        <SelectTrigger ref={trigger} aria-label={t("leadLabel")} className="w-full">
           <SelectValue placeholder={t("noLead")} />
         </SelectTrigger>
         <SelectContent>
@@ -43,6 +51,19 @@ export function TeamLead({ team, members }: { team: Team; members: readonly Agen
           ))}
         </SelectContent>
       </Select>
+      {asking ? (
+        <AskOnce
+          question={t("leadAsk", { name: nameOf(chosen) })}
+          act={t("leadAct")}
+          keep={team.leadAgentId ? t("leadKeep", { name: nameOf(team.leadAgentId) }) : t("cancel")}
+          pending={patch.isPending}
+          onAct={() => {
+            const name = nameOf(chosen);
+            patch.mutate({ teamId: team.id, patch: { leadAgentId: chosen } }, { onSuccess: () => { toast.success(t("leadSet", { name })); close(); } });
+          }}
+          onKeep={close}
+        />
+      ) : null}
       <p className="text-[12px] text-muted-foreground">{t("leadHint")}</p>
     </div>
   );
@@ -78,31 +99,57 @@ export function TeamFunctions({ functions }: { functions: readonly BusinessFunct
   const company = useCompany();
   const t = useTranslations("teamSettings");
   const setStatus = useSetFunctionStatus(company.id);
+  // Pause stops work in progress, so it asks once, on the row. Start again needs no question.
+  const [pausing, setPausing] = useState<string | null>(null);
+  const openers = useRef(new Map<string, HTMLButtonElement>());
+  const keep = (id: string) => {
+    setPausing(null);
+    requestAnimationFrame(() => openers.current.get(id)?.focus());
+  };
   return (
     <section id="functions" className="flex scroll-mt-4 flex-col gap-3">
       <SectionLabel count={functions.length}>{t("functions")}</SectionLabel>
       <ul className={CARD}>
         {functions.map((fn) => (
           <li key={fn.id} className={ROW}>
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <Link href={functionHref(company.slug, fn.slug)} className="truncate text-[13px] font-medium text-foreground hover:underline">
                 {fn.name}
               </Link>
               <p className="text-[12px] text-muted-foreground">{t(`status.${fn.status}`)}</p>
             </div>
-            {fn.status === "setting_up" ? null : (
+            {fn.status === "setting_up" || pausing === fn.id ? null : (
               <Button
+                ref={(node) => {
+                  if (node) openers.current.set(fn.id, node);
+                }}
                 size="sm"
                 variant="outline"
                 disabled={setStatus.isPending}
+                aria-label={t(fn.status === "running" ? "pauseLabel" : "resumeLabel", { name: fn.name })}
                 onClick={() => {
-                  const next = fn.status === "running" ? "paused" : "running";
-                  setStatus.mutate({ functionId: fn.id, status: next }, { onSuccess: () => toast.success(t(next === "paused" ? "paused" : "resumed", { name: fn.name })) });
+                  if (fn.status === "running") {
+                    setPausing(fn.id);
+                    return;
+                  }
+                  setStatus.mutate({ functionId: fn.id, status: "running" }, { onSuccess: () => toast.success(t("resumed", { name: fn.name })) });
                 }}
               >
                 {t(fn.status === "running" ? "pause" : "resume")}
               </Button>
             )}
+            {pausing === fn.id ? (
+              <AskOnce
+                className="basis-full"
+                question={t("pauseAsk", { name: fn.name })}
+                act={t("pause")}
+                keep={t("keepRunning")}
+                danger
+                pending={setStatus.isPending}
+                onAct={() => setStatus.mutate({ functionId: fn.id, status: "paused" }, { onSuccess: () => { toast.success(t("paused", { name: fn.name })); setPausing(null); } })}
+                onKeep={() => keep(fn.id)}
+              />
+            ) : null}
           </li>
         ))}
       </ul>

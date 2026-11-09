@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import type { Actor, BusinessFunction, BusinessFunctionPlan } from "@hindsight-os/shared";
 import { SectionLabel } from "@hindsight-os/ui";
@@ -78,7 +79,7 @@ export function useAuthorLabel(companyId: string) {
  *
  * A request that waits comes first: a plan accepted once can wait for the person again after a revision.
  */
-export function PlanState({ plan }: { plan: BusinessFunctionPlan }) {
+export function PlanState({ plan, changes }: { plan: BusinessFunctionPlan; changes?: ReactNode }) {
   const company = useCompany();
   const t = useTranslations("plan");
   const request = plan.request;
@@ -108,10 +109,17 @@ export function PlanState({ plan }: { plan: BusinessFunctionPlan }) {
   }
   if (plan.acceptedAt) {
     const older = plan.acceptedRevisionNumber !== null && current !== null && plan.acceptedRevisionNumber !== current;
+    if (!older) {
+      return (
+        <p data-testid="plan-state" data-state="accepted" className="text-[12.5px] text-success-text">
+          {t("accepted", { date: formatDay(plan.acceptedAt) })}
+        </p>
+      );
+    }
+    // The team works to a plan the person has not read since it changed. The line says so, with the way to the changes.
     return (
-      // The plan changed after the person accepted it, so the line is plain, not the green of a settled state.
-      <p data-testid="plan-state" data-state="accepted" className={older ? "text-[12.5px] text-muted-foreground" : "text-[12.5px] text-success-text"}>
-        {older ? t("changedSinceAccepted", { count: current! - plan.acceptedRevisionNumber!, date: formatDay(plan.acceptedAt) }) : t("accepted", { date: formatDay(plan.acceptedAt) })}
+      <p data-testid="plan-state" data-state="changed" className="text-[12.5px] text-warning-text">
+        {t("changedSinceAccepted", { count: current! - plan.acceptedRevisionNumber!, date: formatDay(plan.acceptedAt) })} {changes}
       </p>
     );
   }
@@ -119,6 +127,26 @@ export function PlanState({ plan }: { plan: BusinessFunctionPlan }) {
     <p data-testid="plan-state" data-state="open" className="text-[12.5px] text-muted-foreground">
       {t("notAccepted")}
     </p>
+  );
+}
+
+/**
+ * The first sentence of a reason. The lead writes a long reason for the record. The line keeps the part a person
+ * reads first, and the plan page keeps the whole reason in History.
+ */
+export function firstSentence(text: string): string {
+  const match = /^(.+?[.!?])(\s|$)/s.exec(text.trim());
+  return match ? match[1]! : text.trim();
+}
+
+/** The way from a changed plan to what changed since the person accepted it. */
+function SeeChanges({ fn }: { fn: Pick<BusinessFunction, "slug"> }) {
+  const company = useCompany();
+  const t = useTranslations("plan");
+  return (
+    <Link href={`${planHref(company.slug, fn.slug)}?changes=accepted`} className="font-medium text-primary hover:underline">
+      {t("seeChanges")}
+    </Link>
   );
 }
 
@@ -132,7 +160,7 @@ export function LastRevision({ plan }: { plan: BusinessFunctionPlan }) {
   return (
     <p data-testid="plan-last-revision" className="text-[12px] text-muted-foreground">
       {t("lastChange", { author: authorLabel(revision.author), time: formatDateTime(revision.createdAt) })}{" "}
-      {revision.summary ? t("reason", { reason: revision.summary }) : t("noReason")}
+      {revision.summary ? t("reason", { reason: firstSentence(revision.summary) }) : t("noReason")}
     </p>
   );
 }
@@ -170,7 +198,7 @@ export function PlanBlock({ fn, label = true }: { fn: BusinessFunction; label?: 
             <p data-testid="plan-summary" className="line-clamp-3 text-[13px] leading-[19px] text-foreground">
               {planSummary(plan.data.document.currentRevision.body, plan.data.headings) || t("noSummary")}
             </p>
-            <PlanState plan={plan.data} />
+            <PlanState plan={plan.data} changes={<SeeChanges fn={fn} />} />
             <div className="flex flex-wrap items-end justify-between gap-3 border-t border-border pt-2">
               <LastRevision plan={plan.data} />
               <Link href={readHref} className="shrink-0 text-[12.5px] font-medium text-primary hover:underline">
@@ -209,7 +237,7 @@ export function PlanHero({ fn }: { fn: BusinessFunction }) {
       <div className="flex min-w-0 flex-1 flex-col gap-3 p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <span className="text-[11px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">{t("currentPlan")}</span>
-          {plan.data?.document ? <PlanState plan={plan.data} /> : null}
+          {plan.data?.document ? <PlanState plan={plan.data} changes={<SeeChanges fn={fn} />} /> : null}
         </div>
         {plan.isPending ? <p className="text-[13px] text-muted-foreground">{t("loading")}</p> : null}
         {plan.error ? (

@@ -237,10 +237,29 @@ describe("TeamRules", () => {
     expect(heading.compareDocumentPosition(await rowOf("Ask me before you delete or overwrite anything outside Hindsight OS.")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("declines a proposal through the drop route", async () => {
+  it("declines a proposal through the drop route, after it asks once", async () => {
     const calls = renderRules([proposal]);
-    fireEvent.click(within(await rowOf("When two functions want the same slot, my own function keeps it.")).getByRole("button", { name: /^Decline the rule/ }));
+    const row = await rowOf("When two functions want the same slot, my own function keeps it.");
+    fireEvent.click(within(row).getByRole("button", { name: /^Decline the rule/ }));
+    const ask = within(row).getByRole("group", { name: "Decline this rule? It does not come into force." });
+    expect(calls.some((call) => call.method === "POST")).toBe(false);
+    // Focus goes to the safe answer, so a stray Enter changes nothing.
+    expect(within(ask).getByRole("button", { name: "Keep it" })).toHaveFocus();
+    fireEvent.click(within(ask).getByRole("button", { name: "Decline" }));
     await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url === ruleUrl(ruleIds.proposal, "/drop"))).toBe(true));
+  });
+
+  /** The agents do not check a rule Hindsight OS holds, so the question says what the person loses. */
+  it("asks about the approval when the rule it removes is one Hindsight OS holds, and Keep it changes nothing", async () => {
+    const calls = renderRules([fromEntry]);
+    const row = await rowOf("Hold every video for my approval before it goes out.");
+    const remove = within(row).getByRole("button", { name: /^Remove the rule/ });
+    fireEvent.click(remove);
+    const ask = within(row).getByRole("group", { name: "Remove this rule? This act no longer waits for your approval." });
+    fireEvent.click(within(ask).getByRole("button", { name: "Keep it" }));
+    expect(within(row).queryByRole("group")).toBeNull();
+    expect(calls.some((call) => call.method === "POST")).toBe(false);
+    await waitFor(() => expect(within(row).getByRole("button", { name: /^Remove the rule/ })).toHaveFocus());
   });
 
   it("lists the earlier versions of a rule with author, time and reason", async () => {
@@ -271,6 +290,10 @@ describe("TeamRules", () => {
     const offer = await screen.findByTestId("rule-offer");
     expect(offer).toHaveTextContent("20 approved in a row. Hold one in 5 from now?");
     fireEvent.click(within(offer).getByRole("button", { name: "Accept" }));
+    // It says what changes before it changes it.
+    const ask = screen.getByRole("group", { name: "Hold one in 5? Then 4 in 5 go out without your approval." });
+    expect(calls.some((call) => call.method === "PATCH")).toBe(false);
+    fireEvent.click(within(ask).getByRole("button", { name: "Accept" }));
     await waitFor(() => expect(screen.queryByTestId("rule-offer")).toBeNull());
     expect(calls.find((call) => call.method === "PATCH")).toEqual({ method: "PATCH", url: ruleUrl(ruleIds.person), body: { setting: { sampleOneIn: 5 } } });
     expect(await rowOf("Hold every video for my approval before it goes out.")).toHaveTextContent("One in 5 waits for you.");

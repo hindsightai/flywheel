@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { FileText, Workflow } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { BusinessFunction, BusinessFunctionPlan, DocumentRevisionSummary } from "@hindsight-os/shared";
@@ -84,6 +85,9 @@ function PlanDocument({ plan, documentId }: { plan: BusinessFunctionPlan; docume
   const t = useTranslations("plan");
   const [changing, setChanging] = useState(false);
   const current = plan.document!.currentRevision;
+  // Other pages link here with ?changes=accepted when the plan changed after the person accepted it.
+  const accepted = plan.acceptedAt && plan.acceptedRevisionNumber !== null && plan.acceptedRevisionNumber !== current.revisionNumber ? plan.acceptedRevisionNumber : null;
+  const [sinceOpen, setSinceOpen] = useState(useSearchParams().get("changes") === "accepted");
   const sections = planSections(current.body);
   const written = new Set(sections.map((section) => section.heading?.toLowerCase()));
   const missing = plan.headings.filter((heading) => !written.has(heading.toLowerCase()));
@@ -91,7 +95,16 @@ function PlanDocument({ plan, documentId }: { plan: BusinessFunctionPlan; docume
   return (
     <>
       <div className="flex flex-col gap-2 rounded-lg border border-border bg-card p-4">
-        <PlanState plan={plan} />
+        <PlanState
+          plan={plan}
+          changes={
+            accepted !== null ? (
+              <button type="button" aria-expanded={sinceOpen} className="font-medium text-primary hover:underline" onClick={() => setSinceOpen(!sinceOpen)}>
+                {sinceOpen ? t("hideChangesSince") : t("seeChanges")}
+              </button>
+            ) : null
+          }
+        />
         <div className="flex flex-wrap items-end justify-between gap-3">
           <LastRevision plan={plan} />
           {changing ? null : (
@@ -101,6 +114,8 @@ function PlanDocument({ plan, documentId }: { plan: BusinessFunctionPlan; docume
           )}
         </div>
       </div>
+
+      {accepted !== null && sinceOpen ? <ChangesSinceAccepted documentId={documentId} accepted={accepted} body={current.body} /> : null}
 
       {changing ? (
         <ChangePlanForm documentId={documentId} body={current.body} onDone={() => setChanging(false)} />
@@ -194,6 +209,28 @@ function HistoryRow({ documentId, row, current, restoring, onRestore }: { docume
       </div>
       {open ? <RevisionChanges documentId={documentId} n={row.revisionNumber} /> : null}
     </li>
+  );
+}
+
+/** Every change since the revision the person accepted, in one view, so the person reads the plan they work to. */
+function ChangesSinceAccepted({ documentId, accepted, body }: { documentId: string; accepted: number; body: string }) {
+  const company = useCompany();
+  const t = useTranslations("plan");
+  const errorMessage = useApiErrorMessage();
+  const revision = useRevision(company.id, documentId, accepted);
+  return (
+    <section data-testid="plan-since-accepted" className="flex flex-col gap-2 rounded-lg border border-warning/30 bg-card p-4">
+      <h3 className="text-[13px] font-semibold text-foreground">{t("changesSinceTitle", { n: accepted })}</h3>
+      {revision.error ? (
+        <p role="alert" className="text-[12px] text-danger-text">
+          {errorMessage(revision.error)}
+        </p>
+      ) : revision.data ? (
+        <PlanChangesView testId="plan-since-diff" body={body} previous={revision.data.body} />
+      ) : (
+        <p className="text-[12px] text-muted-foreground">{t("loading")}</p>
+      )}
+    </section>
   );
 }
 

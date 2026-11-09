@@ -2,10 +2,10 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRouter } from "@/i18n/navigation";
 import { queryKeys } from "@/lib/api/keys";
-import { api, company, ids, me } from "@/test/fixtures";
+import { agent, api, company, ids, me } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
-import { routine, team, teamRoutes } from "@/components/teams/test-fixtures";
+import { businessFunction, functionIds, routine, team, teamRoutes } from "@/components/teams/test-fixtures";
 import { TeamSettings } from "./team-settings";
 import type { TeamSettingsPage } from "./team-settings-pages";
 
@@ -40,6 +40,51 @@ describe("TeamSettings", () => {
     renderWith([routine()], "general");
     expect(await screen.findByLabelText("Team name")).toHaveValue("Video Production");
     expect(screen.getByRole("link", { name: "Open Agents" })).toHaveAttribute("href", "/c/acme/teams/video-production/agents");
+  });
+
+  /** The lead writes the plan. Picking a name used to make that agent the lead at once, on each arrow key. */
+  it("asks before it changes the lead, and Keep changes nothing", async () => {
+    const lead = agent({ id: ids.cmo, name: "Casey Morgan" });
+    const writer = agent({ id: ids.writer, name: "Wren Ito" });
+    const calls = mockFetch([
+      { path: api("/me"), body: me() },
+      { path: api(`/companies/${ids.company}/routines`), body: { items: [] } },
+      { method: "PATCH", path: api(`/companies/${ids.company}/teams/${team().id}`), body: (patch: { leadAgentId: string }) => team({ agentIds: [ids.cmo, ids.writer], leadAgentId: patch.leadAgentId }) },
+      ...teamRoutes({ teams: [team({ agentIds: [ids.cmo, ids.writer], leadAgentId: ids.cmo })], agents: [lead, writer] }),
+    ]);
+    renderWithProviders(<TeamSettings teamSlug="video-production" section="general" />, { company: company() });
+    const pick = async () => {
+      await userEvent.click(await screen.findByRole("combobox", { name: "Lead" }));
+      await userEvent.click(await screen.findByRole("option", { name: "Wren Ito" }));
+    };
+    await pick();
+    const ask = screen.getByRole("group", { name: "Make Wren Ito the lead? The lead writes the plan and hands out the work." });
+    expect(calls.some((call) => call.method === "PATCH")).toBe(false);
+    await userEvent.click(within(ask).getByRole("button", { name: "Keep Casey Morgan" }));
+    expect(screen.queryByRole("group")).toBeNull();
+    expect(screen.getByRole("combobox", { name: "Lead" })).toHaveTextContent("Casey Morgan");
+    await pick();
+    await userEvent.click(within(screen.getByRole("group")).getByRole("button", { name: "Make lead" }));
+    await waitFor(() => expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ leadAgentId: ids.writer }));
+  });
+
+  /** Pause stops work in progress. It asks once, on the row. Each Pause button names its function. */
+  it("asks before it pauses a function", async () => {
+    const calls = mockFetch([
+      { path: api("/me"), body: me() },
+      { path: api(`/companies/${ids.company}/routines`), body: { items: [] } },
+      { method: "PATCH", path: api(`/companies/${ids.company}/business-functions/${functionIds.shorts}`), body: () => businessFunction({ status: "paused" }) },
+      ...teamRoutes(),
+    ]);
+    renderWithProviders(<TeamSettings teamSlug="video-production" section="functions" />, { company: company() });
+    await userEvent.click(await screen.findByRole("button", { name: "Pause Generated Genius AI" }));
+    const ask = screen.getByRole("group", { name: "Pause Generated Genius AI? It starts no new work. Work in progress stops at its next step." });
+    expect(calls.some((call) => call.method === "PATCH")).toBe(false);
+    await userEvent.click(within(ask).getByRole("button", { name: "Keep it running" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Pause Generated Genius AI" })).toHaveFocus());
+    await userEvent.click(screen.getByRole("button", { name: "Pause Generated Genius AI" }));
+    await userEvent.click(within(screen.getByRole("group")).getByRole("button", { name: "Pause" }));
+    await waitFor(() => expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ status: "paused" }));
   });
 
   it("says how many of the team's routines missed their time, and links each routine to its page", async () => {

@@ -170,7 +170,16 @@ describe("The plan on the business function page", () => {
 
   it("names the accepted revision when the lead revised the plan after it", async () => {
     renderPage(planRoutes({ plan: { acceptedRevisionNumber: 2 } }).routes);
-    expect(await screen.findByTestId("plan-state")).toHaveTextContent("Changed 1 time since you accepted it on Oct 23, 2026.");
+    const state = await screen.findByTestId("plan-state");
+    expect(state).toHaveTextContent("Changed 1 time since you accepted it on Oct 23, 2026.");
+    // The team works to a plan the person has not read, so the line is a warning with the way to the changes.
+    expect(state).toHaveAttribute("data-state", "changed");
+    expect(within(state).getByRole("link", { name: "See what changed" })).toHaveAttribute("href", "/c/acme/f/generated-genius-ai/plan?changes=accepted");
+  });
+
+  it("shows the first sentence of the reason on the block, and the whole reason in the history", async () => {
+    renderPage(planRoutes({ revisions: [...start().slice(0, 2), revisionOf(3, { summary: "Answer the hook by 8 seconds. WORKPR-221 left the card at Drafted." })] }).routes);
+    await waitFor(() => expect(screen.getByTestId("plan-last-revision")).toHaveTextContent(/Reason: Answer the hook by 8 seconds\.$/));
   });
 
   it("says the lead revises the plan after the person asked for a change", async () => {
@@ -187,6 +196,22 @@ describe("PlanPage", () => {
     return calls;
   };
   const historyRow = async (n: number) => (await within(await screen.findByTestId("plan-history")).findByText(`Revision ${n}`)).closest("li") as HTMLElement;
+
+  it("opens every change since the accepted revision when the link asks for it", async () => {
+    globalThis.__hosTestSearch = "changes=accepted";
+    try {
+      renderPlan({ plan: { acceptedRevisionNumber: 2 } });
+      const since = await screen.findByTestId("plan-since-accepted");
+      expect(within(since).getByRole("heading", { name: "What changed since you accepted revision 2" })).toBeInTheDocument();
+      const diff = await within(since).findByTestId("plan-since-diff");
+      expect(within(diff).getByText("3.").tagName).toBe("INS");
+      expect(within(diff).getByText("2.").tagName).toBe("DEL");
+      fireEvent.click(screen.getByRole("button", { name: "Hide the changes" }));
+      expect(screen.queryByTestId("plan-since-accepted")).toBeNull();
+    } finally {
+      globalThis.__hosTestSearch = undefined;
+    }
+  });
 
   it("renders every section under its heading, and the state", async () => {
     renderPlan();
