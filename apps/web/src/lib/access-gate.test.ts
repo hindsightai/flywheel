@@ -12,12 +12,17 @@ describe("the web app's access gate", () => {
   it("sets the cookie from the link and removes the token from the address", async () => {
     const res = (await accessGateResponse(new Request(`https://hos.test/en/tasks?view=mine&token=${TOKEN}`), TOKEN))!;
     expect(res.status).toBe(303);
-    expect(res.headers.get("location")).toBe("/en/tasks?view=mine");
+    expect(res.headers.get("location")).toBe("https://hos.test/en/tasks?view=mine");
     const cookie = res.headers.get("set-cookie")!;
     expect(cookie).toContain(`${ACCESS_COOKIE}=${await accessCookieValue(TOKEN)}`);
     expect(cookie).toContain("HttpOnly");
     expect(cookie).toContain("Secure");
     expect(cookie).not.toContain(TOKEN);
+  });
+
+  it("sends the browser back to the address it used, behind a proxy", async () => {
+    const request = new Request(`http://127.0.0.1:3200/?token=${TOKEN}`, { headers: { host: "hos.example.com", "x-forwarded-proto": "https" } });
+    expect((await accessGateResponse(request, TOKEN))!.headers.get("location")).toBe("https://hos.example.com/");
   });
 
   it("lets a page load with the cookie", async () => {

@@ -15,8 +15,10 @@ export async function accessGateResponse(request: Request, token: string | undef
     if (!sameString(given.trim(), token)) return askForToken(url, true);
     const secure = request.headers.get("x-forwarded-proto") === "https" || url.protocol === "https:";
     const cookie = [`${ACCESS_COOKIE}=${await accessCookieValue(token)}`, "Path=/", `Max-Age=${ACCESS_COOKIE_MAX_AGE}`, "HttpOnly", "SameSite=Lax", ...(secure ? ["Secure"] : [])].join("; ");
-    // A relative address: behind a proxy, the address Next sees is not the one the browser used.
-    return new Response(null, { status: 303, headers: { location: `${url.pathname}${url.search}`, "set-cookie": cookie, "cache-control": "no-store" } });
+    // Next accepts only an absolute address here. Behind a proxy, the browser's host and scheme are in the forwarded headers.
+    const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? url.host;
+    const location = `${secure ? "https" : url.protocol.replace(/:$/, "")}://${host}${url.pathname}${url.search}`;
+    return new Response(null, { status: 303, headers: { location, "set-cookie": cookie, "cache-control": "no-store" } });
   }
   if (await carriesAccess(token, { cookie: request.headers.get("cookie"), header: null })) return null;
   return askForToken(url, false);
