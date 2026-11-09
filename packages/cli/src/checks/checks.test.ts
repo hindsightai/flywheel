@@ -1,5 +1,6 @@
 import { after, test } from "node:test";
-import { rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
@@ -79,6 +80,23 @@ test("a managed memory service with no model signed in and no key warns with the
   const memoryModel = (await runChecks(context({ healthy: async () => true }))).find((r) => r.name === "Memory model")!;
   assert.equal(memoryModel.status, "warn");
   assert.match(memoryModel.fix!, /HINDSIGHT_API_LLM_API_KEY/);
+});
+
+test("a memory service run through uvx names where its data is, and warns when the directory is missing", async () => {
+  writeConfig(paths, defaultConfig("default"));
+  const userHome = join(home, "doctor-user");
+  const memoryData = (results: Awaited<ReturnType<typeof runChecks>>) => results.find((r) => r.name === "Memory data");
+  const missing = memoryData(await runChecks(context({ env: { HOME: userHome } })))!;
+  assert.equal(missing.status, "warn");
+  assert.match(missing.message, /\.pg0\/instances\/hindsight-os-default/);
+  assert.match(missing.fix!, /update/);
+
+  mkdirSync(join(userHome, ".pg0", "instances", "hindsight-os-default", "data"), { recursive: true });
+  assert.equal(memoryData(await runChecks(context({ env: { HOME: userHome } })))?.status, "pass");
+
+  // A container keeps the data in its own volume, so there is no directory to look for.
+  writeConfig(paths, { ...defaultConfig("default"), hindsight: { ...defaultConfig("default").hindsight, runner: "docker" } });
+  assert.equal(memoryData(await runChecks(context({ env: { HOME: userHome } }))), undefined);
 });
 
 test("a machine with no signed-in coding agent fails with the one thing to install", async () => {

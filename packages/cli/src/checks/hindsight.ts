@@ -1,6 +1,8 @@
 import { existsSync } from "node:fs";
+import { join } from "node:path";
 import type { DetectedHarnessKind } from "@hindsight-os/shared";
 import { hindsightUrl, readEnvFile, type HindsightLlmProvider } from "../config";
+import { memoryDataDir } from "../instance-backup";
 import { SIGN_IN, startCommand } from "./shared";
 import type { Check, CheckResult, CheckState } from "./types";
 
@@ -36,8 +38,23 @@ async function memoryModel(ctx: Parameters<Check>[0], state: CheckState): Promis
   return result("warn", NO_MODEL, `Sign in to Claude Code or Codex and run \`hindsight-os onboard\` again, or set ${KEY} in ${ctx.paths.envFile}`);
 }
 
-/** Whether the memory service answers, and whether it has a model to think with. Two findings, two lines. */
-export const hindsightCheck: Check = async (ctx, state) => {
+/**
+ * Where pg0 keeps the memory service's data, for a service that runs on this machine through uvx or a checkout.
+ * `update` backs that directory up, so a missing one means the backup has no memory data in it.
+ */
+function memoryData(ctx: Parameters<Check>[0], state: CheckState): CheckResult[] {
+  const config = state.config;
+  const userHome = ctx.env.HOME;
+  if (!config || config.hindsight.mode !== "managed" || config.hindsight.runner === "docker" || !userHome) return [];
+  const dir = memoryDataDir(config, userHome);
+  if (existsSync(join(dir, "data"))) return [{ name: "Memory data", status: "pass", message: `Kept in ${dir}` }];
+  return [{ name: "Memory data", status: "warn", message: `There is no memory data in ${dir}`, fix: "Start Hindsight OS once. The memory service makes the directory on its first start. Until then, `update` backs up no memory data" }];
+}
+
+/** Whether the memory service answers, whether it has a model to think with, and where its data is. */
+export const hindsightCheck: Check = async (ctx, state) => [...(await memoryService(ctx, state)), ...memoryData(ctx, state)];
+
+const memoryService: Check = async (ctx, state) => {
   const config = state.config;
   if (!config) return [];
   if (config.hindsight.mode === "fake") {
