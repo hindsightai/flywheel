@@ -3797,10 +3797,10 @@
     "loading": "Loading the rules.",
     "none": "No rule here yet.",
     "everyTeam": "Every team",
-    "note": "The server holds a rule when it sees the act. It sees a deliverable that goes out and a call to a connector tool. The agents check every other rule, and each review checks that they did. A rule wins over the plan.",
+    "note": "Hindsight OS stops an act itself when it can see it: a deliverable that goes out, and a call to a connected tool. The agents check every other rule, and each review checks that they did. A rule wins over the plan.",
     "proposed": "Proposed",
-    "serverHolds": "The server holds this",
-    "agentsCheck": "Checked by the agents and by review",
+    "serverHolds": "Hindsight OS stops it until you approve",
+    "agentsCheck": "The agents check this",
     "change": "Change",
     "remove": "Remove",
     "accept": "Accept",
@@ -3850,7 +3850,16 @@
     },
     "fromOrganization": "{count, plural, one {1 rule from the organization also holds here} other {# rules from the organization also hold here}}",
     "changeInOrganization": "Change in organization settings",
-    "titleOrganization": "Rules for every team"
+    "titleOrganization": "Rules for every team",
+    "decline": "Decline",
+    "declineLabel": "Decline the rule: {rule}",
+    "removeAsk": "Remove this rule? The agents stop checking it.",
+    "keep": "Keep it",
+    "changeLabel": "Change the rule: {rule}",
+    "removeLabel": "Remove the rule: {rule}",
+    "historyLabel": "History of the rule: {rule}",
+    "waitingTitle": "{count, plural, one {1 waits on you} other {# wait on you}}",
+    "standardGuardrails": "{count, plural, one {1 standard guardrail} other {# standard guardrails}}"
   },
   "plan": {
     "title": "The plan",
@@ -3865,9 +3874,9 @@
     "openRequest": "Open the request",
     "changeAsked": "You asked for a change. The team lead revises the plan.",
     "accepted": "Accepted on {date}.",
-    "acceptedRevision": "Revision {n} accepted on {date}.",
+    "changedSinceAccepted": "{count, plural, one {Changed 1 time} other {Changed # times}} since you accepted it on {date}.",
     "notAccepted": "Nobody accepted it yet.",
-    "lastRevision": "Revision {n} by {author}, {time}.",
+    "lastChange": "Last change {time}, by {author}.",
     "read": "Read the plan",
     "currentPlan": "Current plan",
     "whyChanged": "Why the plan changed",
@@ -4409,10 +4418,9 @@
     "sectionsLabel": "Settings sections",
     "sections": {
       "general": "General",
-      "members": "Agents",
       "functions": "Business functions",
       "rules": "Rules",
-      "plan": "Plans",
+      "plans": "Plans",
       "routines": "Routines",
       "tools": "Tools and delivery",
       "spend": "Spend",
@@ -4450,6 +4458,18 @@
     "openConnectors": "Open Connectors",
     "noTeam": "No team here",
     "noTeamDetail": "This team does not exist, or it was deleted.",
-    "includedInPlan": "Included in your plan"
+    "includedInPlan": "Included in your plan",
+    "pageTitles": {
+      "general": "General · Team settings",
+      "functions": "Business functions · Team settings",
+      "rules": "Rules · Team settings",
+      "plans": "Plans · Team settings",
+      "routines": "Routines · Team settings",
+      "tools": "Tools and delivery · Team settings",
+      "spend": "Spend · Team settings",
+      "delete": "Delete · Team settings"
+    },
+    "agentsElsewhere": "Hire, move and retire the team's agents on its Agents page.",
+    "openAgents": "Open Agents"
   }
 }

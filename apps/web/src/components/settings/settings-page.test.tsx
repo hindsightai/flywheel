@@ -32,7 +32,7 @@ describe("SettingsPage", () => {
     renderWithProviders(<SettingsPage />, { company: company() });
     expect(screen.queryByTestId("memory-card")).toBeNull();
     expect(screen.queryByRole("slider")).toBeNull();
-    expect(screen.queryByText(/hos-acme|Hindsight|bank|Disposition|Skepticism/)).toBeNull();
+    expect(screen.queryByText(/hos-acme|Hindsight(?! OS)|bank|Disposition|Skepticism/)).toBeNull();
     expect(calls.some((c) => c.url.endsWith("/memory") || c.url.endsWith("/health"))).toBe(false);
   });
 

@@ -4,7 +4,7 @@ import { explainHoldInstruction, heldRequestFacts, heldRequestTitle, isCodeArgum
 const WORKPR_46 = {
   call: { agentId: "01a1a448-0497-7063-8351-167be2b48c91", ruleAct: "delete_outside", scopeKey: "function:01a1a448-0516-758d-9454-2bd1c5180434", versionHash: "64865f2e", connectionId: "01a1a943-92dd-7797-9c54-c5a1b76ddbaf", invocationId: "01a1b0f2-b0ad-76b8-86f5-3c1b560dd5ee", catalogEntryId: "01a1a943-9719-7342-be2f-5814a9c30a2a", ruleChangedDecision: true },
   title: "Approve Composio remote workbench for Marketing team",
-  detail: "The rule says: Ask me before you delete or overwrite anything outside Hotsauce.",
+  detail: "The rule says: Ask me before you delete or overwrite anything outside Hindsight OS.",
   effect: { kind: "run_tool_call", toolActionRequestId: "01a1b0f2-b0d1-700f-bef2-a6fdfe291735" },
   ruleId: "01a1a448-0524-7658-b8ac-63d55a0d46c6",
   subject: {
@@ -33,7 +33,7 @@ describe("held request facts", () => {
       runsCode: true,
       reason: "Compare pages by clicks and read the window with the routine's exact page filter.",
       ruleAct: "delete_outside",
-      ruleText: "Ask me before you delete or overwrite anything outside Hotsauce.",
+      ruleText: "Ask me before you delete or overwrite anything outside Hindsight OS.",
       remembers: false,
     });
     expect(heldRequestTitle(facts!, "Editor")).toBe("Editor wants to run code in Composio");

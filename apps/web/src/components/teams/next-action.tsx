@@ -85,7 +85,7 @@ export function NextAction({
     row.kind === "request"
       ? waitingHref(slug, row.request)
       : row.rule.teamSlug
-        ? `/c/${slug}/teams/${row.rule.teamSlug}/settings#rules`
+        ? `/c/${slug}/teams/${row.rule.teamSlug}/settings/rules`
         : `/c/${slug}/teams`;
   const action = row.kind === "rule" ? t("nextDecide") : waitingAction(tw, row.request, workProduct);
   return (

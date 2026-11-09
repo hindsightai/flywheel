@@ -1,17 +1,9 @@
-import type { Metadata } from "next";
 import { setRequestLocale } from "next-intl/server";
-import { TeamSettings } from "@/components/teams/team-settings";
-import { pageTitle } from "@/lib/page-title";
+import { redirect } from "@/i18n/navigation";
 
-type Params = Promise<{ locale: string; slug: string; teamSlug: string }>;
-
-export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
-  const { locale } = await params;
-  return pageTitle(locale, "teams", "title");
-}
-
-export default async function Page({ params }: { params: Params }) {
-  const { locale, teamSlug } = await params;
+/** Team settings open on their first page. */
+export default async function Page({ params }: { params: Promise<{ locale: string; slug: string; teamSlug: string }> }) {
+  const { locale, slug, teamSlug } = await params;
   setRequestLocale(locale);
-  return <TeamSettings teamSlug={teamSlug} />;
+  redirect({ href: `/c/${slug}/teams/${teamSlug}/settings/general`, locale });
 }

@@ -80,6 +80,8 @@ export function TeamRail({
   }
 
   const settings = teamHref(slug, shown.team.slug, "settings");
+  // Each settings part is its own page under the settings address.
+  const inSettings = pathname === settings || pathname.startsWith(`${settings}/`);
 
   return (
     <div className="flex flex-col gap-0.5">
@@ -94,7 +96,7 @@ export function TeamRail({
       />
       {icon ? null : <TeamAgents slug={slug} work={shown} pathname={pathname} working={working} layout={layout} />}
       <RailSeparator />
-      <Link href={settings} aria-current={pathname === settings ? "page" : undefined} title={t("teamSettings")} className={navRowClass(pathname === settings, layout)}>
+      <Link href={settings} aria-current={inSettings ? "page" : undefined} title={t("teamSettings")} className={navRowClass(inSettings, layout)}>
         <Settings className="size-4 shrink-0" />
         {icon ? null : <span className={cn("min-w-0 flex-1 truncate", wideOnly(layout))}>{t("teamSettings")}</span>}
       </Link>

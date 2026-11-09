@@ -358,10 +358,10 @@ describe("BusinessFunctionPage", () => {
     const box = await screen.findByTestId("rules-here");
     const line = (text: string) => within(box).getByText(text).closest("li") as HTMLElement;
     expect(await within(box).findByText("Hold every video for my approval before it goes out.")).toBeInTheDocument();
-    expect(line("Hold every video for my approval before it goes out.")).toHaveTextContent("The server holds this");
-    expect(line("Ask me before you spend money or start a paid plan.")).toHaveTextContent("Checked by the agents and by review");
+    expect(line("Hold every video for my approval before it goes out.")).toHaveTextContent("Hindsight OS stops it until you approve");
+    expect(line("Ask me before you spend money or start a paid plan.")).toHaveTextContent("The agents check this");
     expect(line("Keep my own slot.")).toHaveTextContent("Proposed");
-    expect(within(box).getByRole("link", { name: "See the rules" })).toHaveAttribute("href", "/c/acme/teams/video-production/settings#rules");
+    expect(within(box).getByRole("link", { name: "See the rules" })).toHaveAttribute("href", "/c/acme/teams/video-production/settings/rules");
   });
 
   it("says when no rule applies here", async () => {

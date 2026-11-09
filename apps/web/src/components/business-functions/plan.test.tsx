@@ -149,7 +149,7 @@ describe("The plan on the business function page", () => {
     const block = await screen.findByTestId("plan-block");
     expect(await within(block).findByTestId("plan-summary")).toHaveTextContent("Grow the channel to 100,000 views a day.");
     expect(within(block).getByTestId("plan-state")).toHaveTextContent("Accepted on Oct 23, 2026.");
-    await waitFor(() => expect(within(block).getByTestId("plan-last-revision")).toHaveTextContent(/^Revision 3 by Casey Morgan, Oct 23, 2026.*Reason: Answer the hook by 8 seconds\.$/));
+    await waitFor(() => expect(within(block).getByTestId("plan-last-revision")).toHaveTextContent(/^Last change Oct 23, 2026.*, by Casey Morgan\. Reason: Answer the hook by 8 seconds\.$/));
     expect(within(block).getByRole("link", { name: "Read the plan" })).toHaveAttribute("href", "/c/acme/f/generated-genius-ai/plan");
     // The guide of 2026-11-02: the reason sits in its own box, and the revision number marks the plan.
     expect(within(block).getByTestId("plan-why")).toHaveTextContent("Why the plan changed");
@@ -170,7 +170,7 @@ describe("The plan on the business function page", () => {
 
   it("names the accepted revision when the lead revised the plan after it", async () => {
     renderPage(planRoutes({ plan: { acceptedRevisionNumber: 2 } }).routes);
-    expect(await screen.findByTestId("plan-state")).toHaveTextContent("Revision 2 accepted on Oct 23, 2026.");
+    expect(await screen.findByTestId("plan-state")).toHaveTextContent("Changed 1 time since you accepted it on Oct 23, 2026.");
   });
 
   it("says the lead revises the plan after the person asked for a change", async () => {
@@ -338,16 +338,16 @@ describe("The plan on the team pages", () => {
     expect(within(block).getByRole("link", { name: "Open the request" })).toHaveAttribute("href", `/c/acme/tasks/ACME-1?document=${planId}`);
   });
 
-  it("links the plan from team Settings, under the name Plan, with no second copy", async () => {
+  it("links the plan from the team's Plans settings page, with no second copy", async () => {
     mockFetch(withTeam(planRoutes().routes));
-    renderWithProviders(<TeamSettings teamSlug="video-production" />, { company: company() });
+    renderWithProviders(<TeamSettings teamSlug="video-production" section="plans" />, { company: company() });
     const block = await screen.findByTestId("team-plans");
     expect(within(block).getByText("The plan")).toBeInTheDocument();
     expect(await within(block).findByRole("link", { name: "Read the plan" })).toHaveAttribute("href", "/c/acme/f/generated-genius-ai/plan");
     expect(within(block).queryByTestId("plan-section")).toBeNull();
     expect(within(block).queryByTestId("plan-history")).toBeNull();
     expect(screen.queryByText("Mission")).toBeNull();
-    // The plan comes after the rules, as UX spec section 5.9 orders the blocks.
-    expect(screen.getByTestId("team-rules").compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Each settings part is its own page, so the rules are not on this one.
+    expect(screen.queryByTestId("team-rules")).toBeNull();
   });
 });

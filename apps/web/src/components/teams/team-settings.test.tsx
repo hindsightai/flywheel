@@ -7,29 +7,39 @@ import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { routine, team, teamRoutes } from "@/components/teams/test-fixtures";
 import { TeamSettings } from "./team-settings";
+import type { TeamSettingsPage } from "./team-settings-pages";
 
-const renderWith = (routines: ReturnType<typeof routine>[]) => {
+const renderWith = (routines: ReturnType<typeof routine>[], section: TeamSettingsPage = "routines") => {
   mockFetch([{ path: api("/me"), body: me() }, { path: api(`/companies/${ids.company}/routines`), body: { items: routines } }, ...teamRoutes({ routines })]);
-  return renderWithProviders(<TeamSettings teamSlug="video-production" />, { company: company() });
+  return renderWithProviders(<TeamSettings teamSlug="video-production" section={section} />, { company: company() });
 };
 
 describe("TeamSettings", () => {
-  it("shows the team's rules, its plans and its routines, under the team's name", async () => {
+  /** Each part of the settings is its own page. The menu links to each page and marks the one the person is on. */
+  it("shows one settings page at a time, under a menu that marks the current page", async () => {
     renderWith([routine()]);
-    expect(await screen.findByTestId("team-rules")).toBeInTheDocument();
-    expect(await screen.findByTestId("team-plans")).toBeInTheDocument();
-    // business-functions/plan.test.tsx draws the plan block on this page, with the routes a plan needs.
     expect(await screen.findByText("Daily start")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Routines" })).toBeInTheDocument();
-    // The page leads with the team: its name and lead, its agents, its functions, then a menu of every section.
-    expect(screen.getByRole("heading", { level: 1, name: "Video Production settings" })).toBeInTheDocument();
-    expect(within(screen.getByRole("navigation", { name: "Settings sections" })).getAllByRole("link").map((link) => link.textContent)).toEqual(["General", "Agents", "Business functions", "Rules", "Plans", "Routines", "Tools and delivery", "Spend", "Delete"]);
+    expect(screen.queryByTestId("team-rules")).toBeNull();
+    expect(screen.queryByTestId("team-plans")).toBeNull();
+    expect(screen.queryByTestId("delete-section")).toBeNull();
+    const menu = screen.getByRole("navigation", { name: "Settings sections" });
+    const links = within(menu).getAllByRole("link");
+    expect(links.map((link) => link.textContent)).toEqual(["General", "Business functions", "Rules", "Plans", "Routines", "Tools and delivery", "Spend", "Delete"]);
+    expect(links.map((link) => link.getAttribute("href"))).toEqual(["general", "functions", "rules", "plans", "routines", "tools", "spend", "delete"].map((page) => `/c/acme/teams/video-production/settings/${page}`));
+    expect(within(menu).getByRole("link", { current: "page" })).toHaveTextContent("Routines");
+    // One h1, the team's name. The crumbs say which settings page this is.
     const header = screen.getByTestId("page-header");
+    expect(screen.getByRole("heading", { level: 1, name: "Video Production" })).toBeInTheDocument();
     expect(within(header).getByRole("link", { name: "Video Production" })).toHaveAttribute("href", "/c/acme/teams/video-production");
-    expect(within(header).getByText("Settings")).toBeInTheDocument();
-    // The dashboard keeps the progress and what the team learned.
-    expect(screen.queryByTestId("team-progress")).toBeNull();
-    expect(screen.queryByTestId("team-learned")).toBeNull();
+    expect(within(header).getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/c/acme/teams/video-production/settings/general");
+    expect(within(header).getAllByText("Routines")).toHaveLength(1);
+  });
+
+  it("names the team and its lead on the General page, and sends the person to Agents for the agents", async () => {
+    renderWith([routine()], "general");
+    expect(await screen.findByLabelText("Team name")).toHaveValue("Video Production");
+    expect(screen.getByRole("link", { name: "Open Agents" })).toHaveAttribute("href", "/c/acme/teams/video-production/agents");
   });
 
   it("says how many of the team's routines missed their time, and links each routine to its page", async () => {
@@ -53,7 +63,7 @@ describe("TeamSettings", () => {
       { method: "PATCH", path: api(`/companies/${ids.company}/teams/${team().id}`), body: (patch: { name: string }) => team({ name: patch.name }) },
       ...teamRoutes({ routines: [routine()] }),
     ]);
-    renderWithProviders(<TeamSettings teamSlug="video-production" />, { company: company() });
+    renderWithProviders(<TeamSettings teamSlug="video-production" section="general" />, { company: company() });
     const field = await screen.findByLabelText("Team name");
     expect(field).toHaveValue("Video Production");
     const save = screen.getByRole("button", { name: "Rename the team" });
@@ -70,8 +80,8 @@ describe("TeamSettings", () => {
     expect(screen.queryByText(/missed (its|their) time/)).toBeNull();
   });
 
-  /** The delete plan of 2026-11-02, Task 7: the delete sits at the foot, and after it the page goes to Home. */
-  it("deletes the team from the foot of the page, goes to Home, and the team list no longer holds it", async () => {
+  /** The delete plan of 2026-11-02, Task 7: the delete has its own page, and after it the page goes to Home. */
+  it("deletes the team from its Delete page, goes to Home, and the team list no longer holds it", async () => {
     let deleted = false;
     const teamPath = api(`/companies/${ids.company}/teams/${team().id}`);
     const preview = { name: "Video Production", agents: 2, openTasks: 1, closedTasks: 0, routines: 1, measures: 3, rules: 0, documents: 0, memoryDocuments: 4, toolsToOrganization: [] };
@@ -90,10 +100,8 @@ describe("TeamSettings", () => {
       { path: api(`/companies/${ids.company}/teams`), body: () => ({ items: deleted ? [] : [team()] }) },
       ...teamRoutes({ routines: [routine()] }),
     ]);
-    const { client } = renderWithProviders(<TeamSettings teamSlug="video-production" />, { company: company() });
+    const { client } = renderWithProviders(<TeamSettings teamSlug="video-production" section="delete" />, { company: company() });
     const section = await screen.findByTestId("delete-section");
-    // The section is the last thing on the page.
-    expect(section.parentElement?.lastElementChild).toBe(section);
     await userEvent.click(within(section).getByRole("button", { name: "Delete this team" }));
     expect(await screen.findByText("4 memory documents are deleted, with what the team learned from them.")).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText("Type Video Production to confirm"), "Video Production");

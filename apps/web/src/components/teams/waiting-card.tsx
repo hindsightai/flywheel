@@ -187,7 +187,7 @@ export function WaitingRuleCard({
     ? label({ id: rule.agentId, name: rule.agentName })
     : null;
   const href = rule.teamSlug
-    ? `/c/${slug}/teams/${rule.teamSlug}/settings#rules`
+    ? `/c/${slug}/teams/${rule.teamSlug}/settings/rules`
     : `/c/${slug}/teams`;
   return (
     <article

@@ -272,7 +272,7 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
               ))}
             </ul>
             {team ? (
-              <Link href={`${teamHref(company.slug, team.team.slug, "settings")}#rules`} className="self-center text-[12px] font-medium text-primary hover:underline">
+              <Link href={teamHref(company.slug, team.team.slug, "settings/rules")} className="self-center text-[12px] font-medium text-primary hover:underline">
                 {ruleItems.length > RULES_ON_THE_PAGE ? t("showAllRules", { count: ruleItems.length }) : t("seeRules")}
               </Link>
             ) : null}

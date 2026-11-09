@@ -12,7 +12,8 @@
   --card-foreground: #0D1117;
   --popover: #FFFFFF;
   --popover-foreground: #0D1117;
-  --primary: #0074D9;
+  /* Was #0074D9: 4.3:1 against the page bg, so a 12px link failed AA. #0068C2 is 5.1:1 there and 5.6:1 on card white. */
+  --primary: #0068C2;
   --primary-foreground: #FFFFFF;
   --primary-gradient: linear-gradient(135deg, #0074d9 0%, #009296 100%);
   --secondary: #EDF0F6;

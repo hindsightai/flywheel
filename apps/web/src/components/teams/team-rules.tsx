@@ -39,6 +39,14 @@ export function settingWords(t: T, setting: RuleSetting | null): string[] {
   return words;
 }
 
+/** How many rules of these functions wait on the person: proposals and offers. The settings menu shows the count. */
+export function useWaitingRuleCount(functions: readonly BusinessFunction[]): number {
+  const company = useCompany();
+  const lists = useQueries({ queries: functions.map((fn) => rulesQuery(company.id, fn.id)) });
+  const all = uniqueById(lists.flatMap((list) => list.data?.items ?? []).filter((rule) => rule.businessFunctionId !== null));
+  return all.filter((rule) => rule.status === "proposed" || rule.offer).length;
+}
+
 /**
  * A team's rules, as UX spec section 5.9 block 1 and the mock (`steady-state.html#rules`) draw them, or the
  * organization's own rules, which hold for every team.
@@ -63,23 +71,26 @@ export function TeamRules({ functions, scope: where = "team" }: { functions: rea
   const organization = where === "organization";
   const shown = organization ? everyTeam : functions.flatMap(ofFunction);
   const proposed = shown.filter((rule) => rule.status === "proposed").length;
+  // What waits on the person comes first, apart from the rules in force: a rule an agent proposed, and an offer to
+  // hold less often. The offer sat at row 7 of 16, and an owner reading a list of guardrails scrolled past it.
+  const proposals = shown.filter((rule) => rule.status === "proposed");
+  const offers = shown.filter((rule) => rule.status !== "proposed" && rule.offer);
+  const inForce = (rules: readonly Rule[]) => rules.filter((rule) => rule.status !== "proposed");
   const errorMessage = useApiErrorMessage();
 
   return (
-    <section id="rules" className="flex scroll-mt-4 flex-col gap-3" data-testid="team-rules">
+    <section id="rules" className="flex scroll-mt-4 flex-col gap-4" data-testid="team-rules">
       <SectionLabel
         count={shown.length}
         action={
-          <span className="flex flex-wrap items-center gap-3">
-            <span className="text-muted-foreground">{t("summary", { rules: shown.length - proposed, proposed })}</span>
-            <Button size="sm" onClick={() => setAdding(true)} disabled={adding}>
-              {t("add")}
-            </Button>
-          </span>
+          <Button size="sm" onClick={() => setAdding(true)} disabled={adding}>
+            {t("add")}
+          </Button>
         }
       >
         {t(organization ? "titleOrganization" : "title")}
       </SectionLabel>
+      <p className="-mt-2 text-[12px] text-muted-foreground">{t("summary", { rules: shown.length - proposed, proposed })}</p>
 
       {adding ? <AddRuleForm functions={organization ? [] : functions} onDone={() => setAdding(false)} /> : null}
 
@@ -90,18 +101,25 @@ export function TeamRules({ functions, scope: where = "team" }: { functions: rea
         </p>
       ) : null}
 
+      {!isPending && !failed && (proposals.length > 0 || offers.length > 0) ? (
+        <div className="flex flex-col gap-2" data-testid="rules-waiting">
+          <h3 className="text-[13px] font-semibold text-foreground">{t("waitingTitle", { count: proposals.length + offers.length })}</h3>
+          <div className="rounded-lg border border-primary/30 bg-card px-4">
+            {proposals.map((rule) => (
+              <RuleRow key={rule.id} rule={rule} fn={functions.find((candidate) => candidate.id === rule.businessFunctionId) ?? null} />
+            ))}
+            {offers.map((rule) => (
+              <OfferRow key={rule.id} rule={rule} />
+            ))}
+          </div>
+        </div>
+      ) : null}
+
       {!isPending && !failed ? (
         organization ? (
-          <RuleList rules={everyTeam} functions={[]} />
-        ) : functions.length > 1 ? (
-          functions.map((fn) => (
-            <div key={fn.id} className="flex flex-col gap-2">
-              <h3 className="text-[13px] font-semibold text-foreground">{fn.name}</h3>
-              <RuleList rules={ofFunction(fn)} functions={functions} />
-            </div>
-          ))
+          <RuleList rules={inForce(everyTeam)} functions={[]} />
         ) : (
-          <RuleList rules={shown} functions={functions} />
+          functions.map((fn) => <FunctionRules key={fn.id} fn={fn} rules={inForce(ofFunction(fn))} functions={functions} />)
         )
       ) : null}
 
@@ -118,7 +136,7 @@ export function TeamRules({ functions, scope: where = "team" }: { functions: rea
         </div>
       ) : null}
 
-      <p className="text-[11px] text-muted-foreground">{t("note")}</p>
+      <p className="text-[12px] leading-[17px] text-muted-foreground">{t("note")}</p>
     </section>
   );
 }
@@ -126,6 +144,39 @@ export function TeamRules({ functions, scope: where = "team" }: { functions: rea
 function uniqueById(rules: Rule[]): Rule[] {
   const seen = new Set<string>();
   return rules.filter((rule) => (seen.has(rule.id) ? false : (seen.add(rule.id), true)));
+}
+
+/**
+ * One function's rules in force, every one of them shown: the rules written for this function first, then the
+ * standard guardrails every function starts with, as their own group. The guardrails repeat in each function, so the
+ * group says what they are instead of each row saying where it came from.
+ */
+function FunctionRules({ fn, rules, functions }: { fn: BusinessFunction; rules: readonly Rule[]; functions: readonly BusinessFunction[] }) {
+  const t = useTranslations("rules");
+  const guardrails = rules.filter((rule) => rule.source === "guardrail");
+  const own = rules.filter((rule) => rule.source !== "guardrail");
+  return (
+    <div className="flex flex-col gap-2" data-testid="function-rules">
+      <h3 className="text-[13px] font-semibold text-foreground">{fn.name}</h3>
+      <RuleList rules={own} functions={functions} />
+      {guardrails.length > 0 ? (
+        <>
+          <h4 className="mt-1 text-[12px] font-medium text-muted-foreground">{t("standardGuardrails", { count: guardrails.length })}</h4>
+          <RuleList rules={guardrails} functions={functions} />
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+/** A rule in force with an offer to hold less often: the rule, then the offer and its two answers. */
+function OfferRow({ rule }: { rule: Rule }) {
+  return (
+    <div data-testid="rule-offer-row" className="border-t border-border py-3 first:border-t-0">
+      <p className="text-[13.5px] font-semibold leading-snug text-foreground">{rule.text}</p>
+      {rule.offer ? <RuleOffer rule={rule} offer={rule.offer} /> : null}
+    </div>
+  );
 }
 
 function RuleList({ rules, functions }: { rules: readonly Rule[]; functions: readonly BusinessFunction[] }) {
@@ -164,8 +215,9 @@ function RuleRow({ rule, fn }: { rule: Rule; fn: BusinessFunction | null }) {
         : rule.source === "proposed"
           ? t("source.accepted", { date })
           : t("source.person", { date });
-  const applies = fn ? t("appliesTo", { name: fn.name }) : t("appliesToEveryTeam");
-  const details = [applies, ...settingWords(t, rule.setting)];
+  // A rule sits under its function's heading, or under the organization's, so the row does not repeat where it applies.
+  const details = settingWords(t, rule.setting);
+  const [confirming, setConfirming] = useState(false);
 
   return (
     <div data-testid="rule" className={cn("grid gap-x-4 gap-y-2 border-t border-border py-3 first:border-t-0 sm:grid-cols-[1fr_auto]", isProposal && "-mx-4 bg-primary/5 px-4")}>
@@ -180,13 +232,12 @@ function RuleRow({ rule, fn }: { rule: Rule; fn: BusinessFunction | null }) {
         ) : (
           <>
             <p className="text-[13.5px] font-semibold leading-snug text-foreground">{rule.text}</p>
-            <p className="mt-1 text-[11.5px] leading-normal text-muted-foreground">
+            <p className="mt-1 text-[12px] leading-[17px] text-muted-foreground">
               {source} {isProposal && rule.reason ? `${rule.reason} ` : null}
               {details.join(" ")}
             </p>
           </>
         )}
-        {rule.offer && !isProposal ? <RuleOffer rule={rule} offer={rule.offer} /> : null}
         {history ? <RuleHistory rule={rule} /> : null}
       </div>
       <div className="flex flex-row flex-wrap items-start gap-2 sm:flex-col sm:items-end">
@@ -195,26 +246,39 @@ function RuleRow({ rule, fn }: { rule: Rule; fn: BusinessFunction | null }) {
             <Button size="sm" onClick={() => accept.mutate(rule.id)} disabled={accept.isPending}>
               {t("accept")}
             </Button>
-            <Button size="sm" variant="outline" onClick={() => remove.mutate(rule.id)} disabled={remove.isPending}>
-              {t("remove")}
+            <Button size="sm" variant="outline" onClick={() => remove.mutate(rule.id)} disabled={remove.isPending} aria-label={t("declineLabel", { rule: rule.text })}>
+              {t("decline")}
             </Button>
           </div>
         ) : (
           <>
             <Badge variant={serverHolds(rule) ? "default" : "neutral"}>{serverHolds(rule) ? t("serverHolds") : t("agentsCheck")}</Badge>
-            <div className="flex gap-3 text-[12px]">
-              {changing ? null : (
-                <button type="button" className="text-primary hover:underline" onClick={() => setChanging(true)}>
-                  {t("change")}
+            {/* Removing a rule stops the agents checking it, so it asks once, on the row. It used to go at one click. */}
+            {confirming ? (
+              <div className="flex flex-wrap items-center justify-end gap-2" role="group" aria-label={t("removeAsk")}>
+                <span className="text-[12px] text-foreground">{t("removeAsk")}</span>
+                <Button size="sm" variant="outline" onClick={() => remove.mutate(rule.id)} disabled={remove.isPending}>
+                  {t("remove")}
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setConfirming(false)}>
+                  {t("keep")}
+                </Button>
+              </div>
+            ) : (
+              <div className="flex gap-3 text-[12px]">
+                {changing ? null : (
+                  <button type="button" className="text-primary hover:underline" onClick={() => setChanging(true)} aria-label={t("changeLabel", { rule: rule.text })}>
+                    {t("change")}
+                  </button>
+                )}
+                <button type="button" className="text-primary hover:underline" onClick={() => setConfirming(true)} aria-label={t("removeLabel", { rule: rule.text })}>
+                  {t("remove")}
                 </button>
-              )}
-              <button type="button" className="text-primary hover:underline" onClick={() => remove.mutate(rule.id)} disabled={remove.isPending}>
-                {t("remove")}
-              </button>
-              <button type="button" className="text-primary hover:underline" aria-expanded={history} onClick={() => setHistory((open) => !open)}>
-                {t("history")}
-              </button>
-            </div>
+                <button type="button" className="text-primary hover:underline" aria-expanded={history} onClick={() => setHistory((open) => !open)} aria-label={t("historyLabel", { rule: rule.text })}>
+                  {t("history")}
+                </button>
+              </div>
+            )}
           </>
         )}
       </div>
@@ -267,12 +331,12 @@ function RuleHistory({ rule }: { rule: Rule }) {
           <li key={row.id} className="flex items-start justify-between gap-3 border-t border-border py-2 first:border-t-0">
             <div className="min-w-0">
               <div className="text-[12.5px] text-foreground">{row.text}</div>
-              <div className="text-[11.5px] text-muted-foreground">
+              <div className="text-[12px] text-muted-foreground">
                 {row.status === "dropped" ? `${t("wasRemoved")} ` : null}
                 {row.reason ? t("reason", { reason: row.reason }) : t("noReason")}
               </div>
             </div>
-            <div className="shrink-0 text-right text-[11.5px] text-muted-foreground">
+            <div className="shrink-0 text-right text-[12px] text-muted-foreground">
               <b className="block font-semibold text-foreground">{actorLabel(row.createdBy) ?? t("anAgent")}</b>
               {formatDateTime(row.createdAt)}
             </div>
@@ -300,7 +364,13 @@ function ChangeRuleForm({ rule, onDone }: { rule: Rule; onDone: () => void }) {
       className="flex flex-col gap-2"
       onSubmit={(event) => {
         event.preventDefault();
-        change.mutate({ ruleId: rule.id, change: { text, reason: reason.trim() === "" ? null : reason } }, { onSuccess: onDone });
+        change.mutate(
+          {
+            ruleId: rule.id,
+            change: { text, reason: reason.trim() === "" ? null : reason },
+          },
+          { onSuccess: onDone },
+        );
       }}
     >
       <Label htmlFor={textId}>{t("ruleText")}</Label>
@@ -339,7 +409,14 @@ function AddRuleForm({ functions, onDone }: { functions: readonly BusinessFuncti
       className="flex flex-col gap-2 rounded-lg border border-border bg-card p-4"
       onSubmit={(event) => {
         event.preventDefault();
-        create.mutate({ text, businessFunctionId: scope === EVERY_TEAM ? null : scope, act: act === "" ? null : act }, { onSuccess: onDone });
+        create.mutate(
+          {
+            text,
+            businessFunctionId: scope === EVERY_TEAM ? null : scope,
+            act: act === "" ? null : act,
+          },
+          { onSuccess: onDone },
+        );
       }}
     >
       <Label htmlFor="new-rule-text">{t("ruleText")}</Label>

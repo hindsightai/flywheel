@@ -15,7 +15,7 @@ const CODE = 'import json\nfd = json.load(open("/mnt/files/mex/find.json"))\nres
 const WORKPR_46 = {
   call: { agentId: ids.writer, ruleAct: "delete_outside", scopeKey: "function:x", versionHash: "64865f2e", connectionId: ids.project, invocationId: ids.task2, catalogEntryId: ids.task3, ruleChangedDecision: true },
   title: "Approve Composio remote workbench for Marketing team",
-  detail: "The rule says: Ask me before you delete or overwrite anything outside Hotsauce.",
+  detail: "The rule says: Ask me before you delete or overwrite anything outside Hindsight OS.",
   effect: { kind: "run_tool_call", toolActionRequestId: ids.relation },
   ruleId: ids.relation,
   subject: {
@@ -49,7 +49,7 @@ describe("a held tool call", () => {
     expect(screen.queryByText(/Approve Composio remote workbench/u)).toBeNull();
     expect(await screen.findByText("Editor has not explained this request on the task yet.")).toBeInTheDocument();
     expect(screen.getByTestId("held-reason")).toHaveTextContent('With the call, Editor wrote: "Compare pages by clicks and read the window with the routine\'s exact page filter."');
-    expect(screen.getByTestId("held-why")).toHaveTextContent('Your rule: "Ask me before you delete or overwrite anything outside Hotsauce."');
+    expect(screen.getByTestId("held-why")).toHaveTextContent('Your rule: "Ask me before you delete or overwrite anything outside Hindsight OS."');
     expect(screen.getByTestId("held-why")).toHaveTextContent("This tool can run any code. Code can delete or overwrite data, so the rule holds every call of this tool.");
     expect(screen.getByTestId("held-answer")).toHaveTextContent("Approve: Editor runs this call one time, with the values below. The rule asks you again before the next call.");
     expect(screen.getByTestId("held-answer")).toHaveTextContent("Decline: the call does not run. Editor is told, and this task closes.");

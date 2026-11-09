@@ -109,8 +109,9 @@ export function PlanState({ plan }: { plan: BusinessFunctionPlan }) {
   if (plan.acceptedAt) {
     const older = plan.acceptedRevisionNumber !== null && current !== null && plan.acceptedRevisionNumber !== current;
     return (
-      <p data-testid="plan-state" data-state="accepted" className="text-[12.5px] text-success-text">
-        {older ? t("acceptedRevision", { n: plan.acceptedRevisionNumber!, date: formatDay(plan.acceptedAt) }) : t("accepted", { date: formatDay(plan.acceptedAt) })}
+      // The plan changed after the person accepted it, so the line is plain, not the green of a settled state.
+      <p data-testid="plan-state" data-state="accepted" className={older ? "text-[12.5px] text-muted-foreground" : "text-[12.5px] text-success-text"}>
+        {older ? t("changedSinceAccepted", { count: current! - plan.acceptedRevisionNumber!, date: formatDay(plan.acceptedAt) }) : t("accepted", { date: formatDay(plan.acceptedAt) })}
       </p>
     );
   }
@@ -121,7 +122,7 @@ export function PlanState({ plan }: { plan: BusinessFunctionPlan }) {
   );
 }
 
-/** The current revision in one line: its number, who wrote it and when, then its reason. */
+/** The last change in one line: when, who made it, then its reason. A revision number meant nothing to the person. */
 export function LastRevision({ plan }: { plan: BusinessFunctionPlan }) {
   const company = useCompany();
   const t = useTranslations("plan");
@@ -129,8 +130,8 @@ export function LastRevision({ plan }: { plan: BusinessFunctionPlan }) {
   const revision = plan.document?.currentRevision;
   if (!revision) return null;
   return (
-    <p data-testid="plan-last-revision" className="text-[11.5px] text-muted-foreground">
-      {t("lastRevision", { n: revision.revisionNumber, author: authorLabel(revision.author), time: formatDateTime(revision.createdAt) })}{" "}
+    <p data-testid="plan-last-revision" className="text-[12px] text-muted-foreground">
+      {t("lastChange", { author: authorLabel(revision.author), time: formatDateTime(revision.createdAt) })}{" "}
       {revision.summary ? t("reason", { reason: revision.summary }) : t("noReason")}
     </p>
   );

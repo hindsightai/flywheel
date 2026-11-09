@@ -66,7 +66,7 @@ describe("WaitingPage", () => {
 
   /** WORKPR-46: a held tool call reads from its payload. The task's name repeated the old title, so the row shows the agent's reason. */
   it("names a held tool call by who wants what, with the agent's reason as the second line", async () => {
-    const question = waitingQuestion({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f95", kind: "approve", reads: "action", title: "Approve Composio remote workbench for Marketing team", taskIdentifier: "WORKPR-46", taskTitle: "Approve Composio remote workbench for Marketing team", agentId: null, agentName: "Editor", held: { kind: "tool_call" as const, agentId: null, connectionName: "Composio", tool: "Composio remote workbench", riskLevel: "destructive" as const, runsCode: true, reason: "Compare pages by clicks and read the window with the routine's exact page filter.", ruleAct: "delete_outside" as const, ruleText: "Ask me before you delete or overwrite anything outside Hotsauce.", remembers: false } });
+    const question = waitingQuestion({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f95", kind: "approve", reads: "action", title: "Approve Composio remote workbench for Marketing team", taskIdentifier: "WORKPR-46", taskTitle: "Approve Composio remote workbench for Marketing team", agentId: null, agentName: "Editor", held: { kind: "tool_call" as const, agentId: null, connectionName: "Composio", tool: "Composio remote workbench", riskLevel: "destructive" as const, runsCode: true, reason: "Compare pages by clicks and read the window with the routine's exact page filter.", ruleAct: "delete_outside" as const, ruleText: "Ask me before you delete or overwrite anything outside Hindsight OS.", remembers: false } });
     mockFetch(routes({ groups: [waitingGroup({ questions: [question] })] }));
     renderWithProviders(<WaitingPage />, { company: company() });
     const row = await screen.findByTestId("waiting-card");
@@ -195,7 +195,7 @@ describe("WaitingPage", () => {
     expect(within(card).getByText("Never name a customer in a card.")).toBeInTheDocument();
     expect(within(card).getByText("The person said so in the setup answers.")).toBeInTheDocument();
     expect(within(card).getByText("Proposed rule")).toBeInTheDocument();
-    expect(within(card).getByRole("link", { name: /Accept or remove it/ })).toHaveAttribute("href", "/c/acme/teams/video-production/settings#rules");
+    expect(within(card).getByRole("link", { name: /Accept or remove it/ })).toHaveAttribute("href", "/c/acme/teams/video-production/settings/rules");
     expect(within(screen.getByRole("region", { name: "To answer" })).getByTestId("waiting-rule")).toBe(card);
     expect(screen.getByText("1 thing waits on you")).toBeInTheDocument();
   });

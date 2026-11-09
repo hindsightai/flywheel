@@ -16,7 +16,8 @@ export function TeamPlans({ functions }: { functions: readonly BusinessFunction[
   if (functions.length === 0) return null;
   return (
     <section id="plan" className="flex scroll-mt-4 flex-col gap-3" data-testid="team-plans">
-      <SectionLabel action={<span className="text-muted-foreground">{t("settingsNote")}</span>}>{t("title")}</SectionLabel>
+      <SectionLabel>{t("title")}</SectionLabel>
+      <p className="-mt-1 text-[12px] text-muted-foreground">{t("settingsNote")}</p>
       {functions.map((fn) => (
         <div key={fn.id} className="flex flex-col gap-2">
           {functions.length > 1 ? <h3 className="text-[13px] font-semibold text-foreground">{fn.name}</h3> : null}

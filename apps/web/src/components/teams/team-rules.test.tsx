@@ -106,14 +106,14 @@ const rowOf = async (text: string) => (await screen.findByText(text, { selector:
 describe("TeamRules", () => {
   it("lists the rules on the team settings page, each with where it came from", async () => {
     mockFetch([{ path: api("/me"), body: me() }, ...teamRoutes({ rules: [fromEntry, guardrail, fromPerson] })]);
-    renderWithProviders(<TeamSettings teamSlug="video-production" />, { company: company() });
+    renderWithProviders(<TeamSettings teamSlug="video-production" section="rules" />, { company: company() });
     const block = await screen.findByTestId("team-rules");
     expect(within(block).getByRole("heading", { name: "Rules" })).toBeInTheDocument();
     expect(await within(block).findByText("Never name a competing memory product in a post.")).toBeInTheDocument();
     // The team's own rules. The guardrail holds for every team, so it shows read-only, with a link to change it.
     expect(within(block).getByText(/2 rules\. Only you add, change or remove a rule\./)).toBeInTheDocument();
     const entry = await rowOf("Hold every video for my approval before it goes out.");
-    await waitFor(() => expect(entry).toHaveTextContent("From the catalog entry Run a YouTube channel, Oct 17, 2026. Applies to Generated Genius AI."));
+    await waitFor(() => expect(entry).toHaveTextContent("From the catalog entry Run a YouTube channel, Oct 17, 2026."));
     const organization = await within(block).findByTestId("organization-rules");
     expect(organization).toHaveTextContent("1 rule from the organization also holds here");
     expect(organization).toHaveTextContent("Ask me before you spend money or start a paid plan.");
@@ -124,9 +124,9 @@ describe("TeamRules", () => {
   it("says the server holds an act it holds, and that the agents check every other", async () => {
     const outsideWrite = rule({ id: ruleIds.earlier, text: "Ask me before any write to the CRM.", act: "outside_tool_write" });
     renderRules([fromEntry, guardrail, fromPerson, outsideWrite]);
-    expect(within(await rowOf("Hold every video for my approval before it goes out.")).getByText("The server holds this")).toBeInTheDocument();
-    expect(within(await rowOf("Ask me before any write to the CRM.")).getByText("The server holds this")).toBeInTheDocument();
-    expect(within(await rowOf("Never name a competing memory product in a post.")).getByText("Checked by the agents and by review")).toBeInTheDocument();
+    expect(within(await rowOf("Hold every video for my approval before it goes out.")).getByText("Hindsight OS stops it until you approve")).toBeInTheDocument();
+    expect(within(await rowOf("Ask me before any write to the CRM.")).getByText("Hindsight OS stops it until you approve")).toBeInTheDocument();
+    expect(within(await rowOf("Never name a competing memory product in a post.")).getByText("The agents check this")).toBeInTheDocument();
   });
 
   it("says a setting in words", async () => {
@@ -142,7 +142,7 @@ describe("TeamRules", () => {
     fireEvent.change(screen.getByLabelText("The rule"), { target: { value: "Never post on a Sunday." } });
     fireEvent.change(screen.getByLabelText("The act it holds"), { target: { value: "send_out_deliverable" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(await rowOf("Never post on a Sunday.")).toHaveTextContent("The server holds this");
+    expect(await rowOf("Never post on a Sunday.")).toHaveTextContent("Hindsight OS stops it until you approve");
     expect(calls.find((call) => call.method === "POST" && call.url === rulesUrl)?.body).toEqual({ text: "Never post on a Sunday.", businessFunctionId: functionIds.shorts, act: "send_out_deliverable" });
     expect(screen.queryByTestId("add-rule")).toBeNull();
   });
@@ -159,7 +159,7 @@ describe("TeamRules", () => {
     renderWithProviders(<TeamRules functions={[]} scope="organization" />, { company: company() });
     expect(await screen.findByRole("heading", { name: "Rules for every team" })).toBeInTheDocument();
     // The server does not see a payment, so the agents check it.
-    expect(within(await rowOf("Ask me before you spend money or start a paid plan.")).getByText("Checked by the agents and by review")).toBeInTheDocument();
+    expect(within(await rowOf("Ask me before you spend money or start a paid plan.")).getByText("The agents check this")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Add rule" }));
     fireEvent.change(screen.getByLabelText("The rule"), { target: { value: "Write in plain words." } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -174,12 +174,13 @@ describe("TeamRules", () => {
     expect(screen.queryByRole("heading", { name: "Every team" })).toBeNull();
     // Both function lists carry the rule for every team. It shows once, read-only, as the organization's.
     expect(await screen.findByTestId("organization-rules")).toHaveTextContent("Ask me before you spend money or start a paid plan.");
-    expect(await rowOf("Page me for every outage.")).toHaveTextContent("Applies to Keep the site up.");
+    // A rule sits under the name of its own function.
+    expect((await rowOf("Page me for every outage.")).closest("[data-testid='function-rules']")).toHaveTextContent(/^Keep the site up/);
   });
 
   it("changes a rule, and the list shows the new sentence", async () => {
     const calls = renderRules([fromPerson]);
-    fireEvent.click(within(await rowOf("Never name a competing memory product in a post.")).getByRole("button", { name: "Change" }));
+    fireEvent.click(within(await rowOf("Never name a competing memory product in a post.")).getByRole("button", { name: /^Change the rule/ }));
     fireEvent.change(screen.getByLabelText("The rule"), { target: { value: "Never name a competing product in a post." } });
     fireEvent.change(screen.getByLabelText("Why you change it"), { target: { value: "It covers more than memory." } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -190,7 +191,7 @@ describe("TeamRules", () => {
 
   it("shows the server's sentence when a change changes nothing", async () => {
     renderRules([fromPerson], [businessFunction()], [{ method: "PATCH", path: ruleUrl(ruleIds.person), status: 400, body: apiError("validation_failed", "Change at least one part of the rule.") }]);
-    fireEvent.click(within(await rowOf("Never name a competing memory product in a post.")).getByRole("button", { name: "Change" }));
+    fireEvent.click(within(await rowOf("Never name a competing memory product in a post.")).getByRole("button", { name: /^Change the rule/ }));
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Change at least one part of the rule.");
     // The form stays open, so the person can fix it.
@@ -199,28 +200,46 @@ describe("TeamRules", () => {
 
   it("removes a rule through the drop route, and the list no longer shows it", async () => {
     const calls = renderRules([fromPerson, fromEntry]);
-    fireEvent.click(within(await rowOf("Never name a competing memory product in a post.")).getByRole("button", { name: "Remove" }));
+    const row = await rowOf("Never name a competing memory product in a post.");
+    fireEvent.click(within(row).getByRole("button", { name: "Remove the rule: Never name a competing memory product in a post." }));
+    // It asks once, on the row. Nothing is sent before the person says yes.
+    expect(calls.some((call) => call.method === "POST")).toBe(false);
+    fireEvent.click(within(within(row).getByRole("group", { name: "Remove this rule? The agents stop checking it." })).getByRole("button", { name: "Remove" }));
     await waitFor(() => expect(screen.queryByText("Never name a competing memory product in a post.")).toBeNull());
     expect(calls.some((call) => call.method === "POST" && call.url === ruleUrl(ruleIds.person, "/drop"))).toBe(true);
     expect(screen.getByText("Hold every video for my approval before it goes out.")).toBeInTheDocument();
   });
 
-  it("shows a proposal with its agent and reason, and Accept and Remove", async () => {
+  it("shows a proposal with its agent and reason, and Accept and Decline", async () => {
     const calls = renderRules([fromPerson, proposal]);
     const row = await rowOf("When two functions want the same slot, my own function keeps it.");
     expect(within(row).getByText("Proposed")).toBeInTheDocument();
     await waitFor(() => expect(row).toHaveTextContent("Proposed by Casey Morgan, Oct 27, 2026. DevRel missed the 21 and 26 October slots while its requests waited."));
-    expect(within(row).getByRole("button", { name: "Remove" })).toBeInTheDocument();
-    expect(within(row).queryByRole("button", { name: "Change" })).toBeNull();
+    expect(within(row).getByRole("button", { name: "Decline the rule: When two functions want the same slot, my own function keeps it." })).toHaveTextContent("Decline");
+    expect(within(row).queryByRole("button", { name: /^Change the rule/ })).toBeNull();
     fireEvent.click(within(row).getByRole("button", { name: "Accept" }));
     await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url === ruleUrl(ruleIds.proposal, "/accept"))).toBe(true));
     // The accepted rule is a new row. It is active, so it shows no Proposed badge.
     await waitFor(() => expect(within(screen.getByText("When two functions want the same slot, my own function keeps it.").closest("[data-testid='rule']") as HTMLElement).queryByText("Proposed")).toBeNull());
   });
 
-  it("removes a proposal through the drop route", async () => {
+  /** The person comes to see the rules. A proposal waits on them, so it leads, apart from the rules in force. */
+  it("puts what waits on the person first, then each function's own rules, then its standard guardrails", async () => {
+    const standard = rule({ id: ruleIds.earlier, source: "guardrail", text: "Ask me before you delete or overwrite anything outside Hindsight OS.", act: "delete_outside" });
+    renderRules([fromPerson, standard, proposal]);
+    const waiting = await screen.findByTestId("rules-waiting");
+    expect(within(waiting).getByRole("heading", { name: "1 waits on you" })).toBeInTheDocument();
+    expect(within(waiting).getByText("When two functions want the same slot, my own function keeps it.")).toBeInTheDocument();
+    const fn = screen.getByTestId("function-rules");
+    expect(within(fn).queryByText("When two functions want the same slot, my own function keeps it.")).toBeNull();
+    const heading = within(fn).getByRole("heading", { name: "1 standard guardrail" });
+    expect((await rowOf("Never name a competing memory product in a post.")).compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(heading.compareDocumentPosition(await rowOf("Ask me before you delete or overwrite anything outside Hindsight OS.")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("declines a proposal through the drop route", async () => {
     const calls = renderRules([proposal]);
-    fireEvent.click(within(await rowOf("When two functions want the same slot, my own function keeps it.")).getByRole("button", { name: "Remove" }));
+    fireEvent.click(within(await rowOf("When two functions want the same slot, my own function keeps it.")).getByRole("button", { name: /^Decline the rule/ }));
     await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url === ruleUrl(ruleIds.proposal, "/drop"))).toBe(true));
   });
 
@@ -228,7 +247,7 @@ describe("TeamRules", () => {
     const earlier = rule({ id: ruleIds.earlier, text: "Never name a competitor.", reason: null, retiredAt: "2026-10-24T09:00:00.000Z", createdAt: "2026-10-20T18:30:00.000Z" });
     const current = rule({ text: "Never name a competing memory product in a post.", reason: "You sent back the first pilot board post.", replacesRuleId: ruleIds.earlier, createdAt: "2026-10-24T09:00:00.000Z" });
     renderRules([current], [businessFunction()], [{ path: ruleUrl(ruleIds.person, "/history"), body: { items: [earlier, current] } }]);
-    fireEvent.click(within(await rowOf("Never name a competing memory product in a post.")).getByRole("button", { name: "History" }));
+    fireEvent.click(within(await rowOf("Never name a competing memory product in a post.")).getByRole("button", { name: /^History of the rule/ }));
     const history = await screen.findByTestId("rule-history");
     const row = (await within(history).findByText("Never name a competitor.")).closest("li") as HTMLElement;
     expect(row).toHaveTextContent("No reason given.");
@@ -241,7 +260,7 @@ describe("TeamRules", () => {
   it("names the reason a version was written", async () => {
     const earlier = rule({ id: ruleIds.earlier, text: "First text.", reason: "The catalog entry wrote it.", createdBy: { kind: "agent", id: ids.cmo } });
     renderRules([fromPerson], [businessFunction()], [{ path: ruleUrl(ruleIds.person, "/history"), body: { items: [earlier, fromPerson] } }]);
-    fireEvent.click(within(await rowOf("Never name a competing memory product in a post.")).getByRole("button", { name: "History" }));
+    fireEvent.click(within(await rowOf("Never name a competing memory product in a post.")).getByRole("button", { name: /^History of the rule/ }));
     const row = (await screen.findByText("First text.")).closest("li") as HTMLElement;
     expect(row).toHaveTextContent("Reason: The catalog entry wrote it.");
     await waitFor(() => expect(row).toHaveTextContent("Casey Morgan"));
