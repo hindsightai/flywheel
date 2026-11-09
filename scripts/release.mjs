@@ -6,9 +6,10 @@
  *
  * It refuses a dirty tree. It reads the release notes of the new version from packages/cli/RELEASE_NOTES.md, and
  * refuses when that file has no section for it. It writes `version` and `releaseNotes` into packages/cli/package.json,
- * so `npm view` shows the notes before a download. It writes `hindsightOs.contract: true` when a migration added since
- * the last release has a `-- contract:` first line, so `rollback --keep-data` refuses that release. It commits, tags
- * `v<version>`, and prints the push command.
+ * so `npm view` shows the notes before a download. It writes `hindsightOs.contractSince`: the newest release whose
+ * migrations contract the schema. A migration added since the last release with a `-- contract:` first line makes it
+ * this release. Otherwise the value of the previous release stays. `rollback --keep-data` refuses to go back to a
+ * version older than it. It commits, tags `v<version>`, and prints the push command.
  */
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -60,46 +61,55 @@ export function notesFor(file, version) {
 }
 
 /**
- * The text of package.json with the new version and notes. `contract` sets `hindsightOs.contract`, and a release that
- * does not contract the schema removes it. Every other line stays as it was.
+ * The text of package.json with the new version and notes. `contractSince` sets `hindsightOs.contractSince`, and null
+ * removes it. Every other line stays as it was.
  */
-export function withRelease(text, version, notes, { contract = false } = {}) {
+export function withRelease(text, version, notes, { contractSince = null } = {}) {
   const versionLine = /^( *)"version": "[^"]*",\n/m;
   const indent = versionLine.exec(text)?.[1];
   if (indent === undefined) throw new Error('package.json has no "version" line');
-  const withoutNotes = withContract(text.replace(/^ *"releaseNotes": .*\n/m, ""), contract);
+  const withoutNotes = withContractSince(text.replace(/^ *"releaseNotes": .*\n/m, ""), contractSince);
   const result = withoutNotes.replace(versionLine, `${indent}"version": ${JSON.stringify(version)},\n${indent}"releaseNotes": ${JSON.stringify(notes)},\n`);
   const parsed = JSON.parse(result);
   if (parsed.version !== version) throw new Error(`package.json would hold version ${parsed.version}, not ${version}. Check its "version" line.`);
   if (JSON.stringify(parsed.releaseNotes) !== JSON.stringify(notes)) throw new Error("package.json would not hold the release notes. Check its \"releaseNotes\" line.");
-  if ((parsed.hindsightOs?.contract === true) !== contract) throw new Error(`package.json would ${contract ? "not hold" : "hold"} hindsightOs.contract. Check its "hindsightOs" line.`);
+  if ((parsed.hindsightOs?.contractSince ?? null) !== contractSince) throw new Error(`package.json would not hold hindsightOs.contractSince ${contractSince}. Check its "hindsightOs" line.`);
   return result;
 }
 
-/** Sets or removes `contract` in the one-line `hindsightOs` object. The object keeps its order and its one line. */
-function withContract(text, contract) {
+/** Sets or removes `contractSince` in the one-line `hindsightOs` object. The object keeps its order and its one line. */
+function withContractSince(text, contractSince) {
   const line = /^( *)"hindsightOs": (\{.*\})(,?)$/m;
   const m = line.exec(text);
   if (!m) {
-    if (contract) throw new Error('package.json has no "hindsightOs" line, so the release cannot record that it contracts the schema');
+    if (contractSince) throw new Error('package.json has no "hindsightOs" line, so the release cannot record the last change to the schema');
     return text;
   }
-  const { contract: _old, ...rest } = JSON.parse(m[2]);
-  const field = contract ? { ...rest, contract: true } : rest;
+  const { contractSince: _old, ...rest } = JSON.parse(m[2]);
+  const field = contractSince ? { ...rest, contractSince } : rest;
   const inline = `{ ${Object.entries(field).map(([key, value]) => `${JSON.stringify(key)}: ${JSON.stringify(value)}`).join(", ")} }`;
   return text.replace(line, `${m[1]}"hindsightOs": ${inline}${m[3]}`);
 }
 
 /**
- * The migration files added since the last release that is not a pre-release. A person on the latest channel rolls
- * back to that release, and a person on the next channel to a version after it. Counting from it catches a contract
- * in any pre-release between. With no release yet, every migration counts. `git` runs a git command and returns its
+ * The newest release whose migrations contract the schema: this one when `contracts`, else the value in the previous
+ * release's package.json. Null when no release ever did.
+ */
+export function contractSinceFor(previousPackage, version, contracts) {
+  if (contracts) return version;
+  const since = previousPackage?.hindsightOs?.contractSince;
+  return typeof since === "string" && since ? since : null;
+}
+
+/**
+ * The migration files added since the last release. `contractSinceFor` carries an older change forward, so the last
+ * tag of any kind is enough. With no release yet, every migration counts. `git` runs a git command and returns its
  * output.
  */
 export function addedMigrations(git) {
   let tag = null;
   try {
-    tag = git(["describe", "--tags", "--abbrev=0", "--match", "v*", "--exclude", "v*-next.*"]).trim() || null;
+    tag = git(["describe", "--tags", "--abbrev=0", "--match", "v*"]).trim() || null;
   } catch {
     tag = null;
   }
@@ -163,8 +173,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     process.exit(1);
   }
   const contracting = contractingMigrations(addedMigrations(git), (path) => readFileSync(join(root, path), "utf8"));
-  if (contracting.length > 0) console.log(`${version} contracts the schema in ${contracting.join(", ")}. \`hindsight-os rollback --keep-data\` refuses to go back from it.`);
-  writeFileSync(packageFile, withRelease(readFileSync(packageFile, "utf8"), version, notes, { contract: contracting.length > 0 }));
+  if (contracting.length > 0) console.log(`${version} contracts the schema in ${contracting.join(", ")}. \`hindsight-os rollback --keep-data\` refuses to go back from it to an older version.`);
+  const packageText = readFileSync(packageFile, "utf8");
+  const contractSince = contractSinceFor(JSON.parse(packageText), version, contracting.length > 0);
+  writeFileSync(packageFile, withRelease(packageText, version, notes, { contractSince }));
   git(["add", packageFile]);
   git(["commit", "-m", `release: v${version}`]);
   git(["tag", "-a", `v${version}`, "-m", `v${version}`]);

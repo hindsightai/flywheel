@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { addedMigrations, assertNewTag, contractingMigrations, nextVersion, notesFor, withRelease } from "./release.mjs";
+import { addedMigrations, assertNewTag, contractingMigrations, contractSinceFor, nextVersion, notesFor, withRelease } from "./release.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "hos-release-"));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -102,20 +102,30 @@ test("assertNewTag refuses a version whose tag exists", () => {
 
 const withMemory = '{\n  "name": "@vectorize-io/hindsight-os",\n  "version": "0.2.0",\n  "hindsightOs": { "memoryPackage": "hindsight-api==1.2.0", "memoryImage": "ghcr.io/vectorize-io/hindsight:1.2.0" },\n  "files": ["dist"]\n}\n';
 
-test("withRelease writes hindsightOs.contract when the release contracts the schema, and keeps the memory service", () => {
-  const contracted = withRelease(withMemory, "0.3.0", ["One change."], { contract: true });
-  assert.deepEqual(JSON.parse(contracted).hindsightOs, { memoryPackage: "hindsight-api==1.2.0", memoryImage: "ghcr.io/vectorize-io/hindsight:1.2.0", contract: true });
+test("withRelease writes hindsightOs.contractSince, and keeps the memory service", () => {
+  const contracted = withRelease(withMemory, "0.3.0", ["One change."], { contractSince: "0.3.0" });
+  assert.deepEqual(JSON.parse(contracted).hindsightOs, { memoryPackage: "hindsight-api==1.2.0", memoryImage: "ghcr.io/vectorize-io/hindsight:1.2.0", contractSince: "0.3.0" });
   assert.match(contracted, /\n {2}"files": \["dist"\]\n/, "every other line stays as it was");
-  assert.equal(contracted.split("\n").length, withMemory.split("\n").length + 1, "the notes add one line, and the contract adds none");
+  assert.equal(contracted.split("\n").length, withMemory.split("\n").length + 1, "the notes add one line, and contractSince adds none");
 
-  // The next release does not contract the schema, so the field goes.
-  const next = withRelease(contracted, "0.3.1", ["Another change."], { contract: false });
-  assert.deepEqual(JSON.parse(next).hindsightOs, { memoryPackage: "hindsight-api==1.2.0", memoryImage: "ghcr.io/vectorize-io/hindsight:1.2.0" });
-  assert.equal(withRelease(withMemory, "0.3.0", ["One change."]).includes("contract"), false, "no contract by default");
+  const later = withRelease(contracted, "0.4.0", ["Another change."], { contractSince: "0.4.0" });
+  assert.equal(JSON.parse(later).hindsightOs.contractSince, "0.4.0");
+  assert.equal(later.match(/contractSince/g)?.length, 1);
+  const none = withRelease(contracted, "0.3.1", ["Another change."], { contractSince: null });
+  assert.deepEqual(JSON.parse(none).hindsightOs, { memoryPackage: "hindsight-api==1.2.0", memoryImage: "ghcr.io/vectorize-io/hindsight:1.2.0" });
+  assert.equal(withRelease(withMemory, "0.3.0", ["One change."]).includes("contractSince"), false, "no contractSince by default");
 });
 
-test("withRelease refuses a contract when package.json has no hindsightOs line", () => {
-  assert.throws(() => withRelease('{\n  "version": "0.1.0",\n  "name": "x"\n}\n', "0.2.0", ["One change."], { contract: true }), /no "hindsightOs" line/);
+test("withRelease refuses contractSince when package.json has no hindsightOs line", () => {
+  assert.throws(() => withRelease('{\n  "version": "0.1.0",\n  "name": "x"\n}\n', "0.2.0", ["One change."], { contractSince: "0.2.0" }), /no "hindsightOs" line/);
+});
+
+test("contractSinceFor names this release when it contracts the schema, and carries the last one forward otherwise", () => {
+  assert.equal(contractSinceFor({ hindsightOs: { contractSince: "0.2.0" } }, "0.3.0", true), "0.3.0");
+  assert.equal(contractSinceFor({ hindsightOs: { contractSince: "0.2.0" } }, "0.3.0", false), "0.2.0");
+  assert.equal(contractSinceFor({ hindsightOs: {} }, "0.3.0", false), null);
+  assert.equal(contractSinceFor({}, "0.3.0", false), null);
+  assert.equal(contractSinceFor({}, "0.3.0", true), "0.3.0");
 });
 
 function fakeGit(o) {
@@ -133,10 +143,10 @@ function fakeGit(o) {
   return { git, calls };
 }
 
-test("addedMigrations names the migrations added since the last release that is not a pre-release", () => {
+test("addedMigrations names the migrations added since the last release", () => {
   const { git, calls } = fakeGit({ tag: "v0.2.0", added: ["packages/db/migrations/0056_a.sql", "packages/db/migrations/meta/_journal.json", ""] });
   assert.deepEqual(addedMigrations(git), ["packages/db/migrations/0056_a.sql"]);
-  assert.deepEqual(calls, ['describe --tags --abbrev=0 --match v* --exclude v*-next.*', "diff --name-only --diff-filter=A v0.2.0 HEAD -- packages/db/migrations"]);
+  assert.deepEqual(calls, ["describe --tags --abbrev=0 --match v*", "diff --name-only --diff-filter=A v0.2.0 HEAD -- packages/db/migrations"]);
 });
 
 test("addedMigrations names every migration when there is no release yet", () => {

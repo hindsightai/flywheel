@@ -22,7 +22,7 @@ export interface RollbackOptions {
   waitMinutes?: number | undefined;
   /** Go back although the external database cannot go back with it. */
   keepDatabase?: boolean | undefined;
-  /** Go back with the data as it is now. Refused when the current release contracts the schema. */
+  /** Go back with the data as it is now. Refused when a release after the previous version contracted the schema. */
   keepData?: boolean | undefined;
 }
 
@@ -49,13 +49,15 @@ function installedPackage(paths: InstancePaths, version: string): unknown {
 }
 
 /**
- * Whether a release contracts the schema, so the version before it cannot use the database: its package.json has
- * `hindsightOs.contract: true`. The release script writes it. Null when the package.json cannot be read.
+ * The newest release, up to and including `version`, whose migrations contract the schema. A version older than it
+ * cannot read the database. The release script writes it as `hindsightOs.contractSince`. `since` is null when no
+ * release ever did. The answer is undefined when the package.json cannot be read.
  */
-export function releaseContracts(paths: InstancePaths, version: string): boolean | null {
-  const manifest = installedPackage(paths, version) as { hindsightOs?: { contract?: unknown } } | null;
-  if (!manifest) return null;
-  return manifest.hindsightOs?.contract === true;
+export function contractSince(paths: InstancePaths, version: string): { since: string | null } | undefined {
+  const manifest = installedPackage(paths, version) as { hindsightOs?: { contractSince?: unknown } } | null;
+  if (!manifest) return undefined;
+  const since = manifest.hindsightOs?.contractSince;
+  return { since: typeof since === "string" && since ? since : null };
 }
 
 function configOf(paths: InstancePaths): InstanceConfig {
@@ -80,8 +82,8 @@ function configKeepingData(config: InstanceConfig, current: string, previous: st
  * it. The manifest then has no previous version, so a second rollback does not go forward again.
  *
  * With `keepData`, the data stays as it is now, and nothing is backed up or restored. Migration rule E1 keeps each
- * schema usable by the version before it. A release that breaks the rule has `contract: true`, and `keepData` refuses
- * it.
+ * schema usable by the version before it. A release that breaks the rule records itself as `contractSince`, and
+ * `keepData` refuses to go back to any version older than it. So a skipped release counts too.
  */
 export async function runRollback(options: RollbackOptions, deps: UpdateDeps = {}): Promise<RollbackResult> {
   const exec = deps.exec ?? realExec;
@@ -100,16 +102,17 @@ export async function runRollback(options: RollbackOptions, deps: UpdateDeps = {
   }
   const backup = listBackups(paths).find((b) => b.version === previous);
   // True: the previous version can use the data as it is now.
-  const contracts = releaseContracts(paths, current);
-  const keepable = contracts === false;
+  const schema = contractSince(paths, current);
+  const blocker = schema?.since && compareVersions(schema.since, previous) > 0 ? schema.since : null;
+  const keepable = schema !== undefined && blocker === null;
   if (options.keepData) {
-    if (contracts === null) {
+    if (schema === undefined) {
       say(`Rollback cannot tell whether ${previous} can use the database of ${current}, because ${join(paths.home, "lib", current, "package.json")} is missing. Nothing changed.`);
       if (backup) say(`To go back, run the rollback without --keep-data. Your data then returns to the backup of ${formatTakenAt(backup.takenAt)}.`);
       return { rolledBack: false, exitCode: 1 };
     }
-    if (contracts) {
-      say(`${current} changes the database in a way that ${previous} cannot use, so rollback cannot keep your data.`);
+    if (blocker) {
+      say(`${blocker} changed the schema in a way ${previous} cannot read, so rollback cannot keep your data.`);
       say(backup ? `To go back, run the rollback without --keep-data. Your data then returns to the backup of ${formatTakenAt(backup.takenAt)}.` : `There is no backup from ${previous} either, so rollback cannot go back to it. Nothing changed.`);
       return { rolledBack: false, exitCode: 1 };
     }

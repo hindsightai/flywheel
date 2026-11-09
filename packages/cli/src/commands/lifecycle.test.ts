@@ -166,7 +166,7 @@ test("the web app counts as started when it redirects, and not when nothing list
  * One instance with an installed version, a fake registry, a fake server and a fake service. `events` records each
  * step in the order it happened, across all of them.
  */
-function upgradeHarness(id: string, o: { service?: "running" | "stopped" | "none"; healthyStarts?: boolean[]; runs?: number[]; database?: "embedded" | "external"; supervisorRunning?: boolean; download?: "fails"; memory?: { memoryPackage: string; memoryImage: string }; browser?: "ok" | "pull fails" | "run fails"; hindsight?: Partial<ReturnType<typeof defaultConfig>["hindsight"]>; reportsVersion?: string; startThrowsOn?: string; stopThrows?: boolean; contract?: boolean } = {}) {
+function upgradeHarness(id: string, o: { service?: "running" | "stopped" | "none"; healthyStarts?: boolean[]; runs?: number[]; database?: "embedded" | "external"; supervisorRunning?: boolean; download?: "fails"; memory?: { memoryPackage: string; memoryImage: string }; browser?: "ok" | "pull fails" | "run fails"; hindsight?: Partial<ReturnType<typeof defaultConfig>["hindsight"]>; reportsVersion?: string; startThrowsOn?: string; stopThrows?: boolean; contractSince?: string } = {}) {
   const userHome = join(home, `upgrade-${id}`);
   const paths = instancePaths(join(userHome, ".hindsight-os"), id);
   const base = defaultConfig(id);
@@ -203,7 +203,7 @@ function upgradeHarness(id: string, o: { service?: "running" | "stopped" | "none
     if (file === "tar") {
       mkdirSync(join(options!.cwd!, "package", "dist"), { recursive: true });
       writeFileSync(join(options!.cwd!, "package", "dist", "index.js"), "");
-      writeFileSync(join(options!.cwd!, "package", "package.json"), JSON.stringify({ name: "@vectorize-io/hindsight-os", version: "0.3.0", ...(o.memory || o.contract ? { hindsightOs: { ...o.memory, ...(o.contract ? { contract: true } : {}) } } : {}) }));
+      writeFileSync(join(options!.cwd!, "package", "package.json"), JSON.stringify({ name: "@vectorize-io/hindsight-os", version: "0.3.0", ...(o.memory || o.contractSince ? { hindsightOs: { ...o.memory, ...(o.contractSince ? { contractSince: o.contractSince } : {}) } } : {}) }));
       return { code: 0, stdout: "", stderr: "" };
     }
     if (file === "docker" && args[0] === "pull") {
@@ -821,7 +821,7 @@ test("rollback --keep-data activates the previous version with no restore, and k
 });
 
 test("rollback --keep-data refuses when the current release contracts the schema, and says why", async () => {
-  const h = await updatedHarness("keep-data-contract", { contract: true });
+  const h = await updatedHarness("keep-data-contract", { contractSince: "0.3.0" });
   const backup = listBackups(h.paths).find((b) => b.version === "0.2.1")!;
   const result = await runRollback({ yes: true, keepData: true }, h.deps);
   assert.equal(result.rolledBack, false);
@@ -829,13 +829,38 @@ test("rollback --keep-data refuses when the current release contracts the schema
   assert.deepEqual(h.events, []);
   assert.equal(h.shimVersion(), "0.3.0");
   assert.deepEqual(h.lines, [
-    "0.3.0 changes the database in a way that 0.2.1 cannot use, so rollback cannot keep your data.",
+    "0.3.0 changed the schema in a way 0.2.1 cannot read, so rollback cannot keep your data.",
     `To go back, run the rollback without --keep-data. Your data then returns to the backup of ${formatTakenAt(backup.takenAt)}.`,
   ]);
 });
 
+test("rollback --keep-data refuses to skip back past a release that changed the schema, and names it", async () => {
+  // 0.1.0 updated straight to 0.3.0. 0.2.0, which it skipped, changed the schema.
+  const h = await updatedHarness("keep-data-skip", { contractSince: "0.2.0" });
+  mkdirSync(join(h.paths.home, "lib", "0.1.0", "dist"), { recursive: true });
+  writeFileSync(join(h.paths.home, "lib", "0.1.0", "dist", "index.js"), "");
+  activateManagedCli(h.paths, "0.1.0");
+  activateManagedCli(h.paths, "0.3.0");
+  assert.equal(readManifest(h.paths)?.previous, "0.1.0");
+  h.events.length = 0;
+  const result = await runRollback({ yes: true, keepData: true }, h.deps);
+  assert.equal(result.rolledBack, false);
+  assert.equal(result.exitCode, 1);
+  assert.deepEqual(h.events, []);
+  assert.equal(h.shimVersion(), "0.3.0");
+  assert.equal(h.lines[0], "0.2.0 changed the schema in a way 0.1.0 cannot read, so rollback cannot keep your data.");
+});
+
+test("rollback --keep-data goes back to a version that already had the last schema change", async () => {
+  const h = await updatedHarness("keep-data-after-contract", { contractSince: "0.2.0" });
+  const result = await runRollback({ yes: true, keepData: true }, h.deps);
+  assert.equal(result.rolledBack, true);
+  assert.equal(h.shimVersion(), "0.2.1");
+  assert.equal(readFileSync(join(h.paths.postgres, "PG_VERSION"), "utf8"), "19\n");
+});
+
 test("when the current release contracts the schema, the rollback question does not offer --keep-data", async () => {
-  const h = await updatedHarness("keep-data-contract-ask", { contract: true });
+  const h = await updatedHarness("keep-data-contract-ask", { contractSince: "0.3.0" });
   await runRollback({}, { ...h.deps, confirm: async (q) => (h.events.push(`ask: ${q}`), false) });
   assert.equal(h.events.length, 1);
   assert.ok(!h.events[0]!.includes("--keep-data"), h.events[0]);
