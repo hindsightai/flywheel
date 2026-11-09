@@ -4,12 +4,31 @@ import { createRequire } from "node:module";
 // once esbuild has collapsed every module into dist/index.js. Each command reads the version from here rather than
 // counting directories of its own.
 const require = createRequire(import.meta.url);
-const manifest = require("../package.json") as { name: string; version: string };
+const manifest = require("../package.json") as { name: string; version: string; hindsightOs?: unknown };
 
 export const VERSION: string = manifest.version;
 
 /** The name the registry knows the package by. Every `npm view` and `npm pack` call uses it. */
 export const PACKAGE_NAME: string = manifest.name;
+
+/** The memory service that a release runs: the PyPI package for `uvx`, and the image for `docker`. */
+export interface MemoryRelease {
+  memoryPackage: string;
+  memoryImage: string;
+}
+
+/** The `hindsightOs` field of a package.json, or null when it is missing or not whole. */
+export function memoryReleaseOf(packageJson: unknown): MemoryRelease | null {
+  const field = (packageJson as { hindsightOs?: Partial<Record<keyof MemoryRelease, unknown>> } | null)?.hindsightOs;
+  if (typeof field?.memoryPackage !== "string" || typeof field.memoryImage !== "string" || !field.memoryPackage || !field.memoryImage) return null;
+  return { memoryPackage: field.memoryPackage, memoryImage: field.memoryImage };
+}
+
+const ownMemory = memoryReleaseOf(manifest);
+if (!ownMemory) throw new Error("package.json has no hindsightOs.memoryPackage and hindsightOs.memoryImage");
+
+/** The memory service of this release. `defaultConfig` writes it, and `update` moves it to the next release's. */
+export const MEMORY: MemoryRelease = ownMemory;
 
 /** Negative when a is older than b. A pre-release (`-next.N`) is older than the same version without it. */
 export function compareVersions(a: string, b: string): number {

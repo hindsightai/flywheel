@@ -9,6 +9,7 @@
   "engines": { "node": ">=22.19.0" },
   "publishConfig": { "registry": "https://npm.pkg.github.com" },
   "repository": { "type": "git", "url": "https://github.com/vectorize-io/hindsight-os.git", "directory": "packages/cli" },
+  "hindsightOs": { "memoryPackage": "hindsight-api==1.0.0", "memoryImage": "ghcr.io/vectorize-io/hindsight:1.0.0" },
   "scripts": {
     "dev": "tsx src/index.ts",
     "build": "node esbuild.config.mjs",

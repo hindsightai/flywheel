@@ -5,6 +5,7 @@ import { realExec, type Exec } from "./exec";
 import type { InstancePaths } from "./home";
 import type { ChildSpec } from "./supervisor";
 import { ensureUv as realEnsureUv, type EnsureUvResult } from "./uv";
+import { MEMORY } from "./version";
 
 export interface EnsureHindsightInput {
   paths: InstancePaths;
@@ -185,8 +186,10 @@ export async function ensureHindsight(input: EnsureHindsightInput, deps: EnsureH
     // variable is unset, and naming them all keeps the command line the same when a sign-in arrives later and the
     // supervisor restarts this child with a different provider's credential in its environment.
     const envFlags = [...new Set([...Object.keys(containerEnv), ...ALL_PROVIDER_CREDENTIALS])].flatMap((k) => ["-e", k]);
+    // A fixed tag, so the memory service changes only when a release changes it.
+    const image = config.hindsight.image ?? MEMORY.memoryImage;
     say("starting the memory service (the first start downloads several GB and can take several minutes)");
-    log(`memory service: docker container ${name} from ghcr.io/vectorize-io/hindsight:latest`);
+    log(`memory service: docker container ${name} from ${image}`);
     await exec("docker", ["rm", "-f", name]);
     return {
       url: managedUrl,
@@ -194,7 +197,7 @@ export async function ensureHindsight(input: EnsureHindsightInput, deps: EnsureH
       envFor: (c, e) => ({ PATH: e.PATH, ...hindsightContainerEnv(c, e) }),
       child: hindsightSpec({
         command: "docker",
-        args: ["run", "--rm", "--name", name, "-p", `127.0.0.1:${config.hindsight.port}:8888`, "-v", `${name}:/home/hindsight/.pg0`, ...envFlags, "ghcr.io/vectorize-io/hindsight:latest"],
+        args: ["run", "--rm", "--name", name, "-p", `127.0.0.1:${config.hindsight.port}:8888`, "-v", `${name}:/home/hindsight/.pg0`, ...envFlags, image],
         env: { PATH: env.PATH, ...containerEnv },
         port: config.hindsight.port,
         log: input.log,

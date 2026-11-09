@@ -71,8 +71,19 @@ test("docker is the fallback when uv cannot be made available and docker exists"
   );
   assert.equal(result.source, "docker");
   assert.equal(result.child?.command, "docker");
-  assert.ok(result.child?.args.includes("ghcr.io/vectorize-io/hindsight:latest"));
+  assert.ok(result.child?.args.includes(config.hindsight.image!), "the image of this release, a fixed tag");
+  assert.ok(!result.child?.args.some((a) => a.endsWith(":latest")));
   assert.ok(result.child?.args.includes(`hindsight-os-default-memory`));
+});
+
+test("the docker runner uses the image in config.json, and the release's image when config.json names none", async () => {
+  const deps = (exec = fakeExec({ "docker --version": { stdout: "Docker version 28.5.1\n" } })) => ({ healthy: async () => false, exec, ensureUv: async () => { throw new Error("no network"); } });
+  const base = defaultConfig("default");
+  const set = await ensureHindsight({ paths, config: { ...base, hindsight: { ...base.hindsight, image: "ghcr.io/vectorize-io/hindsight:0.9.9" } }, env: {}, ...quiet }, deps());
+  assert.equal(set.child?.args.at(-1), "ghcr.io/vectorize-io/hindsight:0.9.9");
+  const { image: _, ...noImage } = base.hindsight;
+  const none = await ensureHindsight({ paths, config: { ...base, hindsight: noImage }, env: {}, ...quiet }, deps());
+  assert.equal(none.child?.args.at(-1), base.hindsight.image);
 });
 
 test("the sibling source checkout is the developer fallback and a missing one is a clear error", async () => {

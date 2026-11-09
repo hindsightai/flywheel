@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { fakeExec, tempHome, type Exec } from "../../test/helpers";
-import { childEnv, defaultConfig, writeConfig } from "../config";
+import { childEnv, defaultConfig, readConfig, writeConfig } from "../config";
 import { instancePaths } from "../home";
 import { listBackups } from "../instance-backup";
 import { activateManagedCli, readManifest } from "../managed-install";
@@ -165,11 +165,13 @@ test("the web app counts as started when it redirects, and not when nothing list
  * One instance with an installed version, a fake registry, a fake server and a fake service. `events` records each
  * step in the order it happened, across all of them.
  */
-function upgradeHarness(id: string, o: { service?: "running" | "stopped" | "none"; healthyStarts?: boolean[]; runs?: number[]; database?: "embedded" | "external"; supervisorRunning?: boolean; download?: "fails" } = {}) {
+function upgradeHarness(id: string, o: { service?: "running" | "stopped" | "none"; healthyStarts?: boolean[]; runs?: number[]; database?: "embedded" | "external"; supervisorRunning?: boolean; download?: "fails"; memory?: { memoryPackage: string; memoryImage: string }; browser?: "ok" | "pull fails" | "run fails"; hindsight?: Partial<ReturnType<typeof defaultConfig>["hindsight"]> } = {}) {
   const userHome = join(home, `upgrade-${id}`);
   const paths = instancePaths(join(userHome, ".hindsight-os"), id);
   const base = defaultConfig(id);
-  const config = o.database === "external" ? { ...base, database: { mode: "external" as const, url: "postgresql://db.example.com/hos" } } : base;
+  const withDb = o.database === "external" ? { ...base, database: { mode: "external" as const, url: "postgresql://db.example.com/hos" } } : base;
+  const withBrowser = o.browser ? { ...withDb, browser: { image: "ghcr.io/vectorize-io/hindsight-browser:0.2.1-full" } } : withDb;
+  const config = { ...withBrowser, hindsight: { ...withBrowser.hindsight, ...o.hindsight } };
   writeConfig(paths, config);
   mkdirSync(paths.postgres, { recursive: true, mode: 0o700 });
   writeFileSync(join(paths.postgres, "PG_VERSION"), "18\n");
@@ -199,8 +201,18 @@ function upgradeHarness(id: string, o: { service?: "running" | "stopped" | "none
     if (file === "tar") {
       mkdirSync(join(options!.cwd!, "package", "dist"), { recursive: true });
       writeFileSync(join(options!.cwd!, "package", "dist", "index.js"), "");
-      writeFileSync(join(options!.cwd!, "package", "package.json"), JSON.stringify({ name: "@vectorize-io/hindsight-os", version: "0.3.0" }));
+      writeFileSync(join(options!.cwd!, "package", "package.json"), JSON.stringify({ name: "@vectorize-io/hindsight-os", version: "0.3.0", ...(o.memory ? { hindsightOs: o.memory } : {}) }));
       return { code: 0, stdout: "", stderr: "" };
+    }
+    if (file === "docker" && args[0] === "pull") {
+      events.push(`pull ${args[1]}`);
+      return o.browser === "pull fails" ? { code: 1, stdout: "", stderr: "Error response from daemon: denied" } : { code: 0, stdout: "", stderr: "" };
+    }
+    if (file === "docker" && args[0] === "rm") return { code: 0, stdout: "", stderr: "" };
+    if (file === "docker" && args[0] === "run" && args.includes("-d")) {
+      const image = args.at(-1)!;
+      events.push(`browser ${image}`);
+      return o.browser === "run fails" && image.includes("0.3.0") ? { code: 125, stdout: "", stderr: "docker: port is taken" } : { code: 0, stdout: "abc\n", stderr: "" };
     }
     return registry(file, args, options);
   };
@@ -388,6 +400,41 @@ test("a wait that reaches its limit leaves the service running on the old versio
   await assert.rejects(runUpdate({ check: false, yes: true, waitMinutes: 1 }, h.deps), /2 agent runs still run after 1 minute\./);
   assert.deepEqual(h.events, ["download", "npm install", "drain", "end drain"]);
   assert.equal(h.shimVersion(), "0.2.1");
+});
+
+const NEXT_MEMORY = { memoryPackage: "hindsight-api==1.1.0", memoryImage: "ghcr.io/vectorize-io/hindsight:1.1.0" };
+
+test("update moves the memory service to the new release's version, with the shim swap, and says so", async () => {
+  const h = upgradeHarness("memory", { memory: NEXT_MEMORY });
+  const before = readConfig(h.paths)!.hindsight;
+  assert.equal(before.package, "hindsight-api==1.0.0");
+  await runUpdate({ check: false, yes: true }, h.deps);
+  const after = readConfig(h.paths)!.hindsight;
+  assert.equal(after.package, "hindsight-api==1.1.0");
+  assert.equal(after.image, "ghcr.io/vectorize-io/hindsight:1.1.0");
+  assert.equal(h.lines.filter((l) => l === "The memory service moves from 1.0.0 to 1.1.0.").length, 1);
+  const backup = JSON.parse(readFileSync(join(listBackups(h.paths)[0]!.dir, "config.json"), "utf8"));
+  assert.equal(backup.hindsight.package, "hindsight-api==1.0.0", "the backup holds the old value, so a restore brings it back");
+});
+
+test("update keeps a memory service version set by hand, and says so in one line", async () => {
+  const h = upgradeHarness("memory-own", { memory: NEXT_MEMORY, hindsight: { package: "hindsight-api==1.0.5" } });
+  await runUpdate({ check: false, yes: true }, h.deps);
+  const after = readConfig(h.paths)!.hindsight;
+  assert.equal(after.package, "hindsight-api==1.0.5");
+  assert.equal(after.image, "ghcr.io/vectorize-io/hindsight:1.1.0", "the image was the default, so it moves");
+  assert.equal(h.lines.filter((l) => l.includes("hindsight-api==1.0.5")).length, 1);
+  assert.ok(h.lines.some((l) => l === "You set the memory service to hindsight-api==1.0.5 by hand, so it stays. This release uses hindsight-api==1.1.0."));
+});
+
+test("a failed update brings the old memory service version back", async () => {
+  const h = upgradeHarness("memory-fails", { memory: NEXT_MEMORY, healthyStarts: [false, true] });
+  const result = await runUpdate({ check: false, yes: true }, h.deps);
+  assert.equal(result.restored, true);
+  assert.equal(readConfig(h.paths)!.hindsight.package, "hindsight-api==1.0.0");
+  const noBackup = upgradeHarness("memory-fails-skip", { memory: NEXT_MEMORY, healthyStarts: [false, true] });
+  await runUpdate({ check: false, yes: true, skipBackup: true }, noBackup.deps);
+  assert.equal(readConfig(noBackup.paths)!.hindsight.package, "hindsight-api==1.0.0", "with no backup, the old config.json is written back");
 });
 
 /** An instance that updated from 0.2.1 to 0.3.0: 0.3.0 runs, and a backup from 0.2.1 waits. */

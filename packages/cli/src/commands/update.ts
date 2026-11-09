@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as p from "@clack/prompts";
@@ -13,7 +13,7 @@ import { readPid } from "../pid";
 import { checkChannel, download, notesOf, type Channel } from "../registry";
 import { detectServiceManager, type ServiceManager } from "../service-manager";
 import { apiUrlOf, assertOneInstance, drainAndWait, endDrain, realClock, startDrain, waitForDatabasesDown, waitHealthy, type Clock, type Fetch } from "../upgrade-steps";
-import { compareVersions, PACKAGE_NAME, VERSION } from "../version";
+import { compareVersions, MEMORY, memoryReleaseOf, PACKAGE_NAME, VERSION, type MemoryRelease } from "../version";
 
 /** What `update` and `rollback` need of a service manager. */
 export type ServiceControl = Pick<ServiceManager, "name" | "status" | "start" | "stop">;
@@ -67,6 +67,33 @@ export interface UpdateResult {
   current: string;
   /** True when the new version failed and the old one runs again on the backup. */
   restored?: boolean | undefined;
+}
+
+/** The version in a package spec or an image name: `hindsight-api==1.0.0` and `…/hindsight:1.0.0` are both `1.0.0`. */
+function memoryVersion(value: string): string {
+  return value.match(/(?:==|:)([^=:/]+)$/)?.[1] ?? value;
+}
+
+/**
+ * The config for the new release's memory service. A value that equals the old release's own value moves to the new
+ * release's value. A value the person set by hand stays. A config with no image follows the release, so it moves.
+ */
+export function moveMemoryService(config: InstanceConfig, from: MemoryRelease, to: MemoryRelease | null): { config: InstanceConfig; lines: string[] } {
+  if (!to) return { config, lines: [] };
+  const lines: string[] = [];
+  const say = (line: string) => void (lines.includes(line) || lines.push(line));
+  const move = (now: string | undefined, old: string, next: string): string | undefined => {
+    if (old === next) return now;
+    if (now === undefined || now === old) {
+      say(`The memory service moves from ${memoryVersion(old)} to ${memoryVersion(next)}.`);
+      return next;
+    }
+    if (now !== next) say(`You set the memory service to ${now} by hand, so it stays. This release uses ${next}.`);
+    return now;
+  };
+  const pkg = move(config.hindsight.package, from.memoryPackage, to.memoryPackage)!;
+  const image = move(config.hindsight.image, from.memoryImage, to.memoryImage);
+  return { config: { ...config, hindsight: { ...config.hindsight, package: pkg, ...(image === undefined ? {} : { image }) } }, lines };
 }
 
 /** The person's yes. Without a terminal there is no one to ask, so the answer is no. */
@@ -176,14 +203,21 @@ export async function runUpdate(options: UpdateOptions, deps: UpdateDeps = {}): 
 
   const ctx = upgradeContext(paths, config, deps);
   const staging = mkdtempSync(join(tmpdir(), "hos-update-"));
+  let nextMemory: MemoryRelease | null = null;
   try {
     say(`Downloading ${latest}`);
     const tarball = await download(exec, latest, staging);
     if ((await exec("tar", ["-xzf", tarball], { cwd: staging, timeoutMs: 120_000 })).code !== 0) throw new Error("Could not unpack the download");
     stageManagedCli(paths, { version: latest, packageRoot: join(staging, "package"), installDependencies: deps.installDependencies ?? npmInstallIn });
+    nextMemory = memoryReleaseOf(JSON.parse(readFileSync(join(staging, "package", "package.json"), "utf8")));
   } finally {
     rmSync(staging, { recursive: true, force: true });
   }
+  // The new value goes into config.json with the shim swap. The backup is taken before it, so a restore brings the
+  // old value back.
+  const memory = moveMemoryService(config, MEMORY, nextMemory);
+  for (const line of memory.lines) say(line);
+  const configForTo = memory.config;
 
   const manager = await managerFor(paths, deps, exec);
   const status = manager ? await manager.status() : null;
@@ -195,6 +229,7 @@ export async function runUpdate(options: UpdateOptions, deps: UpdateDeps = {}): 
     } else if (!options.skipBackup) {
       await takeBackup(paths, config, current, { ...ctx.backup, announce: (dir) => say(`Backing up your data to ${dir}`) });
     }
+    writeConfig(paths, configForTo);
     activateManagedCli(paths, latest);
     say(`Installed ${latest}. To run it, ${running ? "stop Hindsight OS and start it again" : "start Hindsight OS"}: ${pc.cyan("hindsight-os start")}.`);
     return { installed: latest, latest, current };
@@ -208,6 +243,7 @@ export async function runUpdate(options: UpdateOptions, deps: UpdateDeps = {}): 
     waitMs: (options.waitMinutes ?? 30) * 60_000,
     backup: !options.skipBackup,
     previousOfFrom: manifest?.previous ?? null,
+    configForTo,
   });
   return { installed: outcome === "running" ? latest : null, latest, current, ...(outcome === "restored" ? { restored: true } : {}) };
 }
@@ -234,6 +270,8 @@ export async function swapVersion(
     /** The `previous` to record for `to`. Not given: `from`. */
     previousOfTo?: string | null | undefined;
     restoreTo?: UpgradeBackup | undefined;
+    /** The config.json for `to`. It is written with the shim swap, and the old one comes back on a failure. */
+    configForTo?: InstanceConfig | undefined;
   },
 ): Promise<"running" | "restored"> {
   const { paths, config, say, clock } = ctx;
@@ -272,6 +310,7 @@ export async function swapVersion(
     throw err;
   }
 
+  if (o.configForTo) writeConfig(paths, o.configForTo);
   activateManagedCli(paths, o.to, o.previousOfTo === undefined ? {} : { previous: o.previousOfTo });
   say(`Starting ${o.to}`);
   await manager.start();
@@ -289,6 +328,7 @@ export async function swapVersion(
   await manager.stop();
   await waitForDatabasesDown(paths, config, { userHome: ctx.userHome, exec: ctx.exec, limitMs: DATABASES_LIMIT_MS, ...clock });
   if (backup) await restoreBackup(paths, config, backup, ctx.backup);
+  else if (o.configForTo) writeConfig(paths, config);
   activateManagedCli(paths, o.from, { previous: o.previousOfFrom });
   await manager.start();
   const again = await waitHealthy(config, { fetch: ctx.fetch, limitMs: HEALTH_LIMIT_MS, ...clock });

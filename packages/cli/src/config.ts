@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { z } from "zod";
 import type { InstancePaths } from "./home";
-import { VERSION } from "./version";
+import { MEMORY, VERSION } from "./version";
 
 const Port = z.number().int().min(1).max(65535);
 
@@ -25,7 +25,10 @@ export const InstanceConfig = z.object({
     mode: z.enum(["managed", "external", "fake"]),
     url: z.url().optional(),
     port: Port,
+    /** The PyPI package that the `uvx` runner starts. A new release moves it, unless the person set it by hand. */
     package: z.string().min(1),
+    /** The image that the `docker` runner starts. With no value, the runner uses the image of the running release. */
+    image: z.string().min(1).optional(),
     llmProvider: HindsightLlmProvider,
     pg0Instance: z.string().min(1),
     /** The port of Hindsight's own pg0 cluster; `onboard` picks the first free port above the control plane's (Task 8). */
@@ -45,7 +48,7 @@ export function defaultConfig(instanceId: string): InstanceConfig {
     server: { port: 4800 },
     web: { port: 3200 },
     database: { mode: "embedded", port: 54330 },
-    hindsight: { mode: "managed", port: 8888, package: "hindsight-api==1.0.0", llmProvider: "openai", pg0Instance: `hindsight-os-${instanceId}`, pg0Port: 54331 },
+    hindsight: { mode: "managed", port: 8888, package: MEMORY.memoryPackage, image: MEMORY.memoryImage, llmProvider: "openai", pg0Instance: `hindsight-os-${instanceId}`, pg0Port: 54331 },
   };
 }
 
