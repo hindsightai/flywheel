@@ -53,6 +53,10 @@ const EnvSchema = z.object({
    * workspace gets none, and an empty value counts as none. Both report `development`.
    */
   HOS_VERSION: z.string().min(1).default("development"),
+  /** `<instance>/release.json`: what the CLI's daily check found. The CLI sets it. */
+  HOS_RELEASE_FILE: z.string().min(1).optional(),
+  /** The package.json of the running package. Its `releaseNotes` say what this version changed. The CLI sets it. */
+  HOS_RELEASE_NOTES_FILE: z.string().min(1).optional(),
 }).refine((e) => e.HOS_BROWSER_RELAY_URL === undefined || e.HOS_BROWSER_RELAY_TOKEN !== undefined, {
   message: "HOS_BROWSER_RELAY_URL needs HOS_BROWSER_RELAY_TOKEN: the relay refuses every request without it",
   path: ["HOS_BROWSER_RELAY_TOKEN"],
@@ -84,6 +88,10 @@ export interface Config {
   browserRelayToken: string | undefined;
   /** The version of the package that runs, or `development`. */
   version: string;
+  /** What the CLI's daily check found, or undefined when no CLI runs this server. */
+  releaseFile: string | undefined;
+  /** The package.json that holds the release notes of the running version. */
+  releaseNotesFile: string | undefined;
 }
 
 export class ConfigError extends Error {
@@ -126,5 +134,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     browserRelayUrl: e.HOS_BROWSER_RELAY_URL?.replace(/\/+$/, ""),
     browserRelayToken: e.HOS_BROWSER_RELAY_TOKEN,
     version: e.HOS_VERSION,
+    releaseFile: e.HOS_RELEASE_FILE,
+    releaseNotesFile: e.HOS_RELEASE_NOTES_FILE,
   };
 }

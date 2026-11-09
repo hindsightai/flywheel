@@ -101,6 +101,9 @@ export async function main() {
     .ensureFirst()
     .catch((err) => log.error("could not make the first organization", { error: describeError(err) }));
 
+  // The first boot of a version records it as seen when nothing was, so a new install shows no news of an upgrade.
+  void services.instance.recordVersionOnBoot().catch((err) => log.error("could not record the running version", { error: describeError(err) }));
+
   // A move recounts the count measures of its function. Work that moved before that rule has no reading, so the
   // boot counts every count measure once. A restart with no change on the same day writes nothing.
   void services.facts.recountOnBoot().catch((err) => log.error("could not recount the count measures", { error: describeError(err) }));

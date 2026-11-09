@@ -51,6 +51,7 @@ const r = {
   lifecycle: createRoute({ method: "get", path: "/api/v1/instance/lifecycle", tags, summary: "What is in flight, and whether a restart would lose anything", responses: { 200: json("Lifecycle", InstanceLifecycle), 403: adminOnly, 500: errorResponse("Unexpected failure") } }),
   listBackups: createRoute({ method: "get", path: "/api/v1/instance/database-backups", tags, summary: "Backups taken", responses: { 200: json("Backups", DatabaseBackupList), 403: adminOnly, 500: errorResponse("Unexpected failure") } }),
   takeBackup: createRoute({ method: "post", path: "/api/v1/instance/database-backups", tags, summary: "Take a backup now", responses: { 201: json("Backup", DatabaseBackup), 403: adminOnly, 500: errorResponse("Unexpected failure") } }),
+  acknowledgeVersion: createRoute({ method: "post", path: "/api/v1/instance/acknowledge-version", tags, summary: "The person has seen what the running version changed", responses: { 204: { description: "Acknowledged" }, 401: errorResponse("Agent keys cannot do this"), 500: errorResponse("Unexpected failure") } }),
   stacks: createRoute({ method: "get", path: "/api/v1/instance/stacks", tags, summary: "Where this instance could be deployed", responses: { 200: json("Stacks", CloudStackList), 403: adminOnly, 500: errorResponse("Unexpected failure") } }),
 };
 
@@ -62,7 +63,14 @@ export function instanceRoutes(deps: InstanceRouteDeps) {
   // Any person may read it: the web asks before it draws the shell, to know which screens to show.
   app.openapi(r.info, async (c) => {
     await requireUser(deps.principal, c);
-    return c.json({ provides: deps.provides, version: deps.version }, 200);
+    return c.json({ provides: deps.provides, version: deps.version, ...(await instance.versionState()) }, 200);
+  });
+
+  // Any person may close the news of a new version. The news is for the instance, so it closes for everyone.
+  app.openapi(r.acknowledgeVersion, async (c) => {
+    await requireUser(deps.principal, c);
+    await instance.acknowledgeVersion();
+    return c.body(null, 204);
   });
 
   app.openapi(r.settings, async (c) => {

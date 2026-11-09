@@ -415,6 +415,7 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{id}",
       "/api/v1/health",
       "/api/v1/instance",
+      "/api/v1/instance/acknowledge-version",
       "/api/v1/instance/database-backups",
       "/api/v1/instance/harnesses",
       "/api/v1/instance/harnesses/claude_local/login",

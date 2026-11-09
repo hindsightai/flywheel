@@ -31,6 +31,8 @@ const config: Config = {
   browserRelayUrl: undefined,
   browserRelayToken: undefined,
   version: "development",
+  releaseFile: undefined,
+  releaseNotesFile: undefined,
 };
 
 const silentLog: Logger = { debug() {}, info() {}, warn() {}, error() {} };

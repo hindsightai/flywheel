@@ -178,6 +178,12 @@ export const InstanceInfo = z
     provides: z.object({ signIn: z.boolean(), organizationSwitch: z.boolean(), members: z.boolean(), billing: z.boolean() }),
     /** The version of the package that runs, or `development` for a server started from a checkout. */
     version: z.string(),
+    /** A newer version that the CLI's daily check found, with its release notes. Null when there is none. */
+    update: z.object({ available: z.string(), notes: z.array(z.string()), checkedAt: z.string() }).nullable(),
+    /** The version that started since the person last closed the news, with its notes. Null when there is none. */
+    updated: z.object({ version: z.string(), notes: z.array(z.string()) }).nullable(),
+    /** When the daily check last answered, and when it last failed. Null when no check ran on this instance. */
+    releaseCheck: z.object({ checkedAt: z.string().nullable(), failedAt: z.string().nullable() }).nullable(),
   })
   .meta({ id: "InstanceInfo" });
 export type InstanceInfo = z.infer<typeof InstanceInfo>;

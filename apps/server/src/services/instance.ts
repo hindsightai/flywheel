@@ -1,14 +1,16 @@
 import { execFile } from "node:child_process";
-import { mkdir, stat } from "node:fs/promises";
+import { mkdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { and, eq, inArray } from "drizzle-orm";
 import { agents, agentWakeupRequests, companies, instanceDatabaseBackups, instanceSettings, newId, runs, type Database } from "@hindsight-os/db";
 import {
+  isNewerVersion,
   normaliseExperimental,
   normaliseGeneral,
   type CloudStack,
   type DatabaseBackup,
+  type InstanceInfo,
   type InstanceLifecycle,
   type InstanceSettings,
   type PatchInstanceSettings,
@@ -29,7 +31,29 @@ export interface InstanceServiceDeps {
   now?: () => Date;
   /** Injected so a test can assert what would be run without running pg_dump. */
   dump?: (args: { databaseUrl: string; outPath: string }) => Promise<void>;
+  /** The version of the package that runs, or `development`. */
+  version?: string;
+  /** `<instance>/release.json`, which the CLI's daily check writes. */
+  releaseFile?: string | undefined;
+  /** The package.json of the running package, which holds its `releaseNotes`. */
+  releaseNotesFile?: string | undefined;
 }
+
+type VersionState = Pick<InstanceInfo, "update" | "updated" | "releaseCheck">;
+
+/** The JSON in a file, or null when the file is missing or is not JSON. */
+async function readJson(path: string | undefined): Promise<Record<string, unknown> | null> {
+  if (!path) return null;
+  try {
+    const parsed: unknown = JSON.parse(await readFile(path, "utf8"));
+    return typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : []);
+const stringOrNull = (value: unknown): string | null => (typeof value === "string" ? value : null);
 
 /**
  * pg_dump, with the connection string passed by environment rather than on the command line.
@@ -59,6 +83,7 @@ export function createInstanceService(deps: InstanceServiceDeps) {
   const { db, log } = deps;
   const now = deps.now ?? (() => new Date());
   const dump = deps.dump ?? pgDump;
+  const version = deps.version ?? "development";
 
   /** The one row, created on first read. Concurrent first reads race into the unique index and re-read. */
   async function row() {
@@ -101,6 +126,44 @@ export function createInstanceService(deps: InstanceServiceDeps) {
       const [updated] = await db.update(instanceSettings).set(changes).where(eq(instanceSettings.id, current.id)).returning();
       if (!updated) throw new NotFoundError("Instance settings not found");
       return shape(updated);
+    },
+
+    /**
+     * What the web app shows about versions. `update` comes from the CLI's daily check, and only names a version
+     * newer than the one that runs: the file can be older than the last upgrade. `updated` names the running version
+     * while it is newer than the one the person acknowledged.
+     */
+    async versionState(): Promise<VersionState> {
+      const check = await readJson(deps.releaseFile);
+      const latest = stringOrNull(check?.latest);
+      const checkedAt = stringOrNull(check?.checkedAt);
+      const update = latest && checkedAt && isNewerVersion(latest, version) ? { available: latest, notes: strings(check?.notes), checkedAt } : null;
+      const releaseCheck = check ? { checkedAt, failedAt: stringOrNull(check.checkFailedAt) } : null;
+      const { acknowledgedVersion } = await row();
+      const updated =
+        acknowledgedVersion && isNewerVersion(version, acknowledgedVersion) ? { version, notes: strings((await readJson(deps.releaseNotesFile))?.releaseNotes) } : null;
+      return { update, updated, releaseCheck };
+    },
+
+    /** The person closed the news of this version. */
+    async acknowledgeVersion(): Promise<void> {
+      if (version === "development") return;
+      const current = await row();
+      await db.update(instanceSettings).set({ acknowledgedVersion: version, updatedAt: now() }).where(eq(instanceSettings.id, current.id));
+    },
+
+    /**
+     * On boot, an empty acknowledged version becomes the running one, so a new install shows no news. An older
+     * running version, after a rollback, also becomes the acknowledged one. A newer one stays news.
+     */
+    async recordVersionOnBoot(): Promise<void> {
+      if (version === "development") return;
+      const current = await row();
+      const seen = current.acknowledgedVersion;
+      // The same version, or an older one that an upgrade left: nothing to change. Anything else is replaced.
+      if (seen !== null && (seen === version || isNewerVersion(version, seen))) return;
+      await db.update(instanceSettings).set({ acknowledgedVersion: version, updatedAt: now() }).where(eq(instanceSettings.id, current.id));
+      log.info("acknowledged version recorded", { version });
     },
 
     /** Read by the admission gate on every wake, so it is one indexed row and nothing is cached. */

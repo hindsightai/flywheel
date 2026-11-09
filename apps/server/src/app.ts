@@ -289,6 +289,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     log: deps.log,
     databaseUrl: config.databaseUrl,
     dataDir: config.instanceDir ?? join(tmpdir(), "hindsight-os"),
+    version: config.version,
+    releaseFile: config.releaseFile,
+    releaseNotesFile: config.releaseNotesFile,
   });
   const blockers = createBlockerService({ db: deps.db });
   // Trust is built early: it is the one place a claim, a boundary, an assignment rule, or a quarantine stamp is decided.

@@ -1,0 +1,1 @@
+ALTER TABLE "hindsight_os"."instance_settings" ADD COLUMN "acknowledged_version" text;

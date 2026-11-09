@@ -20,7 +20,7 @@ describe("slots", () => {
   });
 
   it("reads the instance answer with every provided screen off", () => {
-    const info = InstanceInfo.parse({ provides: { signIn: false, organizationSwitch: false, members: false, billing: false }, version: "0.1.0" });
+    const info = InstanceInfo.parse({ provides: { signIn: false, organizationSwitch: false, members: false, billing: false }, version: "0.1.0", update: null, updated: null, releaseCheck: null });
     expect(info.provides.billing).toBe(false);
   });
 });

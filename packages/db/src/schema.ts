@@ -2651,6 +2651,11 @@ export const instanceSettings = hos.table(
      */
     drainingSince: tz("draining_since"),
     drainReason: text("drain_reason"),
+    /**
+     * The version whose news the person has seen. The server sets it on boot when it is empty, so a new install
+     * shows no banner. When the running version is newer, the Home page shows what changed until the person closes it.
+     */
+    acknowledgedVersion: text("acknowledged_version"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

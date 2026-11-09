@@ -20,6 +20,13 @@ describe("loadConfig", () => {
     expect(loadConfig({ ...valid, HOS_VERSION: "" }).version).toBe("development");
   });
 
+  it("reads where the CLI keeps the release check and the notes of the running package", () => {
+    const c = loadConfig({ ...valid, HOS_RELEASE_FILE: "/i/release.json", HOS_RELEASE_NOTES_FILE: "/lib/0.3.0/package.json" });
+    expect(c.releaseFile).toBe("/i/release.json");
+    expect(c.releaseNotesFile).toBe("/lib/0.3.0/package.json");
+    expect(loadConfig(valid).releaseFile).toBeUndefined();
+  });
+
   it("parses overrides", () => {
     const c = loadConfig({ ...valid, HOS_SERVER_PORT: "5000", HOS_HINDSIGHT_API_KEY: "k", HOS_HINDSIGHT_UI_URL: "http://localhost:3001" });
     expect(c.serverPort).toBe(5000);
