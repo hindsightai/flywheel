@@ -171,12 +171,12 @@ export class LaunchdManager {
     await this.install({ startNow: true, startOnLogin: true });
   }
   /**
-   * `bootout` returns when the job has exited. Exit 3 and 113 mean launchd has no such job loaded, so the service is
-   * already stopped.
+   * `bootout` returns when the job has exited. Exit 3, 5 and 113 mean launchd has no such job loaded, so the service
+   * is already stopped.
    */
   async stop(): Promise<void> {
     const r = await this.exec("launchctl", ["bootout", `${this.domain}/${this.name}`], { timeoutMs: STOP_TIMEOUT_MS });
-    if (r.code !== 0 && r.code !== 3 && r.code !== 113) throw new Error(`Could not stop ${this.name}: ${lastLine(r)}`);
+    if (r.code !== 0 && ![3, 5, 113].includes(r.code)) throw new Error(`Could not stop ${this.name}: ${lastLine(r)}`);
   }
   async restart(): Promise<void> {
     await this.exec("launchctl", ["kickstart", "-k", `${this.domain}/${this.name}`]);

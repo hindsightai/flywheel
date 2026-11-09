@@ -1,6 +1,6 @@
 import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statfsSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import type { InstanceConfig } from "./config";
 import { realExec, type Exec } from "./exec";
 import type { InstancePaths } from "./home";
@@ -24,6 +24,32 @@ export interface BackupDeps {
   now?: (() => Date) | undefined;
   /** Hears the backup's directory before the copy starts. */
   announce?: ((dir: string) => void) | undefined;
+  /** Deletes a directory tree. */
+  remove?: ((dir: string) => void) | undefined;
+  /** Hears a problem that does not stop the work, such as a directory it could not delete. */
+  warn?: ((line: string) => void) | undefined;
+}
+
+function removeTree(dir: string): void {
+  rmSync(dir, { recursive: true, force: true });
+}
+
+/**
+ * Deletes a directory tree. A copy of a Docker volume can hold files that root owns, because `cp -a` runs as root in
+ * the container. When this process cannot delete the tree, a container deletes it. When that fails too, the
+ * person hears which directory is left. Returns true when the tree is gone.
+ */
+async function removeOrWarn(dir: string, deps: BackupDeps): Promise<boolean> {
+  try {
+    (deps.remove ?? removeTree)(dir);
+    return true;
+  } catch {
+    const parent = dirname(dir);
+    const r = await (deps.exec ?? realExec)("docker", ["run", "--rm", "-v", `${parent}:/parent`, COPY_IMAGE, "rm", "-rf", `/parent/${basename(dir)}`], { timeoutMs: 10 * 60_000 }).catch(() => ({ code: 1 }));
+    if (r.code === 0) return true;
+    (deps.warn ?? ((line: string) => console.warn(line)))(`Could not delete ${dir}. Delete it yourself to free the space.`);
+    return false;
+  }
 }
 
 export interface UpgradeBackup {
@@ -140,10 +166,13 @@ export async function takeBackup(paths: InstancePaths, config: InstanceConfig, v
   await assertStopped(paths, config, deps);
   await assertBackupSpace(paths, config, deps);
   const takenAt = (deps.now ?? (() => new Date()))();
-  const dir = join(paths.root, BACKUPS, `${version}-${stamp(takenAt)}`);
+  // A backup with the same name is never replaced. The second one in the same second gets a counter.
+  const base = join(paths.root, BACKUPS, `${version}-${stamp(takenAt)}`);
+  let dir = base;
+  for (let n = 2; existsSync(dir); n++) dir = `${base}-${n}`;
   const partial = `${dir}${PARTIAL}`;
   deps.announce?.(dir);
-  rmSync(partial, { recursive: true, force: true });
+  await removeOrWarn(partial, deps);
   mkdirSync(partial, { recursive: true, mode: 0o700 });
   const control = controlDir(paths, config);
   if (control && existsSync(control)) copy(control, join(partial, "control"));
@@ -156,7 +185,6 @@ export async function takeBackup(paths: InstancePaths, config: InstanceConfig, v
   if (existsSync(paths.config)) cpSync(paths.config, join(partial, "config.json"));
   const backup: UpgradeBackup = { dir, version, takenAt: takenAt.toISOString() };
   writeFileSync(join(partial, "manifest.json"), `${JSON.stringify({ version, takenAt: backup.takenAt }, null, 2)}\n`);
-  rmSync(dir, { recursive: true, force: true });
   renameSync(partial, dir);
   return backup;
 }
@@ -176,51 +204,70 @@ function copyDirectory(from: string, to: string): void {
   keepModes(from, to);
 }
 
-/** One thing a restore puts back. `aside` keeps the current data, and `revert` puts it back when a later part fails. */
+/**
+ * One thing a restore puts back. `aside` keeps the current data, `revert` puts it back when a later part fails, and
+ * `drop` deletes it after every part is back. `drop` never throws: a copy it cannot delete is a warning.
+ */
 interface RestorePart {
+  /** The live data, for the person to read in an error. */
+  where: string;
+  /** Where `aside` keeps the live data. */
+  kept: string;
   aside(): Promise<void>;
   put(): Promise<void>;
   revert(): Promise<void>;
   drop(): Promise<void>;
 }
 
-function directoryPart(current: string, saved: string, copy: (from: string, to: string) => void): RestorePart {
+function directoryPart(current: string, saved: string, copy: (from: string, to: string) => void, deps: BackupDeps): RestorePart {
   const aside = `${current}.before-restore`;
+  const remove = deps.remove ?? removeTree;
   let moved = false;
   return {
+    where: current,
+    kept: aside,
     aside: async () => {
-      rmSync(aside, { recursive: true, force: true });
-      if (existsSync(current)) {
-        renameSync(current, aside);
-        moved = true;
+      if (!existsSync(current)) {
+        // A restore that stopped after its move can leave the live data only in the aside copy. That copy is never
+        // deleted here.
+        if (existsSync(aside)) throw new Error(`${current} is missing, and ${aside} holds the data that was there. Move ${aside} back to ${current}, then try again.`);
+        return;
       }
+      if (existsSync(aside)) remove(aside);
+      renameSync(current, aside);
+      moved = true;
     },
     put: async () => copy(saved, current),
     revert: async () => {
-      rmSync(current, { recursive: true, force: true });
+      remove(current);
       if (moved) renameSync(aside, current);
     },
-    drop: async () => rmSync(aside, { recursive: true, force: true }),
+    drop: async () => void (await removeOrWarn(aside, deps)),
   };
 }
 
-function volumePart(volume: string, saved: string, asideDir: string, exec: Exec): RestorePart {
+function volumePart(volume: string, saved: string, asideDir: string, exec: Exec, deps: BackupDeps): RestorePart {
   const fill = (from: string) => inContainer(exec, [`${volume}:/to`, `${from}:/from`], ["sh", "-c", "find /to -mindepth 1 -delete && cp -a /from/. /to/"]);
   return {
+    where: `the volume ${volume}`,
+    kept: asideDir,
     aside: async () => {
-      rmSync(asideDir, { recursive: true, force: true });
+      await removeOrWarn(asideDir, deps);
       mkdirSync(asideDir, { recursive: true, mode: 0o700 });
       await inContainer(exec, [`${volume}:/from`, `${asideDir}:/to`], ["cp", "-a", "/from/.", "/to/"]);
     },
     put: async () => void (await fill(saved)),
     revert: async () => void (await fill(asideDir)),
-    drop: async () => rmSync(asideDir, { recursive: true, force: true }),
+    drop: async () => void (await removeOrWarn(asideDir, deps)),
   };
 }
 
+const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
 /**
  * Puts each part of the backup back. The current data moves aside first, and is deleted only after every part is
- * back. When a part fails, every part returns to the data that was there before, and the error is thrown.
+ * back. When a part fails, every part returns to the data that was there before, and the error is thrown. A revert
+ * that fails does not stop the others, and the error names it.
  */
 export async function restoreBackup(paths: InstancePaths, config: InstanceConfig, backup: UpgradeBackup, deps: BackupDeps = {}): Promise<void> {
   const exec = deps.exec ?? realExec;
@@ -228,12 +275,12 @@ export async function restoreBackup(paths: InstancePaths, config: InstanceConfig
   await assertStopped(paths, config, deps);
   const parts: RestorePart[] = [];
   const control = controlDir(paths, config);
-  if (control && existsSync(join(backup.dir, "control"))) parts.push(directoryPart(control, join(backup.dir, "control"), copy));
+  if (control && existsSync(join(backup.dir, "control"))) parts.push(directoryPart(control, join(backup.dir, "control"), copy, deps));
   const store = memoryStore(config, deps.userHome);
   const savedMemory = join(backup.dir, "memory");
-  if (store?.kind === "directory" && existsSync(savedMemory)) parts.push(directoryPart(store.dir, savedMemory, copy));
-  if (store?.kind === "volume" && existsSync(savedMemory)) parts.push(volumePart(store.volume, savedMemory, join(paths.root, BACKUPS, "memory.before-restore"), exec));
-  if (existsSync(join(backup.dir, "config.json"))) parts.push(directoryPart(paths.config, join(backup.dir, "config.json"), (from, to) => cpSync(from, to)));
+  if (store?.kind === "directory" && existsSync(savedMemory)) parts.push(directoryPart(store.dir, savedMemory, copy, deps));
+  if (store?.kind === "volume" && existsSync(savedMemory)) parts.push(volumePart(store.volume, savedMemory, join(paths.root, BACKUPS, "memory.before-restore"), exec, deps));
+  if (existsSync(join(backup.dir, "config.json"))) parts.push(directoryPart(paths.config, join(backup.dir, "config.json"), (from, to) => cpSync(from, to), deps));
 
   const done: RestorePart[] = [];
   try {
@@ -243,8 +290,16 @@ export async function restoreBackup(paths: InstancePaths, config: InstanceConfig
     }
     for (const part of parts) await part.put();
   } catch (err) {
-    for (const part of done.reverse()) await part.revert();
-    throw err;
+    const failed: string[] = [];
+    for (const part of done.reverse()) {
+      try {
+        await part.revert();
+      } catch (revertErr) {
+        failed.push(`${part.where} could not go back (${message(revertErr)}). Its data is in ${part.kept}`);
+      }
+    }
+    if (failed.length === 0) throw err;
+    throw new Error(`The restore failed: ${message(err)}. ${failed.join(". ")}.`);
   }
   for (const part of parts) await part.drop();
 }
@@ -266,14 +321,18 @@ export function listBackups(paths: InstancePaths): UpgradeBackup[] {
   return out.sort((a, b) => b.takenAt.localeCompare(a.takenAt));
 }
 
-/** Deletes every backup past the newest `keep`, and every `.partial` one. Returns the directories it deleted. */
-export function pruneBackups(paths: InstancePaths, keep = 3): string[] {
+/**
+ * Deletes every backup past the newest `keep`, and every `.partial` one. A directory it cannot delete is a warning.
+ * Returns the directories it deleted.
+ */
+export async function pruneBackups(paths: InstancePaths, keep = 3, deps: BackupDeps = {}): Promise<string[]> {
   const root = join(paths.root, BACKUPS);
   if (!existsSync(root)) return [];
-  const removed = listBackups(paths)
+  const doomed = listBackups(paths)
     .slice(keep)
     .map((b) => b.dir);
-  for (const name of readdirSync(root)) if (name.endsWith(PARTIAL)) removed.push(join(root, name));
-  for (const dir of removed) rmSync(dir, { recursive: true, force: true });
+  for (const name of readdirSync(root)) if (name.endsWith(PARTIAL)) doomed.push(join(root, name));
+  const removed: string[] = [];
+  for (const dir of doomed) if (await removeOrWarn(dir, deps)) removed.push(dir);
   return removed;
 }

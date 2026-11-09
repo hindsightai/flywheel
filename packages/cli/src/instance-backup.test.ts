@@ -1,6 +1,6 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fakeExec, tempHome } from "../test/helpers";
 import { defaultConfig, writeConfig, type InstanceConfig } from "./config";
@@ -135,7 +135,77 @@ test("listBackups returns the newest first, and pruneBackups keeps the 3 newest"
   const { paths, config, userHome } = instance("prune");
   for (const version of ["0.1.0", "0.2.0", "0.3.0", "0.4.0"]) await takeBackup(paths, config, version, { userHome, freeBytes: plenty, now });
   assert.deepEqual(listBackups(paths).map((b) => b.version), ["0.4.0", "0.3.0", "0.2.0", "0.1.0"]);
-  const removed = pruneBackups(paths, 3);
+  const removed = await pruneBackups(paths, 3);
   assert.equal(removed.length, 1);
   assert.deepEqual(listBackups(paths).map((b) => b.version), ["0.4.0", "0.3.0", "0.2.0"]);
+});
+
+test("two backups in the same second keep both: the second name gets a counter", async () => {
+  const { paths, config, userHome } = instance("same-second");
+  const fixed = () => new Date("2026-11-12T10:04:00.000Z");
+  const first = await takeBackup(paths, config, "0.2.1", { userHome, freeBytes: plenty, now: fixed });
+  const second = await takeBackup(paths, config, "0.2.1", { userHome, freeBytes: plenty, now: fixed });
+  assert.notEqual(first.dir, second.dir);
+  assert.equal(second.dir, `${first.dir}-2`);
+  assert.ok(existsSync(join(first.dir, "manifest.json")));
+  assert.equal(listBackups(paths).length, 2);
+});
+
+test("a restore refuses when only the copy set aside is left, and never deletes it", async () => {
+  const { paths, config, userHome } = instance("only-aside");
+  const backup = await takeBackup(paths, config, "0.2.1", { userHome, freeBytes: plenty, now });
+  // A restore that crashed after the move left the live data only in the aside copy.
+  renameSync(paths.postgres, `${paths.postgres}.before-restore`);
+  await assert.rejects(restoreBackup(paths, config, backup, { userHome }), new RegExp(`${paths.postgres}\\.before-restore`));
+  assert.ok(existsSync(join(`${paths.postgres}.before-restore`, "PG_VERSION")));
+});
+
+test("a revert that fails does not stop the other reverts, and the error names each failure", async () => {
+  const { paths, config, userHome } = instance("revert-fails");
+  const backup = await takeBackup(paths, config, "0.2.1", { userHome, freeBytes: plenty, now });
+  writeFileSync(join(memoryDataDir(config, userHome), "data", "PG_VERSION"), "19\n");
+  const copy = (from: string, to: string) => {
+    if (from.endsWith("memory")) throw new Error("disk went away");
+    cpSync(from, to, { recursive: true });
+  };
+  const remove = (dir: string) => {
+    if (dir === paths.postgres) throw new Error("permission denied");
+    rmSync(dir, { recursive: true, force: true });
+  };
+  await assert.rejects(restoreBackup(paths, config, backup, { userHome, copy, remove }), (err: Error) => /disk went away/.test(err.message) && /permission denied/.test(err.message) && err.message.includes(`${paths.postgres}.before-restore`));
+  // The memory part was reverted although the control part failed.
+  assert.equal(readFileSync(join(memoryDataDir(config, userHome), "data", "PG_VERSION"), "utf8"), "19\n");
+});
+
+test("a copy set aside that cannot be deleted is a warning that names it, and the restore succeeds", async () => {
+  const { paths, config, userHome } = instance("drop-fails");
+  const backup = await takeBackup(paths, config, "0.2.1", { userHome, freeBytes: plenty, now });
+  const warnings: string[] = [];
+  const remove = (dir: string) => {
+    if (dir.endsWith(".before-restore")) throw new Error("permission denied");
+    rmSync(dir, { recursive: true, force: true });
+  };
+  await restoreBackup(paths, config, backup, { userHome, remove, warn: (l) => warnings.push(l), exec: fakeExec({}) });
+  assert.equal(readFileSync(join(paths.postgres, "PG_VERSION"), "utf8"), "18\n");
+  assert.ok(warnings.some((w) => w.includes(`${paths.postgres}.before-restore`)), warnings.join("\n"));
+});
+
+test("pruneBackups deletes a copy it cannot remove through a container, and warns when that fails too", async () => {
+  const { paths, config, userHome } = instance("prune-root");
+  for (const version of ["0.1.0", "0.2.0"]) await takeBackup(paths, config, version, { userHome, freeBytes: plenty, now });
+  const old = listBackups(paths)[1]!;
+  const remove = (dir: string) => {
+    if (dir === old.dir) throw new Error("permission denied");
+    rmSync(dir, { recursive: true, force: true });
+  };
+  const rm = `docker run --rm -v ${join(old.dir, "..")}:/parent busybox rm -rf /parent/${old.dir.split("/").at(-1)}`;
+  const exec = fakeExec({ [rm]: {} });
+  assert.deepEqual(await pruneBackups(paths, 1, { remove, exec }), [old.dir]);
+  assert.ok(exec.calls.includes(rm), exec.calls.join("\n"));
+
+  for (const version of ["0.3.0", "0.4.0"]) await takeBackup(paths, config, version, { userHome, freeBytes: plenty, now });
+  const stuck = listBackups(paths).at(-1)!;
+  const warnings: string[] = [];
+  await pruneBackups(paths, 1, { remove: (dir) => { if (dir === stuck.dir) throw new Error("permission denied"); rmSync(dir, { recursive: true, force: true }); }, exec: fakeExec({}), warn: (l) => warnings.push(l) });
+  assert.ok(warnings.some((w) => w.includes(stuck.dir)));
 });

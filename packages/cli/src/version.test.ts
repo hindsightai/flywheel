@@ -22,3 +22,7 @@ test("a string that is not a version throws", () => {
   assert.throws(() => compareVersions("0.2", "0.2.0"), /Not a version: 0\.2/);
   assert.throws(() => compareVersions("0.2.0", "latest"), /Not a version: latest/);
 });
+
+test("only a -next.N pre-release is a version, the same as the release script makes", () => {
+  assert.throws(() => compareVersions("0.2.0-alpha.3", "0.2.0-next.3"), /Not a version: 0\.2\.0-alpha\.3/);
+});

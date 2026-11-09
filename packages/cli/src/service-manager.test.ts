@@ -115,3 +115,10 @@ test("stop waits up to 90 seconds, and throws with the command's last line on a 
     await assert.rejects(make(failing).stop(), /Job for the unit failed to stop/);
   }
 });
+
+test("launchd stop takes exit 3, 5 and 113 as a job that is not loaded", async () => {
+  for (const code of [3, 5, 113]) {
+    const exec: Exec = async () => ({ code, stdout: "", stderr: "Boot-out failed" });
+    await new LaunchdManager({ instanceId: "absent", userHome: home, uid: 501, cli: paths.managedCli, hosHome: home, logDir: paths.logs, exec }).stop();
+  }
+});

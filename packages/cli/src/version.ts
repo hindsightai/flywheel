@@ -30,10 +30,13 @@ if (!ownMemory) throw new Error("package.json has no hindsightOs.memoryPackage a
 /** The memory service of this release. `defaultConfig` writes it, and `update` moves it to the next release's. */
 export const MEMORY: MemoryRelease = ownMemory;
 
-/** Negative when a is older than b. A pre-release (`-next.N`) is older than the same version without it. */
+/**
+ * Negative when a is older than b. A pre-release (`-next.N`) is older than the same version without it. The release
+ * script makes no other pre-release, so any other one throws.
+ */
 export function compareVersions(a: string, b: string): number {
   const parse = (v: string) => {
-    if (!/^\d+\.\d+\.\d+(-[a-z]+\.\d+)?$/.test(v)) throw new Error(`Not a version: ${v}`);
+    if (!/^\d+\.\d+\.\d+(-next\.\d+)?$/.test(v)) throw new Error(`Not a version: ${v}`);
     const [core, pre] = v.split("-", 2);
     const nums = core!.split(".").map(Number);
     const preNum = pre === undefined ? Number.POSITIVE_INFINITY : Number(pre.split(".").at(-1));

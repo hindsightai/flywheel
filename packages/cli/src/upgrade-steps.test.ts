@@ -128,3 +128,42 @@ test("healthy checks the server's health and the web app, and returns the reason
   assert.match((await healthy(config, answers(ok(), new TypeError("fetch failed")))).reason ?? "", /web app did not answer/);
   assert.match((await healthy(config, answers(ok(), new Response("", { status: 500 })))).reason ?? "", /web app answered 500/);
 });
+
+test("for the docker runner, waitForDatabasesDown waits for the container, and stops it after the grace time", async () => {
+  const docker = { ...config, hindsight: { ...config.hindsight, runner: "docker" as const } };
+  const userHome = join(home, "docker-wait");
+  const paths = instancePaths(join(userHome, ".hindsight-os"), "default");
+  const name = `${config.hindsight.pg0Instance}-memory`;
+  const ps = `docker ps -q -f name=^${name}$`;
+  let up = true;
+  const calls: string[] = [];
+  const exec = async (file: string, args: readonly string[]) => {
+    const key = [file, ...args].join(" ");
+    calls.push(key);
+    if (key === ps) return { code: 0, stdout: up ? "abc123\n" : "", stderr: "" };
+    if (key === `docker stop ${name}`) {
+      up = false;
+      return { code: 0, stdout: name, stderr: "" };
+    }
+    return { code: 127, stdout: "", stderr: "" };
+  };
+  await waitForDatabasesDown(paths, docker, { userHome, exec, limitMs: 120_000, ...clock() });
+  assert.ok(calls.includes(`docker stop ${name}`));
+  assert.equal(calls.at(-1), ps);
+
+  up = true;
+  const stuck = async (file: string, args: readonly string[]) => ({ code: 0, stdout: [file, ...args].join(" ") === ps ? "abc123\n" : "", stderr: "" });
+  await assert.rejects(waitForDatabasesDown(paths, docker, { userHome, exec: stuck, limitMs: 60_000, ...clock() }), new RegExp(`container ${name}`));
+});
+
+test("healthy fails when the server reports another version than the one installed", async () => {
+  const web = `http://localhost:${config.web.port}`;
+  const fetch: Fetch = async (url) => {
+    if (url === `${api}/api/v1/health`) return Response.json({ status: "ok", postgres: { ok: true, latencyMs: 1 } });
+    if (url === `${api}/api/v1/instance`) return Response.json({ provides: {}, version: "0.2.1" });
+    if (url.startsWith(web)) return new Response(null, { status: 200 });
+    throw new Error("unexpected");
+  };
+  assert.deepEqual(await healthy(config, fetch, "0.2.1"), { ok: true });
+  assert.match((await healthy(config, fetch, "0.3.0")).reason ?? "", /reports version 0\.2\.1.*0\.3\.0/);
+});

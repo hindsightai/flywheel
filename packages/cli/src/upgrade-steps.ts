@@ -82,39 +82,49 @@ export async function drainAndWait(o: { apiUrl: string; fetch: Fetch; limitMs: n
   }
 }
 
-/** pg0 gets this long to stop on its own after the memory service stops. Then `pg0 stop` stops it. */
+/** pg0 or the memory container gets this long to stop on its own after the service stops. Then it is told to stop. */
 const PG0_GRACE_MS = 15_000;
 
 /**
  * Returns when both databases have stopped. Postgres removes `postmaster.pid` when it stops. The memory service
- * starts its pg0 cluster as its own process, and that cluster can outlive it, so pg0 is told to stop it. At `limitMs`
- * it throws, and nothing is copied.
+ * starts its pg0 cluster as its own process, and that cluster can outlive it, so pg0 is told to stop it. For the
+ * docker runner, the memory data is in a volume, so the wait is for the container to stop. At `limitMs` it throws,
+ * and nothing is copied.
  */
 export async function waitForDatabasesDown(paths: InstancePaths, config: InstanceConfig, o: { userHome?: string | undefined; exec?: Exec | undefined; limitMs: number } & Clock): Promise<void> {
   const exec = o.exec ?? realExec;
   const store = memoryStore(config, o.userHome);
   const control = config.database.mode === "embedded" ? join(paths.postgres, "postmaster.pid") : null;
   const memory = store?.kind === "directory" ? join(store.dir, "data", "postmaster.pid") : null;
+  // `hindsight.ts` names the container the same as its volume.
+  const container = store?.kind === "volume" ? store.volume : null;
+  const containerRuns = async () => container !== null && (await exec("docker", ["ps", "-q", "-f", `name=^${container}$`], { timeoutMs: 30_000 })).stdout.trim() !== "";
   const started = o.now();
-  let askedPg0 = false;
+  let askedMemory = false;
   for (;;) {
     const running = [control, memory].filter((f): f is string => f !== null && existsSync(f));
+    const memoryRuns = (memory !== null && running.includes(memory)) || (await containerRuns());
+    if (container && memoryRuns) running.push(`the container ${container}`);
     if (running.length === 0) return;
-    if (memory && running.includes(memory) && !askedPg0 && o.now() - started >= PG0_GRACE_MS) {
-      askedPg0 = true;
+    if (memoryRuns && !askedMemory && o.now() - started >= PG0_GRACE_MS) {
+      askedMemory = true;
+      if (container) await exec("docker", ["stop", container], { timeoutMs: 120_000 });
       // The same pg0 that `uninstall` uses. Its `stop` runs `pg_ctl stop -w` and returns when postmaster.pid is gone.
-      await exec("uvx", ["--from", "pg0-embedded", "pg0", "stop", "--name", config.hindsight.pg0Instance], { timeoutMs: 120_000 });
+      else await exec("uvx", ["--from", "pg0-embedded", "pg0", "stop", "--name", config.hindsight.pg0Instance], { timeoutMs: 120_000 });
       continue;
     }
-    if (o.now() - started >= o.limitMs) throw new Error(`A database did not stop within ${Math.round(o.limitMs / 1000)} seconds: ${running.join(" and ")} is still there. Nothing was copied.`);
+    if (o.now() - started >= o.limitMs) throw new Error(`A database did not stop within ${Math.round(o.limitMs / 1000)} seconds: ${running.join(" and ")} still runs. Nothing was copied.`);
     await o.sleep(1000);
   }
 }
 
 export type Health = { ok: true; reason?: undefined } | { ok: false; reason: string };
 
-/** The server answers its health check and reaches its database, and the web app answers. */
-export async function healthy(config: InstanceConfig, fetch: Fetch): Promise<Health> {
+/**
+ * The server answers its health check and reaches its database, and the web app answers. With `version`, the server
+ * must also report that version, so an old process that still answers does not pass.
+ */
+export async function healthy(config: InstanceConfig, fetch: Fetch, version?: string): Promise<Health> {
   const api = `${apiUrlOf(config)}/api/v1/health`;
   try {
     const res = await fetch(api, { signal: AbortSignal.timeout(5000) });
@@ -131,14 +141,24 @@ export async function healthy(config: InstanceConfig, fetch: Fetch): Promise<Hea
   } catch {
     return { ok: false, reason: `the web app did not answer at ${web}` };
   }
+  if (version) {
+    const info = `${apiUrlOf(config)}/api/v1/instance`;
+    try {
+      const res = await fetch(info, { signal: AbortSignal.timeout(5000) });
+      const reported = res.ok ? ((await res.json()) as { version?: unknown }).version : undefined;
+      if (reported !== version) return { ok: false, reason: `the server reports version ${String(reported ?? "none")}. This command started ${version}` };
+    } catch {
+      return { ok: false, reason: `the server did not answer at ${info}` };
+    }
+  }
   return { ok: true };
 }
 
 /** Polls `healthy` until it passes or `limitMs` ends. Returns the last answer. */
-export async function waitHealthy(config: InstanceConfig, o: { fetch: Fetch; limitMs: number } & Clock): Promise<Health> {
+export async function waitHealthy(config: InstanceConfig, o: { fetch: Fetch; limitMs: number; version?: string | undefined } & Clock): Promise<Health> {
   const deadline = o.now() + o.limitMs;
   for (;;) {
-    const health = await healthy(config, o.fetch);
+    const health = await healthy(config, o.fetch, o.version);
     if (health.ok || o.now() >= deadline) return health;
     await o.sleep(POLL_MS);
   }

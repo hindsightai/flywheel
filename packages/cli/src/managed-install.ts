@@ -125,4 +125,4 @@ export function pruneManagedCli(paths: InstancePaths, keep = 3): string[] {
   return removed;
 }
 
-const VERSION_DIR = /^\d+\.\d+\.\d+(-[a-z]+\.\d+)?$/;
+const VERSION_DIR = /^\d+\.\d+\.\d+(-next\.\d+)?$/;
