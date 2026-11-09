@@ -22,6 +22,8 @@ export interface BackupDeps {
   freeBytes?: ((dir: string) => number) | undefined;
   copy?: ((from: string, to: string) => void) | undefined;
   now?: (() => Date) | undefined;
+  /** Hears the backup's directory before the copy starts. */
+  announce?: ((dir: string) => void) | undefined;
 }
 
 export interface UpgradeBackup {
@@ -140,6 +142,7 @@ export async function takeBackup(paths: InstancePaths, config: InstanceConfig, v
   const takenAt = (deps.now ?? (() => new Date()))();
   const dir = join(paths.root, BACKUPS, `${version}-${stamp(takenAt)}`);
   const partial = `${dir}${PARTIAL}`;
+  deps.announce?.(dir);
   rmSync(partial, { recursive: true, force: true });
   mkdirSync(partial, { recursive: true, mode: 0o700 });
   const control = controlDir(paths, config);
