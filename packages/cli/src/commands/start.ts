@@ -95,7 +95,9 @@ export async function runStart(options: StartOptions, deps: { paths?: InstancePa
     logs.write("supervisor", line);
     if (!options.foreground) console.log(pc.dim(`▸ ${line}`));
   };
-  const env = childEnv(paths, config);
+  const dist = bundleDir();
+  const fromWorkspace = Boolean(options.dev) || !dist;
+  const env = childEnv(paths, config, process.env, { workspace: fromWorkspace });
   // The screen is product copy; command lines and the memory service's resolution chain stay in the log files.
   const note = (line: string) => logs.write("supervisor", line);
   const sup = new Supervisor({ log: say, detail: note });
@@ -138,8 +140,7 @@ export async function runStart(options: StartOptions, deps: { paths?: InstancePa
     const children: ChildSpec[] = [];
     if (hindsight.child) children.push(hindsight.child);
 
-    const dist = bundleDir();
-    if (options.dev || !dist) {
+    if (fromWorkspace || !dist) {
       const root = workspaceRoot();
       children.push(
         { name: "server", command: "pnpm", args: ["--filter", "@hindsight-os/server", "dev"], cwd: root, env, ready: () => httpOk(`http://127.0.0.1:${config.server.port}/api/v1/health`), onOutput: (l) => logs.write("server", l) },

@@ -61,11 +61,29 @@ export function withRelease(text, version, notes) {
   const indent = versionLine.exec(text)?.[1];
   if (indent === undefined) throw new Error('package.json has no "version" line');
   const withoutNotes = text.replace(/^ *"releaseNotes": .*\n/m, "");
-  return withoutNotes.replace(versionLine, `${indent}"version": ${JSON.stringify(version)},\n${indent}"releaseNotes": ${JSON.stringify(notes)},\n`);
+  const result = withoutNotes.replace(versionLine, `${indent}"version": ${JSON.stringify(version)},\n${indent}"releaseNotes": ${JSON.stringify(notes)},\n`);
+  const parsed = JSON.parse(result);
+  if (parsed.version !== version) throw new Error(`package.json would hold version ${parsed.version}, not ${version}. Check its "version" line.`);
+  if (JSON.stringify(parsed.releaseNotes) !== JSON.stringify(notes)) throw new Error("package.json would not hold the release notes. Check its \"releaseNotes\" line.");
+  return result;
+}
+
+/** Throws when the tag `v<version>` exists. `exists` runs a git command and says whether it succeeded. */
+export function assertNewTag(version, exists) {
+  if (exists(["rev-parse", "-q", "--verify", `refs/tags/v${version}`])) throw new Error(`The tag v${version} exists. Delete it, or make a later version.`);
 }
 
 function git(args) {
   return execFileSync("git", args, { cwd: root, encoding: "utf8" });
+}
+
+function gitSucceeds(args) {
+  try {
+    execFileSync("git", args, { cwd: root, stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -80,6 +98,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   }
   const current = JSON.parse(readFileSync(packageFile, "utf8")).version;
   const version = nextVersion(current, kind);
+  try {
+    assertNewTag(version, gitSucceeds);
+  } catch (error) {
+    console.error(error.message);
+    process.exit(1);
+  }
   let notes;
   try {
     notes = notesFor(notesFile, version);

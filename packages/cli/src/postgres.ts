@@ -35,7 +35,7 @@ export interface HydrationResult {
  * The platform package ships PostgreSQL's shared libraries under versioned names only
  * (`libzstd.1.5.7.dylib`) plus a `native/pg-symlinks.json` manifest, and its `postinstall`
  * recreates the unversioned names (`libzstd.1.dylib`) that `initdb` and `postgres` load through
- * `@loader_path/../lib`. npm runs that script, so `npx hindsight-os` is fine; pnpm and installers
+ * `@loader_path/../lib`. npm runs that script, so `npx @vectorize-io/hindsight-os` is fine; pnpm and installers
  * that skip lifecycle scripts leave the binaries unable to start with a bare dyld error. Doing the
  * same work here, idempotently, keeps the install one command whatever the package manager does.
  */

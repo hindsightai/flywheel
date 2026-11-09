@@ -60,6 +60,12 @@ test("childEnv tells the server the version it runs, and neither .env nor the pr
   assert.equal(env.HOS_VERSION, VERSION);
 });
 
+test("childEnv sets no HOS_VERSION when the children run from the workspace, so the server reports development", () => {
+  const paths = instancePaths(home, "versioned");
+  const env = childEnv(paths, defaultConfig("versioned"), { HOS_VERSION: "8.8.8" }, { workspace: true });
+  assert.equal(env.HOS_VERSION, undefined);
+});
+
 test("childEnv honours an external database and an external Hindsight", () => {
   const config = {
     ...defaultConfig("default"),

@@ -31,6 +31,20 @@ test("update says so in one sentence when npm cannot be reached", async () => {
   assert.deepEqual(lines, ["Could not reach npm to check for a new version. Try again when you are online."]);
 });
 
+test("update names the ~/.npmrc line and the token when npm cannot find the scoped package", async () => {
+  const lines: string[] = [];
+  const exec = fakeExec({ "npm view @vectorize-io/hindsight-os dist-tags.latest": { code: 1, stderr: "npm error code E404\nnpm error 404 Not Found\n" } });
+  const result = await runUpdate({ instance: "update", check: true }, { paths: instancePaths(home, "update"), exec, say: (l) => lines.push(l) });
+  assert.equal(result.latest, null);
+  const text = lines.join("\n");
+  assert.match(text, /@vectorize-io\/hindsight-os/);
+  assert.match(text, /~\/\.npmrc/);
+  assert.match(text, /@vectorize-io:registry=https:\/\/npm\.pkg\.github\.com/);
+  assert.match(text, /read:packages/);
+  assert.match(text, /deploy\/gce\/README\.md/);
+  assert.doesNotMatch(text, /online/);
+});
+
 /** The promise of `uninstall`: nothing starts at login any more, and a company is never deleted by surprise. */
 test("uninstall removes the service and the program, and keeps the instance unless purged", async () => {
   const paths = instancePaths(home, "gone");

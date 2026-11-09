@@ -11,6 +11,8 @@ test("parseArgs defaults to the fake harness and a temp home", () => {
   assert.equal(parseArgs(["--keep"]).keep, true);
   assert.equal(a.managed, false);
   assert.equal(parseArgs(["--managed"]).managed, true);
+  assert.equal(a.tarball, null);
+  assert.equal(parseArgs(["--tarball", "/tmp/p/x-0.2.0.tgz", "--managed"]).tarball, "/tmp/p/x-0.2.0.tgz");
 });
 
 const agent = { role: "general", status: "active" };

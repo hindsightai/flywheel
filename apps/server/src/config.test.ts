@@ -14,6 +14,12 @@ describe("loadConfig", () => {
     expect(c.hindsightUiUrl).toBeUndefined();
   });
 
+  it("reads the version from HOS_VERSION, and names it development when HOS_VERSION is unset or empty", () => {
+    expect(loadConfig({ ...valid, HOS_VERSION: "0.2.0-next.1" }).version).toBe("0.2.0-next.1");
+    expect(loadConfig(valid).version).toBe("development");
+    expect(loadConfig({ ...valid, HOS_VERSION: "" }).version).toBe("development");
+  });
+
   it("parses overrides", () => {
     const c = loadConfig({ ...valid, HOS_SERVER_PORT: "5000", HOS_HINDSIGHT_API_KEY: "k", HOS_HINDSIGHT_UI_URL: "http://localhost:3001" });
     expect(c.serverPort).toBe(5000);

@@ -1,13 +1,16 @@
 #!/usr/bin/env node
 // The scripted install, taken the way a stranger takes it: `npm pack` the CLI, `npm install` that tarball into an
-// empty directory (what `npx hindsight-os` does), then `onboard` and `start` under a clean HOS_HOME, then the four
+// empty directory (what `npx @vectorize-io/hindsight-os` does), then `onboard` and `start` under a clean HOS_HOME, then the four
 // calls that create an organization, an agent and a task, and finally the assertions: the web app answers and one run
 // completed. Nothing from this checkout is on the path the installed program takes, so a packaging mistake — a file left out of `files`, a lifecycle script the installer skipped, a
 // version that cannot be read — fails here rather than on someone's machine.
 //
 // CI runs it on every push to main; run it yourself before tagging a release:
 //   pnpm verify:install          # pnpm build first, then this
-//   node scripts/verify-install.mjs [--home <dir>] [--harness fake|claude_local|codex_local] [--keep] [--managed]
+//   node scripts/verify-install.mjs [--home <dir>] [--harness fake|claude_local|codex_local] [--keep] [--managed] [--tarball <file>]
+//
+// `--tarball` installs that file in place of a new `npm pack`. The release workflow uses it to verify the tarball it
+// then publishes.
 //
 // The memory service and the coding agent are the two things a verification must not need: with the default
 // `--harness fake` the memory client is the in-memory one (no multi-gigabyte download) and agents run on the test
@@ -17,16 +20,17 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 export function parseArgs(argv) {
-  const out = { home: mkdtempSync(join(tmpdir(), "hindsight-os-verify-")), harness: "fake", keep: false, managed: false };
+  const out = { home: mkdtempSync(join(tmpdir(), "hindsight-os-verify-")), harness: "fake", keep: false, managed: false, tarball: null };
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === "--home") out.home = argv[++i];
     else if (argv[i] === "--harness") out.harness = argv[++i];
     else if (argv[i] === "--keep") out.keep = true;
     else if (argv[i] === "--managed") out.managed = true;
+    else if (argv[i] === "--tarball") out.tarball = argv[++i];
   }
   return out;
 }
@@ -55,17 +59,23 @@ function run(command, args, options) {
  * npm, not pnpm: this is the installer `npx` uses, and it is the one that runs the lifecycle scripts the embedded
  * Postgres binaries need (their shared libraries are shipped under versioned names only and a `postinstall`
  * recreates the names the binaries load).
+ * With `given`, it installs that tarball and packs nothing.
  */
-function installFromTarball(packDir, installDir) {
-  const cliDir = join(root, "packages/cli");
-  if (!existsSync(join(cliDir, "dist/index.js"))) throw new Error("packages/cli/dist is missing: run `pnpm build` first.");
-  mkdirSync(packDir, { recursive: true });
-  run("npm", ["pack", "--pack-destination", packDir], { cwd: cliDir });
-  const tarball = readdirSync(packDir).find((f) => f.endsWith(".tgz"));
-  if (!tarball) throw new Error(`npm pack produced no tarball in ${packDir}`);
+function installFromTarball(packDir, installDir, given) {
+  let tarballPath = given ? resolve(given) : null;
+  if (tarballPath && !existsSync(tarballPath)) throw new Error(`The tarball ${tarballPath} does not exist`);
+  if (!tarballPath) {
+    const cliDir = join(root, "packages/cli");
+    if (!existsSync(join(cliDir, "dist/index.js"))) throw new Error("packages/cli/dist is missing: run `pnpm build` first.");
+    mkdirSync(packDir, { recursive: true });
+    run("npm", ["pack", "--pack-destination", packDir], { cwd: cliDir });
+    const tarball = readdirSync(packDir).find((f) => f.endsWith(".tgz"));
+    if (!tarball) throw new Error(`npm pack produced no tarball in ${packDir}`);
+    tarballPath = join(packDir, tarball);
+  }
   mkdirSync(installDir, { recursive: true });
   writeFileSync(join(installDir, "package.json"), `${JSON.stringify({ name: "hindsight-os-verify", private: true }, null, 2)}\n`);
-  run("npm", ["install", "--no-audit", "--no-fund", join(packDir, tarball)], { cwd: installDir });
+  run("npm", ["install", "--no-audit", "--no-fund", tarballPath], { cwd: installDir });
   const bin = join(installDir, "node_modules/.bin/hindsight-os");
   if (!existsSync(bin)) throw new Error("the installed package exposes no hindsight-os command");
   if ((statSync(bin).mode & 0o111) === 0) throw new Error(`${bin} is not executable`);
@@ -142,7 +152,7 @@ async function main() {
   for (const key of ["HOS_DATABASE_URL", "HOS_HINDSIGHT_URL", "HOS_HINDSIGHT_API_KEY", "HOS_API_URL", "HOS_PUBLIC_URL", "PORT", "HOSTNAME"]) delete env[key];
 
   say(`packing and installing the CLI into ${workDir}`);
-  const cli = installFromTarball(join(workDir, "pack"), join(workDir, "install"));
+  const cli = installFromTarball(join(workDir, "pack"), join(workDir, "install"), args.tarball);
   const version = spawnSync(process.execPath, [cli, "--version"], { encoding: "utf8", env });
   const expected = JSON.parse(readFileSync(join(root, "packages/cli/package.json"), "utf8")).version;
   if (version.stdout.trim() !== expected) throw new Error(`the installed command reports version "${version.stdout.trim()}", not ${expected}`);

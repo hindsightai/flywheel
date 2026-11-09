@@ -23,8 +23,4 @@ describe("GET /api/v1/instance", () => {
     contexts.push(ctx);
     expect((await (await ctx.request("GET", "/api/v1/instance")).json()).version).toBe("development");
   });
-
-  it("reads HOS_VERSION", () => {
-    expect(loadConfig({ HOS_DATABASE_URL: "postgresql://hos:hos@localhost:5440/hindsight_os", HOS_VERSION: "0.2.0-next.1" }).version).toBe("0.2.0-next.1");
-  });
 });

@@ -1,6 +1,6 @@
 // Three bundles: the CLI (dist/index.js), the API server (dist/server.js), and the agents' stdio MCP server
 // (dist/agent-mcp.js, from packages/agent-mcp; the adapters spawn it through HOS_AGENT_MCP_BIN). The Next.js
-// standalone build and the SQL migrations are copied next to them so `npx hindsight-os` needs nothing from the
+// standalone build and the SQL migrations are copied next to them so `npx @vectorize-io/hindsight-os` needs nothing from the
 // workspace. Run after `pnpm --filter @hindsight-os/web build` (Task 2 wires both into `pnpm build`).
 import { build } from "esbuild";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";

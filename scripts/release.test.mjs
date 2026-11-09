@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { nextVersion, notesFor, withRelease } from "./release.mjs";
+import { assertNewTag, nextVersion, notesFor, withRelease } from "./release.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "hos-release-"));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -80,4 +80,22 @@ test("withRelease sets the version and the notes and keeps every other line as i
   assert.deepEqual(JSON.parse(twice).releaseNotes, ["Another change."]);
   assert.equal(JSON.parse(twice).version, "0.2.0-next.1");
   assert.equal(twice.match(/releaseNotes/g)?.length, 1);
+});
+
+test("withRelease throws when the result does not hold the version and the notes", () => {
+  assert.throws(() => withRelease('{\n  "name": "x",\n  "version": "0.1.0"\n}\n', "0.2.0", ["One change."]), /no "version" line/);
+  // A version line that is not the top-level one leaves the top-level version as it was.
+  const nested = '{\n  "name": "x",\n  "engines": {\n    "version": "1",\n    "node": ">=22"\n  },\n  "version": "0.1.0"\n}\n';
+  assert.throws(() => withRelease(nested, "0.2.0", ["One change."]), /package\.json would hold version 0\.1\.0/);
+});
+
+test("assertNewTag refuses a version whose tag exists", () => {
+  const calls = [];
+  const exists = (args) => {
+    calls.push(args.join(" "));
+    return true;
+  };
+  assert.throws(() => assertNewTag("0.2.0", exists), /tag v0\.2\.0 exists/);
+  assert.deepEqual(calls, ["rev-parse -q --verify refs/tags/v0.2.0"]);
+  assert.doesNotThrow(() => assertNewTag("0.2.0", () => false));
 });

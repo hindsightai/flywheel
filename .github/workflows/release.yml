@@ -6,9 +6,9 @@ on:
   push:
     tags: ["v*"]
 
+# Only the image and publish jobs can write packages.
 permissions:
   contents: read
-  packages: write
 
 concurrency:
   group: release-${{ github.ref }}
@@ -35,10 +35,15 @@ jobs:
       version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
-      # The tag and the package must name the same version. The release script writes both.
+      # The tag and the package must name the same version. The release script writes both. The pattern is the one
+      # in scripts/release.mjs.
       - id: version
         run: |
           version="$(node -p 'require("./packages/cli/package.json").version')"
+          if ! printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-next\.[0-9]+)?$'; then
+            echo "$version is not a version that scripts/release.mjs makes. Use x.y.z or x.y.z-next.n." >&2
+            exit 1
+          fi
           if [ "v$version" != "$GITHUB_REF_NAME" ]; then
             echo "The tag is $GITHUB_REF_NAME. packages/cli/package.json has version $version. Make both with scripts/release.mjs." >&2
             exit 1
@@ -62,7 +67,7 @@ jobs:
 
   install:
     # The install a person does: `npm pack` the package, install the tarball into an empty directory, and drive it to a
-    # first completed run. Task F1 adds `--upgrade` here.
+    # first completed run. Task F1 adds `--upgrade` here. The publish job publishes this same tarball.
     needs: check
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -75,7 +80,20 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      - run: node scripts/verify-install.mjs --home "$RUNNER_TEMP/hindsight-os-verify" --keep --managed
+      - id: pack
+        working-directory: packages/cli
+        run: |
+          mkdir -p "$RUNNER_TEMP/package"
+          file="$(npm pack --json --pack-destination "$RUNNER_TEMP/package" | node -e 'let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => console.log(JSON.parse(s.slice(s.search(/^\[/m)))[0].filename))')"
+          test -f "$RUNNER_TEMP/package/$file"
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+      - run: node scripts/verify-install.mjs --home "$RUNNER_TEMP/hindsight-os-verify" --keep --managed --tarball "$RUNNER_TEMP/package/${{ steps.pack.outputs.file }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package
+          path: ${{ runner.temp }}/package/${{ steps.pack.outputs.file }}
+          if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -88,6 +106,9 @@ jobs:
     needs: [check, install]
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
     env:
       VERSION: ${{ needs.check.outputs.version }}
     steps:
@@ -108,6 +129,8 @@ jobs:
           push: true
           tags: ghcr.io/vectorize-io/hindsight-browser:${{ env.VERSION }}
           labels: org.opencontainers.image.source=https://github.com/vectorize-io/hindsight-os
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
       - uses: docker/build-push-action@v6
         with:
           context: docker/browser
@@ -116,31 +139,42 @@ jobs:
           push: true
           tags: ghcr.io/vectorize-io/hindsight-browser:${{ env.VERSION }}-full
           labels: org.opencontainers.image.source=https://github.com/vectorize-io/hindsight-os
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
 
   publish:
     needs: [check, install, image]
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
     env:
       VERSION: ${{ needs.check.outputs.version }}
     steps:
+      # The checkout gives `.nvmrc` only. Nothing is built again.
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      # The tarball that the install job verified.
+      - uses: actions/download-artifact@v4
+        with:
+          name: package
+          path: ${{ runner.temp }}/package
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
-          cache: pnpm
           registry-url: https://npm.pkg.github.com
           scope: "@vectorize-io"
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm build
       # A pre-release goes to the `next` channel. Every other version goes to `latest`.
-      - working-directory: packages/cli
-        env:
+      - env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           case "$VERSION" in
             *-next.*) tag=next ;;
             *) tag=latest ;;
           esac
-          npm publish --tag "$tag"
+          set -- "$RUNNER_TEMP"/package/*.tgz
+          if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
+            echo "The package artifact must hold one tarball." >&2
+            exit 1
+          fi
+          npm publish "$1" --tag "$tag"

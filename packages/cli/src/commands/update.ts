@@ -6,14 +6,24 @@ import pc from "picocolors";
 import { realExec, type Exec } from "../exec";
 import { currentPaths, type InstancePaths } from "../home";
 import { installManagedCli, readManifest } from "../managed-install";
-import { download, latestOnChannel } from "../registry";
+import { checkChannel, download } from "../registry";
 import { detectServiceManager } from "../service-manager";
-import { VERSION } from "../version";
+import { PACKAGE_NAME, VERSION } from "../version";
 
 export interface UpdateDeps {
   paths?: InstancePaths | undefined;
   exec?: Exec | undefined;
   say?: ((line: string) => void) | undefined;
+}
+
+/** npm found no package. Most often `~/.npmrc` has no line that sends the scope to GitHub Packages. */
+function sayNoAccess(say: (line: string) => void): void {
+  const scope = PACKAGE_NAME.split("/")[0];
+  say(`npm cannot find ${PACKAGE_NAME}. The package is on GitHub Packages.`);
+  say("Add these two lines to ~/.npmrc. The token must have the read:packages scope.");
+  say(`  ${scope}:registry=https://npm.pkg.github.com`);
+  say("  //npm.pkg.github.com/:_authToken=<your token>");
+  say("Section 4 of deploy/gce/README.md has the steps.");
 }
 
 export interface UpdateResult {
@@ -32,9 +42,11 @@ export async function runUpdate(options: { instance?: string | undefined; check:
   const say = deps.say ?? ((line: string) => console.log(line));
   const paths: InstancePaths = deps.paths ?? currentPaths(options.instance);
   const current = readManifest(paths)?.version ?? VERSION;
-  const latest = await latestOnChannel(exec, "latest");
-  if (!latest) {
-    say("Could not reach npm to check for a new version. Try again when you are online.");
+  const check = await checkChannel(exec, "latest");
+  const latest = check.version;
+  if (latest === null) {
+    if (check.problem === "no-access") sayNoAccess(say);
+    else say("Could not reach npm to check for a new version. Try again when you are online.");
     return { installed: null, latest: null, current };
   }
   if (latest === current) {

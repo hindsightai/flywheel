@@ -144,9 +144,16 @@ export function hindsightUrl(config: InstanceConfig): string {
 /**
  * The environment every child (server, web, Hindsight) receives. Precedence: the process environment, then the
  * instance .env, then config.json, then defaults. `bin/` goes first on PATH so a downloaded uv is found.
- * HOS_VERSION is the exception. It names the package that runs, so nothing can change it.
+ * HOS_VERSION is the exception. When the children run from the built package, it names that package's version, and
+ * nothing can change it. When they run from the workspace (`pnpm dev`, `start --dev`), it is not set, and the server
+ * reports `development`.
  */
-export function childEnv(paths: InstancePaths, config: InstanceConfig, processEnv: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+export function childEnv(
+  paths: InstancePaths,
+  config: InstanceConfig,
+  processEnv: NodeJS.ProcessEnv = process.env,
+  options: { workspace?: boolean | undefined } = {},
+): NodeJS.ProcessEnv {
   const fromConfig: Record<string, string> = {
     HOS_INSTANCE_DIR: paths.root,
     HOS_SERVER_PORT: String(config.server.port),
@@ -167,7 +174,8 @@ export function childEnv(paths: InstancePaths, config: InstanceConfig, processEn
   };
   const merged: Record<string, string> = { ...fromConfig, ...readEnvFile(paths.envFile) };
   for (const [k, v] of Object.entries(processEnv)) if (v !== undefined) merged[k] = v;
-  merged.HOS_VERSION = VERSION;
+  if (options.workspace) delete merged.HOS_VERSION;
+  else merged.HOS_VERSION = VERSION;
   merged.PATH = [paths.bin, merged.PATH ?? ""].filter(Boolean).join(":");
   return merged;
 }

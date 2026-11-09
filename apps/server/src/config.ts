@@ -48,7 +48,10 @@ const EnvSchema = z.object({
   HOS_BROWSER_RELAY_URL: z.url().optional(),
   /** The relay's bearer token. Never logged. */
   HOS_BROWSER_RELAY_TOKEN: z.string().min(1).optional(),
-  /** The version of the package that runs. The CLI sets it. A server started from a checkout has none. */
+  /**
+   * The version of the package that runs. The CLI sets it when it runs the built package. A server that runs from the
+   * workspace gets none, and an empty value counts as none. Both report `development`.
+   */
   HOS_VERSION: z.string().min(1).default("development"),
 }).refine((e) => e.HOS_BROWSER_RELAY_URL === undefined || e.HOS_BROWSER_RELAY_TOKEN !== undefined, {
   message: "HOS_BROWSER_RELAY_URL needs HOS_BROWSER_RELAY_TOKEN: the relay refuses every request without it",
