@@ -10,6 +10,8 @@ import { LogFiles } from "../logs";
 import { memoryHasModel, openInstanceSecrets, resolveMemoryCredential, watchCredentialSignal, type SecretReader } from "../memory-credential";
 import { migrateAndSeed } from "../migrate";
 import { readPid } from "../pid";
+import { realExec } from "../exec";
+import { checkForRelease, scheduleReleaseChecks } from "../release-check";
 import { EmbeddedCluster } from "../postgres";
 import { Supervisor, type ChildSpec } from "../supervisor";
 import { PACKAGE_NAME } from "../version";
@@ -104,9 +106,11 @@ export async function runStart(options: StartOptions, deps: { paths?: InstancePa
   let cluster: EmbeddedCluster | null = null;
   let secrets: (SecretReader & { close(): Promise<void> }) | null = null;
   let credentialWatcher: { stop(): void } | null = null;
+  let stopReleaseChecks: (() => void) | null = null;
 
   const shutdown = async (signal: string) => {
     say(`stopping (${signal})`);
+    stopReleaseChecks?.();
     credentialWatcher?.stop();
     await sup.stop();
     await cluster?.stop();
@@ -184,6 +188,12 @@ export async function runStart(options: StartOptions, deps: { paths?: InstancePa
     }
     writeFileSync(paths.stateFile, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString(), webUrl: shownUrl(config), apiUrl: `http://127.0.0.1:${config.server.port}`, hindsightUrl: hindsightUrl(config), children: sup.status() }, null, 2));
     say(`ready: ${pc.cyan(shownUrl(config))}`);
+    // The built package asks the registry for a new version once a day. The workspace has no release to compare.
+    if (!fromWorkspace) {
+      stopReleaseChecks = scheduleReleaseChecks(() => checkForRelease(paths, readConfig(paths) ?? config, realExec), {
+        onError: (err) => note(`could not check for a new version: ${err instanceof Error ? err.message : String(err)}`),
+      });
+    }
     sup.on("gave-up", (name: string) => {
       say(`${name} keeps crashing; see ${logs.path(name)}`);
       void shutdown("gave-up").then(() => process.exit(1));
@@ -191,6 +201,7 @@ export async function runStart(options: StartOptions, deps: { paths?: InstancePa
     // Stay alive until a signal arrives.
     await new Promise(() => {});
   } catch (err) {
+    stopReleaseChecks?.();
     credentialWatcher?.stop();
     await sup.stop();
     await cluster?.stop();

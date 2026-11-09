@@ -8,6 +8,9 @@ const manifest = require("../package.json") as { name: string; version: string; 
 
 export const VERSION: string = manifest.version;
 
+/** The path of this package's package.json. The server reads the release notes of the running version from it. */
+export const PACKAGE_JSON_PATH: string = require.resolve("../package.json");
+
 /** The name the registry knows the package by. Every `npm view` and `npm pack` call uses it. */
 export const PACKAGE_NAME: string = manifest.name;
 

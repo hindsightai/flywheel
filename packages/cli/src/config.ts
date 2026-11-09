@@ -1,7 +1,8 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { z } from "zod";
 import type { InstancePaths } from "./home";
-import { MEMORY, VERSION } from "./version";
+import { releaseFile } from "./release-check";
+import { MEMORY, PACKAGE_JSON_PATH, VERSION } from "./version";
 
 const Port = z.number().int().min(1).max(65535);
 
@@ -183,11 +184,19 @@ export function childEnv(
     HOS_HINDSIGHT_URL: hindsightUrl(config),
     HOS_HINDSIGHT_MODE: config.hindsight.mode === "fake" ? "fake" : "real",
     HOS_SECRETS_KEY_FILE: paths.secretsKey,
+    // What the daily check found. The server reads it and tells the web app when a new version exists.
+    HOS_RELEASE_FILE: releaseFile(paths),
   };
   const merged: Record<string, string> = { ...fromConfig, ...readEnvFile(paths.envFile) };
   for (const [k, v] of Object.entries(processEnv)) if (v !== undefined) merged[k] = v;
-  if (options.workspace) delete merged.HOS_VERSION;
-  else merged.HOS_VERSION = VERSION;
+  // The release notes of the running version are in the package.json of the built package. The workspace has none.
+  if (options.workspace) {
+    delete merged.HOS_VERSION;
+    delete merged.HOS_RELEASE_NOTES_FILE;
+  } else {
+    merged.HOS_VERSION = VERSION;
+    merged.HOS_RELEASE_NOTES_FILE = PACKAGE_JSON_PATH;
+  }
   merged.PATH = [paths.bin, merged.PATH ?? ""].filter(Boolean).join(":");
   return merged;
 }
