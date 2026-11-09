@@ -1,10 +1,10 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempHome } from "../test/helpers";
 import { instancePaths } from "./home";
-import { installManagedCli, isEphemeralNpx, managedManifest, packageRoot, readManifest } from "./managed-install";
+import { activateManagedCli, installManagedCli, isEphemeralNpx, managedManifest, packageRoot, pruneManagedCli, readManifest, stageManagedCli } from "./managed-install";
 
 const { home, cleanup } = tempHome();
 after(cleanup);
@@ -66,4 +66,61 @@ test("installManagedCli says what to do when there is nothing built to install",
   const root = join(home, "unbuilt-package");
   mkdirSync(root, { recursive: true });
   assert.throws(() => installManagedCli(paths, { version: "0.1.0", packageRoot: root }), /no built copy to install.*pnpm build.*--no-service/s);
+});
+
+/** A package root with a built dist/, so a test can stage a version without the workspace build. */
+function builtPackage(name: string): string {
+  const root = join(home, name);
+  mkdirSync(join(root, "dist"), { recursive: true });
+  writeFileSync(join(root, "dist", "index.js"), "");
+  writeFileSync(join(root, "package.json"), JSON.stringify({ name: "x", version: "0.0.0" }));
+  return root;
+}
+
+test("stageManagedCli writes lib/<version> and changes neither the shim nor the manifest", () => {
+  const paths = instancePaths(home, "stage");
+  const root = builtPackage("stage-package");
+  installManagedCli(paths, { version: "0.1.0", packageRoot: root, installDependencies: () => {} });
+  const shim = readFileSync(paths.managedCli, "utf8");
+  const manifest = readFileSync(join(paths.home, "lib", "manifest.json"), "utf8");
+  stageManagedCli(paths, { version: "0.2.0", packageRoot: root, installDependencies: () => {} });
+  assert.ok(existsSync(join(paths.home, "lib", "0.2.0", "dist", "index.js")));
+  assert.equal(readFileSync(paths.managedCli, "utf8"), shim);
+  assert.equal(readFileSync(join(paths.home, "lib", "manifest.json"), "utf8"), manifest);
+});
+
+test("activateManagedCli points the shim at the version and records the one it replaced as previous", () => {
+  const stageHome = join(home, "activate");
+  const paths = instancePaths(stageHome, "default");
+  const root = builtPackage("activate-package");
+  installManagedCli(paths, { version: "0.1.0", packageRoot: root, installDependencies: () => {} });
+  stageManagedCli(paths, { version: "0.2.0", packageRoot: root, installDependencies: () => {} });
+  const manifest = activateManagedCli(paths, "0.2.0");
+  assert.equal(manifest.version, "0.2.0");
+  assert.equal(manifest.previous, "0.1.0");
+  assert.deepEqual(readManifest(paths), manifest);
+  assert.match(readFileSync(paths.managedCli, "utf8"), /lib\/0\.2\.0\/dist\/index\.js/);
+
+  // A rollback clears previous, so a second rollback does not go forward again.
+  const back = activateManagedCli(paths, "0.1.0", { previous: null });
+  assert.equal(back.version, "0.1.0");
+  assert.equal(back.previous, undefined);
+  assert.match(readFileSync(paths.managedCli, "utf8"), /lib\/0\.1\.0\/dist\/index\.js/);
+});
+
+test("activateManagedCli refuses a version that was never staged", () => {
+  const paths = instancePaths(join(home, "unstaged"), "default");
+  assert.throws(() => activateManagedCli(paths, "9.9.9"), /9\.9\.9 is not installed/);
+  assert.ok(!existsSync(paths.managedCli));
+});
+
+test("pruneManagedCli keeps the newest versions and never deletes the current or the previous one", () => {
+  const paths = instancePaths(join(home, "prune"), "default");
+  const lib = join(paths.home, "lib");
+  for (const v of ["0.1.0", "0.2.0", "0.3.0", "0.4.0", "0.5.0", "0.6.0-next.1"]) mkdirSync(join(lib, v, "dist"), { recursive: true });
+  // The current version is old here: a rollback can leave it so.
+  writeFileSync(join(lib, "manifest.json"), JSON.stringify({ version: "0.2.0", installedAt: new Date().toISOString(), previous: "0.1.0" }));
+  const removed = pruneManagedCli(paths, 3);
+  assert.deepEqual(removed.sort(), ["0.3.0"]);
+  assert.deepEqual(readdirSync(lib).sort(), ["0.1.0", "0.2.0", "0.4.0", "0.5.0", "0.6.0-next.1", "manifest.json"]);
 });

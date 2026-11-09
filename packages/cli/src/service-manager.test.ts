@@ -2,7 +2,7 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
-import { fakeExec, tempHome } from "../test/helpers";
+import { fakeExec, tempHome, type Exec } from "../test/helpers";
 import { instancePaths } from "./home";
 import { LaunchdManager, SystemdManager, detectServiceManager, launchdLabel, renderLaunchdPlist, renderSystemdUnit, servicePath, systemdUnitName } from "./service-manager";
 
@@ -96,4 +96,22 @@ test("detectServiceManager picks launchd on darwin, systemd on linux with a user
   assert.equal(await detectServiceManager({ ...base, platform: "linux", exec: fakeExec({}) }), null);
   assert.equal(await detectServiceManager({ ...base, platform: "win32", exec: fakeExec({}) }), null);
   assert.ok(SystemdManager);
+});
+
+test("stop waits up to 90 seconds, and throws with the command's last line on a non-zero exit", async () => {
+  for (const make of [
+    (exec: Exec) => new LaunchdManager({ instanceId: "stopping", userHome: home, uid: 501, cli: paths.managedCli, hosHome: home, logDir: paths.logs, exec }),
+    (exec: Exec) => new SystemdManager({ instanceId: "stopping", userHome: home, cli: paths.managedCli, hosHome: home, logDir: paths.logs, exec }),
+  ]) {
+    const timeouts: (number | undefined)[] = [];
+    const ok: Exec = async (_file, _args, options) => {
+      timeouts.push(options?.timeoutMs);
+      return { code: 0, stdout: "", stderr: "" };
+    };
+    await make(ok).stop();
+    assert.deepEqual(timeouts, [90_000]);
+
+    const failing: Exec = async () => ({ code: 1, stdout: "", stderr: "first line\nJob for the unit failed to stop\n" });
+    await assert.rejects(make(failing).stop(), /Job for the unit failed to stop/);
+  }
 });

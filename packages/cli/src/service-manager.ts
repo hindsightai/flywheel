@@ -21,6 +21,14 @@ export interface ServiceManagerInput {
   uid?: number | undefined;
 }
 
+/** How long a stop may take. The definitions give the service 60 seconds to exit, so this leaves room. */
+export const STOP_TIMEOUT_MS = 90_000;
+
+/** The last line a failed command printed, for the message a person reads. */
+function lastLine(r: { stdout: string; stderr: string }): string {
+  return (r.stderr.trim() || r.stdout.trim()).split("\n").pop() ?? "unknown error";
+}
+
 export const launchdLabel = (instanceId: string) => `io.hindsight.os.${instanceId}`;
 export const systemdUnitName = (instanceId: string) => `hindsight-os-${instanceId}.service`;
 
@@ -162,8 +170,13 @@ export class LaunchdManager {
   async start(): Promise<void> {
     await this.install({ startNow: true, startOnLogin: true });
   }
+  /**
+   * `bootout` returns when the job has exited. Exit 3 and 113 mean launchd has no such job loaded, so the service is
+   * already stopped.
+   */
   async stop(): Promise<void> {
-    await this.exec("launchctl", ["bootout", `${this.domain}/${this.name}`]);
+    const r = await this.exec("launchctl", ["bootout", `${this.domain}/${this.name}`], { timeoutMs: STOP_TIMEOUT_MS });
+    if (r.code !== 0 && r.code !== 3 && r.code !== 113) throw new Error(`Could not stop ${this.name}: ${lastLine(r)}`);
   }
   async restart(): Promise<void> {
     await this.exec("launchctl", ["kickstart", "-k", `${this.domain}/${this.name}`]);
@@ -204,8 +217,10 @@ export class SystemdManager {
   async start(): Promise<void> {
     await this.exec("systemctl", ["--user", "start", this.name]);
   }
+  /** `systemctl stop` returns when the unit has stopped. */
   async stop(): Promise<void> {
-    await this.exec("systemctl", ["--user", "stop", this.name]);
+    const r = await this.exec("systemctl", ["--user", "stop", this.name], { timeoutMs: STOP_TIMEOUT_MS });
+    if (r.code !== 0) throw new Error(`Could not stop ${this.name}: ${lastLine(r)}`);
   }
   async restart(): Promise<void> {
     await this.exec("systemctl", ["--user", "restart", this.name]);
