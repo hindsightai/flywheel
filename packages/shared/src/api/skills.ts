@@ -45,6 +45,11 @@ export const Skill = z
     starred: z.boolean(),
     /** The catalog has a newer version than the one installed. Only for `catalog` and `source` skills. */
     updateAvailable: z.boolean(),
+    /**
+     * A person or an agent wrote a version after the last install or update. Only for `catalog` and `source`
+     * skills. "Update all unedited" leaves an edited skill alone.
+     */
+    edited: z.boolean(),
     createdBy: Actor.nullable(),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
@@ -54,6 +59,10 @@ export type Skill = z.infer<typeof Skill>;
 
 export const SkillList = z.object({ items: z.array(Skill) }).meta({ id: "SkillList" });
 export type SkillList = z.infer<typeof SkillList>;
+
+/** What "update all unedited" did: the skills it updated, and the skills with an update that it left alone. */
+export const SkillUpdateUnedited = z.object({ updated: z.array(Skill), skipped: z.array(Skill) }).meta({ id: "SkillUpdateUnedited" });
+export type SkillUpdateUnedited = z.infer<typeof SkillUpdateUnedited>;
 
 /** The skill with its current files, which is what the studio edits. */
 export const SkillDetail = Skill.extend({ files: z.array(SkillFile), agentIds: z.array(Id), versions: z.array(SkillVersionSummary) }).meta({ id: "SkillDetail" });

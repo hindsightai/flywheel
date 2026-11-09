@@ -104,6 +104,12 @@ export function checkFiles(files: SkillFile[]): { slug: string; name: string; de
   }
 }
 
+/**
+ * The summaries of the versions that an install or an update writes. A skill is edited when its current version is
+ * newer than the last of these, so a skill installed before `edited` existed counts correctly too.
+ */
+const UPSTREAM_SUMMARIES = ["Installed from catalog", "Updated from catalog", "Installed from source", "Updated from source"];
+
 export function createSkillService(deps: SkillServiceDeps) {
   const { db, log } = deps;
   const now = deps.now ?? (() => new Date());
@@ -128,6 +134,12 @@ export function createSkillService(deps: SkillServiceDeps) {
       .from(skillVersions)
       .where(inArray(skillVersions.id, rows.map((row) => row.currentVersionId).filter((id): id is string => id !== null)));
     const versionById = new Map(versions.map((row) => [row.id, row]));
+    const upstreamWrites = await db
+      .select({ skillId: skillVersions.skillId, n: sql<number>`max(${skillVersions.versionNumber})::int` })
+      .from(skillVersions)
+      .where(and(inArray(skillVersions.skillId, ids), inArray(skillVersions.summary, UPSTREAM_SUMMARIES)))
+      .groupBy(skillVersions.skillId);
+    const lastUpstream = new Map(upstreamWrites.map((row) => [row.skillId, Number(row.n)]));
     const agentCount = new Map(counts.map((row) => [row.skillId, Number(row.n)]));
     const shipped = new Map(catalog().map((entry) => [entry.slug, entry]));
     return rows.map((row) => {
@@ -152,6 +164,8 @@ export function createSkillService(deps: SkillServiceDeps) {
         // An update is a different declared version upstream. Content that changed without a version bump is
         // the author's choice to keep quiet about, and we do not second-guess it by hashing.
         updateAvailable: upstream !== undefined && (upstream.frontmatter.version ?? null) !== (current?.declaredVersion ?? null),
+        // A version newer than the last one an install or an update wrote. A skill written here has nothing upstream.
+        edited: row.origin !== "authored" && current !== undefined && current.versionNumber > (lastUpstream.get(row.id) ?? 0),
         createdBy: row.createdByKind && row.createdById ? ({ kind: row.createdByKind, id: row.createdById } as Actor) : null,
         createdAt: row.createdAt.toISOString(),
         updatedAt: row.updatedAt.toISOString(),
@@ -679,6 +693,21 @@ export function createSkillService(deps: SkillServiceDeps) {
       if (!upstream) throw new NotFoundError("The skill this came from is no longer offered", { skillId });
       await installEntry(companyId, upstream, row.origin as "catalog" | "source", row.sourceId, actor);
       return service.get(companyId, skillId, actor?.kind === "user" ? actor.id : null);
+    },
+
+    /**
+     * Updates each skill with an update that nobody changed here. A skill a person or an agent changed keeps its
+     * files, and the person updates it alone, from its own page.
+     */
+    async updateUnedited(companyId: string, actor: RequestActor | null): Promise<{ updated: Skill[]; skipped: Skill[] }> {
+      const userId = actor?.kind === "user" ? actor.id : null;
+      const behind = (await service.list(companyId, userId)).filter((skill) => skill.updateAvailable);
+      const updated: Skill[] = [];
+      for (const skill of behind.filter((candidate) => !candidate.edited)) {
+        await service.installUpdate(companyId, skill.id, actor);
+        updated.push(await one(companyId, skill.id, userId));
+      }
+      return { updated, skipped: behind.filter((skill) => skill.edited) };
     },
 
     // ---- sources ----

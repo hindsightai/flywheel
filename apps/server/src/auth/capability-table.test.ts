@@ -85,6 +85,10 @@ describe("the route capability table", () => {
     expect(match("POST", "secrets/openai/rotate")).toEqual({ kind: "capability", capability: "secrets:write" });
   });
 
+  it("lets only agents:configure update every unedited skill at once", () => {
+    expect(gateFor("POST", "skills/update-unedited")).toEqual({ kind: "capability", capability: "agents:configure" });
+  });
+
   it("leaves no company write ungated", () => {
     expect(UNGATED_COMPANY_WRITES).toEqual([]);
   });

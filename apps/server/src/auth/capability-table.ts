@@ -222,6 +222,7 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["POST", "skills", "agents:configure"],
   ["POST", "skills/install", "agents:configure"],
   ["POST", "skills/install-catalog", "agents:configure"],
+  ["POST", "skills/update-unedited", "agents:configure"],
   ["PUT", "skills/{id}", "agents:configure"],
   ["PATCH", "skills/{id}", "agents:configure"],
   ["DELETE", "skills/{id}", "agents:configure"],

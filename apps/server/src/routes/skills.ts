@@ -27,6 +27,7 @@ import {
   SkillTestRun,
   SkillTestRunCreate,
   SkillTestRunList,
+  SkillUpdateUnedited,
   SkillWrite,
   Slug,
 } from "@hindsight-os/shared";
@@ -65,6 +66,7 @@ const r = {
   preview: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/skills/catalog/{slug}", tags, summary: "A catalog entry's files, to read before installing", request: { params: z.object({ companyId: z.uuid(), slug: Slug }), query: z.object({ sourceId: z.uuid().optional() }) }, responses: { 200: json("Preview", CatalogPreview), 404: notFound } }),
   install: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/skills/install", tags, summary: "Install from the catalog or a source, and give it to agents, in one act", request: { params: CompanyIdParam, ...body(CatalogInstall) }, responses: { 201: json("Skill", SkillDetail), 404: notFound, 409: errorResponse("The policy refuses it, or it is already written here") } }),
   installCatalog: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/skills/install-catalog", tags, summary: "Install everything the product ships", request: { params: CompanyIdParam }, responses: { 200: json("Skills", SkillList), 404: notFound } }),
+  updateUnedited: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/skills/update-unedited", tags, summary: "Update every skill with an update that nobody changed here", request: { params: CompanyIdParam }, responses: { 200: json("Updated and skipped", SkillUpdateUnedited), 404: notFound } }),
   forkPrecheck: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/skills/fork-precheck", tags, summary: "Whether a fork under this name would land", request: { params: CompanyIdParam, query: z.object({ slug: Slug }) }, responses: { 200: json("Verdict", z.object({ ok: z.boolean(), reason: z.string().nullable() })), 404: notFound } }),
   policy: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/skill-policy", tags, summary: "Which skills an agent may be given", request: { params: CompanyIdParam }, responses: { 200: json("Policy", SkillPolicy), 404: notFound } }),
   putPolicy: createRoute({ method: "put", path: "/api/v1/companies/{companyId}/skill-policy", tags, summary: "Set the policy", request: { params: CompanyIdParam, ...body(SkillPolicyPut) }, responses: { 200: json("Policy", SkillPolicy), 404: notFound } }),
@@ -131,6 +133,7 @@ export function skillRoutes(deps: SkillRouteDeps) {
     return c.json(await skills.install(c.req.valid("param").companyId, slug, sourceId, agentIds, await deps.currentActor(c)), 201);
   });
   app.openapi(r.installCatalog, async (c) => c.json({ items: await skills.installCatalog(c.req.valid("param").companyId, await deps.currentActor(c)) }, 200));
+  app.openapi(r.updateUnedited, async (c) => c.json(await skills.updateUnedited(c.req.valid("param").companyId, await deps.currentActor(c)), 200));
   app.openapi(r.forkPrecheck, async (c) => c.json(await skills.forkPrecheck(c.req.valid("param").companyId, c.req.valid("query").slug), 200));
   app.openapi(r.policy, async (c) => c.json(await skills.policy(c.req.valid("param").companyId), 200));
   app.openapi(r.putPolicy, async (c) => c.json(await skills.putPolicy(c.req.valid("param").companyId, c.req.valid("json")), 200));

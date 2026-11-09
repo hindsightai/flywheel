@@ -63,6 +63,13 @@ describe("SkillsPage", () => {
     await waitFor(() => expect(calls.some((call) => call.url.endsWith("/install-update"))).toBe(true));
   });
 
+  it("marks a shipped skill that was changed here", async () => {
+    mockFetch(routes([skill({ edited: true })]));
+    renderWithProviders(<SkillsPage />, { company: company() });
+    const card = await screen.findByTestId(`skill-${skillId}`);
+    expect(within(card).getByText("Changed here")).toBeInTheDocument();
+  });
+
   it("offers no update on a skill that is current", async () => {
     mockFetch(routes());
     renderWithProviders(<SkillsPage />, { company: company() });

@@ -1,10 +1,13 @@
 "use client";
 
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { Button, SectionLabel } from "@hindsight-os/ui";
+import { Badge, Button, SectionLabel } from "@hindsight-os/ui";
 import { PageContainer, PageHeader } from "@/components/app-shell";
+import { useCompany } from "@/components/company-context";
 import { useInstanceInfo } from "@/lib/api/instance";
+import { useInstallUpdate, useSkills, useUpdateUneditedSkills } from "@/lib/api/skills";
 import { formatDateTime } from "@/lib/format";
 
 /** The one command that installs a new version. The web app cannot run it, because the update stops this service. */
@@ -15,6 +18,7 @@ const UPDATE_COMMAND = "hindsight-os update";
  *
  * The CLI checks for a new version once a day. The page shows what that check found: a new version with its notes
  * and the command, the time of the last check, or that the check failed. The person runs the command on the machine.
+ * Below that are the shipped skills with an update. The new version does not change a skill by itself.
  */
 export function UpdatesPage() {
   const tn = useTranslations("nav");
@@ -36,6 +40,7 @@ export function UpdatesPage() {
           )}
         </section>
       ) : null}
+      <SkillUpdates />
     </PageContainer>
   );
 }
@@ -82,4 +87,57 @@ function CheckState({ check }: { check: { checkedAt: string | null; failedAt: st
   if (check?.failedAt) return <p className="text-muted-foreground">{t("checkFailed", { time: formatDateTime(check.failedAt) })}</p>;
   if (check?.checkedAt) return <p className="text-muted-foreground">{t("newest", { time: formatDateTime(check.checkedAt) })}</p>;
   return <p className="text-muted-foreground">{t("notChecked")}</p>;
+}
+
+/**
+ * The shipped skills with an update. One button updates each skill nobody changed here. A changed skill keeps its
+ * own Update button, so the person decides about it alone.
+ */
+function SkillUpdates() {
+  const company = useCompany();
+  const t = useTranslations("updates.skills");
+  const ts = useTranslations("skills");
+  const behind = (useSkills(company.id).data?.items ?? []).filter((skill) => skill.updateAvailable);
+  const updateAll = useUpdateUneditedSkills(company.id);
+  const updateOne = useInstallUpdate(company.id);
+  // What the last "Update all unedited" did. It stays on the page after the list empties.
+  const [done, setDone] = useState<string | null>(null);
+  const unedited = behind.filter((skill) => !skill.edited).length;
+  const run = () =>
+    updateAll.mutate(undefined, {
+      onSuccess: (result) => setDone([t("updatedCount", { count: result.updated.length }), ...(result.skipped.length > 0 ? [t("keptCount", { count: result.skipped.length })] : [])].join(" ")),
+    });
+  if (behind.length === 0 && done === null) return null;
+  return (
+    <section aria-labelledby="updates-skills" className="flex max-w-[640px] flex-col gap-3 text-[13px] text-foreground">
+      <SectionLabel id="updates-skills">{t("heading")}</SectionLabel>
+      {behind.length > 0 ? <p>{t("summary", { total: behind.length, unedited })}</p> : null}
+      <p className="text-[12px] text-muted-foreground">{t("detail")}</p>
+      {behind.length > 0 ? (
+        <ul className="flex flex-col divide-y divide-border rounded-md border border-border bg-card">
+          {behind.map((skill) => (
+            <li key={skill.id} className="flex items-center gap-2 px-3 py-2">
+              <span className="min-w-0 flex-1 truncate font-mono text-[12px]">{skill.slug}</span>
+              {skill.edited ? (
+                <>
+                  <Badge variant="neutral">{ts("changedHere")}</Badge>
+                  <Button variant="outline" size="sm" disabled={updateOne.isPending} onClick={() => updateOne.mutate(skill.id, { onSuccess: () => toast.success(ts("updated")) })}>
+                    {ts("update")}
+                  </Button>
+                </>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <div className="flex flex-wrap items-center gap-3">
+        <Button size="sm" disabled={unedited === 0 || updateAll.isPending} onClick={run}>
+          {t("updateAll")}
+        </Button>
+        <p role="status" className="text-[12px] text-muted-foreground">
+          {done}
+        </p>
+      </div>
+    </section>
+  );
 }

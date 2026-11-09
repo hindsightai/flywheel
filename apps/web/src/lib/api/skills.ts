@@ -15,6 +15,7 @@ import {
   SkillTestInputList,
   SkillTestRun,
   SkillTestRunList,
+  SkillUpdateUnedited,
   type CatalogInstall,
   type SkillPolicyPut,
   type SkillSourceCreate,
@@ -95,6 +96,10 @@ export function useResetSkill(companyId: string) {
 }
 export function useInstallUpdate(companyId: string) {
   return useSkillWrite(companyId, (skillId: string) => apiFetch(`/companies/${companyId}/skills/${skillId}/install-update`, { method: "POST", schema: SkillDetail }));
+}
+/** Updates each skill with an update that nobody changed here. A changed skill keeps its files. */
+export function useUpdateUneditedSkills(companyId: string) {
+  return useSkillWrite(companyId, () => apiFetch(`/companies/${companyId}/skills/update-unedited`, { method: "POST", schema: SkillUpdateUnedited }));
 }
 export function useAgentSkills(companyId: string, agentId: string) {
   return useQuery({ queryKey: queryKeys.agentSkills(companyId, agentId), queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/agents/${agentId}/skills`, { schema: AgentSkillList, signal }) });

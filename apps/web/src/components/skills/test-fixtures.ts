@@ -20,6 +20,7 @@ export const skill = (overrides: Partial<Skill> = {}): Skill => ({
   starCount: 3,
   starred: false,
   updateAvailable: false,
+  edited: false,
   createdBy: null,
   createdAt: "2026-10-22T00:00:00.000Z",
   updatedAt: "2026-10-22T00:00:00.000Z",

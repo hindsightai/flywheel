@@ -114,6 +114,7 @@ function SkillCard({ skill }: { skill: Skill }) {
             </Link>
             <Badge variant="neutral">{t(`origin.${skill.origin}`)}</Badge>
             {skill.updateAvailable ? <Badge variant="warning">{t("updateAvailable")}</Badge> : null}
+            {skill.edited ? <Badge variant="neutral">{t("changedHere")}</Badge> : null}
           </div>
           <p className="text-[13px] text-muted-foreground">{skill.description}</p>
         </div>
