@@ -1,0 +1,146 @@
+name: release
+
+# `node scripts/release.mjs` makes the commit and the tag. A pushed tag `v<version>` starts this workflow. It runs every
+# check, installs the package the way a person does, pushes the browser images, and then publishes the CLI package.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: hos
+          POSTGRES_PASSWORD: hos
+          POSTGRES_DB: hindsight_os
+        ports: ["5440:5432"]
+        options: >-
+          --health-cmd "pg_isready -U hos -d hindsight_os"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      HOS_DATABASE_URL: postgresql://hos:hos@localhost:5440/hindsight_os
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      # The tag and the package must name the same version. The release script writes both.
+      - id: version
+        run: |
+          version="$(node -p 'require("./packages/cli/package.json").version')"
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "The tag is $GITHUB_REF_NAME. packages/cli/package.json has version $version. Make both with scripts/release.mjs." >&2
+            exit 1
+          fi
+          node -e 'const n = require("./packages/cli/package.json").releaseNotes; if (!Array.isArray(n) || n.length === 0) { console.error("packages/cli/package.json has no releaseNotes. Make the release with scripts/release.mjs."); process.exit(1); }'
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      # pnpm version comes from package.json#packageManager; passing `version` here would conflict with it.
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm lint:tokens
+      - run: pnpm lint:words
+      - run: pnpm test
+      - run: pnpm test:scripts
+      - run: pnpm build
+
+  install:
+    # The install a person does: `npm pack` the package, install the tarball into an empty directory, and drive it to a
+    # first completed run. Task F1 adds `--upgrade` here.
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: node scripts/verify-install.mjs --home "$RUNNER_TEMP/hindsight-os-verify" --keep --managed
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: install-logs
+          path: ${{ runner.temp }}/hindsight-os-verify/default/logs
+          retention-days: 7
+
+  image:
+    # The images go first. A published package then always has its browser image.
+    needs: [check, install]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # The label links the image to the repository. The workflow's token can push only to a linked package.
+      - uses: docker/build-push-action@v6
+        with:
+          context: docker/browser
+          target: bare
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ghcr.io/vectorize-io/hindsight-browser:${{ env.VERSION }}
+          labels: org.opencontainers.image.source=https://github.com/vectorize-io/hindsight-os
+      - uses: docker/build-push-action@v6
+        with:
+          context: docker/browser
+          target: full
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ghcr.io/vectorize-io/hindsight-browser:${{ env.VERSION }}-full
+          labels: org.opencontainers.image.source=https://github.com/vectorize-io/hindsight-os
+
+  publish:
+    needs: [check, install, image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+          registry-url: https://npm.pkg.github.com
+          scope: "@vectorize-io"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      # A pre-release goes to the `next` channel. Every other version goes to `latest`.
+      - working-directory: packages/cli
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          case "$VERSION" in
+            *-next.*) tag=next ;;
+            *) tag=latest ;;
+          esac
+          npm publish --tag "$tag"
