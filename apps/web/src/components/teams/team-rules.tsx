@@ -11,6 +11,7 @@ import { useSolution } from "@/lib/api/solutions";
 import { formatDateTime, formatDay } from "@/lib/format";
 import { useActorLabel } from "@/components/actor-chip";
 import { useCompany } from "@/components/company-context";
+import { Link } from "@/i18n/navigation";
 
 /**
  * The acts the server sees, and so holds, today: a deliverable that goes out, and a call to a connector tool.
@@ -39,12 +40,15 @@ export function settingWords(t: T, setting: RuleSetting | null): string[] {
 }
 
 /**
- * A team's rules, as UX spec section 5.9 block 1 and the mock (`steady-state.html#rules`) draw them.
+ * A team's rules, as UX spec section 5.9 block 1 and the mock (`steady-state.html#rules`) draw them, or the
+ * organization's own rules, which hold for every team.
  *
- * One list per business function when the team has several, then the rules for every team. With one function, one
- * list holds both. Only the person adds, changes or removes a rule. An agent proposes one, and it waits here.
+ * On a team's page the list is that team's: one list per business function. The organization's rules show there
+ * read-only, with a link to the organization settings, where they are changed. A team page used to offer
+ * "Every team" in its add form, so a person on one team changed the rules of every other team without being told.
+ * Only the person adds, changes or removes a rule. An agent proposes one, and it waits here.
  */
-export function TeamRules({ functions }: { functions: readonly BusinessFunction[] }) {
+export function TeamRules({ functions, scope: where = "team" }: { functions: readonly BusinessFunction[]; scope?: "team" | "organization" }) {
   const company = useCompany();
   const t = useTranslations("rules");
   const [adding, setAdding] = useState(false);
@@ -56,7 +60,8 @@ export function TeamRules({ functions }: { functions: readonly BusinessFunction[
   const all = lists.flatMap((list) => list.data?.items ?? []);
   const everyTeam = uniqueById(all.filter((rule) => rule.businessFunctionId === null));
   const ofFunction = (fn: BusinessFunction) => all.filter((rule) => rule.businessFunctionId === fn.id);
-  const shown = [...functions.flatMap(ofFunction), ...everyTeam];
+  const organization = where === "organization";
+  const shown = organization ? everyTeam : functions.flatMap(ofFunction);
   const proposed = shown.filter((rule) => rule.status === "proposed").length;
   const errorMessage = useApiErrorMessage();
 
@@ -73,10 +78,10 @@ export function TeamRules({ functions }: { functions: readonly BusinessFunction[
           </span>
         }
       >
-        {t("title")}
+        {t(organization ? "titleOrganization" : "title")}
       </SectionLabel>
 
-      {adding ? <AddRuleForm functions={functions} onDone={() => setAdding(false)} /> : null}
+      {adding ? <AddRuleForm functions={organization ? [] : functions} onDone={() => setAdding(false)} /> : null}
 
       {isPending ? <p className="text-[13px] text-muted-foreground">{t("loading")}</p> : null}
       {failed ? (
@@ -86,22 +91,31 @@ export function TeamRules({ functions }: { functions: readonly BusinessFunction[
       ) : null}
 
       {!isPending && !failed ? (
-        functions.length > 1 ? (
-          <>
-            {functions.map((fn) => (
-              <div key={fn.id} className="flex flex-col gap-2">
-                <h3 className="text-[13px] font-semibold text-foreground">{fn.name}</h3>
-                <RuleList rules={ofFunction(fn)} functions={functions} />
-              </div>
-            ))}
-            <div className="flex flex-col gap-2">
-              <h3 className="text-[13px] font-semibold text-foreground">{t("everyTeam")}</h3>
-              <RuleList rules={everyTeam} functions={functions} />
+        organization ? (
+          <RuleList rules={everyTeam} functions={[]} />
+        ) : functions.length > 1 ? (
+          functions.map((fn) => (
+            <div key={fn.id} className="flex flex-col gap-2">
+              <h3 className="text-[13px] font-semibold text-foreground">{fn.name}</h3>
+              <RuleList rules={ofFunction(fn)} functions={functions} />
             </div>
-          </>
+          ))
         ) : (
           <RuleList rules={shown} functions={functions} />
         )
+      ) : null}
+
+      {/* The organization's rules hold here too. They are read here and changed in the organization settings. */}
+      {!organization && !isPending && !failed && everyTeam.length > 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3" data-testid="organization-rules">
+          <div className="min-w-0">
+            <p className="text-[13px] font-medium text-foreground">{t("fromOrganization", { count: everyTeam.length })}</p>
+            <p className="text-[12px] text-muted-foreground">{everyTeam.map((rule) => rule.text).join(" · ")}</p>
+          </div>
+          <Link href={`/c/${company.slug}/settings#rules`} className="shrink-0 text-[13px] text-primary hover:underline">
+            {t("changeInOrganization")}
+          </Link>
+        </div>
       ) : null}
 
       <p className="text-[11px] text-muted-foreground">{t("note")}</p>
@@ -317,7 +331,7 @@ function AddRuleForm({ functions, onDone }: { functions: readonly BusinessFuncti
   const create = useCreateRule(company.id);
   const errorMessage = useApiErrorMessage();
   const [text, setText] = useState("");
-  const [scope, setScope] = useState<string>(functions.length === 1 ? functions[0]!.id : EVERY_TEAM);
+  const [scope, setScope] = useState<string>(functions[0]?.id ?? EVERY_TEAM);
   const [act, setAct] = useState<ActKind | "">("");
   return (
     <form
@@ -337,7 +351,8 @@ function AddRuleForm({ functions, onDone }: { functions: readonly BusinessFuncti
             {fn.name}
           </option>
         ))}
-        <option value={EVERY_TEAM}>{t("everyTeam")}</option>
+        {/* A team's page adds to its functions only. The organization settings, with no function, add for every team. */}
+        {functions.length === 0 ? <option value={EVERY_TEAM}>{t("everyTeam")}</option> : null}
       </select>
       <Label htmlFor="new-rule-act">{t("actLabel")}</Label>
       <select id="new-rule-act" className={cn(fieldClass, "w-fit")} value={act} onChange={(event) => setAct(event.target.value as ActKind | "")}>

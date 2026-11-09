@@ -496,7 +496,8 @@ describe("Sidebar, the team's agents", () => {
     );
     await within(nav()).findByRole("link", { name: /^Agent 1,/ });
     expect(within(nav()).getAllByRole("link", { name: /^Agent \d,/ })).toHaveLength(5);
-    expect(within(nav()).getByRole("link", { name: /^All agents\s*, 7 items$/ })).toHaveAttribute("href", "/c/acme/agents");
+    // The count is the team's, so the link opens the team's own list.
+    expect(within(nav()).getByRole("link", { name: /^All agents\s*, 7 items$/ })).toHaveAttribute("href", "/c/acme/teams/video-production/agents");
   });
 
   it("keeps an agent past the fifth on the rail while it needs the person", async () => {

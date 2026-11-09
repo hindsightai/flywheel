@@ -3,9 +3,10 @@
 import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { AGENT_ROLE_NAMES, pickDefaultManager, type Agent, type AgentHireInput, type AgentRole } from "@hindsight-os/shared";
+import { AGENT_ROLE_NAMES, pickDefaultManager, type Agent, type AgentHireInput, type AgentRole, type Team } from "@hindsight-os/shared";
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input, Label } from "@hindsight-os/ui";
 import { useHireAgent } from "@/lib/api/agents";
+import { usePatchTeam } from "@/lib/api/teams";
 import { fieldErrors } from "@/lib/api/client";
 import { Disclosure } from "@/components/disclosure";
 import { Field, fieldControlProps } from "@/components/field";
@@ -19,9 +20,11 @@ const hasCeo = (agents: Agent[]) => agents.some((agent) => agent.role === "ceo" 
  * role; the dialog shows the manager it will get behind "More" and sends only what the operator changed, so a plain
  * hire is `{ role }`. The first hire defaults to CEO; once the company has one, to Generalist.
  */
-export function HireAgentDialog({ open, onOpenChange, companyId, candidates }: { open: boolean; onOpenChange: (open: boolean) => void; companyId: string; candidates: Agent[] }) {
+export function HireAgentDialog({ open, onOpenChange, companyId, candidates, team }: { open: boolean; onOpenChange: (open: boolean) => void; companyId: string; candidates: Agent[]; team?: Team | undefined }) {
   const t = useTranslations("agents.hireDialog");
   const hire = useHireAgent(companyId);
+  // Hired from a team's page, the agent joins that team. The hire itself names no team, so the team is changed next.
+  const join = usePatchTeam(companyId);
   const [chosenRole, setChosenRole] = useState<AgentRole | null>(null);
   const [name, setName] = useState("");
   // undefined: untouched, the server picks the CEO; null or an id: the operator's choice.
@@ -49,7 +52,8 @@ export function HireAgentDialog({ open, onOpenChange, companyId, candidates }: {
     if (managerId !== undefined) body.reportsToAgentId = managerId;
     hire.mutate(body, {
       onSuccess: (hired) => {
-        toast.success(t("hired", { name: hired.name }));
+        if (team) join.mutate({ teamId: team.id, patch: { agentIds: [...team.agentIds, hired.id] } }, { onSuccess: () => toast.success(t("hiredInto", { name: hired.name, team: team.name })) });
+        else toast.success(t("hired", { name: hired.name }));
         close(false);
       },
     });

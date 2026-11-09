@@ -9,6 +9,7 @@ import { Button, cn, Toolbar } from "@hindsight-os/ui";
 import { Link, usePathname } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
 import { useOrgChart } from "@/lib/api/org-chart";
+import { useTeams } from "@/lib/api/teams";
 import { useWorkingAgents } from "@/lib/api/runs";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
@@ -51,6 +52,10 @@ export function AgentsPage() {
   const chart = useOrgChart(company.id, { enabled: view === "chart" });
   const working = useWorkingAgents(company.id, { enabled: view === "chart" });
   const [hireOpen, setHireOpen] = useState(false);
+  // Each team hires on its own Agents page. Here the organization reads every team's agents; an organization with no
+  // team yet still hires here, because it has nowhere else to.
+  const teams = useTeams(company.id);
+  const hiresHere = (teams.data?.items.length ?? 0) === 0;
   const href = (next: { status?: Filter; view?: "list" | "chart" }) => {
     const params = new URLSearchParams();
     const status = next.status ?? filter;
@@ -67,12 +72,15 @@ export function AgentsPage() {
       <PageHeader
         title={t("title")}
         actions={
-          <Button onClick={() => setHireOpen(true)}>
-            <UserPlus />
-            {t("hire")}
-          </Button>
+          hiresHere ? (
+            <Button onClick={() => setHireOpen(true)}>
+              <UserPlus />
+              {t("hire")}
+            </Button>
+          ) : undefined
         }
       />
+      {hiresHere ? null : <p className="-mt-2 text-[13px] text-muted-foreground">{t("hireOnTeam")}</p>}
       <div className="-mt-2 flex flex-wrap items-center gap-3 border-b border-border">
         <nav aria-label={t("filters.label")} className="flex items-center gap-1">
           {FILTERS.map((option) => (
@@ -122,7 +130,7 @@ export function AgentsPage() {
       ) : (
         <AgentRows agents={shown} slug={company.slug} companyId={company.id} />
       )}
-      <HireAgentDialog open={hireOpen} onOpenChange={setHireOpen} companyId={company.id} candidates={agents.data ?? []} />
+      {hiresHere ? <HireAgentDialog open={hireOpen} onOpenChange={setHireOpen} companyId={company.id} candidates={agents.data ?? []} /> : null}
     </PageContainer>
   );
 }

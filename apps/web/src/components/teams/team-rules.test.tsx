@@ -110,10 +110,14 @@ describe("TeamRules", () => {
     const block = await screen.findByTestId("team-rules");
     expect(within(block).getByRole("heading", { name: "Rules" })).toBeInTheDocument();
     expect(await within(block).findByText("Never name a competing memory product in a post.")).toBeInTheDocument();
-    expect(within(block).getByText(/3 rules\. Only you add, change or remove a rule\./)).toBeInTheDocument();
+    // The team's own rules. The guardrail holds for every team, so it shows read-only, with a link to change it.
+    expect(within(block).getByText(/2 rules\. Only you add, change or remove a rule\./)).toBeInTheDocument();
     const entry = await rowOf("Hold every video for my approval before it goes out.");
     await waitFor(() => expect(entry).toHaveTextContent("From the catalog entry Run a YouTube channel, Oct 17, 2026. Applies to Generated Genius AI."));
-    expect(await rowOf("Ask me before you spend money or start a paid plan.")).toHaveTextContent("A standard guardrail, Oct 17, 2026. Applies to every team.");
+    const organization = await within(block).findByTestId("organization-rules");
+    expect(organization).toHaveTextContent("1 rule from the organization also holds here");
+    expect(organization).toHaveTextContent("Ask me before you spend money or start a paid plan.");
+    expect(within(organization).getByRole("link", { name: "Change in organization settings" })).toHaveAttribute("href", "/c/acme/settings#rules");
     expect(await rowOf("Never name a competing memory product in a post.")).toHaveTextContent("From you, Oct 17, 2026.");
   });
 
@@ -122,8 +126,6 @@ describe("TeamRules", () => {
     renderRules([fromEntry, guardrail, fromPerson, outsideWrite]);
     expect(within(await rowOf("Hold every video for my approval before it goes out.")).getByText("The server holds this")).toBeInTheDocument();
     expect(within(await rowOf("Ask me before any write to the CRM.")).getByText("The server holds this")).toBeInTheDocument();
-    // The server does not see a payment, so the agents check it.
-    expect(within(await rowOf("Ask me before you spend money or start a paid plan.")).getByText("Checked by the agents and by review")).toBeInTheDocument();
     expect(within(await rowOf("Never name a competing memory product in a post.")).getByText("Checked by the agents and by review")).toBeInTheDocument();
   });
 
@@ -145,11 +147,21 @@ describe("TeamRules", () => {
     expect(screen.queryByTestId("add-rule")).toBeNull();
   });
 
-  it("adds a rule for every team", async () => {
-    const calls = renderRules([], [businessFunction(), sreFunction()]);
+  /** A team page used to add a rule for every team, with no word that it changed the other teams. */
+  it("adds a rule for every team only in the organization settings", async () => {
+    renderRules([], [businessFunction(), sreFunction()]);
     fireEvent.click(await screen.findByRole("button", { name: "Add rule" }));
+    expect(within(screen.getByLabelText("Where it applies")).queryByRole("option", { name: "Every team" })).toBeNull();
+  });
+
+  it("adds a rule for every team in the organization settings, and lists its rules there", async () => {
+    const calls = mockFetch(ruleRoutes([guardrail]));
+    renderWithProviders(<TeamRules functions={[]} scope="organization" />, { company: company() });
+    expect(await screen.findByRole("heading", { name: "Rules for every team" })).toBeInTheDocument();
+    // The server does not see a payment, so the agents check it.
+    expect(within(await rowOf("Ask me before you spend money or start a paid plan.")).getByText("Checked by the agents and by review")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Add rule" }));
     fireEvent.change(screen.getByLabelText("The rule"), { target: { value: "Write in plain words." } });
-    fireEvent.change(screen.getByLabelText("Where it applies"), { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(calls.find((call) => call.method === "POST" && call.url === rulesUrl)?.body).toEqual({ text: "Write in plain words.", businessFunctionId: null, act: null }));
   });
@@ -159,9 +171,9 @@ describe("TeamRules", () => {
     renderRules([fromPerson, sreRule, guardrail], [businessFunction(), sreFunction()]);
     expect(await screen.findByRole("heading", { name: "Generated Genius AI" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Keep the site up" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Every team" })).toBeInTheDocument();
-    // Both function lists carry the rule for every team. It shows once.
-    expect(await screen.findAllByText("Ask me before you spend money or start a paid plan.")).toHaveLength(1);
+    expect(screen.queryByRole("heading", { name: "Every team" })).toBeNull();
+    // Both function lists carry the rule for every team. It shows once, read-only, as the organization's.
+    expect(await screen.findByTestId("organization-rules")).toHaveTextContent("Ask me before you spend money or start a paid plan.");
     expect(await rowOf("Page me for every outage.")).toHaveTextContent("Applies to Keep the site up.");
   });
 

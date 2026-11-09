@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BusinessFunctionList, TaskList, Team, TeamList, WaitingQueue, type TaskListItem, type TeamPatch } from "@hindsight-os/shared";
+import { BusinessFunction, BusinessFunctionList, TaskList, Team, TeamList, WaitingQueue, type BusinessFunctionStatus, type TaskListItem, type TeamPatch } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";
@@ -22,6 +22,35 @@ export function useRenameTeam(companyId: string) {
   return useMutation({
     mutationFn: ({ teamId, name }: { teamId: string; name: string }) => apiFetch(`/companies/${companyId}/teams/${teamId}`, { method: "PATCH", body: { name } satisfies TeamPatch, schema: Team }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.teams(companyId) }),
+    onError: (err) => toastError(err),
+  });
+}
+
+/**
+ * Change a team: its lead or its members. Members are the whole list, replaced. An agent left out keeps its job and
+ * leaves the team. The agents list is refreshed too, because the rail and the rows read who is in which team.
+ */
+export function usePatchTeam(companyId: string) {
+  const queryClient = useQueryClient();
+  const toastError = useErrorToast();
+  return useMutation({
+    mutationFn: ({ teamId, patch }: { teamId: string; patch: TeamPatch }) => apiFetch(`/companies/${companyId}/teams/${teamId}`, { method: "PATCH", body: patch, schema: Team }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.teams(companyId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.agents(companyId) });
+    },
+    onError: (err) => toastError(err),
+  });
+}
+
+/** Pause a running business function, or start a paused one again. */
+export function useSetFunctionStatus(companyId: string) {
+  const queryClient = useQueryClient();
+  const toastError = useErrorToast();
+  return useMutation({
+    mutationFn: ({ functionId, status }: { functionId: string; status: BusinessFunctionStatus }) =>
+      apiFetch(`/companies/${companyId}/business-functions/${functionId}`, { method: "PATCH", body: { status }, schema: BusinessFunction }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.businessFunctions(companyId) }),
     onError: (err) => toastError(err),
   });
 }

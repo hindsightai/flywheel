@@ -20,7 +20,10 @@ describe("TeamSettings", () => {
     expect(await screen.findByTestId("team-plans")).toBeInTheDocument();
     // business-functions/plan.test.tsx draws the plan block on this page, with the routes a plan needs.
     expect(await screen.findByText("Daily start")).toBeInTheDocument();
-    expect(screen.getByText("Routines")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Routines" })).toBeInTheDocument();
+    // The page leads with the team: its name and lead, its agents, its functions, then a menu of every section.
+    expect(screen.getByRole("heading", { level: 1, name: "Video Production settings" })).toBeInTheDocument();
+    expect(within(screen.getByRole("navigation", { name: "Settings sections" })).getAllByRole("link").map((link) => link.textContent)).toEqual(["General", "Agents", "Business functions", "Rules", "Plans", "Routines", "Tools and delivery", "Spend", "Delete"]);
     const header = screen.getByTestId("page-header");
     expect(within(header).getByRole("link", { name: "Video Production" })).toHaveAttribute("href", "/c/acme/teams/video-production");
     expect(within(header).getByText("Settings")).toBeInTheDocument();
@@ -29,10 +32,17 @@ describe("TeamSettings", () => {
     expect(screen.queryByTestId("team-learned")).toBeNull();
   });
 
-  it("says how many of the team's routines missed their time, and links the routines page", async () => {
+  it("says how many of the team's routines missed their time, and links each routine to its page", async () => {
     renderWith([routine({ late: true, lateSince: "2026-10-30T03:02:16.000Z" }), routine({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7fc9", name: "Studio reading" })]);
-    const line = await screen.findByRole("link", { name: "1 routine missed its time" });
-    expect(line).toHaveAttribute("href", "/c/acme/routines");
+    expect(await screen.findByText("1 routine missed its time")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Studio reading/ })).toHaveAttribute("href", "/c/acme/routines/019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7fc9");
+  });
+
+  /** The list held every routine in the organization. Another team's routine is not this team's. */
+  it("lists only the routines of the team's own functions", async () => {
+    renderWith([routine(), routine({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7fd1", name: "Another team's report", businessFunctionId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7fd2" })]);
+    expect(await screen.findByText("Daily start")).toBeInTheDocument();
+    expect(screen.queryByText("Another team's report")).toBeNull();
   });
 
   /** UX fixes, Task 5: the team keeps the function's name until the person renames it here. */

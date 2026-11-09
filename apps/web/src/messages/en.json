@@ -2143,7 +2143,8 @@
       "submit": "Hire agent",
       "submitting": "Hiring…",
       "cancel": "Cancel",
-      "hired": "{name} hired"
+      "hired": "{name} hired",
+      "hiredInto": "{name} hired into {team}"
     },
     "page": {
       "charter": "Charter",
@@ -2255,7 +2256,8 @@
       "saving": "Saving",
       "saved": "Daily limits saved"
     },
-    "defaultModel": "the CLI's default model"
+    "defaultModel": "the CLI's default model",
+    "hireOnTeam": "This list shows the agents of every team. Hire, remove or change an agent on its team's Agents page."
   },
   "org": {
     "title": "Org chart",
@@ -3845,7 +3847,10 @@
       "accept_terms": "Terms or an agreement",
       "new_kind_of_act": "The first outside act of a kind",
       "hire_agent": "A hire by an agent"
-    }
+    },
+    "fromOrganization": "{count, plural, one {1 rule from the organization also holds here} other {# rules from the organization also hold here}}",
+    "changeInOrganization": "Change in organization settings",
+    "titleOrganization": "Rules for every team"
   },
   "plan": {
     "title": "The plan",
@@ -4381,5 +4386,70 @@
     "open": "Open",
     "openWaiting": "Open Waiting on you",
     "openActivity": "Open activity"
+  },
+  "teamAgents": {
+    "heading": "{team} agents",
+    "subheading": "{count, plural, one {1 agent works on this team.} other {# agents work on this team.}} Hire, choose the lead or take an agent out here.",
+    "hire": "Hire agent",
+    "makeLead": "Make lead",
+    "leadSet": "{name} now leads {team}",
+    "remove": "Remove",
+    "removeLabel": "Remove {name} from the team",
+    "removeAsk": "Take {name} out of the team?",
+    "removeConfirm": "Remove",
+    "removed": "{name} is no longer on {team}. The agent keeps its job.",
+    "cancel": "Cancel",
+    "empty": "No agents on this team",
+    "emptyHint": "Hire an agent to start the team's work.",
+    "noTeam": "No team here",
+    "noTeamDetail": "This team does not exist, or it was deleted."
+  },
+  "teamSettings": {
+    "heading": "{team} settings",
+    "sectionsLabel": "Settings sections",
+    "sections": {
+      "general": "General",
+      "members": "Agents",
+      "functions": "Business functions",
+      "rules": "Rules",
+      "plan": "Plans",
+      "routines": "Routines",
+      "tools": "Tools and delivery",
+      "spend": "Spend",
+      "delete": "Delete"
+    },
+    "leadLabel": "Lead",
+    "leadHint": "The lead writes the plan and hands out the work. Ask the lead about the whole team.",
+    "leadSet": "{name} now leads the team",
+    "noLead": "No lead",
+    "lead": "Lead",
+    "members": "Agents",
+    "manageAgents": "Hire or change agents",
+    "functions": "Business functions",
+    "status": {
+      "setting_up": "Setting up",
+      "running": "Running",
+      "paused": "Paused"
+    },
+    "pause": "Pause",
+    "resume": "Start again",
+    "paused": "{name} is paused",
+    "resumed": "{name} is running again",
+    "pauseHint": "A paused function starts no new work. Work in progress stops at its next step.",
+    "routines": "Routines",
+    "routinesMissed": "{count, plural, one {# routine missed its time} other {# routines missed their time}}",
+    "noRoutines": "No routine runs for this team yet.",
+    "nobodyOwns": "Nobody owns it",
+    "routineActive": "Active",
+    "routinePaused": "Paused",
+    "spend": "Spend",
+    "spentThisMonth": "Spent this month",
+    "spendHint": "Each agent has its own limit, on its Budget page. The organization limit covers every team.",
+    "organizationLimit": "Organization limit",
+    "toolsHint": "Tools are connected once, for the organization. Choose which teams can use each tool on the Connectors page.",
+    "openConnectors": "Open Connectors",
+    "noTeam": "No team here",
+    "noTeamDetail": "This team does not exist, or it was deleted.",
+    "includedInPlan": "Included in your plan"
   }
 }

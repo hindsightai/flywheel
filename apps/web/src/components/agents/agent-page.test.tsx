@@ -1,4 +1,6 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
+import { useRouter } from "@/i18n/navigation";
+import { team } from "@/components/teams/test-fixtures";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import { agentKey, api, blocked, cmo, company, environment, environmentCapabilities, environmentTest, harness, harnessList, ids, liveRunItem, me, run, task, writer } from "@/test/fixtures";
@@ -20,6 +22,24 @@ const routes = (current = writer(), live: MockRoute["body"] = { items: [] }): Mo
   { path: `${base}/environments`, body: { items: [environment()] } },
   { path: `${base}/environments/capabilities`, body: environmentCapabilities() },
 ];
+
+describe("AgentPage, one address per agent", () => {
+  /** The organization's address gave the same agent a second page, inside the organization's settings menu. */
+  it("forwards the organization address of an agent a team holds to its page inside the team", async () => {
+    mockFetch([...routes(), { path: `${base}/teams`, body: { items: [team({ agentIds: [ids.writer] })] } }]);
+    renderWithProviders(<AgentPage agentId={ids.writer} section="runs" />, { company: company() });
+    await waitFor(() => expect(useRouter().replace).toHaveBeenCalledWith(`/c/acme/teams/video-production/agents/${ids.writer}/runs`));
+  });
+
+  it("names the team, the list and the agent in the breadcrumb inside a team, each a link", async () => {
+    mockFetch([...routes(), { path: `${base}/teams`, body: { items: [team({ agentIds: [ids.writer] })] } }]);
+    renderWithProviders(<AgentPage agentId={ids.writer} section="runs" teamSlug="video-production" />, { company: company() });
+    const header = await screen.findByTestId("page-header");
+    await waitFor(() => expect(within(header).getByRole("link", { name: "Video Production" })).toHaveAttribute("href", "/c/acme/teams/video-production"));
+    expect(within(header).getByRole("link", { name: "Agents" })).toHaveAttribute("href", "/c/acme/teams/video-production/agents");
+    expect(within(header).getByRole("link", { name: "Wren Ito" })).toHaveAttribute("href", `/c/acme/teams/video-production/agents/${ids.writer}`);
+  });
+});
 
 describe("AgentPage", () => {
   it("shows a skeleton while loading", () => {

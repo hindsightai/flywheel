@@ -210,6 +210,13 @@ export const functionHref = (slug: string, functionSlug: string): string => `/c/
  */
 export const agentsHref = (slug: string, teamSlug?: string | undefined): string => (teamSlug ? `/c/${slug}/teams/${teamSlug}/agents` : `/c/${slug}/agents`);
 
+/**
+ * An agent's one page. An agent a team holds lives inside that team, so the rail keeps the team. An agent no team
+ * holds lives in the organization's agents area.
+ */
+export const agentPageHref = (slug: string, agentId: string, teams: readonly { slug: string; agentIds: readonly string[] }[]): string =>
+  `${agentsHref(slug, teams.find((team) => team.agentIds.includes(agentId))?.slug)}/${agentId}`;
+
 /** The plan of one business function. */
 export const planHref = (slug: string, functionSlug: string): string => `${functionHref(slug, functionSlug)}/plan`;
 

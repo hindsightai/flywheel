@@ -1,14 +1,14 @@
 "use client";
 
-import { Clock, Workflow } from "lucide-react";
+import { Workflow } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { SectionLabel } from "@hindsight-os/ui";
-import { Link } from "@/i18n/navigation";
+import type { Agent } from "@hindsight-os/shared";
+import { useAgents } from "@/lib/api/agents";
 import { useRoutines } from "@/lib/api/routines";
 import { lateRoutinesOf } from "@/lib/late-routines";
 import { useTeamWork } from "@/lib/team-work";
 import { PageContainer, PageHeader } from "@/components/app-shell";
-import { useAgentLabel } from "@/components/actor-chip";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
@@ -19,28 +19,32 @@ import { TeamDelivery } from "@/components/teams/team-delivery";
 import { TeamName } from "@/components/teams/team-name";
 import { TeamPlans } from "@/components/teams/team-plans";
 import { TeamRules } from "@/components/teams/team-rules";
+import { TeamFunctions, TeamLead, TeamMembers, TeamRoutines, TeamSpend, TeamTools } from "@/components/teams/team-settings-sections";
+
+/** The sections, in page order. The section menu reads this list, so the menu and the page cannot disagree. */
+const SECTIONS = ["general", "members", "functions", "rules", "plan", "routines", "tools", "spend", "delete"] as const;
 
 /**
- * One team's settings: its rules, the plan of each business function and its routines, in the order of UX spec
- * section 5.9.
+ * One team's settings: the place a person configures the team.
  *
- * The Team settings button of the team dashboard opens this page. The dashboard keeps the work
- * and the progress. Other pages link here with `#plan` and `#rules`. The plan itself is on its own page.
+ * It held the name, then the rules, the plans and the routines of the whole organization. A person looking for who
+ * is on the team, who leads it and what it costs found none of it. Now it leads with the team itself: its name and
+ * lead, its agents, its functions; then its rules, plans and routines, which are the team's only; then its tools,
+ * its spend and the delete. Other pages link here with `#plan` and `#rules`.
  */
 export function TeamSettings({ teamSlug }: { teamSlug: string }) {
   const company = useCompany();
-  const t = useTranslations("teams");
+  const t = useTranslations("teamSettings");
   const tn = useTranslations("nav");
   const { work, isPending, error, refetch } = useTeamWork(company.id);
   const routines = useRoutines(company.id);
-  // The page header names the team, so an agent here is its name alone.
-  const agentLabel = useAgentLabel(company.id);
+  const agents = useAgents(company.id);
   const team = work.find((candidate) => candidate.team.slug === teamSlug);
 
   if (isPending) {
     return (
       <PageContainer>
-        <PageHeader title={t("title")} />
+        <PageHeader title={tn("settings")} />
         <CardSkeleton />
       </PageContainer>
     );
@@ -48,7 +52,7 @@ export function TeamSettings({ teamSlug }: { teamSlug: string }) {
   if (error) {
     return (
       <PageContainer>
-        <PageHeader title={t("title")} />
+        <PageHeader title={tn("settings")} />
         <ErrorState error={error} onRetry={refetch} />
       </PageContainer>
     );
@@ -56,56 +60,67 @@ export function TeamSettings({ teamSlug }: { teamSlug: string }) {
   if (!team) {
     return (
       <PageContainer>
-        <PageHeader title={t("title")} />
+        <PageHeader title={tn("settings")} />
         <EmptyState icon={Workflow} title={t("noTeam")} description={t("noTeamDetail")} />
       </PageContainer>
     );
   }
 
-  const teamRoutines = routines.data?.items ?? [];
+  const byId = new Map((agents.data ?? []).map((agent) => [agent.id, agent]));
+  const members = team.team.agentIds.map((id) => byId.get(id)).filter((agent): agent is Agent => agent !== undefined && agent.status !== "retired");
+  // The team's routines are the routines of its functions. The list used to hold every routine in the organization.
+  const functionIds = new Set(team.functions.map((fn) => fn.id));
+  const teamRoutines = (routines.data?.items ?? []).filter((routine) => routine.businessFunctionId !== null && functionIds.has(routine.businessFunctionId));
   const late = lateRoutinesOf(teamRoutines, team.functions);
 
   return (
     <PageContainer>
-      <PageHeader title={t("title")} crumbs={[{ label: team.team.name, href: teamHref(company.slug, team.team.slug) }, { label: tn("settings") }]} />
+      <PageHeader title={team.team.name} titleHref={teamHref(company.slug, team.team.slug)} crumbs={[{ label: tn("settings") }]} titleIsHeading={false} />
+      <h1 className="text-[20px] font-semibold tracking-tight text-foreground">{t("heading", { team: team.team.name })}</h1>
 
-      {/* UX fixes, Task 5: the team keeps its function's name until the person renames it here. */}
-      <TeamName key={team.team.id} team={team.team} />
+      <div className="flex flex-col gap-8 md:flex-row md:items-start">
+        <nav aria-label={t("sectionsLabel")} className="flex flex-wrap gap-1 md:sticky md:top-0 md:w-44 md:shrink-0 md:flex-col">
+          {SECTIONS.map((section) => (
+            <a key={section} href={`#${section}`} className="rounded-md px-2.5 py-1.5 text-[13px] text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground">
+              {t(`sections.${section}`)}
+            </a>
+          ))}
+        </nav>
 
-      {/* UX spec section 5.9 block 1. The function page and the waiting card link here with `#rules`. */}
-      <TeamRules functions={team.functions} />
+        <div className="flex min-w-0 flex-1 flex-col gap-10">
+          <section id="general" className="flex scroll-mt-4 flex-col gap-4">
+            <SectionLabel>{t("sections.general")}</SectionLabel>
+            {/* UX fixes, Task 5: the team keeps its function's name until the person renames it here. */}
+            <TeamName key={team.team.id} team={team.team} />
+            <TeamLead team={team.team} members={members} />
+          </section>
 
-      {/* UX spec section 5.9 block 2: the summary of each plan and a link to it. The plan page holds the plan. */}
-      <TeamPlans functions={team.functions} />
+          <TeamMembers team={team.team} members={members} />
 
-      <TeamDelivery functions={team.functions} leadAgentId={team.team.leadAgentId} />
+          <TeamFunctions functions={team.functions} />
 
-      <section className="flex flex-col gap-3">
-        <SectionLabel count={teamRoutines.length}>{t("routines")}</SectionLabel>
-        {late.length > 0 ? (
-          <Link href={`/c/${company.slug}/routines`} className="text-[13px] text-warning-text hover:underline">
-            {t("routinesMissed", { count: late.length })}
-          </Link>
-        ) : null}
-        {teamRoutines.length === 0 ? (
-          <EmptyState icon={Clock} title={t("noRoutines")} description={t("noRoutinesDetail")} />
-        ) : (
-          <ul className="divide-y divide-border rounded-lg border border-border bg-card">
-            {teamRoutines.map((routine) => (
-              <li key={routine.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
-                <div className="min-w-0">
-                  <div className="truncate text-[13px] text-foreground">{routine.name}</div>
-                  <div className="truncate text-[12px] text-muted-foreground">{(routine.agentId ? agentLabel({ id: routine.agentId, name: routine.agentName }) : null) ?? t("nobodyOwns")}</div>
-                </div>
-                <div className="shrink-0 text-[12px] text-muted-foreground">{routine.enabled ? t("routineActive") : t("routinePaused")}</div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+          {/* UX spec section 5.9 block 1. The function page and the waiting card link here with `#rules`. */}
+          <TeamRules functions={team.functions} />
 
-      {/* The delete plan of 2026-11-02, Task 7: the delete sits at the foot. After it, the page goes to Home. */}
-      <DeleteSection kind="team" id={team.team.id} name={team.team.name} next={`/c/${company.slug}/overview`} />
+          {/* UX spec section 5.9 block 2: the summary of each plan and a link to it. The plan page holds the plan. */}
+          <TeamPlans functions={team.functions} />
+
+          <TeamRoutines routines={teamRoutines} late={late.length} />
+
+          <section id="tools" className="flex scroll-mt-4 flex-col gap-4">
+            <SectionLabel>{t("sections.tools")}</SectionLabel>
+            <TeamTools />
+            <TeamDelivery functions={team.functions} leadAgentId={team.team.leadAgentId} />
+          </section>
+
+          <TeamSpend team={team.team} members={members} />
+
+          {/* The delete plan of 2026-11-02, Task 7: the delete sits at the foot. After it, the page goes to Home. */}
+          <div id="delete" className="scroll-mt-4">
+            <DeleteSection kind="team" id={team.team.id} name={team.team.name} next={`/c/${company.slug}/overview`} />
+          </div>
+        </div>
+      </div>
     </PageContainer>
   );
 }

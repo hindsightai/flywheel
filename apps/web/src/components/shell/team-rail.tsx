@@ -10,7 +10,7 @@ import { useAgents } from "@/lib/api/agents";
 import { rememberLastTeam } from "@/lib/last-team";
 import type { TeamWork } from "@/lib/team-work";
 import { useCompanyMaybe } from "@/components/company-context";
-import { agentsHref, catalogHref, companyHref, functionHref, teamHref, TEAM_ITEMS, type TeamNavCount } from "@/components/nav-items";
+import { agentsHref, catalogHref, functionHref, teamHref, TEAM_ITEMS, type TeamNavCount } from "@/components/nav-items";
 import { navRowClass, wideOnly, type RailLayout } from "@/components/shell/nav-row";
 import { RailCount } from "@/components/shell/rail-count";
 import { AgentFace } from "@/components/agent-character/agent-face";
@@ -256,7 +256,8 @@ function TeamAgents({ slug, work, pathname, working, layout }: { slug: string; w
     filled += 1;
     return true;
   });
-  const allAgents = companyHref(slug, "agents");
+  // The team's own list. The count is the team's, so the page it opens is the team's too.
+  const allAgents = root;
 
   return (
     <div className={cn("flex-col gap-0.5", wideOnly(layout, "flex"))}>

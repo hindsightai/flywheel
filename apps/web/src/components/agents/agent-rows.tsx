@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { isNeedsYou, type Agent, type Team } from "@hindsight-os/shared";
 import { Badge, RelativeTime, SectionLabel } from "@hindsight-os/ui";
@@ -11,6 +12,7 @@ import { renderBlockedSentence } from "@/lib/blocked-reason";
 import { AgentStatusBadge } from "@/components/agent-status-badge";
 import { BlockedPill } from "@/components/inbox/blocked-pill";
 import { AgentAvatar } from "@/components/agent-character/agent-avatar";
+import { agentPageHref } from "@/components/nav-items";
 
 /**
  * What this agent runs on: the model first, then what runs it.
@@ -31,17 +33,17 @@ export function harnessLine(agent: Agent, labels: ReadonlyMap<string, string>, d
  * its status, and a pill when it is stopped (the sentence is the row's title and lives on the agent). The whole
  * row is the link.
  */
-function AgentRow({ agent, slug, manager, labels, lead }: { agent: Agent; slug: string; manager: Agent | undefined; labels: ReadonlyMap<string, string>; lead: boolean }) {
+function AgentRow({ agent, href, manager, labels, lead, actions }: { agent: Agent; href: string; manager: Agent | undefined; labels: ReadonlyMap<string, string>; lead: boolean; actions?: ReactNode }) {
   const t = useTranslations("agents");
   const agentLabel = useAgentLabel(agent.companyId);
   const name = agentLabel(agent) ?? agent.name;
   const line = harnessLine(agent, labels, t("defaultModel"));
   return (
-    <li>
+    <li className={actions ? "flex flex-col sm:flex-row sm:items-center" : "flex items-center"}>
       <Link
-        href={`/c/${slug}/agents/${agent.id}`}
+        href={href}
         title={agent.runtime.blockedReason ? renderBlockedSentence(agent.runtime.blockedReason) : undefined}
-        className="flex h-14 items-center gap-3 px-3 transition-colors hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/40"
+        className="flex h-14 min-w-0 flex-1 items-center gap-3 px-3 transition-colors hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/40"
       >
         <AgentAvatar id={agent.id} name={agent.name} size="md" />
         <span className="flex min-w-0 flex-1 flex-col">
@@ -97,6 +99,9 @@ function AgentRow({ agent, slug, manager, labels, lead }: { agent: Agent; slug: 
         {/* Working now, against merely switched on: the badge says which. A second "Working" badge beside it said it twice. */}
         <AgentStatusBadge status={agent.status} runtime={agent.runtime} working={agent.runtime.runningRuns > 0} />
       </Link>
+      {/* Beside the link, never in it: a control inside a link is a thing a browser cannot render. */}
+      {/* On a wide screen a fixed least width keeps the columns in line. On a phone the controls take their own line. */}
+      {actions ? <div className="flex shrink-0 items-center justify-end gap-1 px-3 pb-2 sm:min-w-[184px] sm:pb-0 sm:pl-0">{actions}</div> : null}
     </li>
   );
 }
@@ -108,7 +113,7 @@ function AgentRow({ agent, slug, manager, labels, lead }: { agent: Agent; slug: 
  * in, so no row repeats it. An agent no team holds goes in a last group. With no team at all the page is one
  * list, as it was.
  */
-export function AgentRows({ agents, slug, companyId }: { agents: Agent[]; slug: string; companyId: string }) {
+export function AgentRows({ agents, slug, companyId, grouped = true, actions }: { agents: Agent[]; slug: string; companyId: string; grouped?: boolean; actions?: ((agent: Agent) => ReactNode) | undefined }) {
   const t = useTranslations("agents");
   const harnesses = useHarnesses(companyId);
   const teams = useTeams(companyId);
@@ -118,12 +123,12 @@ export function AgentRows({ agents, slug, companyId }: { agents: Agent[]; slug: 
   const list = (label: string, members: Agent[]) => (
     <ul role="list" aria-label={label} className="flex flex-col divide-y divide-border rounded-lg border border-border bg-card">
       {members.map((agent) => (
-        <AgentRow key={agent.id} agent={agent} slug={slug} labels={labels} lead={leads.has(agent.id)} manager={agent.reportsToAgentId ? byId.get(agent.reportsToAgentId) : undefined} />
+        <AgentRow key={agent.id} agent={agent} href={agentPageHref(slug, agent.id, teams.data?.items ?? [])} labels={labels} lead={leads.has(agent.id)} manager={agent.reportsToAgentId ? byId.get(agent.reportsToAgentId) : undefined} actions={actions?.(agent)} />
       ))}
     </ul>
   );
   const groups = groupByTeam(agents, teams.data?.items ?? []);
-  if (groups.length === 0) return list(t("title"), agents);
+  if (!grouped || groups.length === 0) return list(t("title"), agents);
   return (
     <div className="flex flex-col gap-6">
       {groups.map((group) => {

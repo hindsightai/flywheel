@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
-import { Button, Input, SectionLabel } from "@hindsight-os/ui";
+import { Button, Input } from "@hindsight-os/ui";
 import { useRenameTeam } from "@/lib/api/teams";
 import { useCompany } from "@/components/company-context";
 import { Field, fieldControlProps } from "@/components/field";
@@ -28,7 +28,6 @@ export function TeamName({ team }: { team: { id: string; name: string } }) {
 
   return (
     <section className="flex flex-col gap-3" data-testid="team-name">
-      <SectionLabel>{t("nameSection")}</SectionLabel>
       <form onSubmit={submit} className="flex max-w-[480px] flex-col gap-3">
         <Field id="team-name" label={t("nameLabel")} hint={t("nameHint")}>
           <Input id="team-name" value={name} maxLength={120} onChange={(event) => setName(event.target.value)} {...fieldControlProps("team-name", { hint: t("nameHint") })} />

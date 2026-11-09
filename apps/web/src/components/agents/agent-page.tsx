@@ -1,11 +1,13 @@
 "use client";
 
 import { BookOpen, Coins, Cpu, FileText, GraduationCap, KeyRound, LayoutDashboard, ListChecks, Play, ShieldCheck, Wrench } from "lucide-react";
+import { useEffect } from "react";
 import { useTranslations } from "next-intl";
 import { SubNav } from "@hindsight-os/ui";
-import { Link } from "@/i18n/navigation";
-import { agentsHref } from "@/components/nav-items";
+import { Link, useRouter } from "@/i18n/navigation";
+import { agentsHref, teamHref } from "@/components/nav-items";
 import { useAgent, useAgentRuns, useAgents } from "@/lib/api/agents";
+import { useTeams } from "@/lib/api/teams";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { DocumentsPanel } from "@/components/documents/documents-panel";
@@ -47,8 +49,16 @@ export function AgentPage({ agentId, section = "overview", teamSlug }: { agentId
   const ts = useTranslations("agents.sections");
   const agent = useAgent(company.id, agentId);
   const agents = useAgents(company.id);
+  const teams = useTeams(company.id);
+  const router = useRouter();
+  // An agent has one page. A team holds it, so its page is inside that team; the organization address forwards there.
+  const homeTeam = teams.data?.items.find((team) => team.agentIds.includes(agentId)) ?? null;
+  const forward = !teamSlug && homeTeam ? `${agentsHref(company.slug, homeTeam.slug)}/${agentId}/${section}` : null;
+  useEffect(() => {
+    if (forward) router.replace(forward);
+  }, [forward, router]);
 
-  if (agent.isPending) return <PageSkeleton />;
+  if (agent.isPending || forward) return <PageSkeleton />;
   if (agent.error) {
     return (
       <PageContainer>
@@ -62,6 +72,7 @@ export function AgentPage({ agentId, section = "overview", teamSlug }: { agentId
   const manager = all.find((candidate) => candidate.id === current.reportsToAgentId) ?? null;
   // Opened from a team, the sections, the runs and the other agents stay inside the team, so the rail keeps the team open.
   const agentsRoot = agentsHref(company.slug, teamSlug);
+  const team = teamSlug ? (teams.data?.items.find((candidate) => candidate.slug === teamSlug) ?? null) : null;
   const base = `${agentsRoot}/${current.id}`;
 
   const groups = GROUPS.map((group) => ({
@@ -117,7 +128,17 @@ export function AgentPage({ agentId, section = "overview", teamSlug }: { agentId
   return (
     <PageContainer>
       {/* Inside a team, the title is no link: the organization's agents list would leave the team. */}
-      <PageHeader title={tn("agents")} titleHref={teamSlug ? undefined : agentsRoot} crumbs={[{ label: current.name }, ...(section !== "overview" ? [{ label: ts(section) }] : [])]} />
+      {/* One grammar on every page: the team, then the list, then the agent, then the section. Every part links. */}
+      {team ? (
+        <PageHeader
+          title={team.name}
+          titleHref={teamHref(company.slug, team.slug)}
+          crumbs={[{ label: tn("agents"), href: agentsRoot }, { label: current.name, ...(section !== "overview" ? { href: base } : {}) }, ...(section !== "overview" ? [{ label: ts(section) }] : [])]}
+          titleIsHeading={false}
+        />
+      ) : (
+        <PageHeader title={tn("agents")} titleHref={agentsRoot} crumbs={[{ label: current.name, ...(section !== "overview" ? { href: base } : {}) }, ...(section !== "overview" ? [{ label: ts(section) }] : [])]} titleIsHeading={false} />
+      )}
       {/* The dialog names where reports go, so the hero waits until the agents list says who the manager is. */}
       <AgentHero agent={current} managerName={agents.isPending ? undefined : (manager?.name ?? null)} />
       {/* Task 4: the first thing under the name is what the agent works on now, on every section. */}
