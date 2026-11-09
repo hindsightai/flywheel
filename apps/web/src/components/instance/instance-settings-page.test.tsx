@@ -13,6 +13,7 @@ const EXPERIMENTAL = {
 const LIFECYCLE = {
   drain: { draining: false, since: null, reason: null, inFlight: 0 },
   runningRuns: 0,
+  queuedRuns: 0,
   queuedWakes: 0,
   companies: 1,
   activeAgents: 2,

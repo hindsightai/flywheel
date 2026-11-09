@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
-import { instanceSettings } from "@hindsight-os/db";
+import { agentWakeupRequests, instanceSettings, newId, runs } from "@hindsight-os/db";
 import { createCompany, createTask, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -77,6 +77,17 @@ describe("draining", () => {
     await createCompany(ctx);
     const lifecycle = await (await ctx.request("GET", "/api/v1/instance/lifecycle")).json();
     expect(lifecycle).toMatchObject({ runningRuns: 0, queuedWakes: 0, companies: 1, quiet: true });
+  });
+
+  /** An update waits on running and queued runs. A run in `scheduled_retry` does not block it: the new version retries it. */
+  it("counts queued runs apart from running runs and waiting wakes", async () => {
+    const companyId = (await createCompany(ctx)).id;
+    const agent = (await hireAgent(ctx, companyId, { role: "engineer", name: "Nora" })) as { id: string };
+    const run = (status: "queued" | "running" | "scheduled_retry") => ({ id: newId(), companyId, agentId: agent.id, scope: "company" as const, invocationSource: "manual" as const, status, harness: "fake" });
+    await ctx.db.insert(runs).values([run("running"), run("queued"), run("scheduled_retry")]);
+    await ctx.db.insert(agentWakeupRequests).values({ id: newId(), companyId, agentId: agent.id, reason: "manual", status: "pending", payload: {}, idempotencyKey: `manual:${newId()}` });
+    const lifecycle = await (await ctx.request("GET", "/api/v1/instance/lifecycle")).json();
+    expect(lifecycle).toMatchObject({ runningRuns: 1, queuedRuns: 1, queuedWakes: 1, quiet: false });
   });
 });
 

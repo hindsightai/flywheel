@@ -84,6 +84,8 @@ export const InstanceLifecycle = z
   .object({
     drain: TaskDrain,
     runningRuns: z.number().int().min(0),
+    /** Runs admitted and waiting for a slot. An update waits until this and `runningRuns` are both 0. */
+    queuedRuns: z.number().int().min(0),
     queuedWakes: z.number().int().min(0),
     companies: z.number().int().min(0),
     activeAgents: z.number().int().min(0),

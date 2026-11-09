@@ -132,13 +132,17 @@ export function createInstanceService(deps: InstanceServiceDeps) {
 
     async lifecycle(): Promise<InstanceLifecycle> {
       const drain = await this.drain();
-      const running = await db.select({ id: runs.id }).from(runs).where(eq(runs.status, "running"));
+      // The same rows as the drain's `inFlight`, split by status. A run in `scheduled_retry` is in neither.
+      const inFlight = await db.select({ status: runs.status }).from(runs).where(inArray(runs.status, ["queued", "running"]));
+      const running = inFlight.filter((run) => run.status === "running");
+      const queuedRuns = inFlight.length - running.length;
       const queued = await db.select({ id: agentWakeupRequests.id }).from(agentWakeupRequests).where(eq(agentWakeupRequests.status, "pending"));
       const allCompanies = await db.select({ id: companies.id }).from(companies);
       const active = await db.select({ id: agents.id }).from(agents).where(eq(agents.status, "active"));
       return {
         drain,
         runningRuns: running.length,
+        queuedRuns,
         queuedWakes: queued.length,
         companies: allCompanies.length,
         activeAgents: active.length,
