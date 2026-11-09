@@ -11,6 +11,8 @@ export type CharacterEntry = {
   color: Oklch;
   state: AgentCharacterState;
   compact: boolean;
+  /** A still: no blink, no breathing and no motion, so a photograph of it is the same every time. */
+  still?: boolean;
 };
 
 /*
@@ -29,7 +31,7 @@ function publish() {
 
 export function putCharacter(entry: CharacterEntry) {
   const old = entries.get(entry.id);
-  if (old && old.track === entry.track && old.state === entry.state && old.compact === entry.compact && old.color.l === entry.color.l && old.color.c === entry.color.c && old.color.h === entry.color.h) return;
+  if (old && old.track === entry.track && old.state === entry.state && old.compact === entry.compact && old.still === entry.still && old.color.l === entry.color.l && old.color.c === entry.color.c && old.color.h === entry.color.h) return;
   entries.set(entry.id, entry);
   publish();
 }

@@ -4,14 +4,14 @@ import { cn } from "@hindsight-os/ui";
 import { useCompanyMaybe } from "@/components/company-context";
 import { useAgents } from "@/lib/api/agents";
 import { AgentGlyph } from "./agent-glyph";
-import { agentColorFromHue, paletteColorForSeed } from "./colors";
+import { paletteColorForSeed } from "./colors";
 
 /** The sizes the old letter marks had, in pixels, so a row keeps its height. */
 const PIXELS = { xs: 20, sm: 24, md: 32, lg: 40 } as const;
 export type AgentAvatarSize = keyof typeof PIXELS;
 
 /**
- * One agent as its flat character, for a row, a card or a thread. The rail and the agent page draw the 3D one.
+ * One agent as a still of its character, for a row, a card or a thread. The rail and the agent page draw it live.
  *
  * The color comes from the agent's avatar seed, read from the agents list the page already holds, so this icon and
  * the 3D character are the same color. The label is the name alone, as the letter mark's was.
@@ -23,7 +23,7 @@ export function AgentAvatar({ id, name, size = "xs", className }: { id: string; 
   const pixels = typeof size === "number" ? size : PIXELS[size];
   return (
     <span data-agent-avatar={id} className={cn("inline-flex shrink-0 items-center justify-center", className)} style={{ width: pixels, height: pixels }}>
-      <AgentGlyph color={agentColorFromHue(paletteColorForSeed(seed).hue)} size={pixels} label={name} />
+      <AgentGlyph color={paletteColorForSeed(seed)} size={pixels} label={name} />
     </span>
   );
 }

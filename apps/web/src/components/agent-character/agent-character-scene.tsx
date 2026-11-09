@@ -524,7 +524,7 @@ function hopAt(t: number): { y: number; sx: number; sy: number } {
  * The character.
  * ---------------------------------------------------------------------------------------------- */
 
-function Character({ id, color, state, reducedMotion, track, compact }: { id: string; color: Oklch; state: AgentCharacterState; reducedMotion: boolean; track: RefObject<HTMLDivElement | null>; compact: boolean }) {
+function Character({ id, color, state, reducedMotion, track, compact, still }: { id: string; color: Oklch; state: AgentCharacterState; reducedMotion: boolean; track: RefObject<HTMLDivElement | null>; compact: boolean; still: boolean }) {
   const materials = useMaterials();
   const camera = useThree((s) => s.camera);
   const body = useMemo(makeBodyGeometry, []);
@@ -599,7 +599,7 @@ function Character({ id, color, state, reducedMotion, track, compact }: { id: st
 
     // Blink every 2.5 to 6 seconds while awake. A blink takes 160 ms.
     let blink = 0;
-    if (active) {
+    if (active && !still) {
       if (t >= m.nextBlink && m.blinkStart < 0) m.blinkStart = t;
       if (m.blinkStart >= 0) {
         const k = (t - m.blinkStart) / 0.16;
@@ -733,6 +733,8 @@ const StudioContext = createContext<THREE.Texture | null>(null);
  */
 const FULL_FRAME = { position: [0, 2.3, 9.8] as [number, number, number], fov: 28, lookY: 0.5 };
 const COMPACT_FRAME = { position: [0, 1.3, 9.8] as [number, number, number], fov: 22, lookY: 0.75 };
+/** A still for the flat images: the icon's angle, pulled back until the outer eyes fit. The crop trims the rest. */
+const STILL_FRAME = { position: [0, 1.3, 14] as [number, number, number], fov: 22, lookY: 0.55 };
 
 /** The ancestors of `node` that clip their content: a scroll box, or a box with hidden overflow. */
 function clippingAncestors(node: HTMLElement): HTMLElement[] {
@@ -749,7 +751,7 @@ function clippingAncestors(node: HTMLElement): HTMLElement[] {
  * of the box that a scroll box does not clip, and draws nothing where another element covers the box.
  */
 function CharacterView({ entry, reducedMotion }: { entry: CharacterEntry; reducedMotion: boolean }) {
-  const frame = entry.compact ? COMPACT_FRAME : FULL_FRAME;
+  const frame = entry.still ? STILL_FRAME : entry.compact ? COMPACT_FRAME : FULL_FRAME;
   const studio = useContext(StudioContext);
   const scene = useThree((s) => s.scene);
   const camera = useRef<THREE.PerspectiveCamera>(null);
@@ -848,8 +850,8 @@ function CharacterView({ entry, reducedMotion }: { entry: CharacterEntry; reduce
       <directionalLight position={[-3, 5, 5]} intensity={1.5} color={[1, 0.97, 0.93]} />
       <directionalLight position={[4, 1.5, 4]} intensity={0.45} color={[0.93, 0.96, 1]} />
       <directionalLight position={[1.5, 3, -5]} intensity={2.2} />
-      <Character id={entry.id} color={entry.color} state={entry.state} reducedMotion={reducedMotion} track={entry.track} compact={entry.compact} />
-      {entry.compact ? null : <ContactShadows position={[0, FLOOR_Y - 0.01, 0]} opacity={0.42} scale={5.5} blur={2.6} far={2.2} resolution={256} />}
+      <Character id={entry.id} color={entry.color} state={entry.state} reducedMotion={reducedMotion || entry.still === true} track={entry.track} compact={entry.compact} still={entry.still === true} />
+      {entry.compact || entry.still ? null : <ContactShadows position={[0, FLOOR_Y - 0.01, 0]} opacity={0.42} scale={5.5} blur={2.6} far={2.2} resolution={256} />}
     </>
   );
 }
