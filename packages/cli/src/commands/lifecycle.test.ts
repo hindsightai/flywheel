@@ -528,6 +528,36 @@ test("a release value with no exact version is named whole in the message", () =
   assert.deepEqual(moveMemoryService(config, from, { ...from, memoryPackage: "hindsight-api==1.3.0" }).lines, ["The memory service moves from hindsight-api>=1.0 to 1.3.0."]);
 });
 
+test("with no service and Hindsight OS in a terminal, update leaves the browser alone and names browser start", async () => {
+  const h = upgradeHarness("no-service-browser-running", { service: "none", supervisorRunning: true, browser: "ok" });
+  const result = await runUpdate({ check: false, yes: true }, h.deps);
+  assert.equal(result.installed, "0.3.0");
+  assert.ok(!h.events.some((e) => e.startsWith("browser")), "no container is replaced");
+  assert.equal(readConfig(h.paths)?.browser?.image, "ghcr.io/vectorize-io/hindsight-browser:0.2.1-full");
+  assert.ok(h.lines.includes("After the restart, run `hindsight-os browser start` to move the browser to 0.3.0."));
+});
+
+test("with no service and nothing running, update moves the browser after the shim swap", async () => {
+  const h = upgradeHarness("no-service-browser", { service: "none", browser: "ok" });
+  await runUpdate({ check: false, yes: true }, h.deps);
+  const image = "ghcr.io/vectorize-io/hindsight-browser:0.3.0-full";
+  assert.deepEqual(h.events.filter((e) => e.startsWith("browser")), [`browser ${image}`]);
+  assert.equal(readConfig(h.paths)?.browser?.image, image);
+});
+
+test("when the old browser cannot start again either, config.json still names the old image", async () => {
+  const h = upgradeHarness("browser-no-profile", { browser: "run fails" });
+  const seccompProfile = (dir?: string) => {
+    if (dir) return "/profile/seccomp.json";
+    throw new Error("The browser's seccomp profile is missing");
+  };
+  const result = await runUpdate({ check: false, yes: true }, { ...h.deps, seccompProfile });
+  assert.equal(result.installed, "0.3.0");
+  assert.equal(readConfig(h.paths)?.browser?.image, "ghcr.io/vectorize-io/hindsight-browser:0.2.1-full");
+  assert.ok(h.lines.some((l) => l.includes("seccomp profile is missing") && l.includes("hindsight-os browser start")));
+  assert.equal(h.events.at(-1), "end drain");
+});
+
 /** An instance that updated from 0.2.1 to 0.3.0: 0.3.0 runs, and a backup from 0.2.1 waits. */
 async function updatedHarness(id: string, o: Parameters<typeof upgradeHarness>[1] = {}) {
   const h = upgradeHarness(id, o);
@@ -572,6 +602,39 @@ test("rollback starts the browser of the previous version again", async () => {
   const old = "ghcr.io/vectorize-io/hindsight-browser:0.2.1-full";
   assert.deepEqual(h.events.filter((e) => !e.startsWith("copy")), ["drain", "stop (shim 0.3.0)", "start (shim 0.2.1)", `browser ${old}`, "end drain"]);
   assert.equal(readConfig(h.paths)?.browser?.image, old);
+});
+
+test("rollback with no service starts the browser of the previous version again", async () => {
+  const h = await updatedHarness("rollback-no-service-browser", { service: "none", browser: "ok" });
+  const result = await runRollback({ yes: true }, h.deps);
+  assert.equal(result.rolledBack, true);
+  assert.deepEqual(h.events.filter((e) => e.startsWith("browser")), ["browser ghcr.io/vectorize-io/hindsight-browser:0.2.1-full"]);
+  assert.equal(readConfig(h.paths)?.browser?.image, "ghcr.io/vectorize-io/hindsight-browser:0.2.1-full");
+});
+
+test("rollback with no service finishes when the browser cannot start", async () => {
+  const h = await updatedHarness("rollback-no-service-no-profile", { service: "none", browser: "ok" });
+  const seccompProfile = () => {
+    throw new Error("The browser's seccomp profile is missing");
+  };
+  const result = await runRollback({ yes: true }, { ...h.deps, seccompProfile });
+  assert.equal(result.rolledBack, true);
+  assert.equal(h.shimVersion(), "0.2.1");
+  assert.equal(readConfig(h.paths)?.browser?.image, "ghcr.io/vectorize-io/hindsight-browser:0.3.0-full", "config.json names the browser that runs");
+  assert.match(h.lines.at(-1)!, /0\.2\.1 is installed/);
+});
+
+test("rollback to a backup with no browser keeps the browser that runs, and says so", async () => {
+  const h = await updatedHarness("rollback-browser-later");
+  // The person started the browser after the update.
+  const image = "ghcr.io/vectorize-io/hindsight-browser:0.3.0-full";
+  writeConfig(h.paths, { ...readConfig(h.paths)!, browser: { image } });
+  writeFileSync(h.paths.envFile, `HOS_BROWSER_RELAY_URL=http://127.0.0.1:9222\nHOS_BROWSER_RELAY_TOKEN=${"b".repeat(64)}\n`);
+  const result = await runRollback({ yes: true }, h.deps);
+  assert.equal(result.rolledBack, true);
+  assert.deepEqual(readConfig(h.paths)?.browser, { image });
+  assert.ok(!h.events.some((e) => e.startsWith("browser")));
+  assert.ok(h.lines.some((l) => l.includes("names no browser") && l.includes(image)));
 });
 
 test("rollback with no backup from the previous version says so and changes nothing", async () => {

@@ -40,6 +40,8 @@ export interface UpdateDeps {
   /** Where SIGINT and SIGTERM come from. */
   signals?: Pick<NodeJS.EventEmitter, "on" | "off"> | undefined;
   exit?: ((code: number) => void) | undefined;
+  /** Finds the browser's seccomp profile. `dir` names the `dist` of the version to prefer. */
+  seccompProfile?: ((dir?: string) => string) | undefined;
 }
 
 /** npm found no package. Most often `~/.npmrc` has no line that sends the scope to GitHub Packages. */
@@ -137,6 +139,7 @@ export interface UpgradeContext {
   backup: BackupDeps;
   signals: Pick<NodeJS.EventEmitter, "on" | "off">;
   exit: (code: number) => void;
+  seccomp: (dir?: string) => string;
 }
 
 export function upgradeContext(paths: InstancePaths, config: InstanceConfig, deps: UpdateDeps): UpgradeContext {
@@ -154,6 +157,7 @@ export function upgradeContext(paths: InstancePaths, config: InstanceConfig, dep
     backup: { userHome, exec, freeBytes: deps.freeBytes, copy: deps.copy, warn: say },
     signals: deps.signals ?? process,
     exit: deps.exit ?? ((code) => process.exit(code)),
+    seccomp: deps.seccompProfile ?? seccompProfile,
   };
 }
 
@@ -264,9 +268,12 @@ export async function runUpdate(options: UpdateOptions, deps: UpdateDeps = {}): 
     } else if (!options.skipBackup) {
       await takeBackup(paths, config, current, { ...ctx.backup, announce: (dir) => say(`Backing up your data to ${dir}`) });
     }
-    writeConfig(paths, configForTo);
+    // The old version still runs, and the server of the new one has not started yet. So a browser waits for the restart.
+    const waitBrowser = running && config.browser !== undefined && nextBrowser !== null;
+    writeConfig(paths, waitBrowser ? { ...configForTo, browser: config.browser! } : configForTo);
     activateManagedCli(paths, latest);
-    await moveBrowser?.();
+    if (waitBrowser) say(`After the restart, run \`hindsight-os browser start\` to move the browser to ${latest}.`);
+    else await moveBrowser?.();
     pruneManagedCli(paths, 3);
     await pruneBackups(paths, 3, ctx.backup);
     say(`Installed ${latest}. To run it, ${running ? "stop Hindsight OS and start it again" : "start Hindsight OS"}: ${pc.cyan("hindsight-os start")}.`);
@@ -449,28 +456,41 @@ async function startAndCheck(manager: ServiceControl, check: () => Promise<Healt
 }
 
 /**
- * Replaces the browser container with the new release's image. The token stays, so the server's `.env` stays right.
- * When the new container does not start, the old image starts again, and `config.json` names it.
+ * Replaces the browser container with the image that `config` names. The token stays, so the server's `.env` stays
+ * right. When the new container does not start, the old image starts again, and `config.json` names it. A config
+ * with no browser keeps the browser that runs.
  */
 export async function replaceBrowser(ctx: UpgradeContext, version: string, config: InstanceConfig): Promise<void> {
   const { paths, exec, say } = ctx;
   const from = ctx.config.browser?.image;
   const to = config.browser?.image;
-  if (!from || !to || from === to) return;
+  if (!from) return;
+  if (!to) {
+    writeConfig(paths, { ...config, browser: { image: from } });
+    say(`The backup names no browser, so the browser from ${from} keeps running.`);
+    return;
+  }
+  if (from === to) return;
   const token = relayToken(paths);
   if (!token) {
     say(`The browser stays on ${from}, because ${paths.envFile} has no HOS_BROWSER_RELAY_TOKEN. Run ${pc.cyan("hindsight-os browser start")} to start it again.`);
     writeConfig(paths, { ...config, browser: { image: from } });
     return;
   }
+  const reason = (err: unknown) => (err instanceof Error ? err.message : String(err));
   say(`Starting the browser from ${to}`);
   try {
-    await runBrowserContainer(exec, config, to, { token, seccomp: seccompProfile(join(paths.home, "lib", version, "dist")) });
+    await runBrowserContainer(exec, config, to, { token, seccomp: ctx.seccomp(join(paths.home, "lib", version, "dist")) });
+    return;
   } catch (err) {
-    say(`${err instanceof Error ? err.message : String(err)}. The browser from ${from} starts again.`);
-    await runBrowserContainer(exec, config, from, { token, seccomp: seccompProfile() }).catch((again: unknown) => say(`${again instanceof Error ? again.message : String(again)}. Run ${pc.cyan("hindsight-os browser start")} to start the browser.`));
-    writeConfig(paths, { ...config, browser: { image: from } });
+    say(`${reason(err)}. The browser from ${from} starts again.`);
   }
+  try {
+    await runBrowserContainer(exec, config, from, { token, seccomp: ctx.seccomp() });
+  } catch (err) {
+    say(`${reason(err)}. Run ${pc.cyan("hindsight-os browser start")} to start the browser.`);
+  }
+  writeConfig(paths, { ...config, browser: { image: from } });
 }
 
 /** Ends the drain. When the server does not answer, the drain stays, and the person hears how to end it. */

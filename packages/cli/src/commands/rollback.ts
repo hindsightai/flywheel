@@ -86,7 +86,8 @@ export async function runRollback(options: RollbackOptions, deps: UpdateDeps = {
     if (back && config.release) writeConfig(paths, { ...back, release: config.release });
     activateManagedCli(paths, previous, { previous: null });
     const restored = readConfig(paths);
-    if (restored) await replaceBrowser(ctx, previous, restored);
+    // The version is in place, so a browser failure only gets a line.
+    if (restored) await replaceBrowser(ctx, previous, restored).catch((err: unknown) => say(err instanceof Error ? err.message : String(err)));
     say(`Hindsight OS ${previous} is installed, with your data from ${formatTakenAt(backup.takenAt)}. To run it: ${pc.cyan("hindsight-os start")}.`);
     return { rolledBack: true };
   }
@@ -102,7 +103,8 @@ export async function runRollback(options: RollbackOptions, deps: UpdateDeps = {
     previousOfTo: null,
     restoreTo: backup,
     command: "rollback",
-    // The restored config.json names the browser image of the previous version. Docker still holds that image.
+    // The restored config.json names the browser image of the previous version. docker run pulls it again when it is
+    // missing.
     afterHealthy: async () => {
       const restored = readConfig(paths);
       if (restored) await replaceBrowser(ctx, previous, restored);

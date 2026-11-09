@@ -11,12 +11,14 @@ const { home, cleanup } = tempHome();
 after(cleanup);
 
 /** Records each docker call with the environment it got. `pull` fails when asked. */
-function dockerExec(o: { pull?: "fails" } = {}) {
+function dockerExec(o: { pull?: "fails"; daemon?: "stopped"; compose?: "running" } = {}) {
   const calls: { key: string; args: readonly string[]; env: NodeJS.ProcessEnv | undefined }[] = [];
   const exec: Exec = async (file, args, options) => {
     const key = [file, ...args].join(" ");
     calls.push({ key, args, env: options?.env });
     if (key === "docker --version") return { code: 0, stdout: "Docker version 28.5.1\n", stderr: "" };
+    if (args[0] === "info" && o.daemon === "stopped") return { code: 1, stdout: "", stderr: "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?\n" };
+    if (key === "docker ps -q -f name=^hindsight-os-browser$" && o.compose === "running") return { code: 0, stdout: "3f2a\n", stderr: "" };
     if (args[0] === "pull" && o.pull === "fails") return { code: 1, stdout: "", stderr: "Error response from daemon: denied\n" };
     return { code: 0, stdout: "", stderr: "" };
   };
@@ -71,9 +73,21 @@ test("a failed pull starts nothing, changes nothing, and names docker login ghcr
   assert.deepEqual(readEnvFile(paths.envFile), {});
 });
 
-test("browser start says how to get Docker when it is missing", async () => {
+test("browser start says whether Docker is missing or its daemon does not run", async () => {
   const paths = instancePaths(home, "browser-no-docker");
   writeConfig(paths, defaultConfig("browser-no-docker"));
-  const exec: Exec = async () => ({ code: 127, stdout: "", stderr: "docker: not found" });
-  await assert.rejects(startBrowser(paths, { exec, say: () => {} }), /Docker/);
+  const missing: Exec = async () => ({ code: 127, stdout: "", stderr: "docker: not found" });
+  await assert.rejects(startBrowser(paths, { exec: missing, say: () => {} }), /Docker is not installed/);
+  const { exec, calls } = dockerExec({ daemon: "stopped" });
+  await assert.rejects(startBrowser(paths, { exec, say: () => {} }), /Docker is installed, but its daemon does not run/);
+  assert.ok(calls.some((c) => c.key === "docker info --format {{.ServerVersion}}"));
+  assert.ok(!calls.some((c) => c.args[0] === "pull"));
+});
+
+test("browser start names the step when the browser from docker compose still runs", async () => {
+  const paths = instancePaths(home, "browser-compose");
+  writeConfig(paths, defaultConfig("browser-compose"));
+  const { exec, calls } = dockerExec({ compose: "running" });
+  await assert.rejects(startBrowser(paths, { exec, say: () => {} }), /docker rm -f hindsight-os-browser/);
+  assert.ok(!calls.some((c) => c.args[0] === "pull" || c.args[0] === "run"));
 });

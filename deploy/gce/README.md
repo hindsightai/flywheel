@@ -77,10 +77,14 @@ Check `~/.hindsight-os/default/config.json` if the page does not answer.
 ## 5. The browser
 
 Until Hindsight Cloud's browser service exists, the VM runs the browser image next to the install. Each release publishes
-the image on GHCR. Log in to GHCR once, with the same token as `~/.npmrc`:
+the image on GHCR. Log in to GHCR once. `docker login` asks for a password: give it the same token as `~/.npmrc`.
+
+A VM that ran the browser with `docker compose` must remove that container first, because it holds port 9222. The
+new browser does not get its sign-ins. Sign in to each site again.
 
 ```bash
-echo '<your token>' | docker login ghcr.io -u <your GitHub user name> --password-stdin
+docker rm -f hindsight-os-browser   # only on a VM that ran the browser with docker compose
+docker login ghcr.io -u <your GitHub user name>
 hindsight-os browser start
 hindsight-os service restart
 ```

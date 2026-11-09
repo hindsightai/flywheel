@@ -18,6 +18,8 @@ import { VERSION } from "./version";
 
 const REPOSITORY = "ghcr.io/vectorize-io/hindsight-browser";
 export const BROWSER_PORT = 9222;
+/** The container name in docker/compose.yaml. VMs that followed the older README run it. */
+const COMPOSE_CONTAINER = "hindsight-os-browser";
 export const BROWSER_RELAY_URL = `http://127.0.0.1:${BROWSER_PORT}`;
 
 /** The full image of a release: a virtual display and a Chromium with no `--headless`. */
@@ -102,7 +104,14 @@ export async function startBrowser(paths: InstancePaths, deps: { exec?: Exec | u
   const say = deps.say ?? ((line: string) => console.log(line));
   const config = readConfig(paths);
   if (!config) throw new Error(`There is no ${paths.config}. Run \`hindsight-os onboard\` first.`);
-  if ((await exec("docker", ["--version"])).code !== 0) throw new Error("Docker is not installed or does not run. Install Docker, then run this command again.");
+  if ((await exec("docker", ["--version"])).code !== 0) throw new Error("Docker is not installed. Install Docker, then run this command again.");
+  if ((await exec("docker", ["info", "--format", "{{.ServerVersion}}"], { timeoutMs: 30_000 })).code !== 0) {
+    throw new Error("Docker is installed, but its daemon does not run. Start Docker, then run this command again.");
+  }
+  // The browser that docker/compose.yaml started holds the same port.
+  if ((await exec("docker", ["ps", "-q", "-f", `name=^${COMPOSE_CONTAINER}$`])).stdout.trim()) {
+    throw new Error(`The browser from docker compose still runs as ${COMPOSE_CONTAINER} on port ${BROWSER_PORT}. Remove it with \`docker rm -f ${COMPOSE_CONTAINER}\`, then run this command again. The new browser does not get its sign-ins.`);
+  }
   const image = browserImage(deps.version ?? VERSION);
   say(`Downloading ${image}`);
   await pullBrowserImage(exec, image);
