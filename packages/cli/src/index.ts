@@ -2,6 +2,7 @@ import { Command } from "commander";
 import { VERSION } from "./version";
 import { registerDoctorCommand } from "./commands/doctor";
 import { registerOnboardCommand } from "./commands/onboard";
+import { registerRollbackCommand } from "./commands/rollback";
 import { registerServiceCommand } from "./commands/service";
 import { registerStartCommand } from "./commands/start";
 import { registerStopCommand } from "./commands/stop";
@@ -22,6 +23,7 @@ export function buildProgram(): Command {
   registerDoctorCommand(program);
   registerTestDriveCommand(program);
   registerUpdateCommand(program);
+  registerRollbackCommand(program);
   registerUninstallCommand(program);
   return program;
 }

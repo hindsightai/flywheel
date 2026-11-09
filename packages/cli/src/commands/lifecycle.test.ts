@@ -1,6 +1,6 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -11,6 +11,7 @@ import { listBackups } from "../instance-backup";
 import { activateManagedCli, readManifest } from "../managed-install";
 import type { Fetch } from "../upgrade-steps";
 import { WEB_HOSTNAME, httpAnswers, webChildEnv, workspaceRoot } from "./start";
+import { formatTakenAt, runRollback } from "./rollback";
 import { runUninstall } from "./uninstall";
 import { runUpdate } from "./update";
 
@@ -387,4 +388,62 @@ test("a wait that reaches its limit leaves the service running on the old versio
   await assert.rejects(runUpdate({ check: false, yes: true, waitMinutes: 1 }, h.deps), /2 agent runs still run after 1 minute\./);
   assert.deepEqual(h.events, ["download", "npm install", "drain", "end drain"]);
   assert.equal(h.shimVersion(), "0.2.1");
+});
+
+/** An instance that updated from 0.2.1 to 0.3.0: 0.3.0 runs, and a backup from 0.2.1 waits. */
+async function updatedHarness(id: string, o: Parameters<typeof upgradeHarness>[1] = {}) {
+  const h = upgradeHarness(id, o);
+  await runUpdate({ check: false, yes: true }, h.deps);
+  assert.equal(h.shimVersion(), "0.3.0");
+  // 0.3.0 changes the data after the update.
+  writeFileSync(join(h.paths.postgres, "PG_VERSION"), "19\n");
+  h.events.length = 0;
+  h.lines.length = 0;
+  return h;
+}
+
+test("rollback finds the previous version and the newest backup taken from it, and asks first", async () => {
+  const h = await updatedHarness("rollback-ask");
+  const backup = listBackups(h.paths).find((b) => b.version === "0.2.1")!;
+  const result = await runRollback({}, { ...h.deps, confirm: async (q) => (h.events.push(`ask: ${q}`), false) });
+  assert.equal(result.rolledBack, false);
+  assert.deepEqual(h.events, [`ask: Go back to 0.2.1? Your data returns to the backup of ${formatTakenAt(backup.takenAt)}. Work since then is lost.`]);
+  assert.equal(h.shimVersion(), "0.3.0");
+});
+
+test("rollback drains, stops, restores, activates the previous version, starts, and ends the drain", async () => {
+  const h = await updatedHarness("rollback");
+  const result = await runRollback({ yes: true }, h.deps);
+  assert.equal(result.rolledBack, true);
+  assert.equal(h.shimVersion(), "0.2.1");
+  assert.equal(readFileSync(join(h.paths.postgres, "PG_VERSION"), "utf8"), "18\n", "the data is the backup's");
+  assert.equal(readManifest(h.paths)?.previous, undefined, "a second rollback does not go forward");
+  const steps = h.events.filter((e) => !e.startsWith("copy"));
+  assert.deepEqual(steps, ["drain", "stop (shim 0.3.0)", "start (shim 0.2.1)", "end drain"]);
+  assert.equal(h.lines.at(-1), "Hindsight OS 0.2.1 is running. Your agents start work again now.");
+
+  const again: string[] = [];
+  const second = await runRollback({ yes: true }, { ...h.deps, say: (l) => again.push(l) });
+  assert.equal(second.rolledBack, false);
+  assert.match(again.join("\n"), /no version to go back to/);
+});
+
+test("rollback with no backup from the previous version says so and changes nothing", async () => {
+  const h = await updatedHarness("rollback-no-backup");
+  for (const b of listBackups(h.paths)) rmSync(b.dir, { recursive: true });
+  const result = await runRollback({ yes: true }, h.deps);
+  assert.equal(result.rolledBack, false);
+  assert.match(h.lines.join("\n"), /no backup from 0\.2\.1/);
+  assert.deepEqual(h.events, []);
+  assert.equal(h.shimVersion(), "0.3.0");
+});
+
+test("rollback refuses when previous names a newer version, and names update", async () => {
+  const h = upgradeHarness("rollback-forward");
+  mkdirSync(join(h.paths.home, "lib", "0.3.0", "dist"), { recursive: true });
+  activateManagedCli(h.paths, "0.2.1", { previous: "0.3.0" });
+  const result = await runRollback({ yes: true }, h.deps);
+  assert.equal(result.rolledBack, false);
+  assert.match(h.lines.join("\n"), /hindsight-os update/);
+  assert.deepEqual(h.events, []);
 });
