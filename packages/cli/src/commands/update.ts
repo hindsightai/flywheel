@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Command } from "commander";
@@ -6,6 +6,7 @@ import pc from "picocolors";
 import { realExec, type Exec } from "../exec";
 import { currentPaths, type InstancePaths } from "../home";
 import { installManagedCli, readManifest } from "../managed-install";
+import { download, latestOnChannel } from "../registry";
 import { detectServiceManager } from "../service-manager";
 import { VERSION } from "../version";
 
@@ -13,13 +14,6 @@ export interface UpdateDeps {
   paths?: InstancePaths | undefined;
   exec?: Exec | undefined;
   say?: ((line: string) => void) | undefined;
-}
-
-/** The newest published version, or null when npm cannot be reached (offline, no npm on PATH). */
-export async function latestVersion(exec: Exec): Promise<string | null> {
-  const r = await exec("npm", ["view", "hindsight-os", "version"], { timeoutMs: 30_000 });
-  const v = r.stdout.trim();
-  return r.code === 0 && /^\d+\.\d+\.\d+/.test(v) ? v : null;
 }
 
 export interface UpdateResult {
@@ -38,7 +32,7 @@ export async function runUpdate(options: { instance?: string | undefined; check:
   const say = deps.say ?? ((line: string) => console.log(line));
   const paths: InstancePaths = deps.paths ?? currentPaths(options.instance);
   const current = readManifest(paths)?.version ?? VERSION;
-  const latest = await latestVersion(exec);
+  const latest = await latestOnChannel(exec, "latest");
   if (!latest) {
     say("Could not reach npm to check for a new version. Try again when you are online.");
     return { installed: null, latest: null, current };
@@ -54,10 +48,7 @@ export async function runUpdate(options: { instance?: string | undefined; check:
   const staging = mkdtempSync(join(tmpdir(), "hos-update-"));
   try {
     say(`Downloading hindsight-os ${latest}`);
-    const packed = await exec("npm", ["pack", `hindsight-os@${latest}`], { cwd: staging, timeoutMs: 300_000 });
-    if (packed.code !== 0) throw new Error(`npm could not download hindsight-os@${latest}: ${packed.stderr.trim().split("\n").pop() ?? "unknown error"}`);
-    const tarball = readdirSync(staging).find((f) => f.endsWith(".tgz"));
-    if (!tarball) throw new Error("npm downloaded nothing");
+    const tarball = await download(exec, latest, staging);
     const extracted = join(staging, "package");
     if ((await exec("tar", ["-xzf", tarball], { cwd: staging, timeoutMs: 120_000 })).code !== 0) throw new Error("Could not unpack the download");
     installManagedCli(paths, { version: latest, packageRoot: extracted });

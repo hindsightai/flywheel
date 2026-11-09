@@ -69,7 +69,7 @@ function installFromTarball(packDir, installDir) {
   const bin = join(installDir, "node_modules/.bin/hindsight-os");
   if (!existsSync(bin)) throw new Error("the installed package exposes no hindsight-os command");
   if ((statSync(bin).mode & 0o111) === 0) throw new Error(`${bin} is not executable`);
-  return join(installDir, "node_modules/hindsight-os/dist/index.js");
+  return join(installDir, "node_modules/@vectorize-io/hindsight-os/dist/index.js");
 }
 
 /** A harness starts the agents' tools the way the server's `agentMcpSpec` says: Node runs the bundle. This asks it to answer `initialize`. */

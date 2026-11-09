@@ -9,7 +9,7 @@ Agents that own a business function, run it for months, and get better at it eve
 Built on [Hindsight](https://github.com/vectorize-io/hindsight), the agent memory engine.
 
 ```bash
-npx hindsight-os onboard
+npx @vectorize-io/hindsight-os onboard
 ```
 
 </div>
@@ -147,10 +147,13 @@ Each entry is a complete team: the roles, the plan, the routines, the measures a
 ## Quick start
 
 ```bash
-npx hindsight-os onboard
+npx @vectorize-io/hindsight-os onboard
 ```
 
-You need Node 22.19 or newer. You do not need Docker, a database or a configuration file.
+You need Node 22.19 or newer. You do not need Docker or a database.
+
+The package is on GitHub Packages. Before the first install, add the two `~/.npmrc` lines from section 4 of
+[deploy/gce/README.md](deploy/gce/README.md). The token needs `read:packages`.
 
 The command:
 

@@ -15,7 +15,7 @@ if (!process.env.HOS_DATABASE_URL) delete env.HOS_DATABASE_URL;
 // `pnpm --filter … exec` rather than `run dev --`: pnpm forwards a literal `--` to the script, which commander rejects.
 const result = spawnSync(
   "pnpm",
-  ["--filter", "hindsight-os", "exec", "tsx", "src/index.ts", "onboard", "--yes", "--dev", "--no-service", "--no-browser"],
+  ["--filter", "@vectorize-io/hindsight-os", "exec", "tsx", "src/index.ts", "onboard", "--yes", "--dev", "--no-service", "--no-browser"],
   { stdio: "inherit", env },
 );
 process.exit(result.status ?? 1);

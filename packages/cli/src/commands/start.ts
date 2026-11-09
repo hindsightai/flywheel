@@ -12,6 +12,7 @@ import { migrateAndSeed } from "../migrate";
 import { readPid } from "../pid";
 import { EmbeddedCluster } from "../postgres";
 import { Supervisor, type ChildSpec } from "../supervisor";
+import { PACKAGE_NAME } from "../version";
 
 export interface StartOptions {
   instance?: string | undefined;
@@ -146,7 +147,7 @@ export async function runStart(options: StartOptions, deps: { paths?: InstancePa
       );
     } else {
       const webServer = join(dist, "web", "apps", "web", "server.js");
-      if (!existsSync(webServer)) throw new Error(`The web app is missing from this build (${webServer}). Reinstall with: npm install -g hindsight-os`);
+      if (!existsSync(webServer)) throw new Error(`The web app is missing from this build (${webServer}). Reinstall with: npm install -g ${PACKAGE_NAME}`);
       // The bundles run as production: the Next standalone server expects it, and P2's registry registers the `fake`
       // adapter only when NODE_ENV !== "production" or HOS_FAKE_ADAPTER=1 (the clean-HOME verification sets the latter).
       const production = { ...env, NODE_ENV: "production" };

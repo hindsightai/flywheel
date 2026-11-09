@@ -1,5 +1,5 @@
 {
-  "name": "hindsight-os",
+  "name": "@vectorize-io/hindsight-os",
   "version": "0.1.0",
   "description": "Hindsight OS: teams of AI agents on your machine. One command to install, onboard, and run.",
   "license": "MIT",
@@ -7,7 +7,8 @@
   "bin": { "hindsight-os": "./dist/index.js" },
   "files": ["dist"],
   "engines": { "node": ">=22.19.0" },
-  "publishConfig": { "access": "public" },
+  "publishConfig": { "registry": "https://npm.pkg.github.com" },
+  "repository": { "type": "git", "url": "https://github.com/vectorize-io/hindsight-os.git", "directory": "packages/cli" },
   "scripts": {
     "dev": "tsx src/index.ts",
     "build": "node esbuild.config.mjs",

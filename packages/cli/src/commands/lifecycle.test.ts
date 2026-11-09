@@ -9,7 +9,7 @@ import { childEnv, defaultConfig, writeConfig } from "../config";
 import { instancePaths } from "../home";
 import { WEB_HOSTNAME, httpAnswers, webChildEnv, workspaceRoot } from "./start";
 import { runUninstall } from "./uninstall";
-import { latestVersion, runUpdate } from "./update";
+import { runUpdate } from "./update";
 
 const { home, cleanup } = tempHome();
 after(cleanup);
@@ -17,7 +17,7 @@ after(cleanup);
 test("update says what is available and installs nothing when asked only to check", async () => {
   const paths = instancePaths(home, "update");
   const lines: string[] = [];
-  const exec = fakeExec({ "npm view hindsight-os version": { stdout: "9.9.9\n" } });
+  const exec = fakeExec({ "npm view @vectorize-io/hindsight-os dist-tags.latest": { stdout: "9.9.9\n" } });
   const result = await runUpdate({ instance: "update", check: true }, { paths, exec, say: (l) => lines.push(l) });
   assert.deepEqual(result, { installed: null, latest: "9.9.9", current: "0.1.0" });
   assert.ok(lines.some((l) => l.includes("9.9.9") && l.includes("hindsight-os update")));
@@ -54,12 +54,6 @@ test("uninstall removes the service and the program, and keeps the instance unle
   await runUninstall({ instance: "gone", purge: true }, { paths, userHome: home, exec, say: (l) => lines.push(l), stop: async () => undefined });
   assert.ok(!existsSync(paths.root));
   assert.ok(exec.calls.some((c) => c.startsWith("uvx --from pg0-embedded pg0 drop")), "the memory service's own data goes too");
-});
-
-test("latestVersion reads npm's answer and gives up quietly on anything else", async () => {
-  assert.equal(await latestVersion(fakeExec({ "npm view hindsight-os version": { stdout: "1.2.3\n" } })), "1.2.3");
-  assert.equal(await latestVersion(fakeExec({ "npm view hindsight-os version": { stdout: "not a version" } })), null);
-  assert.equal(await latestVersion(fakeExec({})), null);
 });
 
 /**
