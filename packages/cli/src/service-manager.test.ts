@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync } from "
 import { join } from "node:path";
 import { fakeExec, tempHome, type Exec } from "../test/helpers";
 import { instancePaths } from "./home";
-import { LaunchdManager, SystemdManager, detectServiceManager, launchdLabel, renderLaunchdPlist, renderSystemdUnit, servicePath, systemdUnitName } from "./service-manager";
+import { CommandService, LaunchdManager, SystemdManager, detectServiceManager, launchdLabel, renderLaunchdPlist, renderSystemdUnit, servicePath, systemdUnitName } from "./service-manager";
 
 const { home, cleanup } = tempHome();
 after(cleanup);
@@ -121,4 +121,61 @@ test("launchd stop takes exit 3, 5 and 113 as a job that is not loaded", async (
     const exec: Exec = async () => ({ code, stdout: "", stderr: "Boot-out failed" });
     await new LaunchdManager({ instanceId: "absent", userHome: home, uid: 501, cli: paths.managedCli, hosHome: home, logDir: paths.logs, exec }).stop();
   }
+});
+
+/** A command service with a fake shell, a fake pid file and a clock that moves only when it sleeps. */
+function commandHarness(o: { code?: number; exitsAfterSignal?: boolean } = {}) {
+  let pid: number | null = 4242;
+  let t = 0;
+  const signals: string[] = [];
+  const exec = fakeExec({ "sh -c nohup run-me &": { code: o.code ?? 0, stderr: o.code ? "first\nrun-me: not found\n" : "" } });
+  const service = new CommandService({
+    command: "nohup run-me &",
+    pidOf: () => pid,
+    exec,
+    kill: (p, signal) => {
+      signals.push(`${signal} ${p}`);
+      if (o.exitsAfterSignal !== false) pid = null;
+    },
+    clock: { now: () => t, sleep: async (ms) => void (t += ms) },
+  });
+  return { service, exec, signals, setPid: (p: number | null) => void (pid = p), elapsed: () => t, advance: (ms: number) => void (t += ms) };
+}
+
+test("the command service starts with the restart command in a shell, and throws with its last line on a failure", async () => {
+  const h = commandHarness();
+  await h.service.start();
+  assert.deepEqual(h.exec.calls, ["sh -c nohup run-me &"]);
+  await assert.rejects(commandHarness({ code: 127 }).service.start(), /The restart command exited 127: run-me: not found/);
+});
+
+test("the command service stops the supervisor in the pid file with SIGTERM, and waits for it to exit", async () => {
+  const h = commandHarness();
+  assert.deepEqual(await h.service.status(), { platform: "command", name: "the restart command", installed: true, active: true, pid: 4242, definitionPath: "" });
+  await h.service.stop();
+  assert.deepEqual(h.signals, ["SIGTERM 4242"]);
+  assert.equal((await h.service.status()).active, false);
+  await h.service.stop();
+  assert.deepEqual(h.signals, ["SIGTERM 4242"], "with no pid there is nothing to stop");
+
+  const stuck = commandHarness({ exitsAfterSignal: false });
+  await assert.rejects(stuck.service.stop(), /pid 4242 did not stop within 90 seconds/);
+  assert.ok(stuck.elapsed() >= 90_000);
+});
+
+test("the command service says the process is gone once it ran and stopped, or never started within a minute", async () => {
+  const h = commandHarness();
+  h.setPid(null);
+  await h.service.start();
+  assert.equal(await h.service.exited(), null, "the process may still be starting");
+  h.setPid(7);
+  assert.equal(await h.service.exited(), null);
+  h.setPid(null);
+  assert.match((await h.service.exited()) ?? "", /stopped after the start/);
+
+  const never = commandHarness();
+  never.setPid(null);
+  await never.service.start();
+  never.advance(61_000);
+  assert.match((await never.service.exited()) ?? "", /did not start within 60 seconds/);
 });

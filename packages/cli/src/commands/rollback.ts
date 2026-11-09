@@ -11,7 +11,7 @@ import { activateManagedCli, readManifest } from "../managed-install";
 import { readPid } from "../pid";
 import { assertOneInstance } from "../upgrade-steps";
 import { compareVersions, memoryReleaseOf, VERSION, type MemoryRelease } from "../version";
-import { askInTerminal, cannotAsk, managerFor, memoryVersion, positiveMinutes, replaceBrowser, serviceInstalledFor, swapVersion, upgradeContext, type UpdateDeps } from "./update";
+import { askInTerminal, cannotAsk, managerFor, memoryVersion, positiveMinutes, replaceBrowser, restartCommandOption, serviceInstalledFor, swapVersion, upgradeContext, withRestartCommand, type UpdateDeps } from "./update";
 
 export interface RollbackOptions {
   instance?: string | undefined;
@@ -24,6 +24,8 @@ export interface RollbackOptions {
   keepDatabase?: boolean | undefined;
   /** Go back with the data as it is now. Refused when a release after the previous version contracted the schema. */
   keepData?: boolean | undefined;
+  /** The shell command that starts Hindsight OS, for a machine with no service manager. */
+  restartCommand?: string | undefined;
 }
 
 export interface RollbackResult {
@@ -100,10 +102,11 @@ function configKeepingData(config: InstanceConfig, current: string, previous: st
  * schema usable by the version before it. A release that breaks the rule records itself as `contractSince`, and
  * `keepData` refuses to go back to any version older than it. So a skipped release counts too.
  */
-export async function runRollback(options: RollbackOptions, deps: UpdateDeps = {}): Promise<RollbackResult> {
-  const exec = deps.exec ?? realExec;
-  const say = deps.say ?? ((line: string) => console.log(line));
-  const paths: InstancePaths = deps.paths ?? currentPaths(options.instance);
+export async function runRollback(options: RollbackOptions, given: UpdateDeps = {}): Promise<RollbackResult> {
+  const exec = given.exec ?? realExec;
+  const say = given.say ?? ((line: string) => console.log(line));
+  const paths: InstancePaths = given.paths ?? currentPaths(options.instance);
+  const deps = withRestartCommand(paths, options.restartCommand, given);
   const manifest = readManifest(paths);
   const current = manifest?.version ?? VERSION;
   const previous = manifest?.previous;
@@ -257,8 +260,9 @@ export function registerRollbackCommand(program: Command): void {
     .option("--wait-minutes <minutes>", "how long to wait for running work", positiveMinutes, 30)
     .option("--keep-database", "go back although an external database keeps its current schema", false)
     .option("--keep-data", "go back and keep the data written since the update, when the previous version can use it", false)
-    .action(async (opts: { yes: boolean; wait: boolean; waitMinutes: number; keepDatabase: boolean; keepData: boolean }) => {
-      const result = await runRollback({ instance: program.opts<{ instance?: string }>().instance, yes: opts.yes, wait: opts.wait, waitMinutes: opts.waitMinutes, keepDatabase: opts.keepDatabase, keepData: opts.keepData });
+    .addOption(restartCommandOption())
+    .action(async (opts: { yes: boolean; wait: boolean; waitMinutes: number; keepDatabase: boolean; keepData: boolean; restartCommand?: string }) => {
+      const result = await runRollback({ instance: program.opts<{ instance?: string }>().instance, yes: opts.yes, wait: opts.wait, waitMinutes: opts.waitMinutes, keepDatabase: opts.keepDatabase, keepData: opts.keepData, restartCommand: opts.restartCommand });
       if (result.exitCode) process.exitCode = result.exitCode;
     });
 }

@@ -6,7 +6,7 @@ import { fakeExec, tempHome } from "../test/helpers";
 import { defaultConfig } from "./config";
 import { instancePaths } from "./home";
 import { memoryDataDir } from "./instance-backup";
-import { drainAndWait, healthy, waitForDatabasesDown, type Fetch } from "./upgrade-steps";
+import { drainAndWait, healthy, waitForDatabasesDown, waitHealthy, type Fetch } from "./upgrade-steps";
 
 const { home, cleanup } = tempHome();
 after(cleanup);
@@ -166,4 +166,16 @@ test("healthy fails when the server reports another version than the one install
   };
   assert.deepEqual(await healthy(config, fetch, "0.2.1"), { ok: true });
   assert.match((await healthy(config, fetch, "0.3.0")).reason ?? "", /reports version 0\.2\.1.*0\.3\.0/);
+});
+
+test("waitHealthy stops at once when the service says its process is gone, and gives that reason", async () => {
+  const down: Fetch = async () => {
+    throw new TypeError("fetch failed");
+  };
+  const c = clock();
+  let asked = 0;
+  const gone = async () => (++asked >= 2 ? "Hindsight OS stopped after the start" : null);
+  const health = await waitHealthy(config, { fetch: down, limitMs: 5 * 60_000, gone, ...c });
+  assert.deepEqual(health, { ok: false, reason: "Hindsight OS stopped after the start" });
+  assert.ok(c.now() < 60_000, "it does not wait out the limit");
 });

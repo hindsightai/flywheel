@@ -14,7 +14,7 @@ import type { Fetch } from "../upgrade-steps";
 import { WEB_HOSTNAME, httpAnswers, webChildEnv, workspaceRoot } from "./start";
 import { formatTakenAt, runRollback } from "./rollback";
 import { runUninstall } from "./uninstall";
-import { memoryVersion, moveMemoryService, positiveMinutes, runUpdate } from "./update";
+import { managerFor, memoryVersion, moveMemoryService, positiveMinutes, runUpdate, withRestartCommand } from "./update";
 
 const { home, cleanup } = tempHome();
 after(cleanup);
@@ -543,6 +543,70 @@ test("with no service and nothing running, update moves the browser after the sh
   const image = "ghcr.io/vectorize-io/hindsight-browser:0.3.0-full";
   assert.deepEqual(h.events.filter((e) => e.startsWith("browser")), [`browser ${image}`]);
   assert.equal(readConfig(h.paths)?.browser?.image, image);
+});
+
+/** An exec that answers `tar -xzOf` with the package.json of a local tarball, and passes every other call on. */
+function tarballExec(h: ReturnType<typeof upgradeHarness>, manifest: Record<string, unknown>) {
+  const calls: string[] = [];
+  const exec: Exec = async (file, args, options) => {
+    calls.push([file, ...args].join(" "));
+    if (file === "tar" && args[0] === "-xzOf") return { code: 0, stdout: JSON.stringify(manifest), stderr: "" };
+    return h.deps.exec(file, args, options);
+  };
+  return { exec, calls };
+}
+
+test("update --from-tarball reads the version and the notes from the file, and asks npm nothing", async () => {
+  const h = upgradeHarness("from-tarball");
+  const file = join(h.userHome, "hindsight-os-0.3.0.tgz");
+  writeFileSync(file, "");
+  const t = tarballExec(h, { name: "@vectorize-io/hindsight-os", version: "0.3.0", releaseNotes: ["Runs keep their logs."] });
+  const result = await runUpdate({ check: false, yes: true, fromTarball: file }, { ...h.deps, exec: t.exec });
+  assert.equal(result.installed, "0.3.0");
+  assert.deepEqual(t.calls.filter((c) => c.startsWith("npm")), [], "no registry call");
+  assert.ok(t.calls.includes(`tar -xzf ${file}`));
+  assert.deepEqual(h.lines.slice(0, 4), ["Hindsight OS 0.3.0 is available. You have 0.2.1.", "What changes:", "  Runs keep their logs.", `Unpacking ${file}`]);
+  assert.equal(h.shimVersion(), "0.3.0");
+  assert.equal(readManifest(h.paths)?.previous, "0.2.1");
+});
+
+test("update --from-tarball changes nothing for a tarball that is not newer, a missing file, or a file with no version", async () => {
+  const h = upgradeHarness("from-tarball-older");
+  const file = join(h.userHome, "hindsight-os-0.2.1.tgz");
+  writeFileSync(file, "");
+  const same = tarballExec(h, { version: "0.2.1" });
+  const result = await runUpdate({ check: false, yes: true, fromTarball: file }, { ...h.deps, exec: same.exec });
+  assert.equal(result.installed, null);
+  assert.deepEqual(h.lines, [`${file} holds 0.2.1. Hindsight OS 0.2.1 is the same or newer, so nothing changed.`]);
+  assert.equal(h.shimVersion(), "0.2.1");
+
+  await assert.rejects(runUpdate({ check: false, yes: true, fromTarball: join(h.userHome, "absent.tgz") }, h.deps), /There is no file at .*absent\.tgz/);
+  const broken = tarballExec(h, { name: "x" });
+  await assert.rejects(runUpdate({ check: false, yes: true, fromTarball: file }, { ...h.deps, exec: broken.exec }), /holds no version that update can compare/);
+  assert.deepEqual(h.events, [], "nothing was drained, stopped or copied");
+});
+
+test("with a restart command, update and rollback use it in place of a service manager", async () => {
+  const h = upgradeHarness("restart-command");
+  const exec = fakeExec({ "sh -c start-it": {} });
+  const deps = withRestartCommand(h.paths, "start-it", { ...h.deps, exec });
+  const manager = await managerFor(h.paths, deps, exec);
+  assert.equal((await manager!.status()).platform, "command");
+  await manager!.start();
+  assert.deepEqual(exec.calls, ["sh -c start-it"]);
+  assert.equal(await deps.serviceInstalled!(h.paths.instanceId), true, "this instance has the command as its service");
+  assert.equal(await deps.serviceInstalled!("other"), false);
+  assert.equal(withRestartCommand(h.paths, undefined, h.deps), h.deps, "with no command the deps do not change");
+});
+
+test("when the service says the new version's process is gone, update restores at once with that reason", async () => {
+  const h = upgradeHarness("gone", { healthyStarts: [false, true] });
+  const manager = await managerFor(h.paths, h.deps, h.deps.exec);
+  const exited = async () => (h.shimVersion() === "0.3.0" ? "Hindsight OS stopped after the start" : null);
+  const result = await runUpdate({ check: false, yes: true }, { ...h.deps, manager: { ...manager!, exited } });
+  assert.equal(result.restored, true);
+  assert.ok(h.lines.includes("0.3.0 did not start: Hindsight OS stopped after the start"));
+  assert.equal(h.shimVersion(), "0.2.1");
 });
 
 test("when the old browser cannot start again either, config.json still names the old image", async () => {

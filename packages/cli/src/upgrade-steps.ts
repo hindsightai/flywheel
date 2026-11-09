@@ -154,12 +154,17 @@ export async function healthy(config: InstanceConfig, fetch: Fetch, version?: st
   return { ok: true };
 }
 
-/** Polls `healthy` until it passes or `limitMs` ends. Returns the last answer. */
-export async function waitHealthy(config: InstanceConfig, o: { fetch: Fetch; limitMs: number; version?: string | undefined } & Clock): Promise<Health> {
+/**
+ * Polls `healthy` until it passes or `limitMs` ends. Returns the last answer. When `gone` gives a reason, the process
+ * that should answer is gone, so the wait ends with that reason.
+ */
+export async function waitHealthy(config: InstanceConfig, o: { fetch: Fetch; limitMs: number; version?: string | undefined; gone?: (() => Promise<string | null>) | undefined } & Clock): Promise<Health> {
   const deadline = o.now() + o.limitMs;
   for (;;) {
     const health = await healthy(config, o.fetch, o.version);
     if (health.ok || o.now() >= deadline) return health;
+    const reason = await o.gone?.();
+    if (reason) return { ok: false, reason };
     await o.sleep(POLL_MS);
   }
 }

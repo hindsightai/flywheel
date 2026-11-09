@@ -1,6 +1,6 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import * as p from "@clack/prompts";
 import { InvalidArgumentError, Option, type Command } from "commander";
 import pc from "picocolors";
@@ -12,12 +12,15 @@ import { assertBackupSpace, pruneBackups, restoreBackup, takeBackup, type Backup
 import { activateManagedCli, npmInstallIn, pruneManagedCli, readManifest, stageManagedCli } from "../managed-install";
 import { readPid } from "../pid";
 import { checkChannel, download, notesOf, type Channel } from "../registry";
-import { detectServiceManager, type ServiceManager } from "../service-manager";
+import { CommandService, detectServiceManager, type ServiceManager } from "../service-manager";
 import { apiUrlOf, assertOneInstance, drainAndWait, endDrain, realClock, startDrain, waitForDatabasesDown, waitHealthy, type Clock, type Fetch, type Health } from "../upgrade-steps";
 import { compareVersions, MEMORY, memoryReleaseOf, PACKAGE_NAME, VERSION, type MemoryRelease } from "../version";
 
-/** What `update` and `rollback` need of a service manager. */
-export type ServiceControl = Pick<ServiceManager, "name" | "status" | "start" | "stop">;
+/**
+ * What `update` and `rollback` need of a service manager. `exited` gives a reason when the started process is gone
+ * and nothing starts it again, so the health check stops waiting.
+ */
+export type ServiceControl = Pick<ServiceManager, "name" | "status" | "start" | "stop"> & { exited?: (() => Promise<string | null>) | undefined };
 
 export interface UpdateDeps {
   paths?: InstancePaths | undefined;
@@ -65,6 +68,10 @@ export interface UpdateOptions {
   waitMinutes?: number | undefined;
   /** Take no backup. An external database needs it, because this command cannot copy one. */
   skipBackup?: boolean | undefined;
+  /** Install this package tarball. No registry is asked. The upgrade test uses it. */
+  fromTarball?: string | undefined;
+  /** The shell command that starts Hindsight OS, for a machine with no service manager. See `withRestartCommand`. */
+  restartCommand?: string | undefined;
 }
 
 export interface UpdateResult {
@@ -109,6 +116,34 @@ export function moveMemoryService(config: InstanceConfig, from: MemoryRelease, t
   const stillKept = { ...(kept?.package !== undefined && kept.package === pkg ? { package: pkg } : {}), ...(kept?.image !== undefined && kept.image === image ? { image } : {}) };
   const { keptFromRelease: _kept, ...hindsight } = config.hindsight;
   return { config: { ...config, hindsight: { ...hindsight, package: pkg, ...(image === undefined ? {} : { image }), ...(Object.keys(stillKept).length > 0 ? { keptFromRelease: stillKept } : {}) } }, lines };
+}
+
+/**
+ * The deps for a machine with no service manager, such as a CI runner. The restart command starts the instance, and
+ * the pid file names the process to stop. Only this instance counts as an instance with a service. With no command,
+ * the deps do not change.
+ */
+export function withRestartCommand(paths: InstancePaths, command: string | undefined, deps: UpdateDeps): UpdateDeps {
+  if (command === undefined) return deps;
+  const manager = new CommandService({ command, pidOf: () => readPid(paths), exec: deps.exec ?? realExec, clock: deps.clock });
+  return { ...deps, manager, serviceInstalled: async (instanceId) => instanceId === paths.instanceId };
+}
+
+/** The version and the release notes in the package.json of a local package tarball. */
+export async function readTarball(exec: Exec, file: string): Promise<{ version: string; notes: string[] | null }> {
+  if (!existsSync(file)) throw new Error(`There is no file at ${file}.`);
+  const r = await exec("tar", ["-xzOf", file, "package/package.json"], { timeoutMs: 120_000 });
+  if (r.code !== 0) throw new Error(`Could not read package/package.json in ${file}: ${r.stderr.trim().split("\n").pop() ?? "unknown error"}`);
+  let manifest: { version?: unknown; releaseNotes?: unknown };
+  try {
+    manifest = JSON.parse(r.stdout) as typeof manifest;
+  } catch {
+    throw new Error(`The package.json in ${file} is not JSON.`);
+  }
+  const version = manifest.version;
+  if (typeof version !== "string" || !/^\d+\.\d+\.\d+(-next\.\d+)?$/.test(version)) throw new Error(`${file} holds no version that update can compare.`);
+  const notes = Array.isArray(manifest.releaseNotes) && manifest.releaseNotes.every((n) => typeof n === "string") ? (manifest.releaseNotes as string[]) : null;
+  return { version, notes };
 }
 
 /** `--wait-minutes`: a positive whole number. Anything else would make the wait end at once or never. */
@@ -196,22 +231,34 @@ export const serverLog = (paths: InstancePaths) => join(paths.logs, "server.log"
  * the service stops, and both databases are backed up. Then the shim moves and the service starts. When the new
  * version is not healthy, the backup comes back and the old version starts again.
  */
-export async function runUpdate(options: UpdateOptions, deps: UpdateDeps = {}): Promise<UpdateResult> {
-  const exec = deps.exec ?? realExec;
-  const say = deps.say ?? ((line: string) => console.log(line));
-  const paths: InstancePaths = deps.paths ?? currentPaths(options.instance);
+export async function runUpdate(options: UpdateOptions, given: UpdateDeps = {}): Promise<UpdateResult> {
+  const exec = given.exec ?? realExec;
+  const say = given.say ?? ((line: string) => console.log(line));
+  const paths: InstancePaths = given.paths ?? currentPaths(options.instance);
+  const deps = withRestartCommand(paths, options.restartCommand, given);
   const manifest = readManifest(paths);
   const current = manifest?.version ?? VERSION;
   const config = readConfig(paths);
   // A channel on the command line is the person's choice from now on. Later updates with no flag follow it.
   if (options.channel && config && config.release?.channel !== options.channel) writeConfig(paths, { ...config, release: { channel: options.channel } });
   const channel: Channel = options.channel ?? config?.release?.channel ?? "latest";
-  const check = await checkChannel(exec, channel);
-  const latest = check.version;
-  if (latest === null) {
-    if (check.problem === "no-access") sayNoAccess(say);
-    else say("Could not reach npm to check for a new version. Try again when you are online.");
-    return { installed: null, latest: null, current, exitCode: 1 };
+  const tarball = options.fromTarball === undefined ? null : resolve(options.fromTarball);
+  const local = tarball === null ? null : await readTarball(exec, tarball);
+  let latest: string;
+  if (local) {
+    latest = local.version;
+    if (compareVersions(latest, current) <= 0) {
+      say(`${tarball} holds ${latest}. Hindsight OS ${current} is the same or newer, so nothing changed.`);
+      return { installed: null, latest, current };
+    }
+  } else {
+    const check = await checkChannel(exec, channel);
+    if (check.version === null) {
+      if (check.problem === "no-access") sayNoAccess(say);
+      else say("Could not reach npm to check for a new version. Try again when you are online.");
+      return { installed: null, latest: null, current, exitCode: 1 };
+    }
+    latest = check.version;
   }
   if (compareVersions(latest, current) <= 0) {
     say(`Hindsight OS ${current} is the newest version on the ${channel} channel.`);
@@ -229,7 +276,7 @@ export async function runUpdate(options: UpdateOptions, deps: UpdateDeps = {}): 
   await assertOneInstance(paths.home, serviceInstalledFor(paths, deps, exec));
 
   say(`Hindsight OS ${latest} is available. You have ${current}.`);
-  const notes = await notesOf(exec, latest);
+  const notes = local ? local.notes : await notesOf(exec, latest);
   if (notes && notes.length > 0) {
     say("What changes:");
     for (const note of notes) say(`  ${note}`);
@@ -243,9 +290,9 @@ export async function runUpdate(options: UpdateOptions, deps: UpdateDeps = {}): 
   const staging = mkdtempSync(join(tmpdir(), "hos-update-"));
   let nextMemory: MemoryRelease | null = null;
   try {
-    say(`Downloading ${latest}`);
-    const tarball = await download(exec, latest, staging);
-    if ((await exec("tar", ["-xzf", tarball], { cwd: staging, timeoutMs: 120_000 })).code !== 0) throw new Error("Could not unpack the download");
+    say(tarball ? `Unpacking ${tarball}` : `Downloading ${latest}`);
+    const file = tarball ?? (await download(exec, latest, staging));
+    if ((await exec("tar", ["-xzf", file], { cwd: staging, timeoutMs: 120_000 })).code !== 0) throw new Error(tarball ? `Could not unpack ${tarball}` : "Could not unpack the download");
     stageManagedCli(paths, { version: latest, packageRoot: join(staging, "package"), installDependencies: deps.installDependencies ?? npmInstallIn });
     nextMemory = memoryReleaseOf(JSON.parse(readFileSync(join(staging, "package", "package.json"), "utf8")));
   } finally {
@@ -334,7 +381,8 @@ export async function swapVersion(
 ): Promise<"running" | "restored"> {
   const { paths, config, say, clock } = ctx;
   const apiUrl = apiUrlOf(config);
-  const health = (version: string, at: InstanceConfig) => waitHealthy(at, { fetch: ctx.fetch, limitMs: HEALTH_LIMIT_MS, version, ...clock });
+  const gone = manager.exited ? () => manager.exited!() : undefined;
+  const health = (version: string, at: InstanceConfig) => waitHealthy(at, { fetch: ctx.fetch, limitMs: HEALTH_LIMIT_MS, version, gone, ...clock });
   const databasesDown = (at: InstanceConfig) => waitForDatabasesDown(paths, at, { userHome: ctx.userHome, exec: ctx.exec, limitMs: DATABASES_LIMIT_MS, ...clock });
   // The space is known before anything stops.
   if (o.backup) await assertBackupSpace(paths, config, ctx.backup);
@@ -512,6 +560,11 @@ async function endDrainWhenUp(ctx: UpgradeContext): Promise<void> {
   }
 }
 
+/** Hidden: a machine with no service manager, such as a CI runner, names the command that starts Hindsight OS. */
+export function restartCommandOption(): Option {
+  return new Option("--restart-command <command>", "start Hindsight OS with this shell command, which must return once it runs in the background").hideHelp();
+}
+
 export function registerUpdateCommand(program: Command): void {
   program
     .command("update")
@@ -522,8 +575,10 @@ export function registerUpdateCommand(program: Command): void {
     .option("--no-wait", "stop without waiting for running work")
     .option("--wait-minutes <minutes>", "how long to wait for running work", positiveMinutes, 30)
     .option("--skip-backup", "take no backup (an external database needs this)", false)
-    .action(async (opts: { check: boolean; channel?: Channel; yes: boolean; wait: boolean; waitMinutes: number; skipBackup: boolean }) => {
-      const result = await runUpdate({ instance: program.opts<{ instance?: string }>().instance, check: opts.check, channel: opts.channel, yes: opts.yes, wait: opts.wait, waitMinutes: opts.waitMinutes, skipBackup: opts.skipBackup });
+    .addOption(new Option("--from-tarball <path>", "install this package tarball, and ask no registry").hideHelp())
+    .addOption(restartCommandOption())
+    .action(async (opts: { check: boolean; channel?: Channel; yes: boolean; wait: boolean; waitMinutes: number; skipBackup: boolean; fromTarball?: string; restartCommand?: string }) => {
+      const result = await runUpdate({ instance: program.opts<{ instance?: string }>().instance, check: opts.check, channel: opts.channel, yes: opts.yes, wait: opts.wait, waitMinutes: opts.waitMinutes, skipBackup: opts.skipBackup, fromTarball: opts.fromTarball, restartCommand: opts.restartCommand });
       if (result.exitCode) process.exitCode = result.exitCode;
     });
 }

@@ -2,7 +2,8 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, 
 import { dirname, join } from "node:path";
 import { realExec, type Exec } from "./exec";
 
-export type ServicePlatform = "launchd" | "systemd";
+/** `command`: no service manager runs the instance, and a restart command starts it (`update --restart-command`). */
+export type ServicePlatform = "launchd" | "systemd" | "command";
 export interface ServiceStatus {
   platform: ServicePlatform;
   name: string;
@@ -238,6 +239,71 @@ export class SystemdManager {
 }
 
 export type ServiceManager = LaunchdManager | SystemdManager;
+
+/** A started instance gets this long to write its pid file. After that, no pid file means it did not start. */
+const START_GRACE_MS = 60_000;
+
+/**
+ * Stands in for a service manager on a machine that has none, such as a CI runner. `start` runs the restart command
+ * in a shell. The command must start Hindsight OS in the background and return. `stop` sends SIGTERM to the
+ * supervisor that the pid file names, and waits for it to exit.
+ */
+export class CommandService {
+  readonly platform = "command" as const;
+  readonly name = "the restart command";
+  private readonly exec: Exec;
+  private readonly kill: (pid: number, signal: NodeJS.Signals) => void;
+  private readonly clock: { now: () => number; sleep: (ms: number) => Promise<void> };
+  private startedAt: number | null = null;
+  private seen = false;
+  constructor(
+    private readonly o: {
+      command: string;
+      /** The pid of the live supervisor, or null. */
+      pidOf: () => number | null;
+      exec?: Exec | undefined;
+      kill?: ((pid: number, signal: NodeJS.Signals) => void) | undefined;
+      clock?: { now: () => number; sleep: (ms: number) => Promise<void> } | undefined;
+    },
+  ) {
+    this.exec = o.exec ?? realExec;
+    this.kill = o.kill ?? ((pid, signal) => void process.kill(pid, signal));
+    this.clock = o.clock ?? { now: () => Date.now(), sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) };
+  }
+  async start(): Promise<void> {
+    this.startedAt = this.clock.now();
+    this.seen = false;
+    const r = await this.exec("sh", ["-c", this.o.command], { timeoutMs: 60_000 });
+    if (r.code !== 0) throw new Error(`The restart command exited ${r.code}: ${lastLine(r)}`);
+  }
+  async stop(): Promise<void> {
+    const pid = this.o.pidOf();
+    if (pid === null) return;
+    this.kill(pid, "SIGTERM");
+    const deadline = this.clock.now() + STOP_TIMEOUT_MS;
+    while (this.o.pidOf() !== null) {
+      if (this.clock.now() >= deadline) throw new Error(`Hindsight OS with pid ${pid} did not stop within ${STOP_TIMEOUT_MS / 1000} seconds.`);
+      await this.clock.sleep(250);
+    }
+  }
+  async status(): Promise<ServiceStatus> {
+    const pid = this.o.pidOf();
+    return { platform: "command", name: this.name, installed: true, active: pid !== null, pid, definitionPath: "" };
+  }
+  /**
+   * Why the instance that `start` started is gone, or null while it runs or can still start. A health check stops
+   * waiting when this gives a reason, because no service manager starts the instance again.
+   */
+  async exited(): Promise<string | null> {
+    if (this.o.pidOf() !== null) {
+      this.seen = true;
+      return null;
+    }
+    if (this.seen) return "Hindsight OS stopped after the start";
+    if (this.startedAt !== null && this.clock.now() - this.startedAt >= START_GRACE_MS) return `Hindsight OS did not start within ${START_GRACE_MS / 1000} seconds of the restart command`;
+    return null;
+  }
+}
 
 /** launchd on macOS, a systemd user manager on Linux when one is running, nothing elsewhere (`start` in a terminal). */
 export async function detectServiceManager(input: ServiceManagerInput & { platform?: NodeJS.Platform | undefined }): Promise<ServiceManager | null> {
