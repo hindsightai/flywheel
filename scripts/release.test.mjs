@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { addedMigrations, assertNewTag, contractingMigrations, contractSinceFor, lastTag, nextVersion, notesFor, taggedPackage, withRelease } from "./release.mjs";
+import { addedMigrations, assertNewTag, contractingMigrations, contractSinceFor, lastTag, nextVersion, notesFor, releaseVersion, taggedPackage, withRelease } from "./release.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "hos-release-"));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -188,4 +188,11 @@ test("contractingMigrations names each added file with a contract first line, an
   };
   assert.deepEqual(contractingMigrations(Object.keys(files), (path) => files[path]), ["0057_drop_stage.sql"]);
   assert.deepEqual(contractingMigrations(["packages/db/migrations/0056_acknowledged_version.sql"], (path) => files[path]), []);
+});
+
+test("first releases the version in package.json as it is, and only when no release exists", () => {
+  assert.equal(releaseVersion("0.1.0", "first", null), "0.1.0");
+  assert.throws(() => releaseVersion("0.1.0", "first", "v0.1.0"), /v0\.1\.0 exists/);
+  assert.equal(releaseVersion("0.1.0", "patch", "v0.1.0"), "0.1.1");
+  assert.equal(releaseVersion("0.1.0", "next", null), "0.2.0-next.0");
 });

@@ -129,7 +129,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ghcr.io/vectorize-io/hindsight-browser:${{ env.VERSION }}
-          labels: org.opencontainers.image.source=https://github.com/vectorize-io/hindsight-os
+          labels: org.opencontainers.image.source=https://github.com/vectorize-io/hotsauce
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - uses: docker/build-push-action@v6
@@ -139,7 +139,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ghcr.io/vectorize-io/hindsight-browser:${{ env.VERSION }}-full
-          labels: org.opencontainers.image.source=https://github.com/vectorize-io/hindsight-os
+          labels: org.opencontainers.image.source=https://github.com/vectorize-io/hotsauce
           cache-from: type=gha
           cache-to: type=gha,mode=max
 

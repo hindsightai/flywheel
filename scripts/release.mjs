@@ -2,7 +2,9 @@
 /**
  * Makes a release of the CLI package on this machine. It does not publish. A pushed tag starts the release workflow.
  *
- *   node scripts/release.mjs <major|minor|patch|next>
+ *   node scripts/release.mjs <major|minor|patch|next|first>
+ *
+ * `first` releases the version that package.json holds, as it is. It works only when no release tag exists.
  *
  * It refuses a dirty tree. It reads the release notes of the new version from packages/cli/RELEASE_NOTES.md, and
  * refuses when that file has no section for it. It writes `version` and `releaseNotes` into packages/cli/package.json,
@@ -25,7 +27,7 @@ const MIGRATIONS = "packages/db/migrations";
 const PACKAGE_PATH = "packages/cli/package.json";
 
 const VERSION = /^(\d+)\.(\d+)\.(\d+)(?:-next\.(\d+))?$/;
-const KINDS = ["major", "minor", "patch", "next"];
+const KINDS = ["major", "minor", "patch", "next", "first"];
 
 /**
  * The version after `current`. A pre-release is `<x.y.z>-next.<n>`. `next` counts up a pre-release, or starts one for
@@ -35,13 +37,23 @@ const KINDS = ["major", "minor", "patch", "next"];
 export function nextVersion(current, kind) {
   const m = VERSION.exec(current);
   if (!m) throw new Error(`Not a version: ${current}`);
-  if (!KINDS.includes(kind)) throw new Error(`The kind must be major, minor, patch or next, not ${kind}`);
+  if (!KINDS.includes(kind) || kind === "first") throw new Error(`The kind must be major, minor, patch or next, not ${kind}`);
   const [major, minor, patch] = [Number(m[1]), Number(m[2]), Number(m[3])];
   const pre = m[4] === undefined ? null : Number(m[4]);
   if (kind === "next") return pre === null ? `${major}.${minor + 1}.0-next.0` : `${major}.${minor}.${patch}-next.${pre + 1}`;
   if (kind === "major") return pre !== null && minor === 0 && patch === 0 ? `${major}.0.0` : `${major + 1}.0.0`;
   if (kind === "minor") return pre !== null && patch === 0 ? `${major}.${minor}.0` : `${major}.${minor + 1}.0`;
   return pre !== null ? `${major}.${minor}.${patch}` : `${major}.${minor}.${patch + 1}`;
+}
+
+/**
+ * The version this release makes. `first` keeps the version in package.json, and refuses when a release exists. Each
+ * other kind is `nextVersion`. `tag` is the last release tag, or null.
+ */
+export function releaseVersion(current, kind, tag) {
+  if (kind !== "first") return nextVersion(current, kind);
+  if (tag) throw new Error(`The release ${tag} exists. Use major, minor, patch or next.`);
+  return current;
 }
 
 /**
@@ -168,7 +180,7 @@ function gitSucceeds(args) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const kind = process.argv[2];
   if (!KINDS.includes(kind)) {
-    console.error("Usage: node scripts/release.mjs <major|minor|patch|next>");
+    console.error("Usage: node scripts/release.mjs <major|minor|patch|next|first>");
     process.exit(1);
   }
   if (git(["status", "--porcelain"]).trim()) {
@@ -176,8 +188,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     process.exit(1);
   }
   const current = JSON.parse(readFileSync(packageFile, "utf8")).version;
-  const version = nextVersion(current, kind);
+  const tag = lastTag(git);
+  let version;
   try {
+    version = releaseVersion(current, kind, tag);
     assertNewTag(version, gitSucceeds);
   } catch (error) {
     console.error(error.message);
@@ -191,7 +205,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.error(`Write the release notes for ${version} in packages/cli/RELEASE_NOTES.md, commit them, and run the release again.`);
     process.exit(1);
   }
-  const tag = lastTag(git);
   const contracting = contractingMigrations(addedMigrations(git, tag), (path) => readFileSync(join(root, path), "utf8"));
   if (contracting.length > 0) console.log(`${version} contracts the schema in ${contracting.join(", ")}. \`hindsight-os rollback --keep-data\` refuses to go back from it to an older version.`);
   const packageText = readFileSync(packageFile, "utf8");
