@@ -4,6 +4,7 @@ import { join } from "node:path";
 import * as p from "@clack/prompts";
 import { Option, type Command } from "commander";
 import pc from "picocolors";
+import { browserImage, pullBrowserImage, relayToken, runBrowserContainer, seccompProfile } from "../browser-container";
 import { readConfig, writeConfig, type InstanceConfig } from "../config";
 import { realExec, type Exec } from "../exec";
 import { currentPaths, type InstancePaths } from "../home";
@@ -201,7 +202,6 @@ export async function runUpdate(options: UpdateOptions, deps: UpdateDeps = {}): 
     return { installed: null, latest, current };
   }
 
-  const ctx = upgradeContext(paths, config, deps);
   const staging = mkdtempSync(join(tmpdir(), "hos-update-"));
   let nextMemory: MemoryRelease | null = null;
   try {
@@ -213,11 +213,19 @@ export async function runUpdate(options: UpdateOptions, deps: UpdateDeps = {}): 
   } finally {
     rmSync(staging, { recursive: true, force: true });
   }
+  // The browser image downloads now too, so a failed pull stops nothing.
+  const nextBrowser = config.browser ? browserImage(latest) : null;
+  if (nextBrowser) {
+    say(`Downloading ${nextBrowser}`);
+    await pullBrowserImage(exec, nextBrowser);
+  }
   // The new value goes into config.json with the shim swap. The backup is taken before it, so a restore brings the
   // old value back.
   const memory = moveMemoryService(config, MEMORY, nextMemory);
   for (const line of memory.lines) say(line);
-  const configForTo = memory.config;
+  const configForTo = nextBrowser ? { ...memory.config, browser: { image: nextBrowser } } : memory.config;
+  const ctx = upgradeContext(paths, config, deps);
+  const moveBrowser = nextBrowser ? () => replaceBrowser(ctx, latest, configForTo) : undefined;
 
   const manager = await managerFor(paths, deps, exec);
   const status = manager ? await manager.status() : null;
@@ -231,6 +239,7 @@ export async function runUpdate(options: UpdateOptions, deps: UpdateDeps = {}): 
     }
     writeConfig(paths, configForTo);
     activateManagedCli(paths, latest);
+    await moveBrowser?.();
     say(`Installed ${latest}. To run it, ${running ? "stop Hindsight OS and start it again" : "start Hindsight OS"}: ${pc.cyan("hindsight-os start")}.`);
     return { installed: latest, latest, current };
   }
@@ -244,6 +253,7 @@ export async function runUpdate(options: UpdateOptions, deps: UpdateDeps = {}): 
     backup: !options.skipBackup,
     previousOfFrom: manifest?.previous ?? null,
     configForTo,
+    afterHealthy: moveBrowser,
   });
   return { installed: outcome === "running" ? latest : null, latest, current, ...(outcome === "restored" ? { restored: true } : {}) };
 }
@@ -272,6 +282,8 @@ export async function swapVersion(
     restoreTo?: UpgradeBackup | undefined;
     /** The config.json for `to`. It is written with the shim swap, and the old one comes back on a failure. */
     configForTo?: InstanceConfig | undefined;
+    /** Runs when `to` is healthy, before new work starts again. */
+    afterHealthy?: (() => Promise<void>) | undefined;
   },
 ): Promise<"running" | "restored"> {
   const { paths, config, say, clock } = ctx;
@@ -316,6 +328,8 @@ export async function swapVersion(
   await manager.start();
   const health = await waitHealthy(config, { fetch: ctx.fetch, limitMs: HEALTH_LIMIT_MS, ...clock });
   if (health.ok) {
+    // A failure here leaves `to` running, and new work must start again.
+    await o.afterHealthy?.().catch((err: unknown) => say(err instanceof Error ? err.message : String(err)));
     await endDrainWhenUp(ctx);
     pruneManagedCli(paths, 3);
     pruneBackups(paths, 3);
@@ -338,6 +352,31 @@ export async function swapVersion(
   if (!again.ok) throw new Error(`${o.from} did not start either: ${again.reason}. The log is at ${serverLog(paths)}.`);
   say(`Hindsight OS ${o.from} is running again. ${backup ? "Nothing was lost. " : ""}The log is at ${serverLog(paths)}.`);
   return "restored";
+}
+
+/**
+ * Replaces the browser container with the new release's image. The token stays, so the server's `.env` stays right.
+ * When the new container does not start, the old image starts again, and `config.json` names it.
+ */
+export async function replaceBrowser(ctx: UpgradeContext, version: string, config: InstanceConfig): Promise<void> {
+  const { paths, exec, say } = ctx;
+  const from = ctx.config.browser?.image;
+  const to = config.browser?.image;
+  if (!from || !to || from === to) return;
+  const token = relayToken(paths);
+  if (!token) {
+    say(`The browser stays on ${from}, because ${paths.envFile} has no HOS_BROWSER_RELAY_TOKEN. Run ${pc.cyan("hindsight-os browser start")} to start it again.`);
+    writeConfig(paths, { ...config, browser: { image: from } });
+    return;
+  }
+  say(`Starting the browser from ${to}`);
+  try {
+    await runBrowserContainer(exec, config, to, { token, seccomp: seccompProfile(join(paths.home, "lib", version, "dist")) });
+  } catch (err) {
+    say(`${err instanceof Error ? err.message : String(err)}. The browser from ${from} starts again.`);
+    await runBrowserContainer(exec, config, from, { token, seccomp: seccompProfile() }).catch((again: unknown) => say(`${again instanceof Error ? again.message : String(again)}. Run ${pc.cyan("hindsight-os browser start")} to start the browser.`));
+    writeConfig(paths, { ...config, browser: { image: from } });
+  }
 }
 
 /** Ends the drain. When the server does not answer, the drain stays, and the person hears how to end it. */

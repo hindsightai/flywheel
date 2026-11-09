@@ -76,22 +76,20 @@ Check `~/.hindsight-os/default/config.json` if the page does not answer.
 
 ## 5. The browser
 
-Until Hindsight Cloud's browser service exists, the VM runs the browser image next to the install. In a checkout of this
-repository on the VM:
+Until Hindsight Cloud's browser service exists, the VM runs the browser image next to the install. Each release publishes
+the image on GHCR. Log in to GHCR once, with the same token as `~/.npmrc`:
 
 ```bash
-scripts/build-browser-image.sh full
-TOKEN="$(openssl rand -hex 32)"
-HOS_BROWSER_IMAGE=hindsight-browser:full-dev HOS_BROWSER_MODE=full HOS_BROWSER_RELAY_TOKEN="$TOKEN" \
-  docker compose -f docker/compose.yaml --profile browser up -d browser
+echo '<your token>' | docker login ghcr.io -u <your GitHub user name> --password-stdin
+hindsight-os browser start
+hindsight-os service restart
 ```
 
-Add these to `~/.hindsight-os/default/.env`, then run `systemctl --user restart hindsight-os-default`:
+`browser start` downloads the image of the installed version and starts it on `127.0.0.1:9222`. It writes
+`HOS_BROWSER_RELAY_URL` and `HOS_BROWSER_RELAY_TOKEN` to `~/.hindsight-os/default/.env`. The restart makes the server
+read them. The container starts again after a reboot.
 
-```
-HOS_BROWSER_RELAY_URL=http://127.0.0.1:9222
-HOS_BROWSER_RELAY_TOKEN=<the same token>
-```
+`hindsight-os update` moves the browser to the new version's image. It downloads the image before it stops anything.
 
 ## What the firewall blocks
 

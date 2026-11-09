@@ -173,6 +173,7 @@ function upgradeHarness(id: string, o: { service?: "running" | "stopped" | "none
   const withBrowser = o.browser ? { ...withDb, browser: { image: "ghcr.io/vectorize-io/hindsight-browser:0.2.1-full" } } : withDb;
   const config = { ...withBrowser, hindsight: { ...withBrowser.hindsight, ...o.hindsight } };
   writeConfig(paths, config);
+  if (o.browser) writeFileSync(paths.envFile, `HOS_BROWSER_RELAY_URL=http://127.0.0.1:9222\nHOS_BROWSER_RELAY_TOKEN=${"a".repeat(64)}\n`);
   mkdirSync(paths.postgres, { recursive: true, mode: 0o700 });
   writeFileSync(join(paths.postgres, "PG_VERSION"), "18\n");
   const memory = join(userHome, ".pg0", "instances", config.hindsight.pg0Instance, "data");
@@ -437,6 +438,49 @@ test("a failed update brings the old memory service version back", async () => {
   assert.equal(readConfig(noBackup.paths)!.hindsight.package, "hindsight-api==1.0.0", "with no backup, the old config.json is written back");
 });
 
+test("update pulls the new browser image before the drain, and replaces the container after the health check", async () => {
+  const h = upgradeHarness("browser", { browser: "ok" });
+  const result = await runUpdate({ check: false, yes: true }, h.deps);
+  assert.equal(result.installed, "0.3.0");
+  const image = "ghcr.io/vectorize-io/hindsight-browser:0.3.0-full";
+  assert.deepEqual(h.events, ["download", "npm install", `pull ${image}`, "drain", "stop (shim 0.2.1)", "copy (shim 0.2.1)", "copy (shim 0.2.1)", "start (shim 0.3.0)", `browser ${image}`, "end drain"]);
+  assert.deepEqual(readConfig(h.paths)?.browser, { image });
+  const backup = JSON.parse(readFileSync(join(listBackups(h.paths)[0]!.dir, "config.json"), "utf8"));
+  assert.equal(backup.browser.image, "ghcr.io/vectorize-io/hindsight-browser:0.2.1-full");
+});
+
+test("a failed browser pull stops nothing and names docker login ghcr.io", async () => {
+  const h = upgradeHarness("browser-denied", { browser: "pull fails" });
+  await assert.rejects(runUpdate({ check: false, yes: true }, h.deps), /docker login ghcr\.io/);
+  assert.deepEqual(h.events, ["download", "npm install", "pull ghcr.io/vectorize-io/hindsight-browser:0.3.0-full"]);
+  assert.equal(h.shimVersion(), "0.2.1");
+});
+
+test("with no browser in config.json, update does nothing to the browser", async () => {
+  const h = upgradeHarness("no-browser");
+  await runUpdate({ check: false, yes: true }, h.deps);
+  assert.ok(!h.events.some((e) => e.startsWith("pull") || e.startsWith("browser")));
+  assert.equal(readConfig(h.paths)?.browser, undefined);
+});
+
+test("a failed update leaves the old browser in place", async () => {
+  const h = upgradeHarness("browser-fails", { browser: "ok", healthyStarts: [false, true] });
+  const result = await runUpdate({ check: false, yes: true }, h.deps);
+  assert.equal(result.restored, true);
+  assert.ok(!h.events.some((e) => e.startsWith("browser")));
+  assert.equal(readConfig(h.paths)?.browser?.image, "ghcr.io/vectorize-io/hindsight-browser:0.2.1-full");
+});
+
+test("when the new browser does not start, the old one starts again and the update keeps the new version", async () => {
+  const h = upgradeHarness("browser-run-fails", { browser: "run fails" });
+  const result = await runUpdate({ check: false, yes: true }, h.deps);
+  assert.equal(result.installed, "0.3.0");
+  const old = "ghcr.io/vectorize-io/hindsight-browser:0.2.1-full";
+  assert.deepEqual(h.events.filter((e) => e.startsWith("browser")), ["browser ghcr.io/vectorize-io/hindsight-browser:0.3.0-full", `browser ${old}`]);
+  assert.equal(readConfig(h.paths)?.browser?.image, old);
+  assert.ok(h.lines.some((l) => l.includes("port is taken") && l.includes(old)));
+});
+
 /** An instance that updated from 0.2.1 to 0.3.0: 0.3.0 runs, and a backup from 0.2.1 waits. */
 async function updatedHarness(id: string, o: Parameters<typeof upgradeHarness>[1] = {}) {
   const h = upgradeHarness(id, o);
@@ -473,6 +517,14 @@ test("rollback drains, stops, restores, activates the previous version, starts, 
   const second = await runRollback({ yes: true }, { ...h.deps, say: (l) => again.push(l) });
   assert.equal(second.rolledBack, false);
   assert.match(again.join("\n"), /no version to go back to/);
+});
+
+test("rollback starts the browser of the previous version again", async () => {
+  const h = await updatedHarness("rollback-browser", { browser: "ok" });
+  await runRollback({ yes: true }, h.deps);
+  const old = "ghcr.io/vectorize-io/hindsight-browser:0.2.1-full";
+  assert.deepEqual(h.events.filter((e) => !e.startsWith("copy")), ["drain", "stop (shim 0.3.0)", "start (shim 0.2.1)", `browser ${old}`, "end drain"]);
+  assert.equal(readConfig(h.paths)?.browser?.image, old);
 });
 
 test("rollback with no backup from the previous version says so and changes nothing", async () => {

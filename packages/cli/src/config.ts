@@ -38,6 +38,8 @@ export const InstanceConfig = z.object({
   }),
   /** The dist-tag that `update` follows. With no value, `update` follows `latest`. */
   release: z.object({ channel: z.enum(["latest", "next"]) }).optional(),
+  /** The browser container that `browser start` runs. With no value, `update` does nothing to a browser. */
+  browser: z.object({ image: z.string().min(1) }).optional(),
 });
 export type InstanceConfig = z.infer<typeof InstanceConfig>;
 

@@ -1,4 +1,5 @@
 import { Command } from "commander";
+import { registerBrowserCommand } from "./browser-container";
 import { VERSION } from "./version";
 import { registerDoctorCommand } from "./commands/doctor";
 import { registerOnboardCommand } from "./commands/onboard";
@@ -20,6 +21,7 @@ export function buildProgram(): Command {
   registerStartCommand(program);
   registerStopCommand(program);
   registerServiceCommand(program);
+  registerBrowserCommand(program);
   registerDoctorCommand(program);
   registerTestDriveCommand(program);
   registerUpdateCommand(program);

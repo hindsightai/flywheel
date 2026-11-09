@@ -36,6 +36,8 @@ cpSync(join(root, "packages/db/migrations"), join(dist, "migrations"), { recursi
 // The skills catalog reads these from disk when a person installs a catalog entry, so the package must carry them.
 cpSync(join(root, "packages/skills-catalog/skills"), join(dist, "skills"), { recursive: true });
 cpSync(join(root, "packages/skills-catalog/solutions"), join(dist, "solutions"), { recursive: true });
+// `hindsight-os browser start` passes this profile to `docker run`. Chromium's sandbox needs it.
+cpSync(join(root, "docker/browser/seccomp.json"), join(dist, "seccomp.json"));
 // The same override apps/web/next.config.ts reads, so a build into an alternate dist directory is still bundled;
 // the standalone server looks for its static assets under that same directory name.
 const nextDistName = process.env.HOS_NEXT_DIST_DIR ?? ".next";

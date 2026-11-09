@@ -8,7 +8,7 @@ import { activateManagedCli, readManifest } from "../managed-install";
 import { readPid } from "../pid";
 import { assertOneInstance } from "../upgrade-steps";
 import { compareVersions, VERSION } from "../version";
-import { askInTerminal, managerFor, serviceInstalledFor, swapVersion, upgradeContext, type UpdateDeps } from "./update";
+import { askInTerminal, managerFor, replaceBrowser, serviceInstalledFor, swapVersion, upgradeContext, type UpdateDeps } from "./update";
 
 export interface RollbackOptions {
   instance?: string | undefined;
@@ -72,6 +72,8 @@ export async function runRollback(options: RollbackOptions, deps: UpdateDeps = {
     if ((deps.supervisorRunning ?? (() => readPid(paths) !== null))()) throw new Error("Hindsight OS runs in a terminal. Stop it, then run the rollback again.");
     await restoreBackup(paths, config, backup, ctx.backup);
     activateManagedCli(paths, previous, { previous: null });
+    const restored = readConfig(paths);
+    if (restored) await replaceBrowser(ctx, previous, restored);
     say(`Hindsight OS ${previous} is installed, with your data from ${formatTakenAt(backup.takenAt)}. To run it: ${pc.cyan("hindsight-os start")}.`);
     return { rolledBack: true };
   }
@@ -86,6 +88,11 @@ export async function runRollback(options: RollbackOptions, deps: UpdateDeps = {
     previousOfFrom: previous,
     previousOfTo: null,
     restoreTo: backup,
+    // The restored config.json names the browser image of the previous version. Docker still holds that image.
+    afterHealthy: async () => {
+      const restored = readConfig(paths);
+      if (restored) await replaceBrowser(ctx, previous, restored);
+    },
   });
   return outcome === "running" ? { rolledBack: true } : { rolledBack: false, restored: true };
 }
