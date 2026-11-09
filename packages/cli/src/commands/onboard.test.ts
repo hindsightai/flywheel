@@ -2,9 +2,9 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { tempHome } from "../../test/helpers";
-import { defaultConfig, readConfig, writeConfig } from "../config";
+import { defaultConfig, HINDSIGHT_CLOUD_URL, readConfig, readEnvFile, writeConfig } from "../config";
 import { instancePaths } from "../home";
-import { planOnboard, runOnboard } from "./onboard";
+import { planOnboard, runOnboard, type MemoryChoice } from "./onboard";
 import { WEB_HOSTNAME } from "./start";
 
 const { home, cleanup } = tempHome();
@@ -202,6 +202,7 @@ test("a sign-in made during onboard reaches the memory service", async () => {
         isPortFree: async () => true,
         healthy: async () => false,
         harnessLogin: async () => (signedIn ? "claude-code" : null),
+        chooseMemory: async () => ({ kind: "embedded" }),
         setUpHarnesses: async () => {
           signedIn = true;
           return true;
@@ -273,5 +274,80 @@ test("with no terminal and no sign-in, onboard says agents cannot run yet", asyn
     assert.ok(said.some((l) => l.includes("agents cannot run yet")));
   } finally {
     done();
+  }
+});
+
+/** The three places memory can be kept. A person at the terminal picks one on the first onboard. */
+async function onboardWith(choice: MemoryChoice, env: NodeJS.ProcessEnv = {}) {
+  const { home: own, cleanup: done } = tempHome();
+  const paths = instancePaths(own, "default");
+  const said: string[] = [];
+  let asked = 0;
+  await runOnboard(
+    { instanceId: "default", yes: false, service: false, browser: false, start: false, env },
+    {
+      paths,
+      interactive: true,
+      isPortFree: async () => true,
+      healthy: async () => false,
+      harnessLogin: async () => "claude-code",
+      chooseMemory: async () => {
+        asked += 1;
+        return choice;
+      },
+      setUpHarnesses: async () => false,
+      say: (l) => said.push(l),
+    },
+  );
+  return { config: readConfig(paths)!, env: readEnvFile(paths.envFile), said, asked, done };
+}
+
+test("Embedded Hindsight runs on this computer and says which sign-in reads the runs", async () => {
+  const r = await onboardWith({ kind: "embedded" });
+  try {
+    assert.equal(r.config.hindsight.mode, "managed");
+    assert.ok(r.said.some((l) => l.includes("Embedded Hindsight, on this computer")));
+    assert.ok(r.said.includes("Embedded Hindsight reads each run with your Claude Code sign-in."));
+    assert.ok(r.said.every((l) => !l.includes("memory model")));
+  } finally {
+    r.done();
+  }
+});
+
+test("Hindsight Cloud uses the Cloud address and keeps the API key in the instance .env", async () => {
+  const r = await onboardWith({ kind: "cloud", apiKey: "hsk_test" });
+  try {
+    assert.equal(r.config.hindsight.mode, "external");
+    assert.equal(r.config.hindsight.url, HINDSIGHT_CLOUD_URL);
+    assert.equal(r.env.HOS_HINDSIGHT_API_KEY, "hsk_test");
+    assert.ok(r.said.includes("memory: Hindsight Cloud"));
+    assert.ok(r.said.every((l) => !l.includes("Embedded Hindsight")), "nothing is set up to run on this computer");
+  } finally {
+    r.done();
+  }
+});
+
+test("External self-hosted Hindsight uses its address, and an API key only when one is given", async () => {
+  const withKey = await onboardWith({ kind: "external", url: "https://hindsight.example.com", apiKey: "secret" });
+  const without = await onboardWith({ kind: "external", url: "https://hindsight.example.com" });
+  try {
+    assert.equal(withKey.config.hindsight.url, "https://hindsight.example.com");
+    assert.equal(withKey.env.HOS_HINDSIGHT_API_KEY, "secret");
+    assert.equal(without.config.hindsight.mode, "external");
+    assert.equal(without.env.HOS_HINDSIGHT_API_KEY, undefined);
+    assert.ok(without.said.includes("memory: your Hindsight at https://hindsight.example.com"));
+  } finally {
+    withKey.done();
+    without.done();
+  }
+});
+
+test("onboard does not ask where memory lives when HOS_HINDSIGHT_URL already names it", async () => {
+  const r = await onboardWith({ kind: "cloud", apiKey: "never" }, { HOS_HINDSIGHT_URL: "http://127.0.0.1:9999" });
+  try {
+    assert.equal(r.asked, 0);
+    assert.equal(r.env.HOS_HINDSIGHT_API_KEY, undefined);
+  } finally {
+    r.done();
   }
 });

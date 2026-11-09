@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { fakeExec, tempHome } from "../../test/helpers";
-import { defaultConfig, writeConfig } from "../config";
+import { defaultConfig, HINDSIGHT_CLOUD_URL, writeConfig } from "../config";
 import { instancePaths } from "../home";
 import { ensureSecretsKey } from "../secrets-key";
 import { runChecks, type CheckContext } from "./index";
@@ -80,6 +80,17 @@ test("a managed memory service with no model signed in and no key warns with the
   const memoryModel = (await runChecks(context({ healthy: async () => true }))).find((r) => r.name === "Memory model")!;
   assert.equal(memoryModel.status, "warn");
   assert.match(memoryModel.fix!, /HINDSIGHT_API_LLM_API_KEY/);
+});
+
+test("Hindsight Cloud with no API key fails and says where to set one; with a key it names Hindsight Cloud", async () => {
+  writeConfig(paths, { ...defaultConfig("default"), hindsight: { ...defaultConfig("default").hindsight, mode: "external", url: HINDSIGHT_CLOUD_URL } });
+  const memory = (results: Awaited<ReturnType<typeof runChecks>>) => results.find((r) => r.name === "Memory service")!;
+  const missing = memory(await runChecks(context({ healthy: async () => true })));
+  assert.equal(missing.status, "fail");
+  assert.match(missing.fix!, /HOS_HINDSIGHT_API_KEY/);
+  const keyed = memory(await runChecks(context({ healthy: async () => true, env: { HOS_HINDSIGHT_API_KEY: "hsk_test" } })));
+  assert.equal(keyed.status, "pass");
+  assert.equal(keyed.message, "Hindsight Cloud, answering");
 });
 
 test("a memory service run through uvx names where its data is, and warns when the directory is missing", async () => {

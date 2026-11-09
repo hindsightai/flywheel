@@ -150,6 +150,9 @@ export function databaseUrl(config: InstanceConfig): string {
   return config.database.mode === "external" ? config.database.url : `postgresql://hos:hos@127.0.0.1:${config.database.port}/hindsight_os`;
 }
 
+/** The address of Hindsight Cloud's API. */
+export const HINDSIGHT_CLOUD_URL = "https://api.hindsight.vectorize.io";
+
 export function hindsightUrl(config: InstanceConfig): string {
   return config.hindsight.url ?? `http://127.0.0.1:${config.hindsight.port}`;
 }

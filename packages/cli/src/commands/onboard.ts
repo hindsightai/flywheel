@@ -3,9 +3,9 @@ import type { Command } from "commander";
 import pc from "picocolors";
 import { printBanner } from "../banner";
 import { openUrl } from "../browser";
-import { defaultConfig, normalizePublicUrl, readConfig, shownUrl, writeConfig, type HindsightLlmProvider, type InstanceConfig } from "../config";
+import { defaultConfig, HINDSIGHT_CLOUD_URL, normalizePublicUrl, readConfig, shownUrl, writeConfig, type HindsightLlmProvider, type InstanceConfig } from "../config";
 import { realExec, type Exec } from "../exec";
-import { claudeSignedIn, codexSignedIn, setUpHarnesses, terminalHarnessDeps } from "../harness-setup";
+import { claudeSignedIn, codexSignedIn, setUpHarnesses, terminalHarnessDeps, writeEnvValue } from "../harness-setup";
 import { healthy as realHealthy } from "../hindsight";
 import { currentPaths, resolveInstanceId, type InstancePaths } from "../home";
 import { installManagedCli, isEphemeralNpx, packageRoot, readManifest } from "../managed-install";
@@ -48,6 +48,51 @@ export interface OnboardDeps {
   /** The harness step. Answers whether it changed any sign-in. */
   setUpHarnesses?: (() => Promise<boolean>) | undefined;
   restartService?: (() => Promise<void>) | undefined;
+  /** Where memory is kept. Asked of a person at the terminal on a first onboard. */
+  chooseMemory?: ((healthy: (url: string) => Promise<boolean>) => Promise<MemoryChoice | null>) | undefined;
+}
+
+/** Where memory is kept. Embedded Hindsight runs on this computer. The other two are a Hindsight that runs somewhere else. */
+export type MemoryChoice = { kind: "embedded" } | { kind: "cloud"; apiKey: string } | { kind: "external"; url: string; apiKey?: string | undefined };
+
+/** The line that says which model Embedded Hindsight reads runs with. */
+function embeddedModelNote(login: HindsightLlmProvider | null): string {
+  if (login === "claude-code") return "Embedded Hindsight reads each run with your Claude Code sign-in.";
+  if (login === "openai-codex") return "Embedded Hindsight reads each run with your Codex sign-in.";
+  return "Embedded Hindsight needs a model to learn from runs. Sign in to Claude Code or Codex, and it uses that sign-in.";
+}
+
+async function askMemory(healthy: (url: string) => Promise<boolean>): Promise<MemoryChoice | null> {
+  const kind = await p.select<MemoryChoice["kind"]>({
+    message: "Where should Hindsight OS keep memory?",
+    initialValue: "embedded",
+    options: [
+      { value: "embedded", label: "Embedded Hindsight", hint: "runs on this computer" },
+      { value: "cloud", label: "Hindsight Cloud", hint: "needs an API key from ui.hindsight.vectorize.io" },
+      { value: "external", label: "External self-hosted Hindsight", hint: "a Hindsight you run on another server" },
+    ],
+  });
+  if (p.isCancel(kind)) return null;
+  if (kind === "embedded") return { kind };
+  if (kind === "cloud") {
+    const apiKey = await p.password({ message: "Hindsight Cloud API key", validate: (v) => (v?.trim() ? undefined : "Enter the API key.") });
+    return p.isCancel(apiKey) ? null : { kind, apiKey: apiKey.trim() };
+  }
+  for (;;) {
+    const url = await p.text({
+      message: "Address of your Hindsight",
+      placeholder: "https://hindsight.example.com",
+      validate: (v) => (URL.canParse(v?.trim() ?? "") ? undefined : "Enter an address that starts with http:// or https://."),
+    });
+    if (p.isCancel(url)) return null;
+    if (!(await healthy(url.trim()))) {
+      p.log.warn(`Nothing answers at ${url.trim()}/health. Check the address, or start your Hindsight.`);
+      continue;
+    }
+    const apiKey = await p.password({ message: "API key (leave empty if your Hindsight has none)" });
+    if (p.isCancel(apiKey)) return null;
+    return { kind, url: url.trim(), apiKey: apiKey.trim() || undefined };
+  }
 }
 
 /** `claude auth status` → claude-code; `codex login status` → openai-codex; else null (openai with a key from .env). */
@@ -66,7 +111,7 @@ const hidePassword = (url: string) => url.replace(/:[^:@/]+@/, ":***@");
 
 /** The configuration `onboard` would write: defaults, free ports, an external database or memory service when the environment names one. */
 export async function planOnboard(
-  input: { instanceId: string; env: NodeJS.ProcessEnv; dev: boolean },
+  input: { instanceId: string; env: NodeJS.ProcessEnv; dev: boolean; memory?: MemoryChoice | undefined },
   deps: Pick<OnboardDeps, "isPortFree" | "healthy" | "harnessLogin" | "exec"> = {},
 ): Promise<{ config: InstanceConfig; notes: string[] }> {
   const isPortFree = deps.isPortFree ?? realIsPortFree;
@@ -92,6 +137,13 @@ export async function planOnboard(
     notes.push("memory service: simulated in memory (HOS_HINDSIGHT_MODE=fake)");
     return { config, notes };
   }
+  // A Hindsight that runs somewhere else, chosen at the terminal. Its own model reads the runs.
+  if (input.memory && input.memory.kind !== "embedded") {
+    const url = input.memory.kind === "cloud" ? HINDSIGHT_CLOUD_URL : input.memory.url;
+    config.hindsight = { ...config.hindsight, mode: "external", url };
+    notes.push(input.memory.kind === "cloud" ? "memory: Hindsight Cloud" : `memory: your Hindsight at ${url}`);
+    return { config, notes };
+  }
   // The memory service, in order: something the operator named, then one already answering on the conventional port
   // (the user's own is used, never replaced, and nothing is downloaded), else the bundled one.
   const preferredPort = Number(input.env.HOS_HINDSIGHT_PORT) || 8888;
@@ -99,22 +151,18 @@ export async function planOnboard(
   const local = `http://127.0.0.1:${preferredPort}`;
   if (external && (await healthy(external))) {
     config.hindsight = { ...config.hindsight, mode: "external", url: external };
-    notes.push(`memory service: ${external} (already running)`);
+    notes.push(`memory: your Hindsight at ${external} (HOS_HINDSIGHT_URL)`);
   } else if (await healthy(local)) {
     config.hindsight = { ...config.hindsight, mode: "external", url: local };
-    notes.push(`memory service: ${local} (already running; your own instance is used, not replaced)`);
+    notes.push(`memory: your Hindsight, already running at ${local}. Hindsight OS uses it and never replaces it.`);
   } else {
     config.hindsight.port = await pickPort(preferredPort, isPortFree);
-    notes.push(`memory service: bundled, on :${config.hindsight.port}`);
+    notes.push(`memory: Embedded Hindsight, on this computer at :${config.hindsight.port}`);
   }
   const login = await (deps.harnessLogin ?? detectHarnessLogin)(exec);
-  if (login) {
-    config.hindsight.llmProvider = login;
-    notes.push(`memory model: ${login === "claude-code" ? "Claude Code sign-in" : "Codex sign-in"}`);
-  } else {
-    // Nothing is signed in yet; the wizard's own sign-in is picked up by the supervisor when it happens.
-    notes.push("memory model: whatever you sign in with next");
-  }
+  if (login) config.hindsight.llmProvider = login;
+  // Nothing is signed in yet: the wizard's own sign-in is picked up by the supervisor when it happens.
+  if (config.hindsight.mode === "managed") notes.push(embeddedModelNote(login));
   return { config, notes };
 }
 
@@ -147,7 +195,7 @@ export async function runOnboard(options: OnboardOptions, deps: OnboardDeps = {}
     if (!login || login === current.hindsight.llmProvider) return { config: current, changed };
     const next = { ...current, hindsight: { ...current.hindsight, llmProvider: login } };
     writeConfig(paths, next);
-    say(`memory model: ${login === "claude-code" ? "Claude Code sign-in" : "Codex sign-in"}`);
+    say(embeddedModelNote(login));
     return { config: next, changed };
   };
   say(pc.dim(`home ${paths.home} · instance ${paths.instanceId}`));
@@ -166,7 +214,11 @@ export async function runOnboard(options: OnboardOptions, deps: OnboardDeps = {}
     const started = readConfig(paths);
     if (started && interactive && (await harnessStep(started)).changed) {
       const manager = await detectServiceManager({ instanceId: paths.instanceId, userHome: options.env.HOME ?? process.env.HOME ?? "", cli: paths.managedCli, hosHome: paths.home, logDir: paths.logs, exec });
-      const restart = deps.restartService ?? (manager && (await manager.status()).installed ? () => manager.restart() : null);
+      // The definition is written again first: a coding agent installed since then is on a PATH the old one lacks.
+      const reinstall = async (m: ServiceManager) => {
+        if (!(await m.install({ startNow: true, startOnLogin: true })).changed) await m.restart();
+      };
+      const restart = deps.restartService ?? (manager && (await manager.status()).installed ? () => reinstall(manager) : null);
       if (restart) await restart();
       else say(`Restart it so the new sign-in is used: ${pc.cyan("hindsight-os stop")}, then ${pc.cyan("hindsight-os start")}.`);
     }
@@ -185,9 +237,13 @@ export async function runOnboard(options: OnboardOptions, deps: OnboardDeps = {}
       say(`Public address: ${publicUrl}`);
     }
   } else {
-    const plan = await planOnboard({ instanceId: paths.instanceId, env: options.env, dev: options.dev ?? false }, { ...deps, exec });
+    // A memory service the environment names, or a simulated one, is already decided. Otherwise a person chooses.
+    const decided = Boolean(options.env.HOS_HINDSIGHT_URL) || options.env.HOS_HINDSIGHT_MODE === "fake";
+    const memory = interactive && !decided ? await (deps.chooseMemory ?? askMemory)(deps.healthy ?? realHealthy) : null;
+    const plan = await planOnboard({ instanceId: paths.instanceId, env: options.env, dev: options.dev ?? false, memory: memory ?? undefined }, { ...deps, exec });
     config = publicUrl ? { ...plan.config, publicUrl } : plan.config;
     writeConfig(paths, config);
+    if (memory && memory.kind !== "embedded" && memory.apiKey) writeEnvValue(paths.envFile, "HOS_HINDSIGHT_API_KEY", memory.apiKey);
     for (const note of plan.notes) say(note);
   }
   const key = ensureSecretsKey(paths);
@@ -242,7 +298,7 @@ export function registerOnboardCommand(program: Command): void {
   });
   program
     .command("onboard")
-    .description("Set up this computer: embedded database, bundled memory service, generated secrets, background service, and the browser on the wizard")
+    .description("Set up this computer: embedded database, the memory service you choose, generated secrets, background service, and the browser on the wizard")
     .option("-y, --yes", "accept every default without asking", false)
     .option("--no-service", "do not install the login-start background service")
     .option("--no-browser", "do not open the browser")
