@@ -29,6 +29,11 @@ export const InstanceConfig = z.object({
     package: z.string().min(1),
     /** The image that the `docker` runner starts. With no value, the runner uses the image of the running release. */
     image: z.string().min(1).optional(),
+    /**
+     * The values above that `rollback --keep-data` kept from a newer release, because that memory service wrote the
+     * data. `update` moves them as release values. A value set by hand is never in here.
+     */
+    keptFromRelease: z.object({ package: z.string().min(1).optional(), image: z.string().min(1).optional() }).optional(),
     llmProvider: HindsightLlmProvider,
     pg0Instance: z.string().min(1),
     /** The port of Hindsight's own pg0 cluster; `onboard` picks the first free port above the control plane's (Task 8). */

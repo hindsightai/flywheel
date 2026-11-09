@@ -84,13 +84,17 @@ export function memoryVersion(value: string): string {
 
 /**
  * The config for the new release's memory service. A value that equals the old release's own value moves to the new
- * release's value. A value the person set by hand stays. A config with no image follows the release, so it moves.
+ * release's value. So does a value that `rollback --keep-data` kept from a newer release. A value the person set by
+ * hand stays. A config with no image follows the release, so it moves.
  */
 export function moveMemoryService(config: InstanceConfig, from: MemoryRelease, to: MemoryRelease | null): { config: InstanceConfig; lines: string[] } {
   if (!to) return { config, lines: [] };
   const lines: string[] = [];
   const say = (line: string) => void (lines.includes(line) || lines.push(line));
-  const move = (now: string | undefined, old: string, next: string): string | undefined => {
+  const kept = config.hindsight.keptFromRelease;
+  const move = (now: string | undefined, release: string, next: string, keptValue: string | undefined): string | undefined => {
+    // A kept value is the value of a release, and moves as one.
+    const old = keptValue !== undefined && now === keptValue ? keptValue : release;
     if (old === next) return now;
     if (now === undefined || now === old) {
       say(`The memory service moves from ${memoryVersion(old)} to ${memoryVersion(next)}.`);
@@ -99,9 +103,12 @@ export function moveMemoryService(config: InstanceConfig, from: MemoryRelease, t
     if (now !== next) say(`You set the memory service to ${now} by hand, so it stays. This release uses ${next}.`);
     return now;
   };
-  const pkg = move(config.hindsight.package, from.memoryPackage, to.memoryPackage)!;
-  const image = move(config.hindsight.image, from.memoryImage, to.memoryImage);
-  return { config: { ...config, hindsight: { ...config.hindsight, package: pkg, ...(image === undefined ? {} : { image }) } }, lines };
+  const pkg = move(config.hindsight.package, from.memoryPackage, to.memoryPackage, kept?.package)!;
+  const image = move(config.hindsight.image, from.memoryImage, to.memoryImage, kept?.image);
+  // The mark stays only for a kept value that did not move.
+  const stillKept = { ...(kept?.package !== undefined && kept.package === pkg ? { package: pkg } : {}), ...(kept?.image !== undefined && kept.image === image ? { image } : {}) };
+  const { keptFromRelease: _kept, ...hindsight } = config.hindsight;
+  return { config: { ...config, hindsight: { ...hindsight, package: pkg, ...(image === undefined ? {} : { image }), ...(Object.keys(stillKept).length > 0 ? { keptFromRelease: stillKept } : {}) } }, lines };
 }
 
 /** `--wait-minutes`: a positive whole number. Anything else would make the wait end at once or never. */
@@ -269,7 +276,7 @@ export async function runUpdate(options: UpdateOptions, deps: UpdateDeps = {}): 
       await takeBackup(paths, config, current, { ...ctx.backup, announce: (dir) => say(`Backing up your data to ${dir}`) });
     }
     // The old version still runs, and the server of the new one has not started yet. So a browser waits for the restart.
-    const waitBrowser = running && config.browser !== undefined && nextBrowser !== null;
+    const waitBrowser = running && nextBrowser !== null;
     writeConfig(paths, waitBrowser ? { ...configForTo, browser: config.browser! } : configForTo);
     activateManagedCli(paths, latest);
     if (waitBrowser) say(`After the restart, run \`hindsight-os browser start\` to move the browser to ${latest}.`);
@@ -349,7 +356,10 @@ export async function swapVersion(
         say(`The ${o.command} stopped. Nothing changed, and new work starts again.`);
       } else {
         say(`The ${o.command} stopped after Hindsight OS stopped.${backup ? ` Your backup is in ${backup.dir}.` : ""}`);
-        say(moved ? `To go back to ${o.from}, run \`hindsight-os rollback\`.` : `To start ${o.from} again, run \`hindsight-os service start\`.`);
+        if (!moved) say(`To start ${o.from} again, run \`hindsight-os service start\`.`);
+        // A rollback moves the shim with no previous version, so a second rollback has nowhere to go.
+        else if (o.command === "rollback") say(`${o.to} is in place. To start it, run \`hindsight-os service start\`. To return to ${o.from}, run \`hindsight-os update\`.`);
+        else say(`To go back to ${o.from}, run \`hindsight-os rollback\`.`);
       }
       ctx.exit(130);
     })();

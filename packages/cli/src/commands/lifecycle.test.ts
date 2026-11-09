@@ -873,7 +873,7 @@ test("rollback --keep-data refuses when it cannot read the current release's pac
   assert.equal(result.rolledBack, false);
   assert.equal(result.exitCode, 1);
   assert.deepEqual(h.events, []);
-  assert.match(h.lines[0]!, /cannot tell whether 0\.2\.1 can use the database of 0\.3\.0/);
+  assert.match(h.lines[0]!, /cannot tell whether 0\.2\.1 can use the database of 0\.3\.0, because .* cannot be read/);
 });
 
 test("rollback --keep-data needs no backup from the previous version", async () => {
@@ -917,7 +917,8 @@ test("rollback --keep-data moves the browser to the previous release, and keeps 
   const config = readConfig(h.paths)!;
   assert.equal(config.browser?.image, old);
   assert.equal(config.hindsight.package, NEXT_MEMORY.memoryPackage);
-  assert.ok(h.lines.includes("The memory service stays on 1.3.0, because it keeps the data it wrote since the update."), h.lines.join("\n"));
+  assert.ok(h.lines.includes("The memory service stays on 1.3.0, because it keeps the data it wrote since the update. The next update moves it with the release."), h.lines.join("\n"));
+  assert.deepEqual(config.hindsight.keptFromRelease, { package: NEXT_MEMORY.memoryPackage, image: NEXT_MEMORY.memoryImage });
 });
 
 test("rollback --keep-data with no service activates the previous version and takes no backup", async () => {
@@ -933,14 +934,74 @@ test("rollback --keep-data with no service activates the previous version and ta
 });
 
 test("when the previous version fails after rollback --keep-data, the current version starts again on the same data", async () => {
-  const h = await updatedHarness("keep-data-fails", { healthyStarts: [true, false, true] });
+  const h = await updatedHarness("keep-data-fails", { healthyStarts: [true, false, true], browser: "ok" });
   const result = await runRollback({ yes: true, keepData: true }, h.deps);
   assert.equal(result.rolledBack, false);
   assert.equal(result.exitCode, 1);
   assert.equal(h.shimVersion(), "0.3.0");
+  assert.deepEqual(h.events, ["drain", "stop (shim 0.3.0)", "start (shim 0.2.1)", "stop (shim 0.2.1)", "start (shim 0.3.0)", "end drain"]);
+  assert.equal(readConfig(h.paths)?.browser?.image, "ghcr.io/vectorize-io/hindsight-browser:0.3.0-full", "config.json names the browser that runs");
   assert.equal(readFileSync(join(h.paths.postgres, "PG_VERSION"), "utf8"), "19\n");
   assert.ok(!h.events.some((e) => e.startsWith("copy")));
   assert.equal(readManifest(h.paths)?.previous, "0.2.1", "a later rollback can try again");
+});
+
+test("rollback --keep-data needs the server to report the previous version", async () => {
+  // The server of 0.3.0 still answers, so the start of 0.2.1 did not take.
+  const h = await updatedHarness("keep-data-old-process", { reportsVersion: "0.3.0" });
+  const result = await runRollback({ yes: true, keepData: true }, h.deps);
+  assert.equal(result.rolledBack, false);
+  assert.ok(h.lines.some((l) => l.startsWith("0.2.1 did not start: the server reports version 0.3.0")), h.lines.join("\n"));
+  assert.equal(h.shimVersion(), "0.3.0");
+});
+
+test("a contractSince that is not a version makes --keep-data refuse, and the rollback with the backup still runs", async () => {
+  const h = await updatedHarness("keep-data-bad-since", { contractSince: "soon" });
+  const refused = await runRollback({ yes: true, keepData: true }, h.deps);
+  assert.equal(refused.rolledBack, false);
+  assert.equal(refused.exitCode, 1);
+  assert.match(h.lines[0]!, /cannot tell whether 0\.2\.1 can use the database of 0\.3\.0, because hindsightOs.contractSince in .*package\.json is not a version/);
+  const restored = await runRollback({ yes: true }, h.deps);
+  assert.equal(restored.rolledBack, true);
+  assert.equal(readFileSync(join(h.paths.postgres, "PG_VERSION"), "utf8"), "18\n");
+});
+
+test("after rollback --keep-data, the next update moves the memory service that the rollback kept", async () => {
+  const h = await updatedHarness("keep-data-memory-later", { memory: NEXT_MEMORY });
+  await runRollback({ yes: true, keepData: true }, h.deps);
+  const kept = readConfig(h.paths)!;
+  assert.equal(kept.hindsight.package, NEXT_MEMORY.memoryPackage);
+  // A later release on hindsight-api 1.4.0. 0.2.1 runs the update, and its own release is on 1.2.0.
+  const later = { memoryPackage: "hindsight-api==1.4.0", memoryImage: "ghcr.io/vectorize-io/hindsight:1.4.0" };
+  const moved = moveMemoryService(kept, { memoryPackage: "hindsight-api==1.2.0", memoryImage: "ghcr.io/vectorize-io/hindsight:1.2.0" }, later);
+  assert.equal(moved.config.hindsight.package, later.memoryPackage);
+  assert.equal(moved.config.hindsight.image, later.memoryImage);
+  assert.deepEqual(moved.lines, ["The memory service moves from 1.3.0 to 1.4.0."]);
+  assert.equal(moved.config.hindsight.keptFromRelease, undefined, "the mark goes once the release moves it");
+});
+
+test("a memory service set by hand is not kept as a release value by rollback --keep-data", async () => {
+  const h = await updatedHarness("keep-data-memory-hand", { memory: NEXT_MEMORY });
+  writeConfig(h.paths, { ...readConfig(h.paths)!, hindsight: { ...readConfig(h.paths)!.hindsight, package: "hindsight-api==9.9.9" } });
+  await runRollback({ yes: true, keepData: true }, h.deps);
+  assert.equal(readConfig(h.paths)?.hindsight.keptFromRelease?.package, undefined);
+});
+
+test("an interrupt after a rollback moved the version names service start and update, and not rollback", async () => {
+  const h = await updatedHarness("interrupt-rollback");
+  const deps = {
+    ...h.deps,
+    manager: { ...h.deps.manager!, start: async () => {
+      if (h.shimVersion() === "0.2.1") h.signals.emit("SIGTERM");
+      await h.deps.manager!.start();
+    } },
+  };
+  await runRollback({ yes: true, keepData: true }, deps);
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(h.exits, [130]);
+  const text = h.lines.join("\n");
+  assert.doesNotMatch(text, /hindsight-os rollback/);
+  assert.match(text, /0\.2\.1 is in place\. To start it, run `hindsight-os service start`\. To return to 0\.3\.0, run `hindsight-os update`\./);
 });
 
 test("update fails the command when npm cannot be reached, and when there is no terminal and no --yes", async () => {

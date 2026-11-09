@@ -10,7 +10,7 @@ import { listBackups, restoreBackup, takeBackup } from "../instance-backup";
 import { activateManagedCli, readManifest } from "../managed-install";
 import { readPid } from "../pid";
 import { assertOneInstance } from "../upgrade-steps";
-import { compareVersions, memoryReleaseOf, VERSION } from "../version";
+import { compareVersions, memoryReleaseOf, VERSION, type MemoryRelease } from "../version";
 import { askInTerminal, cannotAsk, managerFor, memoryVersion, positiveMinutes, replaceBrowser, serviceInstalledFor, swapVersion, upgradeContext, type UpdateDeps } from "./update";
 
 export interface RollbackOptions {
@@ -48,16 +48,23 @@ function installedPackage(paths: InstancePaths, version: string): unknown {
   }
 }
 
+/** A version as the release script makes it. `compareVersions` throws on anything else. */
+const RELEASE_VERSION = /^\d+\.\d+\.\d+(-next\.\d+)?$/;
+
 /**
  * The newest release, up to and including `version`, whose migrations contract the schema. A version older than it
  * cannot read the database. The release script writes it as `hindsightOs.contractSince`. `since` is null when no
- * release ever did. The answer is undefined when the package.json cannot be read.
+ * release ever did. `unknown` says why there is no answer: the package.json cannot be read, or the value is not a
+ * version. Then `--keep-data` refuses, and the rollback with the backup still runs.
  */
-export function contractSince(paths: InstancePaths, version: string): { since: string | null } | undefined {
+export function contractSince(paths: InstancePaths, version: string): { since: string | null } | { unknown: string } {
+  const file = join(paths.home, "lib", version, "package.json");
   const manifest = installedPackage(paths, version) as { hindsightOs?: { contractSince?: unknown } } | null;
-  if (!manifest) return undefined;
+  if (!manifest) return { unknown: `${file} cannot be read` };
   const since = manifest.hindsightOs?.contractSince;
-  return { since: typeof since === "string" && since ? since : null };
+  if (since === undefined) return { since: null };
+  if (typeof since !== "string" || !RELEASE_VERSION.test(since)) return { unknown: `hindsightOs.contractSince in ${file} is not a version` };
+  return { since };
 }
 
 function configOf(paths: InstancePaths): InstanceConfig {
@@ -69,11 +76,19 @@ function configOf(paths: InstancePaths): InstanceConfig {
 /**
  * The config.json for the previous version on the data as it is now. The browser image of the current release moves
  * to the image of the previous one. A browser image set by hand stays. The memory service stays, because it wrote
- * the data.
+ * the data. Each memory value that is the current release's own is marked, so a later update moves it as a release
+ * value. `release` is the current release's memory service, or null when its package.json cannot say.
  */
-function configKeepingData(config: InstanceConfig, current: string, previous: string): InstanceConfig {
-  if (config.browser?.image !== browserImage(current)) return config;
-  return { ...config, browser: { image: browserImage(previous) } };
+function configKeepingData(config: InstanceConfig, current: string, previous: string, release: MemoryRelease | null): InstanceConfig {
+  const browser = config.browser?.image === browserImage(current) ? { browser: { image: browserImage(previous) } } : {};
+  const { package: pkg, image } = config.hindsight;
+  const kept = {
+    ...(config.hindsight.keptFromRelease ?? {}),
+    ...(release && pkg === release.memoryPackage ? { package: pkg } : {}),
+    ...(release && image !== undefined && image === release.memoryImage ? { image } : {}),
+  };
+  const hindsight = Object.keys(kept).length > 0 ? { ...config.hindsight, keptFromRelease: kept } : config.hindsight;
+  return { ...config, ...browser, hindsight };
 }
 
 /**
@@ -103,11 +118,11 @@ export async function runRollback(options: RollbackOptions, deps: UpdateDeps = {
   const backup = listBackups(paths).find((b) => b.version === previous);
   // True: the previous version can use the data as it is now.
   const schema = contractSince(paths, current);
-  const blocker = schema?.since && compareVersions(schema.since, previous) > 0 ? schema.since : null;
-  const keepable = schema !== undefined && blocker === null;
+  const blocker = "since" in schema && schema.since && compareVersions(schema.since, previous) > 0 ? schema.since : null;
+  const keepable = "since" in schema && blocker === null;
   if (options.keepData) {
-    if (schema === undefined) {
-      say(`Rollback cannot tell whether ${previous} can use the database of ${current}, because ${join(paths.home, "lib", current, "package.json")} is missing. Nothing changed.`);
+    if ("unknown" in schema) {
+      say(`Rollback cannot tell whether ${previous} can use the database of ${current}, because ${schema.unknown}. Nothing changed.`);
       if (backup) say(`To go back, run the rollback without --keep-data. Your data then returns to the backup of ${formatTakenAt(backup.takenAt)}.`);
       return { rolledBack: false, exitCode: 1 };
     }
@@ -197,11 +212,12 @@ async function keepDataRollback(options: RollbackOptions, deps: UpdateDeps, o: {
     return { rolledBack: false };
   }
 
+  const configForTo = configKeepingData(config, current, previous, memoryReleaseOf(installedPackage(paths, current)));
   const previousMemory = memoryReleaseOf(installedPackage(paths, previous));
   if (previousMemory && previousMemory.memoryPackage !== config.hindsight.package) {
-    say(`The memory service stays on ${memoryVersion(config.hindsight.package)}, because it keeps the data it wrote since the update.`);
+    const later = configForTo.hindsight.keptFromRelease ? " The next update moves it with the release." : "";
+    say(`The memory service stays on ${memoryVersion(config.hindsight.package)}, because it keeps the data it wrote since the update.${later}`);
   }
-  const configForTo = configKeepingData(config, current, previous);
   const ctx = upgradeContext(paths, config, deps);
   const manager = await managerFor(paths, deps, exec);
   const status = manager ? await manager.status() : null;
