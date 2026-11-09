@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { ACCESS_COOKIE, accessCookieValue, carriesAccess, readCookie } from "./access-token";
 
 const TOKEN = "k3J9xQ2mVt8Lw5Zr1Np7Hb4Yc6Df0Gs3Ue9Ai2Ok5Ml";
@@ -7,7 +6,8 @@ describe("the access token", () => {
   it("keeps a hash of the token in the cookie, which a new token does not match", async () => {
     const value = await accessCookieValue(TOKEN);
     expect(value).not.toContain(TOKEN);
-    expect(value).toBe(createHash("sha256").update(`hindsight-os access:${TOKEN}`).digest("base64url"));
+    // SHA-256 of "hindsight-os access:" and the token, in base64url, as Node's createHash gives it.
+    expect(value).toBe("UtyrVk5q69VuHI_0UpshKHaS_q_xMYEm92oqI7NY75s");
     expect(await accessCookieValue(`${TOKEN}x`)).not.toBe(value);
   });
 

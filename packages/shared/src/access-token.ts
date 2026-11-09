@@ -13,12 +13,22 @@ export const ACCESS_HEADER = "x-hos-access-token";
 /** One year. A person opens the link once per browser. */
 export const ACCESS_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
 
+/**
+ * The Web Crypto, TextEncoder and btoa that Node and every browser have. This package compiles with no DOM or Node
+ * types, so it names the three parts it uses.
+ */
+const web = globalThis as unknown as {
+  crypto: { subtle: { digest(algorithm: string, data: Uint8Array): Promise<ArrayBuffer> } };
+  TextEncoder: new () => { encode(text: string): Uint8Array };
+  btoa(binary: string): string;
+};
+
 /** The value the cookie holds for this token: SHA-256 of a fixed prefix and the token, in base64url. */
 export async function accessCookieValue(token: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`hindsight-os access:${token}`));
+  const digest = await web.crypto.subtle.digest("SHA-256", new web.TextEncoder().encode(`hindsight-os access:${token}`));
   let binary = "";
   for (const byte of new Uint8Array(digest)) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return web.btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
 /** Reads one cookie from a Cookie header. */
