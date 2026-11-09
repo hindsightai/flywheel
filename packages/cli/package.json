@@ -1,6 +1,7 @@
 {
   "name": "@vectorize-io/hindsight-os",
   "version": "0.1.0",
+  "releaseNotes": ["The first version you can install with one command."],
   "description": "Hindsight OS: teams of AI agents on your machine. One command to install, onboard, and run.",
   "license": "MIT",
   "type": "module",
