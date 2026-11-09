@@ -229,6 +229,7 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     secretsKeyFile: undefined,
     browserRelayUrl: undefined,
     browserRelayToken: undefined,
+    version: "development",
     ...configOverrides,
     agentApiUrl: configOverrides?.agentApiUrl ?? configOverrides?.publicUrl ?? "http://hos.test",
   };

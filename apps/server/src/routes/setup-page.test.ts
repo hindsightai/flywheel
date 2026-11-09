@@ -30,6 +30,7 @@ const config: Config = {
   agentMcpBin: undefined,
   browserRelayUrl: undefined,
   browserRelayToken: undefined,
+  version: "development",
 };
 
 const silentLog: Logger = { debug() {}, info() {}, warn() {}, error() {} };

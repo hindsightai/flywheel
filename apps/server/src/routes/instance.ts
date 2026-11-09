@@ -28,6 +28,8 @@ export interface InstanceRouteDeps {
   principal: PrincipalResolver;
   /** Task 7.1: what the slots give the web. */
   provides: SlotProvides;
+  /** The version of the package that runs. */
+  version: string;
 }
 
 const tags = ["Instance"];
@@ -60,7 +62,7 @@ export function instanceRoutes(deps: InstanceRouteDeps) {
   // Any person may read it: the web asks before it draws the shell, to know which screens to show.
   app.openapi(r.info, async (c) => {
     await requireUser(deps.principal, c);
-    return c.json({ provides: deps.provides }, 200);
+    return c.json({ provides: deps.provides, version: deps.version }, 200);
   });
 
   app.openapi(r.settings, async (c) => {

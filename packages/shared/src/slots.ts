@@ -176,6 +176,8 @@ export function missingSlotMethods(slot: SlotName, value: unknown): string[] {
 export const InstanceInfo = z
   .object({
     provides: z.object({ signIn: z.boolean(), organizationSwitch: z.boolean(), members: z.boolean(), billing: z.boolean() }),
+    /** The version of the package that runs, or `development` for a server started from a checkout. */
+    version: z.string(),
   })
   .meta({ id: "InstanceInfo" });
 export type InstanceInfo = z.infer<typeof InstanceInfo>;

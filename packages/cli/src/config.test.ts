@@ -1,10 +1,11 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempHome } from "../test/helpers";
 import { childEnv, defaultConfig, normalizePublicUrl, readConfig, shownUrl, webUrl, writeConfig } from "./config";
 import { instancePaths } from "./home";
+import { VERSION } from "./version";
 
 const { home, cleanup } = tempHome();
 after(cleanup);
@@ -49,6 +50,14 @@ test("childEnv maps the config to HOS_* variables and lets .env and the process 
   assert.equal(env.HOS_LOG_LEVEL, "warn", "the process environment wins over .env");
   assert.equal(env.HINDSIGHT_API_LLM_API_KEY, "sk-test");
   assert.equal(env.PATH, join(home, "bin") + ":/usr/bin");
+});
+
+test("childEnv tells the server the version it runs, and neither .env nor the process environment can change it", () => {
+  const paths = instancePaths(home, "versioned");
+  mkdirSync(paths.root, { recursive: true });
+  writeFileSync(paths.envFile, "HOS_VERSION=9.9.9\n");
+  const env = childEnv(paths, defaultConfig("versioned"), { HOS_VERSION: "8.8.8" });
+  assert.equal(env.HOS_VERSION, VERSION);
 });
 
 test("childEnv honours an external database and an external Hindsight", () => {

@@ -18,7 +18,7 @@ describe("the slots with no variable set", () => {
   it("tells the web that no slot gives a screen", async () => {
     const res = await ctx.request("GET", "/api/v1/instance");
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ provides: { signIn: false, organizationSwitch: false, members: false, billing: false } });
+    expect(await res.json()).toEqual({ provides: { signIn: false, organizationSwitch: false, members: false, billing: false }, version: "development" });
   });
 
   it("runs a request as the Boss and gives the organization the bank hos-<slug>", async () => {

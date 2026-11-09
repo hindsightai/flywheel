@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { z } from "zod";
 import type { InstancePaths } from "./home";
+import { VERSION } from "./version";
 
 const Port = z.number().int().min(1).max(65535);
 
@@ -143,6 +144,7 @@ export function hindsightUrl(config: InstanceConfig): string {
 /**
  * The environment every child (server, web, Hindsight) receives. Precedence: the process environment, then the
  * instance .env, then config.json, then defaults. `bin/` goes first on PATH so a downloaded uv is found.
+ * HOS_VERSION is the exception. It names the package that runs, so nothing can change it.
  */
 export function childEnv(paths: InstancePaths, config: InstanceConfig, processEnv: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const fromConfig: Record<string, string> = {
@@ -165,6 +167,7 @@ export function childEnv(paths: InstancePaths, config: InstanceConfig, processEn
   };
   const merged: Record<string, string> = { ...fromConfig, ...readEnvFile(paths.envFile) };
   for (const [k, v] of Object.entries(processEnv)) if (v !== undefined) merged[k] = v;
+  merged.HOS_VERSION = VERSION;
   merged.PATH = [paths.bin, merged.PATH ?? ""].filter(Boolean).join(":");
   return merged;
 }
