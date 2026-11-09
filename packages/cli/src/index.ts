@@ -1,6 +1,7 @@
 import { Command } from "commander";
 import { registerBrowserCommand } from "./browser-container";
 import { VERSION } from "./version";
+import { registerAccessTokenCommand } from "./commands/access-token";
 import { registerDoctorCommand } from "./commands/doctor";
 import { registerOnboardCommand } from "./commands/onboard";
 import { registerRollbackCommand } from "./commands/rollback";
@@ -23,6 +24,7 @@ export function buildProgram(): Command {
   registerServiceCommand(program);
   registerBrowserCommand(program);
   registerDoctorCommand(program);
+  registerAccessTokenCommand(program);
   registerTestDriveCommand(program);
   registerUpdateCommand(program);
   registerRollbackCommand(program);

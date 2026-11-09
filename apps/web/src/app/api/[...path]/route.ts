@@ -14,6 +14,8 @@ async function proxy(req: Request): Promise<Response> {
   req.headers.forEach((value, key) => {
     if (!HOP_BY_HOP.has(key.toLowerCase())) headers.set(key, value);
   });
+  // A browser's call, never this computer's own: the API asks it for the access token (`auth/access-gate.ts`).
+  if (!headers.has("x-forwarded-for")) headers.set("x-forwarded-for", "unknown");
   const hasBody = req.method !== "GET" && req.method !== "HEAD";
   const init: RequestInit & { duplex?: "half" } = { method: req.method, headers, redirect: "manual", cache: "no-store" };
   if (hasBody) {

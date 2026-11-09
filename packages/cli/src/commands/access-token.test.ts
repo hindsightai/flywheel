@@ -1,0 +1,33 @@
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tempHome } from "../../test/helpers";
+import { defaultConfig } from "../config";
+import { instancePaths } from "../home";
+import { accessLink, generateAccessToken, readAccessToken, removeAccessToken, writeAccessToken } from "./access-token";
+
+const { home, cleanup } = tempHome();
+after(cleanup);
+
+test("an access token is 43 characters of base64url, and a new one each time", () => {
+  const a = generateAccessToken();
+  assert.match(a, /^[A-Za-z0-9_-]{43}$/);
+  assert.notEqual(generateAccessToken(), a);
+});
+
+test("the token is written to the instance .env, and removing it keeps the other lines", () => {
+  const paths = instancePaths(home, "default");
+  mkdirSync(paths.root, { recursive: true });
+  writeAccessToken(paths, "first");
+  writeFileSync(paths.envFile, `${readFileSync(paths.envFile, "utf8")}OTHER=1\n`);
+  writeAccessToken(paths, "second");
+  assert.equal(readAccessToken(paths), "second");
+  removeAccessToken(paths);
+  assert.equal(readAccessToken(paths), null);
+  assert.match(readFileSync(paths.envFile, "utf8"), /OTHER=1/);
+});
+
+test("the link opens the public address with the token", () => {
+  const config = { ...defaultConfig("default"), publicUrl: "https://hos.example.com" };
+  assert.equal(accessLink(config, "abc"), "https://hos.example.com/?token=abc");
+});

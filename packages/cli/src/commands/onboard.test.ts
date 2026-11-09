@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { tempHome } from "../../test/helpers";
 import { defaultConfig, HINDSIGHT_CLOUD_URL, readConfig, readEnvFile, writeConfig } from "../config";
 import { instancePaths } from "../home";
+import { readAccessToken } from "./access-token";
 import { planOnboard, runOnboard, type MemoryChoice } from "./onboard";
 import { WEB_HOSTNAME } from "./start";
 
@@ -203,6 +204,7 @@ test("a sign-in made during onboard reaches the memory service", async () => {
         healthy: async () => false,
         harnessLogin: async () => (signedIn ? "claude-code" : null),
         chooseMemory: async () => ({ kind: "embedded" }),
+        confirmAccessToken: async () => false,
         setUpHarnesses: async () => {
           signedIn = true;
           return true;
@@ -295,6 +297,7 @@ async function onboardWith(choice: MemoryChoice, env: NodeJS.ProcessEnv = {}) {
         asked += 1;
         return choice;
       },
+      confirmAccessToken: async () => false,
       setUpHarnesses: async () => false,
       say: (l) => said.push(l),
     },
@@ -349,5 +352,53 @@ test("onboard does not ask where memory lives when HOS_HINDSIGHT_URL already nam
     assert.equal(r.env.HOS_HINDSIGHT_API_KEY, undefined);
   } finally {
     r.done();
+  }
+});
+
+test("onboard with a public address makes an access token, and the link it prints carries it", async () => {
+  const { home: own, cleanup: done } = tempHome();
+  try {
+    const paths = instancePaths(own, "default");
+    const said: string[] = [];
+    await runOnboard(
+      { instanceId: "default", yes: true, service: false, browser: false, start: true, publicUrl: "https://hos.example.com", env: {} },
+      { paths, isPortFree: async () => true, healthy: async () => false, harnessLogin: async () => null, start: async () => {}, waitForUrl: async () => true, say: (l) => said.push(l) },
+    );
+    const token = readAccessToken(paths)!;
+    assert.equal(token.length, 43);
+    assert.equal(statSync(paths.envFile).mode & 0o777, 0o600);
+    assert.ok(said.some((l) => l.includes(`https://hos.example.com/?token=${token}`) && l.includes("name your organization")));
+  } finally {
+    done();
+  }
+});
+
+test("onboard on this computer alone makes no access token unless a person asks for one", async () => {
+  const { home: own, cleanup: done } = tempHome();
+  const { home: asked, cleanup: doneAsked } = tempHome();
+  try {
+    const plain = { isPortFree: async () => true, healthy: async () => false, harnessLogin: async () => null, start: async () => {}, waitForUrl: async () => true, say: () => {} };
+    await runOnboard({ instanceId: "default", yes: true, service: false, browser: false, start: false, env: {} }, { ...plain, paths: instancePaths(own, "default") });
+    assert.equal(readAccessToken(instancePaths(own, "default")), null);
+    let suggested: boolean | undefined;
+    await runOnboard(
+      { instanceId: "default", yes: false, service: false, browser: false, start: false, env: {} },
+      {
+        ...plain,
+        paths: instancePaths(asked, "default"),
+        interactive: true,
+        chooseMemory: async () => ({ kind: "embedded" }),
+        setUpHarnesses: async () => false,
+        confirmAccessToken: async (s) => {
+          suggested = s;
+          return true;
+        },
+      },
+    );
+    assert.equal(suggested, false, "with no public address the question suggests no");
+    assert.ok(readAccessToken(instancePaths(asked, "default")));
+  } finally {
+    done();
+    doneAsked();
   }
 });

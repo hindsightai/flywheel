@@ -2,6 +2,7 @@ import * as p from "@clack/prompts";
 import type { Command } from "commander";
 import pc from "picocolors";
 import { printBanner } from "../banner";
+import { accessLink, generateAccessToken, readAccessToken, writeAccessToken } from "./access-token";
 import { openUrl } from "../browser";
 import { defaultConfig, HINDSIGHT_CLOUD_URL, normalizePublicUrl, readConfig, shownUrl, writeConfig, type HindsightLlmProvider, type InstanceConfig } from "../config";
 import { realExec, type Exec } from "../exec";
@@ -48,6 +49,8 @@ export interface OnboardDeps {
   /** The harness step. Answers whether it changed any sign-in. */
   setUpHarnesses?: (() => Promise<boolean>) | undefined;
   restartService?: (() => Promise<void>) | undefined;
+  /** Whether the web app asks for an access token. Asked of a person at the terminal. */
+  confirmAccessToken?: ((suggested: boolean) => Promise<boolean>) | undefined;
   /** Where memory is kept. Asked of a person at the terminal on a first onboard. */
   chooseMemory?: ((healthy: (url: string) => Promise<boolean>) => Promise<MemoryChoice | null>) | undefined;
 }
@@ -248,6 +251,20 @@ export async function runOnboard(options: OnboardOptions, deps: OnboardDeps = {}
   }
   const key = ensureSecretsKey(paths);
   say(key.created ? `Generated the secrets key at ${pc.dim(key.path)}` : pc.dim("Secrets key present"));
+  // An instance that other people reach over the internet asks for a token by default. One on this computer does not.
+  let accessToken = readAccessToken(paths);
+  if (!accessToken) {
+    const suggested = Boolean(config.publicUrl);
+    const confirmAccess = deps.confirmAccessToken ?? (async (initialValue: boolean) => {
+      const answer = await p.confirm({ message: "Ask for an access token before anyone can open Hindsight OS? Choose yes when other people reach it over the internet.", initialValue });
+      return !p.isCancel(answer) && answer;
+    });
+    if (interactive ? await confirmAccess(suggested) : suggested) {
+      accessToken = generateAccessToken();
+      writeAccessToken(paths, accessToken);
+      say(`Made an access token. Share this link: ${pc.cyan(accessLink(config, accessToken))}`);
+    }
+  }
   if (interactive) config = (await harnessStep(config)).config;
   else if (!(await (deps.harnessLogin ?? detectHarnessLogin)(exec))) say(`No harness is signed in, so agents cannot run yet. Run ${pc.cyan("hindsight-os onboard")} in a terminal, or sign in from the web app.`);
   if (config.hindsight.mode === "managed") say(pc.dim("The memory service downloads several GB on its first start; later starts take seconds."));
@@ -264,7 +281,7 @@ export async function runOnboard(options: OnboardOptions, deps: OnboardDeps = {}
     installService = !p.isCancel(answer) && answer;
   }
   const url = webUrl(config.web.port);
-  const shown = shownUrl(config);
+  const shown = accessToken ? accessLink(config, accessToken) : shownUrl(config);
   if (manager && installService) {
     if (isEphemeralNpx() || readManifest(paths)?.version !== VERSION) {
       const manifest = installManagedCli(paths, { version: VERSION, packageRoot: packageRoot() });

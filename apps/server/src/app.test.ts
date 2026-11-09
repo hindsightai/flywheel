@@ -16,6 +16,7 @@ const config: Config = {
   databaseUrl: "postgresql://x",
   hindsightUrl: "http://hs.test",
   hindsightApiKey: undefined,
+  accessToken: undefined,
   hindsightUiUrl: undefined,
   hindsightMode: "fake",
   logLevel: "error",

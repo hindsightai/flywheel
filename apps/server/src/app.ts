@@ -27,6 +27,7 @@ import type { OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.
 import type { auth as mcpAuth } from "@modelcontextprotocol/sdk/client/auth.js";
 import { createAdapterRegistry, type AdapterRegistry } from "./adapters/registry";
 import { createProviderRegistry, type ProviderRegistry } from "./environments/registry";
+import { accessGate } from "./auth/access-gate";
 import { agentSurfaceGuard } from "./auth/agent-surface";
 import { taskIdentifierResolver } from "./auth/task-identifiers";
 import { agentActionAuditor } from "./auth/agent-audit";
@@ -855,6 +856,8 @@ export function createApp({ config, deps, services = createServices({ config, de
     await next();
     c.header("x-request-id", c.get("requestId"));
   });
+  // Ahead of every route: with an access token, nothing below answers a browser that does not carry it.
+  app.use("*", accessGate(config.accessToken));
 
   // Default deny for an agent key: everything under /api/v1 that the MCP catalog does not call is the operator's,
   // except a channel's inbound door, which is nobody's API and authenticates itself (`auth/agent-surface.ts`).

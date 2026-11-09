@@ -1,0 +1,37 @@
+/** @jest-environment node */
+import { ACCESS_COOKIE, accessCookieValue } from "@hindsight-os/shared";
+import { accessGateResponse } from "./access-gate";
+
+const TOKEN = "k3J9xQ2mVt8Lw5Zr1Np7Hb4Yc6Df0Gs3Ue9Ai2Ok5Ml";
+
+describe("the web app's access gate", () => {
+  it("lets every page load when the instance has no access token", async () => {
+    expect(await accessGateResponse(new Request("https://hos.test/en/tasks"), undefined)).toBeNull();
+  });
+
+  it("sets the cookie from the link and removes the token from the address", async () => {
+    const res = (await accessGateResponse(new Request(`https://hos.test/en/tasks?view=mine&token=${TOKEN}`), TOKEN))!;
+    expect(res.status).toBe(303);
+    expect(res.headers.get("location")).toBe("/en/tasks?view=mine");
+    const cookie = res.headers.get("set-cookie")!;
+    expect(cookie).toContain(`${ACCESS_COOKIE}=${await accessCookieValue(TOKEN)}`);
+    expect(cookie).toContain("HttpOnly");
+    expect(cookie).toContain("Secure");
+    expect(cookie).not.toContain(TOKEN);
+  });
+
+  it("lets a page load with the cookie", async () => {
+    const request = new Request("https://hos.test/", { headers: { cookie: `${ACCESS_COOKIE}=${await accessCookieValue(TOKEN)}` } });
+    expect(await accessGateResponse(request, TOKEN)).toBeNull();
+  });
+
+  it("asks for the token with no cookie, and says so when the token is wrong", async () => {
+    const none = (await accessGateResponse(new Request("https://hos.test/"), TOKEN))!;
+    expect(none.status).toBe(401);
+    expect(await none.text()).toContain("needs an access token");
+    const wrong = (await accessGateResponse(new Request("https://hos.test/?token=nope"), TOKEN))!;
+    expect(wrong.status).toBe(401);
+    expect(wrong.headers.get("set-cookie")).toBeNull();
+    expect(await wrong.text()).toContain("That token is not correct.");
+  });
+});

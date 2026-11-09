@@ -11,6 +11,8 @@ const EnvSchema = z.object({
   HOS_DATABASE_URL: z.url(),
   HOS_HINDSIGHT_URL: z.url().default("http://localhost:8888"),
   HOS_HINDSIGHT_API_KEY: z.string().min(1).optional(),
+  /** With a value, a browser gets in only with this token. See `auth/access-gate.ts`. */
+  HOS_ACCESS_TOKEN: z.string().min(32).optional(),
   HOS_HINDSIGHT_UI_URL: z.url().optional(),
   HOS_HINDSIGHT_MODE: z.enum(["real", "fake"]).default("real"),
   HOS_LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
@@ -76,6 +78,7 @@ export interface Config {
   runtimeTickMs: number;
   fakeAdapter: boolean;
   stubMcp: boolean;
+  accessToken: string | undefined;
   publicUrl: string;
   agentApiUrl: string;
   /** The web app's origin, with no trailing slash. It is a different origin from `publicUrl`. */
@@ -116,6 +119,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     databaseUrl: e.HOS_DATABASE_URL,
     hindsightUrl: e.HOS_HINDSIGHT_URL,
     hindsightApiKey: e.HOS_HINDSIGHT_API_KEY,
+    accessToken: e.HOS_ACCESS_TOKEN,
     hindsightUiUrl: e.HOS_HINDSIGHT_UI_URL,
     hindsightMode: e.HOS_HINDSIGHT_MODE,
     logLevel: e.HOS_LOG_LEVEL,

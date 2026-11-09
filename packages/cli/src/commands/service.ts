@@ -16,7 +16,8 @@ async function manager(paths: InstancePaths): Promise<ServiceManager> {
 
 async function reachable(url: string): Promise<boolean> {
   try {
-    return (await fetch(url, { signal: AbortSignal.timeout(1500) })).ok;
+    // The web app answers 401 to a request with no access token, and that is a web app that is running.
+    return (await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(1500) })).status < 500;
   } catch {
     return false;
   }
