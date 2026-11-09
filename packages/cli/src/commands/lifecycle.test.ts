@@ -2,6 +2,7 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import { EventEmitter } from "node:events";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -994,7 +995,8 @@ test("rollback --keep-data with no service activates the previous version and ta
   assert.equal(listBackups(h.paths).length, backups);
   assert.equal(readFileSync(join(h.paths.postgres, "PG_VERSION"), "utf8"), "19\n");
   assert.deepEqual(h.events.filter((e) => e.startsWith("browser")), ["browser ghcr.io/vectorize-io/hindsight-browser:0.2.1-full"]);
-  assert.equal(h.lines.at(-1), "Hindsight OS 0.2.1 is installed, and your data stays as it is now. To run it: hindsight-os start.");
+  // CI forces color, so the comparison leaves out the color codes.
+  assert.equal(stripVTControlCharacters(h.lines.at(-1) ?? ""), "Hindsight OS 0.2.1 is installed, and your data stays as it is now. To run it: hindsight-os start.");
 });
 
 test("when the previous version fails after rollback --keep-data, the current version starts again on the same data", async () => {
