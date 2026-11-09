@@ -60,8 +60,13 @@ export type Skill = z.infer<typeof Skill>;
 export const SkillList = z.object({ items: z.array(Skill) }).meta({ id: "SkillList" });
 export type SkillList = z.infer<typeof SkillList>;
 
-/** What "update all unedited" did: the skills it updated, and the skills with an update that it left alone. */
-export const SkillUpdateUnedited = z.object({ updated: z.array(Skill), skipped: z.array(Skill) }).meta({ id: "SkillUpdateUnedited" });
+/**
+ * What "update all unedited" did: the skills it updated, the skills with an update that it left alone because
+ * somebody changed them, and the skills whose update failed, each with the reason.
+ */
+export const SkillUpdateUnedited = z
+  .object({ updated: z.array(Skill), skipped: z.array(Skill), failed: z.array(z.object({ skill: Skill, reason: z.string() })) })
+  .meta({ id: "SkillUpdateUnedited" });
 export type SkillUpdateUnedited = z.infer<typeof SkillUpdateUnedited>;
 
 /** The skill with its current files, which is what the studio edits. */

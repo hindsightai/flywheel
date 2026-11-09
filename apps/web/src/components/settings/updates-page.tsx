@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
+import type { InstanceInfo } from "@hindsight-os/shared";
 import { Badge, Button, SectionLabel } from "@hindsight-os/ui";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
@@ -23,11 +24,22 @@ const UPDATE_COMMAND = "hindsight-os update";
 export function UpdatesPage() {
   const tn = useTranslations("nav");
   const t = useTranslations("updates");
-  const info = useInstanceInfo().data;
+  const query = useInstanceInfo();
+  const info = query.data;
 
   return (
     <PageContainer>
       <PageHeader title={tn("updates")} />
+      {query.isPending ? (
+        <p aria-busy="true" className="text-[13px] text-muted-foreground">
+          {t("loading")}
+        </p>
+      ) : null}
+      {query.isError ? (
+        <p role="alert" className="text-[13px] text-destructive">
+          {t("loadFailed")}
+        </p>
+      ) : null}
       {info ? (
         <section className="flex max-w-[640px] flex-col gap-4 text-[13px] text-foreground">
           {info.version === "development" ? (
@@ -47,8 +59,9 @@ export function UpdatesPage() {
 
 function NewVersion({ current, next, notes }: { current: string; next: string; notes: readonly string[] }) {
   const t = useTranslations("updates");
+  // A page on a plain HTTP address has no clipboard, so the copy fails with the same sentence as a refusal.
   const copy = () =>
-    navigator.clipboard.writeText(UPDATE_COMMAND).then(
+    (navigator.clipboard?.writeText(UPDATE_COMMAND) ?? Promise.reject(new Error("no clipboard"))).then(
       () => toast.success(t("copied")),
       () => toast.error(t("copyFailed")),
     );
@@ -59,8 +72,8 @@ function NewVersion({ current, next, notes }: { current: string; next: string; n
         <SectionLabel as="h3">{t("whatChanges")}</SectionLabel>
         {notes.length > 0 ? (
           <ul className="flex list-disc flex-col gap-1 pl-5">
-            {notes.map((note) => (
-              <li key={note}>{note}</li>
+            {notes.map((note, index) => (
+              <li key={index}>{note}</li>
             ))}
           </ul>
         ) : (
@@ -82,8 +95,9 @@ function NewVersion({ current, next, notes }: { current: string; next: string; n
 }
 
 /** No new version: when the last check answered, or that it failed, or that none has run. */
-function CheckState({ check }: { check: { checkedAt: string | null; failedAt: string | null } | null }) {
+function CheckState({ check }: { check: InstanceInfo["releaseCheck"] }) {
   const t = useTranslations("updates");
+  if (check?.failedAt && check.problem === "no-access") return <p className="text-muted-foreground">{t("noAccess")}</p>;
   if (check?.failedAt) return <p className="text-muted-foreground">{t("checkFailed", { time: formatDateTime(check.failedAt) })}</p>;
   if (check?.checkedAt) return <p className="text-muted-foreground">{t("newest", { time: formatDateTime(check.checkedAt) })}</p>;
   return <p className="text-muted-foreground">{t("notChecked")}</p>;
@@ -105,13 +119,20 @@ function SkillUpdates() {
   const unedited = behind.filter((skill) => !skill.edited).length;
   const run = () =>
     updateAll.mutate(undefined, {
-      onSuccess: (result) => setDone([t("updatedCount", { count: result.updated.length }), ...(result.skipped.length > 0 ? [t("keptCount", { count: result.skipped.length })] : [])].join(" ")),
+      onSuccess: (result) =>
+        setDone(
+          [
+            t("updatedCount", { count: result.updated.length }),
+            ...(result.skipped.length > 0 ? [t("keptCount", { count: result.skipped.length })] : []),
+            ...(result.failed.length > 0 ? [t("failedCount", { count: result.failed.length, names: result.failed.map((entry) => entry.skill.slug).join(", ") })] : []),
+          ].join(" "),
+        ),
     });
   if (behind.length === 0 && done === null) return null;
   return (
     <section aria-labelledby="updates-skills" className="flex max-w-[640px] flex-col gap-3 text-[13px] text-foreground">
       <SectionLabel id="updates-skills">{t("heading")}</SectionLabel>
-      {behind.length > 0 ? <p>{t("summary", { total: behind.length, unedited })}</p> : null}
+      {behind.length > 0 ? <p>{behind.length === 1 ? t("summaryOne", { unedited }) : t("summary", { total: behind.length, unedited })}</p> : null}
       <p className="text-[12px] text-muted-foreground">{t("detail")}</p>
       {behind.length > 0 ? (
         <ul className="flex flex-col divide-y divide-border rounded-md border border-border bg-card">

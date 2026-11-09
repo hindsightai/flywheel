@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { instanceSettings } from "@hindsight-os/db";
 import { afterAll, describe, expect, it } from "vitest";
 import { loadConfig, type Config } from "../config";
+import { asAgent, createCompany, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 const contexts: TestContext[] = [];
@@ -64,7 +65,7 @@ describe("the update state", () => {
     const ctx = await context({ version: "0.2.1", releaseFile: releaseFile("newer.json", check) });
     const body = await info(ctx);
     expect(body.update).toEqual({ available: "0.3.0", notes: ["One change."], checkedAt: "2026-11-12T10:00:00.000Z" });
-    expect(body.releaseCheck).toEqual({ checkedAt: "2026-11-12T10:00:00.000Z", failedAt: null });
+    expect(body.releaseCheck).toEqual({ checkedAt: "2026-11-12T10:00:00.000Z", failedAt: null, problem: null });
   });
 
   it("says no update when the file is missing, unreadable, or names no newer version", async () => {
@@ -77,9 +78,36 @@ describe("the update state", () => {
     expect((await info(none)).releaseCheck).toBeNull();
   });
 
-  it("says when the last check failed", async () => {
-    const ctx = await context({ version: "0.2.1", releaseFile: releaseFile("failed.json", { ...check, latest: null, notes: null, checkFailedAt: "2026-11-13T10:00:00.000Z" }) });
-    expect((await info(ctx)).releaseCheck).toEqual({ checkedAt: "2026-11-12T10:00:00.000Z", failedAt: "2026-11-13T10:00:00.000Z" });
+  it("says when the last check failed, and why", async () => {
+    const ctx = await context({ version: "0.2.1", releaseFile: releaseFile("failed.json", { ...check, latest: null, notes: null, checkFailedAt: "2026-11-13T10:00:00.000Z", checkProblem: "no-access" }) });
+    expect((await info(ctx)).releaseCheck).toEqual({ checkedAt: "2026-11-12T10:00:00.000Z", failedAt: "2026-11-13T10:00:00.000Z", problem: "no-access" });
+    const odd = await context({ version: "0.2.1", releaseFile: releaseFile("odd.json", { ...check, checkFailedAt: "2026-11-13T10:00:00.000Z", checkProblem: "something else" }) });
+    expect((await info(odd)).releaseCheck?.problem).toBeNull();
+  });
+
+  it("answers with no update state when it cannot be read, so the health check still passes", async () => {
+    const ctx = await context({ version: "0.2.1" });
+    const versionState = ctx.services.instance.versionState;
+    ctx.services.instance.versionState = async () => {
+      throw new Error("the database went away");
+    };
+    try {
+      const res = await ctx.request("GET", "/api/v1/instance");
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ version: "0.2.1", update: null, updated: null, releaseCheck: null });
+    } finally {
+      ctx.services.instance.versionState = versionState;
+    }
+  });
+
+  // The agent surface refuses an agent key on an operator route before the route runs: 403 operator_only.
+  it("refuses an agent key on the acknowledge route", async () => {
+    const ctx = await context({ version: "0.3.0" });
+    const company = await createCompany(ctx);
+    const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { apiKey: { token: string } };
+    const res = await ctx.request("POST", "/api/v1/instance/acknowledge-version", undefined, asAgent(agent.apiKey.token));
+    expect(res.status).toBe(403);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("operator_only");
   });
 
   it("a development server never names an update", async () => {

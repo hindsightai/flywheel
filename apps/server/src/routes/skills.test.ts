@@ -24,8 +24,13 @@ const SHIPPED: CatalogSkill[] = [
 /** What a test can swap in to prove an update is noticed: the same skill, one version on. */
 let catalogVersion = "2";
 let principlesVersion = "1";
+/** When true, the shipped operating-principles has a SKILL.md with no frontmatter, so its update fails. */
+let principlesBroken = false;
 const bump = (entry: CatalogSkill, version: string): CatalogSkill => ({ ...entry, frontmatter: { ...entry.frontmatter, version }, files: entry.files.map((file) => (file.path === "SKILL.md" ? { ...file, body: file.body.replace(/version: \d+/, `version: ${version}`) } : file)) });
-const catalog = () => SHIPPED.map((entry) => (entry.slug === "review-protocol" ? bump(entry, catalogVersion) : entry.slug === "operating-principles" ? bump(entry, principlesVersion) : entry));
+const catalog = () => SHIPPED.map((entry) => (entry.slug === "review-protocol" ? bump(entry, catalogVersion) : entry.slug === "operating-principles" ? broken(bump(entry, principlesVersion)) : entry));
+function broken(entry: CatalogSkill): CatalogSkill {
+  return principlesBroken ? { ...entry, files: [{ path: "SKILL.md", body: "No frontmatter here." }] } : entry;
+}
 
 /** A git that "clones" by writing a skills directory into the checkout. The secret it was handed is recorded, never used. */
 function fakeGit(rootDir: string) {
@@ -69,6 +74,7 @@ beforeEach(async () => {
   await ctx.reset();
   catalogVersion = "2";
   principlesVersion = "1";
+  principlesBroken = false;
   gitCalls.length = 0;
   companyId = (await createCompany(ctx)).id;
 });
@@ -311,7 +317,51 @@ describe("a skill changed here", () => {
 
   it("update-unedited does nothing when no skill has an update", async () => {
     await json<SkillDetail>("POST", "/skills/install", { slug: "review-protocol" });
-    expect(await json("POST", "/skills/update-unedited")).toEqual({ updated: [], skipped: [] });
+    expect(await json("POST", "/skills/update-unedited")).toEqual({ updated: [], skipped: [], failed: [] });
+  });
+
+  it("update-unedited reports a skill whose update fails, and still updates the others", async () => {
+    const review = await json<SkillDetail>("POST", "/skills/install", { slug: "review-protocol" });
+    catalogVersion = "3";
+    principlesVersion = "2";
+    principlesBroken = true;
+    const body = await json<{ updated: Skill[]; skipped: Skill[]; failed: { skill: Skill; reason: string }[] }>("POST", "/skills/update-unedited");
+    expect(body.updated.map((skill) => skill.slug)).toEqual(["review-protocol"]);
+    expect(body.failed.map((entry) => entry.skill.slug)).toEqual(["operating-principles"]);
+    expect(body.failed[0]?.reason).toMatch(/frontmatter/i);
+    expect((await json<SkillDetail>("GET", `/skills/${review.id}`)).declaredVersion).toBe("3");
+  });
+
+  it("update-unedited skips a skill that somebody edited after it read the list", async () => {
+    const review = await json<SkillDetail>("POST", "/skills/install", { slug: "review-protocol" });
+    catalogVersion = "3";
+    const service = ctx.services.skills;
+    const list = service.list;
+    // The edit lands after the list is read and before the install runs.
+    service.list = async (...args: Parameters<typeof list>) => {
+      const read = await list(...args);
+      await service.write(companyId, review.id, { files: [{ path: "SKILL.md", body: skillMd("review-protocol", "# Late edit", "version: 2\nrequires: [operating-principles]\n") }] }, { kind: "user", id: ctx.operator.id });
+      return read;
+    };
+    try {
+      const body = await json<{ updated: Skill[]; skipped: Skill[]; failed: unknown[] }>("POST", "/skills/update-unedited");
+      expect(body.updated).toEqual([]);
+      expect(body.skipped.map((skill) => skill.slug)).toEqual(["review-protocol"]);
+      expect(body.skipped[0]?.edited).toBe(true);
+    } finally {
+      service.list = list;
+    }
+    expect((await json<SkillDetail>("GET", `/skills/${review.id}`)).files[0]?.body).toContain("# Late edit");
+  });
+
+  it("refuses a summary that only an install or an update may write", async () => {
+    const mine = await write("house-style");
+    for (const summary of ["Installed from catalog", "  updated from SOURCE ", "Updated from catalog"]) {
+      const res = await ctx.request("PUT", `${base()}/skills/${mine.id}`, { files: [{ path: "SKILL.md", body: skillMd("house-style") }], summary });
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as { error: { message: string } }).error.message).toBe("Only an install or an update can use this summary. Write another summary.");
+    }
+    expect((await ctx.request("POST", `${base()}/skills`, { files: [{ path: "SKILL.md", body: skillMd("other-style") }], summary: "Installed from source" })).status).toBe(400);
   });
 });
 

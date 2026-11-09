@@ -20,6 +20,7 @@ import { requireInstanceAdmin, type CapabilityDeps } from "../auth/capabilities"
 import { requireUser, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { createInstanceService } from "../services/instance";
+import type { Logger } from "../log";
 import { errorResponse } from "./responses";
 
 export interface InstanceRouteDeps {
@@ -30,6 +31,7 @@ export interface InstanceRouteDeps {
   provides: SlotProvides;
   /** The version of the package that runs. */
   version: string;
+  log: Logger;
 }
 
 const tags = ["Instance"];
@@ -63,7 +65,12 @@ export function instanceRoutes(deps: InstanceRouteDeps) {
   // Any person may read it: the web asks before it draws the shell, to know which screens to show.
   app.openapi(r.info, async (c) => {
     await requireUser(deps.principal, c);
-    return c.json({ provides: deps.provides, version: deps.version, ...(await instance.versionState()) }, 200);
+    // The CLI's health check reads this route. A fault in the update state must not fail it.
+    const versions = await instance.versionState().catch((err: unknown) => {
+      deps.log.warn("could not read the update state", { error: err instanceof Error ? err.message : String(err) });
+      return { update: null, updated: null, releaseCheck: null };
+    });
+    return c.json({ provides: deps.provides, version: deps.version, ...versions }, 200);
   });
 
   // Any person may close the news of a new version. The news is for the instance, so it closes for everyone.

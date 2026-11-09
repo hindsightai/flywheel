@@ -189,9 +189,11 @@ export function childEnv(
   };
   const merged: Record<string, string> = { ...fromConfig, ...readEnvFile(paths.envFile) };
   for (const [k, v] of Object.entries(processEnv)) if (v !== undefined) merged[k] = v;
-  // The release notes of the running version are in the package.json of the built package. The workspace has none.
+  // The release notes of the running version are in the package.json of the built package. The workspace has none,
+  // and it runs no release check.
   if (options.workspace) {
     delete merged.HOS_VERSION;
+    delete merged.HOS_RELEASE_FILE;
     delete merged.HOS_RELEASE_NOTES_FILE;
   } else {
     merged.HOS_VERSION = VERSION;

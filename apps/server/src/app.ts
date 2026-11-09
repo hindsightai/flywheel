@@ -879,7 +879,7 @@ export function createApp({ config, deps, services = createServices({ config, de
 
   app.route("/", healthRoutes(config, deps));
   app.route("/", setupPageRoutes(config));
-  app.route("/", instanceRoutes({ db: deps.db, instance, principal, provides, version: config.version }));
+  app.route("/", instanceRoutes({ db: deps.db, instance, principal, provides, version: config.version, log: deps.log }));
   app.route("/", meRoutes({ db: deps.db, principal, tenancy: slots.TENANCY }));
   app.route("/", harnessRoutes({ harnesses, claudeLogin, secrets }));
   app.route("/", companyRoutes({ companies, principal }));

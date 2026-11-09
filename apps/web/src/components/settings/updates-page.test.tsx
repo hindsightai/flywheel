@@ -1,9 +1,10 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 import { skill } from "@/components/skills/test-fixtures";
 import { api, company, ids } from "@/test/fixtures";
 import { anUpdate, instanceRoute } from "@/test/instance-fixtures";
-import { mockFetch } from "@/test/mock-fetch";
+import { apiError, mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { UpdatesPage } from "./updates-page";
 
@@ -35,7 +36,7 @@ describe("UpdatesPage", () => {
   });
 
   it("says when the last check failed", async () => {
-    mockFetch([instanceRoute({ releaseCheck: { checkedAt: "2026-11-12T10:00:00.000Z", failedAt: "2026-11-13T10:00:00.000Z" } })]);
+    mockFetch([instanceRoute({ releaseCheck: { checkedAt: "2026-11-12T10:00:00.000Z", failedAt: "2026-11-13T10:00:00.000Z", problem: "unreachable" } })]);
     show();
     expect(await screen.findByText("The last check for a new version failed on Nov 13, 2026, 10:00 AM. Hindsight OS tries again in 24 hours.")).toBeInTheDocument();
     expect(screen.queryByText(/This is the newest version/)).toBeNull();
@@ -75,7 +76,7 @@ describe("UpdatesPage", () => {
     const calls = mockFetch([
       instanceRoute(),
       skillsRoute([skill({ updateAvailable: true }), skill({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f02", slug: "operating-principles", updateAvailable: true, edited: true })]),
-      { method: "POST", path: `${base}/skills/update-unedited`, status: 200, body: { updated: [skill()], skipped: [skill({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f02", slug: "operating-principles", updateAvailable: true, edited: true })] } },
+      { method: "POST", path: `${base}/skills/update-unedited`, status: 200, body: { updated: [skill()], skipped: [skill({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f02", slug: "operating-principles", updateAvailable: true, edited: true })], failed: [] } },
     ]);
     show();
     await userEvent.click(await screen.findByRole("button", { name: "Update all unedited" }));
@@ -89,5 +90,49 @@ describe("UpdatesPage", () => {
     await screen.findByText("You run Hindsight OS 0.2.1.");
     await waitFor(() => expect(calls.some((call) => call.url === `${base}/skills`)).toBe(true));
     expect(screen.queryByRole("region", { name: "Skills" })).toBeNull();
+  });
+
+  it("says it is reading while the version loads", () => {
+    global.fetch = jest.fn(() => new Promise<Response>(() => {})) as unknown as typeof fetch;
+    show();
+    expect(screen.getByText("Reading the version of this server.")).toBeInTheDocument();
+  });
+
+  it("says when it could not read the version", async () => {
+    mockFetch([{ path: api("/instance"), status: 500, body: apiError("internal", "boom") }]);
+    show();
+    expect(await screen.findByText("Could not read the version of this server.")).toBeInTheDocument();
+  });
+
+  it("names the token when the registry refused this machine", async () => {
+    mockFetch([instanceRoute({ releaseCheck: { checkedAt: null, failedAt: "2026-11-13T10:00:00.000Z", problem: "no-access" } })]);
+    show();
+    expect(await screen.findByText("The package registry refused this machine. Add a GitHub token with read:packages to ~/.npmrc on the machine that runs Hindsight OS.")).toBeInTheDocument();
+  });
+
+  it("says the copy failed when the browser has no clipboard", async () => {
+    mockFetch([instanceRoute({ update: anUpdate })]);
+    Object.assign(navigator, { clipboard: undefined });
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: "Copy" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("The browser did not allow the copy. Select the command and copy it."));
+  });
+
+  it("says how many skill updates failed", async () => {
+    const other = skill({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f02", slug: "operating-principles", updateAvailable: true });
+    mockFetch([
+      instanceRoute(),
+      skillsRoute([skill({ updateAvailable: true }), other]),
+      { method: "POST", path: `${base}/skills/update-unedited`, status: 200, body: { updated: [skill()], skipped: [], failed: [{ skill: other, reason: "SKILL.md has no frontmatter" }] } },
+    ]);
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: "Update all unedited" }));
+    expect(await screen.findByText("Updated 1 skill. 1 skill could not be updated: operating-principles.")).toBeInTheDocument();
+  });
+
+  it("says a single skill with an update was changed here", async () => {
+    mockFetch([instanceRoute(), skillsRoute([skill({ updateAvailable: true, edited: true })])]);
+    show();
+    expect(await screen.findByText("1 skill has an update. It was changed here.")).toBeInTheDocument();
   });
 });

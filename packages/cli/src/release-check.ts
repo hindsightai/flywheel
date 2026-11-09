@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { InstanceConfig } from "./config";
 import type { Exec } from "./exec";
 import type { InstancePaths } from "./home";
-import { checkChannel, notesOf, type Channel } from "./registry";
+import { checkChannel, notesOf, type Channel, type CheckProblem } from "./registry";
 import { compareVersions, VERSION } from "./version";
 
 /**
@@ -18,6 +18,8 @@ export interface ReleaseCheck {
   latest: string | null;
   notes: string[] | null;
   checkFailedAt?: string;
+  /** Why the last check failed. `no-access`: the registry refused this machine's token, or it has none. */
+  checkProblem?: CheckProblem;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -62,7 +64,7 @@ export async function checkForRelease(
   let answer: ReleaseCheck;
   if (check.version === null) {
     const previous = readReleaseFile(paths);
-    answer = { ...(previous ?? { checkedAt: null, channel, current, latest: null, notes: null }), checkFailedAt: now };
+    answer = { ...(previous ?? { checkedAt: null, channel, current, latest: null, notes: null }), checkFailedAt: now, checkProblem: check.problem };
   } else if (newer(check.version, current)) {
     answer = { checkedAt: now, channel, current, latest: check.version, notes: (await notesOf(exec, check.version)) ?? [] };
   } else {
@@ -80,11 +82,15 @@ export async function checkForRelease(
  * continues. Returns a function that stops the schedule.
  */
 export function scheduleReleaseChecks(
-  check: () => Promise<unknown>,
+  check: () => unknown,
   options: { firstDelayMs?: number; intervalMs?: number; onError?: (err: unknown) => void } = {},
 ): () => void {
+  // The check runs inside a promise, so an error it throws before it returns one also reaches `onError`. A throw in a
+  // timer callback would end the supervisor.
   const run = () => {
-    void check().catch((err: unknown) => options.onError?.(err));
+    void Promise.resolve()
+      .then(check)
+      .catch((err: unknown) => options.onError?.(err));
   };
   let interval: ReturnType<typeof setInterval> | null = null;
   const first = setTimeout(() => {

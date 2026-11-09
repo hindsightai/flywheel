@@ -9,6 +9,12 @@ import { checkForRelease, readReleaseFile, releaseFile, scheduleReleaseChecks } 
 const { home, cleanup } = tempHome();
 after(cleanup);
 
+/** Moves the fake clock, then lets the check that the timer started run. */
+async function tick(ms: number): Promise<void> {
+  mock.timers.tick(ms);
+  await new Promise((resolve) => setImmediate(resolve));
+}
+
 const NOW = new Date("2026-11-12T10:00:00.000Z");
 const LATER = new Date("2026-11-13T10:00:00.000Z");
 
@@ -69,6 +75,7 @@ test("a failed check keeps the previous answer and records when it failed", asyn
     latest: "0.3.0",
     notes: ["One change."],
     checkFailedAt: LATER.toISOString(),
+    checkProblem: "unreachable",
   });
   // The next good check clears the failure.
   await checkForRelease(paths, defaultConfig("failed"), ok, { current: "0.2.1", now: () => LATER });
@@ -78,7 +85,7 @@ test("a failed check keeps the previous answer and records when it failed", asyn
 test("a failed first check writes a file that says only that it failed", async () => {
   const paths = instance("first-failed");
   await checkForRelease(paths, defaultConfig("first-failed"), fakeExec({}), { current: "0.2.1", now: () => NOW });
-  assert.deepEqual(readReleaseFile(paths), { checkedAt: null, channel: "latest", current: "0.2.1", latest: null, notes: null, checkFailedAt: NOW.toISOString() });
+  assert.deepEqual(readReleaseFile(paths), { checkedAt: null, channel: "latest", current: "0.2.1", latest: null, notes: null, checkFailedAt: NOW.toISOString(), checkProblem: "unreachable" });
 });
 
 test("readReleaseFile returns null for a missing or unreadable file", () => {
@@ -95,18 +102,18 @@ test("the supervisor checks 1 minute after start and then every 24 hours", async
     const stop = scheduleReleaseChecks(async () => {
       checks += 1;
     });
-    mock.timers.tick(59_000);
+    await tick(59_000);
     assert.equal(checks, 0);
-    mock.timers.tick(1_000);
+    await tick(1_000);
     assert.equal(checks, 1);
-    mock.timers.tick(24 * 60 * 60 * 1000 - 1);
+    await tick(24 * 60 * 60 * 1000 - 1);
     assert.equal(checks, 1);
-    mock.timers.tick(1);
+    await tick(1);
     assert.equal(checks, 2);
-    mock.timers.tick(24 * 60 * 60 * 1000);
+    await tick(24 * 60 * 60 * 1000);
     assert.equal(checks, 3);
     stop();
-    mock.timers.tick(48 * 60 * 60 * 1000);
+    await tick(48 * 60 * 60 * 1000);
     assert.equal(checks, 3, "a stopped schedule runs no more checks");
   } finally {
     mock.timers.reset();
@@ -137,6 +144,43 @@ test("a check that throws does not stop the schedule", async () => {
   }
 });
 
+test("a check that throws before it returns a promise does not stop the schedule", async () => {
+  mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  try {
+    const errors: string[] = [];
+    let checks = 0;
+    const stop = scheduleReleaseChecks(
+      () => {
+        checks += 1;
+        throw new Error("config.json is not JSON");
+      },
+      { onError: (err) => errors.push(err instanceof Error ? err.message : String(err)) },
+    );
+    assert.doesNotThrow(() => mock.timers.tick(60_000));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.doesNotThrow(() => mock.timers.tick(24 * 60 * 60 * 1000));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(checks, 2);
+    assert.deepEqual(errors, ["config.json is not JSON", "config.json is not JSON"]);
+    stop();
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("a failed check records why it failed, and a good check clears it", async () => {
+  const paths = instance("problem");
+  const denied = fakeExec({ "npm view @vectorize-io/hindsight-os dist-tags.latest": { code: 1, stderr: "npm error code E404\nnpm error 404 Not Found" } });
+  await checkForRelease(paths, defaultConfig("problem"), denied, { current: "0.2.1", now: () => NOW });
+  assert.equal(readReleaseFile(paths)?.checkProblem, "no-access");
+  await checkForRelease(paths, defaultConfig("problem"), fakeExec({}), { current: "0.2.1", now: () => LATER });
+  assert.equal(readReleaseFile(paths)?.checkProblem, "unreachable");
+  const ok = fakeExec({ "npm view @vectorize-io/hindsight-os dist-tags.latest": { stdout: "0.2.1\n" } });
+  await checkForRelease(paths, defaultConfig("problem"), ok, { current: "0.2.1", now: () => LATER });
+  assert.equal(readReleaseFile(paths)?.checkProblem, undefined);
+  assert.equal(readReleaseFile(paths)?.checkFailedAt, undefined);
+});
+
 test("childEnv names the release file and the notes of the running package", () => {
   const paths = instance("env");
   const env = childEnv(paths, defaultConfig("env"), {});
@@ -145,4 +189,5 @@ test("childEnv names the release file and the notes of the running package", () 
   assert.ok(existsSync(env.HOS_RELEASE_NOTES_FILE!));
   const workspace = childEnv(paths, defaultConfig("env"), {}, { workspace: true });
   assert.equal(workspace.HOS_RELEASE_NOTES_FILE, undefined, "the workspace has no release notes");
+  assert.equal(workspace.HOS_RELEASE_FILE, undefined, "the workspace runs no release check");
 });

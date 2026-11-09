@@ -14,7 +14,9 @@ describe("UpdatedBanner", () => {
     renderWithProviders(<UpdatedBanner />);
     expect(await screen.findByText("Hindsight OS is now 0.3.0")).toBeInTheDocument();
     await userEvent.setup().click(screen.getByRole("button", { name: "What changed" }));
-    expect(await screen.findByRole("dialog")).toHaveTextContent("Agents retry a failed run once.");
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("Agents retry a failed run once.");
+    expect(dialog).toHaveAccessibleDescription("These are the release notes of 0.3.0.");
   });
 
   it("shows nothing when no version just arrived", async () => {

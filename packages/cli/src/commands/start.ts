@@ -190,7 +190,7 @@ export async function runStart(options: StartOptions, deps: { paths?: InstancePa
     say(`ready: ${pc.cyan(shownUrl(config))}`);
     // The built package asks the registry for a new version once a day. The workspace has no release to compare.
     if (!fromWorkspace) {
-      stopReleaseChecks = scheduleReleaseChecks(() => checkForRelease(paths, readConfig(paths) ?? config, realExec), {
+      stopReleaseChecks = scheduleReleaseChecks(async () => checkForRelease(paths, readConfig(paths) ?? config, realExec), {
         onError: (err) => note(`could not check for a new version: ${err instanceof Error ? err.message : String(err)}`),
       });
     }

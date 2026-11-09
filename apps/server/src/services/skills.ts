@@ -44,7 +44,7 @@ import { FrontmatterError, parseSkillMarkdown, readSkillsRoot, shippedSkills, so
 import { join } from "node:path";
 import type { RequestActor } from "../auth/current-actor";
 import { isUniqueViolation } from "../db/errors";
-import { ConflictError, NotFoundError, ValidationError } from "../errors";
+import { ConflictError, DomainError, NotFoundError, ValidationError } from "../errors";
 import { findCompanyById } from "../repos/companies";
 import type { Logger } from "../log";
 import type { SkillGit } from "./skill-git";
@@ -109,6 +109,20 @@ export function checkFiles(files: SkillFile[]): { slug: string; name: string; de
  * newer than the last of these, so a skill installed before `edited` existed counts correctly too.
  */
 const UPSTREAM_SUMMARIES = ["Installed from catalog", "Updated from catalog", "Installed from source", "Updated from source"];
+
+/**
+ * A summary that a person or an agent sends. An upstream summary would make an edit look like an install, so
+ * `edited` would be false and "update all unedited" would overwrite the edit.
+ */
+function checkSummary(summary: string | undefined): void {
+  const said = summary?.trim().toLowerCase();
+  if (said && UPSTREAM_SUMMARIES.some((reserved) => reserved.toLowerCase() === said)) {
+    throw new ValidationError("Only an install or an update can use this summary. Write another summary.", { field: "summary" });
+  }
+}
+
+/** Thrown inside an update's transaction when a person or an agent edited the skill after the caller looked. */
+class EditedMeanwhile extends Error {}
 
 export function createSkillService(deps: SkillServiceDeps) {
   const { db, log } = deps;
@@ -256,11 +270,25 @@ export function createSkillService(deps: SkillServiceDeps) {
   }
 
   /** Install or update from a catalog entry: a new version on an existing row, or a new row. */
-  async function installEntry(companyId: string, entry: CatalogSkill, origin: "catalog" | "source", sourceId: string | null, actor: RequestActor | null): Promise<string> {
+  /** True when the current version is newer than the last one an install or an update wrote. */
+  async function editedNow(tx: Executor, skillId: string): Promise<boolean> {
+    // The lock holds off a write until this update commits. A write that came first is seen here.
+    const [row] = await tx.select({ currentVersionId: skills.currentVersionId }).from(skills).where(eq(skills.id, skillId)).for("update");
+    if (!row?.currentVersionId) return false;
+    const [current] = await tx.select({ n: skillVersions.versionNumber }).from(skillVersions).where(eq(skillVersions.id, row.currentVersionId)).limit(1);
+    const [upstream] = await tx
+      .select({ n: sql<number | null>`max(${skillVersions.versionNumber})::int` })
+      .from(skillVersions)
+      .where(and(eq(skillVersions.skillId, skillId), inArray(skillVersions.summary, UPSTREAM_SUMMARIES)));
+    return (current?.n ?? 0) > Number(upstream?.n ?? 0);
+  }
+
+  async function installEntry(companyId: string, entry: CatalogSkill, origin: "catalog" | "source", sourceId: string | null, actor: RequestActor | null, options: { onlyIfUnedited?: boolean } = {}): Promise<string> {
     const meta = checkFiles(entry.files);
     const [existing] = await db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.slug, entry.slug))).limit(1);
     if (existing && existing.origin === "authored") throw new ConflictError(`You already have a skill called ${entry.slug} that you wrote yourself`, { field: "slug" });
     return db.transaction(async (tx) => {
+      if (existing && options.onlyIfUnedited && (await editedNow(tx, existing.id))) throw new EditedMeanwhile();
       const skillId = existing?.id ?? newId();
       if (!existing) {
         await tx.insert(skills).values({ id: skillId, companyId, slug: entry.slug, name: meta.name, description: meta.description, origin, originRef: entry.slug, sourceId, tags: meta.tags, license: meta.license, createdByKind: actor?.kind ?? null, createdById: actor?.id ?? null });
@@ -393,6 +421,7 @@ export function createSkillService(deps: SkillServiceDeps) {
     /** Written here. The slug is the frontmatter's name, and there is no field beside it to disagree with. */
     async create(companyId: string, input: SkillWrite, actor: RequestActor | null): Promise<SkillDetail> {
       await requireCompany(companyId);
+      checkSummary(input.summary);
       const meta = checkFiles(input.files);
       const id = newId();
       try {
@@ -416,6 +445,7 @@ export function createSkillService(deps: SkillServiceDeps) {
      */
     async write(companyId: string, skillId: string, input: SkillWrite, actor: RequestActor | null): Promise<SkillDetail> {
       const row = await loadRow(companyId, skillId);
+      checkSummary(input.summary);
       const meta = checkFiles(input.files);
       if (meta.slug !== row.slug) throw new ValidationError(`The frontmatter names this skill ${meta.slug}; it is ${row.slug}. Rename it first.`, { field: "SKILL.md.name" });
       await db.transaction((tx) => writeVersion(tx, companyId, skillId, input.files, meta, input.summary ?? null, actor));
@@ -686,12 +716,12 @@ export function createSkillService(deps: SkillServiceDeps) {
     },
 
     /** Bring an installed catalog or source skill up to what upstream has now. Agents keep it; the files change. */
-    async installUpdate(companyId: string, skillId: string, actor: RequestActor | null): Promise<SkillDetail> {
+    async installUpdate(companyId: string, skillId: string, actor: RequestActor | null, options: { onlyIfUnedited?: boolean } = {}): Promise<SkillDetail> {
       const row = await loadRow(companyId, skillId);
       if (row.origin === "authored") throw new ConflictError("A skill written here has nothing upstream to update from", { field: "skillId" });
       const upstream = row.sourceId ? (await sourceSkills(await loadSource(companyId, row.sourceId))).find((candidate) => candidate.slug === (row.originRef ?? row.slug)) : catalog().find((candidate) => candidate.slug === (row.originRef ?? row.slug));
       if (!upstream) throw new NotFoundError("The skill this came from is no longer offered", { skillId });
-      await installEntry(companyId, upstream, row.origin as "catalog" | "source", row.sourceId, actor);
+      await installEntry(companyId, upstream, row.origin as "catalog" | "source", row.sourceId, actor, options);
       return service.get(companyId, skillId, actor?.kind === "user" ? actor.id : null);
     },
 
@@ -699,15 +729,27 @@ export function createSkillService(deps: SkillServiceDeps) {
      * Updates each skill with an update that nobody changed here. A skill a person or an agent changed keeps its
      * files, and the person updates it alone, from its own page.
      */
-    async updateUnedited(companyId: string, actor: RequestActor | null): Promise<{ updated: Skill[]; skipped: Skill[] }> {
+    async updateUnedited(companyId: string, actor: RequestActor | null): Promise<{ updated: Skill[]; skipped: Skill[]; failed: { skill: Skill; reason: string }[] }> {
       const userId = actor?.kind === "user" ? actor.id : null;
       const behind = (await service.list(companyId, userId)).filter((skill) => skill.updateAvailable);
       const updated: Skill[] = [];
+      const skipped: Skill[] = behind.filter((skill) => skill.edited);
+      const failed: { skill: Skill; reason: string }[] = [];
+      // One skill that fails does not stop the others. Each one says why it failed.
       for (const skill of behind.filter((candidate) => !candidate.edited)) {
-        await service.installUpdate(companyId, skill.id, actor);
-        updated.push(await one(companyId, skill.id, userId));
+        try {
+          await service.installUpdate(companyId, skill.id, actor, { onlyIfUnedited: true });
+          updated.push(await one(companyId, skill.id, userId));
+        } catch (err) {
+          if (err instanceof EditedMeanwhile) {
+            skipped.push(await one(companyId, skill.id, userId));
+            continue;
+          }
+          if (!(err instanceof DomainError)) log.warn("a skill update failed", { skillId: skill.id, error: err instanceof Error ? err.message : String(err) });
+          failed.push({ skill, reason: err instanceof DomainError ? err.message : "The update failed. The server log has the cause." });
+        }
       }
-      return { updated, skipped: behind.filter((skill) => skill.edited) };
+      return { updated, skipped, failed };
     },
 
     // ---- sources ----

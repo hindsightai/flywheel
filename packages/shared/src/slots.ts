@@ -183,7 +183,14 @@ export const InstanceInfo = z
     /** The version that started since the person last closed the news, with its notes. Null when there is none. */
     updated: z.object({ version: z.string(), notes: z.array(z.string()) }).nullable(),
     /** When the daily check last answered, and when it last failed. Null when no check ran on this instance. */
-    releaseCheck: z.object({ checkedAt: z.string().nullable(), failedAt: z.string().nullable() }).nullable(),
+    releaseCheck: z
+      .object({
+        checkedAt: z.string().nullable(),
+        failedAt: z.string().nullable(),
+        /** Why the last check failed. `no-access`: the registry refused this machine's token, or it has none. */
+        problem: z.enum(["no-access", "unreachable"]).nullable(),
+      })
+      .nullable(),
   })
   .meta({ id: "InstanceInfo" });
 export type InstanceInfo = z.infer<typeof InstanceInfo>;

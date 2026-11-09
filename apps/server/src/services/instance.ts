@@ -138,7 +138,8 @@ export function createInstanceService(deps: InstanceServiceDeps) {
       const latest = stringOrNull(check?.latest);
       const checkedAt = stringOrNull(check?.checkedAt);
       const update = latest && checkedAt && isNewerVersion(latest, version) ? { available: latest, notes: strings(check?.notes), checkedAt } : null;
-      const releaseCheck = check ? { checkedAt, failedAt: stringOrNull(check.checkFailedAt) } : null;
+      const problem: "no-access" | "unreachable" | null = check?.checkProblem === "no-access" ? "no-access" : check?.checkProblem === "unreachable" ? "unreachable" : null;
+      const releaseCheck = check ? { checkedAt, failedAt: stringOrNull(check.checkFailedAt), problem } : null;
       const { acknowledgedVersion } = await row();
       const updated =
         acknowledgedVersion && isNewerVersion(version, acknowledgedVersion) ? { version, notes: strings((await readJson(deps.releaseNotesFile))?.releaseNotes) } : null;

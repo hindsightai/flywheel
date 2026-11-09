@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { AnnouncementBanner, Dialog, DialogContent, DialogHeader, DialogTitle } from "@hindsight-os/ui";
+import { AnnouncementBanner, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@hindsight-os/ui";
 import { useAcknowledgeVersion, useInstanceInfo } from "@/lib/api/instance";
 
 /**
@@ -26,11 +26,12 @@ export function UpdatedBanner() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{t("dialogTitle", { version: updated.version })}</DialogTitle>
+            <DialogDescription>{t("dialogDescription", { version: updated.version })}</DialogDescription>
           </DialogHeader>
           {updated.notes.length > 0 ? (
             <ul className="flex list-disc flex-col gap-1 pl-5 text-[13px] text-foreground">
-              {updated.notes.map((note) => (
-                <li key={note}>{note}</li>
+              {updated.notes.map((note, index) => (
+                <li key={index}>{note}</li>
               ))}
             </ul>
           ) : (

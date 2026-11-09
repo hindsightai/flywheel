@@ -8,7 +8,7 @@ export function instanceInfo(overrides: Partial<InstanceInfo> = {}): InstanceInf
     version: "0.2.1",
     update: null,
     updated: null,
-    releaseCheck: { checkedAt: "2026-11-12T10:00:00.000Z", failedAt: null },
+    releaseCheck: { checkedAt: "2026-11-12T10:00:00.000Z", failedAt: null, problem: null },
     ...overrides,
   };
 }
