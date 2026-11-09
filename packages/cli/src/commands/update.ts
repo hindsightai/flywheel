@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as p from "@clack/prompts";
-import { Option, type Command } from "commander";
+import { InvalidArgumentError, Option, type Command } from "commander";
 import pc from "picocolors";
 import { browserImage, pullBrowserImage, relayToken, runBrowserContainer, seccompProfile } from "../browser-container";
 import { readConfig, writeConfig, type InstanceConfig } from "../config";
@@ -13,7 +13,7 @@ import { activateManagedCli, npmInstallIn, pruneManagedCli, readManifest, stageM
 import { readPid } from "../pid";
 import { checkChannel, download, notesOf, type Channel } from "../registry";
 import { detectServiceManager, type ServiceManager } from "../service-manager";
-import { apiUrlOf, assertOneInstance, drainAndWait, endDrain, realClock, startDrain, waitForDatabasesDown, waitHealthy, type Clock, type Fetch } from "../upgrade-steps";
+import { apiUrlOf, assertOneInstance, drainAndWait, endDrain, realClock, startDrain, waitForDatabasesDown, waitHealthy, type Clock, type Fetch, type Health } from "../upgrade-steps";
 import { compareVersions, MEMORY, memoryReleaseOf, PACKAGE_NAME, VERSION, type MemoryRelease } from "../version";
 
 /** What `update` and `rollback` need of a service manager. */
@@ -37,6 +37,9 @@ export interface UpdateDeps {
   installDependencies?: ((dir: string) => void) | undefined;
   freeBytes?: ((dir: string) => number) | undefined;
   copy?: ((from: string, to: string) => void) | undefined;
+  /** Where SIGINT and SIGTERM come from. */
+  signals?: Pick<NodeJS.EventEmitter, "on" | "off"> | undefined;
+  exit?: ((code: number) => void) | undefined;
 }
 
 /** npm found no package. Most often `~/.npmrc` has no line that sends the scope to GitHub Packages. */
@@ -68,6 +71,8 @@ export interface UpdateResult {
   current: string;
   /** True when the new version failed and the old one runs again on the backup. */
   restored?: boolean | undefined;
+  /** Set when the command must exit non-zero. A script reads it. */
+  exitCode?: number | undefined;
 }
 
 /** The version in a package spec or an image name: `hindsight-api==1.0.0` and `…/hindsight:1.0.0` are both `1.0.0`. */
@@ -97,6 +102,22 @@ export function moveMemoryService(config: InstanceConfig, from: MemoryRelease, t
   return { config: { ...config, hindsight: { ...config.hindsight, package: pkg, ...(image === undefined ? {} : { image }) } }, lines };
 }
 
+/** `--wait-minutes`: a positive whole number. Anything else would make the wait end at once or never. */
+export function positiveMinutes(value: string): number {
+  if (!/^\d+$/.test(value) || Number(value) < 1) throw new InvalidArgumentError("Give the minutes as a positive whole number, such as 30.");
+  return Number(value);
+}
+
+/**
+ * Whether the person can be asked. Without a terminal and without `--yes`, nobody can answer, so the command says so
+ * and fails.
+ */
+export function cannotAsk(yes: boolean | undefined, deps: UpdateDeps, say: (line: string) => void, command: string): boolean {
+  if (yes || deps.confirm || process.stdin.isTTY) return false;
+  say(`There is no terminal to ask in. To ${command} without the question, run it again with --yes.`);
+  return true;
+}
+
 /** The person's yes. Without a terminal there is no one to ask, so the answer is no. */
 export async function askInTerminal(question: string): Promise<boolean> {
   if (!process.stdin.isTTY) return false;
@@ -114,20 +135,25 @@ export interface UpgradeContext {
   fetch: Fetch;
   clock: Clock;
   backup: BackupDeps;
+  signals: Pick<NodeJS.EventEmitter, "on" | "off">;
+  exit: (code: number) => void;
 }
 
 export function upgradeContext(paths: InstancePaths, config: InstanceConfig, deps: UpdateDeps): UpgradeContext {
   const exec = deps.exec ?? realExec;
   const userHome = deps.userHome ?? process.env.HOME ?? "";
+  const say = deps.say ?? ((line: string) => console.log(line));
   return {
     paths,
     config,
     exec,
-    say: deps.say ?? ((line: string) => console.log(line)),
+    say,
     userHome,
     fetch: deps.fetch ?? ((url, init) => fetch(url, init)),
     clock: deps.clock ?? realClock,
-    backup: { userHome, exec, freeBytes: deps.freeBytes, copy: deps.copy },
+    backup: { userHome, exec, freeBytes: deps.freeBytes, copy: deps.copy, warn: say },
+    signals: deps.signals ?? process,
+    exit: deps.exit ?? ((code) => process.exit(code)),
   };
 }
 
@@ -174,7 +200,7 @@ export async function runUpdate(options: UpdateOptions, deps: UpdateDeps = {}): 
   if (latest === null) {
     if (check.problem === "no-access") sayNoAccess(say);
     else say("Could not reach npm to check for a new version. Try again when you are online.");
-    return { installed: null, latest: null, current };
+    return { installed: null, latest: null, current, exitCode: 1 };
   }
   if (compareVersions(latest, current) <= 0) {
     say(`Hindsight OS ${current} is the newest version on the ${channel} channel.`);
@@ -197,6 +223,7 @@ export async function runUpdate(options: UpdateOptions, deps: UpdateDeps = {}): 
     say("What changes:");
     for (const note of notes) say(`  ${note}`);
   }
+  if (cannotAsk(options.yes, deps, say, "update")) return { installed: null, latest, current, exitCode: 1 };
   if (!options.yes && !(await (deps.confirm ?? askInTerminal)(`Install ${latest} now?`))) {
     say("Nothing changed. To install without the question, run the update with --yes.");
     return { installed: null, latest, current };
@@ -240,6 +267,8 @@ export async function runUpdate(options: UpdateOptions, deps: UpdateDeps = {}): 
     writeConfig(paths, configForTo);
     activateManagedCli(paths, latest);
     await moveBrowser?.();
+    pruneManagedCli(paths, 3);
+    await pruneBackups(paths, 3, ctx.backup);
     say(`Installed ${latest}. To run it, ${running ? "stop Hindsight OS and start it again" : "start Hindsight OS"}: ${pc.cyan("hindsight-os start")}.`);
     return { installed: latest, latest, current };
   }
@@ -254,15 +283,17 @@ export async function runUpdate(options: UpdateOptions, deps: UpdateDeps = {}): 
     previousOfFrom: manifest?.previous ?? null,
     configForTo,
     afterHealthy: moveBrowser,
+    command: "update",
   });
-  return { installed: outcome === "running" ? latest : null, latest, current, ...(outcome === "restored" ? { restored: true } : {}) };
+  return { installed: outcome === "running" ? latest : null, latest, current, ...(outcome === "restored" ? { restored: true, exitCode: 1 } : {}) };
 }
 
 /**
  * Moves a service from one installed version to another, for `update` and `rollback`. It drains and waits, stops,
  * waits for both databases, and backs up. A rollback then restores `restoreTo`. Then it points the shim at `to`,
  * starts, and checks health. A failure before the shim moves starts `from` again. When `to` is not healthy, the
- * backup comes back and `from` starts again.
+ * backup comes back and `from` starts again. Every failure ends with a version that can run, or with the command
+ * that finishes the work.
  */
 export async function swapVersion(
   ctx: UpgradeContext,
@@ -284,74 +315,137 @@ export async function swapVersion(
     configForTo?: InstanceConfig | undefined;
     /** Runs when `to` is healthy, before new work starts again. */
     afterHealthy?: (() => Promise<void>) | undefined;
+    command: "update" | "rollback";
   },
 ): Promise<"running" | "restored"> {
   const { paths, config, say, clock } = ctx;
   const apiUrl = apiUrlOf(config);
+  const health = (version: string, at: InstanceConfig) => waitHealthy(at, { fetch: ctx.fetch, limitMs: HEALTH_LIMIT_MS, version, ...clock });
+  const databasesDown = (at: InstanceConfig) => waitForDatabasesDown(paths, at, { userHome: ctx.userHome, exec: ctx.exec, limitMs: DATABASES_LIMIT_MS, ...clock });
   // The space is known before anything stops.
   if (o.backup) await assertBackupSpace(paths, config, ctx.backup);
+  // `draining`: the drain was asked for. `drained`: it is on. `drainAndWait` ends its own drain when it fails.
+  let draining = false;
   let drained = false;
   let stopped = false;
+  let moved = false;
   let backup: UpgradeBackup | null = null;
-  try {
-    if (o.active) {
-      if (o.wait) {
-        await drainAndWait({
-          apiUrl,
-          fetch: ctx.fetch,
-          limitMs: o.waitMs,
-          onCount: (runs) => say(`Waiting for ${runs} agent ${runs === 1 ? "run" : "runs"} to finish. New work waits until the update is done.`),
-          ...clock,
-        });
+
+  // An interrupt while new work waits must not leave the drain on with nobody to end it.
+  let interrupted = false;
+  const onSignal = () => {
+    if (interrupted) return;
+    interrupted = true;
+    void (async () => {
+      if (!stopped) {
+        if (draining) await endDrainWhenUp(ctx);
+        say(`The ${o.command} stopped. Nothing changed, and new work starts again.`);
       } else {
-        await startDrain(apiUrl, ctx.fetch);
-        say("Running work stops now. The agents start it again after the update.");
+        say(`The ${o.command} stopped after Hindsight OS stopped.${backup ? ` Your backup is in ${backup.dir}.` : ""}`);
+        say(moved ? `To go back to ${o.from}, run \`hindsight-os rollback\`.` : `To start ${o.from} again, run \`hindsight-os service start\`.`);
       }
-      drained = true;
+      ctx.exit(130);
+    })();
+  };
+  ctx.signals.on("SIGINT", onSignal);
+  ctx.signals.on("SIGTERM", onSignal);
+  try {
+    try {
+      if (o.active) {
+        draining = true;
+        if (o.wait) {
+          await drainAndWait({
+            apiUrl,
+            fetch: ctx.fetch,
+            limitMs: o.waitMs,
+            onCount: (runs) => say(`Waiting for ${runs} agent ${runs === 1 ? "run" : "runs"} to finish. New work waits until the ${o.command} is done.`),
+            ...clock,
+          });
+        } else {
+          await startDrain(apiUrl, ctx.fetch);
+          // Boot recovery fails each run that a stop cut off. It retries the run once.
+          say(`Running work stops now. Each run that stops fails, and ${o.to} tries it once more.`);
+        }
+        drained = true;
+      } else {
+        say(`Hindsight OS was stopped. The ${o.command} starts it.`);
+      }
+      say("Stopping Hindsight OS");
+      stopped = true;
+      await manager.stop();
+      await databasesDown(config);
+      if (o.backup) backup = await takeBackup(paths, config, o.from, { ...ctx.backup, announce: (dir) => say(`Backing up your data to ${dir}`) });
+      if (o.restoreTo) {
+        await restoreBackup(paths, config, o.restoreTo, ctx.backup);
+        // The channel is the person's choice now, whatever the old config.json said.
+        const restored = readConfig(paths);
+        if (restored && config.release) writeConfig(paths, { ...restored, release: config.release });
+      }
+    } catch (err) {
+      // The shim did not move, so the version that ran before starts again. A service that never stopped is left
+      // alone. The drain ends only once the server answers, or the call would go nowhere.
+      if (stopped && o.active) {
+        await manager.start().catch(() => undefined);
+        await health(o.from, config);
+      }
+      if (drained) await endDrainWhenUp(ctx);
+      throw err;
     }
-    say("Stopping Hindsight OS");
-    stopped = true;
-    await manager.stop();
-    await waitForDatabasesDown(paths, config, { userHome: ctx.userHome, exec: ctx.exec, limitMs: DATABASES_LIMIT_MS, ...clock });
-    if (o.backup) backup = await takeBackup(paths, config, o.from, { ...ctx.backup, announce: (dir) => say(`Backing up your data to ${dir}`) });
-    if (o.restoreTo) await restoreBackup(paths, config, o.restoreTo, ctx.backup);
-  } catch (err) {
-    // The shim did not move, so the version that ran before starts again. A service that never stopped is left alone.
-    if (stopped && o.active) await manager.start().catch(() => undefined);
-    if (drained) await endDrainWhenUp(ctx);
-    throw err;
-  }
 
-  if (o.configForTo) writeConfig(paths, o.configForTo);
-  activateManagedCli(paths, o.to, o.previousOfTo === undefined ? {} : { previous: o.previousOfTo });
-  say(`Starting ${o.to}`);
-  await manager.start();
-  const health = await waitHealthy(config, { fetch: ctx.fetch, limitMs: HEALTH_LIMIT_MS, ...clock });
-  if (health.ok) {
-    // A failure here leaves `to` running, and new work must start again.
-    await o.afterHealthy?.().catch((err: unknown) => say(err instanceof Error ? err.message : String(err)));
+    const live = readConfig(paths) ?? config;
+    if (o.configForTo) writeConfig(paths, o.configForTo);
+    activateManagedCli(paths, o.to, o.previousOfTo === undefined ? {} : { previous: o.previousOfTo });
+    moved = true;
+    const configOfTo = o.configForTo ?? live;
+    say(`Starting ${o.to}`);
+    const started = await startAndCheck(manager, () => health(o.to, configOfTo));
+    if (started.ok) {
+      // A failure here leaves `to` running, and new work must start again.
+      await o.afterHealthy?.().catch((err: unknown) => say(err instanceof Error ? err.message : String(err)));
+      await endDrainWhenUp(ctx);
+      pruneManagedCli(paths, 3);
+      await pruneBackups(paths, 3, ctx.backup);
+      say(`Hindsight OS ${o.to} is running. Your agents start work again now.`);
+      return "running";
+    }
+
+    say(`${o.to} did not start: ${started.reason}`);
+    say(backup ? `Restoring your data from the backup, and starting ${o.from}` : `There is no backup to restore. Starting ${o.from} on the data as it is now`);
+    try {
+      await manager.stop();
+      await databasesDown(configOfTo);
+      if (backup) await restoreBackup(paths, config, backup, ctx.backup);
+      else writeConfig(paths, config);
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      say(`The restore did not finish: ${reason}`);
+      if (backup) say(`Your backup is in ${backup.dir}. Run \`hindsight-os rollback\` to try the restore again.`);
+      if (drained) await endDrainWhenUp(ctx);
+      throw new Error(`${o.to} did not start, and the restore did not finish: ${reason}. The log is at ${serverLog(paths)}.`);
+    }
+    activateManagedCli(paths, o.from, { previous: o.previousOfFrom });
+    moved = false;
+    const again = await startAndCheck(manager, () => health(o.from, config));
+    // The restored database holds the drain, because the backup was taken during it. The old version admits no work
+    // until it ends.
     await endDrainWhenUp(ctx);
-    pruneManagedCli(paths, 3);
-    pruneBackups(paths, 3);
-    say(`Hindsight OS ${o.to} is running. Your agents start work again now.`);
-    return "running";
+    if (!again.ok) throw new Error(`${o.from} did not start either: ${again.reason}. The log is at ${serverLog(paths)}.`);
+    say(`Hindsight OS ${o.from} is running again. ${backup ? "Nothing was lost. " : ""}The log is at ${serverLog(paths)}.`);
+    return "restored";
+  } finally {
+    ctx.signals.off("SIGINT", onSignal);
+    ctx.signals.off("SIGTERM", onSignal);
   }
+}
 
-  say(`${o.to} did not start: ${health.reason}`);
-  say(backup ? `Restoring your data from the backup, and starting ${o.from}` : `There is no backup to restore. Starting ${o.from} on the data as it is now`);
-  await manager.stop();
-  await waitForDatabasesDown(paths, config, { userHome: ctx.userHome, exec: ctx.exec, limitMs: DATABASES_LIMIT_MS, ...clock });
-  if (backup) await restoreBackup(paths, config, backup, ctx.backup);
-  else if (o.configForTo) writeConfig(paths, config);
-  activateManagedCli(paths, o.from, { previous: o.previousOfFrom });
-  await manager.start();
-  const again = await waitHealthy(config, { fetch: ctx.fetch, limitMs: HEALTH_LIMIT_MS, ...clock });
-  // The restored database holds the drain, because the backup was taken during it. The old version admits no work
-  // until it ends.
-  await endDrainWhenUp(ctx);
-  if (!again.ok) throw new Error(`${o.from} did not start either: ${again.reason}. The log is at ${serverLog(paths)}.`);
-  say(`Hindsight OS ${o.from} is running again. ${backup ? "Nothing was lost. " : ""}The log is at ${serverLog(paths)}.`);
-  return "restored";
+/** Starts the service and waits for health. A start that throws is a failed start, with its message as the reason. */
+async function startAndCheck(manager: ServiceControl, check: () => Promise<Health>): Promise<Health> {
+  try {
+    await manager.start();
+  } catch (err) {
+    return { ok: false, reason: `the service did not start: ${err instanceof Error ? err.message : String(err)}` };
+  }
+  return check();
 }
 
 /**
@@ -396,10 +490,10 @@ export function registerUpdateCommand(program: Command): void {
     .addOption(new Option("--channel <channel>", "follow this channel from now on").choices(["latest", "next"]))
     .option("-y, --yes", "do not ask before the update", false)
     .option("--no-wait", "stop without waiting for running work")
-    .option("--wait-minutes <minutes>", "how long to wait for running work", (v) => Number.parseInt(v, 10), 30)
+    .option("--wait-minutes <minutes>", "how long to wait for running work", positiveMinutes, 30)
     .option("--skip-backup", "take no backup (an external database needs this)", false)
     .action(async (opts: { check: boolean; channel?: Channel; yes: boolean; wait: boolean; waitMinutes: number; skipBackup: boolean }) => {
       const result = await runUpdate({ instance: program.opts<{ instance?: string }>().instance, check: opts.check, channel: opts.channel, yes: opts.yes, wait: opts.wait, waitMinutes: opts.waitMinutes, skipBackup: opts.skipBackup });
-      if (result.restored) process.exitCode = 1;
+      if (result.exitCode) process.exitCode = result.exitCode;
     });
 }

@@ -2,18 +2,19 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { EventEmitter } from "node:events";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { fakeExec, tempHome, type Exec } from "../../test/helpers";
 import { childEnv, defaultConfig, readConfig, writeConfig } from "../config";
 import { instancePaths } from "../home";
-import { listBackups } from "../instance-backup";
+import { listBackups, takeBackup } from "../instance-backup";
 import { activateManagedCli, readManifest } from "../managed-install";
 import type { Fetch } from "../upgrade-steps";
 import { WEB_HOSTNAME, httpAnswers, webChildEnv, workspaceRoot } from "./start";
 import { formatTakenAt, runRollback } from "./rollback";
 import { runUninstall } from "./uninstall";
-import { runUpdate } from "./update";
+import { positiveMinutes, runUpdate } from "./update";
 
 const { home, cleanup } = tempHome();
 after(cleanup);
@@ -165,7 +166,7 @@ test("the web app counts as started when it redirects, and not when nothing list
  * One instance with an installed version, a fake registry, a fake server and a fake service. `events` records each
  * step in the order it happened, across all of them.
  */
-function upgradeHarness(id: string, o: { service?: "running" | "stopped" | "none"; healthyStarts?: boolean[]; runs?: number[]; database?: "embedded" | "external"; supervisorRunning?: boolean; download?: "fails"; memory?: { memoryPackage: string; memoryImage: string }; browser?: "ok" | "pull fails" | "run fails"; hindsight?: Partial<ReturnType<typeof defaultConfig>["hindsight"]> } = {}) {
+function upgradeHarness(id: string, o: { service?: "running" | "stopped" | "none"; healthyStarts?: boolean[]; runs?: number[]; database?: "embedded" | "external"; supervisorRunning?: boolean; download?: "fails"; memory?: { memoryPackage: string; memoryImage: string }; browser?: "ok" | "pull fails" | "run fails"; hindsight?: Partial<ReturnType<typeof defaultConfig>["hindsight"]>; reportsVersion?: string; startThrowsOn?: string; stopThrows?: boolean } = {}) {
   const userHome = join(home, `upgrade-${id}`);
   const paths = instancePaths(join(userHome, ".hindsight-os"), id);
   const base = defaultConfig(id);
@@ -222,8 +223,17 @@ function upgradeHarness(id: string, o: { service?: "running" | "stopped" | "none
   const healthyStarts = [...(o.healthyStarts ?? [true])];
   let healthyNow = true;
   const api = `http://127.0.0.1:${config.server.port}`;
+  // The server answers only while the service runs. After a start, it answers once its first health check has come
+  // back, the way a real server boots.
+  let booting = false;
   const fetch: Fetch = async (url, init) => {
     const method = init?.method ?? "GET";
+    if (!active) throw new TypeError("fetch failed");
+    if (booting) {
+      if (url === `${api}/api/v1/health`) booting = false;
+      throw new TypeError("fetch failed");
+    }
+    if (url === `${api}/api/v1/instance`) return Response.json({ provides: {}, version: o.reportsVersion ?? shimVersion() });
     if (url === `${api}/api/v1/instance/task-drain`) {
       events.push(method === "POST" ? "drain" : "end drain");
       return Response.json({});
@@ -245,14 +255,19 @@ function upgradeHarness(id: string, o: { service?: "running" | "stopped" | "none
     status: async () => ({ platform: "systemd" as const, name: `hindsight-os-${id}.service`, installed: service !== "none", active, pid: null, definitionPath: "/p" }),
     stop: async () => {
       events.push(`stop (shim ${shimVersion()})`);
+      if (o.stopThrows) throw new Error("Could not stop the unit: Job for the unit failed");
       active = false;
     },
     start: async () => {
       events.push(`start (shim ${shimVersion()})`);
+      if (o.startThrowsOn === shimVersion()) throw new Error("Job for the unit failed because the control process exited");
+      if (!active) booting = true;
       active = true;
       healthyNow = healthyStarts.length > 1 ? healthyStarts.shift()! : healthyStarts[0]!;
     },
   };
+  const signals = new EventEmitter();
+  const exits: number[] = [];
   let t = 0;
   const lines: string[] = [];
   const deps = {
@@ -275,8 +290,10 @@ function upgradeHarness(id: string, o: { service?: "running" | "stopped" | "none
       events.push(`ask: ${question}`);
       return true;
     },
+    signals,
+    exit: (code: number) => void exits.push(code),
   };
-  return { paths, config, userHome, events, lines, deps, shimVersion };
+  return { paths, config, userHome, events, lines, deps, shimVersion, signals, exits };
 }
 
 test("update prints the version and the release notes before the download, and asks for a yes", async () => {
@@ -484,7 +501,7 @@ test("when the new browser does not start, the old one starts again and the upda
 /** An instance that updated from 0.2.1 to 0.3.0: 0.3.0 runs, and a backup from 0.2.1 waits. */
 async function updatedHarness(id: string, o: Parameters<typeof upgradeHarness>[1] = {}) {
   const h = upgradeHarness(id, o);
-  await runUpdate({ check: false, yes: true }, h.deps);
+  await runUpdate({ check: false, yes: true, skipBackup: o.database === "external" }, h.deps);
   assert.equal(h.shimVersion(), "0.3.0");
   // 0.3.0 changes the data after the update.
   writeFileSync(join(h.paths.postgres, "PG_VERSION"), "19\n");
@@ -509,8 +526,8 @@ test("rollback drains, stops, restores, activates the previous version, starts, 
   assert.equal(h.shimVersion(), "0.2.1");
   assert.equal(readFileSync(join(h.paths.postgres, "PG_VERSION"), "utf8"), "18\n", "the data is the backup's");
   assert.equal(readManifest(h.paths)?.previous, undefined, "a second rollback does not go forward");
-  const steps = h.events.filter((e) => !e.startsWith("copy"));
-  assert.deepEqual(steps, ["drain", "stop (shim 0.3.0)", "start (shim 0.2.1)", "end drain"]);
+  // Two copies are the backup of 0.3.0's data. Two are the restore of 0.2.1's data.
+  assert.deepEqual(h.events, ["drain", "stop (shim 0.3.0)", "copy (shim 0.3.0)", "copy (shim 0.3.0)", "copy (shim 0.3.0)", "copy (shim 0.3.0)", "start (shim 0.2.1)", "end drain"]);
   assert.equal(h.lines.at(-1), "Hindsight OS 0.2.1 is running. Your agents start work again now.");
 
   const again: string[] = [];
@@ -545,4 +562,163 @@ test("rollback refuses when previous names a newer version, and names update", a
   assert.equal(result.rolledBack, false);
   assert.match(h.lines.join("\n"), /hindsight-os update/);
   assert.deepEqual(h.events, []);
+});
+
+test("a backup that fails starts the old version again, waits until it answers, and then ends the drain", async () => {
+  const h = upgradeHarness("backup-fails");
+  const deps = { ...h.deps, copy: () => { throw new Error("disk went away"); } };
+  await assert.rejects(runUpdate({ check: false, yes: true }, deps), /disk went away/);
+  assert.deepEqual(h.events.slice(-3), ["stop (shim 0.2.1)", "start (shim 0.2.1)", "end drain"]);
+  assert.ok(!h.lines.some((l) => l.startsWith("New work still waits")), "the drain really ended");
+  assert.equal(h.shimVersion(), "0.2.1");
+});
+
+test("a stop that fails, and a database that does not stop, both leave the old version running and taking work", async () => {
+  const stops = upgradeHarness("stop-fails", { stopThrows: true });
+  await assert.rejects(runUpdate({ check: false, yes: true }, stops.deps), /Could not stop/);
+  assert.equal(stops.events.at(-1), "end drain");
+  assert.equal(stops.shimVersion(), "0.2.1");
+
+  const stuck = upgradeHarness("db-stuck");
+  writeFileSync(join(stuck.paths.postgres, "postmaster.pid"), "1\n");
+  await assert.rejects(runUpdate({ check: false, yes: true }, stuck.deps), /did not stop within/);
+  assert.deepEqual(stuck.events.slice(-3), ["stop (shim 0.2.1)", "start (shim 0.2.1)", "end drain"]);
+  assert.equal(stuck.shimVersion(), "0.2.1");
+});
+
+test("a start that throws after the shim moved is a failed start, and the backup comes back", async () => {
+  const h = upgradeHarness("start-throws", { startThrowsOn: "0.3.0" });
+  const result = await runUpdate({ check: false, yes: true }, h.deps);
+  assert.equal(result.restored, true);
+  assert.equal(h.shimVersion(), "0.2.1");
+  assert.ok(h.lines.includes("0.3.0 did not start: the service did not start: Job for the unit failed because the control process exited"), h.lines.join("\n"));
+  assert.equal(h.events.at(-1), "end drain");
+});
+
+test("a server that reports the old version is not healthy", async () => {
+  const h = upgradeHarness("old-process", { reportsVersion: "0.2.1" });
+  const result = await runUpdate({ check: false, yes: true }, h.deps);
+  assert.equal(result.restored, true);
+  assert.ok(h.lines.some((l) => l.startsWith("0.3.0 did not start: the server reports version 0.2.1")));
+});
+
+test("a restore that fails names the backup and the rollback command, and fails the command", async () => {
+  const h = upgradeHarness("restore-fails", { healthyStarts: [false] });
+  let copies = 0;
+  const deps = {
+    ...h.deps,
+    copy: (from: string, to: string) => {
+      copies += 1;
+      if (copies > 2) throw new Error("disk went away");
+      cpSync(from, to, { recursive: true });
+    },
+  };
+  await assert.rejects(runUpdate({ check: false, yes: true }, deps), /disk went away/);
+  const backup = listBackups(h.paths)[0]!;
+  const text = h.lines.join("\n");
+  assert.ok(text.includes(backup.dir), text);
+  assert.match(text, /Run `hindsight-os rollback` to try the restore again/);
+});
+
+test("a failed rollback brings the current version and its data back", async () => {
+  const h = await updatedHarness("rollback-fails", { healthyStarts: [true, false, true] });
+  const result = await runRollback({ yes: true }, h.deps);
+  assert.deepEqual(result, { rolledBack: false, restored: true, exitCode: 1 });
+  assert.equal(h.shimVersion(), "0.3.0");
+  assert.equal(readFileSync(join(h.paths.postgres, "PG_VERSION"), "utf8"), "19\n", "the data since the update is back");
+  assert.equal(readManifest(h.paths)?.previous, "0.2.1", "a later rollback can try again");
+});
+
+test("with no service and nothing running, update takes a backup and prunes", async () => {
+  const h = upgradeHarness("no-service-backup", { service: "none" });
+  for (const v of ["0.1.0", "0.1.1", "0.2.0"]) mkdirSync(join(h.paths.home, "lib", v, "dist"), { recursive: true });
+  await runUpdate({ check: false, yes: true }, h.deps);
+  assert.equal(listBackups(h.paths).length, 1);
+  assert.equal(listBackups(h.paths)[0]!.version, "0.2.1");
+  assert.deepEqual(readdirSync(join(h.paths.home, "lib")).sort(), ["0.2.0", "0.2.1", "0.3.0", "manifest.json"]);
+});
+
+test("update starts a service that was stopped, and says so", async () => {
+  const h = upgradeHarness("was-stopped", { service: "stopped" });
+  await runUpdate({ check: false, yes: true }, h.deps);
+  assert.ok(h.lines.includes("Hindsight OS was stopped. The update starts it."));
+  assert.ok(!h.events.includes("drain"));
+});
+
+test("an interrupt during the wait ends the drain while the service still runs", async () => {
+  const h = upgradeHarness("interrupt-wait", { runs: [2, 2, 0] });
+  const deps = {
+    ...h.deps,
+    fetch: async (url: string, init?: Parameters<Fetch>[1]) => {
+      if (url.endsWith("/lifecycle")) h.signals.emit("SIGINT");
+      return h.deps.fetch(url, init);
+    },
+  };
+  await runUpdate({ check: false, yes: true }, deps).catch(() => undefined);
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(h.exits, [130]);
+  assert.ok(h.events.indexOf("end drain") > h.events.indexOf("drain"));
+  assert.ok(h.lines.includes("The update stopped. Nothing changed, and new work starts again."), h.lines.join("\n"));
+  assert.equal(h.signals.listenerCount("SIGINT"), 0, "the handler is removed after the update");
+});
+
+test("an interrupt after the service stopped names the backup and the rollback command", async () => {
+  const h = upgradeHarness("interrupt-start");
+  const deps = {
+    ...h.deps,
+    manager: { ...h.deps.manager!, start: async () => {
+      if (h.shimVersion() === "0.3.0") h.signals.emit("SIGTERM");
+      await h.deps.manager!.start();
+    } },
+  };
+  await runUpdate({ check: false, yes: true }, deps);
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(h.exits, [130]);
+  const text = h.lines.join("\n");
+  assert.ok(text.includes(listBackups(h.paths)[0]!.dir), text);
+  assert.match(text, /hindsight-os rollback/);
+  assert.equal(h.signals.listenerCount("SIGTERM"), 0);
+});
+
+test("rollback with an external database refuses unless the person keeps it as it is", async () => {
+  const h = await updatedHarness("rollback-external", { database: "external" });
+  // The update ran with --skip-backup. A backup of the memory data and config.json from 0.2.1 is still here.
+  await takeBackup(h.paths, readConfig(h.paths)!, "0.2.1", { userHome: h.userHome, freeBytes: () => 1e12 });
+  await assert.rejects(runRollback({ yes: true }, h.deps), /--keep-database/);
+  assert.deepEqual(h.events, []);
+  const result = await runRollback({ yes: true, keepDatabase: true }, h.deps);
+  assert.equal(result.rolledBack, true);
+  assert.ok(h.lines.includes("Your external database is not restored. It keeps the schema of 0.3.0."));
+});
+
+test("rollback keeps the channel of the current config.json", async () => {
+  const h = await updatedHarness("rollback-channel");
+  writeConfig(h.paths, { ...readConfig(h.paths)!, release: { channel: "next" } });
+  await runRollback({ yes: true }, h.deps);
+  assert.deepEqual(readConfig(h.paths)?.release, { channel: "next" });
+});
+
+test("rollback with no service takes a backup of the current data first", async () => {
+  const h = await updatedHarness("rollback-no-service", { service: "none" });
+  await runRollback({ yes: true }, h.deps);
+  assert.equal(h.shimVersion(), "0.2.1");
+  assert.ok(listBackups(h.paths).some((b) => b.version === "0.3.0"), "the data of 0.3.0 is kept");
+  assert.equal(readFileSync(join(h.paths.postgres, "PG_VERSION"), "utf8"), "18\n");
+});
+
+test("update fails the command when npm cannot be reached, and when there is no terminal and no --yes", async () => {
+  const unreachable = await runUpdate({ check: false }, { paths: instancePaths(home, "update"), exec: fakeExec({}), say: () => {} });
+  assert.equal(unreachable.exitCode, 1);
+  const h = upgradeHarness("no-tty");
+  const lines: string[] = [];
+  const { confirm: _confirm, ...noTerminal } = h.deps;
+  const result = await runUpdate({ check: false }, { ...noTerminal, say: (l) => lines.push(l) });
+  assert.equal(result.exitCode, 1);
+  assert.ok(!h.events.includes("download"));
+  assert.match(lines.join("\n"), /--yes/);
+});
+
+test("--wait-minutes takes only a positive whole number", () => {
+  assert.equal(positiveMinutes("5"), 5);
+  for (const bad of ["0", "-1", "1.5", "soon", ""]) assert.throws(() => positiveMinutes(bad), /positive whole number/);
 });
