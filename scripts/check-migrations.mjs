@@ -12,6 +12,11 @@
  * a database test discovers it by failing to set itself up, and reports a setup error rather than the cause.
  * Nothing in this file touches a database, so it fails with the file name and the label.
  *
+ * The second check keeps each schema usable by the version before it, so `hindsight-os rollback --keep-data` can run
+ * the previous version on the new schema. A file may add a table, a nullable column, a column with a default, or an
+ * index. Any other change needs the first line `-- contract: <the release that stopped using it>`. The release script
+ * reads that line. Files up to 0055 were written before releases, and this check skips them.
+ *
  *   node scripts/check-migrations.mjs
  */
 import { readFileSync, readdirSync } from "node:fs";
@@ -45,13 +50,91 @@ export function unsafeEnumUse(sql) {
   return [...new Set(problems)];
 }
 
+/** The first file that the rollback rule reads. Every file before it was written before releases. */
+export const FIRST_RELEASED_MIGRATION = 56;
+
+/** A first line that says the file contracts the schema, and names the release that stopped using the old shape. */
+export const CONTRACT_LINE = /^--\s*contract:\s*\S+/i;
+
+/** The number at the start of a migration file name, or null. */
+export function migrationNumber(file) {
+  const m = /^(\d+)_/.exec(file);
+  return m ? Number(m[1]) : null;
+}
+
+const IDENT = String.raw`(?:"[^"]+"|[\w$]+)`;
+const QUALIFIED = String.raw`${IDENT}(?:\.${IDENT})?`;
+
+/** The changes the previous version cannot run against. Each test reads one statement with no comments. */
+const CONTRACTING = [
+  { reason: "drops a table", test: (s) => /\bDROP\s+TABLE\b/i.test(s) },
+  { reason: "drops a column", test: (s) => /\bDROP\s+COLUMN\b/i.test(s) },
+  // Any rename on a table: RENAME COLUMN, RENAME TO, and the short form RENAME a TO b. A constraint rename is safe.
+  { reason: "renames a table or a column", test: (s) => /\bALTER\s+TABLE\b/i.test(s) && /\bRENAME\s+(?!CONSTRAINT\b)/i.test(s) },
+  { reason: "renames an enum or its value", test: (s) => /\bALTER\s+TYPE\b/i.test(s) && /\bRENAME\b/i.test(s) },
+  { reason: "changes the type of a column", test: (s) => new RegExp(String.raw`\bALTER\s+COLUMN\s+${IDENT}\s+(?:SET\s+DATA\s+)?TYPE\b`, "i").test(s) },
+  { reason: "adds an enum value the previous version cannot read", test: (s) => /\bALTER\s+TYPE\b/i.test(s) && /\bADD\s+VALUE\b/i.test(s) },
+  {
+    reason: "adds a NOT NULL column with no default, so the previous version's inserts fail",
+    test: (s) =>
+      s
+        .split(/,(?=\s*ADD\s+COLUMN\b)/i)
+        .some((part) => /\bADD\s+COLUMN\b/i.test(part) && /\bNOT\s+NULL\b/i.test(part) && !/\b(?:DEFAULT|GENERATED)\b/i.test(part)),
+  },
+];
+
+/** `table.column` for `ALTER TABLE <table> ALTER COLUMN <column> <rest>`, or null. */
+function alteredColumn(statement, rest) {
+  const m = new RegExp(String.raw`\bALTER\s+TABLE\s+(?:ONLY\s+)?(?:IF\s+EXISTS\s+)?(${QUALIFIED})\s+ALTER\s+COLUMN\s+(${IDENT})\s+${rest}`, "i").exec(statement);
+  return m ? `${m[1]}.${m[2]}`.toLowerCase() : null;
+}
+
+/** A statement with its comments removed, so a comment that names a change does not trip the rule. */
+function codeOf(statement) {
+  return statement.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*--.*$/gm, "").trim();
+}
+
+/**
+ * The statements in a migration that the previous version cannot run against, each with its reason. Empty when the
+ * first line is a contract line. `SET NOT NULL` passes when the same file gives that column a default.
+ */
+export function contractingStatements(sql) {
+  if (CONTRACT_LINE.test(sql.split("\n", 1)[0].trim())) return [];
+  const statements = sql.split("--> statement-breakpoint").map(codeOf).filter(Boolean);
+  const defaults = new Set(statements.map((s) => alteredColumn(s, String.raw`SET\s+DEFAULT\b`)).filter(Boolean));
+  const problems = [];
+  for (const statement of statements) {
+    const found = CONTRACTING.find((rule) => rule.test(statement));
+    if (found) {
+      problems.push({ statement, reason: found.reason });
+      continue;
+    }
+    const notNull = alteredColumn(statement, String.raw`SET\s+NOT\s+NULL\b`);
+    if (notNull && !defaults.has(notNull)) problems.push({ statement, reason: "sets NOT NULL on a column with no default, so the previous version's inserts fail" });
+  }
+  return problems;
+}
+
+/** Every problem in one file, each as a line that names the file. The rollback rule skips files up to 0055. */
+export function migrationProblems(file, sql) {
+  const problems = unsafeEnumUse(sql).map((label) => `${file}: uses enum label '${label}' in the transaction that adds it`);
+  const number = migrationNumber(file);
+  if (number !== null && number >= FIRST_RELEASED_MIGRATION) {
+    for (const { statement, reason } of contractingStatements(sql)) {
+      problems.push(`${file}: ${reason}: ${statement.replace(/\s+/g, " ").replace(/;$/, "")}`);
+    }
+  }
+  return problems;
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const files = readdirSync(migrationsDir).filter((name) => name.endsWith(".sql")).sort();
-  const problems = files.flatMap((file) => unsafeEnumUse(readFileSync(join(migrationsDir, file), "utf8")).map((label) => `${file}: uses enum label '${label}' in the transaction that adds it`));
+  const problems = files.flatMap((file) => migrationProblems(file, readFileSync(join(migrationsDir, file), "utf8")));
   if (problems.length > 0) {
-    console.log(`migrations: ${problems.length} file${problems.length === 1 ? "" : "s"} Postgres will refuse to apply:`);
+    console.log(`migrations: ${problems.length} problem${problems.length === 1 ? "" : "s"}:`);
     for (const problem of problems) console.log(`  ${problem}`);
+    console.log("A change the previous version cannot use needs the first line `-- contract: <the release that stopped using it>`.");
     process.exit(1);
   }
-  console.log(`migrations: ${files.length} files, no enum label used before its transaction commits`);
+  console.log(`migrations: ${files.length} files. Postgres can apply each one, and the version before each release can use its schema.`);
 }

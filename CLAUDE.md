@@ -99,6 +99,9 @@ same fault before reporting that you fixed it.
 - When you change a screen, run the e2e flows that visit it. Give `pnpm e2e` its own database, such as
   `HOS_DATABASE_URL=postgresql://hos:hos@127.0.0.1:5440/hindsight_os_e2e`, with `HOS_HINDSIGHT_MODE=fake` and
   `HOS_FAKE_ADAPTER=1`. Without it, e2e uses the database in `.env`, and its server runs the scheduler on real work.
+- A new migration keeps the schema usable by the previous version. It may add a table, a nullable column, a column
+  with a default, or an index. Any other change needs the first line `-- contract: <release>`. Run
+  `node scripts/check-migrations.mjs`.
 - Say what you did not do.
 
 ## Facts
