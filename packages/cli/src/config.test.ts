@@ -17,7 +17,7 @@ test("defaultConfig is embedded Postgres, managed Hindsight, loopback ports", ()
   assert.deepEqual(c.server, { port: 4800 });
   assert.deepEqual(c.web, { port: 3200 });
   assert.deepEqual(c.database, { mode: "embedded", port: 54330 });
-  assert.deepEqual(c.hindsight, { mode: "managed", port: 8888, package: "hindsight-api==1.0.0", image: "ghcr.io/vectorize-io/hindsight:1.0.0", llmProvider: "openai", pg0Instance: "hindsight-os-default", pg0Port: 54331 });
+  assert.deepEqual(c.hindsight, { mode: "managed", port: 8888, package: "hindsight-api==1.2.0", image: "ghcr.io/vectorize-io/hindsight:1.2.0", llmProvider: "openai", pg0Instance: "hindsight-os-default", pg0Port: 54331 });
 });
 
 test("defaultConfig takes the memory service's package and image from hindsightOs in package.json", () => {

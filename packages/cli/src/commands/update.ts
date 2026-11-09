@@ -76,7 +76,7 @@ export interface UpdateResult {
 }
 
 /** The version in a package spec or an image name: `hindsight-api==1.0.0` and `…/hindsight:1.0.0` are both `1.0.0`. */
-function memoryVersion(value: string): string {
+export function memoryVersion(value: string): string {
   return value.match(/(?:==|:)([^=:/]+)$/)?.[1] ?? value;
 }
 

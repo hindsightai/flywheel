@@ -14,7 +14,7 @@ import type { Fetch } from "../upgrade-steps";
 import { WEB_HOSTNAME, httpAnswers, webChildEnv, workspaceRoot } from "./start";
 import { formatTakenAt, runRollback } from "./rollback";
 import { runUninstall } from "./uninstall";
-import { positiveMinutes, runUpdate } from "./update";
+import { memoryVersion, moveMemoryService, positiveMinutes, runUpdate } from "./update";
 
 const { home, cleanup } = tempHome();
 after(cleanup);
@@ -420,19 +420,19 @@ test("a wait that reaches its limit leaves the service running on the old versio
   assert.equal(h.shimVersion(), "0.2.1");
 });
 
-const NEXT_MEMORY = { memoryPackage: "hindsight-api==1.1.0", memoryImage: "ghcr.io/vectorize-io/hindsight:1.1.0" };
+const NEXT_MEMORY = { memoryPackage: "hindsight-api==1.3.0", memoryImage: "ghcr.io/vectorize-io/hindsight:1.3.0" };
 
 test("update moves the memory service to the new release's version, with the shim swap, and says so", async () => {
   const h = upgradeHarness("memory", { memory: NEXT_MEMORY });
   const before = readConfig(h.paths)!.hindsight;
-  assert.equal(before.package, "hindsight-api==1.0.0");
+  assert.equal(before.package, "hindsight-api==1.2.0");
   await runUpdate({ check: false, yes: true }, h.deps);
   const after = readConfig(h.paths)!.hindsight;
-  assert.equal(after.package, "hindsight-api==1.1.0");
-  assert.equal(after.image, "ghcr.io/vectorize-io/hindsight:1.1.0");
-  assert.equal(h.lines.filter((l) => l === "The memory service moves from 1.0.0 to 1.1.0.").length, 1);
+  assert.equal(after.package, "hindsight-api==1.3.0");
+  assert.equal(after.image, "ghcr.io/vectorize-io/hindsight:1.3.0");
+  assert.equal(h.lines.filter((l) => l === "The memory service moves from 1.2.0 to 1.3.0.").length, 1);
   const backup = JSON.parse(readFileSync(join(listBackups(h.paths)[0]!.dir, "config.json"), "utf8"));
-  assert.equal(backup.hindsight.package, "hindsight-api==1.0.0", "the backup holds the old value, so a restore brings it back");
+  assert.equal(backup.hindsight.package, "hindsight-api==1.2.0", "the backup holds the old value, so a restore brings it back");
 });
 
 test("update keeps a memory service version set by hand, and says so in one line", async () => {
@@ -440,19 +440,19 @@ test("update keeps a memory service version set by hand, and says so in one line
   await runUpdate({ check: false, yes: true }, h.deps);
   const after = readConfig(h.paths)!.hindsight;
   assert.equal(after.package, "hindsight-api==1.0.5");
-  assert.equal(after.image, "ghcr.io/vectorize-io/hindsight:1.1.0", "the image was the default, so it moves");
+  assert.equal(after.image, "ghcr.io/vectorize-io/hindsight:1.3.0", "the image was the default, so it moves");
   assert.equal(h.lines.filter((l) => l.includes("hindsight-api==1.0.5")).length, 1);
-  assert.ok(h.lines.some((l) => l === "You set the memory service to hindsight-api==1.0.5 by hand, so it stays. This release uses hindsight-api==1.1.0."));
+  assert.ok(h.lines.some((l) => l === "You set the memory service to hindsight-api==1.0.5 by hand, so it stays. This release uses hindsight-api==1.3.0."));
 });
 
 test("a failed update brings the old memory service version back", async () => {
   const h = upgradeHarness("memory-fails", { memory: NEXT_MEMORY, healthyStarts: [false, true] });
   const result = await runUpdate({ check: false, yes: true }, h.deps);
   assert.equal(result.restored, true);
-  assert.equal(readConfig(h.paths)!.hindsight.package, "hindsight-api==1.0.0");
+  assert.equal(readConfig(h.paths)!.hindsight.package, "hindsight-api==1.2.0");
   const noBackup = upgradeHarness("memory-fails-skip", { memory: NEXT_MEMORY, healthyStarts: [false, true] });
   await runUpdate({ check: false, yes: true, skipBackup: true }, noBackup.deps);
-  assert.equal(readConfig(noBackup.paths)!.hindsight.package, "hindsight-api==1.0.0", "with no backup, the old config.json is written back");
+  assert.equal(readConfig(noBackup.paths)!.hindsight.package, "hindsight-api==1.2.0", "with no backup, the old config.json is written back");
 });
 
 test("update pulls the new browser image before the drain, and replaces the container after the health check", async () => {
@@ -496,6 +496,36 @@ test("when the new browser does not start, the old one starts again and the upda
   assert.deepEqual(h.events.filter((e) => e.startsWith("browser")), ["browser ghcr.io/vectorize-io/hindsight-browser:0.3.0-full", `browser ${old}`]);
   assert.equal(readConfig(h.paths)?.browser?.image, old);
   assert.ok(h.lines.some((l) => l.includes("port is taken") && l.includes(old)));
+});
+
+test("an install on the old release's hindsight-api 1.0.0 moves to 1.2.0, with or without an image in config.json", () => {
+  const old = { memoryPackage: "hindsight-api==1.0.0", memoryImage: "ghcr.io/vectorize-io/hindsight:1.0.0" };
+  const pinned = { memoryPackage: "hindsight-api==1.2.0", memoryImage: "ghcr.io/vectorize-io/hindsight:1.2.0" };
+  const base = defaultConfig("old-memory");
+  const config = { ...base, hindsight: { ...base.hindsight, package: old.memoryPackage, image: old.memoryImage } };
+  const moved = moveMemoryService(config, old, pinned);
+  assert.equal(moved.config.hindsight.package, "hindsight-api==1.2.0");
+  assert.equal(moved.config.hindsight.image, "ghcr.io/vectorize-io/hindsight:1.2.0");
+  assert.deepEqual(moved.lines, ["The memory service moves from 1.0.0 to 1.2.0."]);
+  const { image: _, ...noImage } = config.hindsight;
+  const fromNoImage = moveMemoryService({ ...config, hindsight: noImage }, old, pinned);
+  assert.equal(fromNoImage.config.hindsight.image, "ghcr.io/vectorize-io/hindsight:1.2.0", "a config with no image follows the release");
+});
+
+test("update from a config.json with no memory image writes the new release's image", async () => {
+  const h = upgradeHarness("memory-no-image", { memory: NEXT_MEMORY, hindsight: { image: undefined } });
+  assert.equal(readConfig(h.paths)!.hindsight.image, undefined);
+  await runUpdate({ check: false, yes: true }, h.deps);
+  assert.equal(readConfig(h.paths)!.hindsight.image, "ghcr.io/vectorize-io/hindsight:1.3.0");
+});
+
+test("a release value with no exact version is named whole in the message", () => {
+  const base = defaultConfig("loose");
+  const from = { memoryPackage: "hindsight-api>=1.0", memoryImage: base.hindsight.image! };
+  const config = { ...base, hindsight: { ...base.hindsight, package: "hindsight-api>=1.0" } };
+  assert.equal(memoryVersion("hindsight-api>=1.0"), "hindsight-api>=1.0");
+  assert.equal(memoryVersion("hindsight-api==1.2.0"), "1.2.0");
+  assert.deepEqual(moveMemoryService(config, from, { ...from, memoryPackage: "hindsight-api==1.3.0" }).lines, ["The memory service moves from hindsight-api>=1.0 to 1.3.0."]);
 });
 
 /** An instance that updated from 0.2.1 to 0.3.0: 0.3.0 runs, and a backup from 0.2.1 waits. */
