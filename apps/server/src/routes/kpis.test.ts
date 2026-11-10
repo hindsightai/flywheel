@@ -136,7 +136,7 @@ describe("POST /api/v1/agents/me/kpi-targets", () => {
     );
     await ctx.services.kpis.define(companyId, team.made.businessFunctionId, KpiDefine.parse({ key: "clicks-from-search", name: "Clicks from search", measureId: measure.id, windowDays: 7 }));
     if (read) await ctx.services.facts.record(companyId, { measureId: measure.id, taskId: null, value: read.value, dimensions: {}, sampleSize: null, readAt: read.readAt }, { kind: "agent", id: team.leadId }, "agent");
-    return team;
+    return { ...team, measureId: measure.id };
   }
   const target = (businessFunctionId: string, extra: Record<string, unknown> = {}) => ({
     businessFunctionId,
@@ -163,10 +163,19 @@ describe("POST /api/v1/agents/me/kpi-targets", () => {
     expect(body.kpi.baselineAt).toBe(readAt.slice(0, 10));
   });
 
-  it("keeps a start value the lead gives", async () => {
+  it("refuses a start value read only for one work product", async () => {
+    const { made, lead, measureId: id, leadId } = await withClicks(null);
+    await ctx.services.facts.record(companyId, { measureId: id, taskId: null, value: 5, dimensions: { variant: "B" }, sampleSize: null, readAt: yesterday() }, { kind: "agent", id: leadId }, "agent");
+    const res = await setTarget(target(made.businessFunctionId), lead);
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.message).toBe("Read the number before you set a target.");
+  });
+
+  it("refuses a day on or before the day the start value was read", async () => {
     const { made, lead } = await withClicks({ value: 631, readAt: yesterday() });
-    const res = await setTarget(target(made.businessFunctionId, { baseline: 600 }), lead);
-    expect((await res.json()).kpi).toMatchObject({ baseline: 600 });
+    const res = await setTarget(target(made.businessFunctionId, { targetBy: yesterday().slice(0, 10) }), lead);
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.message).toBe("Choose a day after the start value was read.");
   });
 
   it("refuses an agent that is not the lead", async () => {
@@ -183,9 +192,15 @@ describe("POST /api/v1/agents/me/kpi-targets", () => {
     expect((await res.json()).error.message).toBe("Read the number before you set a target.");
   });
 
-  it("answers 404 for a number the function does not report, and 400 for a day that is not a date", async () => {
+  it("answers 404 for a number the function does not report", async () => {
     const { made, lead } = await withClicks({ value: 631, readAt: yesterday() });
-    expect((await setTarget(target(made.businessFunctionId, { measureKey: "no-such-number" }), lead)).status).toBe(404);
+    const res = await setTarget(target(made.businessFunctionId, { measureKey: "no-such-number" }), lead);
+    expect(res.status).toBe(404);
+    expect((await res.json()).error.message).toBe("This function does not report that number.");
+  });
+
+  it("answers 400 for a day that is not a date", async () => {
+    const { made, lead } = await withClicks({ value: 631, readAt: yesterday() });
     expect((await setTarget(target(made.businessFunctionId, { targetBy: "next spring" }), lead)).status).toBe(400);
   });
 });

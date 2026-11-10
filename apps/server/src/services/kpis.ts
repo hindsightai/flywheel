@@ -6,6 +6,7 @@ import type { Logger } from "../log";
 import type { RequestActor } from "../auth/current-actor";
 import { findCompanyById } from "../repos/companies";
 import * as repo from "../repos/facts";
+import { dayIn } from "./business-functions";
 import { requireLeadWhenAgent } from "./team-lead";
 
 export interface KpiServiceDeps {
@@ -148,25 +149,23 @@ export function createKpiService(deps: KpiServiceDeps) {
     },
 
     /**
-     * The lead sets the target of one number, the day to reach it, and the start value.
+     * The lead sets the target of one number and the day to reach it.
      *
-     * The start value is the newest reading of the KPI's measure, and its day is that reading's day, unless the
-     * lead gives a start value. The function must have a reading, so the target rests on a number somebody read.
-     * The function has no activity log, so the reason goes to the server log.
+     * The start value is the newest reading of the whole function (no task, no work product, no labels). Its day
+     * is that reading's day in the measure's time zone. The function has no activity log, so the reason goes to
+     * the server log. Two calls at the same time keep the last one.
      */
     async setTarget(companyId: string, input: KpiTargetSet, actor: RequestActor): Promise<Kpi> {
       await requireCompany(companyId);
       await requireLeadWhenAgent(db, companyId, input.businessFunctionId, actor, input.reason);
       const kpi = await repo.findKpiByKey(db, companyId, input.businessFunctionId, input.measureKey);
-      if (!kpi) throw new NotFoundError("This function does not report that number", { field: "measureKey", measureKey: input.measureKey });
-      const newest = await repo.newestFact(db, kpi.measureId);
+      if (!kpi) throw new NotFoundError("This function does not report that number.", { field: "measureKey", measureKey: input.measureKey });
+      const newest = await repo.newestFunctionFact(db, kpi.measureId);
       if (!newest) throw new ConflictError("Read the number before you set a target.", { field: "measureKey", measureKey: input.measureKey });
-      const row = await repo.updateKpiTarget(db, kpi.id, {
-        target: String(input.target),
-        baseline: String(input.baseline ?? Number(newest.value)),
-        baselineAt: newest.readAt.toISOString().slice(0, 10),
-        targetBy: input.targetBy,
-      });
+      const measure = await repo.findMeasure(db, companyId, kpi.measureId);
+      const baselineAt = dayIn(measure?.timezone ?? "UTC", newest.readAt);
+      if (input.targetBy <= baselineAt) throw new ValidationError("Choose a day after the start value was read.", { field: "targetBy" });
+      const row = await repo.updateKpiTarget(db, kpi.id, { target: String(input.target), baseline: String(Number(newest.value)), baselineAt, targetBy: input.targetBy });
       log.info("kpi target set", { companyId, businessFunctionId: input.businessFunctionId, kpiId: kpi.id, key: kpi.key, target: input.target, targetBy: input.targetBy, actor: `${actor.kind}:${actor.id}`, reason: input.reason });
       return repo.toKpi(row);
     },

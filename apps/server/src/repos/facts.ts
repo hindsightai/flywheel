@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gte, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { deliverableTypes, facts, kpis, measures, workProductActivity, workProducts, type Executor } from "@hindsight-os/db";
 import { PUBLISHED_COUNT_KEYS, type Actor, type Fact, type Kpi, type Measure } from "@hindsight-os/shared";
 
@@ -125,6 +125,17 @@ export async function factsSince(db: Executor, measureId: string, since: Date): 
 /** The newest fact of each of several measures, read one measure at a time. Used for `dependsOn`. */
 export async function newestFact(db: Executor, measureId: string): Promise<FactRow | null> {
   const [row] = await db.select().from(facts).where(eq(facts.measureId, measureId)).orderBy(desc(facts.readAt)).limit(1);
+  return row ?? null;
+}
+
+/** The newest reading of the whole function: no task, no work product, no labels. A per-piece number is not a start value. */
+export async function newestFunctionFact(db: Executor, measureId: string): Promise<FactRow | null> {
+  const [row] = await db
+    .select()
+    .from(facts)
+    .where(and(eq(facts.measureId, measureId), isNull(facts.taskId), isNull(facts.workProductId), sql`${facts.dimensions} = '{}'::jsonb`))
+    .orderBy(desc(facts.readAt))
+    .limit(1);
   return row ?? null;
 }
 

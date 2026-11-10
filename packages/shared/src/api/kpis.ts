@@ -80,8 +80,8 @@ export type KpiDefineInput = z.input<typeof KpiDefine>;
 /**
  * What the lead sends to set the target of one number.
  *
- * The number is named by its measure key, because a KPI's key is its measure's key. `baseline` is optional. The
- * server takes the newest reading when the lead gives none.
+ * The number is named by its measure key, because a KPI's key is its measure's key. The start value is the
+ * newest reading of the whole function, and the server takes it.
  */
 export const KpiTargetSet = z
   .object({
@@ -89,7 +89,6 @@ export const KpiTargetSet = z
     measureKey: Slug,
     target: z.number(),
     targetBy: CalendarDate,
-    baseline: z.number().optional(),
     reason: z.string().trim().min(1).max(600),
   })
   .meta({ id: "KpiTargetSet" });
