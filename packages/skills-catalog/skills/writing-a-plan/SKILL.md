@@ -55,7 +55,7 @@ For each measure in the breakdown, write one process. Say what it delivers, whic
 
 Say which sources the process trusts first. Say what the process does when a source cannot confirm a fact.
 
-Name only a tool you can reach. Your prompt lists them under "Tools you can reach". When a process needs a tool that is not on the list, call `request_access` for it. Say what goes unmeasured without it. Then write what the process does until the tool connects.
+Name only a tool you can reach. Your prompt lists them under "Tools you can reach". When a process needs a tool that is not on the list, call `request_access` for it. Say what goes unmeasured without it. Then write what the process does until the tool connects. For the place where the work is delivered, follow step 7.
 
 A process that runs once is still a process. Write it.
 

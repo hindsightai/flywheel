@@ -368,6 +368,17 @@ describe("the shipped skills", () => {
       for (const file of skill.files) expect(file.body.toLowerCase(), `${skill.slug}/${file.path}`).not.toMatch(/youtube|subscriber|thumbnail|invoice/);
     }
   });
+
+  /** B2: a plan, a task list and a hire name only tools the agent can reach. */
+  it("tell the agent to name only a tool it can reach", () => {
+    for (const slug of ["writing-a-plan", "plans-to-tasks", "hiring"]) {
+      const body = shippedSkills().find((candidate) => candidate.slug === slug)!.files[0]!.body;
+      expect(body, slug).toContain("Name only a tool you can reach.");
+      expect(body, slug).toContain("Tools you can reach");
+      expect(body, slug).toContain("call `request_access` for it");
+      if (slug === "writing-a-plan") expect(body).toContain("follow step 7");
+    }
+  });
 });
 
 /**
@@ -541,14 +552,5 @@ describe("reading a skill directory", () => {
     writeFileSync(join(root, "real", "SKILL.md"), "---\nname: real\ndescription: Real.\n---\n\n# x\n");
     writeFileSync(join(root, "not-a-skill", "README.md"), "nope");
     expect(readSkillsRoot(root).map((skill) => skill.slug)).toEqual(["real"]);
-  });
-
-  /** B2: a plan, a task list and a hire name only tools the agent can reach. */
-  it("tell the agent to name only a tool it can reach", () => {
-    for (const slug of ["writing-a-plan", "plans-to-tasks", "hiring"]) {
-      const body = shippedSkills().find((candidate) => candidate.slug === slug)!.files[0]!.body;
-      expect(body, slug).toContain("Name only a tool you can reach.");
-      expect(body, slug).toContain("Tools you can reach");
-    }
   });
 });
