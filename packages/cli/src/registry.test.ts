@@ -16,19 +16,19 @@ test("the package name comes from package.json and is the scoped name", () => {
 });
 
 test("latestOnChannel reads the dist-tag of the channel", async () => {
-  const latest = fakeExec({ "npm view @vectorize-io/hindsight-os dist-tags.latest": { stdout: "0.2.0\n" } });
+  const latest = fakeExec({ "npm view @vectorize-io/hindsight-os@latest version": { stdout: "0.2.0\n" } });
   assert.equal(await latestOnChannel(latest, "latest"), "0.2.0");
-  assert.deepEqual(latest.calls, ["npm view @vectorize-io/hindsight-os dist-tags.latest"]);
+  assert.deepEqual(latest.calls, ["npm view @vectorize-io/hindsight-os@latest version"]);
 
-  const next = fakeExec({ "npm view @vectorize-io/hindsight-os dist-tags.next": { stdout: "0.3.0-next.2\n" } });
+  const next = fakeExec({ "npm view @vectorize-io/hindsight-os@next version": { stdout: "0.3.0-next.2\n" } });
   assert.equal(await latestOnChannel(next, "next"), "0.3.0-next.2");
 });
 
 test("latestOnChannel returns null on a non-zero exit or an answer that is not a version", async () => {
   assert.equal(await latestOnChannel(fakeExec({}), "latest"), null);
-  assert.equal(await latestOnChannel(fakeExec({ "npm view @vectorize-io/hindsight-os dist-tags.latest": { code: 1, stdout: "0.2.0" } }), "latest"), null);
-  assert.equal(await latestOnChannel(fakeExec({ "npm view @vectorize-io/hindsight-os dist-tags.latest": { stdout: "not a version" } }), "latest"), null);
-  assert.equal(await latestOnChannel(fakeExec({ "npm view @vectorize-io/hindsight-os dist-tags.latest": { stdout: "" } }), "latest"), null);
+  assert.equal(await latestOnChannel(fakeExec({ "npm view @vectorize-io/hindsight-os@latest version": { code: 1, stdout: "0.2.0" } }), "latest"), null);
+  assert.equal(await latestOnChannel(fakeExec({ "npm view @vectorize-io/hindsight-os@latest version": { stdout: "not a version" } }), "latest"), null);
+  assert.equal(await latestOnChannel(fakeExec({ "npm view @vectorize-io/hindsight-os@latest version": { stdout: "" } }), "latest"), null);
 });
 
 test("notesOf reads the releaseNotes field of one version", async () => {
@@ -65,14 +65,14 @@ test("download throws when npm names no file, or a file that is not there", asyn
 });
 
 test("checkChannel says when npm cannot find the package, which is what a missing ~/.npmrc line causes", async () => {
-  const missing = fakeExec({ "npm view @vectorize-io/hindsight-os dist-tags.latest": { code: 1, stderr: "npm error code E404\nnpm error 404 Not Found - GET https://registry.npmjs.org/@vectorize-io%2fhindsight-os\n" } });
+  const missing = fakeExec({ "npm view @vectorize-io/hindsight-os@latest version": { code: 1, stderr: "npm error code E404\nnpm error 404 Not Found - GET https://registry.npmjs.org/@vectorize-io%2fhindsight-os\n" } });
   assert.deepEqual(await checkChannel(missing, "latest"), { version: null, problem: "no-access" });
-  const refused = fakeExec({ "npm view @vectorize-io/hindsight-os dist-tags.latest": { code: 1, stderr: "npm error code E401\nnpm error 401 Unauthorized\n" } });
+  const refused = fakeExec({ "npm view @vectorize-io/hindsight-os@latest version": { code: 1, stderr: "npm error code E401\nnpm error 401 Unauthorized\n" } });
   assert.deepEqual(await checkChannel(refused, "latest"), { version: null, problem: "no-access" });
   assert.deepEqual(await checkChannel(fakeExec({}), "latest"), { version: null, problem: "unreachable" });
-  const offline = fakeExec({ "npm view @vectorize-io/hindsight-os dist-tags.latest": { code: 1, stderr: "npm error code ENOTFOUND\n" } });
+  const offline = fakeExec({ "npm view @vectorize-io/hindsight-os@latest version": { code: 1, stderr: "npm error code ENOTFOUND\n" } });
   assert.deepEqual(await checkChannel(offline, "latest"), { version: null, problem: "unreachable" });
-  const found = fakeExec({ "npm view @vectorize-io/hindsight-os dist-tags.latest": { stdout: "0.2.0\n" } });
+  const found = fakeExec({ "npm view @vectorize-io/hindsight-os@latest version": { stdout: "0.2.0\n" } });
   assert.deepEqual(await checkChannel(found, "latest"), { version: "0.2.0", problem: null });
 });
 

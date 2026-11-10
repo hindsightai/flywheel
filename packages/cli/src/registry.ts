@@ -14,9 +14,13 @@ const VERSION_PATTERN = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
  */
 export type CheckProblem = "no-access" | "unreachable";
 
-/** The newest version on the channel, or the reason there is none. */
+/**
+ * The newest version on the channel, or the reason there is none. It asks for `<package>@<channel>` by name. A bare
+ * `npm view <package> dist-tags.next` reads the `latest` version, so it prints nothing while the package has no
+ * `latest` yet.
+ */
 export async function checkChannel(exec: Exec, channel: Channel): Promise<{ version: string; problem: null } | { version: null; problem: CheckProblem }> {
-  const r = await exec("npm", ["view", PACKAGE_NAME, `dist-tags.${channel}`], { timeoutMs: 30_000 });
+  const r = await exec("npm", ["view", `${PACKAGE_NAME}@${channel}`, "version"], { timeoutMs: 30_000 });
   const v = r.stdout.trim();
   if (r.code === 0 && VERSION_PATTERN.test(v)) return { version: v, problem: null };
   return { version: null, problem: /\bE40[134]\b/.test(r.stderr) ? "no-access" : "unreachable" };

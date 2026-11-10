@@ -25,7 +25,7 @@ after(cleanup);
 test("update says what is available and installs nothing when asked only to check", async () => {
   const paths = instancePaths(home, "update");
   const lines: string[] = [];
-  const exec = fakeExec({ "npm view @vectorize-io/hindsight-os dist-tags.latest": { stdout: "9.9.9\n" } });
+  const exec = fakeExec({ "npm view @vectorize-io/hindsight-os@latest version": { stdout: "9.9.9\n" } });
   const result = await runUpdate({ instance: "update", check: true }, { paths, exec, say: (l) => lines.push(l) });
   assert.deepEqual(result, { installed: null, latest: "9.9.9", current: VERSION });
   assert.ok(lines.some((l) => l.includes("9.9.9") && l.includes("hindsight-os update")));
@@ -41,7 +41,7 @@ test("update says so in one sentence when npm cannot be reached", async () => {
 
 test("update names the ~/.npmrc line and the token when npm cannot find the scoped package", async () => {
   const lines: string[] = [];
-  const exec = fakeExec({ "npm view @vectorize-io/hindsight-os dist-tags.latest": { code: 1, stderr: "npm error code E404\nnpm error 404 Not Found\n" } });
+  const exec = fakeExec({ "npm view @vectorize-io/hindsight-os@latest version": { code: 1, stderr: "npm error code E404\nnpm error 404 Not Found\n" } });
   const result = await runUpdate({ instance: "update", check: true }, { paths: instancePaths(home, "update"), exec, say: (l) => lines.push(l) });
   assert.equal(result.latest, null);
   const text = lines.join("\n");
@@ -56,27 +56,27 @@ test("update names the ~/.npmrc line and the token when npm cannot find the scop
 test("update --channel next reads the next dist-tag and records the channel in config.json", async () => {
   const paths = instancePaths(home, "channel");
   writeConfig(paths, defaultConfig("channel"));
-  const exec = fakeExec({ "npm view @vectorize-io/hindsight-os dist-tags.next": { stdout: "0.2.0-next.1\n" } });
+  const exec = fakeExec({ "npm view @vectorize-io/hindsight-os@next version": { stdout: "0.2.0-next.1\n" } });
   const result = await runUpdate({ instance: "channel", check: true, channel: "next" }, { paths, exec, say: () => {} });
   assert.equal(result.latest, "0.2.0-next.1");
-  assert.deepEqual(exec.calls, ["npm view @vectorize-io/hindsight-os dist-tags.next"]);
+  assert.deepEqual(exec.calls, ["npm view @vectorize-io/hindsight-os@next version"]);
   assert.equal(JSON.parse(readFileSync(paths.config, "utf8")).release.channel, "next");
 
-  const later = fakeExec({ "npm view @vectorize-io/hindsight-os dist-tags.next": { stdout: "0.2.0-next.2\n" } });
+  const later = fakeExec({ "npm view @vectorize-io/hindsight-os@next version": { stdout: "0.2.0-next.2\n" } });
   await runUpdate({ instance: "channel", check: true }, { paths, exec: later, say: () => {} });
-  assert.deepEqual(later.calls, ["npm view @vectorize-io/hindsight-os dist-tags.next"], "a later update with no flag uses the recorded channel");
+  assert.deepEqual(later.calls, ["npm view @vectorize-io/hindsight-os@next version"], "a later update with no flag uses the recorded channel");
 });
 
 test("update never goes backwards, and names rollback for an older version", async () => {
   const paths = instancePaths(home, "older");
   writeConfig(paths, defaultConfig("older"));
   const same: string[] = [];
-  const equal = await runUpdate({ instance: "older", check: false }, { paths, exec: fakeExec({ "npm view @vectorize-io/hindsight-os dist-tags.latest": { stdout: `${VERSION}\n` } }), say: (l) => same.push(l) });
+  const equal = await runUpdate({ instance: "older", check: false }, { paths, exec: fakeExec({ "npm view @vectorize-io/hindsight-os@latest version": { stdout: `${VERSION}\n` } }), say: (l) => same.push(l) });
   assert.equal(equal.installed, null);
   assert.deepEqual(same, [`Hindsight OS ${VERSION} is the newest version on the latest channel.`]);
 
   const lower: string[] = [];
-  const exec = fakeExec({ "npm view @vectorize-io/hindsight-os dist-tags.latest": { stdout: "0.0.9\n" } });
+  const exec = fakeExec({ "npm view @vectorize-io/hindsight-os@latest version": { stdout: "0.0.9\n" } });
   const older = await runUpdate({ instance: "older", check: false }, { paths, exec, say: (l) => lower.push(l) });
   assert.equal(older.installed, null);
   assert.ok(lower.join("\n").includes(`${VERSION} is the newest`));
@@ -192,7 +192,7 @@ function upgradeHarness(id: string, o: { service?: "running" | "stopped" | "none
   const events: string[] = [];
   const shimVersion = () => readFileSync(paths.managedCli, "utf8").match(/lib\/([^/]+)\/dist/)?.[1];
   const registry = fakeExec({
-    "npm view @vectorize-io/hindsight-os dist-tags.latest": { stdout: "0.3.0\n" },
+    "npm view @vectorize-io/hindsight-os@latest version": { stdout: "0.3.0\n" },
     "npm view @vectorize-io/hindsight-os@0.3.0 releaseNotes --json": { stdout: JSON.stringify(["Agents keep their notes between runs."]) },
   });
   const exec: Exec = async (file, args, options) => {
