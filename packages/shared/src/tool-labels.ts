@@ -40,6 +40,7 @@ const COMPANY: Record<string, string> = {
   get_pull_request: "Read the pull request",
   declare_deliverable_type: "Declared a deliverable type",
   declare_measure: "Declared a number to report",
+  set_target: "Set a target",
   create_routine: "Created a routine",
   list_routines: "Read the routines",
   update_routine: "Changed a routine",

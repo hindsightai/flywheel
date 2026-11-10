@@ -2736,6 +2736,10 @@
       "declareMeasure": {
         "done": "{agent} declared a measure",
         "tried": "{agent} tried to declare a measure"
+      },
+      "setTarget": {
+        "done": "{agent} set a target",
+        "tried": "{agent} tried to set a target"
       }
     },
     "refusal": ". Refused: {reason}.",

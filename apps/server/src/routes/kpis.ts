@@ -1,7 +1,7 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { z } from "@hono/zod-openapi";
-import { KpiReadingList, Measure, MeasureDefine, MeasureList } from "@hindsight-os/shared";
-import type { CurrentActorResolver } from "../auth/current-actor";
+import { KpiReadingList, KpiTargetSet, KpiTargetSetResult, Measure, MeasureDefine, MeasureList } from "@hindsight-os/shared";
+import { requireAgentPrincipal, type CurrentActorResolver, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { FactService } from "../services/facts";
 import type { KpiService } from "../services/kpis";
@@ -12,6 +12,7 @@ export interface KpiRouteDeps {
   kpis: KpiService;
   facts: Pick<FactService, "listMeasures" | "define">;
   currentActor: CurrentActorResolver;
+  principal: PrincipalResolver;
 }
 
 const tags = ["KPIs"];
@@ -64,6 +65,28 @@ const declareMeasureRoute = createRoute({
   },
 });
 
+/**
+ * set_target: the lead sets the target of one number and the day to reach it.
+ *
+ * The measure key goes in the body. A KPI's key is its measure's key. The route sits under `/agents/me`, which
+ * the agent surface allows whole, so no slug needs to match a UUID slot.
+ */
+const setTargetRoute = createRoute({
+  method: "post",
+  path: "/api/v1/agents/me/kpi-targets",
+  tags: ["Agent (facts)"],
+  summary: "set_target: the team lead sets the target, the start value and the day, with the reason",
+  request: { body: { required: true, content: { "application/json": { schema: KpiTargetSet } } } },
+  responses: {
+    200: json("The KPI with its target", KpiTargetSetResult),
+    400: errorResponse("Validation failed"),
+    401: errorResponse("No agent key"),
+    403: errorResponse("Only the team lead shapes the team's work"),
+    404: errorResponse("Company, function or number not found"),
+    409: errorResponse("Nothing has read the number yet"),
+  },
+});
+
 export function kpiRoutes(deps: KpiRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
   app.openapi(readingsRoute, async (c) => {
@@ -77,6 +100,10 @@ export function kpiRoutes(deps: KpiRouteDeps) {
   app.openapi(declareMeasureRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
     return c.json(await deps.facts.define(companyId, id, c.req.valid("json"), await deps.currentActor(c)), 201);
+  });
+  app.openapi(setTargetRoute, async (c) => {
+    const p = await requireAgentPrincipal(deps.principal, c);
+    return c.json({ kpi: await deps.kpis.setTarget(p.companyId, c.req.valid("json"), await deps.currentActor(c)) }, 200);
   });
   return app;
 }

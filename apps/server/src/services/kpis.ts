@@ -1,10 +1,12 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
-import type { Kpi, KpiDefine, KpiEvaluation, KpiReading, MeasureUnit } from "@hindsight-os/shared";
+import type { Kpi, KpiDefine, KpiEvaluation, KpiReading, KpiTargetSet, MeasureUnit } from "@hindsight-os/shared";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
+import type { RequestActor } from "../auth/current-actor";
 import { findCompanyById } from "../repos/companies";
 import * as repo from "../repos/facts";
+import { requireLeadWhenAgent } from "./team-lead";
 
 export interface KpiServiceDeps {
   db: Database;
@@ -143,6 +145,30 @@ export function createKpiService(deps: KpiServiceDeps) {
       const kpi = await db.transaction((tx) => defineWithin(tx, companyId, functionId, input));
       log.info("kpi defined", { companyId, businessFunctionId: functionId, kpiId: kpi.id, key: kpi.key });
       return kpi;
+    },
+
+    /**
+     * The lead sets the target of one number, the day to reach it, and the start value.
+     *
+     * The start value is the newest reading of the KPI's measure, and its day is that reading's day, unless the
+     * lead gives a start value. The function must have a reading, so the target rests on a number somebody read.
+     * The function has no activity log, so the reason goes to the server log.
+     */
+    async setTarget(companyId: string, input: KpiTargetSet, actor: RequestActor): Promise<Kpi> {
+      await requireCompany(companyId);
+      await requireLeadWhenAgent(db, companyId, input.businessFunctionId, actor, input.reason);
+      const kpi = await repo.findKpiByKey(db, companyId, input.businessFunctionId, input.measureKey);
+      if (!kpi) throw new NotFoundError("This function does not report that number", { field: "measureKey", measureKey: input.measureKey });
+      const newest = await repo.newestFact(db, kpi.measureId);
+      if (!newest) throw new ConflictError("Read the number before you set a target.", { field: "measureKey", measureKey: input.measureKey });
+      const row = await repo.updateKpiTarget(db, kpi.id, {
+        target: String(input.target),
+        baseline: String(input.baseline ?? Number(newest.value)),
+        baselineAt: newest.readAt.toISOString().slice(0, 10),
+        targetBy: input.targetBy,
+      });
+      log.info("kpi target set", { companyId, businessFunctionId: input.businessFunctionId, kpiId: kpi.id, key: kpi.key, target: input.target, targetBy: input.targetBy, actor: `${actor.kind}:${actor.id}`, reason: input.reason });
+      return repo.toKpi(row);
     },
 
     /** What one KPI reads: the value, when it was read, what read it, and whether anything verified it. */

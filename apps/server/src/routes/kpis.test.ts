@@ -122,3 +122,70 @@ describe("the lead of a team declares a measure", () => {
     expect((await declare(made.businessFunctionId, views, lead)).status).toBe(409);
   });
 });
+
+describe("POST /api/v1/agents/me/kpi-targets", () => {
+  const setTarget = (body: Record<string, unknown>, headers: Record<string, string>) => ctx.request("POST", "/api/v1/agents/me/kpi-targets", body, headers);
+
+  /** A team from nothing with one number, "clicks-from-search", and a reading of it on a given day. */
+  async function withClicks(read: { value: number; readAt: string } | null) {
+    const team = await aTeamFromNothing(ctx, companyId);
+    const measure = await ctx.services.facts.define(
+      companyId,
+      team.made.businessFunctionId,
+      MeasureDefine.parse({ key: "clicks-from-search", name: "Clicks from search", source: "agent", from: "An agent of the team" }),
+    );
+    await ctx.services.kpis.define(companyId, team.made.businessFunctionId, KpiDefine.parse({ key: "clicks-from-search", name: "Clicks from search", measureId: measure.id, windowDays: 7 }));
+    if (read) await ctx.services.facts.record(companyId, { measureId: measure.id, taskId: null, value: read.value, dimensions: {}, sampleSize: null, readAt: read.readAt }, { kind: "agent", id: team.leadId }, "agent");
+    return team;
+  }
+  const target = (businessFunctionId: string, extra: Record<string, unknown> = {}) => ({
+    businessFunctionId,
+    measureKey: "clicks-from-search",
+    target: 1000,
+    targetBy: "2027-02-01",
+    reason: "Up from 631 a week",
+    ...extra,
+  });
+  const yesterday = () => new Date(Date.now() - 86_400_000).toISOString();
+
+  it("the lead sets the target, the start value and the day", async () => {
+    const { made, lead } = await withClicks({ value: 631, readAt: yesterday() });
+    const res = await setTarget(target(made.businessFunctionId), lead);
+    expect(res.status).toBe(200);
+    expect((await res.json()).kpi).toMatchObject({ key: "clicks-from-search", target: 1000, targetBy: "2027-02-01", baseline: 631 });
+  });
+
+  it("takes the start value from the newest reading when none is given", async () => {
+    const readAt = yesterday();
+    const { made, lead } = await withClicks({ value: 631, readAt });
+    const body = (await (await setTarget(target(made.businessFunctionId), lead)).json()) as { kpi: { baseline: number; baselineAt: string } };
+    expect(body.kpi.baseline).toBe(631);
+    expect(body.kpi.baselineAt).toBe(readAt.slice(0, 10));
+  });
+
+  it("keeps a start value the lead gives", async () => {
+    const { made, lead } = await withClicks({ value: 631, readAt: yesterday() });
+    const res = await setTarget(target(made.businessFunctionId, { baseline: 600 }), lead);
+    expect((await res.json()).kpi).toMatchObject({ baseline: 600 });
+  });
+
+  it("refuses an agent that is not the lead", async () => {
+    const { made, other } = await withClicks({ value: 631, readAt: yesterday() });
+    const res = await setTarget(target(made.businessFunctionId), other);
+    expect(res.status).toBe(403);
+    expect((await res.json()).error.message).toBe("Only the team lead shapes the team's work.");
+  });
+
+  it("refuses a target when the function has no reading of the number", async () => {
+    const { made, lead } = await withClicks(null);
+    const res = await setTarget(target(made.businessFunctionId), lead);
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.message).toBe("Read the number before you set a target.");
+  });
+
+  it("answers 404 for a number the function does not report, and 400 for a day that is not a date", async () => {
+    const { made, lead } = await withClicks({ value: 631, readAt: yesterday() });
+    expect((await setTarget(target(made.businessFunctionId, { measureKey: "no-such-number" }), lead)).status).toBe(404);
+    expect((await setTarget(target(made.businessFunctionId, { targetBy: "next spring" }), lead)).status).toBe(400);
+  });
+});

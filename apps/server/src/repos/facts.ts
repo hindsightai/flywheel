@@ -287,3 +287,18 @@ export async function listKpis(db: Executor, companyId: string, functionId: stri
     .where(and(eq(kpis.companyId, companyId), eq(kpis.businessFunctionId, functionId)))
     .orderBy(asc(kpis.position), asc(kpis.key));
 }
+
+export async function findKpiByKey(db: Executor, companyId: string, functionId: string, key: string): Promise<KpiRow | null> {
+  const [row] = await db.select().from(kpis).where(and(eq(kpis.companyId, companyId), eq(kpis.businessFunctionId, functionId), eq(kpis.key, key))).limit(1);
+  return row ?? null;
+}
+
+export async function updateKpiTarget(
+  db: Executor,
+  id: string,
+  set: { target: string; baseline: string; baselineAt: string; targetBy: string },
+): Promise<KpiRow> {
+  const [row] = await db.update(kpis).set({ ...set, updatedAt: new Date() }).where(eq(kpis.id, id)).returning();
+  if (!row) throw new Error("update of kpis returned no row");
+  return row;
+}

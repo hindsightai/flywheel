@@ -903,7 +903,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", pullRequestRoutes({ pullRequests, principal, trust }));
   app.route("/", repositoryRoutes({ codeDelivery, currentActor }));
   app.route("/", learnedRoutes({ memory, principal }));
-  app.route("/", kpiRoutes({ kpis, facts, currentActor }));
+  app.route("/", kpiRoutes({ kpis, facts, currentActor, principal }));
   app.route("/", ruleRoutes({ rules, ruleHolds, principal }));
   app.route("/", solutionRoutes({ solutions, companies, currentActor }));
   app.route("/", taskRoutes({ tasks, currentActor, principal, agentApi, runs, bus, trust, db: deps.db }));

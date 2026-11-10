@@ -56,6 +56,7 @@ describe("tool catalog", () => {
       "update_routine",
       "delete_routine",
       "declare_measure",
+      "set_target",
       "api_request",
     ]);
     expect(new Set(CATALOG.map((t) => t.name)).size).toBe(CATALOG.length);
@@ -914,5 +915,21 @@ describe("the task tools take null for a field that is not set", () => {
     const review = tool("request_review");
     await review.call(z.object(review.input).parse({ taskId: null, summary: "The card is ready." }), api, env);
     expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/tasks/t1/request-review", body: { summary: "The card is ready." } }]);
+  });
+});
+
+describe("set_target", () => {
+  it("posts its input to the target route, and refuses a day that is not a date", async () => {
+    const calls: Array<{ method: string; path: string; body: unknown }> = [];
+    const api = (async (method: string, path: string, body?: unknown) => {
+      calls.push({ method, path, body });
+      return {};
+    }) as never;
+    const input = { businessFunctionId: "f1", measureKey: "clicks-from-search", target: 1000, targetBy: "2027-02-01", reason: "Up from 631 a week" };
+    const tool = CATALOG.find((t) => t.name === "set_target")!;
+    await tool.call(z.object(tool.input).parse(input), api, {} as never);
+    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/kpi-targets", body: input }]);
+    expect(z.object(tool.input).safeParse({ ...input, targetBy: "next spring" }).success).toBe(false);
+    expect(tool.claims).toEqual([]);
   });
 });

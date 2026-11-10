@@ -1,7 +1,7 @@
 ---
 name: writing-a-plan
 description: "How a team lead writes the plan of its business function: the measure, the measures that multiply into it, a process for each, the team, what is not known, what good looks like and where the work is delivered. Then the rules, the person's acceptance, the hires and the first tasks."
-version: 12
+version: 13
 tags: [doctrine, plan, rules]
 requires: [operating-principles]
 ---
@@ -38,6 +38,10 @@ value, the day it was read, and where it was read. A number you did not read is 
 When the person named no number, choose the number that a person outside the team would count. Say why you chose it.
 
 Do not ask the person a question the answers already answer.
+
+When the person gave no target, propose one. Set it with `set_target`: the target, the day, and the reason. Choose a
+multiple the start value makes reachable by that day. A small start value can grow many times. A large one grows by
+a small share.
 
 ## 2. Break the measure into the measures that multiply into it
 
@@ -80,7 +84,7 @@ Do not hide a gap in another section. Write it here.
 
 ## 6. Say what good looks like
 
-Say what result the person will accept, in numbers where the measure allows. Say when the team will read the numbers and compare them.
+Say what result the person will accept, in numbers where the measure allows. Name the target and its day. They are the ones you set with `set_target`. Say when the team will read the numbers and compare them.
 
 ## 7. Say where the work is delivered
 

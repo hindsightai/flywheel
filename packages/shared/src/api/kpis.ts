@@ -78,6 +78,28 @@ export type KpiDefine = z.infer<typeof KpiDefine>;
 export type KpiDefineInput = z.input<typeof KpiDefine>;
 
 /**
+ * What the lead sends to set the target of one number.
+ *
+ * The number is named by its measure key, because a KPI's key is its measure's key. `baseline` is optional. The
+ * server takes the newest reading when the lead gives none.
+ */
+export const KpiTargetSet = z
+  .object({
+    businessFunctionId: Id,
+    measureKey: Slug,
+    target: z.number(),
+    targetBy: CalendarDate,
+    baseline: z.number().optional(),
+    reason: z.string().trim().min(1).max(600),
+  })
+  .meta({ id: "KpiTargetSet" });
+export type KpiTargetSet = z.infer<typeof KpiTargetSet>;
+
+/** The KPI after its target is set. */
+export const KpiTargetSetResult = z.object({ kpi: Kpi }).meta({ id: "KpiTargetSetResult" });
+export type KpiTargetSetResult = z.infer<typeof KpiTargetSetResult>;
+
+/**
  * What a KPI reads right now.
  *
  * `value` is null when no fact is in the window, and the screen says the number has never been read. Never

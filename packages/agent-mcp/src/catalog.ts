@@ -489,6 +489,16 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
         reason: a.reason,
       }),
   }),
+  define({
+    name: "set_target",
+    title: "Set a target",
+    description:
+      "Set the target of one number your function reports, and the day you mean to reach it. Read the number first with record_reading. The newest reading is the start value. Choose a target the start value makes reachable by that day. Give the reason the plan gives.",
+    input: { businessFunctionId: Id, measureKey: z.string().min(1).max(80), target: z.number(), targetBy: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), baseline: z.number().optional(), reason: z.string().min(1).max(600) },
+    claims: [],
+    sideEffect: "write",
+    call: (a, api) => api("POST", "/api/v1/agents/me/kpi-targets", a),
+  }),
   define({ name: "api_request", title: "API request", description: "A Hindsight OS API call under /api/v1 with your key. Your key reaches the routes these tools use; the operator's own routes answer operator_only.", input: { method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]), path: z.string().min(1), body: z.record(z.string(), z.unknown()).optional() }, claims: ["api:call"], sideEffect: "write", call: (a, api) => api(a.method, a.path, a.body) }),
 ]);
 
