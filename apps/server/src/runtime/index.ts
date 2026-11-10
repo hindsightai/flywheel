@@ -1,3 +1,4 @@
+import type { ConnectionReachService } from "../services/connection-reach";
 import type { PullRequestService } from "../services/pull-requests";
 import type { Database } from "@hindsight-os/db";
 import type { UsageSlot } from "@hindsight-os/shared";
@@ -29,7 +30,7 @@ export interface RuntimeDeps {
   log: Logger;
   config: Pick<Config, "runtimeTickMs" | "webUrl" | "publicUrl" | "agentApiUrl" | "agentMcpBin" | "instanceDir">;
   registry: AdapterRegistry;
-  services: { pullRequests: Pick<PullRequestService, "repositoryForRun" | "resetStoppedPushes" | "approvalOwed">; blockers: BlockerService; governance: Pick<GovernanceBlockers, "release">; wakes: WakeService; keys: AgentKeyService; agents: AgentService; tasks: TaskService; agentApi: AgentApiService; secrets: SecretsService; trust: TrustService; budgets: BudgetService; costs: CostService; environments: Pick<EnvironmentService, "resolveEnvironment" | "acquireForRun" | "releaseForRun">; memory?: RunMemory | undefined; skills?: { forAgent(companyId: string, agentId: string): Promise<{ slug: string; description: string; body: string }[]> } | undefined};
+  services: { pullRequests: Pick<PullRequestService, "repositoryForRun" | "resetStoppedPushes" | "approvalOwed">; blockers: BlockerService; governance: Pick<GovernanceBlockers, "release">; wakes: WakeService; keys: AgentKeyService; agents: AgentService; tasks: TaskService; agentApi: AgentApiService; secrets: SecretsService; trust: TrustService; budgets: BudgetService; costs: CostService; environments: Pick<EnvironmentService, "resolveEnvironment" | "acquireForRun" | "releaseForRun">; memory?: RunMemory | undefined; connections?: Pick<ConnectionReachService, "listForAgent"> | undefined; skills?: { forAgent(companyId: string, agentId: string): Promise<{ slug: string; description: string; body: string }[]> } | undefined};
   /** The bus and run service are created by the app before the services that need them; the runtime adopts them. */
   bus: RunEventBus;
   runs: ReturnType<typeof createRunService>;
@@ -50,7 +51,7 @@ export function createRuntime(deps: RuntimeDeps) {
   // Late binding: the executor needs kick() before the scheduler exists.
   const kicker = { kick: () => {} };
   const watchdog = createWatchdog({ db, log, runs, blockers: services.blockers });
-  const executor = createExecutor({ db, log, config, registry, watchdog, runs, wakes: services.wakes, blockers: services.blockers, governance: services.governance, keys: services.keys, agents: services.agents, agentApi: services.agentApi, tasks: services.tasks, secrets: services.secrets, trust: services.trust, environments: services.environments, pullRequests: services.pullRequests, memory: services.memory, skills: services.skills, kick: () => kicker.kick() });
+  const executor = createExecutor({ db, log, config, registry, watchdog, runs, wakes: services.wakes, blockers: services.blockers, governance: services.governance, keys: services.keys, agents: services.agents, agentApi: services.agentApi, tasks: services.tasks, secrets: services.secrets, trust: services.trust, environments: services.environments, pullRequests: services.pullRequests, memory: services.memory, skills: services.skills, connections: services.connections, kick: () => kicker.kick() });
   const scheduler = createScheduler({ db, log, runs, wakes: services.wakes, blockers: services.blockers, governance: services.governance, budgets: services.budgets, costs: services.costs, tasks: services.tasks, executor, harnessConfigured, tickMs: config.runtimeTickMs, claimLockTimeoutMs: deps.claimLockTimeoutMs, instanceDraining: deps.instanceDraining, usage: deps.usage });
   if (deps.autoKick) kicker.kick = scheduler.kick;
   // Task 7.1: the end of each run goes to the USAGE slot, with what the ledger booked. After the commit, so the

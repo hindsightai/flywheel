@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { agentApiKeys, agents, businessFunctions, documents, newId, pipelineStages, taskActivity, tasks, teams } from "@hindsight-os/db";
 import { TaskCreate, isNeedsYou } from "@hindsight-os/shared";
-import { aWorkProduct, asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, finishRun, hireAgent, startRun, wakesFor } from "../test/fixtures";
+import { aGrantedCatalog, aWorkProduct, asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, finishRun, hireAgent, startRun, wakesFor } from "../test/fixtures";
 import { openThePlan } from "../test/open-the-plan";
 import { answerSetupRequest, setupRequestsOf } from "../test/setup-requests";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -476,6 +476,15 @@ describe("result contract", () => {
     expect(documents).toContain("What the person told the team");
     expect(documents).not.toContain("(key: plan)");
     expect(documents).not.toContain("The measures that multiply into it");
+  });
+  it("puts the tools the agent can reach in the prompt", async () => {
+    const w = await aGrantedCatalog(ctx, ["search_pages"], { defaultAction: "allow", connectionName: "Notion", withRun: false, companyId });
+    await ctx.db.update(agents).set({ harness: { kind: "fake", config: {} } }).where(eq(agents.id, w.agent.id));
+    await run();
+    const call = ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === w.task!.id);
+    expect(call, "a run on the task").toBeDefined();
+    expect(call!.prompt).toContain("## Tools you can reach");
+    expect(call!.prompt).toContain("Notion: docs and wiki.");
   });
   it("a check-in of an agent whose team runs one function carries the plan", async () => {
     const actor = { kind: "user" as const, id: ctx.operator.id };

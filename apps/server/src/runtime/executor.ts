@@ -36,6 +36,7 @@ import type { TaskService } from "../services/tasks";
 import { grantedClaims, type TrustService } from "../services/trust";
 import type { WakeService } from "../services/wakes";
 import { detailParam, operatorDetail } from "./detail";
+import type { ConnectionReachService } from "../services/connection-reach";
 import { buildRunPrompt, RESULTS_MAX_TASKS, type AnsweredInteraction, type PlanOfRun, type TaskResults } from "./prompt";
 import { findFunction } from "../repos/business-functions";
 import { MAX_ATTEMPTS, planRetry } from "./retries";
@@ -83,6 +84,8 @@ export interface ExecutorDeps {
   trust: Pick<TrustService, "bodyForAgent">;
   memory?: RunMemory | undefined;
   /** P6b W12: the skills an agent has been given, rendered into its prompt. Absent in a few older tests. */
+  /** The connections an agent can reach, listed in its prompt. Absent in a few older tests. */
+  connections?: Pick<ConnectionReachService, "listForAgent"> | undefined;
   skills?: { forAgent(companyId: string, agentId: string): Promise<{ slug: string; description: string; body: string }[]> } | undefined;
 }
 
@@ -425,6 +428,16 @@ export function createExecutor(deps: ExecutorDeps) {
           return [];
         })
       : [];
+    // The tools this agent can reach. A failure is logged and the prompt has no tools section.
+    const connections = deps.connections
+      ? await deps.connections
+          .listForAgent(run.companyId, agent.id, null)
+          .then((r) => r.connections)
+          .catch((err) => {
+            log.warn("connections unavailable; prompt built without them", { runId: run.id, error: err instanceof Error ? err.message : String(err) });
+            return undefined;
+          })
+      : undefined;
     // The same scope the server holds this agent's acts by, so the prompt shows every rule that can hold one.
     // A check-in has no task, so its scope comes from the agent's own function, else from the agent's team.
     const scope = await scopeOfCall(db, run.companyId, { agentId: agent.id, taskId: task?.id ?? null });
@@ -468,6 +481,7 @@ export function createExecutor(deps: ExecutorDeps) {
       documents,
       businessFunction: fn ? { name: fn.functionName, functionId: fn.functionId, pipelineId: fn.pipelineId, deliverables: fn.deliverables, counts: fn.counts, stages: fn.pipelineId ? await stagesOfPipeline(db, run.companyId, fn.pipelineId) : [], byLead: fn.pipelineId ? (await leadOfPipeline(db, run.companyId, fn.pipelineId)) === agent.id : false } : null,
       skills,
+      connections,
       rules,
       plan,
       organizationMission: await missionOfOrganization(run.companyId, run.agentId),

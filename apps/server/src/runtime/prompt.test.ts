@@ -1,4 +1,4 @@
-import { PLAN_HEADINGS } from "@hindsight-os/shared";
+import { PLAN_HEADINGS, type ReachedConnection } from "@hindsight-os/shared";
 import { buildRunPrompt, fence, missionBody, RESULT_DOCUMENTS_MAX, RESULT_SUMMARY_MAX_CHARS, RESULTS_MAX_TASKS, PLAN_ACCEPTED, PLAN_LEAD, PLAN_LEAD_OTHERS, PLAN_NOT_ACCEPTED, PLAN_OPENS_THE_WORK, type TaskWorkProduct } from "./prompt";
 
 const base = {
@@ -15,6 +15,14 @@ const base = {
   publicUrl: "http://localhost:3200/c/acme/tasks/ACME-7",
   tools: "mcp" as const,
 };
+
+/** The text from a heading to the next "## " heading. */
+function sectionNamed(prompt: string, heading: string): string {
+  const start = prompt.indexOf(heading);
+  expect(start, heading).toBeGreaterThanOrEqual(0);
+  const next = prompt.indexOf("\n## ", start + heading.length);
+  return prompt.slice(start, next === -1 ? undefined : next);
+}
 
 describe("buildRunPrompt", () => {
   it("renders the sections in order with fenced user content, and the system prompt is the charter", () => {
@@ -35,6 +43,25 @@ describe("buildRunPrompt", () => {
    * The prompt now carries what each finished
    * child and each finished task this task depends on produced: its summary and the keys of its documents.
    */
+  describe("the tools the agent can reach", () => {
+    const connections: ReachedConnection[] = [
+      { connectionId: "c1", name: "Signed in to Search Console", through: "browser", tools: [{ identity: "googlesearchconsole", name: "Google Search Console", kinds: ["search-performance"] }] },
+      { connectionId: "c2", name: "GitHub", through: "direct", tools: [{ identity: "github", name: "GitHub", kinds: ["code"] }] },
+    ];
+    it("names each tool and how it is reached", () => {
+      const section = sectionNamed(buildRunPrompt({ ...base, connections }).prompt, "## Tools you can reach");
+      expect(section).toContain("Google Search Console: search performance, through the signed-in browser.");
+      expect(section).toContain("GitHub: code.");
+      expect(section).toContain("Name only these tools in a plan, a charter or a task.");
+      expect(section).toContain("For a tool that is not here, call request_access.");
+    });
+    it("says so when the agent can reach no tool", () => {
+      expect(sectionNamed(buildRunPrompt({ ...base, connections: [] }).prompt, "## Tools you can reach")).toContain("You can reach no tool of the organization.");
+    });
+    it("leaves the section out when the connections were not loaded", () => {
+      expect(buildRunPrompt(base).prompt).not.toContain("## Tools you can reach");
+    });
+  });
   describe("what finished tasks produced", () => {
     const result = (n: number, extra: Partial<{ summary: string | null; documents: { id: string; key: string; title: string }[] }> = {}) => ({
       identifier: `ACME-${n}`,

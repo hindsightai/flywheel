@@ -1,4 +1,4 @@
-import { CHARTER_DOCUMENT, CHARTER_MAX_CHARS, HOW_YOU_WORK, MISSION_MAX_CHARS, ORGANIZATION_MISSION_DOCUMENT, PLAN_HEADINGS, PLAN_MAX_CHARS, emptyPlanSections, WRITING_STYLE_INSTRUCTION, type AgentAbilities, type InteractionKind, type MeasureUnit, type TaskStatus, type WakeReason } from "@hindsight-os/shared";
+import { CHARTER_DOCUMENT, CHARTER_MAX_CHARS, HOW_YOU_WORK, MISSION_MAX_CHARS, ORGANIZATION_MISSION_DOCUMENT, PLAN_HEADINGS, PLAN_MAX_CHARS, emptyPlanSections, WRITING_STYLE_INSTRUCTION, findKind, type AgentAbilities, type InteractionKind, type MeasureUnit, type ReachedConnection, type TaskStatus, type WakeReason } from "@hindsight-os/shared";
 
 /** What done on the task does to its work product. The repo works it out from the type's stages and the open tasks. */
 export type TaskDone =
@@ -112,6 +112,8 @@ export interface PromptInput {
    * company expects is read before what the task asks.
    */
   skills: { slug: string; description: string; body: string }[];
+  /** The connections this agent can reach. Absent when they were not loaded; the prompt then has no tools section. */
+  connections?: readonly ReachedConnection[] | undefined;
   /**
    * The active rules that bind this agent: its function's rules and the rules for every team.
    *
@@ -504,6 +506,24 @@ export function missionBody(body: string, options: { cutNote?: string; keepTitle
  * The notes are quoted, because a person or a reviewer wrote them. The section asks for a charter change only
  * when the lesson is a better way to do the agent's part.
  */
+/** The tools the agent can reach, so a plan names only tools that are connected. */
+function toolsSection(connections: readonly ReachedConnection[] | undefined): string[] {
+  if (connections === undefined) return [];
+  const lines = ["", "## Tools you can reach"];
+  const tools = connections.flatMap((c) => c.tools.map((tool) => ({ tool, through: c.through })));
+  if (tools.length === 0) lines.push("You can reach no tool of the organization.");
+  for (const { tool, through } of tools) {
+    const kinds = tool.kinds.map((k) => findKind(k)?.phrase ?? k).join(", ");
+    lines.push(`- ${tool.name}: ${kinds}${through === "browser" ? ", through the signed-in browser" : ""}.`);
+  }
+  lines.push(
+    "Name only these tools in a plan, a charter or a task.",
+    "For a tool that is not here, call request_access. Say what goes unmeasured without it.",
+    "Then say what the team does until it connects.",
+  );
+  return lines;
+}
+
 function lookBackSection(input: PromptInput, payload: Record<string, unknown>): string[] {
   const lookBack = typeof payload.lookBack === "object" && payload.lookBack !== null ? (payload.lookBack as Record<string, unknown>) : {};
   const identifier = typeof lookBack.identifier === "string" && lookBack.identifier ? lookBack.identifier : (input.task?.identifier ?? "This deliverable");
@@ -739,6 +759,7 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
     lines.push("", "## Documents");
     for (const d of input.documents) lines.push("", `### ${JSON.stringify(d.title)} (key: ${d.key})`, fence(d.body));
   }
+  lines.push(...toolsSection(input.connections));
   lines.push("", "## How to work");
   if (input.tools === "mcp") {
     lines.push(
