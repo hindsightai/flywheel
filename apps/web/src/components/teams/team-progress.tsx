@@ -8,7 +8,7 @@ import { SectionLabel, Skeleton, Tabs, TabsList, TabsTrigger, cn } from "@hindsi
 import { progressQuery } from "@/lib/api/business-functions";
 import { useApiErrorMessage } from "@/lib/api/errors";
 import { useSolutionsByKey } from "@/lib/api/solutions";
-import { formatDate, formatDay, formatMeasureValue } from "@/lib/format";
+import { formatCalendarDay, formatCalendarMonthDay, formatDate, formatDay, formatMeasureValue } from "@/lib/format";
 import { isBetter } from "@/lib/measure-better";
 import { useCompany } from "@/components/company-context";
 
@@ -368,6 +368,7 @@ function MeasureTab({
 function MeasureDetail({ item }: { item: MeasureItem }) {
   const t = useTranslations("progress");
   const last = lastText(t, item);
+  const { measure } = item;
   return (
     <div data-testid="measure-figure" data-measure={item.measure.key} className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 text-[12px] text-muted-foreground">
       <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
@@ -378,7 +379,16 @@ function MeasureDetail({ item }: { item: MeasureItem }) {
           </span>
         ) : null}
       </p>
-      <p data-testid="no-target">{t("noTarget")}</p>
+      <p data-testid="no-target">
+        {measure.target !== null && measure.targetBy !== null && measure.baseline !== null && measure.baselineAt !== null
+          ? t("targetBy", {
+              target: formatMeasureValue(measure.target, measure.unit),
+              date: formatCalendarDay(measure.targetBy),
+              baseline: formatMeasureValue(measure.baseline, measure.unit),
+              baselineDate: formatCalendarMonthDay(measure.baselineAt),
+            })
+          : t("noTarget")}
+      </p>
     </div>
   );
 }

@@ -28,6 +28,12 @@ describe("KpiTiles", () => {
     expect(within(tile).getByText("Read from the YouTube Studio page at Oct 28, 2026, 11:45 AM.")).toBeInTheDocument();
   });
 
+  it("shows the day the target is due", async () => {
+    render([kpiReading({ kpi: kpi({ target: 1_000, targetBy: "2027-02-01", baseline: 631, baselineAt: "2026-11-07" }), reading: { value: 700, readAt: "2026-11-09T11:45:00.000Z", source: "browser", verified: true, factCount: 1 } })], [measure()]);
+    const tile = await screen.findByTestId("kpi-tile");
+    expect(within(tile).getByText("Target 1,000 by 1 Feb 2027")).toBeInTheDocument();
+  });
+
   /** Four sources, four sentences. Each one names the act that supplied the number. An agent's own measure names no source: Task 11. */
   it.each<[ReportSource, string, string]>([
     ["connector", "YouTube Studio", "Read from YouTube Studio at Oct 28, 2026, 11:45 AM."],

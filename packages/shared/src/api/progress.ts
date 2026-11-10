@@ -2,6 +2,7 @@ import { z } from "zod";
 import { Id, Slug } from "../domain/slug";
 import { Actor } from "./actors";
 import { CalendarDay } from "./business-functions";
+import { CalendarDate } from "../domain/dates";
 import { MeasureUnit } from "./solutions";
 
 /**
@@ -64,6 +65,14 @@ export const ProgressMeasure = z
     lastReadAt: z.iso.datetime().nullable(),
     /** One median per value of the choice the caller named, largest sample first. Null when no choice was named. */
     choices: z.array(ProgressChoiceMedian).nullable(),
+    /** The target of the function's KPI on this measure. Null when the lead set none. */
+    target: z.number().nullable(),
+    /** The day the target is due. Null when the lead set no target. */
+    targetBy: CalendarDate.nullable(),
+    /** The value the team started from, read when the lead set the target. */
+    baseline: z.number().nullable(),
+    /** The day of the start value. */
+    baselineAt: CalendarDate.nullable(),
   })
   .meta({ id: "ProgressMeasure" });
 export type ProgressMeasure = z.infer<typeof ProgressMeasure>;

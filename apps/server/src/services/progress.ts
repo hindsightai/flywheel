@@ -15,6 +15,7 @@ import {
 } from "@hindsight-os/shared";
 import { NotFoundError, ValidationError } from "../errors";
 import { findFunction } from "../repos/business-functions";
+import * as repo from "../repos/facts";
 import { listMeasures } from "../repos/facts";
 
 export interface ProgressServiceDeps {
@@ -221,7 +222,9 @@ export function createProgressService(deps: ProgressServiceDeps) {
         .from(facts)
         .where(and(eq(facts.companyId, companyId), eq(facts.businessFunctionId, functionId), gte(facts.readAt, start), lt(facts.readAt, end)));
 
+      const kpiRows = await repo.listKpis(db, companyId, functionId);
       const measures = measureRows.map((measure) => {
+        const kpi = kpiRows.find((row) => row.measureId === measure.id);
         const readings: ProgressReading[] = factRows
           .filter((row) => row.measureId === measure.id)
           .map((row) => ({ taskId: row.taskId, workProductId: row.workProductId, value: Number(row.value), readAt: row.readAt, dimensions: row.dimensions }));
@@ -246,6 +249,10 @@ export function createProgressService(deps: ProgressServiceDeps) {
           points,
           lastReadAt: last ? last.toISOString() : null,
           choices: query.choice ? choiceMedians(query.choice, readings) : null,
+          target: kpi?.target == null ? null : Number(kpi.target),
+          targetBy: kpi?.targetBy ?? null,
+          baseline: kpi?.baseline == null ? null : Number(kpi.baseline),
+          baselineAt: kpi?.baselineAt ?? null,
         };
       });
 

@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import { PUBLISHED_COUNT_KEYS, type KpiReading, type Measure, type MeasureUnit, type ReportSource } from "@hindsight-os/shared";
 import { cn } from "@hindsight-os/ui";
 import { useKpiReadings, useMeasures } from "@/lib/api/kpis";
-import { formatDateTime, formatMeasureValue } from "@/lib/format";
+import { formatCalendarDay, formatDateTime, formatMeasureValue } from "@/lib/format";
 import { useCompany } from "@/components/company-context";
 
 /** Written out in full so Tailwind finds each class. */
@@ -19,6 +19,8 @@ export interface Tile {
   value: number | null;
   unit: MeasureUnit;
   target: number | null;
+  /** The day the target is due. Null when the lead set none. */
+  targetBy: string | null;
   /** When the newest fact behind the number was true. Null while nothing has read it. */
   readAt: string | null;
   /** What read the newest fact. Null while nothing has read it. */
@@ -69,6 +71,7 @@ function tilesOf(readings: readonly KpiReading[], measures: readonly Measure[]):
       value: item.reading.value,
       unit: item.unit,
       target: item.kpi.target,
+      targetBy: item.kpi.targetBy,
       readAt: item.reading.readAt,
       readBy: item.reading.source,
       declared: byId.get(item.kpi.measureId)?.source ?? item.reading.source ?? "agent",
@@ -84,6 +87,7 @@ function tilesOf(readings: readonly KpiReading[], measures: readonly Measure[]):
     value: null,
     unit: measure.unit,
     target: null,
+    targetBy: null,
     readAt: null,
     readBy: null,
     declared: measure.source,
@@ -141,7 +145,7 @@ export function KpiTiles({ functionId, published, onlyRead = false, className }:
               ) : (
                 <span className="text-[22px] font-semibold leading-[22px] tabular-nums text-foreground">{formatMeasureValue(tile.value, tile.unit)}</span>
               )}
-              {tile.target === null ? null : <span className="text-[11px] tabular-nums text-muted-foreground">{t("target", { target: formatMeasureValue(tile.target, tile.unit) })}</span>}
+              {tile.target === null ? null : <span className="text-[11px] tabular-nums text-muted-foreground">{tile.targetBy === null ? t("target", { target: formatMeasureValue(tile.target, tile.unit) }) : t("targetByShort", { target: formatMeasureValue(tile.target, tile.unit), date: formatCalendarDay(tile.targetBy) })}</span>}
             </div>
             <div className="mt-1 text-[11px] text-muted-foreground">
               {/* Four sources, four sentences. Each one names the act that supplied the number. */}

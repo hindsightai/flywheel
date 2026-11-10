@@ -1,5 +1,6 @@
 import type { FunctionProgress } from "@hindsight-os/shared";
 import { asAgent, createCompany, createTask, hireAgent } from "../test/fixtures";
+import { updateKpiTarget } from "../repos/facts";
 import { createTestContext, type TestContext } from "../test/harness";
 
 /**
@@ -71,6 +72,16 @@ describe("GET .../business-functions/{id}/progress", () => {
     ]);
     // Every measure of the function has a series, with a reading or without one.
     expect(body.measures.map((measure) => measure.measureId).sort()).toEqual((await ctx.services.facts.listMeasures(companyId, functionId)).map((measure) => measure.id).sort());
+  });
+
+  it("gives each measure the target, the day and the start value of its KPI", async () => {
+    const views = await measureOf("count");
+    const kpi = (await ctx.services.kpis.readingsOf(companyId, functionId)).map((reading) => reading.kpi).find((candidate) => candidate.measureId === views.id)!;
+    await updateKpiTarget(ctx.db, kpi.id, { target: "1000", baseline: "631", baselineAt: "2026-11-07", targetBy: "2027-02-01" });
+    const { body } = await progress("?from=2026-10-01&to=2026-10-01");
+    expect(body.measures.find((measure) => measure.measureId === views.id)).toMatchObject({ target: 1_000, targetBy: "2027-02-01", baseline: 631, baselineAt: "2026-11-07" });
+    const other = body.measures.find((measure) => measure.measureId !== views.id)!;
+    expect(other).toMatchObject({ target: null, targetBy: null, baseline: null, baselineAt: null });
   });
 
   it("counts a number about the whole function once a day, with its newest reading", async () => {

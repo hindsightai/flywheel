@@ -14,6 +14,10 @@ const series = (overrides: Partial<ProgressMeasure> & Pick<ProgressMeasure, "mea
   points: days.map((day, index) => ({ day, value: values[index] ?? null, readings: values[index] === null || values[index] === undefined ? 0 : 1 })),
   lastReadAt: "2026-10-20T16:45:00.000Z",
   choices: null,
+  target: null,
+  targetBy: null,
+  baseline: null,
+  baselineAt: null,
   ...overrides,
 });
 
@@ -104,8 +108,15 @@ describe("TeamProgress", () => {
     expect(tab(/Video views/)).toHaveFocus();
   });
 
-  /** No screen sets a target yet. The panel says so and offers no link to a page that cannot set one. */
-  it("says No target set over the chart, with no link", async () => {
+  /** The lead set a target. The line names the target, its day and the start value. */
+  it("says the target and the day over the chart", async () => {
+    renderProgress(progress({ measures: [series({ measureId: measureIds.views, key: "video-views", name: "Video views", target: 1_000, targetBy: "2027-02-01", baseline: 631, baselineAt: "2026-11-07" }, [1_200, 3_400, 52_600, 9_000])] }));
+    await screen.findByTestId("progress-chart");
+    expect(within(figure()).getByTestId("no-target")).toHaveTextContent("Target 1,000 by 1 Feb 2027, from 631 on 7 Nov");
+  });
+
+  /** No target is set. The panel says so and offers no link to a page that cannot set one. */
+  it("says No target set when the lead set none", async () => {
     renderProgress();
     await screen.findByTestId("progress-chart");
     const line = within(figure()).getByTestId("no-target");

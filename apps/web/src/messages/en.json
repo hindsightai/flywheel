@@ -3672,6 +3672,7 @@
     "rateAMonth": "{count} a month",
     "windowPromise": "An answer within {minutes, plural, one {1 minute} other {# minutes}}",
     "target": "Target {target}",
+    "targetByShort": "Target {target} by {date}",
     "countedFromPublished": "Counted from the published work.",
     "stagePublishedThisWeek": "Reached it in the last 7 days",
     "readBy": {
@@ -3991,6 +3992,7 @@
     "better": "Better",
     "worse": "Worse",
     "noTarget": "No target set",
+    "targetBy": "Target {target} by {date}, from {baseline} on {baselineDate}",
     "chartLabel": "{name} per day, {from} to {to}",
     "noValue": "No reading",
     "showNumbers": "Show the numbers",
