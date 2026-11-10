@@ -1,9 +1,10 @@
 import { and, desc, eq } from "drizzle-orm";
-import { agentWakeupRequests, deliverableTypes, facts, functionMilestones, tasks as tasksTable, workProductActivity, workProducts } from "@hindsight-os/db";
+import { agentWakeupRequests, deliverableTypes, facts, functionMilestones, tasks as tasksTable, workProducts } from "@hindsight-os/db";
 import { MeasureDefine, type PipelineStageCreate } from "@hindsight-os/shared";
 import { createBusinessFunction, createCompany, createTeam, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 import type { WorkProductOutcome } from "./work-products";
+import { listWorkProductActivity } from "../repos/work-products";
 
 /**
  * Spec 2026-11-03, rules 3 to 7. A work product is in one stage. Entering a stage opens the owner's task. The last
@@ -86,7 +87,8 @@ const anArticle = (title = "Agent memory") =>
 const moveTo = (workProductId: string, toStageKey: string, note: string | null = null) => ctx.db.transaction((tx) => ctx.services.workProducts.moveWithin(tx, { companyId, workProductId, toStageKey, by: by(), note }));
 
 const tasksOf = (workProductId: string) => ctx.db.select().from(tasksTable).where(eq(tasksTable.workProductId, workProductId));
-const activityOf = (workProductId: string) => ctx.db.select().from(workProductActivity).where(eq(workProductActivity.workProductId, workProductId));
+/** The activity in the order a person sees it. A select with no order gives the rows in any order. */
+const activityOf = (workProductId: string) => listWorkProductActivity(ctx.db, workProductId);
 
 /** The task is done, as the task service will mark it, then rule 4 runs. */
 async function done(taskId: string): Promise<WorkProductOutcome | null> {
