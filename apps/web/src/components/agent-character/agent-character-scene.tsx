@@ -35,21 +35,24 @@ const SMALL_EYE = { radius: 0.145, bulb: 0.2, iris: 0.62, pupil: 0.3, open: 1.3 
 type Vec3 = readonly [number, number, number];
 type TentacleShape = { active: readonly Vec3[]; idle: readonly Vec3[]; phase: number };
 
-/** The right-hand tentacles. The left-hand ones are mirror images. Index 0 of each list is the root in the body. */
+/**
+ * The right-hand tentacles. The left-hand ones are mirror images. Index 0 of each list is the root in the body.
+ * Asleep, every tentacle folds up and back over the head. A tentacle that hangs down to the floor reads as a leg.
+ */
 const RIGHT_TENTACLES: readonly TentacleShape[] = [
   {
     active: [[0.3, 0.8, 0.1], [0.36, 1.32, 0.12], [0.7, 1.72, 0.16], [1.06, 1.95, 0.22]],
-    idle: [[0.3, 0.8, 0.1], [0.44, 1.18, 0.2], [0.78, 1.32, 0.3], [1.02, 1.14, 0.42]],
+    idle: [[0.3, 0.8, 0.1], [0.32, 1.02, -0.05], [0.4, 1.12, -0.3], [0.44, 1.1, -0.58]],
     phase: 0,
   },
   {
     active: [[0.78, 0.52, 0.1], [1.16, 0.86, 0.12], [1.42, 1.08, 0.16], [1.72, 1.3, 0.22]],
-    idle: [[0.78, 0.52, 0.1], [1.12, 0.76, 0.2], [1.44, 0.7, 0.3], [1.6, 0.46, 0.42]],
+    idle: [[0.78, 0.52, 0.1], [0.92, 0.8, -0.1], [0.98, 0.92, -0.38], [0.92, 0.94, -0.64]],
     phase: 2.1,
   },
   {
     active: [[1.04, 0.02, 0.1], [1.44, 0.08, 0.12], [1.7, 0.24, 0.16], [1.9, 0.48, 0.22]],
-    idle: [[1.04, 0.02, 0.1], [1.38, 0.04, 0.2], [1.64, -0.04, 0.3], [1.76, -0.22, 0.42]],
+    idle: [[1.04, 0.02, 0.1], [0.98, 0.12, -0.4], [0.86, 0.36, -0.74], [0.6, 0.5, -0.96]],
     phase: 4.2,
   },
 ];
