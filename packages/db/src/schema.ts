@@ -4833,6 +4833,11 @@ export const kpis = hos.table(
     ratioDenominatorMeasureId: uuid("ratio_denominator_measure_id").references((): AnyPgColumn => measures.id, { onDelete: "cascade" }),
     dependsOn: jsonb("depends_on").$type<string[]>().notNull().default([]),
     target: numeric("target", { precision: 30, scale: 6 }),
+    /** The value the team started from, and the day it was read. Null until the lead sets a target. */
+    baseline: numeric("baseline", { precision: 30, scale: 6 }),
+    baselineAt: date("baseline_at"),
+    /** The day the team means to reach the target. */
+    targetBy: date("target_by"),
     position: integer("position").notNull().default(0),
     createdAt: createdAt(),
     updatedAt: updatedAt(),

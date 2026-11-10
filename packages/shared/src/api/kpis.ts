@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CalendarDate } from "../domain/dates";
 import { Id, Slug } from "../domain/slug";
 import { MeasureUnit, ReportSource } from "./solutions";
 
@@ -39,6 +40,12 @@ export const Kpi = z
     dependsOn: z.array(Slug),
     /** What the company is aiming at. Null for a number with no target. */
     target: z.number().nullable(),
+    /** The value the team started from. Null until the lead sets a target. */
+    baseline: z.number().nullable(),
+    /** The day the baseline was read. */
+    baselineAt: CalendarDate.nullable(),
+    /** The day the team means to reach the target. */
+    targetBy: CalendarDate.nullable(),
     /** Where it sits in the row of tiles. */
     position: z.number().int().nonnegative(),
     createdAt: z.iso.datetime(),
@@ -57,7 +64,14 @@ export const KpiDefine = z
     ratioDenominatorMeasureId: Id.nullable().default(null),
     dependsOn: z.array(Slug).max(20).default([]),
     target: z.number().nullable().default(null),
+    baseline: z.number().nullable().default(null),
+    baselineAt: CalendarDate.nullable().default(null),
+    targetBy: CalendarDate.nullable().default(null),
     position: z.number().int().nonnegative().max(1000).default(0),
+  })
+  .refine((kpi) => kpi.target === null || kpi.targetBy !== null, {
+    message: "A target needs the day you mean to reach it.",
+    path: ["targetBy"],
   })
   .meta({ id: "KpiDefine" });
 export type KpiDefine = z.infer<typeof KpiDefine>;

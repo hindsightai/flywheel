@@ -295,6 +295,9 @@ export function kpiOf(measure: { id: string; key: string; name: string }, positi
     ratioDenominatorMeasureId: null,
     dependsOn: [],
     target: null,
+    baseline: null,
+    baselineAt: null,
+    targetBy: null,
     position,
   };
 }

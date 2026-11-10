@@ -86,6 +86,9 @@ export function createKpiService(deps: KpiServiceDeps) {
         ratioDenominatorMeasureId: input.ratioDenominatorMeasureId,
         dependsOn: input.dependsOn,
         target: input.target === null ? null : String(input.target),
+        baseline: input.baseline === null ? null : String(input.baseline),
+        baselineAt: input.baselineAt,
+        targetBy: input.targetBy,
         position: input.position,
       });
       return repo.toKpi(row);

@@ -161,6 +161,19 @@ describe("defining a KPI", () => {
     await expect(kpi({ measureId: views.id, name: "Video views again" })).rejects.toMatchObject({ status: 409 });
   });
 
+  it("keeps the start value, the target and the day to reach it", async () => {
+    const views = await measure();
+    const made = await kpi({ measureId: views.id, target: 1000, baseline: 631, baselineAt: "2026-11-10", targetBy: "2027-02-01" });
+    expect(made).toMatchObject({ target: 1000, baseline: 631, baselineAt: "2026-11-10", targetBy: "2027-02-01" });
+    const [read] = await ctx.services.kpis.readingsOf(companyId, functionId);
+    expect(read?.kpi).toMatchObject({ target: 1000, baseline: 631, baselineAt: "2026-11-10", targetBy: "2027-02-01" });
+  });
+
+  it("refuses a target with no day to reach it", async () => {
+    const views = await measure();
+    expect(() => kpi({ measureId: views.id, target: 1000 })).toThrow("A target needs the day you mean to reach it.");
+  });
+
   it("refuses to read a KPI that does not exist", async () => {
     await expect(ctx.services.kpis.evaluate(companyId, UNKNOWN_ID)).rejects.toMatchObject({ status: 404 });
   });
