@@ -274,5 +274,49 @@ describe("P7: the rules page the supervisor agent", () => {
     expect(pages).toHaveLength(1);
     expect((pages[0]!.payload as { stalls: Array<{ cause: string }> }).stalls.map((s) => s.cause)).toEqual(["question_pending"]);
   });
-});
 
+  // A task whose request has waited 31 minutes on the person, with no activity of theirs since.
+  const waitingOnThePerson = async (companyId: string, assigneeId: string, cause: "approval_pending" | "question_pending", now: Date) => {
+    const task = (await createTask(ctx, companyId, { title: "Waits", assignee: { kind: "agent", id: assigneeId } })) as { id: string };
+    await ctx.runtime.blockers.block(null, { companyId, taskId: task.id, cause, params: { agent: "Writer" } });
+    await ctx.db.execute(sql`update hindsight_os.task_blockers set since = ${new Date(now.getTime() - 31 * 60_000).toISOString()}::timestamptz where task_id = ${task.id} and resolved_at is null`);
+    await ctx.db.execute(sql`update hindsight_os.task_activity set created_at = ${new Date(now.getTime() - 45 * 60_000).toISOString()}::timestamptz where task_id = ${task.id}`);
+    return task;
+  };
+  const pagesListing = async (companyId: string, taskId: string) => (await actions(companyId)).filter((a) => a.action === "paged" && String(a.params.taskIds ?? "").split(",").includes(taskId));
+
+  it("pages once about a request that waits on the person, however long it waits", async () => {
+    const { companyId, agentId } = await scene("Approve");
+    await hireAgent(ctx, companyId, { role: "supervisor" });
+    const t0 = new Date();
+    const task = await waitingOnThePerson(companyId, agentId, "approval_pending", t0);
+    await ctx.runtime.supervisor.sweep(t0);
+    await ctx.runtime.supervisor.sweep(new Date(t0.getTime() + 61 * 60_000));
+    await ctx.runtime.supervisor.sweep(new Date(t0.getTime() + 121 * 60_000));
+    expect(await pagesListing(companyId, task.id)).toHaveLength(1);
+  });
+
+  it("pages again when the request is answered and a new one waits", async () => {
+    const { companyId, agentId } = await scene("Ask");
+    await hireAgent(ctx, companyId, { role: "supervisor" });
+    const t0 = new Date();
+    const task = await waitingOnThePerson(companyId, agentId, "question_pending", t0);
+    await ctx.runtime.supervisor.sweep(t0);
+    // The person answers. The agent asks again, and the new blocker has its own `since`.
+    await ctx.db.execute(sql`update hindsight_os.task_blockers set resolved_at = now(), resolved_by = 'superseded' where task_id = ${task.id} and resolved_at is null`);
+    await ctx.runtime.blockers.block(null, { companyId, taskId: task.id, cause: "question_pending", params: { agent: "Writer" } });
+    await ctx.runtime.supervisor.sweep(new Date(t0.getTime() + 61 * 60_000));
+    expect(await pagesListing(companyId, task.id)).toHaveLength(2);
+  });
+
+  it("never pages a lead about a request only the person can answer", async () => {
+    const company = (await createCompany(ctx, { name: "Leads", slug: "leads" })) as { id: string };
+    const lead = ((await hireAgent(ctx, company.id, { role: "pm", name: "Editor" })) as { id: string }).id;
+    const writer = ((await hireAgent(ctx, company.id, { role: "pm", name: "Writer" })) as { id: string }).id;
+    await createTeam(ctx, company.id, { name: "Marketing", slug: "marketing", leadAgentId: lead, agentIds: [lead, writer] });
+    const now = new Date();
+    await waitingOnThePerson(company.id, writer, "approval_pending", now);
+    await ctx.runtime.supervisor.sweep(now);
+    expect(await page(company.id, lead)).toHaveLength(0);
+  });
+});
