@@ -1,7 +1,7 @@
 import catalogue from "@hindsight-os/shared/connectors/catalogue.json" with { type: "json" };
 import { and, eq, isNotNull, notInArray } from "drizzle-orm";
 import { businessFunctions, tasks, type Executor } from "@hindsight-os/db";
-import { connectorIdentity, findKind, findSolution, kindToolName, type Actor, type ConnectTaskPick, type ConnectTaskView, type SolutionConnection } from "@hindsight-os/shared";
+import { findKind, findSolution, kindToolName, type Actor, type ConnectTaskPick, type ConnectTaskView, type SolutionConnection } from "@hindsight-os/shared";
 import { NotFoundError, ValidationError } from "../errors";
 import type { SetupService } from "./setup";
 import type { ConnectorAppsService } from "./connector-apps";
@@ -31,20 +31,21 @@ const SIGN_IN_ORIGINS = new Map(
   }),
 );
 
-/** The page and the name a measure is read from. */
+/** What proves a tool: the page a browser read, or the identities of the connector that read. */
 export interface ReadSource {
   origin: string | null;
-  fromName: string;
+  identities: readonly string[];
 }
 
-/**
- * True when the tool is the source of the measure. Its sign-in page has the measure's origin, or its identity
- * is the identity of the measure's connector name ("Search Console" names googlesearchconsole).
- */
+/** True when the tool's sign-in page has the origin, or the tool is one of the identities. */
 function isSourceOf(identity: string, source: ReadSource): boolean {
-  if (source.origin && SIGN_IN_ORIGINS.get(identity) === source.origin) return true;
-  const named = connectorIdentity(source.fromName);
-  return named.length > 0 && (identity === named || identity.endsWith(named));
+  if (source.identities.includes(identity)) return true;
+  if (!source.origin) return false;
+  try {
+    return SIGN_IN_ORIGINS.get(identity) === new URL(source.origin).origin;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -99,6 +100,7 @@ export function createConnectTasksService(deps: ConnectTasksServiceDeps) {
    * A reading came through a tool: a signed-in browser on the measure's page, or a connector. That proves the
    * tool is reachable. Every open connect task of the function whose slot kind lists a tool that is the source of
    * the measure closes, unless its person picked another tool. The close is the one a saved sign-in makes.
+   * The agent that recorded the reading is recorded as the one who settled the setup request.
    */
   async function readThroughWithin(executor: Executor, companyId: string, businessFunctionId: string, source: ReadSource, through: "browser" | "connector", by: Actor): Promise<void> {
     const open = await executor

@@ -1,5 +1,5 @@
 import { and, eq, isNull } from "drizzle-orm";
-import { accessRequests, agents, tasks } from "@hindsight-os/db";
+import { accessRequests, agents, newId, tasks, toolInvocations } from "@hindsight-os/db";
 import type { Actor } from "@hindsight-os/shared";
 import { createCompany } from "../test/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../test/harness";
@@ -137,6 +137,27 @@ describe("a reading through a tool", () => {
     expect(await statusOf(seoTask.id)).toBe("done");
     const [row] = await ctx.db.select({ resolution: tasks.resolution }).from(tasks).where(eq(tasks.id, seoTask.id));
     expect(row?.resolution).toBe("Read Google Search Console through the signed-in browser.");
+  });
+
+  it("closes the setup task when a tool call through the connector returned the number", async () => {
+    const [lead] = await ctx.db.select().from(agents).where(eq(agents.companyId, companyId));
+    const measure = (await ctx.services.facts.listMeasures(companyId, seoTask.businessFunctionId!)).find((one) => one.source === "browser");
+    await ctx.db.insert(toolInvocations).values({ id: newId(), companyId, toolName: "search_analytics_query", agentId: lead!.id, status: "succeeded", argumentsHash: "none", readingEvidence: { from: ["search_analytics_query", "Google Search Console"], numbers: [631] } });
+    // The ctx fact service holds the real browser proof, and the agent has no browser open.
+    await ctx.services.facts.recordReading(companyId, { measureKey: measure!.key, taskId: null, workProductId: null, sampleSize: null, value: 631, readAt: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString() }, { kind: "agent", id: lead!.id });
+    expect(await statusOf(seoTask.id)).toBe("done");
+    const [row] = await ctx.db.select({ resolution: tasks.resolution }).from(tasks).where(eq(tasks.id, seoTask.id));
+    expect(row?.resolution).toBe("Read Google Search Console through its connector.");
+  });
+
+  it("keeps the reading when the close fails", async () => {
+    const [lead] = await ctx.db.select().from(agents).where(eq(agents.companyId, companyId));
+    const measure = (await ctx.services.facts.listMeasures(companyId, seoTask.businessFunctionId!)).find((one) => one.source === "browser");
+    const failing = createFactService({ db: ctx.db, log: silentLog, browsers: { readsOrigin: async () => true }, connectTasks: { readThroughWithin: async () => { throw new Error("close failed"); } } });
+    const fact = await failing.recordReading(companyId, { measureKey: measure!.key, taskId: null, workProductId: null, sampleSize: null, value: 631, readAt: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString() }, { kind: "agent", id: lead!.id });
+    expect(await ctx.services.facts.listFacts(companyId, measure!.id)).toHaveLength(1);
+    expect(fact.source).toBe("browser");
+    expect(await statusOf(seoTask.id)).toBe("todo");
   });
 
   it("leaves the setup task open when the reading is only the agent's word", async () => {

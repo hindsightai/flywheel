@@ -83,8 +83,14 @@ function placesOf(value: number): number {
  * held the value, at the precision the agent wrote it: 7.79 matches 7.7898, and 594 matches 594.
  */
 export function proves(evidence: ReadingEvidence, source: string, value: number): boolean {
+  return provingNames(evidence, source, value).length > 0;
+}
+
+/** The names of the call that hold the source's name, when the result held the value. Empty when it proves nothing. */
+export function provingNames(evidence: ReadingEvidence, source: string, value: number): string[] {
   const name = squash(source);
-  if (name === "" || !evidence.from.some((from) => squash(from).includes(name))) return false;
+  if (name === "") return [];
   const half = 0.5 * 10 ** -placesOf(value);
-  return evidence.numbers.some((number) => Math.abs(number - value) <= half + Number.EPSILON * Math.abs(value));
+  if (!evidence.numbers.some((number) => Math.abs(number - value) <= half + Number.EPSILON * Math.abs(value))) return [];
+  return evidence.from.filter((from) => squash(from).includes(name));
 }

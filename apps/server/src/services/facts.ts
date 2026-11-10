@@ -1,5 +1,5 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
-import { FactDimensions, READING_MAX_AGE_DAYS, READING_MAX_AHEAD_MS, type Fact, type FactRecord, type Measure, type MeasureDefine, type ReadingRecord, type ReportSource } from "@hindsight-os/shared";
+import { connectorIdentity, FactDimensions, READING_MAX_AGE_DAYS, READING_MAX_AHEAD_MS, type Fact, type FactRecord, type Measure, type MeasureDefine, type ReadingRecord, type ReportSource } from "@hindsight-os/shared";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -13,7 +13,7 @@ import { findTask } from "../repos/tasks";
 import { readingEvidenceSince } from "../repos/tool-invocations";
 import { findWorkProduct } from "../repos/work-products";
 import { choiceFieldsOf } from "./deliverable-fields";
-import { proves } from "./reading-evidence";
+import { provingNames } from "./reading-evidence";
 import { requireLeadWhenAgent } from "./team-lead";
 import type { ConnectTasksService } from "./connect-tasks";
 import type { MemoryService } from "./memory";
@@ -177,25 +177,49 @@ export function createFactService(deps: FactServiceDeps) {
    * and a reading that neither a tool result nor the browser shows. `report_key_result` took `source: "platform"` from its caller and
    * checked nothing. This is the check.
    */
-  async function sourceForAgent(companyId: string, actor: RequestActor, measure: repo.MeasureRow, value: number): Promise<ReportSource> {
-    if (actor.kind !== "agent") return "agent";
-    if (measure.source === "agent" || measure.source === "count") return "agent";
-    if (await readThroughConnector(companyId, actor.id, measure.fromName, value)) return "connector";
-    if (measure.source !== "browser" || !measure.origin || !deps.browsers) return "agent";
-    return (await deps.browsers.readsOrigin(companyId, actor.id, measure.origin)) ? "browser" : "agent";
+  /** The source, and for a connector the identities of the tool that read the number. */
+  async function proofForAgent(companyId: string, actor: RequestActor, measure: repo.MeasureRow, value: number): Promise<{ source: ReportSource; identities: string[] }> {
+    const agent = { source: "agent" as const, identities: [] };
+    if (actor.kind !== "agent") return agent;
+    if (measure.source === "agent" || measure.source === "count") return agent;
+    const identities = await readThroughConnector(companyId, actor.id, measure.fromName, value);
+    if (identities) return { source: "connector", identities };
+    if (measure.source !== "browser" || !measure.origin || !deps.browsers) return agent;
+    return (await deps.browsers.readsOrigin(companyId, actor.id, measure.origin)) ? { source: "browser", identities: [] } : agent;
+  }
+
+  /**
+   * A reading that a browser or a connector made proves the tool is reachable, so the setup task that asked to
+   * connect it closes. The close runs in a savepoint. A failure in it is logged and the reading stays.
+   */
+  async function settleSetupWithin(tx: Executor, companyId: string, measure: repo.MeasureRow, proof: { source: ReportSource; identities: string[] }, actor: RequestActor): Promise<void> {
+    if (!deps.connectTasks || (proof.source !== "browser" && proof.source !== "connector")) return;
+    const through = proof.source;
+    try {
+      await (tx as Database).transaction((savepoint) =>
+        deps.connectTasks!.readThroughWithin(savepoint, companyId, measure.businessFunctionId, { origin: through === "browser" ? measure.origin : null, identities: proof.identities }, through, { kind: "agent", id: actor.id }),
+      );
+    } catch (err) {
+      log.warn("a reading could not close its setup task", { companyId, measureId: measure.id, error: err instanceof Error ? err.message : String(err) });
+    }
   }
 
   /**
    * Whether a tool call of this agent, in the last hour, went through the measure's source and returned the value.
    *
    * The server kept the numbers of each result when it passed the result to the agent, so this answers from what
-   * the tool said and never from the agent. A measure read on a page proves the same way when the team has a
+   * the tool said and never from the agent.
+   * The answer is the identities of the names of the proving call, or null. A measure read on a page proves the same way when the team has a
    * connection to the same source: "Search Console" is read on a page or through its connector.
    */
-  async function readThroughConnector(companyId: string, agentId: string, source: string, value: number): Promise<boolean> {
+  async function readThroughConnector(companyId: string, agentId: string, source: string, value: number): Promise<string[] | null> {
     const since = new Date(now().getTime() - CONNECTOR_READ_WINDOW_MS);
     const evidence = await readingEvidenceSince(db, companyId, agentId, since);
-    return evidence.some((one) => proves(one, source, value));
+    for (const one of evidence) {
+      const names = provingNames(one, source, value);
+      if (names.length > 0) return names.map((name) => connectorIdentity(name));
+    }
+    return null;
   }
 
   /** Part 4: a second reading of one deliverable, measure and read time is refused. A retry must not count twice. */
@@ -262,7 +286,7 @@ export function createFactService(deps: FactServiceDeps) {
    * One reading, written down.
    *
    * `source` comes from the caller inside the server and never from a request body. The route passes what
-   * `sourceForAgent` decided, and server code that counted a number itself passes `count`.
+   * `proofForAgent` decided, and server code that counted a number itself passes `count`.
    */
   async function recordWithin(tx: Executor, companyId: string, input: FactRecord, actor: RequestActor | null, source: ReportSource): Promise<Fact> {
     const measure = await repo.findMeasure(tx, companyId, input.measureId);
@@ -309,8 +333,12 @@ export function createFactService(deps: FactServiceDeps) {
       requireReadAtInRange(input.readAt);
       const measure = await repo.findMeasure(db, companyId, input.measureId);
       if (!measure) throw new NotFoundError("Measure not found in this company", { field: "measureId", measureId: input.measureId });
-      const source = await sourceForAgent(companyId, actor, measure, input.value);
-      return db.transaction((tx) => recordWithin(tx, companyId, input, actor, source));
+      const proof = await proofForAgent(companyId, actor, measure, input.value);
+      return db.transaction(async (tx) => {
+        const written = await recordWithin(tx, companyId, input, actor, proof.source);
+        await settleSetupWithin(tx, companyId, measure, proof, actor);
+        return written;
+      });
     },
 
     /**
@@ -337,14 +365,11 @@ export function createFactService(deps: FactServiceDeps) {
       }
       // The work product holds the type and the fields. A reading with no work product has no choices.
       const dimensions = workProduct ? await choicesOf(companyId, workProduct) : {};
-      const source = await sourceForAgent(companyId, actor, measure, input.value);
+      const proof = await proofForAgent(companyId, actor, measure, input.value);
       const record: FactRecord = { measureId: measure.id, taskId: input.taskId, workProductId, value: input.value, dimensions, sampleSize: input.sampleSize, readAt: input.readAt };
       const fact = await db.transaction(async (tx) => {
-        const written = await recordWithin(tx, companyId, record, actor, source);
-        // A reading the agent only reported proves no tool. A browser or a connector read it.
-        if (deps.connectTasks && (source === "browser" || source === "connector")) {
-          await deps.connectTasks.readThroughWithin(tx, companyId, measure.businessFunctionId, { origin: measure.origin, fromName: measure.fromName }, source, { kind: "agent", id: actor.id });
-        }
+        const written = await recordWithin(tx, companyId, record, actor, proof.source);
+        await settleSetupWithin(tx, companyId, measure, proof, actor);
         return written;
       });
       if (deps.memory && fact.taskId) void deps.memory.retainReading({ companyId, fact, measure: { key: measure.key, name: measure.name, unit: measure.unit }, agentId: actor.id });
