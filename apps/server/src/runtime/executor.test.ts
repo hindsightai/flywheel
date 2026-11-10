@@ -486,6 +486,20 @@ describe("result contract", () => {
     expect(call!.prompt).toContain("## Tools you can reach");
     expect(call!.prompt).toContain("Notion: docs and wiki.");
   });
+  it("builds the prompt without the tools section when the connections cannot be read", async () => {
+    const w = await aGrantedCatalog(ctx, ["search_pages"], { defaultAction: "allow", connectionName: "Notion", withRun: false, companyId });
+    await ctx.db.update(agents).set({ harness: { kind: "fake", config: {} } }).where(eq(agents.id, w.agent.id));
+    const spy = vi.spyOn(ctx.services.connectionReach, "listForAgent").mockRejectedValue(new Error("down"));
+    try {
+      await run();
+    } finally {
+      spy.mockRestore();
+    }
+    const call = ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === w.task!.id);
+    expect(call, "a run on the task").toBeDefined();
+    expect(call!.prompt).not.toContain("## Tools you can reach");
+    expect(await latestRun(w.task!.id)).toMatchObject({ status: "completed" });
+  });
   it("a check-in of an agent whose team runs one function carries the plan", async () => {
     const actor = { kind: "user" as const, id: ctx.operator.id };
     const made = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "GG", variables: {}, harness: { kind: "fake", model: null } }, actor);

@@ -55,6 +55,12 @@ describe("buildRunPrompt", () => {
       expect(section).toContain("Name only these tools in a plan, a charter or a task.");
       expect(section).toContain("For a tool that is not here, call request_access.");
     });
+    it("writes a tool with no kind without a colon", () => {
+      const bare: ReachedConnection[] = [{ connectionId: "c3", name: "Foo", through: "direct", tools: [{ identity: "foo", name: "Foo", kinds: [] }] }];
+      const section = sectionNamed(buildRunPrompt({ ...base, connections: bare }).prompt, "## Tools you can reach");
+      expect(section).toContain("- Foo.\n");
+      expect(section).not.toContain("Foo: .");
+    });
     it("says so when the agent can reach no tool", () => {
       expect(sectionNamed(buildRunPrompt({ ...base, connections: [] }).prompt, "## Tools you can reach")).toContain("You can reach no tool of the organization.");
     });

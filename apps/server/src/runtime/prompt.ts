@@ -500,30 +500,33 @@ export function missionBody(body: string, options: { cutNote?: string; keepTitle
   return result;
 }
 
+/** The tools the agent can reach, so a plan names only tools that are connected. */
+function toolsSection(connections: readonly ReachedConnection[] | undefined): string[] {
+  if (connections === undefined) return [];
+  const lines = ["", "## Tools you can reach", ""];
+  const tools = connections.flatMap((c) => c.tools.map((tool) => ({ tool, through: c.through })));
+  if (tools.length === 0) lines.push("You can reach no tool of the organization.");
+  for (const { tool, through } of tools) {
+    const kinds = tool.kinds.map((k) => findKind(k)?.phrase ?? k).join(", ");
+    const suffix = through === "browser" ? "through the signed-in browser" : "";
+    const detail = [kinds, suffix].filter((part) => part !== "").join(", ");
+    lines.push(detail === "" ? `- ${tool.name}.` : `- ${tool.name}: ${detail}.`);
+  }
+  lines.push(
+    "",
+    "Name only these tools in a plan, a charter or a task.",
+    "For a tool that is not here, call request_access. Say what goes unmeasured without it.",
+    "Then say what the team does until the tool is connected.",
+  );
+  return lines;
+}
+
 /**
  * Part 5, Task 5.3: the look-back. The agent says what went wrong, why, and what it will do differently.
  *
  * The notes are quoted, because a person or a reviewer wrote them. The section asks for a charter change only
  * when the lesson is a better way to do the agent's part.
  */
-/** The tools the agent can reach, so a plan names only tools that are connected. */
-function toolsSection(connections: readonly ReachedConnection[] | undefined): string[] {
-  if (connections === undefined) return [];
-  const lines = ["", "## Tools you can reach"];
-  const tools = connections.flatMap((c) => c.tools.map((tool) => ({ tool, through: c.through })));
-  if (tools.length === 0) lines.push("You can reach no tool of the organization.");
-  for (const { tool, through } of tools) {
-    const kinds = tool.kinds.map((k) => findKind(k)?.phrase ?? k).join(", ");
-    lines.push(`- ${tool.name}: ${kinds}${through === "browser" ? ", through the signed-in browser" : ""}.`);
-  }
-  lines.push(
-    "Name only these tools in a plan, a charter or a task.",
-    "For a tool that is not here, call request_access. Say what goes unmeasured without it.",
-    "Then say what the team does until it connects.",
-  );
-  return lines;
-}
-
 function lookBackSection(input: PromptInput, payload: Record<string, unknown>): string[] {
   const lookBack = typeof payload.lookBack === "object" && payload.lookBack !== null ? (payload.lookBack as Record<string, unknown>) : {};
   const identifier = typeof lookBack.identifier === "string" && lookBack.identifier ? lookBack.identifier : (input.task?.identifier ?? "This deliverable");

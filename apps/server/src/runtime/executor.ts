@@ -84,9 +84,9 @@ export interface ExecutorDeps {
   trust: Pick<TrustService, "bodyForAgent">;
   memory?: RunMemory | undefined;
   /** P6b W12: the skills an agent has been given, rendered into its prompt. Absent in a few older tests. */
+  skills?: { forAgent(companyId: string, agentId: string): Promise<{ slug: string; description: string; body: string }[]> } | undefined;
   /** The connections an agent can reach, listed in its prompt. Absent in a few older tests. */
   connections?: Pick<ConnectionReachService, "listForAgent"> | undefined;
-  skills?: { forAgent(companyId: string, agentId: string): Promise<{ slug: string; description: string; body: string }[]> } | undefined;
 }
 
 /** What the finalizer settles: an adapter's result, or one the runtime wrote itself (`deadline`, `orphaned`, `watchdog_killed`). */
@@ -422,22 +422,24 @@ export function createExecutor(deps: ExecutorDeps) {
     const kind = agent.harness?.kind ?? "process";
     // The skills this agent has been given: the company's doctrine, read before the task. A failure to read
     // them is logged and the run goes on without — a run with no doctrine beats a run that never starts.
-    const skills = deps.skills
-      ? await deps.skills.forAgent(run.companyId, agent.id).catch((err) => {
-          log.warn("skills unavailable; prompt built without them", { runId: run.id, error: err instanceof Error ? err.message : String(err) });
-          return [];
-        })
-      : [];
-    // The tools this agent can reach. A failure is logged and the prompt has no tools section.
-    const connections = deps.connections
-      ? await deps.connections
-          .listForAgent(run.companyId, agent.id, null)
-          .then((r) => r.connections)
-          .catch((err) => {
-            log.warn("connections unavailable; prompt built without them", { runId: run.id, error: err instanceof Error ? err.message : String(err) });
-            return undefined;
+    // The tools this agent can reach load beside them. A failure is logged and the prompt has no tools section.
+    const [skills, connections] = await Promise.all([
+      deps.skills
+        ? deps.skills.forAgent(run.companyId, agent.id).catch((err) => {
+            log.warn("skills unavailable; prompt built without them", { runId: run.id, error: err instanceof Error ? err.message : String(err) });
+            return [];
           })
-      : undefined;
+        : [],
+      deps.connections
+        ? deps.connections
+            .listForAgent(run.companyId, agent.id, null)
+            .then((r) => r.connections)
+            .catch((err) => {
+              log.warn("connections unavailable; prompt built without them", { runId: run.id, error: err instanceof Error ? err.message : String(err) });
+              return undefined;
+            })
+        : undefined,
+    ]);
     // The same scope the server holds this agent's acts by, so the prompt shows every rule that can hold one.
     // A check-in has no task, so its scope comes from the agent's own function, else from the agent's team.
     const scope = await scopeOfCall(db, run.companyId, { agentId: agent.id, taskId: task?.id ?? null });
