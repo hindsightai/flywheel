@@ -1,0 +1,62 @@
+name: next
+
+# Every push to develop publishes a build to the `next` channel. An install follows that channel after
+# `hindsight-os update --channel next`, and each later `hindsight-os update` installs the newest build.
+#
+# The version is the next patch after packages/cli/package.json, with `-next.<run number>`: 0.1.0 gives 0.1.1-next.42.
+# A later release 0.1.1 sorts above every 0.1.1-next build. The release notes are the commit subjects since the last
+# release tag. Nothing is committed: release.yml writes the version into the runner's copy only.
+on:
+  push:
+    branches: [develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One build at a time, in push order. A build is never stopped in the middle of a publish.
+concurrency:
+  group: next
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      notes: ${{ steps.version.outputs.notes }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: version
+        run: |
+          current="$(node -p 'require("./packages/cli/package.json").version')"
+          core="${current%%-*}"
+          # A plain version counts the patch up. A pre-release from scripts/release.mjs keeps its own core.
+          if [ "$core" = "$current" ]; then
+            core="$(printf '%s' "$core" | awk -F. '{ printf "%d.%d.%d", $1, $2, $3 + 1 }')"
+          fi
+          version="$core-next.$GITHUB_RUN_NUMBER"
+          since="$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)"
+          git log --no-merges --format=%s ${since:+"$since"..HEAD} | head -n 15 > "$RUNNER_TEMP/subjects.txt"
+          notes="$(node -e '
+            const lines = require("fs").readFileSync(process.argv[1], "utf8").split("\n").filter(Boolean);
+            // "fix(web): the page loads" becomes "The page loads."
+            const notes = lines.map((s) => s.replace(/^\w+(\([^)]*\))?!?:\s*/, "")).map((s) => s.charAt(0).toUpperCase() + s.slice(1)).map((s) => (/[.!?]$/.test(s) ? s : s + "."));
+            console.log(JSON.stringify(notes.length > 0 ? notes : ["A build from develop."]));
+          ' "$RUNNER_TEMP/subjects.txt")"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "notes=$notes" >> "$GITHUB_OUTPUT"
+          echo "Publishing $version to the next channel."
+
+  release:
+    needs: version
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/release.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+      notes: ${{ needs.version.outputs.notes }}

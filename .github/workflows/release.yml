@@ -2,9 +2,22 @@ name: release
 
 # `node scripts/release.mjs` makes the commit and the tag. A pushed tag `v<version>` starts this workflow. It runs every
 # check, installs the package the way a person does, pushes the browser images, and then publishes the CLI package.
+#
+# `next.yml` also calls this workflow on every push to develop. It gives a `-next.N` version and the release notes. This
+# workflow writes them into packages/cli/package.json in the runner only, and publishes to the `next` channel.
 on:
   push:
     tags: ["v*"]
+  workflow_call:
+    inputs:
+      version:
+        description: "The version to publish, x.y.z-next.n"
+        type: string
+        required: true
+      notes:
+        description: "The release notes, as a JSON array of strings"
+        type: string
+        required: true
 
 # Only the image and publish jobs can write packages.
 permissions:
@@ -35,16 +48,25 @@ jobs:
       version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+      # A call from next.yml gives the version. The commit keeps the version that scripts/release.mjs wrote.
+      - if: inputs.version != ''
+        env:
+          NEXT_VERSION: ${{ inputs.version }}
+          NEXT_NOTES: ${{ inputs.notes }}
+        run: |
+          node -e 'const fs = require("fs"); const p = "packages/cli/package.json"; const j = JSON.parse(fs.readFileSync(p, "utf8")); j.version = process.env.NEXT_VERSION; j.releaseNotes = JSON.parse(process.env.NEXT_NOTES); fs.writeFileSync(p, JSON.stringify(j, null, 2) + "\n");'
       # The tag and the package must name the same version. The release script writes both. The pattern is the one
       # in scripts/release.mjs.
       - id: version
+        env:
+          NEXT_VERSION: ${{ inputs.version }}
         run: |
           version="$(node -p 'require("./packages/cli/package.json").version')"
           if ! printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-next\.[0-9]+)?$'; then
             echo "$version is not a version that scripts/release.mjs makes. Use x.y.z or x.y.z-next.n." >&2
             exit 1
           fi
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+          if [ -z "$NEXT_VERSION" ] && [ "v$version" != "$GITHUB_REF_NAME" ]; then
             echo "The tag is $GITHUB_REF_NAME. packages/cli/package.json has version $version. Make both with scripts/release.mjs." >&2
             exit 1
           fi
@@ -74,6 +96,13 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+      # A call from next.yml gives the version. The commit keeps the version that scripts/release.mjs wrote.
+      - if: inputs.version != ''
+        env:
+          NEXT_VERSION: ${{ inputs.version }}
+          NEXT_NOTES: ${{ inputs.notes }}
+        run: |
+          node -e 'const fs = require("fs"); const p = "packages/cli/package.json"; const j = JSON.parse(fs.readFileSync(p, "utf8")); j.version = process.env.NEXT_VERSION; j.releaseNotes = JSON.parse(process.env.NEXT_NOTES); fs.writeFileSync(p, JSON.stringify(j, null, 2) + "\n");'
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
