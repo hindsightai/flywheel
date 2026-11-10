@@ -1,6 +1,6 @@
 import { and, desc, eq, ne, sql } from "drizzle-orm";
 import { businessFunctions, taskInteractions, teams, type Database, type Executor } from "@hindsight-os/db";
-import { ANY_WORK_CATEGORY, PLAN_DOCUMENT, defaultTeamName, PLAN_HEADINGS, PLAN_MAX_CHARS, emptyPlanSections, missingPlanHeadings, type BusinessFunctionPlan, type DocumentDetail, type PlanApprovalCreate, type PlanWrite, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
+import { ANY_WORK_CATEGORY, PLAN_DOCUMENT, defaultTeamName, PLAN_HEADINGS, PLAN_MAX_CHARS, emptyPlanSections, missingPlanHeadings, type ApprovePayload, type BusinessFunctionPlan, type DocumentDetail, type PlanApprovalCreate, type PlanWrite, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { reach } from "./milestones";
@@ -32,7 +32,7 @@ export function missingHeadingsSentence(missing: string[]): string {
 }
 
 /** The function whose pipeline this is, or null. */
-async function functionOfPipeline(db: Executor, companyId: string, pipelineId: string): Promise<string | null> {
+export async function functionOfPipeline(db: Executor, companyId: string, pipelineId: string): Promise<string | null> {
   const [row] = await db.select({ id: businessFunctions.id }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.pipelineId, pipelineId))).limit(1);
   return row?.id ?? null;
 }
@@ -101,7 +101,7 @@ export interface PlanServiceDeps {
   log: Logger;
   documents: Pick<DocumentService, "get">;
   agentApi: Pick<AgentApiService, "upsertDocument">;
-  interactions: Pick<InteractionService, "requestFromAgent">;
+  interactions: Pick<InteractionService, "requestFromAgent" | "refreshApprovalWithin">;
 }
 
 export function createPlanService(deps: PlanServiceDeps) {
@@ -117,6 +117,26 @@ export function createPlanService(deps: PlanServiceDeps) {
   async function planDocument(companyId: string, pipelineId: string | null) {
     if (!pipelineId) return null;
     return (await documentRepo.listDocumentsByOwner(db, companyId, "pipeline", pipelineId)).find((row) => row.key === PLAN_DOCUMENT.key) ?? null;
+  }
+
+  /** What the plan card shows and what a yes accepts: the current revision of the plan. */
+  async function approvalPayloadOf(companyId: string, fn: typeof businessFunctions.$inferSelect): Promise<ApprovePayload> {
+    const doc = await planDocument(companyId, fn.pipelineId);
+    const revision = doc?.currentRevisionId ? await documentRepo.findRevisionById(db, companyId, doc.currentRevisionId) : null;
+    if (!doc || !revision) throw new ValidationError(missingHeadingsSentence([...PLAN_HEADINGS]), { field: "body" });
+    const missing = missingPlanHeadings(revision.body);
+    if (missing.length > 0) throw new ValidationError(missingHeadingsSentence(missing), { field: "body", missing });
+    const empty = emptyPlanSections(revision.body);
+    if (empty.length > 0) throw new ValidationError(`Write every section of the plan before you ask. Empty: ${empty.map((heading) => JSON.stringify(heading)).join(", ")}.`, { field: "body", empty });
+    const previous = revision.revisionNumber > 1 ? await documentRepo.findRevisionByNumber(db, companyId, doc.id, revision.revisionNumber - 1) : null;
+    const effect: RequestEffect = { kind: "accept_plan", businessFunctionId: fn.id, documentId: doc.id, revisionId: revision.id };
+    return {
+      // The speed check of 2026-11-02, F3: the person accepts the name in the plan, so the request uses it.
+      title: `Accept the plan of ${fn.planName ?? fn.name}`,
+      detail: `Revision ${revision.revisionNumber}. Nobody is hired before you accept it. Ask for a change to send it back to the team lead with your note.`,
+      effect,
+      subject: { kind: "plan", businessFunctionId: fn.id, documentId: doc.id, revisionNumber: revision.revisionNumber, title: doc.title, body: revision.body, previousBody: previous?.body ?? null },
+    };
   }
 
   return {
@@ -144,6 +164,17 @@ export function createPlanService(deps: PlanServiceDeps) {
       const written = await deps.agentApi.upsertDocument(p, { ownerKind: "pipeline", ownerId: fn.pipelineId, key: PLAN_DOCUMENT.key, title: PLAN_DOCUMENT.title, body: input.body, summary: input.reason.trim() });
       // UX fixes, Task 5: the lead's name for the function waits for the person to accept the plan.
       if (input.name) await db.update(businessFunctions).set({ planName: input.name, updatedAt: new Date() }).where(and(eq(businessFunctions.companyId, p.companyId), eq(businessFunctions.id, fn.id)));
+      if (!fn.planAcceptedAt) {
+        const open = await newestRequest(db, p.companyId, fn.id);
+        if (open?.status === "pending") {
+          // A revision with an empty section leaves the card on the last whole revision. The lead fills the section and writes again.
+          const payload = await approvalPayloadOf(p.companyId, fn).catch((error: unknown) => {
+            if (error instanceof ValidationError) return null;
+            throw error;
+          });
+          if (payload) await deps.interactions.refreshApprovalWithin(db, p.companyId, open.id, payload);
+        }
+      }
       await reach(db, log, p.companyId, fn.id, "plan_written", { revisionNumber: written.currentRevision?.revisionNumber ?? null });
       return written;
     },
@@ -158,23 +189,8 @@ export function createPlanService(deps: PlanServiceDeps) {
       if ((await leadOfFunction(db, p.companyId, fn.id)) !== p.agentId) throw new ForbiddenError(ONLY_THE_LEAD_WRITES_THE_PLAN, { code: "forbidden" });
       if (fn.planAcceptedAt) throw new ConflictError(`The person accepted the plan on ${fn.planAcceptedAt.toISOString().slice(0, 10)}. A revision needs no approval. Revise it with write_plan and give the reason.`, { code: "plan_accepted" });
       if (!p.taskId) throw new ValidationError("Ask from a run on the task that writes the plan.", { field: "taskId" });
-      const doc = await planDocument(p.companyId, fn.pipelineId);
-      const revision = doc?.currentRevisionId ? await documentRepo.findRevisionById(db, p.companyId, doc.currentRevisionId) : null;
-      if (!doc || !revision) throw new ValidationError(missingHeadingsSentence([...PLAN_HEADINGS]), { field: "body" });
-      const missing = missingPlanHeadings(revision.body);
-      if (missing.length > 0) throw new ValidationError(missingHeadingsSentence(missing), { field: "body", missing });
-      const empty = emptyPlanSections(revision.body);
-      if (empty.length > 0) throw new ValidationError(`Write every section of the plan before you ask. Empty: ${empty.map((heading) => JSON.stringify(heading)).join(", ")}.`, { field: "body", empty });
-      const previous = revision.revisionNumber > 1 ? await documentRepo.findRevisionByNumber(db, p.companyId, doc.id, revision.revisionNumber - 1) : null;
-      const effect: RequestEffect = { kind: "accept_plan", businessFunctionId: fn.id, documentId: doc.id, revisionId: revision.id };
-      const request = await deps.interactions.requestFromAgent(p.companyId, p.agentId, p.taskId, p.runId, {
-        // The speed check of 2026-11-02, F3: the person accepts the name in the plan, so the request uses it.
-        title: `Accept the plan of ${fn.planName ?? fn.name}`,
-        detail: `Revision ${revision.revisionNumber}. Nobody is hired before you accept it. Ask for a change to send it back to the team lead with your note.`,
-        effect,
-        subject: { kind: "plan", businessFunctionId: fn.id, documentId: doc.id, revisionNumber: revision.revisionNumber, title: doc.title, body: revision.body, previousBody: previous?.body ?? null },
-      });
-      log.info("the lead asked the person to accept the plan", { companyId: p.companyId, businessFunctionId: fn.id, revisionNumber: revision.revisionNumber, requestId: request.id });
+      const request = await deps.interactions.requestFromAgent(p.companyId, p.agentId, p.taskId, p.runId, await approvalPayloadOf(p.companyId, fn));
+      log.info("the lead asked the person to accept the plan", { companyId: p.companyId, businessFunctionId: fn.id, requestId: request.id });
       return request;
     },
 

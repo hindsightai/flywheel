@@ -29,6 +29,7 @@ import type { BlockerService } from "../services/blockers";
 import type { EnvironmentService, Placement } from "../services/environments";
 import { CloneOfOtherRepository, prepareClone } from "../services/code-workspaces";
 import { RUN_RESOLVED_CODES, type GovernanceBlockers } from "../services/governance-blockers";
+import { isPlanTask } from "../services/setup";
 import { prepareFailure, type PullRequestService } from "../services/pull-requests";
 import type { SecretsService } from "../services/secrets";
 import type { TaskService } from "../services/tasks";
@@ -300,7 +301,7 @@ export function createExecutor(deps: ExecutorDeps) {
   }
 
   /** Part 9: the function's plan, read from its pipeline. Null when the function has no pipeline or no plan. */
-  async function planOfFunction(functionId: string, agentId: string, companyId: string): Promise<PlanOfRun | null> {
+  async function planOfFunction(functionId: string, agentId: string, companyId: string, onPlanTask: boolean): Promise<PlanOfRun | null> {
     const pipelineId = await pipelineOfFunction(db, companyId, functionId);
     if (!pipelineId) return null;
     const d = (await listDocumentsByOwner(db, companyId, "pipeline", pipelineId)).find((row) => row.key === PLAN_DOCUMENT.key);
@@ -308,7 +309,7 @@ export function createExecutor(deps: ExecutorDeps) {
     if (!d || !rev) return null;
     const fn = await findFunction(db, companyId, functionId);
     if (!fn) return null;
-    return { body: deps.trust.bodyForAgent(rev.body, d.sourceTrust ?? null, agentId), pipelineId, businessFunctionId: functionId, functionName: fn.name, byLead: (await leadOfPipeline(db, companyId, pipelineId)) === agentId, accepted: Boolean(fn.planAcceptedAt) };
+    return { body: deps.trust.bodyForAgent(rev.body, d.sourceTrust ?? null, agentId), pipelineId, businessFunctionId: functionId, functionName: fn.name, byLead: (await leadOfPipeline(db, companyId, pipelineId)) === agentId, accepted: Boolean(fn.planAcceptedAt), onPlanTask };
   }
 
   /** The organization's mission. Null for an organization made before the mission was a document. */
@@ -366,7 +367,7 @@ export function createExecutor(deps: ExecutorDeps) {
           documents.push({ key: d.key, title: d.title, body });
         }
       }
-      if (fn?.pipelineId) plan = await planOfFunction(fn.functionId, run.agentId, run.companyId);
+      if (fn?.pipelineId) plan = await planOfFunction(fn.functionId, run.agentId, run.companyId, task ? isPlanTask(task) : false);
     }
     const answers: AnsweredInteraction[] = [];
     if (task) {
@@ -431,7 +432,7 @@ export function createExecutor(deps: ExecutorDeps) {
     // A check-in has no task. When the scope is one function, the run still reads that function's plan.
     // An agent with no function, on a team that runs two or more functions, gets no plan on a check-in,
     // because the server cannot choose one.
-    if (!task && scope.businessFunctionId) plan = await planOfFunction(scope.businessFunctionId, run.agentId, run.companyId);
+    if (!task && scope.businessFunctionId) plan = await planOfFunction(scope.businessFunctionId, run.agentId, run.companyId, false);
     // Part 5, Task 5.5: what the team learned, for the task's function or, on a check-in, the team's one function.
     const learnedFunctionId = fn?.functionId ?? (!task ? scope.businessFunctionId : null) ?? null;
     const learned =

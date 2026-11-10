@@ -887,7 +887,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", harnessRoutes({ harnesses, claudeLogin, secrets }));
   app.route("/", companyRoutes({ companies, principal }));
   app.route("/", agentRoutes({ agents, keys, runs, currentActor, principal }));
-  app.route("/", agentMeRoutes({ principal, agentApi, trust, db: deps.db }));
+  app.route("/", agentMeRoutes({ principal, agentApi, trust, plans, db: deps.db }));
   app.route("/", supervisionRoutes({ supervision, trust, principal }));
   app.route("/", agentGovernanceRoutes({ principal, interactions, agents, trust, secretProposals, secrets }));
   app.route("/", agentProjectRoutes({ principal, trust, projects }));

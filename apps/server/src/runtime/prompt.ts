@@ -410,6 +410,8 @@ export interface PlanOfRun {
   functionName: string;
   byLead: boolean;
   accepted: boolean;
+  /** True when the run is on the function's plan task. Only that run can ask the person to accept the plan. */
+  onPlanTask: boolean;
 }
 
 /** Part 9: the line the Plan section opens with, for the lead of the function. */
@@ -606,7 +608,8 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
       if (p.accepted) lines.push(PLAN_ACCEPTED);
       else {
         const ask = input.tools === "mcp" ? "request_plan_approval" : "POST /api/v1/agents/me/plan/approval";
-        lines.push(PLAN_NOT_ACCEPTED, `When the plan is complete, ask the person to accept it with ${ask} and businessFunctionId ${p.businessFunctionId}.`);
+        lines.push(PLAN_NOT_ACCEPTED);
+        if (p.onPlanTask) lines.push(`When the plan is complete, ask the person to accept it with ${ask} and businessFunctionId ${p.businessFunctionId}.`);
       }
     } else {
       if (!p.accepted) lines.push(PLAN_NOT_ACCEPTED);

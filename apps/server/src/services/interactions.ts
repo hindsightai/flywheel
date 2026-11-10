@@ -584,6 +584,11 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       return db.transaction(async (tx) => {
         const open = await repo.findOpenOwnApprove(tx, companyId, taskId, agentId, input.effect?.kind ?? null);
         if (open?.status === "change_requested") return reopenWithin(tx, companyId, open.id, { title: input.title, payload: input });
+        // A plan card that waits shows the plan as it is now: the second ask is the refresh.
+        if (open && input.effect?.kind === "accept_plan") {
+          await refreshApprovalWithin(tx, companyId, open.id, input);
+          return repo.toTaskInteraction((await repo.findInteraction(tx, companyId, open.id))!);
+        }
         if (open) return repo.toTaskInteraction(open);
         return requestApprovalWithin(tx, companyId, taskId, input, { kind: "agent", id: agentId }, runId);
       });

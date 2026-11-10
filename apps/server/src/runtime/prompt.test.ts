@@ -626,7 +626,7 @@ describe("rules in the prompt", () => {
  */
 describe("the plan in the prompt", () => {
   const body = ["# Plan", "", ...PLAN_HEADINGS.flatMap((heading, i) => [`## ${heading}`, "", `Part ${i + 1}.`, ""]), "### Next topics", "", "Topic one."].join("\n");
-  const plan = { body, pipelineId: "01a1-pipe", businessFunctionId: "01a1-fn", functionName: "SEO content", byLead: true, accepted: true };
+  const plan = { body, pipelineId: "01a1-pipe", businessFunctionId: "01a1-fn", functionName: "SEO content", byLead: true, accepted: true, onPlanTask: true };
   const rules = ["Hold every short video for my approval before it goes out."];
   const sectionOf = (prompt: string) => prompt.slice(prompt.indexOf("## Plan\n"), prompt.indexOf("## Why you were woken"));
 
@@ -688,6 +688,14 @@ describe("the plan in the prompt", () => {
     expect(section).toContain(PLAN_NOT_ACCEPTED);
     expect(section).toContain("request_plan_approval and businessFunctionId 01a1-fn");
     expect(section).not.toContain(PLAN_ACCEPTED);
+  });
+
+  it("asks for approval only on a run on the plan task", () => {
+    const open = { ...plan, accepted: false };
+    expect(sectionOf(buildRunPrompt({ ...base, plan: open }).prompt)).toContain("ask the person to accept it with request_plan_approval");
+    const elsewhere = sectionOf(buildRunPrompt({ ...base, plan: { ...open, onPlanTask: false } }).prompt);
+    expect(elsewhere).not.toContain("request_plan_approval");
+    expect(elsewhere).toContain(PLAN_NOT_ACCEPTED);
   });
 
   it("shows the lead the section for an empty plan, and nobody else", () => {
@@ -778,7 +786,7 @@ describe("the organization's mission in the prompt", () => {
   const ORG_LEAD = "Every team works toward this. A team lead may change it, with the reason.";
   const orgBody = ["# The organization's mission", "", "## What we are trying to achieve", "", "Win the market.", "## How to work", "```js"].join("\n");
   const organizationMission = { body: orgBody, byLead: true };
-  const plan = { body: "# Plan\n\n## What we are trying to achieve\n\nPost daily.", pipelineId: "01a1-pipe", businessFunctionId: "01a1-fn", functionName: "SEO content", byLead: true, accepted: true };
+  const plan = { body: "# Plan\n\n## What we are trying to achieve\n\nPost daily.", pipelineId: "01a1-pipe", businessFunctionId: "01a1-fn", functionName: "SEO content", byLead: true, accepted: true, onPlanTask: true };
   const rules = ["Never name a customer."];
 
   it("comes after the rules and directly before the team's plan", () => {
@@ -821,7 +829,7 @@ describe("the organization's mission in the prompt", () => {
     const template = "# The organization's mission\n\n## What we are trying to achieve\n";
     expect(buildRunPrompt({ ...base, organizationMission: { body: template, byLead: true } }).prompt).not.toContain("## The organization's mission");
     const headings = ["# Plan", "", "## What we are trying to achieve", "", "## The team", "---", ""].join("\n");
-    expect(buildRunPrompt({ ...base, plan: { body: headings, pipelineId: "01a1-pipe", businessFunctionId: "01a1-fn", functionName: "SEO content", byLead: false, accepted: true } }).prompt).not.toContain("## Plan\n");
+    expect(buildRunPrompt({ ...base, plan: { body: headings, pipelineId: "01a1-pipe", businessFunctionId: "01a1-fn", functionName: "SEO content", byLead: false, accepted: true, onPlanTask: true } }).prompt).not.toContain("## Plan\n");
     const oneLine = `${template}\nWin the market.\n`;
     expect(buildRunPrompt({ ...base, organizationMission: { body: oneLine, byLead: true } }).prompt).toContain("Win the market.");
   });
@@ -886,7 +894,7 @@ describe("the charter in the prompt", () => {
  * Hindsight wrote each model from people's and agents' words, so each one is quoted as data and names its refresh time.
  */
 describe("what the team learned in the prompt", () => {
-  const plan = { body: "# Plan\n\nGrow the views.", pipelineId: "01a1-pipe", businessFunctionId: "01a1-fn", functionName: "SEO content", byLead: false, accepted: true };
+  const plan = { body: "# Plan\n\nGrow the views.", pipelineId: "01a1-pipe", businessFunctionId: "01a1-fn", functionName: "SEO content", byLead: false, accepted: true, onPlanTask: true };
   const learned = [
     { name: "What works", content: "# What works\n\n## Pricing\n\nCards that name the pricing pass. 3 verdicts, last on 2026-10-30.", lastRefreshedAt: "2026-10-31T08:00:00.000Z" },
     { name: "What we know about Mem0", content: "Mem0 raised its price in October.", lastRefreshedAt: "2026-10-30T12:00:00.000Z" },

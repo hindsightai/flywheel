@@ -252,6 +252,59 @@ describe("accepting the plan opens the work", () => {
     expect(again.payload.subject).toMatchObject({ revisionNumber: 3, body: aPlan("with a checker") });
   });
 
+  /** The lead's key bound to a supervision run, which has no task. */
+  async function fromARunWithNoTask(team: Awaited<ReturnType<typeof aTeamFromNothing>>) {
+    const run = await startRun(ctx, companyId, team.lead, null, "supervision");
+    const auth = boundAgent(team.auth.authorization!.replace("Bearer ", ""), run.id);
+    return (body: Record<string, unknown>) => ctx.request("POST", "/api/v1/agents/me/plan", { businessFunctionId: team.made.businessFunctionId, ...body }, auth);
+  }
+
+  it("moves the waiting card to the new revision when a run with no task writes the plan", async () => {
+    const team = await aTeamFromNothing();
+    await team.writePlan({ body: aPlan("one"), reason: "First version." });
+    const asked = await (await team.requestApproval()).json();
+    const before = asked.payload.subject.revisionNumber;
+    const writeFromSupervision = await fromARunWithNoTask(team);
+    expect((await writeFromSupervision({ body: aPlan("two"), reason: "The numbers changed." })).status).toBe(200);
+    const card = (await team.plan()).request;
+    expect(card).toMatchObject({ id: asked.id, status: "pending" });
+    expect(card.payload.subject.revisionNumber).toBe(before + 1);
+    expect(card.payload.subject.body).toBe(aPlan("two"));
+  });
+
+  it("accepts the revision the person saw, which is the current one after a refresh", async () => {
+    const team = await aTeamFromNothing();
+    await team.writePlan({ body: aPlan("one"), reason: "First version." });
+    const asked = await (await team.requestApproval()).json();
+    const writeFromSupervision = await fromARunWithNoTask(team);
+    await writeFromSupervision({ body: aPlan("two"), reason: "The numbers changed." });
+    const current = (await team.plan()).document.currentRevision.revisionNumber;
+    await ctx.services.interactions.accept(companyId, asked.id, {}, by());
+    expect((await team.plan()).acceptedRevisionNumber).toBe(current);
+  });
+
+  it("moves the waiting card to the new revision when upsert_document writes the plan", async () => {
+    const team = await aTeamFromNothing();
+    await team.writePlan({ body: aPlan("one"), reason: "First version." });
+    const asked = await (await team.requestApproval()).json();
+    const res = await ctx.request("POST", "/api/v1/agents/me/documents", { ownerKind: "pipeline", ownerId: team.made.pipelineId, key: "plan", title: "Plan", body: aPlan("two"), summary: "The numbers changed." }, team.auth);
+    expect(res.status).toBe(200);
+    const card = (await team.plan()).request;
+    expect(card).toMatchObject({ id: asked.id, status: "pending" });
+    expect(card.payload.subject.body).toBe(aPlan("two"));
+  });
+
+  it("gives the new revision when the lead asks again on the plan task", async () => {
+    const team = await aTeamFromNothing();
+    await team.writePlan({ body: aPlan("one"), reason: "First version." });
+    const asked = await (await team.requestApproval()).json();
+    await team.writePlan({ body: aPlan("two"), reason: "The numbers changed." });
+    const again = await (await team.requestApproval()).json();
+    expect(again.id).toBe(asked.id);
+    expect(again.payload.subject.revisionNumber).toBe(asked.payload.subject.revisionNumber + 1);
+    expect(again.payload.subject.body).toBe(aPlan("two"));
+  });
+
   it("accepts the plan on a yes, and wakes the lead to open the work", async () => {
     const { writePlan, requestApproval, lead, planTask, plan } = await aTeamFromNothing();
     await writePlan({ body: aPlan(), reason: "First version." });
