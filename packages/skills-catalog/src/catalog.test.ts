@@ -197,7 +197,7 @@ describe("the shipped skills", () => {
   /** The skill teaches the method. It holds no plan, no domain and no sample an agent could copy. */
   it("teach writing a plan as a method, step by step, with no sample to copy and no domain", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "writing-a-plan")!;
-    expect(String(skill.frontmatter.version)).toBe("10");
+    expect(String(skill.frontmatter.version)).toBe("11");
     const body = skill.files[0]!.body;
     for (const step of ["## 1. Find the measure", "## 2. Break the measure into the measures that multiply into it", "## 3. Choose a process for each measure", "## 4. Name the team", "## 5. Name what you do not know", "## 6. Say what good looks like", "## 7. Say where the work is delivered", "## 8. Propose the rules", "## 9. Ask the person to accept the plan", "## 10. Open the work"]) expect(body).toContain(step);
     for (const tool of ["write_plan", "request_plan_approval", "propose_rule", "hire_agent", "create_task", "create_work_product", "list_connections", "suggest_connection", "hand_over"]) expect(body).toContain(tool);
@@ -276,7 +276,7 @@ describe("the shipped skills", () => {
    */
   it("teach the lead to learn each subject before it files the subject's task, and to name what to probe", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "writing-a-plan")!;
-    expect(String(skill.frontmatter.version)).toBe("10");
+    expect(String(skill.frontmatter.version)).toBe("11");
     const body = skill.files[0]!.body;
     expect(body).toContain("### One task for each subject");
     expect(body).toContain("learn what is particular about it");
@@ -284,7 +284,7 @@ describe("the shipped skills", () => {
     expect(body).toContain("Two tasks that differ only in the name of the subject");
     expect(body).toContain("Each task stands alone");
     const tasks = shippedSkills().find((candidate) => candidate.slug === "plans-to-tasks")!;
-    expect(String(tasks.frontmatter.version)).toBe("4");
+    expect(String(tasks.frontmatter.version)).toBe("5");
     expect(tasks.files[0]!.body).toContain("what to probe for this subject");
     expect(tasks.files[0]!.body).not.toMatch(/```|example|for instance|such as|e\.g\./im);
   });
@@ -292,7 +292,7 @@ describe("the shipped skills", () => {
   /** Part 6: an agent's hire starts at once unless a rule from the person holds hires. Part 9: the plan decides who the work needs. */
   it("teach that the plan decides the hires, each with a charter for the job, and that a hire starts at once unless a rule holds it", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "hiring")!;
-    expect(String(skill.frontmatter.version)).toBe("4");
+    expect(String(skill.frontmatter.version)).toBe("5");
     const body = skill.files[0]!.body;
     expect(body).toContain("the hire starts at once");
     expect(body).toContain("a rule from the person holds hires");
@@ -541,5 +541,14 @@ describe("reading a skill directory", () => {
     writeFileSync(join(root, "real", "SKILL.md"), "---\nname: real\ndescription: Real.\n---\n\n# x\n");
     writeFileSync(join(root, "not-a-skill", "README.md"), "nope");
     expect(readSkillsRoot(root).map((skill) => skill.slug)).toEqual(["real"]);
+  });
+
+  /** B2: a plan, a task list and a hire name only tools the agent can reach. */
+  it("tell the agent to name only a tool it can reach", () => {
+    for (const slug of ["writing-a-plan", "plans-to-tasks", "hiring"]) {
+      const body = shippedSkills().find((candidate) => candidate.slug === slug)!.files[0]!.body;
+      expect(body, slug).toContain("Name only a tool you can reach.");
+      expect(body, slug).toContain("Tools you can reach");
+    }
   });
 });

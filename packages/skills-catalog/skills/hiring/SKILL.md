@@ -1,7 +1,7 @@
 ---
 name: hiring
 description: "Who to hire, how to write the hire's charter for the job, and what to do when a rule from the person holds the hire."
-version: 4
+version: 5
 tags: [doctrine, delegation]
 requires: [delegation-and-handoffs]
 ---
@@ -21,6 +21,8 @@ Do not hire to avoid a task.
 Use `hire_agent` with the role, a name, the charter and one sentence on why.
 
 Write the charter for this job. Say what the agent owns. Say the rule that decides whether its work is good. Say which sources it trusts first, and what it does when a source cannot confirm a fact. Keep it under 2,000 characters. The shared working rules are added to every charter, so do not repeat them.
+
+Name only a tool you can reach. Your prompt lists them under "Tools you can reach". When the job needs a tool that is not on the list, call `request_access` for it. Say what goes unmeasured without it. Then write what the agent does until the tool connects.
 
 Leave the charter out only when the role's general charter fits the job.
 

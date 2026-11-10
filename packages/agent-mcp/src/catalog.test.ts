@@ -19,6 +19,8 @@ describe("tool catalog", () => {
     expect(tool.sideEffect).toBe("read");
     expect(tool.claims).toEqual(["tools:read"]);
     expect(tool.description).not.toMatch(/YouTube|Stripe|Slack|Notion/);
+    expect(tool.description).toContain("Call it before you name a tool in a plan, a charter or a task.");
+    expect(tool.description).not.toContain("Use it to pick where the work is delivered.");
     const calls: { method: string; path: string }[] = [];
     const api = (async (method: string, path: string) => {
       calls.push({ method, path });

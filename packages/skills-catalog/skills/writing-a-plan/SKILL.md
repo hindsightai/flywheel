@@ -1,7 +1,7 @@
 ---
 name: writing-a-plan
 description: "How a team lead writes the plan of its business function: the measure, the measures that multiply into it, a process for each, the team, what is not known, what good looks like and where the work is delivered. Then the rules, the person's acceptance, the hires and the first tasks."
-version: 10
+version: 11
 tags: [doctrine, plan, rules]
 requires: [operating-principles]
 ---
@@ -54,6 +54,8 @@ For each measure in the breakdown, write one process. Say what it delivers, whic
 - How often: each time a thing arrives, on a schedule, or once.
 
 Say which sources the process trusts first. Say what the process does when a source cannot confirm a fact.
+
+Name only a tool you can reach. Your prompt lists them under "Tools you can reach". When a process needs a tool that is not on the list, call `request_access` for it. Say what goes unmeasured without it. Then write what the process does until the tool connects.
 
 A process that runs once is still a process. Write it.
 

@@ -1,7 +1,7 @@
 ---
 name: plans-to-tasks
 description: "Turning an approved plan into tasks with real owners and real dependencies, and knowing when a plan needs no tasks at all."
-version: 4
+version: 5
 tags: [doctrine, planning]
 requires: [delegation-and-handoffs]
 inputs:
@@ -25,6 +25,8 @@ The title says what will be true when it is done. The description says what inpu
 When the plan does the same work on several subjects, write the task of each subject for that subject. First learn what is particular about the subject. Then name what to probe for this subject, and the sources that are strongest for it. Two tasks that differ only in the name of the subject are not ready.
 
 Each task stands alone. An agent that reads no other task must be able to do it.
+
+Name only a tool you can reach. Your prompt lists them under "Tools you can reach". When a task needs a tool that is not on the list, call `request_access` for it. Say what goes unmeasured without it. Then write what the task does until the tool connects.
 
 ## Few tasks for each result
 
