@@ -15,6 +15,7 @@ import { findWorkProduct } from "../repos/work-products";
 import { choiceFieldsOf } from "./deliverable-fields";
 import { proves } from "./reading-evidence";
 import { requireLeadWhenAgent } from "./team-lead";
+import type { ConnectTasksService } from "./connect-tasks";
 import type { MemoryService } from "./memory";
 
 export interface FactServiceDeps {
@@ -31,6 +32,8 @@ export interface FactServiceDeps {
   browsers?: { readsOrigin(companyId: string, agentId: string, origin: string): Promise<boolean> };
   /** Part 5: a reading for a deliverable goes to memory after the commit, with the deliverable's choices. */
   memory?: Pick<MemoryService, "retainReading"> | undefined;
+  /** A reading through a signed-in browser or a connector closes the setup task that asked to connect that tool. */
+  connectTasks?: Pick<ConnectTasksService, "readThroughWithin"> | undefined;
 }
 
 /** How long after a tool call its numbers prove a reading. A reading is recorded in the run that read it. */
@@ -336,7 +339,14 @@ export function createFactService(deps: FactServiceDeps) {
       const dimensions = workProduct ? await choicesOf(companyId, workProduct) : {};
       const source = await sourceForAgent(companyId, actor, measure, input.value);
       const record: FactRecord = { measureId: measure.id, taskId: input.taskId, workProductId, value: input.value, dimensions, sampleSize: input.sampleSize, readAt: input.readAt };
-      const fact = await db.transaction((tx) => recordWithin(tx, companyId, record, actor, source));
+      const fact = await db.transaction(async (tx) => {
+        const written = await recordWithin(tx, companyId, record, actor, source);
+        // A reading the agent only reported proves no tool. A browser or a connector read it.
+        if (deps.connectTasks && (source === "browser" || source === "connector")) {
+          await deps.connectTasks.readThroughWithin(tx, companyId, measure.businessFunctionId, { origin: measure.origin, fromName: measure.fromName }, source, { kind: "agent", id: actor.id });
+        }
+        return written;
+      });
       if (deps.memory && fact.taskId) void deps.memory.retainReading({ companyId, fact, measure: { key: measure.key, name: measure.name, unit: measure.unit }, agentId: actor.id });
       return fact;
     },

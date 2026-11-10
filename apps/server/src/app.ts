@@ -641,7 +641,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
    */
   // P3.3: a fact says `browser` only when a live browser of that agent is on the page the measure names. The
   // browser service is the only thing that can read a page's origin, so `facts` takes it.
-  const facts = createFactService({ db: deps.db, log: deps.log, browsers, memory });
+  const facts = createFactService({ db: deps.db, log: deps.log, browsers, memory, connectTasks });
   const kpis = createKpiService({ db: deps.db, log: deps.log });
   /** Task 4.4: the function's numbers per day and the changes made to the team, on one timeline. */
   const progress = createProgressService({ db: deps.db });

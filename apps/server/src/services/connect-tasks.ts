@@ -1,6 +1,7 @@
+import catalogue from "@hindsight-os/shared/connectors/catalogue.json" with { type: "json" };
 import { and, eq, isNotNull, notInArray } from "drizzle-orm";
 import { businessFunctions, tasks, type Executor } from "@hindsight-os/db";
-import { findKind, findSolution, kindToolName, type Actor, type ConnectTaskPick, type ConnectTaskView, type SolutionConnection } from "@hindsight-os/shared";
+import { connectorIdentity, findKind, findSolution, kindToolName, type Actor, type ConnectTaskPick, type ConnectTaskView, type SolutionConnection } from "@hindsight-os/shared";
 import { NotFoundError, ValidationError } from "../errors";
 import type { SetupService } from "./setup";
 import type { ConnectorAppsService } from "./connector-apps";
@@ -18,6 +19,33 @@ export interface ConnectTasksServiceDeps {
 
 /** True when the kind of the slot lists the tool. */
 const kindLists = (slot: SolutionConnection, identity: string): boolean => findKind(slot.kind)?.tools.some((tool) => tool.identity === identity) ?? false;
+
+/** The origin of a tool's sign-in page, by identity. Read once from the catalogue. */
+const SIGN_IN_ORIGINS = new Map(
+  (catalogue as { connectors: { identity: string; signInUrl?: string | null }[] }).connectors.flatMap((entry) => {
+    try {
+      return entry.signInUrl ? [[entry.identity, new URL(entry.signInUrl).origin] as const] : [];
+    } catch {
+      return [];
+    }
+  }),
+);
+
+/** The page and the name a measure is read from. */
+export interface ReadSource {
+  origin: string | null;
+  fromName: string;
+}
+
+/**
+ * True when the tool is the source of the measure. Its sign-in page has the measure's origin, or its identity
+ * is the identity of the measure's connector name ("Search Console" names googlesearchconsole).
+ */
+function isSourceOf(identity: string, source: ReadSource): boolean {
+  if (source.origin && SIGN_IN_ORIGINS.get(identity) === source.origin) return true;
+  const named = connectorIdentity(source.fromName);
+  return named.length > 0 && (identity === named || identity.endsWith(named));
+}
 
 /**
  * The slot of one task row, or null when the task has no slot key.
@@ -68,6 +96,26 @@ export function createConnectTasksService(deps: ConnectTasksServiceDeps) {
   }
 
   /**
+   * A reading came through a tool: a signed-in browser on the measure's page, or a connector. That proves the
+   * tool is reachable. Every open connect task of the function whose slot kind lists a tool that is the source of
+   * the measure closes, unless its person picked another tool. The close is the one a saved sign-in makes.
+   */
+  async function readThroughWithin(executor: Executor, companyId: string, businessFunctionId: string, source: ReadSource, through: "browser" | "connector", by: Actor): Promise<void> {
+    const open = await executor
+      .select()
+      .from(tasks)
+      .where(and(eq(tasks.companyId, companyId), eq(tasks.businessFunctionId, businessFunctionId), isNotNull(tasks.setupSlotKey), notInArray(tasks.status, ["done", "cancelled"])));
+    for (const task of open) {
+      const slot = await slotOfRow(executor, task);
+      const tools = slot ? (findKind(slot.kind)?.tools ?? []).filter((tool) => isSourceOf(tool.identity, source)) : [];
+      const tool = task.setupToolIdentity === null ? tools[0] : tools.find((one) => one.identity === task.setupToolIdentity);
+      if (!tool) continue;
+      const how = through === "browser" ? "through the signed-in browser" : "through its connector";
+      await deps.setup.signInDecidedWithin(executor, companyId, task.id, `Read ${tool.name} ${how}.`, true, by);
+    }
+  }
+
+  /**
    * The connect task as the person sees it.
    *
    * With a person, the server first asks Composio about each tool of the kind. A tool already authorized there
@@ -107,6 +155,7 @@ export function createConnectTasksService(deps: ConnectTasksServiceDeps) {
     },
 
     connectedWithin,
+    readThroughWithin,
   };
 }
 

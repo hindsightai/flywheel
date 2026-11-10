@@ -1,8 +1,9 @@
 import { and, eq, isNull } from "drizzle-orm";
-import { accessRequests, tasks } from "@hindsight-os/db";
+import { accessRequests, agents, tasks } from "@hindsight-os/db";
 import type { Actor } from "@hindsight-os/shared";
 import { createCompany } from "../test/fixtures";
-import { createTestContext, type TestContext } from "../test/harness";
+import { createTestContext, silentLog, type TestContext } from "../test/harness";
+import { createFactService } from "./facts";
 
 let ctx: TestContext;
 let companyId: string;
@@ -107,5 +108,39 @@ describe("the connect task routes", () => {
     // One call asks about every tool of the kind that Composio offers.
     expect(ctx.fakeMcp.calls.at(-1)).toMatchObject({ name: "COMPOSIO_MANAGE_CONNECTIONS" });
     expect(await statusOf(task.id)).toBe("done");
+  });
+});
+
+describe("a reading through a tool", () => {
+  let seoTask: { id: string; businessFunctionId: string | null };
+
+  /** The fact service as the app builds it, with the browser proof the test chooses. */
+  const factsWith = (readsOrigin: boolean) => createFactService({ db: ctx.db, log: silentLog, browsers: { readsOrigin: async () => readsOrigin }, connectTasks: ctx.services.connectTasks });
+
+  /** The lead reads the clicks and records them. The reading is a week old, so the range check passes. */
+  const leadRecords = async (readsOrigin: boolean) => {
+    const [lead] = await ctx.db.select().from(agents).where(eq(agents.companyId, companyId));
+    const measure = (await ctx.services.facts.listMeasures(companyId, seoTask.businessFunctionId!)).find((one) => one.source === "browser");
+    await factsWith(readsOrigin).recordReading(companyId, { measureKey: measure!.key, taskId: null, workProductId: null, sampleSize: null, value: 631, readAt: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString() }, { kind: "agent", id: lead!.id });
+  };
+
+  beforeEach(async () => {
+    const other = (await createCompany(ctx, { name: "Search Co", slug: "search-co" })).id;
+    companyId = other;
+    const made = await ctx.services.solutions.instantiate(companyId, "automate-seo-strategy", { name: "", variables: {}, harness: { kind: "fake", model: null } }, actor);
+    const [row] = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.setupSlotKey, "search-console")));
+    seoTask = { id: row!.id, businessFunctionId: made.businessFunctionId };
+  });
+
+  it("closes the setup task when a reading comes through the tool's sign-in", async () => {
+    await leadRecords(true);
+    expect(await statusOf(seoTask.id)).toBe("done");
+    const [row] = await ctx.db.select({ resolution: tasks.resolution }).from(tasks).where(eq(tasks.id, seoTask.id));
+    expect(row?.resolution).toBe("Read Google Search Console through the signed-in browser.");
+  });
+
+  it("leaves the setup task open when the reading is only the agent's word", async () => {
+    await leadRecords(false);
+    expect(await statusOf(seoTask.id)).toBe("todo");
   });
 });
