@@ -12,6 +12,8 @@ import { instancePaths } from "../home";
 import { listBackups, takeBackup } from "../instance-backup";
 import { activateManagedCli, readManifest } from "../managed-install";
 import type { Fetch } from "../upgrade-steps";
+// The version of this package. A build for the next channel changes it before the tests run.
+import { VERSION } from "../version";
 import { WEB_HOSTNAME, httpAnswers, webChildEnv, workspaceRoot } from "./start";
 import { formatTakenAt, runRollback } from "./rollback";
 import { runUninstall } from "./uninstall";
@@ -25,7 +27,7 @@ test("update says what is available and installs nothing when asked only to chec
   const lines: string[] = [];
   const exec = fakeExec({ "npm view @vectorize-io/hindsight-os dist-tags.latest": { stdout: "9.9.9\n" } });
   const result = await runUpdate({ instance: "update", check: true }, { paths, exec, say: (l) => lines.push(l) });
-  assert.deepEqual(result, { installed: null, latest: "9.9.9", current: "0.1.0" });
+  assert.deepEqual(result, { installed: null, latest: "9.9.9", current: VERSION });
   assert.ok(lines.some((l) => l.includes("9.9.9") && l.includes("hindsight-os update")));
   assert.ok(!exec.calls.some((c) => c.startsWith("npm pack")), "nothing was downloaded");
 });
@@ -69,15 +71,15 @@ test("update never goes backwards, and names rollback for an older version", asy
   const paths = instancePaths(home, "older");
   writeConfig(paths, defaultConfig("older"));
   const same: string[] = [];
-  const equal = await runUpdate({ instance: "older", check: false }, { paths, exec: fakeExec({ "npm view @vectorize-io/hindsight-os dist-tags.latest": { stdout: "0.1.0\n" } }), say: (l) => same.push(l) });
+  const equal = await runUpdate({ instance: "older", check: false }, { paths, exec: fakeExec({ "npm view @vectorize-io/hindsight-os dist-tags.latest": { stdout: `${VERSION}\n` } }), say: (l) => same.push(l) });
   assert.equal(equal.installed, null);
-  assert.deepEqual(same, ["Hindsight OS 0.1.0 is the newest version on the latest channel."]);
+  assert.deepEqual(same, [`Hindsight OS ${VERSION} is the newest version on the latest channel.`]);
 
   const lower: string[] = [];
   const exec = fakeExec({ "npm view @vectorize-io/hindsight-os dist-tags.latest": { stdout: "0.0.9\n" } });
   const older = await runUpdate({ instance: "older", check: false }, { paths, exec, say: (l) => lower.push(l) });
   assert.equal(older.installed, null);
-  assert.match(lower.join("\n"), /0\.1\.0 is the newest/);
+  assert.ok(lower.join("\n").includes(`${VERSION} is the newest`));
   assert.match(lower.join("\n"), /hindsight-os rollback/);
   assert.ok(!exec.calls.some((c) => c.startsWith("npm pack")), "nothing was downloaded");
 });
