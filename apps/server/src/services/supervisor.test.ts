@@ -303,9 +303,9 @@ describe("P7: the rules page the supervisor agent", () => {
     const task = await waitingOnThePerson(companyId, agentId, "question_pending", t0);
     await ctx.runtime.supervisor.sweep(t0);
     // The person answers. The agent asks again, and the new blocker has its own `since`.
-    await ctx.db.execute(sql`update hindsight_os.task_blockers set resolved_at = now(), resolved_by = 'superseded' where task_id = ${task.id} and resolved_at is null`);
+    await ctx.db.execute(sql`update hindsight_os.task_blockers set resolved_at = now(), resolved_by = 'operator' where task_id = ${task.id} and resolved_at is null`);
     await ctx.runtime.blockers.block(null, { companyId, taskId: task.id, cause: "question_pending", params: { agent: "Writer" } });
-    await ctx.runtime.supervisor.sweep(new Date(t0.getTime() + 61 * 60_000));
+    await ctx.runtime.supervisor.sweep(new Date(t0.getTime() + 46 * 60_000));
     expect(await pagesListing(companyId, task.id)).toHaveLength(2);
   });
 

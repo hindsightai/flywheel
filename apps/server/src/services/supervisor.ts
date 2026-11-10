@@ -202,7 +202,9 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
      * with an active supervising agent (the `supervisor` role, whatever its preset): Needs-you stalls older than `pageAfterMinutes` with no operator
      * activity since; tasks whose last three runs moved nothing; agents in error that long; live runs silent for
      * ten minutes. One wake per company per `60 / maxRunsPerHour` minutes, at most twenty stalls, a task not listed
-     * twice in an hour. A company with no supervisor is left exactly as P3 left it.
+     * twice in an hour. A request that waits on the person (approval, question, confirmation) is listed once for
+     * each blocker, however long it waits. A lead is never paged about one: only the person can answer it.
+     * A company with no supervisor is left exactly as P3 left it.
      *
      * Two things are never a stall here, because the supervisor cannot fix either and paging it about them is a loop:
      * a conversation task (P10a: the Chief's open question to the Boss waits on a person, not on her), and a
@@ -227,14 +229,7 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
         const ownPages = and(eq(supervisorActions.companyId, companyId), eq(supervisorActions.action, "paged"), teamId ? eq(supervisorActions.agentId, supervisor.id) : undefined);
         const [lastPage] = await db.select({ at: supervisorActions.createdAt, params: supervisorActions.params }).from(supervisorActions).where(ownPages).orderBy(desc(supervisorActions.createdAt)).limit(1);
         if (lastPage && now.getTime() - lastPage.at.getTime() < gapMs) continue;
-        // The newest time each task was listed, from all own pages.
-        const lastListed = new Map<string, Date>();
-        for (const row of await db.select({ params: supervisorActions.params, at: supervisorActions.createdAt }).from(supervisorActions).where(ownPages)) {
-          for (const id of String(row.params.taskIds ?? "").split(",")) if (id && (!lastListed.has(id) || lastListed.get(id)! < row.at)) lastListed.set(id, row.at);
-        }
-        const listedSince = (taskId: string, since: Date) => (lastListed.get(taskId) ?? new Date(0)) >= since;
-        const listedThisHour = (taskId: string) => (lastListed.get(taskId) ?? new Date(0)) >= new Date(now.getTime() - 3_600_000);
-        const stalls: Array<{ taskId: string; taskIdentifier: string; cause: string; since: Date; stoppedForMinutes: number; needsYou: boolean }> = [];
+        const stalls: Array<{ taskId: string; taskIdentifier: string; cause: string; since: Date | null; stoppedForMinutes: number; needsYou: boolean }> = [];
         const threshold = new Date(now.getTime() - limits.pageAfterMinutes * 60_000);
         // Needs-you stalls the operator has left alone.
         const aged = await db.select({ blocker: taskBlockers, identifier: tasks.identifier }).from(taskBlockers).innerJoin(tasks, eq(tasks.id, taskBlockers.taskId)).where(and(eq(taskBlockers.companyId, companyId), isNull(taskBlockers.resolvedAt), inArray(taskBlockers.cause, PAGED_NEEDS_YOU_CODES), lt(taskBlockers.since, threshold), isNull(tasks.conversationAgentId))).limit(100);
@@ -253,7 +248,7 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
         for (const row of streaks) {
           if (!row.taskId || row.outcomes.length < UNPRODUCTIVE_RUNS || !row.outcomes.every((o) => o === "no_progress")) continue;
           if (stalls.some((s) => s.taskId === row.taskId)) continue;
-          stalls.push({ taskId: row.taskId, taskIdentifier: row.identifier, cause: "unproductive_streak", since: now, stoppedForMinutes: 0, needsYou: false });
+          stalls.push({ taskId: row.taskId, taskIdentifier: row.identifier, cause: "unproductive_streak", since: null, stoppedForMinutes: 0, needsYou: false });
         }
         // Agents in error that long, and live runs silent that long.
         const agentStalls: Array<{ agent: string; cause: string }> = [];
@@ -264,16 +259,24 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
           const last = r.lastOutputAt ?? r.startedAt ?? r.createdAt;
           if (now.getTime() - last.getTime() > SILENT_RUN_MS && r.taskId) {
             const [t] = await db.select({ identifier: tasks.identifier }).from(tasks).where(eq(tasks.id, r.taskId)).limit(1);
-            if (t && !stalls.some((s) => s.taskId === r.taskId)) stalls.push({ taskId: r.taskId, taskIdentifier: t.identifier, cause: "silent_run", since: now, stoppedForMinutes: Math.floor((now.getTime() - last.getTime()) / 60_000), needsYou: false });
+            if (t && !stalls.some((s) => s.taskId === r.taskId)) stalls.push({ taskId: r.taskId, taskIdentifier: t.identifier, cause: "silent_run", since: null, stoppedForMinutes: Math.floor((now.getTime() - last.getTime()) / 60_000), needsYou: false });
           }
         }
+        // The newest time each task was listed. Only pages that can matter are read: since the oldest request wait, or the last hour.
+        const lastListed = new Map<string, Date>();
+        const oldestWait = Math.min(now.getTime() - 3_600_000, ...stalls.flatMap((s) => (s.since && isRequestWait(s.cause as BlockedReasonCode) ? [s.since.getTime()] : [])));
+        for (const row of await db.select({ taskIds: sql<string | null>`${supervisorActions.params}->>'taskIds'`, at: supervisorActions.createdAt }).from(supervisorActions).where(and(ownPages, gte(supervisorActions.createdAt, new Date(oldestWait))))) {
+          for (const id of (row.taskIds ?? "").split(",")) if (id && (!lastListed.has(id) || lastListed.get(id)! < row.at)) lastListed.set(id, row.at);
+        }
+        const listedSince = (taskId: string, since: Date) => (lastListed.get(taskId) ?? new Date(0)) >= since;
+        const listedThisHour = (taskId: string) => (lastListed.get(taskId) ?? new Date(0)) >= new Date(now.getTime() - 3_600_000);
         const inTeam = teamId ? await tasksInTeam(companyId, teamId, stalls.map((s) => s.taskId)) : null;
         const fresh = stalls.filter((s) => {
           if (inTeam && !inTeam.has(s.taskId)) return false;
           // Only the person answers a request. A page to the lead about one wakes a lead that can do nothing.
           if (inTeam && isRequestWait(s.cause as BlockedReasonCode)) return false;
           // A request wait is paged once for each blocker. Other stalls come back after an hour.
-          return isRequestWait(s.cause as BlockedReasonCode) ? !listedSince(s.taskId, s.since) : !listedThisHour(s.taskId);
+          return isRequestWait(s.cause as BlockedReasonCode) ? !listedSince(s.taskId, s.since ?? now) : !listedThisHour(s.taskId);
         }).slice(0, PAGE_STALLS);
         if (fresh.length === 0 && agentStalls.length === 0) continue;
         const payload = { stalls: fresh.map((s) => ({ taskIdentifier: s.taskIdentifier, cause: s.cause, stoppedForMinutes: s.stoppedForMinutes })), agents: agentStalls, supervisorAgentId: supervisor.id, ...(teamId ? { teamId } : {}) };
@@ -285,7 +288,7 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
         // The paged tasks say so, where nothing stronger is already said.
         // The sentence names the supervisor, so a lead's page writes none.
         if (!teamId) for (const s of fresh) if (!s.needsYou) await deps.blockers.block(null, { companyId, taskId: s.taskId, cause: "supervisor_paged", params: { agent: supervisor.name } });
-        await repo.insertAction(db, { id: newId(), companyId, taskId: null, runId: null, agentId: supervisor.id, cause: "supervisor_judgement", action: "paged", code: "supervisor_paged", params: { agent: supervisor.name, count: fresh.length, taskIds: fresh.map((s) => s.taskId).join(",") } });
+        await repo.insertAction(db, { id: newId(), companyId, taskId: null, runId: null, agentId: supervisor.id, cause: "supervisor_judgement", action: "paged", code: "supervisor_paged", params: { agent: supervisor.name, count: fresh.length, taskIds: fresh.map((s) => s.taskId).join(",") }, createdAt: now });
         paged += 1;
         deps.log.info("supervisor paged", { companyId, supervisor: supervisor.id, stalls: fresh.length });
       }
