@@ -95,19 +95,23 @@ export function formatDate(calendarDate: string): string {
   return dateOnly.format(new Date(`${calendarDate}T00:00:00Z`));
 }
 
+// Progress dates write the day first ("1 Feb 2027"), so these two are `en-GB` on purpose, as the slot formats below are.
+const calendarDayFirst = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" });
+const calendarMonthDayFirst = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "short" });
+
 /** A `CalendarDate` as "1 Feb 2027". It has no zone, so it is read as UTC. */
 export function formatCalendarDay(calendarDate: string): string {
-  return new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" }).format(new Date(`${calendarDate}T00:00:00Z`));
+  return calendarDayFirst.format(new Date(`${calendarDate}T00:00:00Z`));
 }
 
-/** A `CalendarDate` as "7 Nov", with no year. It has no zone, so it is read as UTC. */
+/** A `CalendarDate` as "17 Oct", with no year. It has no zone, so it is read as UTC. */
 export function formatCalendarMonthDay(calendarDate: string): string {
-  return new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "short" }).format(new Date(`${calendarDate}T00:00:00Z`));
+  return calendarMonthDayFirst.format(new Date(`${calendarDate}T00:00:00Z`));
 }
 
 /*
  * The four formats of a function's publish slots. The mock (`steady-state.html#bf`) writes the day first,
- * "Wednesday 28 October" and "Since 19 October", so these are `en-GB` on purpose while the rest stay `en-US`.
+ * "Wednesday 28 October" and "Since 19 October", so these are `en-GB` on purpose, as are the two calendar-day formats above. The rest stay `en-US`.
  * Each one reads the instant in the promise's own zone, because a slot at 18:00 Chicago is the Chicago day's.
  */
 

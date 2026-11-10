@@ -33,14 +33,6 @@ const NARROW = 480;
 const STALE_DAYS = 2;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** A short day for the axis and the change: "17 Oct". */
-export const shortDay = (day: string) =>
-  new Intl.DateTimeFormat("en-GB", {
-    timeZone: "UTC",
-    day: "numeric",
-    month: "short",
-  }).format(new Date(`${day}T00:00:00Z`));
-
 /** A round step at or above `rough`: 1, 2, 2.5 or 5 times a power of ten. */
 function niceStep(rough: number): number {
   if (rough <= 0) return 1;
@@ -283,8 +275,8 @@ type ProgressT = ReturnType<typeof useTranslations<"progress">>;
 export function periodText(t: ProgressT, item: MeasureItem): string | null {
   const { latest, first, measure } = item;
   if (latest === null) return null;
-  if (first === null) return t("first", { date: shortDay(latest.day) });
-  const date = shortDay(first.day);
+  if (first === null) return t("first", { date: formatCalendarMonthDay(latest.day) });
+  const date = formatCalendarMonthDay(first.day);
   if (latest.value === first.value) return t("sameSince", { date });
   return t(latest.value > first.value ? "upSince" : "downSince", { change: formatMeasureValue(Math.abs(latest.value - first.value), measure.unit), date });
 }
@@ -361,6 +353,16 @@ function MeasureTab({
   );
 }
 
+/** What the line over the chart says of the target. It says only what the lead set. */
+function targetLine(t: ReturnType<typeof useTranslations>, measure: ProgressMeasure, format: (value: number) => string): string {
+  if (measure.target === null) return t("noTarget");
+  const target = format(measure.target);
+  if (measure.targetBy === null) return t("targetOnly", { target });
+  const date = formatCalendarDay(measure.targetBy);
+  if (measure.baseline === null || measure.baselineAt === null) return t("targetByOnly", { target, date });
+  return t("targetBy", { target, date, baseline: format(measure.baseline), baselineDate: formatCalendarMonthDay(measure.baselineAt) });
+}
+
 /**
  * The quiet line over the chart: the change since the reading before, the direction of a lower-is-better measure,
  * and the missing target. No screen sets a target yet, so the line links nowhere.
@@ -380,14 +382,7 @@ function MeasureDetail({ item }: { item: MeasureItem }) {
         ) : null}
       </p>
       <p data-testid="no-target">
-        {measure.target !== null && measure.targetBy !== null && measure.baseline !== null && measure.baselineAt !== null
-          ? t("targetBy", {
-              target: formatMeasureValue(measure.target, measure.unit),
-              date: formatCalendarDay(measure.targetBy),
-              baseline: formatMeasureValue(measure.baseline, measure.unit),
-              baselineDate: formatCalendarMonthDay(measure.baselineAt),
-            })
-          : t("noTarget")}
+        {targetLine(t, measure, (value) => formatMeasureValue(value, measure.unit))}
       </p>
     </div>
   );
@@ -490,7 +485,7 @@ function MeasureChart({ measure, points, better, stale }: { measure: ProgressMea
           ))}
           {axisIndexes.map((index) => (
             <text key={index} x={xOf(index)} y={CHART_HEIGHT - 4} textAnchor={index === n - 1 ? "end" : index === 0 ? "start" : "middle"} className="fill-muted-foreground text-[11px]">
-              {shortDay(points[index]!.day)}
+              {formatCalendarMonthDay(points[index]!.day)}
             </text>
           ))}
           {hovered && hover !== null ? <line x1={xOf(hover)} x2={xOf(hover)} y1={TOP} y2={BOTTOM} className="stroke-muted-foreground/50" strokeWidth={1} /> : null}
@@ -551,7 +546,7 @@ function MeasureChart({ measure, points, better, stale }: { measure: ProgressMea
         </details>
         {stale ? (
           <span data-testid="stale-reading" className="text-muted-foreground">
-            {t("noReadingSince", { date: shortDay(points.at(-1)!.day) })}
+            {t("noReadingSince", { date: formatCalendarMonthDay(points.at(-1)!.day) })}
           </span>
         ) : null}
       </div>

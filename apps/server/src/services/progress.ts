@@ -15,8 +15,7 @@ import {
 } from "@hindsight-os/shared";
 import { NotFoundError, ValidationError } from "../errors";
 import { findFunction } from "../repos/business-functions";
-import * as repo from "../repos/facts";
-import { listMeasures } from "../repos/facts";
+import { listKpis, listMeasures } from "../repos/facts";
 
 export interface ProgressServiceDeps {
   db: Database;
@@ -216,13 +215,12 @@ export function createProgressService(deps: ProgressServiceDeps) {
       const end = new Date(startOf(to).getTime() + DAY_MS);
       const days = daysBetween(from, to);
 
-      const measureRows = await listMeasures(db, companyId, functionId);
+      const [measureRows, kpiRows] = await Promise.all([listMeasures(db, companyId, functionId), listKpis(db, companyId, functionId)]);
       const factRows = await db
         .select({ measureId: facts.measureId, taskId: facts.taskId, workProductId: facts.workProductId, value: facts.value, readAt: facts.readAt, dimensions: facts.dimensions })
         .from(facts)
         .where(and(eq(facts.companyId, companyId), eq(facts.businessFunctionId, functionId), gte(facts.readAt, start), lt(facts.readAt, end)));
 
-      const kpiRows = await repo.listKpis(db, companyId, functionId);
       const measures = measureRows.map((measure) => {
         const kpi = kpiRows.find((row) => row.measureId === measure.id);
         const readings: ProgressReading[] = factRows

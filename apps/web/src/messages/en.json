@@ -3993,6 +3993,8 @@
     "worse": "Worse",
     "noTarget": "No target set",
     "targetBy": "Target {target} by {date}, from {baseline} on {baselineDate}",
+    "targetByOnly": "Target {target} by {date}",
+    "targetOnly": "Target {target}",
     "chartLabel": "{name} per day, {from} to {to}",
     "noValue": "No reading",
     "showNumbers": "Show the numbers",
