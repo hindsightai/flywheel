@@ -57,6 +57,8 @@ function planTaskDescription(businessFunctionId: string, answers: string | null,
     // Part 6: the answer is the lead's first task, so the task carries it. A team from nothing has nothing else.
     ...(quoted ? [`What the person told the team:\n\n${quoted}`] : []),
     ...(firstLook ? ["Before you write the plan, do the first look below. Post what you found as a comment on this task.", `First look: ${firstLook}`] : []),
+    "Before you write the plan, read each number this function reports that you can reach. Record each one with record_reading, with the day it covers.",
+    "For a number you cannot reach, call request_access for its tool. Say what goes unmeasured without it.",
     "Build what the plan needs from what you can reach now. Do not wait for a tool.",
     "When a tool would make the work better, say so with suggest_connection. Then go on without it.",
     `Write the plan of this business function from those answers and the plan's current text. Use the seven headings: ${PLAN_HEADINGS.map((heading) => JSON.stringify(heading)).join(", ")}.`,

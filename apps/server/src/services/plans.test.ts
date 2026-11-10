@@ -143,6 +143,8 @@ describe("the lead writes the plan first", () => {
       "https://example.com",
       "Before you write the plan, do the first look below. Post what you found as a comment on this task.",
       "First look: Read the site at the address the person gave. Say how many pages it has, who it is for, what it sells and the terms it seems to rank for.",
+      "Before you write the plan, read each number this function reports that you can reach. Record each one with record_reading, with the day it covers.",
+      "For a number you cannot reach, call request_access for its tool. Say what goes unmeasured without it.",
       "Build what the plan needs from what you can reach now. Do not wait for a tool.",
       "When a tool would make the work better, say so with suggest_connection. Then go on without it.",
       "Write the plan of this business function",
@@ -159,6 +161,8 @@ describe("the lead writes the plan first", () => {
   it("gives a team from nothing no first look, and still tells the lead to go on without a tool", async () => {
     const { planTask } = await aTeamFromNothing();
     expect(planTask.description).not.toContain("first look");
+    expect(planTask.description).toContain("Before you write the plan, read each number this function reports that you can reach. Record each one with record_reading, with the day it covers.");
+    expect(planTask.description).toContain("For a number you cannot reach, call request_access for its tool. Say what goes unmeasured without it.");
     expect(planTask.description).toContain("Build what the plan needs from what you can reach now. Do not wait for a tool.");
     expect(planTask.description).toContain("suggest_connection");
   });

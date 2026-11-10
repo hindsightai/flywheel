@@ -1,7 +1,7 @@
 ---
 name: writing-a-plan
 description: "How a team lead writes the plan of its business function: the measure, the measures that multiply into it, a process for each, the team, what is not known, what good looks like and where the work is delivered. Then the rules, the person's acceptance, the hires and the first tasks."
-version: 11
+version: 12
 tags: [doctrine, plan, rules]
 requires: [operating-principles]
 ---
@@ -31,6 +31,9 @@ In the first write, give the function a `name` in plain business words that say 
 Read the document "What the person told the team" from start to end. Read the plan's current text. Read the rules in your prompt.
 
 Write what the function must achieve in the person's own words. Then name the one number that says whether it is achieved. Give each number and date the person gave.
+
+Read each number before you write the target. Record each reading with `record_reading`. The plan states the start
+value, the day it was read, and where it was read. A number you did not read is not a start value.
 
 When the person named no number, choose the number that a person outside the team would count. Say why you chose it.
 
