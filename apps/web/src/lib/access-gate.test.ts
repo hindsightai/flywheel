@@ -33,10 +33,15 @@ describe("the web app's access gate", () => {
   it("asks for the token with no cookie, and says so when the token is wrong", async () => {
     const none = (await accessGateResponse(new Request("https://hos.test/"), TOKEN))!;
     expect(none.status).toBe(401);
-    expect(await none.text()).toContain("needs an access token");
+    const page = await none.text();
+    expect(page).toContain("Open your team's Hindsight OS");
+    expect(page).toContain("Ask the owner of this Hindsight OS to send it again.");
+    expect(page).not.toContain("aria-invalid");
     const wrong = (await accessGateResponse(new Request("https://hos.test/?token=nope"), TOKEN))!;
     expect(wrong.status).toBe(401);
     expect(wrong.headers.get("set-cookie")).toBeNull();
-    expect(await wrong.text()).toContain("That token is not correct.");
+    const wrongPage = await wrong.text();
+    expect(wrongPage).toContain("Ask the owner for a new link.");
+    expect(wrongPage).toContain('aria-invalid="true"');
   });
 });

@@ -9,6 +9,17 @@
     "dark": "Dark",
     "system": "Match the system"
   },
+  "accessGate": {
+    "title": "Open Hindsight OS",
+    "heading": "Open your team's Hindsight OS",
+    "body": "The owner of this Hindsight OS sends each person a link. Open that link, or paste the code from the end of it here.",
+    "label": "Code from your link",
+    "show": "Show",
+    "hide": "Hide",
+    "submit": "Open Hindsight OS",
+    "wrong": "This code does not open this Hindsight OS. The owner may have made a new code. Ask the owner for a new link.",
+    "noLink": "No link? Ask the owner of this Hindsight OS to send it again."
+  },
   "devCharacter": {
     "title": "Agent character",
     "subtitle": "A prototype of the 3D agent. Move the pointer near a character. Its eyes follow the pointer.",
