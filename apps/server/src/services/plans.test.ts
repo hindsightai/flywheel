@@ -298,11 +298,34 @@ describe("accepting the plan opens the work", () => {
     const team = await aTeamFromNothing();
     await team.writePlan({ body: aPlan("one"), reason: "First version." });
     const asked = await (await team.requestApproval()).json();
-    await team.writePlan({ body: aPlan("two"), reason: "The numbers changed." });
+    // A revision made outside write() leaves the card behind, so only the re-ask can move it.
+    const { document } = await team.plan();
+    await ctx.services.documents.revise(companyId, document.id, { body: aPlan("two"), summary: "The numbers changed." }, by());
+    expect((await team.plan()).request.payload.subject.body).toBe(aPlan("one"));
     const again = await (await team.requestApproval()).json();
     expect(again.id).toBe(asked.id);
     expect(again.payload.subject.revisionNumber).toBe(asked.payload.subject.revisionNumber + 1);
     expect(again.payload.subject.body).toBe(aPlan("two"));
+  });
+
+  it("leaves the card on the last whole revision when a revision has an empty section", async () => {
+    const team = await aTeamFromNothing();
+    await team.writePlan({ body: aPlan("one"), reason: "First version." });
+    const asked = await (await team.requestApproval()).json();
+    const res = await team.writePlan({ body: aPlan("two").replace("Section 5. two", ""), reason: "Half done." });
+    expect(res.status).toBe(200);
+    const card = (await team.plan()).request;
+    expect(card).toMatchObject({ id: asked.id, status: "pending" });
+    expect(card.payload.subject.revisionNumber).toBe(asked.payload.subject.revisionNumber);
+    expect(card.payload.subject.body).toBe(aPlan("one"));
+  });
+
+  it("gives the card the name the write gave", async () => {
+    const team = await aTeamFromNothing();
+    await team.writePlan({ body: aPlan("one"), reason: "First version." });
+    await team.requestApproval();
+    await team.writePlan({ body: aPlan("two"), reason: "A name.", name: "Search Growth" });
+    expect((await team.plan()).request.title).toBe("Accept the plan of Search Growth");
   });
 
   it("accepts the plan on a yes, and wakes the lead to open the work", async () => {

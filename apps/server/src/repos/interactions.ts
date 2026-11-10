@@ -57,11 +57,11 @@ export async function lockInteraction(db: Executor, companyId: string, id: strin
   return row ?? null;
 }
 
-export async function updateInteraction(db: Executor, id: string, changes: Partial<typeof taskInteractions.$inferInsert>): Promise<InteractionRow | null> {
+export async function updateInteraction(db: Executor, id: string, changes: Partial<typeof taskInteractions.$inferInsert>, onlyIfStatus?: InteractionRow["status"]): Promise<InteractionRow | null> {
   const [row] = await db
     .update(taskInteractions)
     .set({ ...changes, updatedAt: new Date() })
-    .where(eq(taskInteractions.id, id))
+    .where(onlyIfStatus ? and(eq(taskInteractions.id, id), eq(taskInteractions.status, onlyIfStatus)) : eq(taskInteractions.id, id))
     .returning();
   return row ?? null;
 }

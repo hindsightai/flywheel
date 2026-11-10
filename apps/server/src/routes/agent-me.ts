@@ -5,7 +5,7 @@ import { requireAgentPrincipal, requireRun, type PrincipalResolver } from "../au
 import type { AppEnv } from "../env";
 import { ForbiddenError, ValidationError } from "../errors";
 import { deliverableTypesOfTeam, leadsATeam } from "../repos/function-of-task";
-import { assertPlanWrite, functionOfPipeline, ONLY_THE_LEAD_WRITES_THE_PLAN, type PlanService } from "../services/plans";
+import { functionOfPipeline, ONLY_THE_LEAD_WRITES_THE_PLAN, type PlanService } from "../services/plans";
 import type { AgentApiService } from "../services/agent-api";
 import { CHARTER_NEEDS_REASON, CHARTER_NOT_YOURS, CHARTER_TOO_LONG, ensureCharter } from "../services/charter";
 import type { TrustService } from "../services/trust";
@@ -222,11 +222,10 @@ export function agentMeRoutes(deps: AgentMeRouteDeps) {
     // Part 9, Task 9.1: the plan is the lead's, with a reason, under its seven headings. `write_plan` checks the same.
     if (body.ownerKind === "pipeline" && body.key === PLAN_DOCUMENT.key) {
       if (!body.ownerId) throw new ForbiddenError(ONLY_THE_LEAD_WRITES_THE_PLAN, { code: "forbidden" });
-      await assertPlanWrite(deps.db, p.companyId, p.agentId, body.ownerId, body.body, reason);
-      // The plan has one door in the service, so a write from here also moves the waiting plan card.
+      // The plan has one door in the service, so a write from here also moves the waiting plan card. It checks the lead, the reason and the headings.
       const businessFunctionId = await functionOfPipeline(deps.db, p.companyId, body.ownerId);
-      if (!businessFunctionId || !reason) throw new ForbiddenError(ONLY_THE_LEAD_WRITES_THE_PLAN, { code: "forbidden" });
-      return c.json(await deps.plans.write(p, { businessFunctionId, body: body.body, reason }), 200);
+      if (!businessFunctionId) throw new ForbiddenError(ONLY_THE_LEAD_WRITES_THE_PLAN, { code: "forbidden" });
+      return c.json(await deps.plans.write(p, { businessFunctionId, body: body.body, reason: reason ?? "" }), 200);
     }
     if (body.ownerKind === "company" && body.key === ORGANIZATION_MISSION_DOCUMENT.key) {
       // Every team works toward it, so only a team lead writes it. An agent that reads outside text could be steered.

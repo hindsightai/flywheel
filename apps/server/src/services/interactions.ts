@@ -372,7 +372,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
   /** Writes the words of a request that still waits, on the caller's transaction. Its wait does not start again. */
   async function refreshApprovalWithin(tx: Executor, companyId: string, id: string, payload: ApprovePayload): Promise<void> {
     const row = await repo.lockInteraction(tx, companyId, id);
-    if (row?.status === "pending") await repo.updateInteraction(tx, id, { title: payload.title, payload: payload as unknown as Record<string, unknown> });
+    if (row?.status === "pending") await repo.updateInteraction(tx, id, { title: payload.title, payload: payload as unknown as Record<string, unknown> }, "pending");
   }
 
   async function requestOnNewTaskWithin(tx: Executor, companyId: string, task: { title: string; description: string; businessFunctionId: string | null }, input: ApproveRequestInput, requestedBy: Actor): Promise<TaskInteraction> {
@@ -584,7 +584,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       return db.transaction(async (tx) => {
         const open = await repo.findOpenOwnApprove(tx, companyId, taskId, agentId, input.effect?.kind ?? null);
         if (open?.status === "change_requested") return reopenWithin(tx, companyId, open.id, { title: input.title, payload: input });
-        // A plan card that waits shows the plan as it is now: the second ask is the refresh.
+        // A second ask on a waiting plan card writes the current revision into it.
         if (open && input.effect?.kind === "accept_plan") {
           await refreshApprovalWithin(tx, companyId, open.id, input);
           return repo.toTaskInteraction((await repo.findInteraction(tx, companyId, open.id))!);
