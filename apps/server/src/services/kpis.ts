@@ -151,7 +151,7 @@ export function createKpiService(deps: KpiServiceDeps) {
     /**
      * The lead sets the target of one number and the day to reach it.
      *
-     * The start value is the newest reading of the whole function (no task, no work product, no labels). Its day
+     * The start value is the newest reading of the whole function (no work product, no labels; a task may be set). Its day
      * is that reading's day in the measure's time zone. The function has no activity log, so the reason goes to
      * the server log. Two calls at the same time keep the last one.
      */

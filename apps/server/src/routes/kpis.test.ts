@@ -1,7 +1,7 @@
 import { KpiDefine, MeasureDefine } from "@hindsight-os/shared";
 import { eq } from "drizzle-orm";
 import { measures } from "@hindsight-os/db";
-import { asAgent, createBusinessFunction, createCompany, createTeam, hireAgent, UNKNOWN_ID } from "../test/fixtures";
+import { asAgent, createBusinessFunction, createTask, createCompany, createTeam, hireAgent, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -127,15 +127,15 @@ describe("POST /api/v1/agents/me/kpi-targets", () => {
   const setTarget = (body: Record<string, unknown>, headers: Record<string, string>) => ctx.request("POST", "/api/v1/agents/me/kpi-targets", body, headers);
 
   /** A team from nothing with one number, "clicks-from-search", and a reading of it on a given day. */
-  async function withClicks(read: { value: number; readAt: string } | null) {
+  async function withClicks(read: { value: number; readAt: string; taskId?: string } | null, timezone = "UTC") {
     const team = await aTeamFromNothing(ctx, companyId);
     const measure = await ctx.services.facts.define(
       companyId,
       team.made.businessFunctionId,
-      MeasureDefine.parse({ key: "clicks-from-search", name: "Clicks from search", source: "agent", from: "An agent of the team" }),
+      MeasureDefine.parse({ key: "clicks-from-search", name: "Clicks from search", source: "agent", from: "An agent of the team", timezone }),
     );
     await ctx.services.kpis.define(companyId, team.made.businessFunctionId, KpiDefine.parse({ key: "clicks-from-search", name: "Clicks from search", measureId: measure.id, windowDays: 7 }));
-    if (read) await ctx.services.facts.record(companyId, { measureId: measure.id, taskId: null, value: read.value, dimensions: {}, sampleSize: null, readAt: read.readAt }, { kind: "agent", id: team.leadId }, "agent");
+    if (read) await ctx.services.facts.record(companyId, { measureId: measure.id, taskId: read.taskId ?? null, value: read.value, dimensions: {}, sampleSize: null, readAt: read.readAt }, { kind: "agent", id: team.leadId }, "agent");
     return { ...team, measureId: measure.id };
   }
   const target = (businessFunctionId: string, extra: Record<string, unknown> = {}) => ({
@@ -169,6 +169,23 @@ describe("POST /api/v1/agents/me/kpi-targets", () => {
     const res = await setTarget(target(made.businessFunctionId), lead);
     expect(res.status).toBe(409);
     expect((await res.json()).error.message).toBe("Read the number before you set a target.");
+  });
+
+  it("takes a reading recorded on a task, when it names no work product", async () => {
+    const task = (await createTask(ctx, companyId, { title: "Read search performance" })) as { id: string };
+    const { made, lead } = await withClicks({ value: 640, readAt: yesterday(), taskId: task.id });
+    const res = await setTarget(target(made.businessFunctionId), lead);
+    expect(res.status).toBe(200);
+    expect((await res.json()).kpi).toMatchObject({ baseline: 640 });
+  });
+
+  it("names the day in the measure's time zone", async () => {
+    const utcDay = new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10);
+    const { made, lead } = await withClicks({ value: 631, readAt: `${utcDay}T23:30:00.000Z` }, "Pacific/Auckland");
+    const body = (await (await setTarget(target(made.businessFunctionId), lead)).json()) as { kpi: { baselineAt: string } };
+    const next = new Date(`${utcDay}T00:00:00Z`);
+    next.setUTCDate(next.getUTCDate() + 1);
+    expect(body.kpi.baselineAt).toBe(next.toISOString().slice(0, 10));
   });
 
   it("refuses a day on or before the day the start value was read", async () => {

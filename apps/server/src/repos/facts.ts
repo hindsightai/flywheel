@@ -128,12 +128,12 @@ export async function newestFact(db: Executor, measureId: string): Promise<FactR
   return row ?? null;
 }
 
-/** The newest reading of the whole function: no task, no work product, no labels. A per-piece number is not a start value. */
+/** The newest reading of the whole function: no work product, no labels; a task may be set. A per-piece number is not a start value. */
 export async function newestFunctionFact(db: Executor, measureId: string): Promise<FactRow | null> {
   const [row] = await db
     .select()
     .from(facts)
-    .where(and(eq(facts.measureId, measureId), isNull(facts.taskId), isNull(facts.workProductId), sql`${facts.dimensions} = '{}'::jsonb`))
+    .where(and(eq(facts.measureId, measureId), isNull(facts.workProductId), sql`${facts.dimensions} = '{}'::jsonb`))
     .orderBy(desc(facts.readAt))
     .limit(1);
   return row ?? null;
