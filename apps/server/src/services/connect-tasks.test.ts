@@ -1,4 +1,4 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { accessRequests, agents, newId, tasks, toolInvocations } from "@hindsight-os/db";
 import type { Actor } from "@hindsight-os/shared";
 import { createCompany } from "../test/fixtures";
@@ -153,7 +153,7 @@ describe("a reading through a tool", () => {
   it("keeps the reading when the close fails", async () => {
     const [lead] = await ctx.db.select().from(agents).where(eq(agents.companyId, companyId));
     const measure = (await ctx.services.facts.listMeasures(companyId, seoTask.businessFunctionId!)).find((one) => one.source === "browser");
-    const failing = createFactService({ db: ctx.db, log: silentLog, browsers: { readsOrigin: async () => true }, connectTasks: { readThroughWithin: async () => { throw new Error("close failed"); } } });
+    const failing = createFactService({ db: ctx.db, log: silentLog, browsers: { readsOrigin: async () => true }, connectTasks: { readThroughWithin: async (executor) => { await executor.execute(sql`select 1/0`); } } });
     const fact = await failing.recordReading(companyId, { measureKey: measure!.key, taskId: null, workProductId: null, sampleSize: null, value: 631, readAt: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString() }, { kind: "agent", id: lead!.id });
     expect(await ctx.services.facts.listFacts(companyId, measure!.id)).toHaveLength(1);
     expect(fact.source).toBe("browser");
