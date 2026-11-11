@@ -63,9 +63,9 @@ const definition: SolutionInput = {
   /** Three a week, and no more than four finished pages waiting. */
   promises: { kind: "rate", count: 3, periodMinutes: 10_080, timezone: "America/Chicago", wipCap: 4 },
   /**
-   * Three numbers, and they come from two places.
+   * Four numbers, and they come from two places.
    *
-   * The first two come from Search Console. Each line names its page. The server records `connector` when a
+   * The first three come from Search Console. Each line names its page. The server records `connector` when a
    * tool call of the agent through Search Console returned the number, and `browser` while the agent's
    * browser is on that page. Any other reading records `agent`.
    *
@@ -74,6 +74,7 @@ const definition: SolutionInput = {
    */
   reports: [
     { name: "Clicks from search", does: "Agents will write the pages people search for and fix the ones that lost rank.", source: "browser", from: "Search Console", origin: "https://search.google.com", readAt: "07:00", unit: "count" },
+    { name: "Non-brand clicks from search", does: "Agents will read the clicks from searches that do not name the brand.", source: "browser", from: "Search Console", origin: "https://search.google.com", readAt: "07:00", unit: "count" },
     { name: "Average position in search", does: "Agents will rewrite the pages that rank on page two until they rank on page one.", source: "browser", from: "Search Console", origin: "https://search.google.com", readAt: "07:00", unit: "count", better: "lower" },
     { name: "Articles published", does: "Agents will pick a term, write the page and publish it every week.", source: "count", from: "article rows", unit: "count" },
   ],
@@ -93,10 +94,10 @@ const definition: SolutionInput = {
     firstLook: "Read the site at the address the person gave. Say how many pages it has, who it is for, what it sells and the terms it seems to rank for.",
     achieve: [
       "Bring more visitors to the site from search, at no cost for each visitor.",
-      "The measure: clicks from search a week, read in Search Console.",
+      "The measure: non-brand clicks from search a week, read in Search Console. Brand clicks follow the fame of the product. The team reads them for context and does not aim at them.",
     ],
     measures: [
-      "Clicks from search = pages that rank × clicks per ranking page.",
+      "Non-brand clicks from search = pages that rank × clicks per ranking page.",
       "Pages that rank: our pages on page one for a term people search.",
       "Clicks per ranking page = searches for the term × click-through rate at our position.",
     ],
@@ -124,7 +125,7 @@ const definition: SolutionInput = {
       },
       {
         measure: "Clicks per ranking page",
-        delivers: "The two search numbers read each day, and the pages to rewrite.",
+        delivers: "The search numbers read each day, and the pages to rewrite.",
         ownerRole: "editor",
         how: "Read clicks and position in Search Console and record each with record_reading. Rewrite a page that ranks on page two before you write a new one.",
         often: "Daily reading. Weekly review.",
@@ -160,7 +161,7 @@ const definition: SolutionInput = {
     good: [
       "Three pages a week, each for a term with evidence behind it.",
       "No two of our pages answer the same term.",
-      "Clicks from search grow month on month.",
+      "Non-brand clicks from search grow month on month.",
       "The person approves at least 2 of 3 pages with no change.",
     ],
   },
@@ -192,7 +193,7 @@ const definition: SolutionInput = {
         "",
         "You hold the cadence: three pages a week. Stop starting pages while four finished ones wait.",
         "",
-        "You read the two search numbers in Search Console and record each one. Say in the content plan which",
+        "You read the search numbers in Search Console and record each one. Say in the content plan which",
         "terms are working and which are not, and what you are changing because of it.",
         "",
         "The style guide and the content plan override anything you remember from another page.",
@@ -269,9 +270,9 @@ const definition: SolutionInput = {
       cron: "0 7 * * *",
       timezone: "America/Chicago",
       ownerRole: "editor",
-      instruction: "Read the two search numbers and record each one with record_reading. Name the pages that gained and the pages that lost since yesterday.",
-      /** The two numbers read on a page. The server records `browser` only while the agent is on that origin. */
-      reads: ["clicks-from-search", "average-position-in-search"],
+      instruction: "Read the three search numbers and record each one with record_reading. Name the pages that gained and the pages that lost since yesterday.",
+      /** The three numbers read on a page. The server records `browser` only while the agent is on that origin. */
+      reads: ["clicks-from-search", "non-brand-clicks-from-search", "average-position-in-search"],
     },
     {
       key: "weekly-review",
