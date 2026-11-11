@@ -48,6 +48,7 @@ describe("DeliverableType", () => {
       fields: [],
       completedBy: null,
       maxBytes: null,
+      needsDocument: null,
       isDeliverable: true,
     });
   });

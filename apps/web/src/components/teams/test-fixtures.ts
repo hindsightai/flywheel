@@ -60,6 +60,7 @@ export const deliverableType = (overrides: Partial<DeliverableType> = {}): Deliv
   fields: [],
   completedBy: "publish",
   maxBytes: null,
+  needsDocument: null,
   isDeliverable: true,
   pipelineId: null,
   createdAt: at,
@@ -328,7 +329,7 @@ export const solution = (overrides: Partial<Solution> = {}): Solution =>
   ({
     key: "run-a-youtube-channel",
     identity: { name: "Run a YouTube channel", functionName: "YouTube channel", oneLine: "Publish a short video every day.", forWho: "A company with a channel", category: "marketing", icon: "", variables: [] },
-    tracks: { key: "short-video", label: "Short video", fields: [], completedBy: "publish", maxBytes: null, filedBy: null },
+    tracks: { key: "short-video", label: "Short video", fields: [], completedBy: "publish", maxBytes: null, filedBy: null, needsDocument: null },
     produces: [],
     behavesLike: "artifact",
     tests: false,

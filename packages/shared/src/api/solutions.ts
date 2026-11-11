@@ -144,6 +144,11 @@ export const SolutionType = z
      * baseline as three Battlecards.
      */
     filedBy: Slug.nullable().default(null),
+    /**
+     * The key of a document of the entry. A work product of this type waits until that document has a revision
+     * after the one the install seeded. Null means no wait.
+     */
+    needsDocument: Slug.nullable().default(null),
   })
   .meta({ id: "SolutionType" });
 export type SolutionType = z.infer<typeof SolutionType>;
@@ -819,6 +824,7 @@ export const Solution = z
     if (solution.tracks && solution.tracks.filedBy !== null && !roleKeys.has(solution.tracks.filedBy)) at(["tracks", "filedBy"], `No role called ${solution.tracks.filedBy}`);
     solution.produces.forEach((type, index) => {
       if (type.filedBy !== null && !roleKeys.has(type.filedBy)) at(["produces", index, "filedBy"], `No role called ${type.filedBy}`);
+      if (type.needsDocument !== null && !solution.documents.some((doc) => doc.key === type.needsDocument)) at(["produces", index, "needsDocument"], `No document called ${type.needsDocument}`);
     });
     if (solution.strategies.length > 0 && !solution.strategies.some((strategy) => strategy.required || strategy.on)) {
       at(["strategies"], "At least one strategy starts switched on, or the function does nothing");

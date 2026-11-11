@@ -33,8 +33,8 @@ export const videoSolution = (overrides: Partial<Solution> = {}): Solution =>
   ({
     key: "publish-a-daily-video",
     identity: { name: "Publish a daily video", functionName: "Daily video", oneLine: "Makes a short video every day and reports how it did.", forWho: "A company with a channel", category: "marketing", icon: "", variables: [] },
-    tracks: { key: "short-video", label: "Short video", fields: [], completedBy: "publish", maxBytes: null, filedBy: null },
-    produces: [{ key: "short-video", label: "Short video", fields: [], completedBy: "publish", maxBytes: null, filedBy: null }],
+    tracks: { key: "short-video", label: "Short video", fields: [], completedBy: "publish", maxBytes: null, filedBy: null, needsDocument: null },
+    produces: [{ key: "short-video", label: "Short video", fields: [], completedBy: "publish", maxBytes: null, filedBy: null, needsDocument: null }],
     behavesLike: "artifact",
     tests: false,
     steps: [
@@ -78,7 +78,7 @@ export const invoiceSolution = (overrides: Partial<Solution> = {}): Solution =>
     ...videoSolution(),
     key: "collect-the-money",
     identity: { name: "Collect the money", functionName: "Collections", oneLine: "Chases every closed deal until the money arrives.", forWho: "A company paid late", category: "finance", icon: "", variables: [] },
-    tracks: { key: "deal", label: "Deal", fields: [], completedBy: null, maxBytes: null, filedBy: null },
+    tracks: { key: "deal", label: "Deal", fields: [], completedBy: null, maxBytes: null, filedBy: null, needsDocument: null },
     produces: [],
     behavesLike: "case",
     promises: { kind: "response_window", times: [], timezone: null, count: null, periodMinutes: null, withinMinutes: 2880, wipCap: null },

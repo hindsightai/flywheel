@@ -60,6 +60,19 @@ describe("reading a solution before anything is written", () => {
     expect(types[0]?.fields.filter((field) => field.choice).map((field) => field.name)).toEqual(["duration-seconds", "hook", "topic", "thumbnail-style"]);
   });
 
+  it("carries needsDocument from the produced type to the stored type", () => {
+    const produces = RUN_A_YOUTUBE_CHANNEL.produces.map((type) => ({ ...type, needsDocument: "release-record" }));
+    expect(typesOf({ ...RUN_A_YOUTUBE_CHANNEL, produces })[0]?.needsDocument).toBe("release-record");
+    expect(typesOf(RUN_A_YOUTUBE_CHANNEL)[0]?.needsDocument).toBeNull();
+  });
+
+  it("refuses an entry whose type needs a document the entry does not declare", () => {
+    const produces = RUN_A_YOUTUBE_CHANNEL.produces.map((type) => ({ ...type, needsDocument: "no-such-document" }));
+    expect(Solution.safeParse({ ...RUN_A_YOUTUBE_CHANNEL, produces }).success).toBe(false);
+    const declared = RUN_A_YOUTUBE_CHANNEL.documents[0]!.key;
+    expect(Solution.safeParse({ ...RUN_A_YOUTUBE_CHANNEL, produces: produces.map((type) => ({ ...type, needsDocument: declared })) }).success).toBe(true);
+  });
+
   it("turns each REPORTS line into a measure, keyed by the slug of its name", () => {
     const measures = measuresOf(RUN_A_YOUTUBE_CHANNEL);
     expect(measures.map((measure) => measure.key)).toEqual(["video-views", "watch-time", "video-engagement"]);
@@ -870,7 +883,7 @@ describe("the stages of each type", () => {
   /** A type declared after the install gets its own two stages, Open and Done. `business-functions.test.ts` reads them. */
   it("gives a type declared after the install its own pipeline", async () => {
     const made = await install("automate-seo-strategy");
-    await ctx.services.businessFunctions.addDeliverableType(companyId, made.businessFunctionId, { key: "brief", label: "Brief", fields: [], completedBy: null, maxBytes: null, isDeliverable: false }, { kind: "user", id: operatorId });
+    await ctx.services.businessFunctions.addDeliverableType(companyId, made.businessFunctionId, { key: "brief", label: "Brief", fields: [], completedBy: null, maxBytes: null, needsDocument: null, isDeliverable: false }, { kind: "user", id: operatorId });
     const [brief] = (await typesOfFunction(made)).filter((type) => type.key === "brief");
     expect(brief?.pipelineId).not.toBeNull();
     expect(brief?.pipelineId).not.toBe(made.pipelineId);

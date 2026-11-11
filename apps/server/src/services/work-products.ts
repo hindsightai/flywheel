@@ -5,6 +5,7 @@ import { toBlockedReason } from "../db/blocked";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findDeliverableType, type DeliverableTypeRow } from "../repos/business-functions";
+import { findFunction } from "../repos/business-functions";
 import { findDocumentByOwnerKey, findRevisionById, listRevisions } from "../repos/documents";
 import type { TaskRow } from "../repos/tasks";
 import * as reads from "../repos/work-product-reads";
@@ -165,6 +166,19 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
     } catch {
       return true;
     }
+  }
+
+  /**
+   * A type can need a document of its function. The install seeds that document as revision 1 from the template, so
+   * the document counts as written from revision 2 on.
+   */
+  async function requireDocumentWritten(tx: Executor, companyId: string, type: DeliverableTypeRow, functionId: string): Promise<void> {
+    if (!type.needsDocument) return;
+    const fn = await findFunction(tx, companyId, functionId);
+    const doc = fn?.pipelineId ? await findDocumentByOwnerKey(tx, companyId, "pipeline", fn.pipelineId, type.needsDocument) : null;
+    const current = doc?.currentRevisionId ? await findRevisionById(tx, companyId, doc.currentRevisionId) : null;
+    if (current && current.revisionNumber >= 2) return;
+    throw new ConflictError(`Write the ${doc?.title ?? type.needsDocument} document first.`, { field: "typeId", typeId: type.id, document: type.needsDocument });
   }
 
   async function typeOf(tx: Executor, companyId: string, typeId: string): Promise<DeliverableTypeRow> {
@@ -489,6 +503,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
     async createWithin(tx: Executor, input: WorkProductCreateInput): Promise<WorkProductOutcome> {
       const type = await typeOf(tx, input.companyId, input.typeId);
       if (type.businessFunctionId !== input.functionId) throw new ValidationError("That work product type belongs to another business function", { field: "typeId" });
+      await requireDocumentWritten(tx, input.companyId, type, input.functionId);
       const title = input.title.trim();
       if (title === "") throw new ValidationError("A work product needs a title", { field: "title" });
       const fields = input.fields ?? {};

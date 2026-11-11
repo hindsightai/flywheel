@@ -191,6 +191,7 @@ export function typesOf(solution: Solution): DeliverableTypeCreate[] {
     fields: type.fields,
     completedBy: type.completedBy,
     maxBytes: type.maxBytes,
+    needsDocument: type.needsDocument,
     isDeliverable,
   });
   const types = solution.tracks ? [toInput(solution.tracks, false)] : [];
@@ -203,6 +204,7 @@ export function typesOf(solution: Solution): DeliverableTypeCreate[] {
     tracked.isDeliverable = true;
     tracked.completedBy = produced.completedBy;
     tracked.maxBytes = produced.maxBytes;
+    tracked.needsDocument = produced.needsDocument;
     if (produced.fields.length > 0) tracked.fields = produced.fields;
   }
   return types;

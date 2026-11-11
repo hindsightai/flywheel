@@ -48,6 +48,7 @@ export function toDeliverableType(row: DeliverableTypeRow): DeliverableType {
     fields: (row.fields as DeliverableField[] | null) ?? [],
     completedBy: row.completedBy,
     maxBytes: row.maxBytes,
+    needsDocument: row.needsDocument,
     isDeliverable: row.isDeliverable,
     pipelineId: row.pipelineId,
     createdAt: row.createdAt.toISOString(),

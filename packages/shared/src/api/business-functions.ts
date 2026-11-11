@@ -87,6 +87,8 @@ export const DeliverableType = z
     completedBy: z.string().nullable(),
     /** This type's own size limit, in bytes. Null leaves the deliverable ceiling in place. */
     maxBytes: z.number().int().positive().nullable(),
+    /** The key of a function document that must be written before a work product of this type is made. Null for none. */
+    needsDocument: z.string().nullable(),
     /** True for what leaves the company. False for a type the function only tracks. */
     isDeliverable: z.boolean(),
     /** The stages one of this type moves through. Null for a type with no stages. The Work page draws a lane per stage. */
@@ -103,6 +105,7 @@ export const DeliverableTypeCreate = z
     fields: DeliverableFields.default([]),
     completedBy: z.string().max(60).nullable().default(null),
     maxBytes: z.number().int().positive().nullable().default(null),
+    needsDocument: Slug.nullable().default(null),
     isDeliverable: z.boolean().default(true),
     /** Part 6, Task 6.2: why the team needs the type. An agent must give one. The progress route lists it. */
     reason: z.string().trim().min(1).max(1000).optional(),

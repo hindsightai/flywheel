@@ -1,0 +1,1 @@
+ALTER TABLE "hindsight_os"."deliverable_types" ADD COLUMN "needs_document" text;
