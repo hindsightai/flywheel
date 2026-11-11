@@ -234,7 +234,7 @@ const definition: SolutionInput = {
       toolsDenied: DENIED_TO_WORKERS,
     },
   ],
-  /** Ten lines, one per skill. A slug named twice would install the same skill twice. */
+  /** Eleven lines, one per skill. A slug named twice would install the same skill twice. */
   skills: [
     // Part 9, Task 9.2: the lead writes the plan from the answers and proposes rules.
     { slug: "writing-a-plan", roles: ["editor"] },
@@ -246,6 +246,8 @@ const definition: SolutionInput = {
     { slug: "review-protocol", roles: ["editor", "reviewer"] },
     // The Editor sets the page kind on each article and runs the test.
     { slug: "testing-a-strategy", roles: ["editor"] },
+    // The Writer meets the page rules while writing. The Reviewer checks them.
+    { slug: "page-checks", roles: ["writer", "reviewer"] },
   ],
   routines: [
     {
@@ -303,6 +305,12 @@ const definition: SolutionInput = {
       title: "Publish record",
       writtenByRoles: ["editor"],
       template: ["# Publish record", "", "One line per page published: the date, the term, the title and the URL.", ""].join("\n"),
+    },
+    {
+      key: "link-map",
+      title: "Link map",
+      writtenByRoles: ["editor"],
+      template: ["# Link map", "", "The Editor fills this in during the first week.", "", "## Pillar pages", "", "## Comparison pages", "", "## Alternatives pages", "", "## Which pages link where", ""].join("\n"),
     },
   ],
   memory: {

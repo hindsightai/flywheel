@@ -416,10 +416,10 @@ describe("a solution's own skills", () => {
   });
 
   /** P6.1: the five solutions that ship a skill of their own, and the slugs each root holds. */
-  it("are the eight the five solutions ship, each under its own solution", () => {
+  it("are the nine the five solutions ship, each under its own solution", () => {
     const owned = (key: string) => solutionSkills(key).map((skill) => skill.slug);
     expect(owned("run-a-youtube-channel")).toEqual(["motion-design", "script-craft", "visual-review", "youtube-channel-playbook"]);
-    expect(owned("automate-seo-strategy")).toEqual(["search-demand-research"]);
+    expect(owned("automate-seo-strategy")).toEqual(["page-checks", "search-demand-research"]);
     expect(owned("turn-visitors-into-customers")).toEqual(["running-an-experiment"]);
     expect(owned("watch-competitors")).toEqual(["battlecard-craft"]);
     expect(owned("look-for-investment-opportunities")).toEqual(["diligence-notes"]);
@@ -443,6 +443,23 @@ describe("search-demand-research", () => {
     const body = skill().files[0]!.body;
     expect(body).toContain("## Split the brand from the rest");
     expect(body).toContain("## Read what the competitors win");
+  });
+
+  it("gives no sample output", () => {
+    expect(skill().files[0]!.body).not.toMatch(/```|^\s*\|.*\|\s*$|for instance|e\.g\./im);
+  });
+});
+
+/** Teams that test: the rules each search page meets before it goes out. It gives no sample output. */
+describe("page-checks", () => {
+  const skill = () => solutionSkills("automate-seo-strategy").find((entry) => entry.slug === "page-checks")!;
+
+  it("is version 1 and has a section for each rule", () => {
+    expect(skill().frontmatter.version).toBe("1");
+    const body = skill().files[0]!.body;
+    for (const heading of ["Where the search term goes", "The title and the description", "Links inside the site", "Links out", "Pages that compare", "Check before you pass"]) {
+      expect(body, heading).toContain(`## ${heading}`);
+    }
   });
 
   it("gives no sample output", () => {
