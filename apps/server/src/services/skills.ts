@@ -2,6 +2,7 @@ import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import {
   agentSkills,
   agents,
+  businessFunctions,
   newId,
   runs,
   skillComments,
@@ -48,6 +49,9 @@ import { ConflictError, DomainError, NotFoundError, ValidationError } from "../e
 import { findCompanyById } from "../repos/companies";
 import type { Logger } from "../log";
 import type { SkillGit } from "./skill-git";
+
+/** Skills only a team that tests is given. The agent_skills rows stay, so the setting decides at read time. */
+export const TESTING_SKILLS: readonly string[] = ["testing-a-strategy"];
 
 export interface SkillServiceDeps {
   db: Database;
@@ -347,6 +351,11 @@ export function createSkillService(deps: SkillServiceDeps) {
         .innerJoin(skills, eq(skills.id, agentSkills.skillId))
         .where(and(eq(agentSkills.agentId, agentId), eq(skills.companyId, companyId), eq(skills.enabled, true)));
       if (given.length === 0) return [];
+      // A testing skill needs a function of the agent's team with testing on.
+      const [agentRow] = await db.select({ teamId: agents.teamId }).from(agents).where(and(eq(agents.id, agentId), eq(agents.companyId, companyId)));
+      const tests = agentRow?.teamId
+        ? (await db.select({ id: businessFunctions.id }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, agentRow.teamId), eq(businessFunctions.hasArms, true))).limit(1)).length > 0
+        : false;
       const all = await db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.enabled, true)));
       const bySlug = new Map(all.map((row) => [row.slug, row]));
       const ordered: SkillRow[] = [];
@@ -379,7 +388,10 @@ export function createSkillService(deps: SkillServiceDeps) {
         }
         ordered.push(row);
       };
-      for (const { skill } of given.sort((a, b) => a.skill.slug.localeCompare(b.skill.slug))) await visit(skill, 0);
+      for (const { skill } of given.sort((a, b) => a.skill.slug.localeCompare(b.skill.slug))) {
+        if (!tests && TESTING_SKILLS.includes(skill.slug)) continue;
+        await visit(skill, 0);
+      }
       const out: PromptSkill[] = [];
       for (const row of ordered) out.push({ slug: row.slug, description: row.description, body: (await read(row)).body });
       return out;
