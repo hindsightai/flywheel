@@ -424,10 +424,10 @@ describe("a solution's own skills", () => {
   });
 
   /** P6.1: the five solutions that ship a skill of their own, and the slugs each root holds. */
-  it("are the nine the five solutions ship, each under its own solution", () => {
+  it("are the eleven the five solutions ship, each under its own solution", () => {
     const owned = (key: string) => solutionSkills(key).map((skill) => skill.slug);
     expect(owned("run-a-youtube-channel")).toEqual(["motion-design", "script-craft", "visual-review", "youtube-channel-playbook"]);
-    expect(owned("automate-seo-strategy")).toEqual(["page-checks", "search-demand-research"]);
+    expect(owned("automate-seo-strategy")).toEqual(["competitor-pages", "content-strategy", "page-checks", "search-demand-research"]);
     expect(owned("turn-visitors-into-customers")).toEqual(["running-an-experiment"]);
     expect(owned("watch-competitors")).toEqual(["battlecard-craft"]);
     expect(owned("look-for-investment-opportunities")).toEqual(["diligence-notes"]);
@@ -446,11 +446,69 @@ describe("a solution's own skills", () => {
 describe("search-demand-research", () => {
   const skill = () => solutionSkills("automate-seo-strategy").find((entry) => entry.slug === "search-demand-research")!;
 
-  it("is version 2 and has a section for the brand split and one for the competitors' pages", () => {
-    expect(skill().frontmatter.version).toBe("2");
+  it("is version 3 and has a section for the brand split, one for the competitors' pages and one for the brief", () => {
+    expect(skill().frontmatter.version).toBe("3");
     const body = skill().files[0]!.body;
     expect(body).toContain("## Split the brand from the rest");
     expect(body).toContain("## Read what the competitors win");
+    expect(body).toContain("## Brief one article");
+  });
+
+  /** The SEO run wrote pages with no brief. The brief reads the top 10 results first and goes in the deliverable. */
+  it("briefs an article from the top 10 results into its deliverable document", () => {
+    const body = skill().files[0]!.body;
+    const brief = body.slice(body.indexOf("## Brief one article"));
+    expect(brief).toContain("top 10 results");
+    expect(brief).toContain("deliverable document");
+  });
+
+  it("gives no sample output", () => {
+    expect(skill().files[0]!.body).not.toMatch(/```|^\s*\|.*\|\s*$|for instance|e\.g\./im);
+  });
+});
+
+/**
+ * The SEO run on the VM rewrote two posts that already got search traffic, chose them before its research came
+ * back, and had no strategy. The strategy skill starts from the competitors, scores each page and leaves a page
+ * that wins.
+ */
+describe("content-strategy", () => {
+  const skill = () => solutionSkills("automate-seo-strategy").find((entry) => entry.slug === "content-strategy")!;
+
+  it("is version 1 and has a section for each step of the method", () => {
+    expect(skill().frontmatter.version).toBe("1");
+    const body = skill().files[0]!.body;
+    for (const heading of ["Start from the competitors", "Group the terms by buyer stage", "Choose the pillar and its pages", "Score each page", "Write the calendar", "Leave the pages that win", "Change a page that loses", "Keep the strategy current"]) {
+      expect(body, heading).toContain(`## ${heading}`);
+    }
+  });
+
+  it("leaves a page that gets non-brand clicks as it is", () => {
+    expect(skill().files[0]!.body).toContain("A page that gets non-brand clicks stays as it is.");
+  });
+
+  it("scores each page with the five weights", () => {
+    const body = skill().files[0]!.body;
+    for (const weight of ["search volume 30%", "ease of ranking 20%", "buying intent 20%", "need for the pillar 15%", "cross-link value 15%"]) {
+      expect(body, weight).toContain(weight);
+    }
+  });
+
+  it("gives no sample output", () => {
+    expect(skill().files[0]!.body).not.toMatch(/```|^\s*\|.*\|\s*$|for instance|e\.g\./im);
+  });
+});
+
+/** The four page formats for comparison terms, with the facts from one fact sheet per competitor. */
+describe("competitor-pages", () => {
+  const skill = () => solutionSkills("automate-seo-strategy").find((entry) => entry.slug === "competitor-pages")!;
+
+  it("is version 1 and has a section for each format and for fairness", () => {
+    expect(skill().frontmatter.version).toBe("1");
+    const body = skill().files[0]!.body;
+    for (const heading of ["Which page for which term", "One alternative", "Many alternatives", "Ours against one competitor", "Two competitors", "What every comparison page has", "Be fair"]) {
+      expect(body, heading).toContain(`## ${heading}`);
+    }
   });
 
   it("gives no sample output", () => {

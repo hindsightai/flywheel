@@ -1,7 +1,7 @@
 ---
 name: search-demand-research
 description: "How to find out what people search for, rank the terms by the evidence, and say which terms the evidence does not support."
-version: 2
+version: 3
 tags: [solution, search, research]
 ---
 
@@ -57,3 +57,16 @@ Put the terms the evidence does not support at the bottom, under their own headi
 ## Hand it over
 
 The list leaves with every term ranked, every figure sourced and dated, and the rejected terms named with the reason. Say which terms you want to look at again after the next pages are published.
+
+## Brief one article
+
+Write the brief before the outline. Read the top 10 results for the page's term. Record five things for each result:
+what it answers, its length, its headings, its date and who published it.
+
+Record the questions searchers ask about the term. Record the features on the results page, such as answer boxes,
+question lists, videos and images.
+
+Say the gap: what none of the 10 results answers well. Then say what our page needs to win. Give its length, from
+the lengths of the results that rank. Give its sections, from the headings they share and from the gap.
+
+Write the brief into the article's deliverable document with `write_deliverable`. The writer works from it.
