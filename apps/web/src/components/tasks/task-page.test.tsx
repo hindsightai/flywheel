@@ -724,7 +724,7 @@ describe("TaskPage", () => {
       open();
       await user.click(await screen.findByRole("button", { name: "Accept the plan" }));
       await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url.endsWith("/accept"))).toBe(true));
-      expect(await screen.findByTestId("decided-bar")).toHaveTextContent("You approved it: Accept the plan of SEO content.");
+      expect(await screen.findByTestId("decided-bar")).toHaveTextContent("You approved it.");
       expect(useRouter().push).not.toHaveBeenCalled();
     });
 

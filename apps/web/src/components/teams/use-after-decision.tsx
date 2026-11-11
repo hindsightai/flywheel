@@ -13,7 +13,7 @@ import { requestLine, waitingHref, withoutTaskKey } from "@/components/teams/wai
 export interface Decided {
   confirmation: string;
   /** The next request of the team, oldest first. Null when nothing else waits. */
-  next: { href: string; title: string } | null;
+  next: { href: string; title: string; count: number } | null;
   /** Where the person goes when nothing else waits: the team, or Waiting on you. */
   home: string;
 }
@@ -29,13 +29,14 @@ export function useAfterDecision(companyId: string, slug: string, businessFuncti
   const after = (decidedRequestId: string, confirmation: string) => {
     const team = work.find((candidate) => candidate.functions.some((fn) => fn.id === businessFunctionId));
     const groups = team ? team.waiting : (queue?.groups ?? []);
-    const next = groups
+    const left = groups
       .flatMap((group) => group.questions)
       .filter((question) => question.id !== decidedRequestId)
-      .sort((a, b) => a.since.localeCompare(b.since))[0];
+      .sort((a, b) => a.since.localeCompare(b.since));
+    const next = left[0];
     setDecided({
       confirmation,
-      next: next ? { href: waitingHref(slug, next), title: withoutTaskKey(requestLine(next.title), next.taskIdentifier, next.taskTitle) } : null,
+      next: next ? { href: waitingHref(slug, next), title: withoutTaskKey(requestLine(next.title), next.taskIdentifier, next.taskTitle), count: left.length } : null,
       home: team ? teamHref(slug, team.team.slug) : `/c/${slug}/waiting`,
     });
   };
@@ -58,8 +59,9 @@ export function DecidedBar({ decided }: { decided: Decided }) {
       </p>
       {decided.next ? (
         <Button asChild size="sm">
-          <Link href={decided.next.href} className="max-w-full">
-            <span className="truncate">{t("nextRequest", { title: decided.next.title })}</span>
+          {/* The button names no request. Its title is on the next page, and here it only crowds the bar. */}
+          <Link href={decided.next.href} className="max-w-full" title={decided.next.title}>
+            <span className="truncate">{t("nextRequest", { count: decided.next.count })}</span>
             <ArrowRight aria-hidden className="size-4 shrink-0" />
           </Link>
         </Button>

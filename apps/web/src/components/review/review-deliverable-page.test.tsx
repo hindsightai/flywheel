@@ -242,8 +242,9 @@ describe("ReviewDeliverablePage", () => {
     await waitFor(() => expect(button).toBeEnabled());
     await user.click(button);
     const bar = await screen.findByTestId("decided-bar");
-    expect(bar).toHaveTextContent("You approved it: Send out the Ford video.");
-    expect(within(bar).getByRole("link", { name: "Next: Send out the video: Ford Model A" })).toHaveAttribute("href", `/c/acme/review/MEDA-389?request=${next.id}`);
+    expect(bar).toHaveTextContent("You approved it.");
+    expect(bar).not.toHaveTextContent("Send out the Ford video");
+    expect(within(bar).getByRole("link", { name: /^Next request \(\d+ waits?\)$/ })).toHaveAttribute("href", `/c/acme/review/MEDA-389?request=${next.id}`);
     expect(useRouter().push).not.toHaveBeenCalled();
     expect(screen.queryByTestId("decision-bar")).toBeNull();
   });
