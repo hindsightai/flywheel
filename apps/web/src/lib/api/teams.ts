@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BusinessFunction, BusinessFunctionList, TaskList, Team, TeamList, WaitingQueue, type BusinessFunctionStatus, type TaskListItem, type TeamPatch } from "@hindsight-os/shared";
+import { BusinessFunction, BusinessFunctionList, TaskList, Team, TeamList, WaitingQueue, type BusinessFunctionStatus, type FunctionTraits, type TaskListItem, type TeamPatch } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";
@@ -50,6 +50,18 @@ export function useSetFunctionStatus(companyId: string) {
   return useMutation({
     mutationFn: ({ functionId, status }: { functionId: string; status: BusinessFunctionStatus }) =>
       apiFetch(`/companies/${companyId}/business-functions/${functionId}`, { method: "PATCH", body: { status }, schema: BusinessFunction }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.businessFunctions(companyId) }),
+    onError: (err) => toastError(err),
+  });
+}
+
+/** Replace the traits of a business function. The API takes the whole set, so the caller sends all seven. */
+export function useSetFunctionTraits(companyId: string) {
+  const queryClient = useQueryClient();
+  const toastError = useErrorToast();
+  return useMutation({
+    mutationFn: ({ functionId, traits }: { functionId: string; traits: FunctionTraits }) =>
+      apiFetch(`/companies/${companyId}/business-functions/${functionId}`, { method: "PATCH", body: { traits }, schema: BusinessFunction }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.businessFunctions(companyId) }),
     onError: (err) => toastError(err),
   });

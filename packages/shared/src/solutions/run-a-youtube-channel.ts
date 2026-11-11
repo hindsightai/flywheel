@@ -66,6 +66,7 @@ const definition: SolutionInput = {
   /** The same type as TRACKS: the function tracks a video and the video is what leaves the company. */
   produces: [{ key: "short-video", label: "Short video", completedBy: "publish", filedBy: "editor", maxBytes: 262_144_000 }],
   behavesLike: "artifact",
+  tests: true,
   /*
    * One video, start to finish, as the live channel runs it.
    *

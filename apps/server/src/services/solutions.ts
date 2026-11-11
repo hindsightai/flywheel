@@ -642,7 +642,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       // A function with nothing that blocks starts below, once its tasks exist.
       status: "setting_up",
       pipelineId: pipeline.id,
-      traits: traitsOfPreset(solution.behavesLike),
+      traits: { ...traitsOfPreset(solution.behavesLike), ...(solution.tests ? { hasArms: true } : {}) },
       deliverableTypes: typesOf(solution),
       commitment: solution.promises,
     }, { awaitsPlan: true, leadAgentId });

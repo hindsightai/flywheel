@@ -87,6 +87,21 @@ describe("TeamSettings", () => {
     await waitFor(() => expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ status: "paused" }));
   });
 
+  /** Testing is the trait hasArms. The PATCH replaces the traits as a whole set, so it sends all seven. */
+  it("turns testing on for a function and sends the whole set of traits", async () => {
+    const calls = mockFetch([
+      { path: api("/me"), body: me() },
+      { path: api(`/companies/${ids.company}/routines`), body: { items: [] } },
+      { method: "PATCH", path: api(`/companies/${ids.company}/business-functions/${functionIds.shorts}`), body: () => businessFunction() },
+      ...teamRoutes(),
+    ]);
+    renderWithProviders(<TeamSettings teamSlug="video-production" section="functions" />, { company: company() });
+    const toggle = await screen.findByRole("switch", { name: "Testing for Generated Genius AI" });
+    expect(toggle).not.toBeChecked();
+    await userEvent.click(toggle);
+    await waitFor(() => expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ traits: { ...businessFunction().traits, hasArms: true } }));
+  });
+
   it("says how many of the team's routines missed their time, and links each routine to its page", async () => {
     renderWith([routine({ late: true, lateSince: "2026-10-30T03:02:16.000Z" }), routine({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7fc9", name: "Studio reading" })]);
     expect(await screen.findByText("1 routine missed its time")).toBeInTheDocument();

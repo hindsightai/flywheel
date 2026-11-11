@@ -28,7 +28,7 @@ export const FunctionTraits = z
     waitsOutside: z.boolean().default(false),
     /** Is there a clock on it? Draws "9 days late", and time to resolve. */
     hasWindow: z.boolean().default(false),
-    /** Are two versions being compared? Draws the two side by side, with sample sizes. */
+    /** Does the team test what it tries? The server keeps the tests, and the team compares the values of a choice side by side, with sample sizes. */
     hasArms: z.boolean().default(false),
     /** Are there hundreds, all alike? Draws a list instead of a gallery. */
     manyInstances: z.boolean().default(false),

@@ -4,10 +4,10 @@ import { useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import type { Agent, BusinessFunction, Routine, Team } from "@hindsight-os/shared";
-import { Badge, Button, SectionLabel, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@hindsight-os/ui";
+import { Badge, Button, SectionLabel, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useCostBreakdown } from "@/lib/api/costs";
-import { usePatchTeam, useSetFunctionStatus } from "@/lib/api/teams";
+import { usePatchTeam, useSetFunctionStatus, useSetFunctionTraits } from "@/lib/api/teams";
 import { formatMoney } from "@/lib/format";
 import { useAgentLabel } from "@/components/actor-chip";
 import { AgentAvatar } from "@/components/agent-character/agent-avatar";
@@ -99,6 +99,7 @@ export function TeamFunctions({ functions }: { functions: readonly BusinessFunct
   const company = useCompany();
   const t = useTranslations("teamSettings");
   const setStatus = useSetFunctionStatus(company.id);
+  const setTraits = useSetFunctionTraits(company.id);
   // Pause stops work in progress, so it asks once, on the row. Start again needs no question.
   const [pausing, setPausing] = useState<string | null>(null);
   const openers = useRef(new Map<string, HTMLButtonElement>());
@@ -118,6 +119,15 @@ export function TeamFunctions({ functions }: { functions: readonly BusinessFunct
               </Link>
               <p className="text-[12px] text-muted-foreground">{t(`status.${fn.status}`)}</p>
             </div>
+            <label className="flex items-center gap-2 text-[12px] text-muted-foreground">
+              {t("testing")}
+              <Switch
+                checked={fn.traits.hasArms}
+                disabled={setTraits.isPending}
+                aria-label={t("testingLabel", { name: fn.name })}
+                onCheckedChange={(on) => setTraits.mutate({ functionId: fn.id, traits: { ...fn.traits, hasArms: on } })}
+              />
+            </label>
             {fn.status === "setting_up" || pausing === fn.id ? null : (
               <Button
                 ref={(node) => {
@@ -154,6 +164,7 @@ export function TeamFunctions({ functions }: { functions: readonly BusinessFunct
         ))}
       </ul>
       <p className="text-[12px] text-muted-foreground">{t("pauseHint")}</p>
+      <p className="text-[12px] text-muted-foreground">{t("testingHint")}</p>
     </section>
   );
 }

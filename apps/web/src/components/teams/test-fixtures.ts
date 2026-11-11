@@ -331,6 +331,7 @@ export const solution = (overrides: Partial<Solution> = {}): Solution =>
     tracks: { key: "short-video", label: "Short video", fields: [], completedBy: "publish", maxBytes: null, filedBy: null },
     produces: [],
     behavesLike: "artifact",
+    tests: false,
     steps: [{ key: "build", name: "Build", description: "", ownerRole: "editor", next: [] }],
     promises: null,
     reports: [

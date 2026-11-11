@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ANY_WORK_CATEGORY, PLAN_HEADINGS, PRESETS, SOLUTION_CATEGORIES, SolutionCategory, defaultTeamName, SUGGESTED_CHARTER_MAX_CHARS, Solution, draftPlanOf, emptyPlanSections, installHiresOf, startingPlan, suggestedTeamOf, suggestedTeamSize, type PresetName } from "../api/solutions";
+import { ANY_WORK_CATEGORY, PLAN_HEADINGS, PRESETS, SOLUTION_CATEGORIES, SolutionCategory, defaultTeamName, SUGGESTED_CHARTER_MAX_CHARS, Solution, draftPlanOf, traitsOfPreset, emptyPlanSections, installHiresOf, startingPlan, suggestedTeamOf, suggestedTeamSize, type PresetName } from "../api/solutions";
 import { slugify } from "../domain/slug";
 import { AGENT_ROLE_CAPABILITIES, HOW_YOU_WORK } from "../domain/roles";
 import { FEATURED_SOLUTION_KEYS, SOLUTIONS, START_FROM_NOTHING, findSolution, solutionSummaries } from "./index";
@@ -855,4 +855,14 @@ describe("the featured entries", () => {
     expect(solutionSummaries().map((entry) => entry.key)).not.toContain("distribute-content-on-social");
     expect(findSolution("distribute-content-on-social")).not.toBeNull();
   });
+
+describe("the entries that test", () => {
+  it("tests only where a team chooses what to make and a number says which choice works", () => {
+    const testing = Object.values(SOLUTIONS)
+      .filter((s) => s.tests || traitsOfPreset(s.behavesLike).hasArms)
+      .map((s) => s.key)
+      .sort();
+    expect(testing).toEqual(["run-a-youtube-channel", "turn-visitors-into-customers"]);
+  });
+});
 });

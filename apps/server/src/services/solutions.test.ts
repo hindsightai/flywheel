@@ -88,6 +88,10 @@ describe("picking a solution", () => {
    * verification are not board steps. An agent does those under the business login. So the person supplies the
    * one credential no agent has, and answers the three questions nobody else can.
    */
+  it("installs the video entry with testing on", async () => {
+    expect((await ctx.services.businessFunctions.get(companyId, made.businessFunctionId)).traits.hasArms).toBe(true);
+  });
+
   it("leaves one team, one function, the lead, seven routines and four setup tasks", async () => {
     // Four tasks: the three questions and the one account to connect. Task 9.4: no work starts before the plan.
     // UX fixes, Task 3: the install makes no standing task. The list of first tasks names every task.
@@ -286,7 +290,7 @@ describe("picking a solution", () => {
 
   it("expands the preset into the seven traits, and keeps the types and the promise", async () => {
     const built = await ctx.services.businessFunctions.get(companyId, made.businessFunctionId);
-    expect(built.traits).toEqual({ reviewableOutput: true, owedToAPerson: true, hasStages: true, waitsOutside: false, hasWindow: false, hasArms: false, manyInstances: false });
+    expect(built.traits).toEqual({ reviewableOutput: true, owedToAPerson: true, hasStages: true, waitsOutside: false, hasWindow: false, hasArms: true, manyInstances: false });
     expect(built.solutionKey).toBe("run-a-youtube-channel");
     expect(built.status).toBe("setting_up");
     expect(built.pipelineId).toBe(made.pipelineId);
@@ -541,12 +545,12 @@ describe("a case solution beside the video one", () => {
    * The two functions answer `reviewableOutput`, `waitsOutside` and `manyInstances` the opposite way, and
    * agree on the other four. That is what makes the screens differ without either one reading a preset name.
    */
-  it("gives the two functions opposite answers on exactly three traits", async () => {
+  it("gives the two functions opposite answers on exactly four traits", async () => {
     const shorts = await ctx.services.businessFunctions.get(companyId, video.businessFunctionId);
     const invoices = await ctx.services.businessFunctions.get(companyId, cash.businessFunctionId);
     expect(invoices.traits).toEqual({ reviewableOutput: false, owedToAPerson: true, hasStages: true, waitsOutside: true, hasWindow: false, hasArms: false, manyInstances: true });
     const differ = (Object.keys(invoices.traits) as (keyof typeof invoices.traits)[]).filter((name) => invoices.traits[name] !== shorts.traits[name]);
-    expect(differ.sort()).toEqual(["manyInstances", "reviewableOutput", "waitsOutside"]);
+    expect(differ.sort()).toEqual(["hasArms", "manyInstances", "reviewableOutput", "waitsOutside"]);
   });
 
   /** Decision 2: a case has no deliverable, so the rail has no Published work entry for it. */
@@ -838,6 +842,11 @@ describe("the stages of each type", () => {
     // The function keeps pointing at the same pipeline.
     const [row] = await ctx.db.select().from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
     expect(row?.pipelineId).toBe(made.pipelineId);
+  });
+
+  it("installs the support entry with testing off", async () => {
+    const made = await install("answer-support-tickets");
+    expect((await ctx.services.businessFunctions.get(companyId, made.businessFunctionId)).traits.hasArms).toBe(false);
   });
 
   it("gives the tracked type the pipeline when the entry produces nothing", async () => {

@@ -4467,7 +4467,7 @@ export const businessFunctions = hos.table(
     waitsOutside: boolean("waits_outside").notNull().default(false),
     /** Is there a clock on it? Draws "9 days late", and time to resolve. */
     hasWindow: boolean("has_window").notNull().default(false),
-    /** Are two versions being compared? Draws the two side by side, with sample sizes. */
+    /** Does the team test what it tries? The server keeps the tests, and the team compares the values of a choice side by side, with sample sizes. */
     hasArms: boolean("has_arms").notNull().default(false),
     /** Are there hundreds, all alike? Draws a list instead of a gallery. */
     manyInstances: boolean("many_instances").notNull().default(false),

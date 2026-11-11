@@ -761,6 +761,8 @@ export const Solution = z
     /** What leaves the company. Zero or more. An SRE solution produces nothing. */
     produces: z.array(SolutionType).max(10).default([]),
     behavesLike: PresetName,
+    /** Does the team test what it tries? Yes turns the trait `hasArms` on at install, whatever the preset says. */
+    tests: z.boolean().default(false),
     /** The stages of the work. Empty for an entry that starts with no deliverable type. */
     steps: z.array(SolutionStep).max(40).default([]),
     /** The timing promise and the work in progress cap. Null for a solution that promises nothing. */
