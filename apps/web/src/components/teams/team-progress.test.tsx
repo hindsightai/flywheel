@@ -112,26 +112,26 @@ describe("TeamProgress", () => {
   it("says the target and the day over the chart", async () => {
     renderProgress(progress({ measures: [series({ measureId: measureIds.views, key: "video-views", name: "Video views", target: 1_000, targetBy: "2027-02-01", baseline: 631, baselineAt: "2026-11-07" }, [1_200, 3_400, 52_600, 9_000])] }));
     await screen.findByTestId("progress-chart");
-    expect(within(figure()).getByTestId("no-target")).toHaveTextContent("Target 1,000 by 1 Feb 2027, from 631 on 7 Nov");
+    expect(within(figure()).getByTestId("target-line")).toHaveTextContent("Target 1,000 by 1 Feb 2027, from 631 on 7 Nov");
   });
 
   it("says the target alone when the lead set no day", async () => {
     renderProgress(progress({ measures: [series({ measureId: measureIds.views, key: "video-views", name: "Video views", target: 1_000 }, [1_200, 3_400, 52_600, 9_000])] }));
     await screen.findByTestId("progress-chart");
-    expect(within(figure()).getByTestId("no-target")).toHaveTextContent(/^Target 1,000$/);
+    expect(within(figure()).getByTestId("target-line")).toHaveTextContent(/^Target 1,000$/);
   });
 
   it("says the target and the day when no start value is kept", async () => {
     renderProgress(progress({ measures: [series({ measureId: measureIds.views, key: "video-views", name: "Video views", target: 1_000, targetBy: "2027-02-01" }, [1_200, 3_400, 52_600, 9_000])] }));
     await screen.findByTestId("progress-chart");
-    expect(within(figure()).getByTestId("no-target")).toHaveTextContent(/^Target 1,000 by 1 Feb 2027$/);
+    expect(within(figure()).getByTestId("target-line")).toHaveTextContent(/^Target 1,000 by 1 Feb 2027$/);
   });
 
   /** No target is set. The panel says so and offers no link to a page that cannot set one. */
   it("says No target set when the lead set none", async () => {
     renderProgress();
     await screen.findByTestId("progress-chart");
-    const line = within(figure()).getByTestId("no-target");
+    const line = within(figure()).getByTestId("target-line");
     expect(line).toHaveTextContent("No target set");
     expect(within(line).queryByRole("link")).toBeNull();
   });

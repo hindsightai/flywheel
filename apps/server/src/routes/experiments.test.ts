@@ -52,6 +52,14 @@ describe("the test routes", () => {
     expect(await person.json()).toMatchObject({ items: [{ id: experiment.id, status: "dropped" }] });
   });
 
+  it("refuses the list to an agent of another team", async () => {
+    const outsider = (await hireAgent(ctx, companyId, { role: "general", name: "Outsider" })) as { id: string; apiKey: { token: string } };
+    await createTeam(ctx, companyId, { name: "Other", slug: "other", agentIds: [outsider.id] });
+    const res = await ctx.request("GET", `/api/v1/agents/me/experiments?businessFunctionId=${functionId}`, undefined, asAgent(outsider.apiKey.token));
+    expect(res.status).toBe(403);
+    expect((await res.json()).error.message).toBe("This function is not the work of your team.");
+  });
+
   it("refuses an extension with no new day, kept with no value, and a person on the agent route", async () => {
     const body = { businessFunctionId: functionId, question: "Which kind of page wins clicks", choiceField: "page-kind", values: ["comparison", "topic"], measureKey: "clicks-a-page", expected: "Comparison wins", reviewOn: day(28) };
     const experiment = (await (await ctx.request("POST", "/api/v1/agents/me/experiments", body, key)).json()) as { id: string };

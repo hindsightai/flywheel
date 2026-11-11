@@ -281,7 +281,7 @@ const definition: SolutionInput = {
       cron: "0 7 * * *",
       timezone: "America/Chicago",
       ownerRole: "editor",
-      instruction: "Read the three search numbers and record each one with record_reading. Name the pages that gained and the pages that lost since yesterday.",
+      instruction: "Read the three search numbers and record each one with record_reading. During a test, also read each test page's number and record it on that article's work product. Name the pages that gained and the pages that lost since yesterday.",
       /** The three numbers read on a page. The server records `browser` only while the agent is on that origin. */
       reads: ["clicks-from-search", "non-brand-clicks-from-search", "average-position-in-search"],
     },

@@ -79,7 +79,7 @@ export function experimentRoutes(deps: ExperimentRouteDeps) {
   app.openapi(agentListRoute, async (c) => {
     const p = await requireAgentPrincipal(deps.principal, c);
     const { businessFunctionId } = c.req.valid("query");
-    return c.json({ items: await deps.experiments.list(p.companyId, businessFunctionId) }, 200);
+    return c.json({ items: await deps.experiments.listForAgent(p.companyId, p.agentId, businessFunctionId) }, 200);
   });
   app.openapi(decideRoute, async (c) => {
     const p = await requireAgentPrincipal(deps.principal, c);

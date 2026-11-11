@@ -787,6 +787,12 @@ describe("the level of each slot", () => {
     expect(plan.good.join(" ")).not.toMatch(/before (and|a rewrite)|weeks before/i);
   });
 
+  /** Teams that test: a test reads each page, so the daily reading records the number on each article's work product. */
+  it("reads each page in a test onto its article's work product", () => {
+    const routine = findSolution("automate-seo-strategy")!.routines.find((candidate) => candidate.key === "search-console-reading")!;
+    expect(routine.instruction).toContain("During a test, also read each test page's number and record it on that article's work product.");
+  });
+
   /**
    * Spec section 7.1, make do: without a site connector, the team hands over finished pages to paste. Every entry
    * with a publish step to a site tells its lead to hand the work over when no tool for the site is connected.

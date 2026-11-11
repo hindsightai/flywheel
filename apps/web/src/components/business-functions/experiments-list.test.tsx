@@ -48,7 +48,7 @@ describe("ExperimentsList", () => {
     expect(within(row).getByText("Does a question in the title bring more clicks?")).toBeInTheDocument();
     const [first, second] = within(row).getAllByTestId("experiment-value");
     expect(first).toHaveTextContent("question");
-    expect(first).toHaveTextContent("120 median, 6 readings");
+    expect(first).toHaveTextContent("120 median, 6 pieces");
     expect(second).toHaveTextContent("statement");
     expect(second).toHaveTextContent("No reading yet");
     expect(within(row).getByText("Read on 29 Nov 2026")).toBeInTheDocument();

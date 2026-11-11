@@ -402,7 +402,7 @@ describe("BusinessFunctionPage", () => {
             {
               id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7a01", companyId: ids.company, businessFunctionId: fn.id, question: "Does a question in the title bring more clicks?", choiceField: "titleStyle",
               values: ["question", "statement"], measureId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7a02", expected: "The question wins.", startedAt: "2026-11-01", reviewOn: "2026-11-29", status: "running",
-              result: null, reviewTaskId: null, createdByAgentId: null, createdAt: "2026-11-01T09:00:00.000Z", updatedAt: "2026-11-01T09:00:00.000Z", measureKey: "clicks",
+              result: null, keptValue: null, reviewTaskId: null, createdByAgentId: null, createdAt: "2026-11-01T09:00:00.000Z", updatedAt: "2026-11-01T09:00:00.000Z", measureKey: "clicks",
               readout: [{ value: "question", median: 120, sampleSize: 6 }, { value: "statement", median: null, sampleSize: 0 }],
             },
           ],

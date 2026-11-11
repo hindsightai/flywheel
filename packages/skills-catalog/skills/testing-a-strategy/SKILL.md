@@ -68,7 +68,6 @@ On the review day, the server opens a task that starts with "Decide the test". T
 
 - Give `kept` when one value won. Give `kept` with `value`: the value that won. Give `dropped` when neither value won, and keep the process as it was. Give `extended` with a new review day when a side has too few deliverables.
 - Write the two medians, the two sample sizes and the dates in the result.
-
 - Remove the test from "What we do not know yet".
 - Put the value that won into "The process for each measure", under the process that sets the choice. Remove the value that lost.
 - Write the next test under "What we do not know yet", when there is one.

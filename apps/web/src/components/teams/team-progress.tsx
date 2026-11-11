@@ -365,7 +365,7 @@ function targetLine(t: ReturnType<typeof useTranslations>, measure: ProgressMeas
 
 /**
  * The quiet line over the chart: the change since the reading before, the direction of a lower-is-better measure,
- * and the missing target. No screen sets a target yet, so the line links nowhere.
+ * and the target. The lead sets the target with `set_target`. The person reads it here, and the line links nowhere.
  */
 function MeasureDetail({ item }: { item: MeasureItem }) {
   const t = useTranslations("progress");
@@ -381,7 +381,7 @@ function MeasureDetail({ item }: { item: MeasureItem }) {
           </span>
         ) : null}
       </p>
-      <p data-testid="no-target">
+      <p data-testid="target-line">
         {targetLine(t, measure, (value) => formatMeasureValue(value, measure.unit))}
       </p>
     </div>

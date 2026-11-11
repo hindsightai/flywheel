@@ -32,10 +32,10 @@ Read the document "What the person told the team" from start to end. Read the pl
 
 Write what the function must achieve in the person's own words. Then name the one number that says whether it is achieved. Give each number and date the person gave.
 
+When the person named no number, choose the number that a person outside the team would count. Say why you chose it.
+
 Read each number before you write the target. Record each reading with `record_reading`. The plan states the start
 value, the day it was read, and where it was read. A number you did not read is not a start value.
-
-When the person named no number, choose the number that a person outside the team would count. Say why you chose it.
 
 Do not ask the person a question the answers already answer.
 

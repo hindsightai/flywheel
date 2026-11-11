@@ -204,6 +204,12 @@ describe("the shipped skills", () => {
     // UX fixes, Task 5: the lead names the function from its work, in one sentence. The skill gives no name.
     expect(body.match(/^.*`name`.*$/gm)).toHaveLength(1);
     expect(body).toContain("Read each number before you write the target.");
+    // Step 1 runs in this order: choose the number, read it, then set the target.
+    const choose = body.indexOf("When the person named no number, choose the number");
+    const read = body.indexOf("Read each number before you write the target.");
+    expect(choose).toBeGreaterThan(-1);
+    expect(choose).toBeLessThan(read);
+    expect(read).toBeLessThan(body.indexOf("When the person gave no target, propose one."));
     expect(body).toContain("When the person gave no target, propose one. Set it with `set_target`: the target, the day, and the reason.");
     expect(body).toContain("Name the target and its day. They are the ones you set with `set_target`.");
     expect(body).toContain("Decide whether the team tests what it tries.");

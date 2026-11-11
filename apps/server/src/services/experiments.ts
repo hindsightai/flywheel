@@ -136,6 +136,13 @@ export function createExperimentService(deps: ExperimentServiceDeps) {
       return withReadout(companyId, functionId, await repo.listExperiments(db, companyId, functionId));
     },
 
+    /** The tests of one function, for an agent that works for it. The same check as `start`. */
+    async listForAgent(companyId: string, agentId: string, functionId: string): Promise<ExperimentRead[]> {
+      if (!(await findFunction(db, companyId, functionId))) throw new NotFoundError("Business function not found", { companyId, businessFunctionId: functionId });
+      await requireWorksFor(companyId, agentId, functionId);
+      return withReadout(companyId, functionId, await repo.listExperiments(db, companyId, functionId));
+    },
+
     /**
      * An agent of the team decides a running test.
      *
