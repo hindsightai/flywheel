@@ -1,0 +1,1 @@
+ALTER TABLE "hindsight_os"."experiments" ADD COLUMN "kept_value" text;

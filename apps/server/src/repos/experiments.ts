@@ -19,6 +19,7 @@ export function toExperiment(row: ExperimentRow): Experiment {
     reviewOn: row.reviewOn,
     status: row.status,
     result: row.result,
+    keptValue: row.keptValue,
     reviewTaskId: row.reviewTaskId,
     createdByAgentId: row.createdByAgentId,
     createdAt: row.createdAt.toISOString(),
@@ -79,7 +80,7 @@ export async function isTaskOpen(db: Executor, companyId: string, taskId: string
 export async function updateExperiment(
   db: Executor,
   id: string,
-  set: Partial<Pick<NewExperimentRow, "status" | "result" | "reviewOn" | "reviewTaskId">>,
+  set: Partial<Pick<NewExperimentRow, "status" | "result" | "keptValue" | "reviewOn" | "reviewTaskId">>,
 ): Promise<ExperimentRow> {
   const [row] = await db.update(experiments).set({ ...set, updatedAt: new Date() }).where(eq(experiments.id, id)).returning();
   if (!row) throw new Error("update of experiments returned no row");

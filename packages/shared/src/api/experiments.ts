@@ -31,6 +31,8 @@ export const Experiment = z
     reviewOn: CalendarDate,
     status: ExperimentStatus,
     result: z.string().nullable(),
+    /** The value that won. Set only when the status is `kept`. */
+    keptValue: z.string().nullable(),
     reviewTaskId: Id.nullable(),
     createdByAgentId: Id.nullable(),
     createdAt: z.iso.datetime(),
@@ -56,12 +58,18 @@ export const ExperimentDecide = z
   .object({
     decision: z.enum(["kept", "dropped", "extended"]),
     result: z.string().min(1),
+    /** The value that won. Required for `kept`, and one of the test's two values. */
+    value: z.string().min(1).optional(),
     /** The new review day. Required for `extended`. */
     reviewOn: CalendarDate.optional(),
   })
   .refine((v) => v.decision !== "extended" || v.reviewOn !== undefined, {
     message: "An extension needs a new review day.",
     path: ["reviewOn"],
+  })
+  .refine((v) => v.decision !== "kept" || v.value !== undefined, {
+    message: "Give the winning value with kept.",
+    path: ["value"],
   })
   .meta({ id: "ExperimentDecide" });
 export type ExperimentDecide = z.infer<typeof ExperimentDecide>;

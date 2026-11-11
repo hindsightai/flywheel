@@ -52,10 +52,14 @@ describe("the test routes", () => {
     expect(await person.json()).toMatchObject({ items: [{ id: experiment.id, status: "dropped" }] });
   });
 
-  it("refuses an extension with no new day, and a person on the agent route", async () => {
+  it("refuses an extension with no new day, kept with no value, and a person on the agent route", async () => {
     const body = { businessFunctionId: functionId, question: "Which kind of page wins clicks", choiceField: "page-kind", values: ["comparison", "topic"], measureKey: "clicks-a-page", expected: "Comparison wins", reviewOn: day(28) };
     const experiment = (await (await ctx.request("POST", "/api/v1/agents/me/experiments", body, key)).json()) as { id: string };
     expect((await ctx.request("POST", `/api/v1/agents/me/experiments/${experiment.id}/decide`, { decision: "extended", result: "Too few." }, key)).status).toBe(400);
+    expect((await ctx.request("POST", `/api/v1/agents/me/experiments/${experiment.id}/decide`, { decision: "kept", result: "Comparison won." }, key)).status).toBe(400);
+    const kept = await ctx.request("POST", `/api/v1/agents/me/experiments/${experiment.id}/decide`, { decision: "kept", value: "comparison", result: "Comparison won." }, key);
+    expect(kept.status).toBe(200);
+    expect(await kept.json()).toMatchObject({ status: "kept", keptValue: "comparison" });
     expect((await ctx.request("POST", "/api/v1/agents/me/experiments", body)).status).toBe(401);
   });
 });

@@ -22,6 +22,7 @@ const experiment = (overrides: Partial<ExperimentRead> = {}): ExperimentRead => 
   reviewOn: "2026-11-29",
   status: "running",
   result: null,
+  keptValue: null,
   reviewTaskId: null,
   createdByAgentId: null,
   createdAt: "2026-11-01T09:00:00.000Z",
@@ -53,13 +54,13 @@ describe("ExperimentsList", () => {
     expect(within(row).getByText("Read on 29 Nov 2026")).toBeInTheDocument();
   });
 
-  it("shows the decision day for a kept test and for a dropped test", async () => {
+  it("shows the decision day and the kept value for a kept test, and the day for a dropped test", async () => {
     render(testing, [
-      experiment({ status: "kept", result: "Question: 120. Statement: 90.", updatedAt: "2026-11-29T16:00:00.000Z" }),
+      experiment({ status: "kept", keptValue: "question", result: "Question: 120. Statement: 90.", updatedAt: "2026-11-29T16:00:00.000Z" }),
       experiment({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7a03", question: "Does a longer title help?", status: "dropped", result: "A tie.", updatedAt: "2026-12-02T08:00:00.000Z" }),
     ]);
     const rows = await screen.findAllByTestId("experiment");
-    expect(within(rows[0]!).getByText("Decided 29 Nov 2026: kept")).toBeInTheDocument();
+    expect(within(rows[0]!).getByText("Decided 29 Nov 2026: kept question")).toBeInTheDocument();
     expect(within(rows[0]!).getByText("Question: 120. Statement: 90.")).toBeInTheDocument();
     expect(within(rows[1]!).getByText("Decided 2 Dec 2026: dropped")).toBeInTheDocument();
   });

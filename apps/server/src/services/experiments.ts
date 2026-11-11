@@ -80,7 +80,7 @@ export function createExperimentService(deps: ExperimentServiceDeps) {
       "Readout to today:",
       ...lines,
       `Test id: ${read.id}`,
-      "Decide the test with decide_experiment: kept, dropped, or extended with a new review day. Write the result with the medians and the sample sizes.",
+      "Decide the test with decide_experiment: kept with the value that won, dropped when neither won, or extended with a new review day. Write the result with the medians and the sample sizes.",
     ].join("\n");
   }
 
@@ -139,7 +139,7 @@ export function createExperimentService(deps: ExperimentServiceDeps) {
     /**
      * An agent of the team decides a running test.
      *
-     * `kept` and `dropped` end it. `extended` moves the review day, keeps it running and writes the result; the next decision overwrites it. Each one closes the open
+     * `kept` and `dropped` end it. `kept` stores the value that won. `extended` moves the review day, keeps it running and writes the result; the next decision overwrites it. Each one closes the open
      * review task, and an extension clears the link so the next review opens its own.
      */
     async decide(companyId: string, agentId: string, id: string, input: ExperimentDecide): Promise<Experiment> {
@@ -154,11 +154,17 @@ export function createExperimentService(deps: ExperimentServiceDeps) {
         await tx.select({ id: businessFunctions.id }).from(businessFunctions).where(eq(businessFunctions.id, found.businessFunctionId)).for("update");
         const current = await repo.findExperiment(tx, companyId, id);
         if (!current || current.status !== "running") throw new ConflictError("This test is decided already.", { experimentId: id });
+        // Kept names the value that won, and it must be one of the test's two values.
+        if (input.decision === "kept" && (input.value === undefined || !current.values.includes(input.value))) {
+          throw new ValidationError(`Give the winning value with kept: ${current.values.join(" or ")}.`, { field: "value" });
+        }
         if (current.reviewTaskId) await repo.closeOpenTask(tx, companyId, current.reviewTaskId, input.result);
         return repo.updateExperiment(
           tx,
           id,
-          input.decision === "extended" ? { reviewOn: input.reviewOn!, reviewTaskId: null, result: input.result } : { status: input.decision, result: input.result },
+          input.decision === "extended"
+            ? { reviewOn: input.reviewOn!, reviewTaskId: null, result: input.result }
+            : { status: input.decision, result: input.result, keptValue: input.decision === "kept" ? input.value! : null },
         );
       });
       log.info("experiment decided", { companyId, experimentId: id, decision: input.decision, agentId });

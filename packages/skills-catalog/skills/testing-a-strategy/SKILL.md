@@ -1,7 +1,7 @@
 ---
 name: testing-a-strategy
 description: "How a team tests two values of one choice of its deliverables, reads the medians from list_experiments, decides on the review day, and writes the result into the plan."
-version: 4
+version: 5
 tags: [doctrine, numbers, plan]
 requires: [operating-principles, metrics-and-ledger]
 ---
@@ -66,7 +66,7 @@ When the sample sizes of the two sides are far apart, say so with the result.
 
 On the review day, the server opens a task that starts with "Decide the test". The team lead decides with `decide_experiment`. Then the lead writes the result into the plan with `write_plan`.
 
-- Give `kept` when one value won. Give `dropped` when neither value won, and keep the process as it was. Give `extended` with a new review day when a side has too few deliverables.
+- Give `kept` when one value won. Give `kept` with `value`: the value that won. Give `dropped` when neither value won, and keep the process as it was. Give `extended` with a new review day when a side has too few deliverables.
 - Write the two medians, the two sample sizes and the dates in the result.
 
 - Remove the test from "What we do not know yet".

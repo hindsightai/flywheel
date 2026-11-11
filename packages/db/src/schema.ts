@@ -4876,6 +4876,8 @@ export const experiments = hos.table(
     /** An extension moves `reviewOn` and keeps the test running, so no status says "extended". */
     status: text("status").$type<"running" | "kept" | "dropped">().notNull().default("running"),
     result: text("result"),
+    /** The value that won. Set only when the status is `kept`. */
+    keptValue: text("kept_value"),
     reviewTaskId: uuid("review_task_id").references((): AnyPgColumn => tasks.id, { onDelete: "set null" }),
     createdByAgentId: uuid("created_by_agent_id").references(() => agents.id, { onDelete: "set null" }),
     createdAt: createdAt(),

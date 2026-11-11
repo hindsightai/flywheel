@@ -954,11 +954,16 @@ describe("the test tools", () => {
     await run("start_experiment", test);
     await run("list_experiments", { businessFunctionId: "f1" });
     await run("decide_experiment", { experimentId: "e1", decision: "extended", result: "Too few pieces.", reviewOn: "2026-12-23" });
+    await run("decide_experiment", { experimentId: "e1", decision: "kept", value: "a", result: "A won." });
     expect(calls).toEqual([
       { method: "POST", path: "/api/v1/agents/me/experiments", body: test },
       { method: "GET", path: "/api/v1/agents/me/experiments?businessFunctionId=f1", body: undefined },
       { method: "POST", path: "/api/v1/agents/me/experiments/e1/decide", body: { decision: "extended", result: "Too few pieces.", reviewOn: "2026-12-23" } },
+      { method: "POST", path: "/api/v1/agents/me/experiments/e1/decide", body: { decision: "kept", value: "a", result: "A won." } },
     ]);
+    const decide = CATALOG.find((t) => t.name === "decide_experiment")!;
+    expect(decide.description).toContain("Give kept when one value won, dropped when neither won, and extended with a new review day when a side has too few pieces.");
+    expect(decide.description).toContain("Give value");
     const start = CATALOG.find((t) => t.name === "start_experiment")!;
     expect(z.object(start.input).safeParse({ ...test, values: ["a", "b", "c"] }).success).toBe(false);
     expect(z.object(start.input).safeParse({ ...test, reviewOn: "next month" }).success).toBe(false);

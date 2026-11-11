@@ -530,11 +530,12 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "decide_experiment",
     title: "Decide a test",
     description:
-      "Decide a test on its review day. Give the medians and the sample sizes in the result. Keep the winning value, drop it, or extend to a new day when a side has too few pieces.",
+      "Decide a test on its review day. Give the medians and the sample sizes in the result. Give kept when one value won, dropped when neither won, and extended with a new review day when a side has too few pieces. Give value with kept: the value that won, one of the test's two values.",
     input: {
       experimentId: Id,
       decision: z.enum(["kept", "dropped", "extended"]),
       result: z.string().min(1).max(1200),
+      value: z.string().min(1).optional(),
       reviewOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
     },
     claims: [],

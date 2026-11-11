@@ -14,7 +14,7 @@ const dayOf = (iso: string): string => iso.slice(0, 10);
  * The tests of one function, under its numbers.
  *
  * Each test shows its question, its two values with the median and the sample size of each, and one line that says
- * when it is read or what the team decided. The list draws nothing for a function that does not test, and nothing
+ * when it is read or what the team decided. A kept test names the value that won. The list draws nothing for a function that does not test, and nothing
  * for a function with no test. A decided test shows its result in the team's words.
  */
 export function ExperimentsList({ fn }: { fn: BusinessFunction }) {
@@ -27,7 +27,8 @@ export function ExperimentsList({ fn }: { fn: BusinessFunction }) {
 
   const closing = (item: ExperimentRead): string => {
     if (item.status === "running") return t("readOn", { date: formatCalendarDay(item.reviewOn) });
-    return t(item.status === "kept" ? "keptOn" : "droppedOn", { date: formatCalendarDay(dayOf(item.updatedAt)) });
+    const date = formatCalendarDay(dayOf(item.updatedAt));
+    return item.status === "kept" ? t("keptOn", { date, value: item.keptValue ?? "" }) : t("droppedOn", { date });
   };
 
   return (

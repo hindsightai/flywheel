@@ -73,7 +73,7 @@ describe("a test the team runs", () => {
   it("starts a test on a choice field, with two values and a day to read it", async () => {
     const setup = await aTestingFunction();
     const e = await start(setup);
-    expect(e).toMatchObject({ status: "running", startedAt: today(), choiceField: "page-kind", values: ["comparison", "topic"], reviewOn: inDays(28), result: null, createdByAgentId: setup.agentId });
+    expect(e).toMatchObject({ status: "running", startedAt: today(), choiceField: "page-kind", values: ["comparison", "topic"], reviewOn: inDays(28), result: null, keptValue: null, createdByAgentId: setup.agentId });
   });
 
   it("refuses a test when the function does not test", async () => {
@@ -118,8 +118,12 @@ describe("a test the team runs", () => {
     const [closed] = await ctx.db.select({ status: tasks.status }).from(tasks).where(eq(tasks.id, (review as { id: string }).id));
     expect(closed?.status).toBe("done");
 
-    const kept = await ctx.services.experiments.decide(companyId, setup.agentId, e.id, { decision: "kept", result: "Comparison: median 40 on 5 pages. Topic: median 22 on 5 pages." });
-    expect(kept).toMatchObject({ status: "kept", result: "Comparison: median 40 on 5 pages. Topic: median 22 on 5 pages." });
+    const result = "Comparison: median 40 on 5 pages. Topic: median 22 on 5 pages.";
+    await expect(ctx.services.experiments.decide(companyId, setup.agentId, e.id, { decision: "kept", result })).rejects.toThrow("Give the winning value with kept: comparison or topic.");
+    await expect(ctx.services.experiments.decide(companyId, setup.agentId, e.id, { decision: "kept", value: "guide", result })).rejects.toThrow("Give the winning value with kept: comparison or topic.");
+    const kept = await ctx.services.experiments.decide(companyId, setup.agentId, e.id, { decision: "kept", value: "comparison", result });
+    expect(kept).toMatchObject({ status: "kept", keptValue: "comparison", result });
+    expect((await ctx.services.experiments.list(companyId, setup.fn.id))[0]).toMatchObject({ status: "kept", keptValue: "comparison" });
     await expect(ctx.services.experiments.decide(companyId, setup.agentId, e.id, { decision: "dropped", result: "Changed my mind." })).rejects.toThrow("This test is decided already.");
     // A decided test frees the choice for the next one.
     await expect(start(setup)).resolves.toMatchObject({ status: "running" });
@@ -177,7 +181,7 @@ describe("a test the team runs", () => {
     const day = 86_400_000;
     // The test started five days ago, one page was read three days ago, and the team decided two days ago.
     await aPageRead(setup, "comparison", 30, 1, 3 * 86_400);
-    await ctx.services.experiments.decide(companyId, setup.agentId, e.id, { decision: "kept", result: "Comparison: median 30 on 1 page." });
+    await ctx.services.experiments.decide(companyId, setup.agentId, e.id, { decision: "kept", value: "comparison", result: "Comparison: median 30 on 1 page." });
     await ctx.db.update(experiments).set({ startedAt: new Date(Date.now() - 5 * day).toISOString().slice(0, 10), updatedAt: new Date(Date.now() - 2 * day) }).where(eq(experiments.id, e.id));
     const before = (await ctx.services.experiments.list(companyId, setup.fn.id))[0]!.readout;
     await aPageRead(setup, "comparison", 90, 2);

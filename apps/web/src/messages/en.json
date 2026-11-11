@@ -3754,7 +3754,7 @@
       "value": "{median} median, {count, plural, one {# reading} other {# readings}}",
       "noReading": "No reading yet",
       "readOn": "Read on {date}",
-      "keptOn": "Decided {date}: kept",
+      "keptOn": "Decided {date}: kept {value}",
       "droppedOn": "Decided {date}: dropped"
     },
     "workProductsBox": {
