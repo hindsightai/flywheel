@@ -1,20 +1,20 @@
-import { businessFunctions, newId, routineRevisions, routineRuns, routines, skillFiles, skillVersions, skills, taskActivity, tasks, teams, type Database, type Executor } from "@hindsight-os/db";
+import { agents, businessFunctions, deliverableTypes, newId, routineRevisions, routineRuns, routines, skillFiles, skillVersions, skills, taskActivity, tasks, teams, type Database, type Executor } from "@hindsight-os/db";
 import { HindsightError, type MentalModel, type MentalModelInput, type RetainItem } from "@hindsight-os/hindsight-client";
-import { CHARTER_DOCUMENT, ORGANIZATION_MISSION_DOCUMENT, PLAN_DOCUMENT, deriveAgentScope, type Lookback, type LookbackRecord } from "@hindsight-os/shared";
-import { and, desc, eq } from "drizzle-orm";
-import { ForbiddenError, NotFoundError } from "../errors";
+import { CHARTER_DOCUMENT, ORGANIZATION_MISSION_DOCUMENT, PLAN_DOCUMENT, deriveAgentScope, type AgentRecall, type AgentRecallResult, type Lookback, type LookbackRecord } from "@hindsight-os/shared";
+import { and, desc, eq, inArray, or } from "drizzle-orm";
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent, listAgents, toApiStatus, type AgentRow } from "../repos/agents";
 import { findDeliverableType, findFunction } from "../repos/business-functions";
 import { findCompanyById, type CompanyRow } from "../repos/companies";
-import type { DocumentRow, RevisionRow } from "../repos/documents";
+import { findDocumentByOwnerKey, findRevisionById, type DocumentRow, type RevisionRow } from "../repos/documents";
 import { agentRanOnTask } from "../repos/runs";
 import { findTask, type TaskRow } from "../repos/tasks";
 import { findUserById } from "../repos/users";
 import { findWorkProduct } from "../repos/work-products";
 import type { OrganizationBank, OrganizationBanks } from "../slots/banks";
 import { identityFieldOf } from "./deliverable-fields";
-import { createTeamBanks } from "./team-banks";
+import { createTeamBanks, purposeOfPlan } from "./team-banks";
 
 export interface MemoryServiceDeps {
   db: Database;
@@ -79,6 +79,8 @@ export interface LearnedModel extends LearnedBlock {
 
 /** The token limit of each mental model. */
 const MODEL_TOKENS = 1500;
+/** Part D1: the most a `recall` answers. */
+const AGENT_RECALL_TOKENS = 2000;
 /** Part 5: how long a run's prompt waits for one model. The three reads run together. */
 export const MODEL_READ_TIMEOUT_MS = 1500;
 
@@ -299,6 +301,40 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     return { tags: [...scopeTags, `task:${task.identifier}`, ...routine, ...entities, ...person], scopes: scopeTags.map((t) => [t]), entities };
   }
 
+  /**
+   * Part D1: the tags an agent may give to `recall`. The function tags of its team, the routine tags of its team's
+   * routines, the entity tags of its team's deliverable types, every kind tag, and the agent's own read tags.
+   */
+  async function readableTagsOf(companyId: string, teamId: string, readTags: readonly string[]): Promise<{ accepts: (tag: string) => boolean; sentence: string }> {
+    const fns = await db.select({ id: businessFunctions.id, slug: businessFunctions.slug }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, teamId)));
+    const fnIds = fns.map((fn) => fn.id);
+    const [team] = await db.select({ leadAgentId: teams.leadAgentId }).from(teams).where(and(eq(teams.companyId, companyId), eq(teams.id, teamId))).limit(1);
+    const ofTeam = or(eq(agents.teamId, teamId), ...(fnIds.length > 0 ? [inArray(agents.businessFunctionId, fnIds)] : []), ...(team?.leadAgentId ? [eq(agents.id, team.leadAgentId)] : []));
+    const members = (await db.select({ id: agents.id }).from(agents).where(and(eq(agents.companyId, companyId), ofTeam))).map((agent) => agent.id);
+    const owners = [...(fnIds.length > 0 ? [inArray(routines.businessFunctionId, fnIds)] : []), ...(members.length > 0 ? [inArray(routines.agentId, members)] : [])];
+    const routineIds = owners.length > 0 ? (await db.select({ id: routines.id }).from(routines).where(and(eq(routines.companyId, companyId), or(...owners)))).map((routine) => routine.id) : [];
+    const types = fnIds.length > 0 ? await db.select().from(deliverableTypes).where(and(eq(deliverableTypes.companyId, companyId), inArray(deliverableTypes.businessFunctionId, fnIds))) : [];
+    const fields = [...new Set((await Promise.all(types.map((type) => identityFieldOf(db, companyId, type)))).filter((field): field is string => Boolean(field)))];
+    const exact = new Set([...readTags, ...fns.map((fn) => `fn:${fn.slug}`), ...routineIds.map((id) => `routine:${id}`)]);
+    const accepts = (tag: string) => exact.has(tag) || /^kind:.+/.test(tag) || fields.some((field) => tag.startsWith(`${field}:`) && tag.length > field.length + 1);
+    const parts = [...fns.map((fn) => `fn:${fn.slug}`), "kind:<kind>", "a routine of your team as routine:<routine id>"];
+    const work = fields.map((field) => `${field}:<value>`).join(" or ");
+    const sentence = work ? `Give tags of your team: ${parts.join(", ")}, or a piece of work as ${work}.` : `Give tags of your team: ${parts.join(", ")}.`;
+    return { accepts, sentence };
+  }
+
+  /** Part D2: the purpose of the plan of the agent's function, else the purposes of the plans of its team. */
+  async function purposeForCheckIn(companyId: string, agent: AgentRow, teamId: string | null): Promise<string> {
+    const fn = agent.businessFunctionId ? await findFunction(db, companyId, agent.businessFunctionId) : null;
+    if (fn?.pipelineId) {
+      const doc = await findDocumentByOwnerKey(db, companyId, "pipeline", fn.pipelineId, PLAN_DOCUMENT.key);
+      const revision = doc?.currentRevisionId ? await findRevisionById(db, companyId, doc.currentRevisionId) : null;
+      const purpose = revision ? purposeOfPlan(revision.body) : "";
+      if (purpose) return purpose.slice(0, 500);
+    }
+    return teamId ? (await teamBanks.missionOf(db, companyId, teamId)).slice(0, 500) : "";
+  }
+
   /** Part A: `routine:<routine id>` for a task that a routine run wrote. Empty for any other task. */
   async function routineTagOf(companyId: string, taskId: string): Promise<string[]> {
     const [row] = await db.select({ routineId: routineRuns.routineId }).from(routineRuns).where(and(eq(routineRuns.companyId, companyId), eq(routineRuns.taskId, taskId))).limit(1);
@@ -503,17 +539,47 @@ export function createMemoryService(deps: MemoryServiceDeps) {
 
     refreshModelsOf,
 
-    /** Part A: the recall reads the bank of the task's team, else the bank of the agent's team. With no team, it reads nothing. */
+    /**
+     * Part A: the recall reads the bank of the task's team, else the bank of the agent's team. With no team, it reads nothing.
+     *
+     * Part D2: a run with no task, such as a check-in, has no title to search by. It searches by the purpose of the
+     * plan of the agent's function, else by the purposes of the plans of the agent's team.
+     */
     async recallForRun(input: { company: CompanyRow; agent: AgentRow; task: TaskRow | null }): Promise<string[]> {
       const scope = await scopeFor(input.company.id, input.agent.id);
       const groups = [{ tags: scope.readTags, match: "any_strict" as const }];
-      const query = [input.task?.title, input.task?.description.slice(0, 500)].filter(Boolean).join("\n");
-      if (!query) return [];
       const teamId = input.task ? await teamOfTask(input.company.id, input.task, input.agent) : await teamOfAgent(input.company.id, input.agent);
+      const query = input.task ? [input.task.title, input.task.description.slice(0, 500)].filter(Boolean).join("\n") : await purposeForCheckIn(input.company.id, input.agent, teamId);
+      if (!query) return [];
       const target = teamId ? await teamBanks.existing(input.company, teamId) : null;
       if (!target) return [];
       const hits = await target.hindsight.recall(target.bankId, { query, tagGroups: groups, maxTokens: 1500 });
       return hits.map((h) => h.text);
+    },
+
+    /**
+     * Part D1: `recall`. The agent searches its team's bank. The search keeps the agent's read scope, and each tag the
+     * agent gives narrows it: a memory must carry every tag. A tag outside the team is refused, so the agent cannot
+     * widen what it reads. A Hindsight failure throws, so the agent knows that the search did not run.
+     */
+    async recallForAgent(companyId: string, agentId: string, input: AgentRecall): Promise<AgentRecallResult> {
+      const [company, agent] = await Promise.all([findCompanyById(db, companyId), findAgent(db, companyId, agentId)]);
+      if (!company) throw new NotFoundError("Company not found", { companyId });
+      if (!agent) throw new NotFoundError("Agent not found", { agentId });
+      const teamId = await teamOfAgent(companyId, agent);
+      if (!teamId) throw new ConflictError("You are on no team, so you have no team memory.", { agentId });
+      const scope = await scopeFor(companyId, agentId);
+      const tags = [...new Set(input.tags)];
+      if (tags.length > 0) {
+        const allowed = await readableTagsOf(companyId, teamId, scope.readTags);
+        const refused = tags.find((tag) => !allowed.accepts(tag));
+        if (refused) throw new ValidationError(`You cannot search by ${refused}. ${allowed.sentence}`, { field: "tags", tag: refused });
+      }
+      const target = await teamBanks.existing(company, teamId);
+      if (!target) return { items: [] };
+      const groups = [{ tags: scope.readTags, match: "any_strict" as const }, ...(tags.length > 0 ? [{ tags, match: "all_strict" as const }] : [])];
+      const hits = await target.hindsight.recall(target.bankId, { query: input.query, tagGroups: groups, maxTokens: AGENT_RECALL_TOKENS });
+      return { items: hits.map((hit) => ({ id: hit.id, text: hit.text, date: hit.occurredAt ?? hit.mentionedAt, tags: hit.tags })) };
     },
 
     /**

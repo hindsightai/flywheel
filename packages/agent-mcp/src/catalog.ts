@@ -336,6 +336,17 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     sideEffect: "write",
     call: (a, api, env) => api("POST", "/api/v1/agents/me/lookbacks", { taskId: taskId(env, a.taskId), whatWentWrong: a.whatWentWrong, why: a.why, nextTime: a.nextTime }),
   }),
+  // Part D1: the agent reads its team's memory. The server keeps the search inside the agent's team bank.
+  define({
+    name: "recall",
+    title: "Search the team's memory",
+    description:
+      "Search what your team already knows. Give query: a question in plain words. Each memory comes with its date and its tags. Give tags to narrow the search: a memory must carry every tag you give. Use tags of your team: fn:<function slug>, routine:<routine id>, kind:<kind>, or the tag of a piece of work as <field>:<value>. A tag outside your team is refused. The answer holds up to 2,000 tokens, most relevant first. Search before you change a skill, a routine or the plan, so the team keeps what it learned.",
+    input: { query: z.string().min(1).max(2000), tags: z.array(z.string().min(1).max(200)).max(20).default([]) },
+    claims: [],
+    sideEffect: "read",
+    call: (a, api) => api("POST", "/api/v1/agents/me/recall", { query: a.query, tags: a.tags }),
+  }),
   define({
     name: "read_progress",
     title: "Read progress",

@@ -68,6 +68,7 @@ import { factRoutes } from "./routes/facts";
 import { learnedRoutes } from "./routes/learned";
 import { lookbackRoutes } from "./routes/lookbacks";
 import { agentSkillRoutes } from "./routes/agent-skills";
+import { agentRecallRoutes } from "./routes/agent-recall";
 import { experimentRoutes } from "./routes/experiments";
 import { kpiRoutes } from "./routes/kpis";
 import { harnessRoutes } from "./routes/harnesses";
@@ -915,6 +916,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", businessFunctionRoutes({ businessFunctions, progress, functionRemoval, currentActor }));
   app.route("/", factRoutes({ facts, currentActor, principal }));
   app.route("/", lookbackRoutes({ memory, principal }));
+  app.route("/", agentRecallRoutes({ memory, principal }));
   app.route("/", agentSkillRoutes({ skills: skillsService, principal }));
   app.route("/", planRoutes({ plans, principal, trust }));
   app.route("/", improvementRoutes({ improvements, principal, trust }));

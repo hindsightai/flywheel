@@ -515,6 +515,25 @@ describe("result contract", () => {
     const [fn] = await ctx.db.select({ name: businessFunctions.name }).from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
     expect(call!.prompt).toContain(`## Plan\n${PLAN_LEAD(fn!.name)}`);
   });
+  /** Part D2: a check-in has no task, so it searches memory by the purpose in the plan of the agent's function. */
+  it("a check-in run's prompt has what the team already knows, found by the purpose of the plan", async () => {
+    const actor = { kind: "user" as const, id: ctx.operator.id };
+    const made = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "GG", variables: {}, harness: { kind: "fake", model: null } }, actor);
+    const producer = made.agentIds[0]!;
+    await run();
+    const [fn] = await ctx.db.select({ pipelineId: businessFunctions.pipelineId, teamId: businessFunctions.teamId }).from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
+    const plan = (await ctx.services.documents.list(companyId, "pipeline", fn!.pipelineId!)).find((doc) => doc.key === "plan")!;
+    await ctx.services.documents.revise(companyId, plan.id, { body: "# Plan\n\n## What we are trying to achieve\n\nGrow the audience every week.\n\n## The team\n\nThree agents.", summary: "The lead named the purpose." }, actor);
+    const [team] = await ctx.db.select({ bankId: teams.hindsightBankId }).from(teams).where(eq(teams.id, fn!.teamId));
+    await ctx.hindsight.retain(team!.bankId!, [{ content: "The audience grew when each piece named one question.", tags: ["company"], scopes: [["company"]], documentId: null }]);
+    await ctx.db.update(tasks).set({ status: "done" }).where(and(eq(tasks.companyId, companyId), eq(tasks.assigneeId, producer)));
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/agents/${producer}/wakeup`, {})).status).toBeLessThan(300);
+    await run();
+    const call = ctx.fakeAdapter.calls.filter((c) => c.env.HOS_AGENT_ID === producer && !c.env.HOS_TASK_ID).at(-1);
+    expect(call, "a check-in of the Producer").toBeDefined();
+    expect(call!.prompt).toContain("## What you and your team already know");
+    expect(call!.prompt).toContain("- The audience grew when each piece named one question.");
+  });
   /** Task 2.7: every run in the organization reads the organization's mission, directly before the team's. */
   it("the prompt of a function's task carries the organization's mission after the rules and before the team's plan", async () => {
     const actor = { kind: "user" as const, id: ctx.operator.id };

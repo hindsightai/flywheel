@@ -103,6 +103,12 @@ export interface RecallHit {
   id: string;
   text: string;
   type: string | null;
+  /** The tags of the memory. Empty when Hindsight sends none. */
+  tags: string[];
+  /** When the fact was true (`occurred_start`), or null. */
+  occurredAt: string | null;
+  /** When Hindsight was told the fact (`mentioned_at`), or null. */
+  mentionedAt: string | null;
 }
 
 /**
@@ -165,6 +171,6 @@ export interface HindsightBanks {
   getMentalModelHistory(bankId: string, id: string): Promise<MentalModelVersion[]>;
   /** Throws HindsightError with status 404 for an unknown model. */
   deleteMentalModel(bankId: string, id: string): Promise<void>;
-  /** `POST /memories/recall` with `tag_groups` (OR of any_strict leaves), `max_tokens`, `budget: "mid"`. */
+  /** `POST /memories/recall` with `tag_groups` (Hindsight ANDs the groups), `max_tokens`, `budget: "mid"`. */
   recall(bankId: string, query: RecallQuery): Promise<RecallHit[]>;
 }

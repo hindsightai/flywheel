@@ -1,5 +1,5 @@
 import type { Disposition } from "@hindsight-os/shared";
-import type { BankStats, EnsureBankInput, HindsightBanks, MemoryDefense, MentalModel, MentalModelInput, MentalModelVersion, ObservationStrategy, RetainItem } from "./banks";
+import type { BankStats, EnsureBankInput, HindsightBanks, MemoryDefense, MentalModel, MentalModelInput, MentalModelVersion, ObservationStrategy, RecallQuery, RetainItem } from "./banks";
 import { HindsightError } from "./errors";
 
 export interface FakeBank {
@@ -288,16 +288,23 @@ export function createFakeHindsight(): FakeHindsight {
       existingModel("deleteMentalModel", bankId, id);
       banks.get(bankId)?.models.delete(id);
     },
-    /** Substring recall: an item matches when its tags intersect any group (any_strict) and it shares a word with the query; newest first. */
+    /**
+     * Substring recall: an item matches when its tags match every group, as Hindsight ANDs the groups, and it shares
+     * a word with the query; newest first. A strict match leaves out an item with no tags.
+     */
     async recall(bankId, query) {
       const bank = existing("recall", bankId);
       const words = query.query.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2);
-      const inScope = (item: RetainItem) => query.tagGroups.length === 0 || query.tagGroups.some((g) => g.tags.some((t) => item.tags.includes(t)));
+      const matches = (item: RetainItem, group: RecallQuery["tagGroups"][number]) => {
+        if (item.tags.length === 0) return group.match === "any" || group.match === "all";
+        return group.match === "all" || group.match === "all_strict" ? group.tags.every((t) => item.tags.includes(t)) : group.tags.some((t) => item.tags.includes(t));
+      };
+      const inScope = (item: RetainItem) => query.tagGroups.every((group) => matches(item, group));
       const relevant = (item: RetainItem) => words.length === 0 || words.some((w) => item.content.toLowerCase().includes(w));
       return bank.retained
         .filter((item) => inScope(item) && relevant(item))
         .reverse()
-        .map((item, index) => ({ id: `fake-${index}`, text: item.content, type: "world" }));
+        .map((item, index) => ({ id: `fake-${index}`, text: item.content, type: "world", tags: [...item.tags], occurredAt: item.timestamp ?? null, mentionedAt: null }));
     },
   };
 }

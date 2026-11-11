@@ -151,7 +151,7 @@ describe("createFakeHindsight", () => {
     expect(hs.retained("hos-acme")).toHaveLength(2);
   });
 
-  it("recall answers retained items whose tags intersect any group and whose text shares a word with the query, newest first", async () => {
+  it("recall answers retained items whose tags match each group and whose text shares a word with the query, newest first", async () => {
     const hs = createFakeHindsight();
     await hs.retain("hos-acme", [
       { content: "The ICP dislikes jargon.", tags: ["agent:wren", "company"], scopes: [["agent:wren"], ["company"]], documentId: null },
@@ -163,6 +163,16 @@ describe("createFakeHindsight", () => {
     const all = await hs.recall("hos-acme", { query: "", tagGroups: [{ tags: ["agent:wren"], match: "any_strict" }], maxTokens: 1500 });
     expect(all.map((h) => h.text)).toEqual(["Hooks should name the viewer's problem.", "The ICP dislikes jargon."]);
     await expect(hs.recall("hos-nope", { query: "x", tagGroups: [], maxTokens: 10 })).rejects.toMatchObject({ operation: "recall", bankId: "hos-nope", status: 404 });
+  });
+  it("recall ANDs the tag groups as Hindsight does, and returns the tags and the date of each item", async () => {
+    const hs = createFakeHindsight();
+    await hs.retain("hos-acme", [
+      { content: "Hooks with a number won.", tags: ["company", "fn:videos", "title:the fall of rome", "kind:lookback"], scopes: [["company"]], documentId: null, timestamp: "2026-10-01T09:00:00.000Z" },
+      { content: "Hooks with a joke lost.", tags: ["company", "fn:videos", "kind:lookback"], scopes: [["company"]], documentId: null },
+    ]);
+    const groups = [{ tags: ["agent:wren", "company"], match: "any_strict" as const }, { tags: ["fn:videos", "title:the fall of rome"], match: "all_strict" as const }];
+    const hits = await hs.recall("hos-acme", { query: "hooks", tagGroups: groups, maxTokens: 1500 });
+    expect(hits).toEqual([{ id: expect.any(String), text: "Hooks with a number won.", type: "world", tags: ["company", "fn:videos", "title:the fall of rome", "kind:lookback"], occurredAt: "2026-10-01T09:00:00.000Z", mentionedAt: null }]);
   });
   it("stores a mental model with its name, source query, tags, token limit and trigger", async () => {
     const hs = createFakeHindsight();

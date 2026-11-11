@@ -60,7 +60,9 @@ const MentalModelListBody = z.object({ items: z.array(MentalModelBody) });
 const CreatedModelBody = z.object({ mental_model_id: z.string().nullish(), operation_id: z.string() });
 const OperationBody = z.object({ operation_id: z.string() });
 const HistoryBody = z.array(z.object({ previous_content: z.string().nullish(), changed_at: z.string() }));
-const RecallBody = z.object({ results: z.array(z.object({ id: z.string(), text: z.string(), type: z.string().nullish() })) });
+const RecallBody = z.object({
+  results: z.array(z.object({ id: z.string(), text: z.string(), type: z.string().nullish(), tags: z.array(z.string()).nullish(), occurred_start: z.string().nullish(), mentioned_at: z.string().nullish() })),
+});
 
 /**
  * The HindsightBanks implementation over the sibling checkout's generated SDK (spec §7). Every call goes through
@@ -308,7 +310,7 @@ export function createRealHindsight(options: RealHindsightOptions): HindsightBan
           body: { query: query.query, tag_groups: query.tagGroups.map((g) => ({ tags: g.tags, match: g.match })), max_tokens: query.maxTokens, budget: "mid" },
         }),
       );
-      return parse("recall", bankId, RecallBody, body).results.map((r) => ({ id: r.id, text: r.text, type: r.type ?? null }));
+      return parse("recall", bankId, RecallBody, body).results.map((r) => ({ id: r.id, text: r.text, type: r.type ?? null, tags: r.tags ?? [], occurredAt: r.occurred_start ?? null, mentionedAt: r.mentioned_at ?? null }));
     },
   };
 }

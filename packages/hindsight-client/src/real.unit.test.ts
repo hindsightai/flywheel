@@ -345,7 +345,13 @@ describe("createRealHindsight", () => {
     const hits = await hs.recall("hos-acme", { query: "Write the hook", tagGroups: [{ tags: ["agent:wren", "company"], match: "any_strict" }], maxTokens: 1500 });
     expect(calls[0]?.url.pathname).toBe("/v1/default/banks/hos-acme/memories/recall");
     expect(calls[0]?.body).toEqual({ query: "Write the hook", tag_groups: [{ tags: ["agent:wren", "company"], match: "any_strict" }], max_tokens: 1500, budget: "mid" });
-    expect(hits).toEqual([{ id: "m1", text: "The ICP dislikes jargon.", type: "world" }]);
+    expect(hits).toEqual([{ id: "m1", text: "The ICP dislikes jargon.", type: "world", tags: [], occurredAt: null, mentionedAt: null }]);
+  });
+  it("recall returns the tags and the dates of each memory", async () => {
+    const result = { id: "m1", text: "The ICP dislikes jargon.", type: "world", tags: ["company", "kind:feedback"], occurred_start: "2026-10-01T09:00:00+00:00", mentioned_at: "2026-10-02T09:00:00+00:00" };
+    const { fetch } = scriptedFetch([{ status: 200, body: { results: [result] } }]);
+    const hits = await createRealHindsight({ baseUrl: "http://hs.test", fetch }).recall("hos-acme", { query: "q", tagGroups: [], maxTokens: 10 });
+    expect(hits).toEqual([{ id: "m1", text: "The ICP dislikes jargon.", type: "world", tags: ["company", "kind:feedback"], occurredAt: "2026-10-01T09:00:00+00:00", mentionedAt: "2026-10-02T09:00:00+00:00" }]);
   });
   describe("mental models", () => {
     const model = {

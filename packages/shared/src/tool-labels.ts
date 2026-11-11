@@ -30,6 +30,7 @@ const COMPANY: Record<string, string> = {
   hand_over: "Handed over a deliverable",
   record_reading: "Recorded a reading",
   record_lookback: "Recorded a look-back",
+  recall: "Searched the team's memory",
   read_progress: "Read the team's progress",
   list_deliverable_types: "Read the team's deliverable types",
   propose_rule: "Proposed a rule",
