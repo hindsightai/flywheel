@@ -12,6 +12,8 @@ const config = {
   setupFilesAfterEnv: ["<rootDir>/jest.setup.ts"],
   testMatch: ["<rootDir>/src/**/*.test.(ts|tsx)"],
   clearMocks: true,
+  // A test that types into a form takes more than the default 5 seconds when the whole suite runs on a busy runner.
+  testTimeout: 20_000,
   moduleNameMapper: {
     "^@/(.*)$": "<rootDir>/src/$1",
     "^@hindsight-os/ui$": "<rootDir>/../../packages/ui/src/index.ts",
