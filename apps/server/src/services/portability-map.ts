@@ -69,6 +69,8 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   documents: "exported",
   environment_leases: "runtime",
   environments: "runtime",
+  /** A test the team runs: question, choice, decision. Part of how the function works, so it travels. */
+  experiments: "exported",
   /** Every reading taken here. A record of what happened, so it stays with the instance that read it. */
   facts: "runtime",
   folder_items: "runtime",

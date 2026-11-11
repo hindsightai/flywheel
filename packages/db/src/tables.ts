@@ -15,7 +15,7 @@ export const EXPECTED_TABLES = [
  "connection_grant_delegations", "connection_grants", "connector_agent_off", "connector_app_snapshots", "connector_app_syncs", "connector_scope_teams", "connector_scopes", "cost_events",
  "deliverable_types",
  "document_annotation_comments", "document_annotations",
- "document_revisions", "documents", "environment_leases", "environments", "facts", "folder_items", "folders", "function_deliveries", "function_milestones",
+ "document_revisions", "documents", "environment_leases", "environments", "experiments", "facts", "folder_items", "folders", "function_deliveries", "function_milestones",
  "hindsight_links", "instance_database_backups", "instance_settings",
  "kpis", "labels", "measures",
  "pending_connects", "pipeline_stages", "pipeline_transitions", "pipelines",

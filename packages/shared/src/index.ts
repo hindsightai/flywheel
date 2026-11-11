@@ -25,6 +25,7 @@ export * from "./api/memory";
 export * from "./api/progress";
 export * from "./api/plans";
 export * from "./api/kpis";
+export * from "./api/experiments";
 export * from "./api/waiting";
 export * from "./api/improvements";
 export * from "./api/pull-requests";

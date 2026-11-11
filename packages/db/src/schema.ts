@@ -4856,6 +4856,35 @@ export const kpis = hos.table(
 );
 
 /**
+ * One test a team runs: the question from the plan, the choice it varies, the two values, the number that decides,
+ * and the decision. The work products carry the values in their choice field, and the readings carry them as
+ * dimensions. This row holds what nothing else holds: when it started, when it is read, and what the team decided.
+ */
+export const experiments = hos.table(
+  "experiments",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    businessFunctionId: uuid("business_function_id").notNull().references(() => businessFunctions.id, { onDelete: "cascade" }),
+    question: text("question").notNull(),
+    choiceField: text("choice_field").notNull(),
+    values: jsonb("values").$type<[string, string]>().notNull(),
+    measureId: uuid("measure_id").notNull().references(() => measures.id, { onDelete: "cascade" }),
+    expected: text("expected").notNull(),
+    startedAt: date("started_at").notNull(),
+    reviewOn: date("review_on").notNull(),
+    /** An extension moves `reviewOn` and keeps the test running, so no status says "extended". */
+    status: text("status").$type<"running" | "kept" | "dropped">().notNull().default("running"),
+    result: text("result"),
+    reviewTaskId: uuid("review_task_id").references((): AnyPgColumn => tasks.id, { onDelete: "set null" }),
+    createdByAgentId: uuid("created_by_agent_id").references(() => agents.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("experiments_function_idx").on(t.businessFunctionId), index("experiments_review_idx").on(t.status, t.reviewOn)],
+);
+
+/**
  * A rule: one sentence from the person that every agent obeys until the person changes it.
  *
  * A change never edits a row. It writes a new row that names the old one in `replacesRuleId`, and it sets
