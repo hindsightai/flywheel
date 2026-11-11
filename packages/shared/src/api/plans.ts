@@ -22,6 +22,8 @@ export const PlanWrite = z
      * A team the person renamed keeps its name. A write with no name keeps the name an earlier write gave.
      */
     name: z.string().trim().min(1).max(120).optional(),
+    /** Does the team test what it tries? The person accepts the answer with the plan. It cannot change after that. */
+    tests: z.boolean().optional(),
   })
   .meta({ id: "PlanWrite" });
 export type PlanWrite = z.infer<typeof PlanWrite>;

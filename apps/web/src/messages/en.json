@@ -3967,6 +3967,8 @@
     "save": "Save",
     "cancel": "Cancel",
     "subjectTitle": "The plan, revision {n}",
+    "teamTests": "The team tests what it tries",
+    "teamDoesNotTest": "The team does not test",
     "subjectViews": "What to show",
     "viewPlan": "The plan",
     "viewChanges": "Changes since revision {n}",

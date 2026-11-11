@@ -121,7 +121,7 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
       {parsed.success ? null : <BlockedRequest />}
       {held ? <HeldRequestBody interaction={interaction} facts={held} subject={payload?.subject} agentName={agentName} companyId={companyId} /> : null}
       {payload?.detail && !gate.applies && !held ? <Markdown className="text-[13px] leading-[19px]">{payload.detail}</Markdown> : null}
-      {payload?.subject && !gate.applies && !held ? <RequestSubject subject={payload.subject} compact /> : null}
+      {payload?.subject && !gate.applies && !held ? <RequestSubject subject={payload.subject} compact tests={payload.effect?.kind === "accept_plan" ? payload.effect.tests : undefined} /> : null}
       {sendsOut && reviewHref ? (
         <Link href={reviewHref} className="self-start text-[13px] text-primary hover:underline">
           {t("seeTheDeliverable")}

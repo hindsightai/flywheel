@@ -16,7 +16,7 @@ import { ToolCallValues } from "@/components/tasks/held-request";
  *
  * The server writes the subject on the request. The request card on the task shows it above its buttons.
  */
-export function RequestSubject({ subject, compact = false }: { subject: ApprovalSubjectData; compact?: boolean | undefined }) {
+export function RequestSubject({ subject, compact = false, tests }: { subject: ApprovalSubjectData; compact?: boolean | undefined; tests?: boolean | undefined }) {
   const t = useTranslations("interactions.subject");
   /**
    * What approving commits the company to, above the thing itself. The card used to show a post's body, its
@@ -61,7 +61,7 @@ export function RequestSubject({ subject, compact = false }: { subject: Approval
       ) : null}
 
       {/* Task 9.5: the plan in full, because accepting it starts the work. The card has no height cap. */}
-      {subject.kind === "plan" ? <PlanSubject subject={subject} act={act ? t(act.key, act.values) : null} /> : null}
+      {subject.kind === "plan" ? <PlanSubject subject={subject} act={act ? t(act.key, act.values) : null} tests={tests} /> : null}
 
       {subject.kind === "task_action" ? (
         <Card className="flex flex-col gap-1 p-[17px]">

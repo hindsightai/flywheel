@@ -19,7 +19,7 @@ type PlanSubjectData = Extract<ApprovalSubject, { kind: "plan" }>;
  * person reads. A revision of an earlier plan also shows what changed, heading by heading. The decision
  * bar at the foot of the window holds the buttons.
  */
-export function PlanSubject({ subject, act = null }: { subject: PlanSubjectData; act?: string | null | undefined }) {
+export function PlanSubject({ subject, act = null, tests }: { subject: PlanSubjectData; act?: string | null | undefined; tests?: boolean | undefined }) {
   const t = useTranslations("plan");
   const company = useCompany();
   const [view, setView] = useState<"plan" | "changes">("plan");
@@ -44,6 +44,11 @@ export function PlanSubject({ subject, act = null }: { subject: PlanSubjectData;
       <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
         <div className="flex min-w-0 flex-col gap-0.5">
           <h3 className="text-[13px] font-semibold text-foreground">{t("subjectTitle", { n: subject.revisionNumber })}</h3>
+          {tests === undefined ? null : (
+            <p data-testid="plan-subject-tests" className="text-[12px] leading-[17px] text-muted-foreground">
+              {tests ? t("teamTests") : t("teamDoesNotTest")}
+            </p>
+          )}
           {act ? (
             <p data-testid="approval-act" className="text-[12px] leading-[17px] text-muted-foreground">
               {act}

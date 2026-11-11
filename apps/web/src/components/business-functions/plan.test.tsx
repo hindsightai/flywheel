@@ -295,6 +295,21 @@ describe("The plan request", () => {
     expect(screen.getByTestId("approval-act")).toHaveTextContent("Accept revision 3 of the plan. The team works to it from now on.");
   });
 
+  it("says the team tests when the answer is yes", () => {
+    renderRequest(planRequest({ payload: { title: "Accept the plan", effect: { kind: "accept_plan", businessFunctionId: functionIds.shorts, documentId: planId, revisionId: revisionOf(3).id, tests: true }, subject: { kind: "plan", businessFunctionId: functionIds.shorts, documentId: planId, revisionNumber: 3, title: "Plan", body: body("Process 3."), previousBody: null } } }));
+    expect(screen.getByTestId("plan-subject-tests")).toHaveTextContent("The team tests what it tries");
+  });
+
+  it("says the team does not test when the answer is no", () => {
+    renderRequest(planRequest({ payload: { title: "Accept the plan", effect: { kind: "accept_plan", businessFunctionId: functionIds.shorts, documentId: planId, revisionId: revisionOf(3).id, tests: false }, subject: { kind: "plan", businessFunctionId: functionIds.shorts, documentId: planId, revisionNumber: 3, title: "Plan", body: body("Process 3."), previousBody: null } } }));
+    expect(screen.getByTestId("plan-subject-tests")).toHaveTextContent("The team does not test");
+  });
+
+  it("shows no testing line when the request has no answer", () => {
+    renderRequest();
+    expect(screen.queryByTestId("plan-subject-tests")).not.toBeInTheDocument();
+  });
+
   it("draws the changes heading by heading, with the team's reason for the revision on top", async () => {
     mockFetch(planRoutes().routes);
     renderWithProviders(<InteractionCard interaction={planRequest()} companyId={ids.company} />, { company: company() });

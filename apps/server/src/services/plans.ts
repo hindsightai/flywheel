@@ -22,6 +22,8 @@ function isNewTeamName(name: string): boolean {
 /** The refusal an agent reads when it is not the lead of the function. */
 export const ONLY_THE_LEAD_WRITES_THE_PLAN = "Only the team lead writes the plan. Tell the lead what should change.";
 export const PLAN_NEEDS_REASON = "Say why the plan changed.";
+/** The refusal of a change to testing once the person accepted the plan. */
+export const TESTING_IS_SET = "Testing is set. The person changes it in the function's settings.";
 export const PLAN_TOO_LONG = "The plan is too long. Keep it under 20,000 characters.";
 /** The refusal of a hire before the person accepted the plan of the hiring agent's function. */
 export const HIRE_BEFORE_PLAN = "Nobody is hired before the person accepts the plan. Write the plan with write_plan, then ask for approval with request_plan_approval.";
@@ -129,7 +131,7 @@ export function createPlanService(deps: PlanServiceDeps) {
     const empty = emptyPlanSections(revision.body);
     if (empty.length > 0) throw new ValidationError(`Write every section of the plan before you ask. Empty: ${empty.map((heading) => JSON.stringify(heading)).join(", ")}.`, { field: "body", empty });
     const previous = revision.revisionNumber > 1 ? await documentRepo.findRevisionByNumber(ex, companyId, doc.id, revision.revisionNumber - 1) : null;
-    const effect: RequestEffect = { kind: "accept_plan", businessFunctionId: fn.id, documentId: doc.id, revisionId: revision.id };
+    const effect: RequestEffect = { kind: "accept_plan", businessFunctionId: fn.id, documentId: doc.id, revisionId: revision.id, ...(fn.testsAsked === null ? {} : { tests: fn.testsAsked }) };
     return {
       // The speed check of 2026-11-02, F3: the person accepts the name in the plan, so the request uses it.
       title: `Accept the plan of ${fn.planName ?? fn.name}`,
@@ -161,12 +163,16 @@ export function createPlanService(deps: PlanServiceDeps) {
       const fn = await requireFunction(p.companyId, input.businessFunctionId);
       if (!fn.pipelineId) throw new ConflictError("This business function has no pipeline, so it has no plan.", { businessFunctionId: fn.id });
       await assertPlanWrite(db, p.companyId, p.agentId, fn.pipelineId, input.body, input.reason);
+      // After the person accepts the plan, the setting belongs to the person.
+      if (fn.planAcceptedAt && input.tests !== undefined && input.tests !== fn.hasArms) throw new ConflictError(TESTING_IS_SET, { code: "testing_set", businessFunctionId: fn.id });
       // The document write commits on its own. If the refresh below fails, the next write or the next ask repairs the card.
       const written = await deps.agentApi.upsertDocument(p, { ownerKind: "pipeline", ownerId: fn.pipelineId, key: PLAN_DOCUMENT.key, title: PLAN_DOCUMENT.title, body: input.body, summary: input.reason.trim() });
       // UX fixes, Task 5: the lead's name for the function waits for the person to accept the plan.
       if (input.name) await db.update(businessFunctions).set({ planName: input.name, updatedAt: new Date() }).where(and(eq(businessFunctions.companyId, p.companyId), eq(businessFunctions.id, fn.id)));
+      // Teams that test, Task E3: the lead's answer waits here. The person's yes on the plan turns testing on.
+      if (!fn.planAcceptedAt && input.tests !== undefined) await db.update(businessFunctions).set({ testsAsked: input.tests, updatedAt: new Date() }).where(and(eq(businessFunctions.companyId, p.companyId), eq(businessFunctions.id, fn.id)));
       if (!fn.planAcceptedAt) {
-        const named = { ...fn, planName: input.name ?? fn.planName };
+        const named = { ...fn, planName: input.name ?? fn.planName, testsAsked: input.tests ?? fn.testsAsked };
         // One transaction: the lock on the card holds until the update, so a yes cannot land between them.
         await db.transaction(async (tx) => {
           const open = await newestRequest(tx, p.companyId, fn.id);
@@ -212,7 +218,7 @@ export function createPlanService(deps: PlanServiceDeps) {
        * name, such as "Marketing team", keeps it. A team with two functions keeps its name too.
        */
       const name = fn.planName && fn.planName !== fn.name ? fn.planName : fn.name;
-      await tx.update(businessFunctions).set({ name, planAcceptedAt: new Date(), planAcceptedRevisionId: effect.revisionId, updatedAt: new Date() }).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, fn.id)));
+      await tx.update(businessFunctions).set({ name, planAcceptedAt: new Date(), planAcceptedRevisionId: effect.revisionId, ...(effect.tests === undefined ? {} : { hasArms: effect.tests }), updatedAt: new Date() }).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, fn.id)));
       await reach(tx, log, companyId, fn.id, "plan_accepted", { revisionId: effect.revisionId });
       if (name !== fn.name) {
         /*

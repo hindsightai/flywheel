@@ -582,3 +582,41 @@ describe("a team with two functions", () => {
     expect(await leadOfPipeline(ctx.db, companyId, first.pipelineId)).toBe(leadOne);
   });
 });
+
+describe("the lead decides in the plan whether the team tests", () => {
+  const hasArms = async (businessFunctionId: string) => (await ctx.services.businessFunctions.get(companyId, businessFunctionId)).traits.hasArms;
+
+  it("turns testing on when the person accepts a plan that asks for it", async () => {
+    const { made, writePlan, requestApproval } = await aTeamFromNothing();
+    expect((await writePlan({ body: aPlan(), reason: "First version.", tests: true })).status).toBe(200);
+    const request = await (await requestApproval()).json();
+    expect(request.payload.effect).toMatchObject({ kind: "accept_plan", tests: true });
+    await ctx.services.interactions.accept(companyId, request.id, {}, by());
+    expect(await hasArms(made.businessFunctionId)).toBe(true);
+  });
+
+  it("leaves testing off until the person accepts", async () => {
+    const { made, writePlan, requestApproval } = await aTeamFromNothing();
+    await writePlan({ body: aPlan(), reason: "First version.", tests: true });
+    await requestApproval();
+    expect(await hasArms(made.businessFunctionId)).toBe(false);
+  });
+
+  it("refuses to change testing after the plan is accepted", async () => {
+    const { made, writePlan, requestApproval } = await aTeamFromNothing();
+    await writePlan({ body: aPlan(), reason: "First version." });
+    await ctx.services.interactions.accept(companyId, (await (await requestApproval()).json()).id, {}, by());
+    const res = await writePlan({ body: aPlan("again"), reason: "Second version.", tests: true });
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.message).toBe("Testing is set. The person changes it in the function's settings.");
+    expect(await hasArms(made.businessFunctionId)).toBe(false);
+  });
+
+  it("shows the newest answer on a pending card", async () => {
+    const { writePlan, requestApproval, plan } = await aTeamFromNothing();
+    await writePlan({ body: aPlan(), reason: "First version.", tests: true });
+    await requestApproval();
+    await writePlan({ body: aPlan("again"), reason: "Second version.", tests: false });
+    expect((await plan()).request.payload).toMatchObject({ effect: { kind: "accept_plan", tests: false } });
+  });
+});

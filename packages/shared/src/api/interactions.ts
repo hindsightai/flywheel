@@ -93,7 +93,7 @@ export const RequestEffect = z
     z.object({ kind: z.literal("run_tool_call"), toolActionRequestId: Id }),
     z.object({ kind: z.literal("hire_agent"), agentId: Id }),
     /** Part 9, Task 9.3: the person accepts this revision of the function's plan. Then the lead may hire. */
-    z.object({ kind: z.literal("accept_plan"), businessFunctionId: Id, documentId: Id, revisionId: Id }),
+    z.object({ kind: z.literal("accept_plan"), businessFunctionId: Id, documentId: Id, revisionId: Id, tests: z.boolean().optional() }),
   ])
   .meta({ id: "RequestEffect" });
 export type RequestEffect = z.infer<typeof RequestEffect>;

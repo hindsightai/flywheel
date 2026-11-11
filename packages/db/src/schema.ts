@@ -4483,6 +4483,11 @@ export const businessFunctions = hos.table(
      * The function and its team take it when the person accepts the plan.
      */
     planName: text("plan_name"),
+    /**
+     * Teams that test, Task E3: what the lead decided in its plan about testing. Null until the lead says. The person's
+     * acceptance of the plan turns `has_arms` on from it. After that the person changes testing in the settings.
+     */
+    testsAsked: boolean("tests_asked"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

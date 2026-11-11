@@ -1,7 +1,7 @@
 ---
 name: writing-a-plan
 description: "How a team lead writes the plan of its business function: the measure, the measures that multiply into it, a process for each, the team, what is not known, what good looks like and where the work is delivered. Then the rules, the person's acceptance, the hires and the first tasks."
-version: 13
+version: 14
 tags: [doctrine, plan, rules]
 requires: [operating-principles]
 ---
@@ -81,6 +81,15 @@ You are on the team. Name the processes you own.
 List each thing the plan depends on that nobody has confirmed. For each one, say how the team will find out, and which process does it.
 
 Do not hide a gap in another section. Write it here.
+
+Decide whether the team tests what it tries. Say yes only when all four hold:
+
+1. The function succeeds by a number the team can read again and again.
+2. The team chooses what to make or how to make it, and the choices can move that number.
+3. The number moves within weeks, and the team makes enough pieces of work to compare one choice with another.
+4. No correct answer exists to look up. When one does, each piece of work is a matter to resolve, and the team learns from corrections.
+
+Give `write_plan` the answer in `tests`, with the reason in the plan. The person accepts it with the plan.
 
 ## 6. Say what good looks like
 

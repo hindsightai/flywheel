@@ -247,8 +247,8 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "write_plan",
     title: "Write the plan",
     description:
-      `Write the whole plan of your business function. Only the team lead may do this. Give businessFunctionId. Give body: the whole plan under its seven headings, in order: ${PLAN_HEADINGS.map((heading) => JSON.stringify(heading)).join(", ")}. Give reason: what the person said, or what the numbers showed. Give name: the name of the function, in plain business words from its work. The function and its team take it when the person accepts the plan. Each write is a revision with its reason. A revision after the person accepted the plan needs no approval.`,
-    input: { businessFunctionId: Id, body: z.string().min(1).max(20000), reason: z.string().min(1).max(500), name: z.string().trim().min(1).max(120).optional() },
+      `Write the whole plan of your business function. Only the team lead may do this. Give businessFunctionId. Give body: the whole plan under its seven headings, in order: ${PLAN_HEADINGS.map((heading) => JSON.stringify(heading)).join(", ")}. Give reason: what the person said, or what the numbers showed. Give name: the name of the function, in plain business words from its work. The function and its team take it when the person accepts the plan. Give tests: true when the team tests what it tries, false when it does not. The person accepts it with the plan. Each write is a revision with its reason. A revision after the person accepted the plan needs no approval.`,
+    input: { businessFunctionId: Id, body: z.string().min(1).max(20000), reason: z.string().min(1).max(500), name: z.string().trim().min(1).max(120).optional(), tests: z.boolean().optional() },
     claims: [],
     sideEffect: "write",
     call: (a, api) => api("POST", "/api/v1/agents/me/plan", a),
