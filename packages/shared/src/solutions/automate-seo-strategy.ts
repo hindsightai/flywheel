@@ -46,11 +46,13 @@ const definition: SolutionInput = {
       { name: "url", kind: "text", required: false },
       { name: "word-count", kind: "number", required: false },
       { name: "published-on", kind: "date", required: false },
+      { name: "page-kind", kind: "text", choice: true },
     ],
   },
   /** The same type as TRACKS: the function tracks an article and the article is what leaves the company. */
   produces: [{ key: "article", label: "Article", completedBy: "publish", filedBy: "writer" }],
   behavesLike: "artifact",
+  tests: true,
   steps: [
     { key: "term-picked", name: "Term picked", ownerRole: "researcher", description: "The search term, with the evidence that people search it.", next: ["outline"] },
     { key: "outline", name: "Outline", ownerRole: "editor", description: "What the page answers, in order, approved before anybody writes.", next: ["draft"] },
@@ -231,7 +233,7 @@ const definition: SolutionInput = {
       toolsDenied: DENIED_TO_WORKERS,
     },
   ],
-  /** Eight lines, one per skill. A slug named twice would install the same skill twice. */
+  /** Ten lines, one per skill. A slug named twice would install the same skill twice. */
   skills: [
     // Part 9, Task 9.2: the lead writes the plan from the answers and proposes rules.
     { slug: "writing-a-plan", roles: ["editor"] },
@@ -241,6 +243,8 @@ const definition: SolutionInput = {
     { slug: "hosted-browser", roles: ["editor", "researcher"] },
     // The Editor signs off and the Reviewer reads, so both need the review method.
     { slug: "review-protocol", roles: ["editor", "reviewer"] },
+    // The Editor sets the page kind on each article and runs the test.
+    { slug: "testing-a-strategy", roles: ["editor"] },
   ],
   routines: [
     {

@@ -863,6 +863,6 @@ describe("the entries that test", () => {
       .filter((s) => s.tests || traitsOfPreset(s.behavesLike).hasArms)
       .map((s) => s.key)
       .sort();
-    expect(testing).toEqual(["run-a-youtube-channel", "turn-visitors-into-customers"]);
+    expect(testing).toEqual(["automate-seo-strategy", "run-a-youtube-channel", "turn-visitors-into-customers"]);
   });
 });
