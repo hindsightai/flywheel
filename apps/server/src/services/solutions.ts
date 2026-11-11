@@ -56,6 +56,7 @@ import type { AgentService } from "./agents";
 import type { BusinessFunctionService } from "./business-functions";
 import type { OrganizationBanks } from "../slots/banks";
 import type { TeamService } from "./company-teams";
+import { createTeamBanks } from "./team-banks";
 import type { DocumentService } from "./documents";
 import type { FactService } from "./facts";
 import { kpiOf } from "./kpis";
@@ -791,20 +792,23 @@ export function createSolutionService(deps: SolutionServiceDeps) {
   }
 
   /**
-   * Part 5, Task 5.4: after the commit, the team's observation strategy goes into the organization's bank.
+   * Part 5, Task 5.4: after the commit, the team's observation strategy goes into the team's bank.
    *
-   * The strategy claims the scopes tagged `fn:<function slug>`. It replaces only this team's earlier strategy, so
-   * another team's stays as it was. A Hindsight failure is logged and the install stands.
+   * Part A: the team's bank is made or updated first, with the purpose of the plan the install wrote. The strategy
+   * claims the scopes tagged `fn:<function slug>`. It replaces only this function's earlier strategy, so another
+   * function of the team keeps its own. A Hindsight failure is logged and the install stands. The first memory of
+   * the team makes the bank then.
    */
-  async function setTeamObservations(companyId: string, solution: Solution, functionSlug: string): Promise<void> {
-    if (!deps.banks || !solution.memory) return;
+  async function setTeamObservations(companyId: string, solution: Solution, teamId: string, functionSlug: string): Promise<void> {
+    if (!deps.banks) return;
     try {
       const organization = await findCompanyById(db, companyId);
-      if (!organization) return;
-      const { hindsight, bankId } = await deps.banks.for(organization);
-      await hindsight.setObservationStrategy(bankId, { tags: [`fn:${functionSlug}`], mission: solution.memory.observations });
+      const team = organization ? await findTeam(db, companyId, teamId) : null;
+      if (!organization || !team) return;
+      const { hindsight, bankId } = await createTeamBanks({ db, banks: deps.banks, log }).ensure(organization, team);
+      if (solution.memory) await hindsight.setObservationStrategy(bankId, { tags: [`fn:${functionSlug}`], mission: solution.memory.observations });
     } catch (err) {
-      log.warn("the team's observation strategy did not reach the bank", { companyId, solutionKey: solution.key, functionSlug, error: err instanceof Error ? err.message : String(err) });
+      log.warn("the team's bank or observation strategy did not reach Hindsight", { companyId, solutionKey: solution.key, teamId, functionSlug, error: err instanceof Error ? err.message : String(err) });
     }
   }
 
@@ -939,7 +943,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         if (err instanceof ConflictError) throw new ConflictError(`${err.message}. Nothing was created.`, err.details);
         throw err;
       }
-      await setTeamObservations(companyId, solution, installed.businessFunctionSlug);
+      await setTeamObservations(companyId, solution, installed.teamId, installed.businessFunctionSlug);
       // After the strategy, so the model reads the team's observations. A failure is logged inside and the install stands.
       if (deps.memory) await deps.memory.createWhatWorks(companyId, installed.businessFunctionId);
       return installed;

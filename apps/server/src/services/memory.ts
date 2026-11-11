@@ -1,4 +1,4 @@
-import { businessFunctions, newId, taskActivity, tasks, type Database, type Executor } from "@hindsight-os/db";
+import { businessFunctions, newId, routineRuns, taskActivity, tasks, teams, type Database, type Executor } from "@hindsight-os/db";
 import { HindsightError, type MentalModel, type MentalModelInput, type RetainItem } from "@hindsight-os/hindsight-client";
 import { CHARTER_DOCUMENT, ORGANIZATION_MISSION_DOCUMENT, PLAN_DOCUMENT, deriveAgentScope, type Lookback, type LookbackRecord } from "@hindsight-os/shared";
 import { and, desc, eq } from "drizzle-orm";
@@ -12,12 +12,13 @@ import { agentRanOnTask } from "../repos/runs";
 import { findTask, type TaskRow } from "../repos/tasks";
 import { findUserById } from "../repos/users";
 import { findWorkProduct } from "../repos/work-products";
-import type { OrganizationBanks } from "../slots/banks";
+import type { OrganizationBank, OrganizationBanks } from "../slots/banks";
 import { identityFieldOf } from "./deliverable-fields";
+import { createTeamBanks } from "./team-banks";
 
 export interface MemoryServiceDeps {
   db: Database;
-  /** Task 7.1: the MEMORY slot gives each organization its client and bank. */
+  /** Task 7.1: the MEMORY slot gives each team its client and bank. */
   banks: OrganizationBanks;
   log: Logger;
 }
@@ -32,6 +33,8 @@ export type EventKind = "feedback" | "answer" | "verdict" | "review" | "publishe
 /** One event, ready to retain. `retainEvent` adds `kind:<kind>`. */
 export interface EventInput {
   company: CompanyRow;
+  /** Part A: the team whose bank keeps the event. An event with no team is not retained. */
+  teamId: string | null;
   /** Stable: a second retain with the same id replaces the first. */
   documentId: string;
   kind: EventKind;
@@ -126,6 +129,7 @@ const cut = (text: string, max = BODY_IN_MEMORY) => (text.length > max ? `${text
  */
 export function createMemoryService(deps: MemoryServiceDeps) {
   const { db, banks, log } = deps;
+  const teamBanks = createTeamBanks({ db, banks, log });
 
   async function scopeFor(companyId: string, agentId: string) {
     const chart = (await listAgents(db, companyId)).map((a) => ({ id: a.id, slug: a.slug, reportsToAgentId: a.reportsToAgentId, status: toApiStatus(a.status) }));
@@ -133,8 +137,45 @@ export function createMemoryService(deps: MemoryServiceDeps) {
   }
   const errorOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
-  /** The one retain path. Never throws. */
+  /**
+   * Part A: the team of an agent. Its own team, else the team of its function, else the team it leads.
+   * Null for an agent on no team.
+   */
+  async function teamOfAgent(companyId: string, agent: AgentRow | null): Promise<string | null> {
+    if (!agent) return null;
+    if (agent.teamId) return agent.teamId;
+    if (agent.businessFunctionId) {
+      const fn = await findFunction(db, companyId, agent.businessFunctionId);
+      if (fn) return fn.teamId;
+    }
+    const [led] = await db.select({ id: teams.id }).from(teams).where(and(eq(teams.companyId, companyId), eq(teams.leadAgentId, agent.id))).limit(1);
+    return led?.id ?? null;
+  }
+
+  /** Part A: the team of a function, or null when the organization has no such function. */
+  async function teamOfFunction(companyId: string, functionId: string | null): Promise<string | null> {
+    if (!functionId) return null;
+    return (await findFunction(db, companyId, functionId))?.teamId ?? null;
+  }
+
+  /** Part A: the team of a task's event. The team of the task's function, else the team of the agent. */
+  async function teamOfTask(companyId: string, task: TaskRow, agent: AgentRow | null): Promise<string | null> {
+    return (await teamOfFunction(companyId, task.businessFunctionId)) ?? (await teamOfAgent(companyId, agent));
+  }
+
+  /** The bank of the team. A team with no bank yet gets one now. Throws on a Hindsight failure. */
+  async function bankOf(company: CompanyRow, teamId: string): Promise<OrganizationBank> {
+    const target = await teamBanks.ofTeamId(company, teamId);
+    if (!target) throw new NotFoundError("Team not found", { companyId: company.id, teamId });
+    return target;
+  }
+
+  /** The one retain path. Never throws. Part A: the event goes into the bank of its team. */
   async function retainEvent(input: EventInput): Promise<void> {
+    if (!input.teamId) {
+      log.debug("an event with no team is not retained", { companyId: input.company.id, documentId: input.documentId, kind: input.kind });
+      return;
+    }
     const kindTag = `kind:${input.kind}`;
     const tags = [...new Set([...input.tags.filter((t) => !t.startsWith("kind:")), kindTag])];
     const scopes = input.scopes ?? input.tags.filter((t) => !t.startsWith("kind:") && !t.startsWith("task:")).map((t) => [t]);
@@ -148,7 +189,7 @@ export function createMemoryService(deps: MemoryServiceDeps) {
       ...(input.timestamp ? { timestamp: input.timestamp } : {}),
     };
     try {
-      const target = await banks.for(input.company);
+      const target = await bankOf(input.company, input.teamId);
       await target.hindsight.retain(target.bankId, [item]);
     } catch (err) {
       log.warn("retain event failed", { companyId: input.company.id, documentId: input.documentId, kind: input.kind, error: errorOf(err) });
@@ -189,16 +230,15 @@ export function createMemoryService(deps: MemoryServiceDeps) {
   const isNotFound = (err: unknown) => err instanceof HindsightError && err.status === 404;
 
   /** Creates the model when the bank has none with this id. True when this call created it. Throws on a Hindsight failure. */
-  async function ensureModel(company: CompanyRow, input: MentalModelInput & { id: string }): Promise<boolean> {
+  async function ensureModel(company: CompanyRow, teamId: string, input: MentalModelInput & { id: string }): Promise<boolean> {
+    const target = await bankOf(company, teamId);
     try {
-      const target = await banks.for(company);
       await target.hindsight.getMentalModel(target.bankId, input.id);
       return false;
     } catch (err) {
       if (!isNotFound(err)) throw err;
     }
     try {
-      const target = await banks.for(company);
       await target.hindsight.createMentalModel(target.bankId, input);
     } catch (err) {
       // Another caller created the model between the read and the create. The model exists.
@@ -209,12 +249,14 @@ export function createMemoryService(deps: MemoryServiceDeps) {
   }
 
   /**
-   * The model, or null when the bank has none with this id. Throws on any other Hindsight failure.
+   * The model, or null when the team's bank has none with this id. Throws on any other Hindsight failure.
    * `timeoutMs` replaces the client's request timeout. A run's prompt uses it, so a slow Hindsight cannot hold the run.
+   * A team with no bank holds no model, so this makes no bank.
    */
-  async function modelOrNull(company: CompanyRow, id: string, timeoutMs?: number): Promise<MentalModel | null> {
+  async function modelOrNull(company: CompanyRow, teamId: string, id: string, timeoutMs?: number): Promise<MentalModel | null> {
     try {
-      const target = await banks.for(company);
+      const target = await teamBanks.existing(company, teamId);
+      if (!target) return null;
       return await target.hindsight.getMentalModel(target.bankId, id, timeoutMs === undefined ? {} : { timeoutMs });
     } catch (err) {
       if (isNotFound(err)) return null;
@@ -243,14 +285,24 @@ export function createMemoryService(deps: MemoryServiceDeps) {
    * The entity is a tag too. A mental model reads only the memories that carry all its tags, so the model
    * "What we know about <value>" needs the tag. A person's words carry `person:<user id>` for the person's model.
    * Neither is a scope: consolidation runs per team and per agent, never per entity or per person.
+   *
+   * Part A: a task that a routine run wrote carries `routine:<routine id>`. It is a tag, so a read can filter on it.
+   * It is not a scope, so each routine adds no consolidation pass.
    */
   async function taskTags(company: CompanyRow, task: TaskRow, agentId: string | null, personId: string | null = null) {
     const agentTags = agentId ? (await scopeFor(company.id, agentId)).readTags : ["company"];
     const team = await teamTagOf(db, company.id, task.businessFunctionId);
     const scopeTags = [...new Set([...agentTags, ...team])];
     const entities = await entityOf(company.id, task);
+    const routine = await routineTagOf(company.id, task.id);
     const person = personId ? [`person:${personId}`] : [];
-    return { tags: [...scopeTags, `task:${task.identifier}`, ...entities, ...person], scopes: scopeTags.map((t) => [t]), entities };
+    return { tags: [...scopeTags, `task:${task.identifier}`, ...routine, ...entities, ...person], scopes: scopeTags.map((t) => [t]), entities };
+  }
+
+  /** Part A: `routine:<routine id>` for a task that a routine run wrote. Empty for any other task. */
+  async function routineTagOf(companyId: string, taskId: string): Promise<string[]> {
+    const [row] = await db.select({ routineId: routineRuns.routineId }).from(routineRuns).where(and(eq(routineRuns.companyId, companyId), eq(routineRuns.taskId, taskId))).limit(1);
+    return row ? [`routine:${row.routineId}`] : [];
   }
 
   async function retainTaskEvent(input: TaskEventInput): Promise<void> {
@@ -261,7 +313,8 @@ export function createMemoryService(deps: MemoryServiceDeps) {
       const agentId = input.agentId === undefined ? assignee : input.agentId;
       const agent = agentId ? await findAgent(db, company.id, agentId) : null;
       const { tags, scopes, entities } = await taskTags(company, task, agent?.id ?? null, input.personId ?? null);
-      await retainEvent({ company, documentId: input.documentId, kind: input.kind, content: input.content, context: input.context, tags, scopes, entities, timestamp: input.timestamp });
+      const teamId = await teamOfTask(company.id, task, agent);
+      await retainEvent({ company, teamId, documentId: input.documentId, kind: input.kind, content: input.content, context: input.context, tags, scopes, entities, timestamp: input.timestamp });
     } catch (err) {
       log.warn("retain event skipped", { companyId: input.companyId, taskId: input.taskId, documentId: input.documentId, error: errorOf(err) });
     }
@@ -282,7 +335,9 @@ export function createMemoryService(deps: MemoryServiceDeps) {
       const identity = await identityOf(companyId, task);
       const person = personId ?? (await deciderOf(companyId, task.businessFunctionId));
       const ids = [whatWorksModelId(task.businessFunctionId), ...(identity ? [entityModelId(task.businessFunctionId, identity.value)] : []), ...(person ? [personModelId(person)] : [])];
-      const target = await banks.for(company);
+      const teamId = await teamOfFunction(companyId, task.businessFunctionId);
+      const target = teamId ? await teamBanks.existing(company, teamId) : null;
+      if (!target) return;
       await Promise.all(
         ids.map(async (id) => {
           try {
@@ -310,7 +365,7 @@ export function createMemoryService(deps: MemoryServiceDeps) {
       try {
         const [company, fn] = await Promise.all([findCompanyById(db, companyId), findFunction(db, companyId, functionId)]);
         if (!company || !fn) return;
-        await ensureModel(company, { id: whatWorksModelId(fn.id), name: "What works", sourceQuery: WHAT_WORKS_QUERY, tags: [`fn:${fn.slug}`], maxTokens: MODEL_TOKENS, trigger: { refreshAfterConsolidation: true } });
+        await ensureModel(company, fn.teamId, { id: whatWorksModelId(fn.id), name: "What works", sourceQuery: WHAT_WORKS_QUERY, tags: [`fn:${fn.slug}`], maxTokens: MODEL_TOKENS, trigger: { refreshAfterConsolidation: true } });
       } catch (err) {
         log.warn("the model What works was not created", { companyId, functionId, error: errorOf(err) });
       }
@@ -329,7 +384,7 @@ export function createMemoryService(deps: MemoryServiceDeps) {
       try {
         const [company, identity, fn] = await Promise.all([findCompanyById(db, companyId), identityOfWork(companyId, work), findFunction(db, companyId, work.functionId)]);
         if (!company || !identity || !fn) return;
-        await ensureModel(company, {
+        await ensureModel(company, fn.teamId, {
           id: entityModelId(fn.id, identity.value),
           name: `What we know about ${identity.value}`,
           sourceQuery: entityQuery(identity.value),
@@ -346,14 +401,18 @@ export function createMemoryService(deps: MemoryServiceDeps) {
      * Part 5, Task 5.5: the first verdict of a person creates "What <person> sends back, and why", `person-<user id>`.
      *
      * The tag is `person:<user id>`. The person's verdicts, comments and answers carry it. A Hindsight failure is
-     * logged and never fails the verdict.
+     * logged and never fails the verdict. Part A: the model is in the bank of the task's team, so there is one model
+     * for each person and team.
      */
-    async createPersonModel(companyId: string, userId: string): Promise<void> {
+    async createPersonModel(companyId: string, userId: string, taskId: string): Promise<void> {
       try {
-        const [company, user] = await Promise.all([findCompanyById(db, companyId), findUserById(db, userId)]);
-        if (!company || !user) return;
+        const [company, user, task] = await Promise.all([findCompanyById(db, companyId), findUserById(db, userId), findTask(db, companyId, taskId)]);
+        if (!company || !user || !task) return;
+        const assignee = task.assigneeKind === "agent" && task.assigneeId ? await findAgent(db, companyId, task.assigneeId) : null;
+        const teamId = await teamOfTask(companyId, task, assignee);
+        if (!teamId) return;
         const name = user.displayName.trim() || "The person";
-        await ensureModel(company, { id: personModelId(user.id), name: `What ${name} sends back, and why`, sourceQuery: personQuery(name), tags: [`person:${user.id}`], maxTokens: MODEL_TOKENS, trigger: { refreshAfterConsolidation: true } });
+        await ensureModel(company, teamId, { id: personModelId(user.id), name: `What ${name} sends back, and why`, sourceQuery: personQuery(name), tags: [`person:${user.id}`], maxTokens: MODEL_TOKENS, trigger: { refreshAfterConsolidation: true } });
       } catch (err) {
         log.warn("the person's model was not created", { companyId, userId, error: errorOf(err) });
       }
@@ -368,6 +427,9 @@ export function createMemoryService(deps: MemoryServiceDeps) {
      */
     async learnedForRun(input: { company: CompanyRow; functionId: string; task: TaskRow | null }): Promise<LearnedBlock[]> {
       const ids: string[] = [whatWorksModelId(input.functionId)];
+      // Part A: the models are in the bank of the function's team.
+      const teamId = await teamOfFunction(input.company.id, input.functionId).catch(() => null);
+      if (!teamId) return [];
       try {
         const identity = input.task ? await identityOf(input.company.id, input.task) : null;
         if (identity) ids.push(entityModelId(input.functionId, identity.value));
@@ -379,7 +441,7 @@ export function createMemoryService(deps: MemoryServiceDeps) {
       // The reads run together, each with its own short timeout. A slow Hindsight delays a run by one timeout at most.
       const read = async (id: string): Promise<LearnedBlock | null> => {
         try {
-          const model = await modelOrNull(input.company, id, MODEL_READ_TIMEOUT_MS);
+          const model = await modelOrNull(input.company, teamId, id, MODEL_READ_TIMEOUT_MS);
           if (!model) {
             log.info("a model is left out of the prompt: the bank has none", { companyId: input.company.id, modelId: id });
             return null;
@@ -407,10 +469,11 @@ export function createMemoryService(deps: MemoryServiceDeps) {
       if (!fn) throw new NotFoundError("Business function not found", { businessFunctionId: functionId });
       const whatWorks = whatWorksModelId(fn.id);
       const entityPrefix = `entity-${idPart(fn.id)}-`;
-      const target = await banks.for(company);
+      const target = await teamBanks.existing(company, fn.teamId);
+      if (!target) return [];
       const ofTeam = await target.hindsight.listMentalModels(target.bankId, { tags: [`fn:${fn.slug}`] });
       const entities = ofTeam.filter((m) => m.id.startsWith(entityPrefix)).sort((a, b) => a.name.localeCompare(b.name));
-      const person = await modelOrNull(company, personModelId(userId));
+      const person = await modelOrNull(company, fn.teamId, personModelId(userId));
       const ordered = [...ofTeam.filter((m) => m.id === whatWorks), ...entities, ...(person ? [person] : [])];
       return ordered.map((m) => ({ id: m.id, name: m.name, content: m.content ?? "", lastRefreshedAt: m.lastRefreshedAt }));
     },
@@ -427,12 +490,12 @@ export function createMemoryService(deps: MemoryServiceDeps) {
       if (!company) throw new NotFoundError("Company not found", { companyId });
       if (!fn) throw new NotFoundError("Business function not found", { businessFunctionId: input.businessFunctionId });
       const allowed = input.modelId === whatWorksModelId(fn.id) || input.modelId.startsWith(`entity-${idPart(fn.id)}-`) || input.modelId === personModelId(userId);
-      const model = allowed ? await modelOrNull(company, input.modelId) : null;
+      const model = allowed ? await modelOrNull(company, fn.teamId, input.modelId) : null;
       if (!model) throw new NotFoundError("Model not found", { modelId: input.modelId });
       const documentId = `correction:${newId()}`;
       const team = `fn:${fn.slug}`;
       const tags = [...new Set([team, ...model.tags.filter((t) => !t.startsWith("kind:")), `person:${userId}`, "kind:correction"])];
-      const target = await banks.for(company);
+      const target = await bankOf(company, fn.teamId);
       await target.hindsight.retain(target.bankId, [{ content: input.text.trim(), tags, scopes: [[team]], context: `a person's correction of ${JSON.stringify(model.name)}`, documentId }]);
       await target.hindsight.refreshMentalModel(target.bankId, model.id);
       return { documentId, modelId: model.id };
@@ -440,12 +503,15 @@ export function createMemoryService(deps: MemoryServiceDeps) {
 
     refreshModelsOf,
 
+    /** Part A: the recall reads the bank of the task's team, else the bank of the agent's team. With no team, it reads nothing. */
     async recallForRun(input: { company: CompanyRow; agent: AgentRow; task: TaskRow | null }): Promise<string[]> {
       const scope = await scopeFor(input.company.id, input.agent.id);
       const groups = [{ tags: scope.readTags, match: "any_strict" as const }];
       const query = [input.task?.title, input.task?.description.slice(0, 500)].filter(Boolean).join("\n");
       if (!query) return [];
-      const target = await banks.for(input.company);
+      const teamId = input.task ? await teamOfTask(input.company.id, input.task, input.agent) : await teamOfAgent(input.company.id, input.agent);
+      const target = teamId ? await teamBanks.existing(input.company, teamId) : null;
+      if (!target) return [];
       const hits = await target.hindsight.recall(target.bankId, { query, tagGroups: groups, maxTokens: 1500 });
       return hits.map((h) => h.text);
     },
@@ -505,7 +571,8 @@ export function createMemoryService(deps: MemoryServiceDeps) {
         const team = await teamTagOf(db, companyId, workProduct.businessFunctionId);
         const identity = await identityOfWork(companyId, workProduct);
         const entities = identity ? [identity.tag] : [];
-        await retainEvent({ company, ...event, tags: ["company", ...team, ...entities], scopes: [["company"], ...team.map((tag) => [tag])], entities, timestamp: workProduct.sentOutAt.toISOString() });
+        const teamId = await teamOfFunction(companyId, workProduct.businessFunctionId);
+        await retainEvent({ company, teamId, ...event, tags: ["company", ...team, ...entities], scopes: [["company"], ...team.map((tag) => [tag])], entities, timestamp: workProduct.sentOutAt.toISOString() });
       } catch (err) {
         log.warn("retain published skipped", { companyId, ...ref, error: errorOf(err) });
       }
@@ -515,28 +582,48 @@ export function createMemoryService(deps: MemoryServiceDeps) {
      * A plan, the organization's mission or a charter changed: `change:<document id>:r<revision>`, with the reason.
      *
      * Revision 1 is the text the install wrote, so it is not a change. Any other document is not a change either.
+     * Part A: a plan change goes to its team's bank, and the bank takes the plan's new purpose. A charter change goes
+     * to the agent's team bank. A change of the organization's mission goes to every team bank, so each team keeps
+     * the reason.
      */
     async retainChange(doc: DocumentRow, revision: RevisionRow): Promise<void> {
       try {
-        if (revision.revisionNumber <= 1) return;
-        const mission = (doc.key === PLAN_DOCUMENT.key && doc.ownerKind === "pipeline") || (doc.key === ORGANIZATION_MISSION_DOCUMENT.key && doc.ownerKind === "company");
+        const plan = doc.key === PLAN_DOCUMENT.key && doc.ownerKind === "pipeline";
+        const organization = doc.key === ORGANIZATION_MISSION_DOCUMENT.key && doc.ownerKind === "company";
         const charter = doc.key === CHARTER_DOCUMENT.key && doc.ownerKind === "agent";
-        if (!mission && !charter) return;
+        if (!plan && !organization && !charter) return;
         const company = await findCompanyById(db, doc.companyId);
         if (!company) return;
         let tags = ["company"];
-        if (doc.ownerKind === "pipeline") {
-          const fns = await db.select({ slug: businessFunctions.slug }).from(businessFunctions).where(and(eq(businessFunctions.companyId, doc.companyId), eq(businessFunctions.pipelineId, doc.ownerId)));
+        let teamIds: string[] = [];
+        if (plan) {
+          const fns = await db.select({ slug: businessFunctions.slug, teamId: businessFunctions.teamId }).from(businessFunctions).where(and(eq(businessFunctions.companyId, doc.companyId), eq(businessFunctions.pipelineId, doc.ownerId)));
           tags = [...tags, ...fns.map((fn) => `fn:${fn.slug}`)];
-        } else if (doc.ownerKind === "agent") {
+          teamIds = [...new Set(fns.map((fn) => fn.teamId))];
+          for (const teamId of teamIds) {
+            try {
+              await teamBanks.syncMission(company, teamId);
+            } catch (err) {
+              log.warn("the team bank did not take the plan's purpose", { companyId: doc.companyId, teamId, error: errorOf(err) });
+            }
+          }
+        } else if (organization) {
+          teamIds = (await teamBanks.teamsOf(company)).map((team) => team.id);
+        } else {
           const agent = await findAgent(db, doc.companyId, doc.ownerId);
           if (!agent) return;
-          const fns = agent.teamId ? await db.select({ slug: businessFunctions.slug }).from(businessFunctions).where(and(eq(businessFunctions.companyId, doc.companyId), eq(businessFunctions.teamId, agent.teamId))) : [];
+          const teamId = await teamOfAgent(doc.companyId, agent);
+          const fns = teamId ? await db.select({ slug: businessFunctions.slug }).from(businessFunctions).where(and(eq(businessFunctions.companyId, doc.companyId), eq(businessFunctions.teamId, teamId))) : [];
           tags = [...new Set([...(await scopeFor(doc.companyId, agent.id)).readTags, ...fns.map((fn) => `fn:${fn.slug}`)])];
+          teamIds = teamId ? [teamId] : [];
         }
+        if (revision.revisionNumber <= 1) return;
+        if (teamIds.length === 0) log.debug("a change with no team is not retained", { companyId: doc.companyId, documentId: doc.id });
         const reason = revision.summary?.trim() ? revision.summary.trim() : "No reason was given.";
         const content = [`${doc.title} changed (revision ${revision.revisionNumber}).`, `Reason: ${reason}`, "", cut(revision.body)].join("\n");
-        await retainEvent({ company, documentId: `change:${doc.id}:r${revision.revisionNumber}`, kind: "change", content, context: `${doc.title} revision ${revision.revisionNumber}`, tags, timestamp: revision.createdAt.toISOString() });
+        for (const teamId of teamIds) {
+          await retainEvent({ company, teamId, documentId: `change:${doc.id}:r${revision.revisionNumber}`, kind: "change", content, context: `${doc.title} revision ${revision.revisionNumber}`, tags, timestamp: revision.createdAt.toISOString() });
+        }
       } catch (err) {
         log.warn("retain change skipped", { companyId: doc.companyId, documentId: doc.id, error: errorOf(err) });
       }
@@ -573,9 +660,12 @@ export function createMemoryService(deps: MemoryServiceDeps) {
         const scopeTags = [...new Set([...supervisorScope.readTags, ...(subjectScope?.readTags ?? []), ...team])];
         const entities = input.task ? await entityOf(input.company.id, input.task) : [];
         const tags = [...scopeTags, ...(input.task ? [`task:${input.task.identifier}`] : []), ...entities];
+        // Part A: the team of the task, else the team of the agent the finding is about, else the supervisor's team.
+        const teamId = (input.task ? await teamOfTask(input.company.id, input.task, input.subject) : null) ?? (await teamOfAgent(input.company.id, input.subject)) ?? (await teamOfAgent(input.company.id, input.supervisor));
         const trailer = [`task=${input.task?.identifier ?? "-"}`, `agent=${input.subject?.slug ?? "-"}`, `cause=${input.finding.cause ?? "-"}`, `severity=${input.finding.severity}`, `resolution=${input.finding.resolution ?? "-"}`, `at=${input.finding.createdAt.toISOString()}`].join(" | ");
         await retainEvent({
           company: input.company,
+          teamId,
           documentId: `finding:${input.finding.id}`,
           kind: "supervisor",
           content: `${input.finding.summary}\nsupervisor | ${trailer}`,
@@ -593,7 +683,10 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     async recallForSupervision(input: { company: CompanyRow; supervisor: AgentRow; stalls: Array<{ taskIdentifier: string; cause: string }> }): Promise<string[]> {
       const scope = await scopeFor(input.company.id, input.supervisor.id);
       const query = ["what the supervisor found and fixed before", ...input.stalls.map((s) => `${s.taskIdentifier} ${s.cause}`)].join("\n");
-      const target = await banks.for(input.company);
+      // Part A: the supervisor reads the bank of its own team. A supervisor on no team reads nothing.
+      const teamId = await teamOfAgent(input.company.id, input.supervisor);
+      const target = teamId ? await teamBanks.existing(input.company, teamId) : null;
+      if (!target) return [];
       const hits = await target.hindsight.recall(target.bankId, { query, tagGroups: [{ tags: ["kind:supervisor"], match: "all_strict" }, { tags: scope.readTags, match: "any_strict" }], maxTokens: 1500 });
       return hits.map((h) => h.text);
     },

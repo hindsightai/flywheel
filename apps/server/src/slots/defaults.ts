@@ -26,9 +26,9 @@ export const defaultUsage: UsageSlot = {
   afterRun: async () => undefined,
 };
 
-/** MEMORY in open source: the configured Hindsight server and key, and the organization's own bank. */
+/** MEMORY in open source: the configured Hindsight server and key, and the team's own bank. */
 export function defaultMemory(url: string, apiKey: string | undefined): MemorySlot {
-  return { forOrganization: async (organization) => ({ url, apiKey, bankId: organization.hindsightBankId ?? bankIdFor(organization.slug) }) };
+  return { forOrganization: async (organization, team) => ({ url, apiKey, bankId: team.hindsightBankId ?? bankIdFor(organization.slug, team.slug) }) };
 }
 
 /** HTTP in open source: no routes. */

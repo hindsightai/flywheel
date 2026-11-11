@@ -3,6 +3,7 @@ import { accessRequests, agents, agentWakeupRequests, businessFunctions, deliver
 import { SOLUTIONS, STANDARD_GUARDRAILS, startingPlan } from "@hindsight-os/shared";
 import { createCompany, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
+import { purposeOfPlan } from "../services/team-banks";
 import { openThePlan } from "../test/open-the-plan";
 import { isConnectRequest, setupRequestsOf } from "../test/setup-requests";
 
@@ -147,62 +148,78 @@ describe("POST .../solutions/{key}/instantiate", () => {
   });
 });
 
-/** Part 5, Task 5.4: the organization's bank learns each team's work under that team's own instruction. */
-describe("the team's observation strategy", () => {
-  const bank = "hos-acme";
-  const strategies = async () => (await ctx.hindsight.getBankConfig(bank)).observationStrategies;
+/** Part A: the bank of the team an install made or joined. */
+const bankOf = (installed: { teamSlug: string }) => `hos-acme-${installed.teamSlug}`;
 
-  it("an install adds the team's strategy, scoped to fn:<function slug>, from the entry's memory", async () => {
-    const { res } = await instantiate({ name: "Battlecards" }, companyId, "watch-competitors");
+/** Part 5, Task 5.4 and Part A: each team's bank learns the team's work under the team's own instruction. */
+describe("the team's observation strategy", () => {
+  const strategies = async (bank: string) => (await ctx.hindsight.getBankConfig(bank)).observationStrategies;
+
+  it("an install makes the team's bank and adds the team's strategy, scoped to fn:<function slug>, from the entry's memory", async () => {
+    const { res, body } = await instantiate({ name: "Battlecards" }, companyId, "watch-competitors");
     expect(res.status).toBe(201);
-    expect(await strategies()).toEqual([{ scopes: [["fn:battlecards"]], mission: SOLUTIONS["watch-competitors"]!.memory!.observations }]);
+    expect(await strategies(bankOf(body))).toEqual([{ scopes: [["fn:battlecards"]], mission: SOLUTIONS["watch-competitors"]!.memory!.observations }]);
+    expect((await ctx.hindsight.getBankConfig(bankOf(body))).retainMission).toContain("Keep each decision");
   });
 
-  it("a second team's install leaves the first team's strategy as it was", async () => {
-    await instantiate({ name: "Battlecards" }, companyId, "watch-competitors");
-    const first = await strategies();
-    await instantiate({ name: "Channel" }, companyId, "run-a-youtube-channel");
-    const both = await strategies();
-    expect(both).toHaveLength(2);
-    expect(both[0]).toEqual(first[0]);
-    expect(both[1]).toEqual({ scopes: [["fn:channel"]], mission: SOLUTIONS["run-a-youtube-channel"]!.memory!.observations });
-    // The retain mission the organization set is untouched too.
-    expect((await ctx.hindsight.getBankConfig(bank)).retainMission).toContain("Keep each decision");
+  it("the team bank's reflect mission is the purpose in the team's plan", async () => {
+    const { body } = await instantiate({ name: "Battlecards" }, companyId, "watch-competitors");
+    const fn = await ctx.db.query.businessFunctions.findFirst({ where: (t, { eq: is }) => is(t.id, body.businessFunctionId) });
+    const plan = (await ctx.services.documents.list(companyId, "pipeline", fn!.pipelineId!)).find((doc) => doc.key === "plan")!;
+    const body1 = (await ctx.services.documents.get(companyId, plan.id)).currentRevision.body;
+    const purpose = purposeOfPlan(body1);
+    expect(purpose.length).toBeGreaterThan(0);
+    expect(ctx.hindsight.banks.get(bankOf(body))?.reflectMission).toBe(purpose);
+    // A plan revision gives the bank the new purpose.
+    const revised = body1.replace(purpose, "Win every deal against the two largest rivals.");
+    await ctx.services.documents.revise(companyId, plan.id, { body: revised, summary: "The person narrowed the purpose." }, { kind: "user", id: ctx.operator.id });
+    const deadline = Date.now() + 2000;
+    while (ctx.hindsight.banks.get(bankOf(body))?.reflectMission !== "Win every deal against the two largest rivals." && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
+    expect(ctx.hindsight.banks.get(bankOf(body))?.reflectMission).toBe("Win every deal against the two largest rivals.");
+  });
+
+  it("a second team's install goes into its own bank, and leaves the first team's strategy as it was", async () => {
+    const one = (await instantiate({ name: "Battlecards" }, companyId, "watch-competitors")).body;
+    const first = await strategies(bankOf(one));
+    const two = (await instantiate({ name: "Channel" }, companyId, "run-a-youtube-channel")).body;
+    expect(bankOf(two)).not.toBe(bankOf(one));
+    expect(await strategies(bankOf(one))).toEqual(first);
+    expect(await strategies(bankOf(two))).toEqual([{ scopes: [["fn:channel"]], mission: SOLUTIONS["run-a-youtube-channel"]!.memory!.observations }]);
   });
 
   it("a Hindsight failure is logged, and the install stands", async () => {
     ctx.hindsight.setUnreachable("timeout");
+    let installed: { teamSlug: string };
     try {
-      const { res } = await instantiate({ name: "Battlecards" }, companyId, "watch-competitors");
+      const { res, body } = await instantiate({ name: "Battlecards" }, companyId, "watch-competitors");
       expect(res.status).toBe(201);
+      installed = body;
     } finally {
       ctx.hindsight.setUnreachable(null);
     }
     const functions = await (await ctx.request("GET", `/api/v1/companies/${companyId}/business-functions`)).json();
     expect(functions.items.map((fn: { slug: string }) => fn.slug)).toEqual(["battlecards"]);
-    expect(await strategies()).toEqual([]);
+    expect(ctx.hindsight.banks.has(bankOf(installed!))).toBe(false);
   });
 });
 
 /** Part 5, Task 5.5: an install creates the team's model "What works". */
 describe("the team's model What works", () => {
-  const bank = "hos-acme";
-
   it("an install creates What works with the tag fn:<function slug>, refreshed after consolidation", async () => {
     const { res, body } = await instantiate({ name: "Battlecards" }, companyId, "watch-competitors");
     expect(res.status).toBe(201);
-    const model = ctx.hindsight.banks.get(bank)?.models.get(`what-works-${body.businessFunctionId}`);
+    const model = ctx.hindsight.banks.get(bankOf(body))?.models.get(`what-works-${body.businessFunctionId}`);
     expect(model).toMatchObject({ name: "What works", tags: ["fn:battlecards"], maxTokens: 1500, trigger: { refreshAfterConsolidation: true } });
     expect(model?.sourceQuery).toContain("look-backs");
     expect(model?.sourceQuery).toContain("number of events");
   });
 
-  it("a second team gets its own model, and the first team's stays", async () => {
+  it("a second team gets its own model in its own bank, and the first team's stays", async () => {
     const first = (await instantiate({ name: "Battlecards" }, companyId, "watch-competitors")).body;
     const second = (await instantiate({ name: "Channel" }, companyId, "run-a-youtube-channel")).body;
-    const models = ctx.hindsight.banks.get(bank)!.models;
-    expect(models.get(`what-works-${first.businessFunctionId}`)?.tags).toEqual(["fn:battlecards"]);
-    expect(models.get(`what-works-${second.businessFunctionId}`)?.tags).toEqual(["fn:channel"]);
+    expect(ctx.hindsight.banks.get(bankOf(first))!.models.get(`what-works-${first.businessFunctionId}`)?.tags).toEqual(["fn:battlecards"]);
+    expect(ctx.hindsight.banks.get(bankOf(second))!.models.get(`what-works-${second.businessFunctionId}`)?.tags).toEqual(["fn:channel"]);
+    expect(ctx.hindsight.banks.get(bankOf(first))!.models.has(`what-works-${second.businessFunctionId}`)).toBe(false);
   });
 
   it("a Hindsight failure keeps the install, and no model is made", async () => {
@@ -213,7 +230,7 @@ describe("the team's model What works", () => {
     } finally {
       ctx.hindsight.setUnreachable(null);
     }
-    expect(ctx.hindsight.banks.get(bank)?.models.size ?? 0).toBe(0);
+    expect([...ctx.hindsight.banks.values()].every((b) => b.models.size === 0)).toBe(true);
   });
 });
 

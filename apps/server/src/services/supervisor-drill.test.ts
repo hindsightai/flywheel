@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { asAgent, createCompany, createTask, hireAgent, wakesFor } from "../test/fixtures";
+import { asAgent, createCompany, createTask, createTeam, hireAgent, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 /**
@@ -22,6 +22,8 @@ async function scene(slug = "acme") {
   const c = (await createCompany(ctx, { name: slug, slug })) as { id: string };
   const supervisor = (await hireAgent(ctx, c.id, { role: "supervisor" })) as Hired;
   const writer = (await hireAgent(ctx, c.id, { role: "engineer", name: "Writer" })) as Hired;
+  // Part A: memory is kept in the bank of a team, so the two agents work in one.
+  await createTeam(ctx, c.id, { name: "Operations", slug: "operations", agentIds: [supervisor.id, writer.id] });
   const task = (await createTask(ctx, c.id, { title: "Renew the domain", description: "Go to the registrar.", assignee: { kind: "agent", id: writer.id } })) as { id: string; identifier: string };
   return { companyId: c.id, supervisor, writer, task };
 }
@@ -91,7 +93,7 @@ describe("the stall drill", () => {
     const monitor = await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}/monitor`)).json();
     expect(monitor, JSON.stringify(monitor)).toMatchObject({ lastCheckedBy: "supervisor" });
     expect(monitor.attempt).toBeGreaterThanOrEqual(2);
-    expect(ctx.hindsight.retained("hos-acme").some((i) => i.tags.includes("kind:supervisor"))).toBe(true);
+    expect(ctx.hindsight.retained("hos-acme-operations").some((i) => i.tags.includes("kind:supervisor"))).toBe(true);
     // The inbox never reads two rows for one task.
     const inbox = await (await ctx.request("GET", `/api/v1/companies/${companyId}/inbox`)).json();
     expect(inbox.items.filter((i: { task: { id: string } }) => i.task.id === task.id).length).toBeLessThanOrEqual(1);

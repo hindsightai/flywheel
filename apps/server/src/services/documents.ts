@@ -34,11 +34,9 @@ export interface DocumentServiceDeps {
   db: Database;
   log: Logger;
   /**
-   * Runs after a change of the organization's mission commits. The app gives it the bank resync, so the
-   * bank's reflect mission follows the document.
+   * Part 5: a mission, plan or charter revision goes to memory after the commit, with its reason. Part A: a plan
+   * revision also gives the team bank its new purpose.
    */
-  onOrganizationMission?: ((companyId: string) => Promise<void>) | undefined;
-  /** Part 5: a mission, plan or charter revision goes to memory after the commit, with its reason. */
   memory?: Pick<MemoryService, "retainChange"> | undefined;
 }
 
@@ -123,22 +121,12 @@ export function createDocumentService(deps: DocumentServiceDeps) {
 
   /**
    * The mission column follows the organization's mission document, in the same transaction.
-   * The bank's reflect mission and older readers read the column.
+   * Older readers read the column.
    */
   async function keepMissionInStep(tx: Executor, doc: repo.DocumentRow, body: string): Promise<void> {
     if (isOrganizationMission(doc)) await updateCompany(tx, doc.companyId, { mission: body.slice(0, MISSION_MAX_CHARS) });
     // Task 2.8: the charter column follows the agent's charter document the same way.
     await keepCharterInStep(tx, doc, body);
-  }
-
-  /** After the commit, the bank follows. A Hindsight failure does not undo the document. The next change tries again. */
-  async function afterMissionChange(doc: repo.DocumentRow): Promise<void> {
-    if (!isOrganizationMission(doc) || !deps.onOrganizationMission) return;
-    try {
-      await deps.onOrganizationMission(doc.companyId);
-    } catch (err) {
-      log.warn("the bank's reflect mission did not follow the organization's mission", { companyId: doc.companyId, error: err instanceof Error ? err.message : String(err) });
-    }
   }
 
   /** After the commit: the document's current revision goes to memory when it changes a mission or a charter. */
@@ -284,7 +272,6 @@ export function createDocumentService(deps: DocumentServiceDeps) {
         await keepMissionInStep(tx, created, input.body);
         return created;
       });
-      await afterMissionChange(row);
       return detail(db, row);
     },
 
@@ -320,7 +307,6 @@ export function createDocumentService(deps: DocumentServiceDeps) {
         await keepMissionInStep(tx, current, input.body);
         return current;
       });
-      await afterMissionChange(row);
       await rememberChange(row);
       return detail(db, row);
     },
@@ -358,7 +344,6 @@ export function createDocumentService(deps: DocumentServiceDeps) {
         return current;
       });
       log.info("document revision restored", { companyId, documentId: id, revisionNumber });
-      await afterMissionChange(row);
       await rememberChange(row);
       return detail(db, row);
     },

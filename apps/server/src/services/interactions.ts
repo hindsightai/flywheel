@@ -558,7 +558,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
           context: `a person's verdict, round ${round}`,
         }).then(() => memory.refreshModelsOf(companyId, row.taskId, by.id)); // Run six: the models read the verdict now.
         // Part 5, Task 5.5: the person's first verdict creates the model of what this person sends back.
-        void deps.memory.createPersonModel(companyId, by.id);
+        void deps.memory.createPersonModel(companyId, by.id, row.taskId);
       }
       const effect = (row.payload as unknown as ApprovePayload).effect;
       if (outcome.sentOut && effect?.kind === "send_out") void deps.memory.retainPublished(companyId, { taskId: effect.taskId });

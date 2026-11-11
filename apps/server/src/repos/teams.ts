@@ -21,6 +21,12 @@ export async function findTeam(db: Executor, companyId: string, id: string): Pro
   return row ?? null;
 }
 
+/** The team with this slug in the company, or null. */
+export async function findTeamBySlug(db: Executor, companyId: string, slug: string): Promise<TeamRow | null> {
+  const [row] = await db.select().from(teams).where(and(eq(teams.companyId, companyId), eq(teams.slug, slug))).limit(1);
+  return row ?? null;
+}
+
 export async function insertTeam(db: Executor, row: NewTeamRow): Promise<TeamRow> {
   const [inserted] = await db.insert(teams).values(row).returning();
   if (!inserted) throw new Error("insert into teams returned no row");

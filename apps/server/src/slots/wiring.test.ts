@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
-import { companies, newId, taskBlockers, users } from "@hindsight-os/db";
-import { createCompany, createTask, hireAgent } from "../test/fixtures";
+import { newId, taskBlockers, teams, users } from "@hindsight-os/db";
+import { createCompany, createTask, createTeam, hireAgent } from "../test/fixtures";
 import { usageCalls } from "../test/fixtures/slots";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -21,12 +21,14 @@ describe("the slots with no variable set", () => {
     expect(await res.json()).toEqual({ provides: { signIn: false, organizationSwitch: false, members: false, billing: false }, version: "development", update: null, updated: null, releaseCheck: null });
   });
 
-  it("runs a request as the Boss and gives the organization the bank hos-<slug>", async () => {
+  it("runs a request as the Boss, gives the organization no bank, and gives each team the bank hos-<org>-<team>", async () => {
     const me = await (await ctx.request("GET", "/api/v1/me")).json();
     expect(me.user.id).toBe(ctx.operator.id);
-    const company = (await createCompany(ctx)) as unknown as { id: string; hindsightBankId: string };
-    expect(company.hindsightBankId).toBe("hos-acme");
-    expect(ctx.hindsight.banks.has("hos-acme")).toBe(true);
+    const company = (await createCompany(ctx)) as unknown as { id: string; hindsightBankId: string | null };
+    expect(company.hindsightBankId).toBeNull();
+    expect(ctx.hindsight.banks.has("hos-acme")).toBe(false);
+    await createTeam(ctx, company.id, { name: "Video", slug: "video" });
+    expect(ctx.hindsight.banks.has("hos-acme-video")).toBe(true);
   });
 
   it("answers 404 under /api/v1/ext, because the default HTTP slot has no routes", async () => {
@@ -119,16 +121,16 @@ describe("a MEMORY slot named by a variable", () => {
   beforeEach(() => ctx.reset());
 
   it("changes the bank that the services create, store and read", async () => {
-    const company = (await createCompany(ctx)) as unknown as { id: string; hindsightBankId: string };
-    expect(company.hindsightBankId).toBe("cloud-acme");
-    expect(ctx.hindsight.banks.has("cloud-acme")).toBe(true);
-    expect(ctx.hindsight.banks.has("hos-acme")).toBe(false);
-    const [row] = await ctx.db.select().from(companies).where(eq(companies.id, company.id));
-    expect(row?.hindsightBankId).toBe("cloud-acme");
-    const memory = await (await ctx.request("GET", `/api/v1/companies/${company.id}/memory`)).json();
-    expect(memory.bankId).toBe("cloud-acme");
+    const company = (await createCompany(ctx)) as unknown as { id: string };
     const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string };
+    const team = (await createTeam(ctx, company.id, { name: "Video", slug: "video", agentIds: [agent.id] })) as { id: string };
+    expect(ctx.hindsight.banks.has("cloud-acme-video")).toBe(true);
+    expect(ctx.hindsight.banks.has("hos-acme-video")).toBe(false);
+    const [row] = await ctx.db.select().from(teams).where(eq(teams.id, team.id));
+    expect(row?.hindsightBankId).toBe("cloud-acme-video");
+    const memory = await (await ctx.request("GET", `/api/v1/companies/${company.id}/memory`)).json();
+    expect(memory.bankIds).toEqual(["cloud-acme-video"]);
     const agentMemory = await (await ctx.request("GET", `/api/v1/companies/${company.id}/agents/${agent.id}/memory`)).json();
-    expect(agentMemory.bankId).toBe("cloud-acme");
+    expect(agentMemory.bankId).toBe("cloud-acme-video");
   });
 });

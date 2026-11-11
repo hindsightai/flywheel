@@ -18,9 +18,10 @@ beforeAll(async () => {
 beforeEach(async () => {
   await ctx.reset();
   companyId = (await createCompany(ctx)).id;
-  bankId = [...ctx.hindsight.banks.keys()][0]!;
   actor = { kind: "user", id: ctx.operator.id };
   made = await ctx.services.solutions.instantiate(companyId, "publish-long-form-content", { name: "", variables: {}, harness: { kind: "fake", model: null } }, actor);
+  // Part A: the bank of the team the install made.
+  bankId = `hos-acme-${made.teamSlug}`;
 });
 afterAll(() => ctx.close());
 
@@ -244,14 +245,15 @@ describe("delete a team", () => {
     for (const row of await everyAgent()) expect(row.status).toBe("paused");
   });
 
-  it("leaves every row of the team in place, with its work stopped, when the bank fails on the second function", async () => {
-    const list = ctx.hindsight.listDocumentIds.bind(ctx.hindsight);
-    let calls = 0;
-    const spy = vi.spyOn(ctx.hindsight, "listDocumentIds").mockImplementation(async (bank, tags) => {
-      calls += 1;
-      if (calls === 2) throw new HindsightError({ operation: "listDocumentIds", bankId: bank, message: "Hindsight unreachable" });
-      return list(bank, tags);
-    });
+  it("deletes the team's bank", async () => {
+    expect(ctx.hindsight.banks.has(bankId)).toBe(true);
+    await removeTeam();
+    expect(ctx.hindsight.banks.has(bankId)).toBe(false);
+    expect(ctx.hindsight.calls.filter((c) => c.operation === "deleteBank").map((c) => c.bankId)).toEqual([bankId]);
+  });
+
+  it("leaves every row of the team in place, with its work stopped, when the bank delete fails", async () => {
+    const spy = vi.spyOn(ctx.hindsight, "deleteBank").mockRejectedValueOnce(new HindsightError({ operation: "deleteBank", bankId, message: "Hindsight unreachable" }));
     try {
       await expect(removeTeam()).rejects.toMatchObject({ name: "HindsightError" });
     } finally {

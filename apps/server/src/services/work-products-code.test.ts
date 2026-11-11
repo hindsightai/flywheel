@@ -38,7 +38,8 @@ beforeEach(async () => {
   await ctx.reset();
   const company = (await createCompany(ctx)) as { id: string; slug: string };
   companyId = company.id;
-  bankId = `hos-${company.slug}`;
+  // Part A: the bank of the team "Site".
+  bankId = `hos-${company.slug}-site-team`;
   const hire = async (name: string) => (await hireAgent(ctx, companyId, { name, title: name, harness: { kind: "fake", config: {} } })) as { id: string; apiKey: { token: string } };
   [writer, reviewer, engineer] = [await hire("Writer"), await hire("Reviewer"), await hire("Engineer")];
   const team = await createTeam(ctx, companyId, { name: "Site", slug: "site-team", agentIds: [writer.id, reviewer.id, engineer.id] });

@@ -684,7 +684,8 @@ describe("rules in the run prompt", () => {
 
 /** Part 5, Task 5.5: a run of a team reads what the team learned, right after the Plan. */
 describe("what the team learned in the run prompt", () => {
-  const bankId = "hos-acme";
+  /** Part A: the bank of the team whose run it is. Each test sets it. */
+  let bankId = "";
   const actor = () => ({ kind: "user" as const, id: ctx.operator.id });
   const sectionOf = (prompt: string) => prompt.slice(prompt.indexOf("## What the team learned\n"), prompt.indexOf("## Why you were woken"));
   /** Model creation runs after the commit, so wait for it, bounded. */
@@ -699,6 +700,7 @@ describe("what the team learned in the run prompt", () => {
 
   it("an installed team's run carries What works after the Plan, named, with its refresh time", async () => {
     const { made } = await anOpenedTeam("Business history, one minute each.");
+    bankId = `hos-acme-${made.teamSlug}`;
     expect(await modelAs(`what-works-${made.businessFunctionId}`)).toBeDefined();
     ctx.hindsight.setMentalModelContent(bankId, `what-works-${made.businessFunctionId}`, "# What works\n\n## Hooks\n\nShort hooks keep viewers. 4 results, last on 2026-10-30.");
     const refreshed = ctx.hindsight.banks.get(bankId)!.models.get(`what-works-${made.businessFunctionId}`)!.lastRefreshedAt!;
@@ -719,6 +721,7 @@ describe("what the team learned in the run prompt", () => {
     let cardTypeId: string;
     beforeEach(async () => {
       const teamId = (await createTeam(ctx, companyId, { name: "Battlecards", slug: "battlecards-team", agentIds: [agentId] })).id;
+      bankId = "hos-acme-battlecards-team";
       const made = await createBusinessFunction(ctx, companyId, {
         teamId,
         name: "Battlecards",

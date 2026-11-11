@@ -1,6 +1,7 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
+import { HindsightError } from "@hindsight-os/hindsight-client";
 import type { OrganizationBanks } from "../slots/banks";
-import { BANK_MEMORY_DEFENSE, BANK_RETAIN_MISSION, BudgetPolicyUpsert, CompanyCreate, deriveTaskKey, MANAGER_MONTHLY_BUDGET_CENTS, ORGANIZATION_MISSION_DOCUMENT, ORGANIZATION_MISSION_TEMPLATE, type Company, type CompanyMemory, type CompanyPatch, type DocumentCreate, type TenancySlot, type User } from "@hindsight-os/shared";
+import { BudgetPolicyUpsert, CompanyCreate, deriveTaskKey, MANAGER_MONTHLY_BUDGET_CENTS, ORGANIZATION_MISSION_DOCUMENT, ORGANIZATION_MISSION_TEMPLATE, type Company, type CompanyMemory, type CompanyPatch, type DocumentCreate, type TenancySlot, type User } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
@@ -8,10 +9,11 @@ import type { Logger } from "../log";
 import * as repo from "../repos/companies";
 import { findOperator } from "../repos/users";
 import type { EnvironmentService } from "./environments";
+import { createTeamBanks } from "./team-banks";
 
 export interface CompanyServiceDeps {
   db: Database;
-  /** Task 7.1: the MEMORY slot. Every bank id and every Hindsight client for an organization comes from here. */
+  /** Task 7.1: the MEMORY slot. Every bank id and every Hindsight client for a team comes from here. */
   banks: OrganizationBanks;
   /** Task 7.1: the TENANCY slot. It says which organizations a person sees, and whether the person may create one. */
   tenancy: TenancySlot;
@@ -39,8 +41,8 @@ export interface CompanyServiceDeps {
 /** The reason on a revision of the organization's mission that the person wrote in the settings. */
 export const MISSION_CHANGED_IN_SETTINGS = "The person changed the mission in the organization's settings.";
 
-/** Spec §7: one bank per company, id fixed at creation and stored on the row. Only the default MEMORY slot reads it. */
-export const bankIdFor = (slug: string): string => `hos-${slug}`;
+/** Part A: one bank for each team, id fixed at creation and stored on the team's row. Only the default MEMORY slot reads it. */
+export const bankIdFor = (organizationSlug: string, teamSlug: string): string => `hos-${organizationSlug}-${teamSlug}`;
 
 /** The "open in Hindsight" link. The control-plane UI's bank path is confirmed in phase 6; this is the assumed shape. */
 export function bankUrl(uiUrl: string | undefined, bankId: string): string | undefined {
@@ -55,22 +57,12 @@ export const FIRST_ORGANIZATION_SLUG = "my-organization";
 
 export function createCompanyService(deps: CompanyServiceDeps) {
   const { db, banks, log } = deps;
+  const teamBanks = createTeamBanks({ db, banks, log });
 
   async function load(id: string): Promise<repo.CompanyRow> {
     const row = await repo.findCompanyById(db, id);
     if (!row) throw new NotFoundError("Company not found", { companyId: id });
     return row;
-  }
-
-  /**
-   * The bank's reflect mission follows the mission column.
-   *
-   * The document service calls this after a change of the organization's mission document.
-   */
-  async function syncBankMission(id: string): Promise<void> {
-    const current = await load(id);
-    const { hindsight, bankId } = await banks.for(current);
-    await hindsight.ensureBank({ bankId, reflectMission: current.mission, disposition: current.settings.disposition });
   }
 
   const slugTaken = (slug: string) => new ConflictError(`Company slug "${slug}" is already in use`, { field: "slug" });
@@ -111,15 +103,8 @@ export function createCompanyService(deps: CompanyServiceDeps) {
     async create(input: CompanyCreate, user: User): Promise<Company> {
       if (!(await deps.tenancy.mayCreate(user))) throw new ForbiddenError("You may not create an organization", { reason: "tenancy" });
       if (await repo.findCompanyBySlug(db, input.slug)) throw slugTaken(input.slug);
-      // The id is made here, so that the MEMORY slot sees the organization it gives a bank to.
+      // Part A: the organization keeps no bank. Each team gets its own bank when the team is made.
       const id = newId();
-      const { hindsight, bankId } = await banks.for({ id, slug: input.slug, hindsightBankId: null });
-      // Spec §7 order: ensure the bank, then insert in a transaction. If Hindsight is unreachable the
-      // HindsightError becomes 502 and no row exists. If the insert fails after the bank was created,
-      // the bank stays and the next attempt with the same slug is idempotent.
-      await hindsight.ensureBank({ bankId, reflectMission: input.mission, disposition: input.settings.disposition });
-      // Part 5, Task 5.4: the organization's bank keeps what a team learns from, and redacts secrets. Same order as above.
-      await hindsight.updateBankConfig(bankId, { retainMission: BANK_RETAIN_MISSION, memoryDefense: BANK_MEMORY_DEFENSE });
       const row = await db.transaction(async (tx) => {
         let inserted: repo.CompanyRow;
         try {
@@ -131,7 +116,7 @@ export function createCompanyService(deps: CompanyServiceDeps) {
             mission: input.mission,
             settings: input.settings,
             taskKey: input.taskKey ?? deriveTaskKey(input.slug),
-            hindsightBankId: bankId,
+            hindsightBankId: null,
           });
         } catch (err) {
           // Lost a race with a concurrent create of the same slug; the pre-check above handles the common case.
@@ -145,7 +130,7 @@ export function createCompanyService(deps: CompanyServiceDeps) {
         await deps.documents.createWithin(tx, id, { ownerKind: "company", ownerId: id, key: ORGANIZATION_MISSION_DOCUMENT.key, title: ORGANIZATION_MISSION_DOCUMENT.title, body, summary: "Started with the organization." }, { kind: "user", id: user.id });
         return inserted;
       });
-      log.info("company created", { companyId: row.id, slug: row.slug, bankId });
+      log.info("company created", { companyId: row.id, slug: row.slug });
       return repo.toCompany(row);
     },
 
@@ -167,68 +152,70 @@ export function createCompanyService(deps: CompanyServiceDeps) {
       if (patch.settings !== undefined) changes.settings = patch.settings;
       // Every prompt reads the mission document. So a mission change is a revision by the person, and the column follows it.
       const mission = patch.mission !== undefined && patch.mission !== current.mission ? patch.mission : undefined;
-      // Spec §7: a disposition edit resyncs the bank. Hindsight first, so a failure changes nothing.
+      // Spec §7: a disposition edit resyncs every team bank. Hindsight first, so a failure changes nothing.
       // The browser cap lives in the same JSON and means nothing to the bank, so a change to it alone stays here.
       const dispositionChanged = changes.settings !== undefined && JSON.stringify(changes.settings.disposition) !== JSON.stringify(current.settings.disposition);
-      if (dispositionChanged) {
-        const { hindsight, bankId } = await banks.for(current);
-        await hindsight.ensureBank({
-          bankId,
-          reflectMission: mission ?? current.mission,
-          disposition: (changes.settings ?? current.settings).disposition,
-        });
-      }
+      if (dispositionChanged && changes.settings) await teamBanks.syncDisposition(current, changes.settings.disposition);
       const row = await db.transaction(async (tx) => {
         const written = mission !== undefined && (await deps.documents.reviseOrganizationMissionWithin(tx, id, mission, MISSION_CHANGED_IN_SETTINGS, actor));
         const updated = Object.keys(changes).length > 0 ? await repo.updateCompany(tx, id, changes) : await repo.findCompanyById(tx, id);
         if (!updated) throw new NotFoundError("Company not found", { companyId: id });
         return { updated, written };
       });
+      // Part A: the change goes to every team bank with its reason. A team bank's reflect mission is the team's plan.
       if (row.written) await deps.documents.rememberOrganizationMissionChange?.(id);
-      // The bank follows the document after the commit. A Hindsight failure keeps the document. The next change tries again.
-      if (row.written && !dispositionChanged) {
-        try {
-          await syncBankMission(id);
-        } catch (err) {
-          log.warn("the bank's reflect mission did not follow the organization's mission", { companyId: id, error: err instanceof Error ? err.message : String(err) });
-        }
-      }
       return repo.toCompany(row.updated);
     },
 
-    syncBankMission,
-
     async remove(id: string, options: { deleteBank: boolean }): Promise<void> {
       const current = await load(id);
-      // Spec §5: the bank goes only on explicit confirmation, and before the row, so a Hindsight
-      // failure leaves the company intact for a retry.
-      // A row with no stored bank never had one made for it, so there is nothing to delete.
-      const bank = options.deleteBank && current.hindsightBankId !== null ? await banks.for(current) : null;
-      const bankId = bank?.bankId ?? null;
-      if (bank) await bank.hindsight.deleteBank(bank.bankId);
+      // Spec §5: the banks go only on explicit confirmation, and before the row, so a Hindsight
+      // failure leaves the company intact for a retry. Part A: each team has a bank. A team with no stored
+      // bank never had one made for it, so there is nothing to delete.
+      const deleted: string[] = [];
+      if (options.deleteBank) {
+        for (const team of await teamBanks.teamsOf(current)) {
+          const bankId = await teamBanks.remove(current, team);
+          if (bankId) deleted.push(bankId);
+        }
+      }
       // ON DELETE CASCADE removes members, agents, and every company-scoped row. A concurrent delete
       // may have won the race since load(); report that as 404 rather than a silent success.
       if (!(await repo.deleteCompany(db, id))) throw new NotFoundError("Company not found", { companyId: id });
-      log.info("company deleted", { companyId: id, bankDeleted: bankId !== null });
+      log.info("company deleted", { companyId: id, banksDeleted: deleted.length });
     },
 
+    /** Part A: the sum of the team banks. A team bank that Hindsight does not hold yet counts as empty. */
     async memory(id: string): Promise<CompanyMemory> {
       const current = await load(id);
-      const { hindsight, bankId } = await banks.for(current);
-      const [stats, mentalModels] = await Promise.all([hindsight.getBankStats(bankId), hindsight.countMentalModels(bankId)]);
-      const url = bankUrl(deps.hindsightUiUrl, bankId);
-      return {
-        bankId,
-        memories: stats.totalNodes,
-        documents: stats.totalDocuments,
-        observations: stats.totalObservations,
-        mentalModels,
-        lastMemoryWriteAt: stats.lastMemoryWriteAt,
-        lastConsolidatedAt: stats.lastConsolidatedAt,
-        pendingOperations: stats.pendingOperations,
-        failedOperations: stats.failedOperations,
-        ...(url ? { hindsightUrl: url } : {}),
-      };
+      const every = await teamBanks.everyBank(current);
+      const counts = await Promise.all(
+        every.map(async ({ target }) => {
+          try {
+            const [stats, mentalModels] = await Promise.all([target.hindsight.getBankStats(target.bankId), target.hindsight.countMentalModels(target.bankId)]);
+            return { stats, mentalModels };
+          } catch (err) {
+            if (err instanceof HindsightError && err.status === 404) return null;
+            throw err;
+          }
+        }),
+      );
+      const latest = (a: string | null, b: string | null) => (a === null ? b : b === null ? a : a > b ? a : b);
+      const sum: CompanyMemory = { bankIds: every.map(({ target }) => target.bankId), memories: 0, documents: 0, observations: 0, mentalModels: 0, lastMemoryWriteAt: null, lastConsolidatedAt: null, pendingOperations: 0, failedOperations: 0 };
+      for (const count of counts) {
+        if (!count) continue;
+        sum.memories += count.stats.totalNodes;
+        sum.documents += count.stats.totalDocuments;
+        sum.observations += count.stats.totalObservations;
+        sum.mentalModels += count.mentalModels;
+        sum.lastMemoryWriteAt = latest(sum.lastMemoryWriteAt, count.stats.lastMemoryWriteAt);
+        sum.lastConsolidatedAt = latest(sum.lastConsolidatedAt, count.stats.lastConsolidatedAt);
+        sum.pendingOperations += count.stats.pendingOperations;
+        sum.failedOperations += count.stats.failedOperations;
+      }
+      // One link only when there is one bank. With two or more, the person opens each team's bank in Hindsight.
+      const url = sum.bankIds.length === 1 ? bankUrl(deps.hindsightUiUrl, sum.bankIds[0]!) : undefined;
+      return { ...sum, ...(url ? { hindsightUrl: url } : {}) };
     },
   };
 }

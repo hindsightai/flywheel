@@ -18,8 +18,9 @@ describe("loadSlots", () => {
     expect(await slots.TENANCY.role(boss, organization)).toBe("owner");
     expect(await slots.TENANCY.mayCreate(boss)).toBe(true);
     expect(await slots.USAGE.beforeRun({ organizationId: "o1", agentId: "a1", taskId: null, reason: "manual" })).toEqual({ allow: true });
-    expect(await slots.MEMORY.forOrganization(organization)).toEqual({ url: "http://hs.test", apiKey: "key-1", bankId: "hos-acme" });
-    expect(await slots.MEMORY.forOrganization({ ...organization, hindsightBankId: "stored-bank" })).toMatchObject({ bankId: "stored-bank" });
+    const team = { id: "t1", slug: "video", hindsightBankId: null };
+    expect(await slots.MEMORY.forOrganization(organization, team)).toEqual({ url: "http://hs.test", apiKey: "key-1", bankId: "hos-acme-video" });
+    expect(await slots.MEMORY.forOrganization(organization, { ...team, hindsightBankId: "stored-bank" })).toMatchObject({ bankId: "stored-bank" });
     expect(await slots.HTTP.handle(new Request("http://hos.test/api/v1/ext/x"))).toBeNull();
     expect(provides).toEqual({ signIn: false, organizationSwitch: false, members: false, billing: false });
   });

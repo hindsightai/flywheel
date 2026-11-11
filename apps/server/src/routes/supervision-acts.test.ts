@@ -1,4 +1,4 @@
-import { asAgent, boundAgent, createCompany, createTask, finishRun, hireAgent, startRun, wakesFor } from "../test/fixtures";
+import { asAgent, boundAgent, createCompany, createTask, createTeam, finishRun, hireAgent, startRun, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 /**
@@ -209,11 +209,13 @@ describe("the acts", () => {
 describe("memory", () => {
   it("a finding is retained for the supervisor and the agent it is about, and the next supervision recalls it", async () => {
     const { companyId, supervisor, writer } = await company();
+    // Part A: the finding goes into the bank of the team, and the supervisor reads the bank of its own team.
+    await createTeam(ctx, companyId, { name: "Video", slug: "video", agentIds: [supervisor.id, writer.id] });
     const task = (await createTask(ctx, companyId, { title: "Trailer", assignee: { kind: "agent", id: writer.id } })) as { id: string; identifier: string };
     const run = await startRun(ctx, companyId, supervisor.id, null);
     const recorded = await ctx.request("POST", `${base}/findings`, { taskId: task.id, summary: "Writer kept re-rendering the same cut.", severity: "stuck", cause: "stranded", resolution: "woke with instructions" }, boundAgent(supervisor.apiKey.token, run.id));
     expect(recorded.status, await recorded.clone().text()).toBe(201);
-    const bank = ctx.hindsight.retained("hos-acme");
+    const bank = ctx.hindsight.retained("hos-acme-video");
     const item = bank.find((i) => i.tags.includes("kind:supervisor"));
     expect(item).toBeTruthy();
     expect(item!.content).toContain("Writer kept re-rendering the same cut.");

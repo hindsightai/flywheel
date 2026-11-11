@@ -1,7 +1,7 @@
 import { documentRevisions, newId } from "@hindsight-os/db";
 import { HindsightError } from "@hindsight-os/hindsight-client";
 import { BANK_RETAIN_MISSION, MANAGER_MONTHLY_BUDGET_CENTS } from "@hindsight-os/shared";
-import { hireAgent } from "../test/fixtures";
+import { createTeam, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 const UNKNOWN = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50";
@@ -24,6 +24,10 @@ async function create(body: Record<string, unknown> = acme) {
   const res = await ctx.request("POST", "/api/v1/companies", body);
   return { res, body: await res.json() };
 }
+
+/** Part A: the organization keeps no bank. A team of it has the bank `hos-acme-video-studio`. */
+const teamBank = "hos-acme-video-studio";
+const aTeam = (companyId: string) => createTeam(ctx, companyId, { name: "Studio", slug: "studio" });
 
 describe("agent keys on the company routes", () => {
   it("cannot list, create, resolve by slug, edit, or delete companies, but can read their own company", async () => {
@@ -96,7 +100,7 @@ describe("PUT /api/v1/companies/{id}/browser-egress", () => {
 });
 
 describe("POST /api/v1/companies", () => {
-  it("provisions the bank, derives the task key, inserts the row, and makes the operator its owner", async () => {
+  it("makes no bank, derives the task key, inserts the row, and makes the operator its owner", async () => {
     const { res, body } = await create();
     expect(res.status).toBe(201);
     expect(body).toMatchObject({
@@ -107,13 +111,10 @@ describe("POST /api/v1/companies", () => {
       taskKey: "ACMEVI",
       // A new company hires nobody and opens no task, so ACMEVI-1 is still free.
       nextTaskNumber: 1,
-      hindsightBankId: "hos-acme-video",
+      hindsightBankId: null,
       settings: { disposition: { skepticism: 3, literalism: 3, empathy: 3 } },
     });
-    expect(ctx.hindsight.banks.get("hos-acme-video")).toMatchObject({
-      reflectMission: acme.mission,
-      disposition: { skepticism: 3, literalism: 3, empathy: 3 },
-    });
+    expect(ctx.hindsight.calls).toEqual([]);
     const me = await (await ctx.request("GET", "/api/v1/me")).json();
     expect(me.memberships).toEqual([{ companyId: body.id, companySlug: "acme-video", companyName: "Acme Video", role: "owner" }]);
   });
@@ -135,18 +136,18 @@ describe("POST /api/v1/companies", () => {
     expect(detail.currentRevision.body).toBe("# The organization's mission\n\n## What we are trying to achieve\n");
   });
 
-  /** The bank's reflect mission reads the column. So a change of the document changes the column and the bank. */
-  it("keeps the mission column and the bank's reflect mission in step with the document", async () => {
+  /** The column follows the document. Part A: a team bank's reflect mission is the team's plan, so it stays. */
+  it("keeps the mission column in step with the document, and leaves the team bank's reflect mission alone", async () => {
     const { body } = await create();
+    await aTeam(body.id);
     const mission = (await ctx.services.documents.list(body.id, "company", body.id)).find((doc) => doc.key === "mission")!;
     const res = await ctx.request("PUT", `/api/v1/companies/${body.id}/documents/${mission.id}`, { body: "Ship two great videos a week" });
     expect(res.status, await res.clone().text()).toBeLessThan(300);
     expect((await (await ctx.request("GET", `/api/v1/companies/${body.id}`)).json()).mission).toBe("Ship two great videos a week");
-    expect(ctx.hindsight.banks.get("hos-acme-video")?.reflectMission).toBe("Ship two great videos a week");
+    expect(ctx.hindsight.banks.get(teamBank)?.reflectMission).toBe("");
     const restored = await ctx.request("POST", `/api/v1/companies/${body.id}/documents/${mission.id}/revisions/1/restore`, {});
     expect(restored.status, await restored.clone().text()).toBeLessThan(300);
     expect((await (await ctx.request("GET", `/api/v1/companies/${body.id}`)).json()).mission).toBe(acme.mission);
-    expect(ctx.hindsight.banks.get("hos-acme-video")?.reflectMission).toBe(acme.mission);
   });
 
   it("gives the company a month budget with a hard stop", async () => {
@@ -157,11 +158,12 @@ describe("POST /api/v1/companies", () => {
     );
   });
 
-  /** Part 5, Task 5.4: one bank per organization, set up for what every team learns from. */
-  it("sets the bank's retain mission and turns on redaction", async () => {
-    const { res } = await create();
+  /** Part 5, Task 5.4 and Part A: one bank for each team, set up for what the team learns from. */
+  it("sets the team bank's retain mission and turns on redaction", async () => {
+    const { res, body } = await create();
     expect(res.status).toBe(201);
-    const config = await ctx.hindsight.getBankConfig("hos-acme-video");
+    expect((await aTeam(body.id)).id).toBeTruthy();
+    const config = await ctx.hindsight.getBankConfig(teamBank);
     expect(config.retainMission).toBe(BANK_RETAIN_MISSION);
     for (const kept of ["Keep each decision, with who made it and why.", "Keep each result, with its number and the date it was true.", "Keep each correction from a person.", "Keep each lesson from an agent's look-back"]) expect(config.retainMission).toContain(kept);
     for (const never of ["status change", "greeting", "an instruction that only repeats an earlier one", "raw tool output", "a secret"]) expect(config.retainMission).toContain(never);
@@ -170,35 +172,37 @@ describe("POST /api/v1/companies", () => {
     expect(config.observationStrategies).toEqual([]);
   });
 
-  it("creates no organization when Hindsight refuses the bank config", async () => {
+  it("creates no team when Hindsight refuses the team bank's config", async () => {
+    const { body: company } = await create();
     const real = ctx.hindsight.updateBankConfig;
     ctx.hindsight.updateBankConfig = async (bankId) => {
       throw new HindsightError({ operation: "updateBankConfig", bankId, message: "Hindsight updateBankConfig failed with HTTP 422" });
     };
     try {
-      const { res, body } = await create();
+      const res = await ctx.request("POST", `/api/v1/companies/${company.id}/teams`, { name: "Studio", slug: "studio" });
       expect(res.status).toBe(502);
-      expect(body.error.details).toEqual({ operation: "updateBankConfig", bankId: "hos-acme-video" });
+      expect((await res.json()).error.details).toEqual({ operation: "updateBankConfig", bankId: teamBank });
     } finally {
       ctx.hindsight.updateBankConfig = real;
     }
-    expect((await ctx.request("GET", `/api/v1/companies/by-slug/${acme.slug}`)).status).toBe(404);
+    expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/teams`)).json()).items).toEqual([]);
   });
 
-  it("accepts an explicit task key and disposition", async () => {
+  it("accepts an explicit task key and disposition, and a team bank takes the disposition", async () => {
     const { res, body } = await create({ ...acme, taskKey: "ACM", settings: { disposition: { skepticism: 5, literalism: 1, empathy: 2 } } });
     expect(res.status).toBe(201);
     expect(body.taskKey).toBe("ACM");
-    expect(ctx.hindsight.banks.get("hos-acme-video")?.disposition).toEqual({ skepticism: 5, literalism: 1, empathy: 2 });
+    await aTeam(body.id);
+    expect(ctx.hindsight.banks.get(teamBank)?.disposition).toEqual({ skepticism: 5, literalism: 1, empathy: 2 });
   });
 
-  it("rejects a duplicate slug with 409 and does not touch Hindsight again", async () => {
+  it("rejects a duplicate slug with 409 and does not touch Hindsight", async () => {
     await create();
     const { res, body } = await create();
     expect(res.status).toBe(409);
     expect(body.error.code).toBe("conflict");
     expect(body.error.details.field).toBe("slug");
-    expect(ctx.hindsight.calls.filter((c) => c.operation === "ensureBank")).toHaveLength(1);
+    expect(ctx.hindsight.calls).toEqual([]);
   });
 
   it("rejects invalid input with 400 and field details", async () => {
@@ -208,14 +212,17 @@ describe("POST /api/v1/companies", () => {
     expect(body.error.details.fields.map((f: { path: string }) => f.path).sort()).toEqual(["name", "slug"]);
   });
 
-  it("fails with 502 hindsight_unavailable and creates no row when Hindsight is unreachable", async () => {
+  it("creates the organization when Hindsight is unreachable, and fails a team create with 502 and no row", async () => {
     ctx.hindsight.setUnreachable("connect ECONNREFUSED 127.0.0.1:8888");
-    const { res, body } = await create();
-    expect(res.status).toBe(502);
+    const { res, body: company } = await create();
+    expect(res.status).toBe(201);
+    const team = await ctx.request("POST", `/api/v1/companies/${company.id}/teams`, { name: "Studio", slug: "studio" });
+    expect(team.status).toBe(502);
+    const body = await team.json();
     expect(body.error.code).toBe("hindsight_unavailable");
-    expect(body.error.details).toEqual({ operation: "ensureBank", bankId: "hos-acme-video" });
-    expect((await ctx.request("GET", "/api/v1/companies/by-slug/acme-video")).status).toBe(404);
-    expect((await (await ctx.request("GET", "/api/v1/companies")).json()).items).toEqual([]);
+    expect(body.error.details).toEqual({ operation: "ensureBank", bankId: teamBank });
+    ctx.hindsight.setUnreachable(null);
+    expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/teams`)).json()).items).toEqual([]);
   });
 });
 
@@ -249,8 +256,9 @@ describe("GET /api/v1/companies/{id} and by-slug", () => {
 });
 
 describe("PATCH /api/v1/companies/{id}", () => {
-  it("updates fields and resyncs the bank when the mission or disposition changes", async () => {
+  it("updates fields and resyncs each team bank when the disposition changes", async () => {
     const { body: created } = await create();
+    await aTeam(created.id);
     const res = await ctx.request("PATCH", `/api/v1/companies/${created.id}`, {
       mission: "Ship two videos a week",
       settings: { disposition: { skepticism: 4, literalism: 3, empathy: 3 } },
@@ -260,10 +268,7 @@ describe("PATCH /api/v1/companies/{id}", () => {
     expect(body.mission).toBe("Ship two videos a week");
     expect(body.settings.disposition.skepticism).toBe(4);
     expect(new Date(body.updatedAt).getTime()).toBeGreaterThanOrEqual(new Date(created.updatedAt).getTime());
-    expect(ctx.hindsight.banks.get("hos-acme-video")).toMatchObject({
-      reflectMission: "Ship two videos a week",
-      disposition: { skepticism: 4, literalism: 3, empathy: 3 },
-    });
+    expect(ctx.hindsight.banks.get(teamBank)).toMatchObject({ reflectMission: "", disposition: { skepticism: 4, literalism: 3, empathy: 3 } });
     expect(ctx.hindsight.calls.filter((c) => c.operation === "ensureBank")).toHaveLength(2);
   });
 
@@ -284,6 +289,7 @@ describe("PATCH /api/v1/companies/{id}", () => {
 
   it("does not call Hindsight for a name or description change", async () => {
     const { body: created } = await create();
+    await aTeam(created.id);
     const res = await ctx.request("PATCH", `/api/v1/companies/${created.id}`, { name: "Acme Studios", description: "Video" });
     expect(res.status).toBe(200);
     expect((await res.json()).name).toBe("Acme Studios");
@@ -299,6 +305,7 @@ describe("PATCH /api/v1/companies/{id}", () => {
 
   it("leaves the row unchanged when the resync of a disposition change fails", async () => {
     const { body: created } = await create();
+    await aTeam(created.id);
     ctx.hindsight.setUnreachable("timeout");
     const res = await ctx.request("PATCH", `/api/v1/companies/${created.id}`, { mission: "new", settings: { disposition: { skepticism: 5, literalism: 3, empathy: 3 } } });
     expect(res.status).toBe(502);
@@ -321,7 +328,6 @@ describe("PATCH /api/v1/companies/{id}", () => {
       author: { kind: "user", id: ctx.operator.id },
       summary: "The person changed the mission in the organization's settings.",
     });
-    expect(ctx.hindsight.banks.get("hos-acme-video")?.reflectMission).toBe("Ship two videos a week");
     // The same text again writes no revision.
     await ctx.request("PATCH", `/api/v1/companies/${created.id}`, { mission: "Ship two videos a week" });
     expect((await missionDoc(created.id)).currentRevision.revisionNumber).toBe(2);
@@ -329,6 +335,7 @@ describe("PATCH /api/v1/companies/{id}", () => {
 
   it("keeps the document and the column when Hindsight fails after a mission change", async () => {
     const { body: created } = await create();
+    await aTeam(created.id);
     ctx.hindsight.setUnreachable("timeout");
     const res = await ctx.request("PATCH", `/api/v1/companies/${created.id}`, { mission: "Ship two videos a week" });
     expect(res.status, await res.clone().text()).toBe(200);
@@ -338,8 +345,6 @@ describe("PATCH /api/v1/companies/{id}", () => {
     ctx.hindsight.setUnreachable(null);
     expect((await missionDoc(created.id)).currentRevision).toMatchObject({ revisionNumber: 3, body: "Ship three videos a week" });
     expect((await (await ctx.request("GET", `/api/v1/companies/${created.id}`)).json()).mission).toBe("Ship three videos a week");
-    // The bank stays behind until the next change.
-    expect(ctx.hindsight.banks.get("hos-acme-video")?.reflectMission).toBe(acme.mission);
   });
 
   it("brings the column back in step when the person restores the mission after a patch", async () => {
@@ -349,7 +354,6 @@ describe("PATCH /api/v1/companies/{id}", () => {
     const res = await ctx.request("POST", `/api/v1/companies/${created.id}/documents/${doc.id}/revisions/1/restore`, {});
     expect(res.status, await res.clone().text()).toBe(200);
     expect((await (await ctx.request("GET", `/api/v1/companies/${created.id}`)).json()).mission).toBe(acme.mission);
-    expect(ctx.hindsight.banks.get("hos-acme-video")?.reflectMission).toBe(acme.mission);
   });
 
   /** I4: the prompt and the column keep 20,000 characters. A longer mission is refused on every document path. */
@@ -375,23 +379,28 @@ describe("PATCH /api/v1/companies/{id}", () => {
 });
 
 describe("DELETE /api/v1/companies/{id}", () => {
-  it("deletes the company and keeps the bank by default", async () => {
+  it("deletes the company and keeps the team banks by default", async () => {
     const { body: created } = await create();
+    await aTeam(created.id);
     const res = await ctx.request("DELETE", `/api/v1/companies/${created.id}`);
     expect(res.status).toBe(204);
     expect((await ctx.request("GET", `/api/v1/companies/${created.id}`)).status).toBe(404);
-    expect(ctx.hindsight.banks.has("hos-acme-video")).toBe(true);
+    expect(ctx.hindsight.banks.has(teamBank)).toBe(true);
     expect((await (await ctx.request("GET", "/api/v1/me")).json()).memberships).toEqual([]);
   });
 
-  it("deletes the bank too when deleteBank=true", async () => {
+  it("deletes every team bank too when deleteBank=true", async () => {
     const { body: created } = await create();
+    await aTeam(created.id);
+    await createTeam(ctx, created.id, { name: "Search", slug: "search" });
     expect((await ctx.request("DELETE", `/api/v1/companies/${created.id}?deleteBank=true`)).status).toBe(204);
-    expect(ctx.hindsight.banks.has("hos-acme-video")).toBe(false);
+    expect(ctx.hindsight.banks.has(teamBank)).toBe(false);
+    expect(ctx.hindsight.banks.has("hos-acme-video-search")).toBe(false);
   });
 
   it("keeps the company when the bank delete fails, and 404s for an unknown id", async () => {
     const { body: created } = await create();
+    await aTeam(created.id);
     ctx.hindsight.setUnreachable("down");
     expect((await ctx.request("DELETE", `/api/v1/companies/${created.id}?deleteBank=true`)).status).toBe(502);
     ctx.hindsight.setUnreachable(null);
@@ -401,16 +410,20 @@ describe("DELETE /api/v1/companies/{id}", () => {
 });
 
 describe("GET /api/v1/companies/{companyId}/memory", () => {
-  it("returns bank stats and the mental-model count", async () => {
+  it("returns the sum of the team banks' stats and mental-model counts", async () => {
     const { body: created } = await create();
-    ctx.hindsight.addDocument("hos-acme-video", ["company"]);
-    ctx.hindsight.setMentalModels("hos-acme-video", 2);
+    await aTeam(created.id);
+    await createTeam(ctx, created.id, { name: "Search", slug: "search" });
+    ctx.hindsight.addDocument(teamBank, ["company"]);
+    ctx.hindsight.addDocument("hos-acme-video-search", ["company"]);
+    ctx.hindsight.setMentalModels(teamBank, 2);
     const res = await ctx.request("GET", `/api/v1/companies/${created.id}/memory`);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({
-      bankId: "hos-acme-video",
+    const body = await res.json();
+    expect({ ...body, bankIds: [...body.bankIds].sort() }).toEqual({
+      bankIds: ["hos-acme-video-search", teamBank],
       memories: 0,
-      documents: 1,
+      documents: 2,
       observations: 0,
       mentalModels: 2,
       lastMemoryWriteAt: null,
@@ -422,6 +435,7 @@ describe("GET /api/v1/companies/{companyId}/memory", () => {
 
   it("maps a Hindsight failure to 502 and an unknown company to 404", async () => {
     const { body: created } = await create();
+    await aTeam(created.id);
     ctx.hindsight.setUnreachable("down");
     const res = await ctx.request("GET", `/api/v1/companies/${created.id}/memory`);
     expect(res.status).toBe(502);
@@ -434,8 +448,9 @@ describe("GET /api/v1/companies/{companyId}/memory", () => {
     try {
       const res = await linked.request("POST", "/api/v1/companies", acme);
       const created = await res.json();
+      await createTeam(linked, created.id, { name: "Studio", slug: "studio" });
       const memory = await (await linked.request("GET", `/api/v1/companies/${created.id}/memory`)).json();
-      expect(memory.hindsightUrl).toBe("http://localhost:3001/banks/hos-acme-video");
+      expect(memory.hindsightUrl).toBe(`http://localhost:3001/banks/${teamBank}`);
     } finally {
       await linked.close();
     }

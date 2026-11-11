@@ -11,6 +11,7 @@ const stamp = Date.now().toString(36);
 const name = `E2E ${stamp}`;
 // The form derives the slug from the name the same way, so the test and the app agree on the company's URL.
 const company = { name, slug: slugify(name), description: "Playwright's company.", mission: "Ship one great video a week." };
+/** The prefix of every team bank of the company. The UI never shows it. */
 const bankId = `hos-${company.slug}`;
 
 interface AgentJson {
@@ -56,18 +57,18 @@ async function removeCompany(request: APIRequestContext, id: string | null) {
 test("P0 flow: company, settings, agents by role, org chart, project, task, thread, documents", async ({ page, request }) => {
   let companyId: string | null = null;
   try {
-    await test.step("create the company; it gets its memory bank", async () => {
+    await test.step("create the company; it keeps no memory bank of its own", async () => {
       // The create form went with the onboarding wizard on 2026-10-28. An install opens on an organization that
       // already exists, so a second one is made over the API.
       const created = await request.post(`${apiUrl}/api/v1/companies`, { data: { name: company.name, slug: company.slug, description: company.description } });
       expect(created.status(), await created.text()).toBe(201);
       const res = await request.get(`${apiUrl}/api/v1/companies/by-slug/${company.slug}`);
       expect(res.ok()).toBe(true);
-      const body = (await res.json()) as { id: string; description: string; hindsightBankId: string };
+      const body = (await res.json()) as { id: string; description: string; hindsightBankId: string | null };
       companyId = body.id;
       expect(body.description).toBe(company.description);
-      // Provisioned silently at creation; the UI never shows it.
-      expect(body.hindsightBankId).toBe(bankId);
+      // Part A: each team has its own bank. The organization has none, and the UI never shows a bank id.
+      expect(body.hindsightBankId).toBeNull();
     });
 
     await test.step("settings: save the mission; slug and task key behind Advanced; no memory internals", async () => {

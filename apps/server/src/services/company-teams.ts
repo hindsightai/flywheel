@@ -5,6 +5,8 @@ import { ConflictError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import { findCompanyById } from "../repos/companies";
 import * as repo from "../repos/teams";
+import type { OrganizationBanks } from "../slots/banks";
+import { createTeamBanks } from "./team-banks";
 
 /**
  * A company's teams: the group of agents a person reads the company by.
@@ -15,6 +17,8 @@ import * as repo from "../repos/teams";
 export interface TeamServiceDeps {
   db: Database;
   log: Logger;
+  /** Part A: each team gets its own Hindsight bank when it is made. With none, a team gets its bank on its first memory. */
+  banks?: OrganizationBanks | undefined;
   now?: () => Date;
 }
 
@@ -22,8 +26,12 @@ export function createTeamService(deps: TeamServiceDeps) {
   const { db, log } = deps;
   const now = deps.now ?? (() => new Date());
 
-  async function requireCompany(companyId: string): Promise<void> {
-    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
+  const teamBanks = deps.banks ? createTeamBanks({ db, banks: deps.banks, log }) : null;
+
+  async function requireCompany(companyId: string) {
+    const company = await findCompanyById(db, companyId);
+    if (!company) throw new NotFoundError("Company not found", { companyId });
+    return company;
   }
 
   const slugTaken = (slug: string) => new ConflictError(`A team called ${slug} already exists in this company`, { field: "slug" });
@@ -61,12 +69,12 @@ export function createTeamService(deps: TeamServiceDeps) {
   }
 
   /** The whole create inside one transaction: the lead check, the membership check, the insert and the members. */
-  async function createWithin(tx: Executor, companyId: string, input: TeamCreate): Promise<string> {
+  async function createWithin(tx: Executor, companyId: string, input: TeamCreate, made: { id: string; hindsightBankId: string | null } | null = null): Promise<string> {
     if (input.leadAgentId) await requireAgents(tx, companyId, [input.leadAgentId]);
     if (input.agentIds.length > 0) await requireAgents(tx, companyId, input.agentIds);
-    const id = newId();
+    const id = made?.id ?? newId();
     try {
-      await repo.insertTeam(tx, { id, companyId, name: input.name, slug: input.slug, leadAgentId: input.leadAgentId });
+      await repo.insertTeam(tx, { id, companyId, name: input.name, slug: input.slug, leadAgentId: input.leadAgentId, hindsightBankId: made?.hindsightBankId ?? null });
     } catch (err) {
       if (isUniqueViolation(err)) throw slugTaken(input.slug);
       throw err;
@@ -119,9 +127,17 @@ export function createTeamService(deps: TeamServiceDeps) {
       return one(companyId, id);
     },
 
+    /**
+     * Part A: the bank first, then the row, as the organization did before. If Hindsight is unreachable, the
+     * HindsightError becomes 502 and no team exists. If the insert fails after the bank was made, the bank stays,
+     * and the next create with the same slug finds it.
+     */
     async create(companyId: string, input: TeamCreate): Promise<Team> {
-      await requireCompany(companyId);
-      const id = await db.transaction((tx) => createWithin(tx, companyId, input));
+      const company = await requireCompany(companyId);
+      if (await repo.findTeamBySlug(db, companyId, input.slug)) throw slugTaken(input.slug);
+      const teamId = newId();
+      const bank = teamBanks ? await teamBanks.ensure(company, { id: teamId, slug: input.slug, hindsightBankId: null }) : null;
+      const id = await db.transaction((tx) => createWithin(tx, companyId, input, { id: teamId, hindsightBankId: bank?.bankId ?? null }));
       return one(companyId, id);
     },
 

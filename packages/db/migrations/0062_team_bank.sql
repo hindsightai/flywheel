@@ -1,0 +1,1 @@
+ALTER TABLE "hindsight_os"."teams" ADD COLUMN "hindsight_bank_id" text;

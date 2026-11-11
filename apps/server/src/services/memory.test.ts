@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { agents as agentsTable, newId, taskActivity, tasks as tasksTable } from "@hindsight-os/db";
+import { agents as agentsTable, newId, taskActivity, tasks as tasksTable, teams as teamsTable } from "@hindsight-os/db";
 import { HindsightError, type RetainItem } from "@hindsight-os/hindsight-client";
 import { DeliverableTypeCreate, MeasureDefine } from "@hindsight-os/shared";
 import { aWorkProduct, stagesForType, asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun } from "../test/fixtures";
@@ -10,7 +10,9 @@ let ctx: TestContext;
 let companyId: string;
 let agentId: string;
 let agentKey: string;
-const bankId = "hos-acme";
+let teamId: string;
+/** Part A: the writer's team bank. A describe that moves the writer to another team sets the other team's bank. */
+let bankId = "hos-acme-media-network";
 beforeAll(async () => {
   ctx = await createTestContext({}, { runtime: "manual" });
 });
@@ -20,6 +22,8 @@ beforeEach(async () => {
   const hired = await hireAgent(ctx, companyId, { name: "Writer", title: "W", harness: { kind: "fake", config: {} } });
   agentId = hired.id;
   agentKey = hired.apiKey.token;
+  teamId = (await createTeam(ctx, companyId, { name: "Media Network", slug: "media-network", agentIds: [agentId] })).id;
+  bankId = "hos-acme-media-network";
 });
 afterAll(() => ctx.close());
 
@@ -93,11 +97,11 @@ describe("memory underneath", () => {
     });
   });
 
-  it("a person's comment on a task nobody holds is retained in the company scope", async () => {
+  it("a person's comment on a task with no function and no holder has no team, so it is not retained", async () => {
     const t = await createTask(ctx, companyId, { title: "Unassigned" });
-    const id = (await (await comment(t.id, "Nobody holds this yet.")).json()).id as string;
-    const item = await retainedAs(`comment:${id}`);
-    expect(item).toMatchObject({ tags: ["company", `task:${t.identifier}`, `person:${ctx.operator.id}`, "kind:feedback"], scopes: [["company"]] });
+    expect((await comment(t.id, "Nobody holds this yet.")).status).toBe(201);
+    await settle();
+    expect(ctx.hindsight.calls.filter((c) => c.operation === "retain")).toHaveLength(0);
   });
 
   it("a person's comment queued behind a running run is retained when the next run delivers it", async () => {
@@ -174,7 +178,7 @@ describe("retainEvent", () => {
   const company = async () => (await ctx.db.query.companies.findFirst({ where: (t, { eq: is }) => is(t.id, companyId) }))!;
 
   it("adds kind:<kind>, sends the entities, and a second retain with the same id replaces the first", async () => {
-    const event = { company: await company(), documentId: "verdict:t1:r1", kind: "verdict" as const, content: "A person approved it.", context: "a person's verdict", tags: ["company", "fn:battlecards"], entities: ["competitor:mem0"] };
+    const event = { company: await company(), teamId, documentId: "verdict:t1:r1", kind: "verdict" as const, content: "A person approved it.", context: "a person's verdict", tags: ["company", "fn:battlecards"], entities: ["competitor:mem0"] };
     await ctx.services.memory.retainEvent(event);
     await ctx.services.memory.retainEvent({ ...event, content: "A person approved it, after a second look." });
     const items = ctx.hindsight.retained(bankId).filter((i) => i.documentId === "verdict:t1:r1");
@@ -192,8 +196,19 @@ describe("retainEvent", () => {
 
   it("logs a Hindsight failure and does not throw", async () => {
     ctx.hindsight.setUnreachable("down");
-    await expect(ctx.services.memory.retainEvent({ company: await company(), documentId: "x:1", kind: "feedback", content: "c", context: "c", tags: ["company"] })).resolves.toBeUndefined();
+    await expect(ctx.services.memory.retainEvent({ company: await company(), teamId, documentId: "x:1", kind: "feedback", content: "c", context: "c", tags: ["company"] })).resolves.toBeUndefined();
     ctx.hindsight.setUnreachable(null);
+  });
+
+  it("retains nothing for an event with no team, and logs it at debug", async () => {
+    const debug = vi.spyOn(silentLog, "debug");
+    try {
+      await ctx.services.memory.retainEvent({ company: await company(), teamId: null, documentId: "x:2", kind: "feedback", content: "c", context: "c", tags: ["company"] });
+      expect(ctx.hindsight.calls.filter((c) => c.operation === "retain")).toHaveLength(0);
+      expect(debug).toHaveBeenCalledWith("an event with no team is not retained", expect.objectContaining({ documentId: "x:2" }));
+    } finally {
+      debug.mockRestore();
+    }
   });
 });
 
@@ -202,6 +217,7 @@ describe("models under a slow or racing Hindsight", () => {
   const company = async () => (await ctx.db.query.companies.findFirst({ where: (t, { eq: is }) => is(t.id, companyId) }))!;
   const aFunction = async () => {
     const teamId = (await createTeam(ctx, companyId, { name: "Battlecards", slug: "battlecards-team", agentIds: [agentId] })).id;
+    bankId = "hos-acme-battlecards-team";
     return (await createBusinessFunction(ctx, companyId, { teamId, name: "Battlecards", slug: "battlecards" })).id;
   };
 
@@ -245,6 +261,7 @@ describe("events of a deliverable", () => {
   beforeEach(async () => {
     reviewer = (await hireAgent(ctx, companyId, { role: "engineer", name: "Editor" })) as typeof reviewer;
     const teamId = (await createTeam(ctx, companyId, { name: "Battlecards", slug: "battlecards-team", agentIds: [agentId, reviewer.id] })).id;
+    bankId = "hos-acme-battlecards-team";
     const made = await createBusinessFunction(ctx, companyId, {
       teamId,
       name: "Battlecards",
@@ -627,6 +644,17 @@ describe("changes", () => {
     expect(item?.content).toContain("Win deals on price.");
   });
 
+  it("a change to the organization's mission goes into every team bank", async () => {
+    await createTeam(ctx, companyId, { name: "Search", slug: "search" });
+    const doc = (await ctx.services.documents.list(companyId, "company", companyId)).find((d) => d.key === "mission")!;
+    const revised = await ctx.services.documents.revise(companyId, doc.id, { body: "Win deals on price.", summary: "The last three losses were on price." }, actor());
+    const documentId = `change:${doc.id}:r${revised.currentRevision.revisionNumber}`;
+    expect(await retainedAs(documentId)).toBeTruthy();
+    const deadline = Date.now() + 2000;
+    while (!ctx.hindsight.retained("hos-acme-search").some((i) => i.documentId === documentId) && Date.now() < deadline) await settle();
+    expect(ctx.hindsight.retained("hos-acme-search").filter((i) => i.documentId === documentId)).toHaveLength(1);
+  });
+
   it("a change to an agent's charter is retained in the agent's scope; any other document is not", async () => {
     const charter = (await ctx.services.documents.list(companyId, "agent", agentId)).find((d) => d.key === "charter");
     expect(charter).toBeTruthy();
@@ -652,5 +680,66 @@ describe("changes", () => {
     expect((await ctx.request("PATCH", `${base()}/agents/${agentId}`, { charter: "Write hooks under ten words." })).status).toBe(200);
     await settle();
     expect(retainedWith(`change:${charter.id}:`)).toHaveLength(1);
+  });
+});
+
+/** Part A: one bank for each team. */
+describe("one bank for each team", () => {
+  let other: { id: string; apiKey: { token: string } };
+  let otherTeamId: string;
+  beforeEach(async () => {
+    other = (await hireAgent(ctx, companyId, { name: "Searcher", title: "S", harness: { kind: "fake", config: {} } })) as typeof other;
+    otherTeamId = (await createTeam(ctx, companyId, { name: "Search", slug: "search", agentIds: [other.id] })).id;
+  });
+
+  it("a new team gets its own bank, with the retain mission and the memory defense of every bank", async () => {
+    const bank = ctx.hindsight.banks.get("hos-acme-search");
+    expect(bank).toBeTruthy();
+    expect(bank?.retainMission).toBeTruthy();
+    expect(bank?.memoryDefense?.enabled).toBe(true);
+    const [row] = await ctx.db.query.teams.findMany({ where: (t, { eq: is }) => is(t.id, otherTeamId) });
+    expect(row?.hindsightBankId).toBe("hos-acme-search");
+    // The organization keeps no bank.
+    expect(ctx.hindsight.banks.has("hos-acme")).toBe(false);
+  });
+
+  it("a comment on a task of team 1 goes only to bank 1, and a run of team 2 does not recall it", async () => {
+    const t = await createTask(ctx, companyId, { title: "Write the jargon-free hook", assignee: me(), status: "in_progress" });
+    const id = (await (await comment(t.id, "The jargon-free hook works.")).json()).id as string;
+    expect(await retainedAs(`comment:${id}`)).toBeTruthy();
+    const retains = ctx.hindsight.calls.filter((c) => c.operation === "retain");
+    expect(retains.map((c) => c.bankId)).toEqual(["hos-acme-media-network"]);
+    expect(ctx.hindsight.retained("hos-acme-search")).toHaveLength(0);
+
+    // The writer's own task is done, so the only run is the run of team 2.
+    expect((await ctx.request("PATCH", `${base()}/tasks/${t.id}`, { status: "done" })).status).toBe(200);
+    ctx.hindsight.calls.length = 0;
+    await createTask(ctx, companyId, { title: "Write the jargon-free hook", assignee: { kind: "agent", id: other.id }, status: "todo" });
+    await run();
+    expect(ctx.fakeAdapter.calls).toHaveLength(1);
+    expect(ctx.fakeAdapter.calls[0]!.prompt).not.toContain("The jargon-free hook works.");
+    expect(ctx.hindsight.calls.filter((c) => c.operation === "recall").map((c) => c.bankId)).toEqual(["hos-acme-search"]);
+  });
+
+  it("a team made before the team banks gets its bank on its first memory", async () => {
+    await ctx.db.update(teamsTable).set({ hindsightBankId: null }).where(eq(teamsTable.id, teamId));
+    ctx.hindsight.reset();
+    const t = await createTask(ctx, companyId, { title: "Hook", assignee: me(), status: "in_progress" });
+    const id = (await (await comment(t.id, "Shorter.")).json()).id as string;
+    expect(await retainedAs(`comment:${id}`)).toBeTruthy();
+    expect(ctx.hindsight.calls.find((c) => c.operation === "ensureBank")?.bankId).toBe("hos-acme-media-network");
+    const [row] = await ctx.db.query.teams.findMany({ where: (t, { eq: is }) => is(t.id, teamId) });
+    expect(row?.hindsightBankId).toBe("hos-acme-media-network");
+  });
+
+  it("a comment on a routine's task carries routine:<routine id>", async () => {
+    const routine = await (await ctx.request("POST", `${base()}/routines`, { name: "Daily hook", taskTitle: "Hook for {date}", agentId })).json();
+    const { run: fired } = await (await ctx.request("POST", `${base()}/routines/${routine.id}/run`)).json();
+    expect(fired.taskId).toBeTruthy();
+    const id = (await (await comment(fired.taskId, "Lead with the price.")).json()).id as string;
+    const item = await retainedAs(`comment:${id}`);
+    expect(item?.tags).toContain(`routine:${routine.id}`);
+    // A tag, so a read can filter on it. Not a scope, so each routine adds no consolidation pass.
+    expect(item?.scopes).not.toContainEqual([`routine:${routine.id}`]);
   });
 });

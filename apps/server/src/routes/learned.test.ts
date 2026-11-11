@@ -10,7 +10,8 @@ import { createTestContext, type TestContext } from "../test/harness";
 let ctx: TestContext;
 let companyId: string;
 let functionId: string;
-const bankId = "hos-acme";
+/** Part A: the bank of the team that owns the function. */
+const bankId = "hos-acme-battlecards-team";
 
 beforeAll(async () => {
   ctx = await createTestContext();

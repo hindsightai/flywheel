@@ -48,11 +48,11 @@ export class RefusingUsage implements UsageSlot {
   }
 }
 
-/** MEMORY as an object: the bank id is `HOS_MEMORY_PREFIX` and the slug, on the configured server. */
+/** MEMORY as an object: the bank id is `HOS_MEMORY_PREFIX`, the organization slug and the team slug, on the configured server. */
 export function prefixedBanks(context: SlotContext): MemorySlot {
   return {
-    async forOrganization(organization) {
-      return { url: context.config.url ?? "http://hs.test", apiKey: undefined, bankId: `${context.config.prefix ?? "x-"}${organization.slug}` };
+    async forOrganization(organization, team) {
+      return { url: context.config.url ?? "http://hs.test", apiKey: undefined, bankId: `${context.config.prefix ?? "x-"}${organization.slug}-${team.slug}` };
     },
   };
 }

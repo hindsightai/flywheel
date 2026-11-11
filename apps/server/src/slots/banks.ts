@@ -1,15 +1,15 @@
 import { createRealHindsight, type HindsightBanks } from "@hindsight-os/hindsight-client";
-import type { MemorySlot, SlotOrganization } from "@hindsight-os/shared";
+import type { MemorySlot, SlotOrganization, SlotTeam } from "@hindsight-os/shared";
 
-/** One organization's memory: the client for its Hindsight server and key, and its bank id. */
+/** One team's memory: the client for its organization's Hindsight server and key, and the team's bank id. */
 export interface OrganizationBank {
   hindsight: HindsightBanks;
   bankId: string;
 }
 
-/** Every service asks this for an organization's bank and client. Nothing else derives a bank id. */
+/** Every service asks this for a team's bank and client. Nothing else derives a bank id. */
 export interface OrganizationBanks {
-  for(organization: SlotOrganization): Promise<OrganizationBank>;
+  for(organization: SlotOrganization, team: SlotTeam): Promise<OrganizationBank>;
 }
 
 export interface OrganizationBanksOptions {
@@ -33,8 +33,8 @@ export function createOrganizationBanks(options: OrganizationBanksOptions): Orga
   const clients = new Map<string, HindsightBanks>([[key(options.url, options.apiKey), options.client]]);
   const connect = options.connect ?? ((baseUrl, apiKey) => createRealHindsight({ baseUrl, apiKey }));
   return {
-    async for(organization) {
-      const target = await options.memory.forOrganization(organization);
+    async for(organization, team) {
+      const target = await options.memory.forOrganization(organization, team);
       if (options.fake) return { hindsight: options.client, bankId: target.bankId };
       const k = key(target.url, target.apiKey);
       let client = clients.get(k);

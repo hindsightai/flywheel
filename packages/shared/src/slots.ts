@@ -59,7 +59,15 @@ export interface SlotResponse {
 export interface SlotOrganization {
   id: string;
   slug: string;
-  /** The bank id stored on the row. Null on an organization that the server is creating now. */
+  /** The bank id stored on the row. An organization made after the team banks keeps none, so it is null. */
+  hindsightBankId: string | null;
+}
+
+/** A team as the MEMORY slot sees it. Each team has its own bank. */
+export interface SlotTeam {
+  id: string;
+  slug: string;
+  /** The bank id stored on the team's row. Null on a team that has no bank yet. */
   hindsightBankId: string | null;
 }
 
@@ -122,7 +130,7 @@ export interface UsageSlot extends ProvidingSlot {
   afterRun(run: UsageRunEnd): Promise<void>;
 }
 
-/** Where one organization's memory lives. */
+/** Where one team's memory lives. */
 export interface MemoryTarget {
   url: string;
   apiKey: string | undefined;
@@ -130,12 +138,12 @@ export interface MemoryTarget {
 }
 
 /**
- * MEMORY answers: which Hindsight server, key and bank does this organization use?
+ * MEMORY answers: which Hindsight server, key and bank does this team of this organization use?
  *
- * The open-source default: the configured server and key, and one bank for each organization.
+ * The open-source default: the configured server and key, and one bank for each team, `hos-<org>-<team>`.
  */
 export interface MemorySlot extends ProvidingSlot {
-  forOrganization(organization: SlotOrganization): Promise<MemoryTarget>;
+  forOrganization(organization: SlotOrganization, team: SlotTeam): Promise<MemoryTarget>;
 }
 
 /**

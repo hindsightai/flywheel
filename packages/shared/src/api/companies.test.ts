@@ -75,7 +75,7 @@ describe("CompanyPatch", () => {
 describe("CompanyMemory", () => {
   it("round-trips the §7 shape with nullable timestamps and an optional link", () => {
     const m = CompanyMemory.parse({
-      bankId: "hos-acme",
+      bankIds: ["hos-acme-video"],
       memories: 0,
       documents: 0,
       observations: 0,

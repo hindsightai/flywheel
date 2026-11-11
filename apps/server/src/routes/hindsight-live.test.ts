@@ -9,7 +9,8 @@ else if (probe && !probe.ok) console.log(`hindsight-live.test.ts: Hindsight at $
 
 describe.skipIf(!url || !probe?.ok)(`companies and agents over a live Hindsight at ${url}`, () => {
   const slug = `live-${Date.now().toString(36)}-${process.pid}`;
-  const bankId = `hos-${slug}`;
+  /** Part A: the bank of the team "Video". */
+  const bankId = `hos-${slug}-video`;
   const apiKey = process.env.HOS_HINDSIGHT_API_KEY;
   // The raw fetches below bypass the client, so they carry the same key it would send.
   const headers: HeadersInit = apiKey ? { Authorization: `Bearer ${apiKey}` } : {};
@@ -25,17 +26,23 @@ describe.skipIf(!url || !probe?.ok)(`companies and agents over a live Hindsight 
 
   const config = async () => (await fetch(`${url}/v1/default/banks/${bankId}/config`, { headers })).json() as Promise<{ config: Record<string, unknown> }>;
 
-  it("provisions the bank on create, serves live memory stats, resyncs on patch, and deletes the bank on request", async () => {
+  it("provisions the team bank on team create, serves live memory stats, resyncs on patch, and deletes the bank on request", async () => {
     const created = await ctx.request("POST", "/api/v1/companies", { name: "Live", slug, mission: "Ship one great video a week" });
     expect(created.status).toBe(201);
     const company = await created.json();
-    expect(company.hindsightBankId).toBe(bankId);
-    expect((await config()).config.reflect_mission).toBe("Ship one great video a week");
+    // Part A: the organization keeps no bank. Each team has its own.
+    expect(company.hindsightBankId).toBeNull();
+    const hired = await ctx.request("POST", `/api/v1/companies/${company.id}/agents`, { name: "Wren Ito", title: "Staff writer" });
+    expect(hired.status).toBe(201);
+    const agent = await hired.json();
+    const team = await ctx.request("POST", `/api/v1/companies/${company.id}/teams`, { name: "Video", slug: "video", agentIds: [agent.id] });
+    expect(team.status).toBe(201);
+    expect((await config()).config.reflect_mission).toBe("");
 
     const memory = await ctx.request("GET", `/api/v1/companies/${company.id}/memory`);
     expect(memory.status).toBe(200);
     expect(await memory.json()).toEqual({
-      bankId,
+      bankIds: [bankId],
       memories: 0,
       documents: 0,
       observations: 0,
@@ -46,18 +53,11 @@ describe.skipIf(!url || !probe?.ok)(`companies and agents over a live Hindsight 
       failedOperations: 0,
     });
 
-    const patched = await ctx.request("PATCH", `/api/v1/companies/${company.id}`, {
-      mission: "Ship two",
-      settings: { disposition: { skepticism: 5, literalism: 1, empathy: 2 } },
-    });
+    const patched = await ctx.request("PATCH", `/api/v1/companies/${company.id}`, { settings: { disposition: { skepticism: 5, literalism: 1, empathy: 2 } } });
     expect(patched.status).toBe(200);
     const after = (await config()).config;
-    expect(after.reflect_mission).toBe("Ship two");
     expect([after.disposition_skepticism, after.disposition_literalism, after.disposition_empathy]).toEqual([5, 1, 2]);
 
-    const hired = await ctx.request("POST", `/api/v1/companies/${company.id}/agents`, { name: "Wren Ito", title: "Staff writer" });
-    expect(hired.status).toBe(201);
-    const agent = await hired.json();
     const scope = await ctx.request("GET", `/api/v1/companies/${company.id}/agents/${agent.id}/memory`);
     expect(scope.status).toBe(200);
     expect(await scope.json()).toEqual({ bankId, scope: { readTags: ["agent:wren-ito", "company"], writeTargets: ["agent:wren-ito", "company"], defaultWriteTag: "agent:wren-ito" }, documents: 0 });

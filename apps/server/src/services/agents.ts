@@ -56,6 +56,9 @@ import { charterDocumentWithin, reviseCharterWithin } from "./charter";
 import type { MemoryService } from "./memory";
 import { bankUrl } from "./companies";
 import type { OrganizationBanks } from "../slots/banks";
+import { findFunction } from "../repos/business-functions";
+import { findTeam } from "../repos/teams";
+import { createTeamBanks } from "./team-banks";
 import { sentences } from "./sentences";
 import type { WakeService } from "./wakes";
 
@@ -750,7 +753,11 @@ export function createAgentService(deps: AgentServiceDeps) {
         status: repo.toApiStatus(row.status),
       }));
       const scope = deriveAgentScope(agent.id, chart);
-      const { hindsight, bankId } = await deps.banks.for(company);
+      // Part A: the agent's memories are in the bank of its team. An agent on no team has no bank, and no memory.
+      const teamId = agent.teamId ?? (agent.businessFunctionId ? ((await findFunction(db, companyId, agent.businessFunctionId))?.teamId ?? null) : null);
+      const team = teamId ? await findTeam(db, companyId, teamId) : null;
+      if (!team) return { bankId: "", scope, documents: 0 };
+      const { hindsight, bankId } = await createTeamBanks({ db, banks: deps.banks, log: deps.log }).of(company, team);
       const documents = await hindsight.countDocuments(bankId, [scope.defaultWriteTag]);
       const url = bankUrl(deps.hindsightUiUrl, bankId);
       return { bankId, scope, documents, ...(url ? { hindsightUrl: url } : {}) };

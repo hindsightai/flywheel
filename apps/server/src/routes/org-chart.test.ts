@@ -1,4 +1,4 @@
-import { createCompany } from "../test/fixtures";
+import { createCompany, createTeam } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 const UNKNOWN = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50";
@@ -21,13 +21,17 @@ async function hire(body: Record<string, unknown>) {
   return (await ctx.request("POST", `${base()}/agents`, body)).json();
 }
 
-/** cmo ← content-lead ← writer-1, writer-2; plus solo with no manager and no reports. */
+/** The bank of the team "Content". Part A: one bank for each team. */
+const bank = "hos-acme-content";
+
+/** cmo ← content-lead ← writer-1, writer-2, all in the team "Content"; plus solo with no manager, no reports and no team. */
 async function team() {
   const cmo = await hire({ name: "CMO", title: "CMO" });
   const lead = await hire({ name: "Content Lead", title: "Lead", reportsToAgentId: cmo.id });
   const w1 = await hire({ name: "Writer 1", title: "Writer", reportsToAgentId: lead.id });
   const w2 = await hire({ name: "Writer 2", title: "Writer", reportsToAgentId: lead.id });
   const solo = await hire({ name: "Solo", title: "Analyst" });
+  await createTeam(ctx, companyId, { name: "Content", slug: "content", agentIds: [cmo.id, lead.id, w1.id, w2.id] });
   return { cmo, lead, w1, w2, solo };
 }
 
@@ -62,7 +66,7 @@ describe("GET .../agents/{id}/memory", () => {
     const { cmo, lead, w1, solo } = await team();
     const memory = async (id: string) => (await ctx.request("GET", `${base()}/agents/${id}/memory`)).json();
     expect(await memory(w1.id)).toEqual({
-      bankId: "hos-acme",
+      bankId: bank,
       scope: {
         readTags: ["agent:writer-1", "team:content-lead", "team:cmo", "company"],
         writeTargets: ["agent:writer-1", "team:content-lead", "team:cmo", "company"],
@@ -73,16 +77,18 @@ describe("GET .../agents/{id}/memory", () => {
     expect((await memory(lead.id)).scope.readTags).toEqual(["agent:content-lead", "team:content-lead", "team:cmo", "company"]);
     expect((await memory(cmo.id)).scope.readTags).toEqual(["agent:cmo", "team:cmo", "company"]);
     expect((await memory(solo.id)).scope.readTags).toEqual(["agent:solo", "company"]);
+    // An agent on no team has no bank, and no memory.
+    expect(await memory(solo.id)).toMatchObject({ bankId: "", documents: 0 });
   });
 
   it("counts the bank's documents tagged agent:<slug>", async () => {
     const { w1 } = await team();
-    ctx.hindsight.addDocument("hos-acme", ["agent:writer-1", "team:content-lead", "company"]);
-    ctx.hindsight.addDocument("hos-acme", ["agent:writer-1", "kind:work"]);
-    ctx.hindsight.addDocument("hos-acme", ["agent:writer-2"]);
+    ctx.hindsight.addDocument(bank, ["agent:writer-1", "team:content-lead", "company"]);
+    ctx.hindsight.addDocument(bank, ["agent:writer-1", "kind:work"]);
+    ctx.hindsight.addDocument(bank, ["agent:writer-2"]);
     const body = await (await ctx.request("GET", `${base()}/agents/${w1.id}/memory`)).json();
     expect(body.documents).toBe(2);
-    expect(ctx.hindsight.calls.at(-1)).toEqual({ operation: "countDocuments", bankId: "hos-acme" });
+    expect(ctx.hindsight.calls.at(-1)).toEqual({ operation: "countDocuments", bankId: bank });
   });
 
   it("maps Hindsight failures to 502 and unknown agents to 404", async () => {
@@ -90,7 +96,7 @@ describe("GET .../agents/{id}/memory", () => {
     ctx.hindsight.setUnreachable("down");
     const res = await ctx.request("GET", `${base()}/agents/${w1.id}/memory`);
     expect(res.status).toBe(502);
-    expect((await res.json()).error.details).toEqual({ operation: "countDocuments", bankId: "hos-acme" });
+    expect((await res.json()).error.details).toEqual({ operation: "countDocuments", bankId: bank });
     ctx.hindsight.setUnreachable(null);
     expect((await ctx.request("GET", `${base()}/agents/${UNKNOWN}/memory`)).status).toBe(404);
   });
@@ -100,8 +106,9 @@ describe("GET .../agents/{id}/memory", () => {
     try {
       const company = await (await linked.request("POST", "/api/v1/companies", { name: "Acme", slug: "acme" })).json();
       const agent = await (await linked.request("POST", `/api/v1/companies/${company.id}/agents`, { name: "Solo", title: "T" })).json();
+      await createTeam(linked, company.id, { name: "Content", slug: "content", agentIds: [agent.id] });
       const body = await (await linked.request("GET", `/api/v1/companies/${company.id}/agents/${agent.id}/memory`)).json();
-      expect(body.hindsightUrl).toBe("http://localhost:3001/banks/hos-acme");
+      expect(body.hindsightUrl).toBe(`http://localhost:3001/banks/${bank}`);
     } finally {
       await linked.close();
     }

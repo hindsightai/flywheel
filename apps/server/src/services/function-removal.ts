@@ -27,6 +27,7 @@ import { deleteDocumentsByOwner } from "../repos/documents";
 import { deleteLinks } from "../repos/hindsight-links";
 import type { OrganizationBanks } from "../slots/banks";
 import { toolsOfConnection } from "./connection-reach";
+import { createTeamBanks } from "./team-banks";
 
 /**
  * The delete of a business function, and of a team.
@@ -59,6 +60,7 @@ const RUN_CANCEL_REASON = "The function was deleted";
 
 export function createFunctionRemovalService(deps: FunctionRemovalDeps) {
   const { db, log } = deps;
+  const teamBanks = createTeamBanks({ db, banks: deps.banks, log });
 
   async function requireCompany(executor: Executor, companyId: string) {
     const company = await findCompanyById(executor, companyId);
@@ -200,14 +202,16 @@ export function createFunctionRemovalService(deps: FunctionRemovalDeps) {
   }
 
   /**
-   * Step 2: delete every bank document and every mental model tagged `fn:<slug>`.
+   * Step 2: delete every document and every mental model tagged `fn:<slug>` in the bank of the function's team.
    *
    * A Hindsight failure throws, and the delete stops here. A bank that does not exist holds nothing to delete.
    * Hindsight lists a model with no tags under any tag filter, so each model is checked for the tag itself.
    */
   async function forgetFunction(companyId: string, fn: FunctionRow): Promise<number> {
     const company = await requireCompany(db, companyId);
-    const { hindsight, bankId } = await deps.banks.for(company);
+    const target = await teamBanks.existing(company, fn.teamId);
+    if (!target) return 0;
+    const { hindsight, bankId } = target;
     const tag = tagOf(fn);
     let ids: string[];
     try {
@@ -294,10 +298,12 @@ export function createFunctionRemovalService(deps: FunctionRemovalDeps) {
     };
   }
 
-  /** How many bank documents carry the function's tag. A bank that does not exist holds none. */
+  /** How many documents in the team's bank carry the function's tag. A bank that does not exist holds none. */
   async function countMemory(companyId: string, fn: FunctionRow): Promise<number> {
     const company = await requireCompany(db, companyId);
-    const { hindsight, bankId } = await deps.banks.for(company);
+    const target = await teamBanks.existing(company, fn.teamId);
+    if (!target) return 0;
+    const { hindsight, bankId } = target;
     try {
       return await hindsight.countDocuments(bankId, [tagOf(fn)]);
     } catch (err) {
@@ -365,10 +371,10 @@ export function createFunctionRemovalService(deps: FunctionRemovalDeps) {
     },
 
     /**
-     * Stop every function and the team's own agents, delete each function's memory, then delete every row in one
+     * Stop every function and the team's own agents, delete the team's bank, then delete every row in one
      * transaction: each function, then the team's agents, then the tool scopes, then the team.
      *
-     * A bank failure on any function stops the delete before a row goes. The team stays, with all its work stopped.
+     * A bank failure stops the delete before a row goes. The team stays, with all its work stopped.
      */
     async removeTeam(companyId: string, teamId: string, by: Actor): Promise<void> {
       await requireCompany(db, companyId);
@@ -386,7 +392,9 @@ export function createFunctionRemovalService(deps: FunctionRemovalDeps) {
         return { fns, agentIds: [...stopped] };
       });
       await cancelRuns(companyId, agentIds);
-      for (const fn of fns) await forgetFunction(companyId, fn);
+      // Part A: the team's bank holds every memory of its functions, so the whole bank goes.
+      const company = await requireCompany(db, companyId);
+      const bankId = await teamBanks.remove(company, await requireTeam(db, companyId, teamId));
       await deps.pullRequests?.closeForFunctions(companyId, fns.map((fn) => fn.id));
       await db.transaction(async (tx) => {
         await lockCompany(tx, companyId);
@@ -404,7 +412,7 @@ export function createFunctionRemovalService(deps: FunctionRemovalDeps) {
         await tx.delete(connectorScopeTeams).where(and(eq(connectorScopeTeams.companyId, companyId), eq(connectorScopeTeams.teamId, teamId)));
         await tx.delete(teams).where(and(eq(teams.companyId, companyId), eq(teams.id, teamId)));
       });
-      log.info("team deleted", { companyId, teamId, functions: fns.length });
+      log.info("team deleted", { companyId, teamId, functions: fns.length, bankId });
     },
   };
 }

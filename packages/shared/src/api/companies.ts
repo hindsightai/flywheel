@@ -102,7 +102,8 @@ export type CompanyList = z.infer<typeof CompanyList>;
 /** §7 `GET .../memory`: bank stats plus mental-model count, with the control-plane link when HOS_HINDSIGHT_UI_URL is set. */
 export const CompanyMemory = z
   .object({
-    bankId: z.string(),
+    /** Part A: one bank for each team. The counts are the sums over these banks. */
+    bankIds: z.array(z.string()),
     memories: z.number().int().nonnegative(),
     documents: z.number().int().nonnegative(),
     observations: z.number().int().nonnegative(),
