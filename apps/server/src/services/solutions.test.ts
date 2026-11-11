@@ -854,6 +854,11 @@ describe("the stages of each type", () => {
     expect((await ctx.services.businessFunctions.get(companyId, made.businessFunctionId)).traits.hasArms).toBe(true);
     const types = await typesOfFunction(made);
     expect(types[0]?.fields.filter((field) => field.choice).map((field) => field.name)).toEqual(["page-kind"]);
+    await open(made, "automate-seo-strategy");
+    const held = await ctx.services.skills.audit(companyId);
+    const names = await ctx.db.select({ id: agents.id, name: agents.name }).from(agents).where(eq(agents.companyId, companyId));
+    const holders = (held.find((row) => row.slug === "testing-a-strategy")?.agentIds ?? []).map((id) => names.find((row) => row.id === id)?.name).sort();
+    expect(holders).toEqual(["Editor"]);
   });
 
   it("gives the tracked type the pipeline when the entry produces nothing", async () => {
