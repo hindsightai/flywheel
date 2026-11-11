@@ -95,6 +95,24 @@ read them. The container starts again after a reboot.
 
 `hindsight-os update` moves the browser to the new version's image. It downloads the image before it stops anything.
 
+## 6. The memory service
+
+`onboard` asks where memory is kept. To change it later, run `configure`. It edits
+`~/.hindsight-os/default/config.json` and `~/.hindsight-os/default/.env` for you. To move to Hindsight Cloud, get an API
+key at https://ui.hindsight.vectorize.io, then:
+
+```bash
+read -rs HOS_HINDSIGHT_API_KEY && export HOS_HINDSIGHT_API_KEY
+hindsight-os configure --memory cloud
+unset HOS_HINDSIGHT_API_KEY
+hindsight-os service restart
+```
+
+`read -rs` keeps the key out of your shell history. `hindsight-os configure` with no flags asks the same question as
+`onboard`. `--memory embedded` moves memory back to this computer. `--memory external --memory-url <url>` uses a Hindsight
+you run on another server. `configure` checks that Hindsight Cloud or your Hindsight answers before it writes anything.
+Memory that the old memory service keeps stays there. Hindsight OS does not copy it to the new one.
+
 ## What the firewall blocks
 
 Nothing in use today, on port 443. OAuth callbacks work, because your own browser makes them. A chat channel, a plugin webhook, a

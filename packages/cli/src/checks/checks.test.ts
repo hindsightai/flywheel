@@ -82,12 +82,12 @@ test("a managed memory service with no model signed in and no key warns with the
   assert.match(memoryModel.fix!, /HINDSIGHT_API_LLM_API_KEY/);
 });
 
-test("Hindsight Cloud with no API key fails and says where to set one; with a key it names Hindsight Cloud", async () => {
-  writeConfig(paths, { ...defaultConfig("default"), hindsight: { ...defaultConfig("default").hindsight, mode: "external", url: HINDSIGHT_CLOUD_URL } });
+test("Hindsight Cloud with no API key fails and names the command that sets one; with a key it names Hindsight Cloud", async () => {
+  writeConfig(paths, { ...defaultConfig("default"), hindsight: { mode: "external", url: HINDSIGHT_CLOUD_URL } });
   const memory = (results: Awaited<ReturnType<typeof runChecks>>) => results.find((r) => r.name === "Memory service")!;
   const missing = memory(await runChecks(context({ healthy: async () => true })));
   assert.equal(missing.status, "fail");
-  assert.match(missing.fix!, /HOS_HINDSIGHT_API_KEY/);
+  assert.match(missing.fix!, /hindsight-os configure --memory cloud/);
   const keyed = memory(await runChecks(context({ healthy: async () => true, env: { HOS_HINDSIGHT_API_KEY: "hsk_test" } })));
   assert.equal(keyed.status, "pass");
   assert.equal(keyed.message, "Hindsight Cloud, answering");

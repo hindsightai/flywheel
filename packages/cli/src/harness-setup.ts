@@ -61,6 +61,18 @@ export function writeEnvValue(file: string, key: string, value: string): void {
   chmodSync(file, 0o600);
 }
 
+/** Removes every KEY=value line of a key from an env file. Other lines stay. Answers whether a line was removed. */
+export function removeEnvValue(file: string, key: string): boolean {
+  if (!existsSync(file)) return false;
+  const lines = readFileSync(file, "utf8").split(/\r?\n/);
+  if (lines.at(-1) === "") lines.pop();
+  const kept = lines.filter((l) => !new RegExp(`^\\s*${key}\\s*=`).test(l));
+  if (kept.length === lines.length) return false;
+  writeFileSync(file, kept.length > 0 ? `${kept.join("\n")}\n` : "", { mode: 0o600 });
+  chmodSync(file, 0o600);
+  return true;
+}
+
 /**
  * Asks which harnesses to set up, and sets up each one. A failure here never stops the install, because the web app can
  * sign in too. Each failure is said once, with what to do. Answers whether this step changed any sign-in.

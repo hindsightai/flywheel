@@ -164,6 +164,9 @@ The command:
 4. Installs a background service that starts Hindsight OS at login.
 5. Opens the web app on `http://localhost:3200`.
 
+To keep memory in Hindsight Cloud or in a Hindsight you run on another server, choose it when `onboard` asks. To change
+it later, run `hindsight-os configure`.
+
 Agents run on the coding agent you already use. Hindsight OS finds `claude` or `codex` on your `PATH` and uses its
 sign-in. An API key is optional.
 
@@ -214,7 +217,7 @@ apps/
   web/             Next.js web app                                                      :3200
 packages/
   agent-mcp/       The tools agents call: record_reading, read_progress, write_plan, …
-  cli/             hindsight-os onboard, start, doctor, service, …
+  cli/             hindsight-os onboard, configure, start, doctor, service, …
   db/              Drizzle schema and migrations
   hindsight-client/  A typed wrapper over the Hindsight client
   shared/          Zod schemas and the catalog entries

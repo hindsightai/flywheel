@@ -14,7 +14,7 @@ test("an external Hindsight that answers /health is used and nothing is started"
   const result = await ensureHindsight(
     {
       paths,
-      config: { ...defaultConfig("default"), hindsight: { ...defaultConfig("default").hindsight, mode: "external", url: "http://memory.local:8888" } },
+      config: { ...defaultConfig("default"), hindsight: { mode: "external", url: "http://memory.local:8888" } },
       env: {},
       ...quiet,
     },

@@ -63,7 +63,7 @@ const memoryService: Check = async (ctx, state) => {
   const url = hindsightUrl(config);
   const cloud = config.hindsight.mode === "external" && url.replace(/\/+$/, "") === HINDSIGHT_CLOUD_URL;
   if (cloud && !(ctx.env.HOS_HINDSIGHT_API_KEY ?? readEnvFile(ctx.paths.envFile).HOS_HINDSIGHT_API_KEY ?? "").trim()) {
-    return [{ name: "Memory service", status: "fail", message: "Hindsight Cloud has no API key", fix: `Set HOS_HINDSIGHT_API_KEY in ${ctx.paths.envFile}. Get a key at https://ui.hindsight.vectorize.io` }];
+    return [{ name: "Memory service", status: "fail", message: "Hindsight Cloud has no API key", fix: "Get a key at https://ui.hindsight.vectorize.io, then run `hindsight-os configure --memory cloud`. It asks for the key" }];
   }
   if (await ctx.healthy(url)) {
     const where = cloud ? "Hindsight Cloud, answering" : config.hindsight.mode === "external" ? `Your Hindsight at ${url}, answering. Hindsight OS uses it and never replaces it` : `Embedded Hindsight, answering on :${config.hindsight.port}`;

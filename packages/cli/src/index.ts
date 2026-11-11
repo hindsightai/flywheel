@@ -2,6 +2,7 @@ import { Command } from "commander";
 import { registerBrowserCommand } from "./browser-container";
 import { VERSION } from "./version";
 import { registerAccessTokenCommand } from "./commands/access-token";
+import { registerConfigureCommand } from "./commands/configure";
 import { registerDoctorCommand } from "./commands/doctor";
 import { registerOnboardCommand } from "./commands/onboard";
 import { registerRollbackCommand } from "./commands/rollback";
@@ -19,6 +20,7 @@ export function buildProgram(): Command {
     .version(VERSION)
     .option("-i, --instance <id>", "instance id (default: default, or HOS_INSTANCE)");
   registerOnboardCommand(program);
+  registerConfigureCommand(program);
   registerStartCommand(program);
   registerStopCommand(program);
   registerServiceCommand(program);

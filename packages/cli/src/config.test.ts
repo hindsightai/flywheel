@@ -115,7 +115,7 @@ test("childEnv honours an external database and an external Hindsight", () => {
   const config = {
     ...defaultConfig("default"),
     database: { mode: "external" as const, url: "postgresql://u:p@db.local:5432/hos" },
-    hindsight: { ...defaultConfig("default").hindsight, mode: "external" as const, url: "http://memory.local:8888" },
+    hindsight: { mode: "external" as const, url: "http://memory.local:8888" },
   };
   const env = childEnv(paths, config, {});
   assert.equal(env.HOS_DATABASE_URL, "postgresql://u:p@db.local:5432/hos");
