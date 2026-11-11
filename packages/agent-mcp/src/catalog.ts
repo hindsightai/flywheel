@@ -546,7 +546,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     },
   }),
   /*
-   * Part C: the team owns its skills, and its agents change them. The server refuses a skill of another team. With
+   * Part C: the team owns its skills, and its agents change them. write_skill writes only into the agent's team. With
    * no rule the version is written at once. A rule with the act change_skill holds the write for the person.
    */
   define({

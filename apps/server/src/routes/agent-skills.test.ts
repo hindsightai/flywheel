@@ -94,11 +94,22 @@ describe("the skill tools", () => {
     expect(await promptOf(lead.id, "cutting-the-intro")).toBeUndefined();
   });
 
-  it("an agent of team 2 cannot write a skill of team 1", async () => {
+  it("an agent of team 2 adds its own skill with a slug that team 1 has, and team 1's skill does not change", async () => {
     const res = await write(outsider, { slug: "writing-a-hook", files: [{ path: "SKILL.md", body: skillMd("writing-a-hook", "Open with a joke.") }], reason: "A joke works." });
-    expect(res.status).toBe(409);
-    expect((await res.json()).error.message).toBe("writing-a-hook is a skill of another team. Give your skill another name.");
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as { skill: { id: string; teamId: string; agentIds: string[] } };
+    expect(body.skill).toMatchObject({ teamId: otherTeamId, agentIds: [outsider.id] });
+    expect(body.skill.id).not.toBe(skillId);
+    expect(await promptOf(outsider.id, "writing-a-hook")).toContain("Open with a joke.");
     expect(await promptOf(writer.id, "writing-a-hook")).toContain("Open with the question.");
+    expect((await ctx.db.select().from(skillVersions).where(eq(skillVersions.skillId, skillId))).length).toBe(1);
+  });
+
+  it("an agent adds a skill to its team with a slug that the organization has", async () => {
+    await ctx.services.skills.create(companyId, { files: [{ path: "SKILL.md", body: skillMd("finding-sources", "Read the source.") }] }, person());
+    const res = await write(outsider, { slug: "finding-sources", files: [{ path: "SKILL.md", body: skillMd("finding-sources", "Read two sources.") }], reason: "One source was wrong twice." });
+    expect(res.status).toBe(201);
+    expect(((await res.json()) as { skill: { teamId: string } }).skill.teamId).toBe(otherTeamId);
   });
 
   it("refuses an agent that is not of the team as a holder, a slug that the frontmatter does not name, a path outside the skill and no reason", async () => {

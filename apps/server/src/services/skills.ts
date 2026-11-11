@@ -551,11 +551,8 @@ export function createSkillService(deps: SkillServiceDeps) {
       checkSummary(input.reason);
       const meta = checkFiles(input.files);
       if (meta.slug !== input.slug) throw new ValidationError(`The frontmatter names this skill ${meta.slug}. Give the slug ${meta.slug}, or change the name in SKILL.md.`, { field: "SKILL.md.name" });
+      // Each team owns its skills. A slug is free for the team when the team has no skill of that slug.
       const existing = await teamRow(db, companyId, teamId, input.slug);
-      if (!existing) {
-        const [elsewhere] = await db.select({ teamId: skills.teamId }).from(skills).where(and(eq(skills.companyId, companyId), eq(skills.slug, input.slug))).limit(1);
-        if (elsewhere) throw new ConflictError(`${input.slug} is a skill of ${elsewhere.teamId ? "another team" : "the organization"}. Give your skill another name.`, { field: "slug" });
-      }
       // A new skill goes to the agent that wrote it, unless the agent names who gets it.
       const agentIds = input.agentIds ? [...new Set(input.agentIds)] : existing ? null : [author.agentId];
       if (agentIds && agentIds.length > 0) {
