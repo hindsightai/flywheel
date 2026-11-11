@@ -3646,7 +3646,9 @@
       "tools": "Only this team can use {tools}. After the delete, the whole organization can use {count, plural, one {it} other {them}}."
     },
     "stays": "{count, plural, =0 {Run history stays.} one {1 closed task and the run history stay.} other {# closed tasks and the run history stay.}}",
-    "typeName": "Type {name} to confirm",
+    "typeName": "Type <name>{target}</name> to confirm",
+    "copyName": "Copy {name}",
+    "copied": "Copied.",
     "confirm": "Delete {name}",
     "deleting": "Deleting",
     "cancel": "Cancel",

@@ -67,6 +67,16 @@ describe("DeleteDialog", () => {
     expect(refresh).toHaveBeenCalledWith({ queryKey: queryKeys.company(ids.company) });
   });
 
+  it("shows the name to type in a code box, with a button that copies it", async () => {
+    renderFunction([{ path: `${fnPath}/removal`, body: preview() }]);
+    await screen.findByTestId("delete-counts");
+    expect(screen.getByText("Shorts", { selector: "code" })).toBeInTheDocument();
+    const writeText = jest.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    await userEvent.click(screen.getByRole("button", { name: "Copy Shorts" }));
+    expect(writeText).toHaveBeenCalledWith("Shorts");
+  });
+
   it("shows the server's sentence when the delete fails and stays open, so the person can delete again", async () => {
     const { calls } = renderFunction([
       { path: `${fnPath}/removal`, body: preview() },

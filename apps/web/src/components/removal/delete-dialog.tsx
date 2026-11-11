@@ -2,14 +2,14 @@
 
 import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
+import { Copy } from "lucide-react";
 import { toast } from "sonner";
 import type { RemovalPreview } from "@hindsight-os/shared";
-import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input } from "@hindsight-os/ui";
+import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input, Label } from "@hindsight-os/ui";
 import { useRouter } from "@/i18n/navigation";
 import { useApiErrorMessage } from "@/lib/api/errors";
 import { useDeleteRemoval, useRemovalPreview, type RemovalKind } from "@/lib/api/removal";
 import { useCompany } from "@/components/company-context";
-import { Field, fieldControlProps } from "@/components/field";
 
 /** The counts the dialog names when they are more than zero, in the order the person reads them. */
 const COUNTED = ["agents", "openTasks", "routines", "measures", "rules", "documents"] as const;
@@ -68,9 +68,26 @@ export function DeleteDialog({ kind, id, name, next, open, onOpenChange }: { kin
         ) : null}
         {preview.data ? <Counts kind={kind} preview={preview.data} /> : null}
         <form className="flex flex-col gap-3" onSubmit={submit}>
-          <Field id="delete-name" label={t("typeName", { name: target })}>
-            <Input id="delete-name" {...fieldControlProps("delete-name", {})} autoComplete="off" value={typed} onChange={(event) => setTyped(event.target.value)} />
-          </Field>
+          {/* The name shows in a code box with a copy button, so the person types or pastes the exact text. */}
+          <div className="flex flex-col gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5 text-[13px] font-medium text-foreground">
+              <Label htmlFor="delete-name" className="text-[13px]">
+                {t.rich("typeName", { target, name: (chunks) => <code className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[12.5px] text-foreground">{chunks}</code> })}
+              </Label>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-7"
+                aria-label={t("copyName", { name: target })}
+                title={t("copyName", { name: target })}
+                onClick={() => void navigator.clipboard.writeText(target).then(() => toast.success(t("copied")))}
+              >
+                <Copy className="size-3.5" aria-hidden />
+              </Button>
+            </div>
+            <Input id="delete-name" autoComplete="off" value={typed} onChange={(event) => setTyped(event.target.value)} />
+          </div>
           {remove.error ? (
             <p role="alert" className="text-[13px] text-danger-text">
               {errorMessage(remove.error)}

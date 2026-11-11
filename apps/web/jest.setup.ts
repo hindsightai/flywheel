@@ -68,7 +68,20 @@ const mockBuildT = (ns?: string) => {
     v = v.replace(/'\{'/g, "{").replace(/'\}'/g, "}").replace(/''/g, "'");
     return v;
   };
-  t.rich = t;
+  // A tag in the message calls the function of the same name with the text inside it, as next-intl does.
+  t.rich = (key: string, values?: Record<string, unknown>) => {
+    const plain = Object.fromEntries(Object.entries(values ?? {}).filter(([, val]) => typeof val !== "function")) as Record<string, string | number>;
+    const text = t(key, plain);
+    const parts = text.split(/<(\w+)>(.*?)<\/\1>/);
+    if (parts.length === 1) return text;
+    return parts.map((part, index) => {
+      if (index % 3 === 1) {
+        const tag = values?.[part];
+        return typeof tag === "function" ? (tag as (chunks: string) => unknown)(parts[index + 1] ?? "") : parts[index + 1];
+      }
+      return index % 3 === 2 ? null : part;
+    });
+  };
   return t;
 };
 
