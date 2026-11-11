@@ -77,7 +77,10 @@ Link to a winning page from the new pages. Do not change its text, its title or 
 A page changes only for one of two reasons:
 
 - The numbers show a fall in its clicks over at least four weeks.
-- The page ranks on page two for a term in the calendar. No other page of ours can own that term.
+- The page ranks on page two for a term in the calendar, and it gets no non-brand clicks. No other page of ours can
+  own that term.
+
+A page on page two that gets non-brand clicks is a page that wins. It stays as it is.
 
 Before the change, record the page's clicks and its position for each of its terms. Give the dates the figures
 cover.
