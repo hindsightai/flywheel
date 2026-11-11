@@ -57,15 +57,17 @@ const aTest = (over: Record<string, unknown> = {}) => ({
 });
 const start = (setup: { agentId: string; fn: { id: string } }, input = aTest()) => ctx.services.experiments.start(companyId, setup.agentId, setup.fn.id, input);
 
-/** A page of the given kind, and one reading of its clicks. */
-async function aPageRead(setup: { agentId: string; fn: { id: string }; typeId: string }, kind: string, clicks: number, n: number) {
+/**
+ * A page of the given kind, and one reading of its clicks. `secondsAgo` places the reading. The default keeps it
+ * a few seconds back, so it falls on the start day even just after midnight.
+ */
+async function aPageRead(setup: { agentId: string; fn: { id: string }; typeId: string }, kind: string, clicks: number, n: number, secondsAgo = n + 1) {
   const { task } = await aWorkProduct(ctx, companyId, { functionId: setup.fn.id, typeId: setup.typeId, title: `${kind} ${n}`, fields: { title: `${kind} ${n}`, "page-kind": kind }, task: {} });
-  await ctx.services.facts.recordReading(
-    companyId,
-    ReadingRecord.parse({ measureKey: "clicks-a-page", value: clicks, taskId: task!.id, readAt: new Date(Date.now() - 60_000 * (n + 1)).toISOString() }),
-    { kind: "agent", id: setup.agentId },
-  );
+  await aReading(setup, task!.id, clicks, secondsAgo);
+  return task!.id;
 }
+const aReading = (setup: { agentId: string }, taskId: string, clicks: number, secondsAgo: number) =>
+  ctx.services.facts.recordReading(companyId, ReadingRecord.parse({ measureKey: "clicks-a-page", value: clicks, taskId, readAt: new Date(Date.now() - 1000 * secondsAgo).toISOString() }), { kind: "agent", id: setup.agentId });
 
 describe("a test the team runs", () => {
   it("starts a test on a choice field, with two values and a day to read it", async () => {
@@ -112,7 +114,7 @@ describe("a test the team runs", () => {
     await expect(ctx.services.experiments.decide(companyId, setup.agentId, e.id, { decision: "extended", result: "Too few pages." })).rejects.toThrow("An extension needs a new review day.");
 
     const extended = await ctx.services.experiments.decide(companyId, setup.agentId, e.id, { decision: "extended", result: "Too few pages.", reviewOn: inDays(42) });
-    expect(extended).toMatchObject({ status: "running", reviewOn: inDays(42), reviewTaskId: null });
+    expect(extended).toMatchObject({ status: "running", reviewOn: inDays(42), reviewTaskId: null, result: "Too few pages." });
     const [closed] = await ctx.db.select({ status: tasks.status }).from(tasks).where(eq(tasks.id, (review as { id: string }).id));
     expect(closed?.status).toBe("done");
 
@@ -148,5 +150,39 @@ describe("a test the team runs", () => {
       { value: "comparison", median: null, sampleSize: 0 },
       { value: "topic", median: 10, sampleSize: 1 },
     ]);
+  });
+
+  it("leaves out a reading dated before the start day", async () => {
+    const setup = await aTestingFunction();
+    await start(setup);
+    await aPageRead(setup, "comparison", 30, 1);
+    // Three days back, so it falls before the start day.
+    await aPageRead(setup, "comparison", 1000, 2, 3 * 86_400);
+    const [listed] = await ctx.services.experiments.list(companyId, setup.fn.id);
+    expect(listed!.readout[0]).toEqual({ value: "comparison", median: 30, sampleSize: 1 });
+  });
+
+  it("counts only the newest reading of one work product", async () => {
+    const setup = await aTestingFunction();
+    await start(setup);
+    const taskId = await aPageRead(setup, "topic", 10, 1, 60);
+    await aReading(setup, taskId, 25, 5);
+    const [listed] = await ctx.services.experiments.list(companyId, setup.fn.id);
+    expect(listed!.readout[1]).toEqual({ value: "topic", median: 25, sampleSize: 1 });
+  });
+
+  it("stops reading at the decision of a test decided before its review day", async () => {
+    const setup = await aTestingFunction();
+    const e = await start(setup);
+    const day = 86_400_000;
+    // The test started five days ago, one page was read three days ago, and the team decided two days ago.
+    await aPageRead(setup, "comparison", 30, 1, 3 * 86_400);
+    await ctx.services.experiments.decide(companyId, setup.agentId, e.id, { decision: "kept", result: "Comparison: median 30 on 1 page." });
+    await ctx.db.update(experiments).set({ startedAt: new Date(Date.now() - 5 * day).toISOString().slice(0, 10), updatedAt: new Date(Date.now() - 2 * day) }).where(eq(experiments.id, e.id));
+    const before = (await ctx.services.experiments.list(companyId, setup.fn.id))[0]!.readout;
+    await aPageRead(setup, "comparison", 90, 2);
+    const after = (await ctx.services.experiments.list(companyId, setup.fn.id))[0]!.readout;
+    expect(before[0]).toEqual({ value: "comparison", median: 30, sampleSize: 1 });
+    expect(after).toEqual(before);
   });
 });
