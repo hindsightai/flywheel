@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { FileText, Workflow } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -9,6 +10,7 @@ import { Button, Label, SectionLabel, Textarea } from "@hindsight-os/ui";
 import { usePlan } from "@/lib/api/business-functions";
 import { useRestoreRevision, useReviseDocument, useRevision, useRevisions } from "@/lib/api/documents";
 import { useApiErrorMessage } from "@/lib/api/errors";
+import { useCreateTask } from "@/lib/api/tasks";
 import { formatDateTime } from "@/lib/format";
 import { useTeamWork } from "@/lib/team-work";
 import { PageContainer, PageHeader } from "@/components/app-shell";
@@ -76,14 +78,27 @@ export function PlanPage({ functionSlug }: { functionSlug: string }) {
         <p className="text-[13px] text-muted-foreground">{t("pageNote")}</p>
       </header>
 
-      {plan.data.document ? <PlanDocument plan={plan.data} documentId={plan.data.document.id} /> : <EmptyState icon={FileText} title={t("writing")} description={t("writingDetail")} />}
+      {plan.data.document ? (
+        <PlanDocument plan={plan.data} documentId={plan.data.document.id} fn={fn} lead={team?.team.leadAgentId ? { id: team.team.leadAgentId, name: team.team.leadAgentName } : null} />
+      ) : (
+        <EmptyState icon={FileText} title={t("writing")} description={t("writingDetail")} />
+      )}
     </PageContainer>
   );
 }
 
-function PlanDocument({ plan, documentId }: { plan: BusinessFunctionPlan; documentId: string }) {
+/** The team lead, who writes the plan. A team can be without one for a while. */
+interface Lead {
+  id: string;
+  name: string | null;
+}
+
+function PlanDocument({ plan, documentId, fn, lead }: { plan: BusinessFunctionPlan; documentId: string; fn: BusinessFunction; lead: Lead | null }) {
   const t = useTranslations("plan");
+  const company = useCompany();
   const [changing, setChanging] = useState(false);
+  // The task the person sent to the lead from this page, until the person opens another change.
+  const [sent, setSent] = useState<{ identifier: string; lead: string } | null>(null);
   const current = plan.document!.currentRevision;
   // Other pages link here with ?changes=accepted when the plan changed after the person accepted it.
   const accepted = plan.acceptedAt && plan.acceptedRevisionNumber !== null && plan.acceptedRevisionNumber !== current.revisionNumber ? plan.acceptedRevisionNumber : null;
@@ -108,17 +123,47 @@ function PlanDocument({ plan, documentId }: { plan: BusinessFunctionPlan; docume
         <div className="flex flex-wrap items-end justify-between gap-3">
           <LastRevision plan={plan} />
           {changing ? null : (
-            <button type="button" className="text-[12px] text-primary hover:underline" onClick={() => setChanging(true)}>
+            <button
+              type="button"
+              className="text-[12px] text-primary hover:underline"
+              onClick={() => {
+                setSent(null);
+                setChanging(true);
+              }}
+            >
               {t("change")}
             </button>
           )}
         </div>
+        {sent ? (
+          <p data-testid="plan-change-sent" className="text-[12px] text-muted-foreground">
+            {t.rich("changeSent", {
+              lead: sent.lead,
+              task: (chunks) => (
+                <Link href={`/c/${company.slug}/tasks/${sent.identifier}`} className="font-medium text-primary hover:underline">
+                  {chunks}
+                </Link>
+              ),
+              identifier: sent.identifier,
+            })}
+          </p>
+        ) : null}
       </div>
 
       {accepted !== null && sinceOpen ? <ChangesSinceAccepted documentId={documentId} accepted={accepted} body={current.body} /> : null}
 
       {changing ? (
-        <ChangePlanForm documentId={documentId} body={current.body} onDone={() => setChanging(false)} />
+        <ChangePlanForm
+          documentId={documentId}
+          body={current.body}
+          fn={fn}
+          lead={lead}
+          onSent={(identifier, leadName) => {
+            setSent({ identifier, lead: leadName });
+            setChanging(false);
+          }}
+          onDone={() => setChanging(false)}
+        />
       ) : (
         <div className="flex flex-col gap-4" data-testid="plan-sections">
           {sections.map((section, index) => (
@@ -267,8 +312,79 @@ function RevisionChanges({ documentId, n }: { documentId: string; n: number }) {
 
 const fieldClass = "w-full rounded-md border border-border bg-background px-2 py-1 text-[13px]";
 
-/** The person rewrites the plan. The reason is optional for the person. */
-function ChangePlanForm({ documentId, body, onDone }: { documentId: string; body: string; onDone: () => void }) {
+/**
+ * The person changes the plan. By default the person says what should change, and the lead rewrites the plan: the lead
+ * has the numbers and the strategy behind each section. The person can also edit the text, with an optional reason.
+ */
+function ChangePlanForm({
+  documentId,
+  body,
+  fn,
+  lead,
+  onSent,
+  onDone,
+}: {
+  documentId: string;
+  body: string;
+  fn: BusinessFunction;
+  lead: Lead | null;
+  onSent: (identifier: string, leadName: string) => void;
+  onDone: () => void;
+}) {
+  const company = useCompany();
+  const t = useTranslations("plan");
+  const [editing, setEditing] = useState(lead === null);
+  const leadName = lead?.name ?? t("theLead");
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border border-border bg-card p-4">
+      {editing ? (
+        <EditPlanText documentId={documentId} body={body} onDone={onDone} />
+      ) : (
+        <AskLead companyId={company.id} fn={fn} lead={lead!} leadName={leadName} onSent={onSent} onDone={onDone} />
+      )}
+      {lead ? (
+        <button type="button" className="self-start text-[12px] text-primary hover:underline" onClick={() => setEditing(!editing)}>
+          {editing ? t("askInstead", { lead: leadName }) : t("editInstead")}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+/** The person says what should change. A task for the lead carries it, under the function. */
+function AskLead({ companyId, fn, lead, leadName, onSent, onDone }: { companyId: string; fn: BusinessFunction; lead: Lead; leadName: string; onSent: (identifier: string, leadName: string) => void; onDone: () => void }) {
+  const t = useTranslations("plan");
+  const create = useCreateTask(companyId);
+  const [request, setRequest] = useState("");
+  const requestId = `plan-request-${fn.id}`;
+  return (
+    <form
+      className="flex flex-col gap-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        create.mutate(
+          { title: t("changeTaskTitle", { name: fn.name }), description: request.trim(), assignee: { kind: "agent", id: lead.id }, businessFunctionId: fn.id },
+          { onSuccess: (task) => onSent(task.identifier, leadName) },
+        );
+      }}
+    >
+      <Label htmlFor={requestId}>{t("askLabel")}</Label>
+      <Textarea id={requestId} value={request} onChange={(event) => setRequest(event.target.value)} rows={6} />
+      <p className="text-[12px] text-muted-foreground">{t("askHint", { lead: leadName })}</p>
+      <div className="flex gap-2">
+        <Button type="submit" size="sm" disabled={create.isPending || request.trim() === ""}>
+          {t("askSend", { lead: leadName })}
+        </Button>
+        <Button type="button" size="sm" variant="outline" onClick={onDone}>
+          {t("cancel")}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/** The person rewrites the text of the plan. The reason is optional for the person. */
+function EditPlanText({ documentId, body, onDone }: { documentId: string; body: string; onDone: () => void }) {
   const company = useCompany();
   const t = useTranslations("plan");
   const revise = useReviseDocument(company.id, documentId);
@@ -277,9 +393,10 @@ function ChangePlanForm({ documentId, body, onDone }: { documentId: string; body
   const [reason, setReason] = useState("");
   const textId = `plan-text-${documentId}`;
   const reasonId = `plan-reason-${documentId}`;
+  const unchanged = text === body;
   return (
     <form
-      className="flex flex-col gap-2 rounded-lg border border-border bg-card p-4"
+      className="flex flex-col gap-2"
       onSubmit={(event) => {
         event.preventDefault();
         revise.mutate({ body: text, ...(reason.trim() === "" ? {} : { summary: reason.trim() }) }, { onSuccess: onDone });
@@ -294,13 +411,14 @@ function ChangePlanForm({ documentId, body, onDone }: { documentId: string; body
           {errorMessage(revise.error)}
         </p>
       ) : null}
-      <div className="flex gap-2">
-        <Button type="submit" size="sm" disabled={revise.isPending || text === body}>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="submit" size="sm" disabled={revise.isPending || unchanged}>
           {t("save")}
         </Button>
         <Button type="button" size="sm" variant="outline" onClick={onDone}>
           {t("cancel")}
         </Button>
+        {unchanged ? <span className="text-[12px] text-muted-foreground">{t("saveWhenChanged")}</span> : null}
       </div>
     </form>
   );

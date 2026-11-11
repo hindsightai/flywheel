@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { PLAN_HEADINGS, type BusinessFunctionPlan, type DocumentDetail, type DocumentRevision, type TaskInteraction } from "@hindsight-os/shared";
-import { agent, api, company, documentRow, ids, interaction, me, taskDetail } from "@/test/fixtures";
+import { agent, api, company, documentRow, ids, interaction, me, task, taskDetail } from "@/test/fixtures";
 import { mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { pipeline, pipelineId } from "@/components/pipelines/test-fixtures";
@@ -8,7 +8,7 @@ import { BusinessFunctionPage } from "@/components/business-functions/business-f
 import { InteractionCard } from "@/components/tasks/interaction-card";
 import { TeamDashboard } from "@/components/teams/team-dashboard";
 import { TeamSettings } from "@/components/teams/team-settings";
-import { functionIds, kpiReading, noPlan, stagedFunction, teamRoutes } from "@/components/teams/test-fixtures";
+import { functionIds, kpiReading, noPlan, stagedFunction, team, teamRoutes } from "@/components/teams/test-fixtures";
 import { PlanPage } from "./plan-page";
 import { planSections, planSummary } from "./plan";
 
@@ -189,9 +189,10 @@ describe("The plan on the business function page", () => {
 });
 
 describe("PlanPage", () => {
-  const renderPlan = (options: Parameters<typeof planRoutes>[0] = {}) => {
+  const renderPlan = (options: Parameters<typeof planRoutes>[0] & { lead?: boolean } = {}) => {
     const { routes } = planRoutes(options);
-    const calls = mockFetch(withTeam(routes));
+    const sent: MockRoute = { method: "POST", path: api(`/companies/${ids.company}/tasks`), status: 201, body: task({ identifier: "VID-12", title: "Change the plan of Generated Genius AI" }) };
+    const calls = mockFetch(withTeam([sent, ...routes], options.lead ? { teams: [team({ leadAgentId: ids.cmo, leadAgentName: "Casey Morgan" })] } : {}));
     renderWithProviders(<PlanPage functionSlug="generated-genius-ai" />, { company: company() });
     return calls;
   };
@@ -265,10 +266,42 @@ describe("PlanPage", () => {
     const text = screen.getByLabelText("The plan");
     expect((text as HTMLTextAreaElement).value).toBe(body("Process 3."));
     fireEvent.change(text, { target: { value: body("Process from you.") } });
-    fireEvent.change(screen.getByLabelText("Why you change it"), { target: { value: "One video a day first." } });
+    fireEvent.change(screen.getByLabelText("Reason for the change (optional)"), { target: { value: "One video a day first." } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(calls.find((call) => call.method === "PUT" && call.url === planUrl)?.body).toEqual({ body: body("Process from you."), summary: "One video a day first." }));
     expect(await historyRow(4)).toHaveTextContent("Reason: One video a day first.");
+  });
+
+  it("sends what should change to the lead as a task under the function, and links the task", async () => {
+    const calls = renderPlan({ lead: true });
+    fireEvent.click(await screen.findByRole("button", { name: "Change" }));
+    const send = screen.getByRole("button", { name: "Send to Casey Morgan" });
+    expect(send).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("What should change in the plan"), { target: { value: "Publish the articles on the live site, not on docs.vectorize.io." } });
+    fireEvent.click(send);
+    await waitFor(() =>
+      expect(calls.find((call) => call.method === "POST" && call.url === api(`/companies/${ids.company}/tasks`))?.body).toEqual({
+        title: "Change the plan of Generated Genius AI",
+        description: "Publish the articles on the live site, not on docs.vectorize.io.",
+        assignee: { kind: "agent", id: ids.cmo },
+        businessFunctionId: functionIds.shorts,
+      }),
+    );
+    const note = await screen.findByTestId("plan-change-sent");
+    expect(note).toHaveTextContent("You sent the change to Casey Morgan in VID-12. The new revision shows on this page.");
+    expect(within(note).getByRole("link", { name: "VID-12" })).toHaveAttribute("href", "/c/acme/tasks/VID-12");
+    expect(calls.some((call) => call.method === "PUT")).toBe(false);
+  });
+
+  it("lets the person edit the text instead of asking the lead, and Save waits for a change to the text", async () => {
+    renderPlan({ lead: true });
+    fireEvent.click(await screen.findByRole("button", { name: "Change" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit the text yourself" }));
+    fireEvent.change(screen.getByLabelText("Reason for the change (optional)"), { target: { value: "A reason with no change." } });
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(screen.getByText("Save turns on when you change the text.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Ask Casey Morgan to change it instead" }));
+    expect(screen.getByLabelText("What should change in the plan")).toBeInTheDocument();
   });
 
   it("says the lead is writing the plan when there is none", async () => {

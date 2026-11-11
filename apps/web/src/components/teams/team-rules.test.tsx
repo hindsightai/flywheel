@@ -183,7 +183,7 @@ describe("TeamRules", () => {
     const calls = renderRules([fromPerson]);
     fireEvent.click(within(await rowOf("Never name a competing memory product in a post.")).getByRole("button", { name: /^Change the rule/ }));
     fireEvent.change(screen.getByLabelText("The rule"), { target: { value: "Never name a competing product in a post." } });
-    fireEvent.change(screen.getByLabelText("Why you change it"), { target: { value: "It covers more than memory." } });
+    fireEvent.change(screen.getByLabelText("Reason for the change (optional)"), { target: { value: "It covers more than memory." } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await rowOf("Never name a competing product in a post.")).toBeInTheDocument();
     expect(screen.queryByLabelText("The rule")).toBeNull();
