@@ -41,12 +41,19 @@ export async function leadOfInstall(ctx: TestContext, companyId: string, made: S
  */
 export async function openThePlan(ctx: TestContext, companyId: string, made: SolutionInstantiated, solutionKey: string, words = "Settled.") {
   const lead = await leadOfInstall(ctx, companyId, made, words);
+  const solution = findSolution(solutionKey)!;
+  // An entry that names a strategy wants it written before the plan card.
+  const strategy = solution.documents.find((doc) => doc.key === solution.plan?.strategy);
+  if (strategy) {
+    const [fn] = await ctx.db.select({ pipelineId: businessFunctions.pipelineId }).from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
+    const res = await ctx.request("POST", "/api/v1/agents/me/documents", { ownerKind: "pipeline", ownerId: fn!.pipelineId, key: strategy.key, title: strategy.title, body: `${strategy.template.trimEnd()}\n\nWritten from the research.\n`, summary: "Written." }, lead.auth);
+    if (res.status !== 200) throw new Error(`the strategy answered ${res.status}: ${await res.text()}`);
+  }
   const written = await lead.writePlan(await lead.fitted());
   if (written.status !== 200) throw new Error(`write_plan answered ${written.status}: ${await written.text()}`);
   const asked = await lead.requestApproval();
   if (asked.status !== 201) throw new Error(`request_plan_approval answered ${asked.status}: ${await asked.text()}`);
   await ctx.services.interactions.accept(companyId, (await asked.json()).id, {}, { kind: "user", id: ctx.operator.id });
-  const solution = findSolution(solutionKey)!;
   for (const member of suggestedTeamOf(solution)) {
     if (member.role.lead) continue;
     for (let index = 0; index < member.role.count; index += 1) {

@@ -787,15 +787,16 @@ describe("the level of each slot", () => {
     expect(plan.good.join(" ")).not.toMatch(/before (and|a rewrite)|weeks before/i);
   });
 
-  /** Teams that test: the Editor writes the content strategy first, and no article starts before it. */
-  it("writes the content strategy before the first article, and leaves the pages that win", () => {
+  /** The Editor writes the content strategy before the plan, in the sections of the content-strategy skill. */
+  it("writes the content strategy before the plan, and leaves the pages that win", () => {
     const seo = findSolution("automate-seo-strategy")!;
     const strategy = seo.documents.find((doc) => doc.key === "content-strategy")!;
     expect(strategy.title).toBe("Content strategy");
     expect(strategy.writtenByRoles).toEqual(["editor"]);
-    for (const heading of ["Competitors", "Clusters by buyer stage", "Pillar and supporting pages", "Calendar", "Pages we leave as they are", "Pages we change, and why"]) {
+    for (const heading of ["Current state", "Content pillars", "Priority topics", "Topic cluster map", "Internal linking", "Calendar", "Metrics", "Competitive threats", "Principles"]) {
       expect(strategy.template, heading).toContain(`## ${heading}`);
     }
+    expect(seo.plan!.strategy).toBe("content-strategy");
     expect(seo.produces.find((type) => type.key === "article")?.needsDocument).toBe("content-strategy");
     const steps = seo.steps.map((step) => step.key);
     expect(steps.slice(0, 3)).toEqual(["term-picked", "brief", "outline"]);

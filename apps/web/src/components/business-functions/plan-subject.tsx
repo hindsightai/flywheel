@@ -67,6 +67,13 @@ export function PlanSubject({ subject, act = null, tests }: { subject: PlanSubje
           {revision.summary ? t("whyItChanged", { reason: revision.summary }) : t("noReason")}
         </p>
       ) : null}
+      {/* The strategy comes first: the plan carries it out, and the person accepts the two together. */}
+      {subject.strategy ? (
+        <section data-testid="plan-subject-strategy" className="flex flex-col gap-2 border-b border-border pb-4">
+          <h3 className="text-[13px] font-semibold text-foreground">{subject.strategy.title}</h3>
+          <Markdown>{subject.strategy.body}</Markdown>
+        </section>
+      ) : null}
       {changes ? <PlanChangesView testId="plan-subject-diff" body={subject.body} previous={subject.previousBody!} /> : <PlanBody body={subject.body} />}
     </div>
   );

@@ -573,6 +573,11 @@ export const SolutionDraftPlan = z
      * as a comment on the plan task. An entry with no obvious first look leaves it out.
      */
     firstLook: z.string().trim().min(1).max(600).optional(),
+    /**
+     * The key of one of the entry's documents. The lead researches and writes it before the plan, and the plan
+     * card shows it above the plan. The person accepts the two together.
+     */
+    strategy: z.string().trim().min(1).max(64).optional(),
   })
   .meta({ id: "SolutionDraftPlan" });
 export type SolutionDraftPlan = z.infer<typeof SolutionDraftPlan>;
@@ -881,6 +886,8 @@ export const Solution = z
       solution.plan.processes.forEach((process, index) => {
         if (!roleKeys.has(process.ownerRole)) at(["plan", "processes", index, "ownerRole"], `No role called ${process.ownerRole}`);
       });
+      const strategy = solution.plan.strategy;
+      if (strategy !== undefined && !solution.documents.some((doc) => doc.key === strategy)) at(["plan", "strategy"], `No document called ${strategy}`);
     }
   })
   .meta({ id: "Solution" });

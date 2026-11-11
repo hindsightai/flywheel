@@ -475,10 +475,10 @@ describe("search-demand-research", () => {
 describe("content-strategy", () => {
   const skill = () => solutionSkills("automate-seo-strategy").find((entry) => entry.slug === "content-strategy")!;
 
-  it("is version 1 and has a section for each step of the method", () => {
-    expect(skill().frontmatter.version).toBe("1");
+  it("is version 2 and has a section for each step of the method", () => {
+    expect(skill().frontmatter.version).toBe("2");
     const body = skill().files[0]!.body;
-    for (const heading of ["Start from the competitors", "Group the terms by buyer stage", "Choose the pillar and its pages", "Score each page", "Write the calendar", "Leave the pages that win", "Change a page that loses", "Keep the strategy current"]) {
+    for (const heading of ["Do the research first", "Searchable and shareable", "Choose the pillars", "Map each topic to a buyer stage", "Name the content type", "Score each topic", "Write the strategy", "Leave the pages that win", "Change a page that loses", "Keep the strategy current"]) {
       expect(body, heading).toContain(`## ${heading}`);
     }
   });
@@ -487,11 +487,16 @@ describe("content-strategy", () => {
     expect(skill().files[0]!.body).toContain("A page that gets non-brand clicks stays as it is.");
   });
 
-  it("scores each page with the five weights", () => {
+  it("scores each topic on the four weighted factors", () => {
     const body = skill().files[0]!.body;
-    for (const weight of ["search volume 30%", "ease of ranking 20%", "buying intent 20%", "need for the pillar 15%", "cross-link value 15%"]) {
+    for (const weight of ["Customer impact, 40%", "Content-market fit, 30%", "Search potential, 20%", "Resource requirements, 10%"]) {
       expect(body, weight).toContain(weight);
     }
+  });
+
+  it("maps each topic to one of the four buyer stages", () => {
+    const body = skill().files[0]!.body;
+    for (const stage of ["- Awareness:", "- Consideration:", "- Decision:", "- Implementation:"]) expect(body, stage).toContain(stage);
   });
 
   it("gives no sample output", () => {

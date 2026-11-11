@@ -37,9 +37,9 @@ function aPlan(extra = ""): string {
 }
 
 /** A team from nothing, set up with the brief. The lead has a key and a run on its first task. */
-async function aTeamFromNothing() {
-  const made = await ctx.services.solutions.instantiate(companyId, START_FROM_NOTHING.key, { name: "Built From A Brief", variables: {}, harness: { kind: "fake", model: null } }, { kind: "user", id: ctx.operator.id });
-  await settleSetup(ctx, companyId, made.businessFunctionId, BRIEF);
+async function aTeamFromNothing(solutionKey: string = START_FROM_NOTHING.key, answer: string = BRIEF) {
+  const made = await ctx.services.solutions.instantiate(companyId, solutionKey, { name: "Built From A Brief", variables: {}, harness: { kind: "fake", model: null } }, { kind: "user", id: ctx.operator.id });
+  await settleSetup(ctx, companyId, made.businessFunctionId, answer);
   const [team] = await ctx.db.select({ leadAgentId: teams.leadAgentId }).from(teams).where(eq(teams.id, made.teamId));
   const lead = team!.leadAgentId!;
   const [planTask] = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, PLAN_TASK_TITLE)));
@@ -51,7 +51,9 @@ async function aTeamFromNothing() {
   const requestApproval = () => ctx.request("POST", "/api/v1/agents/me/plan/approval", { businessFunctionId: made.businessFunctionId }, auth);
   const hire = (body: Record<string, unknown>) => ctx.request("POST", "/api/v1/agents/me/hires", body, auth);
   const plan = async () => (await ctx.request("GET", `/api/v1/companies/${companyId}/business-functions/${made.businessFunctionId}/plan`)).json();
-  return { made, lead, planTask: planTask!, auth, writePlan, requestApproval, hire, plan };
+  const pipelineId = (await ctx.db.select({ pipelineId: businessFunctions.pipelineId }).from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId)))[0]!.pipelineId!;
+  const writeDocument = (key: string, title: string, body: string) => ctx.request("POST", "/api/v1/agents/me/documents", { ownerKind: "pipeline", ownerId: pipelineId, key, title, body, summary: "Written." }, auth);
+  return { made, lead, planTask: planTask!, auth, writePlan, requestApproval, hire, plan, writeDocument };
 }
 
 const by = () => ({ kind: "user" as const, id: ctx.operator.id });
@@ -147,6 +149,7 @@ describe("the lead writes the plan first", () => {
       "For a number you cannot reach, call request_access for its tool. Say what goes unmeasured without it.",
       "Build what the plan needs from what you can reach now. Do not wait for a tool.",
       "When a tool would make the work better, say so with suggest_connection. Then go on without it.",
+      'Before you write the plan, do the research and write the document "Content strategy" with the skill content-strategy.',
       "Write the plan of this business function",
       "request_plan_approval",
     ];
@@ -235,6 +238,25 @@ describe("accepting the plan opens the work", () => {
     expect(request.payload.subject).toMatchObject({ kind: "plan", revisionNumber: 2, body: aPlan() });
     expect(request.payload.effect).toMatchObject({ kind: "accept_plan" });
     expect((await plan()).request).toMatchObject({ id: request.id, status: "pending" });
+  });
+
+  it("asks the person to accept the strategy with the plan, and refuses before the lead writes the strategy", async () => {
+    const { writePlan, requestApproval, writeDocument } = await aTeamFromNothing("automate-seo-strategy", "https://example.com");
+    await writePlan({ body: aPlan(), reason: "First version." });
+    const early = await requestApproval();
+    expect(early.status).toBe(400);
+    expect((await early.json()).error.message).toBe("Write the Content strategy document before you ask. The person accepts it with the plan.");
+    const strategy = "# Content strategy\n\n## Current state\n\nTwo pages win non-brand clicks.\n";
+    expect((await writeDocument("content-strategy", "Content strategy", strategy)).status).toBe(200);
+    const res = await requestApproval();
+    expect(res.status).toBe(201);
+    expect((await res.json()).payload.subject).toMatchObject({ kind: "plan", strategy: { title: "Content strategy", body: strategy } });
+  });
+
+  it("puts no strategy on the plan card of an entry that names none", async () => {
+    const { writePlan, requestApproval } = await aTeamFromNothing();
+    await writePlan({ body: aPlan(), reason: "First version." });
+    expect((await (await requestApproval()).json()).payload.subject.strategy).toBeNull();
   });
 
   it("refuses to ask for approval of a plan with an empty section", async () => {

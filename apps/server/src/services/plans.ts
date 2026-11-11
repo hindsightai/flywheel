@@ -1,6 +1,6 @@
 import { and, desc, eq, ne, sql } from "drizzle-orm";
 import { businessFunctions, taskInteractions, teams, type Database, type Executor } from "@hindsight-os/db";
-import { ANY_WORK_CATEGORY, START_FROM_NOTHING, PLAN_DOCUMENT, defaultTeamName, PLAN_HEADINGS, PLAN_MAX_CHARS, emptyPlanSections, missingPlanHeadings, type ApprovePayload, type BusinessFunctionPlan, type DocumentDetail, type PlanApprovalCreate, type PlanWrite, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
+import { ANY_WORK_CATEGORY, START_FROM_NOTHING, PLAN_DOCUMENT, findSolution, defaultTeamName, PLAN_HEADINGS, PLAN_MAX_CHARS, emptyPlanSections, missingPlanHeadings, type ApprovePayload, type BusinessFunctionPlan, type DocumentDetail, type PlanApprovalCreate, type PlanWrite, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { reach } from "./milestones";
@@ -133,14 +133,28 @@ export function createPlanService(deps: PlanServiceDeps) {
     const empty = emptyPlanSections(revision.body);
     if (empty.length > 0) throw new ValidationError(`Write every section of the plan before you ask. Empty: ${empty.map((heading) => JSON.stringify(heading)).join(", ")}.`, { field: "body", empty });
     const previous = revision.revisionNumber > 1 ? await documentRepo.findRevisionByNumber(ex, companyId, doc.id, revision.revisionNumber - 1) : null;
+    const strategy = await strategyOf(companyId, fn, ex);
     const effect: RequestEffect = { kind: "accept_plan", businessFunctionId: fn.id, documentId: doc.id, revisionId: revision.id, ...(fn.testsAsked === null ? {} : { tests: fn.testsAsked }) };
     return {
       // The speed check of 2026-11-02, F3: the person accepts the name in the plan, so the request uses it.
       title: `Accept the plan of ${fn.planName ?? fn.name}`,
       detail: `Revision ${revision.revisionNumber}. Nobody is hired before you accept it. Ask for a change to send it back to the team lead with your note.`,
       effect,
-      subject: { kind: "plan", businessFunctionId: fn.id, documentId: doc.id, revisionNumber: revision.revisionNumber, title: doc.title, body: revision.body, previousBody: previous?.body ?? null },
+      subject: { kind: "plan", businessFunctionId: fn.id, documentId: doc.id, revisionNumber: revision.revisionNumber, title: doc.title, body: revision.body, previousBody: previous?.body ?? null, strategy },
     };
+  }
+
+  /**
+   * The strategy the entry names, as the lead wrote it. The install seeds it as revision 1 from the template, so it
+   * counts as written from revision 2 on. A function whose entry names no strategy has none.
+   */
+  async function strategyOf(companyId: string, fn: typeof businessFunctions.$inferSelect, ex: Executor) {
+    const key = findSolution(fn.solutionKey)?.plan?.strategy;
+    if (!key || !fn.pipelineId) return null;
+    const doc = await documentRepo.findDocumentByOwnerKey(ex, companyId, "pipeline", fn.pipelineId, key);
+    const current = doc?.currentRevisionId ? await documentRepo.findRevisionById(ex, companyId, doc.currentRevisionId) : null;
+    if (!doc || !current || current.revisionNumber < 2) throw new ValidationError(`Write the ${doc?.title ?? key} document before you ask. The person accepts it with the plan.`, { field: "strategy", document: key });
+    return { documentId: doc.id, title: doc.title, body: current.body };
   }
 
   return {

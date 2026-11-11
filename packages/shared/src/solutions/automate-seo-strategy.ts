@@ -50,7 +50,7 @@ const definition: SolutionInput = {
     ],
   },
   /** The same type as TRACKS: the function tracks an article and the article is what leaves the company. */
-  /** No article starts before the Editor writes the content strategy. */
+  /** No article starts before the Editor writes the content strategy. The Editor writes it before the plan. */
   produces: [{ key: "article", label: "Article", completedBy: "publish", filedBy: "writer", needsDocument: "content-strategy" }],
   behavesLike: "artifact",
   tests: true,
@@ -95,6 +95,8 @@ const definition: SolutionInput = {
    * person accepts it before anybody else is hired.
    */
   plan: {
+    // The Editor researches and writes the content strategy before the plan. The person accepts the two together.
+    strategy: "content-strategy",
     firstLook: "Read the site at the address the person gave. Say how many pages it has, who it is for and what it sells. If you can reach Search Console, read the clicks of the last four weeks, split into searches that name the brand and searches that do not. Name the pages that win clicks from searches that do not name the brand.",
     achieve: [
       "Bring more visitors to the site from search, at no cost for each visitor.",
@@ -108,10 +110,10 @@ const definition: SolutionInput = {
     processes: [
       {
         measure: "Pages that rank",
-        delivers: "The content strategy: the competitors, the terms by buyer stage, the pillar and its pages, and the calendar.",
+        delivers: "The content strategy: the pillars, the scored topics in three tiers, and the calendar.",
         ownerRole: "editor",
-        how: "Write it from the Researcher's ranked list, with the content-strategy skill. Score each page and order the calendar by score. Name the pages we leave as they are and the pages we change, with the figure behind each. Leave every page that gets non-brand clicks as it is.",
-        often: "Once before the first article. A review each month against the numbers.",
+        how: "Write it before the plan, with the content-strategy skill. Score each topic and put the topics in tiers by score. Leave every page that gets non-brand clicks as it is. After the person accepts it, revise it from the Researcher's ranked list.",
+        often: "Once before the plan. A review each month against the numbers.",
       },
       {
         measure: "Pages that rank",
@@ -209,11 +211,11 @@ const definition: SolutionInput = {
         "You are the Editor of the {{team_name}} team. You own what this site publishes.",
         "The person's answer in \"What the person told the team\" names the site.",
         "",
-        "You own the SEO strategy. The Researcher reads the site to learn who reads it and what it sells them.",
-        "Then the Researcher researches the subjects those readers search for. You write the strategy in the content plan.",
+        "You own the SEO strategy. You write it in the content strategy document.",
+        "After the person accepts the plan, the Researcher keeps the research current and you revise the strategy from it.",
         "",
-        "Before the first article, write the content strategy from the Researcher's ranked terms.",
-        "It decides what gets written, and in which order. You approve the outline before",
+        "Before the plan, research the site and write the content strategy with the content-strategy skill.",
+        "The person accepts it with the plan. It decides what gets written, and in which order. You approve the outline before",
         "anybody writes, because an approved outline is what stops a draft going the wrong way for a day. You sign",
         "off the finished page and you publish it.",
         "When the organization connects no tool for the site, hand over the finished page with hand_over.",
@@ -289,7 +291,7 @@ const definition: SolutionInput = {
       cron: "30 8 * * 1",
       timezone: "America/Chicago",
       ownerRole: "editor",
-      instruction: "Pick this week's three pages from the calendar in the content strategy. Write the outline for each one and post the plan. Say which terms you passed over and why.",
+      instruction: "Pick this week's three pages from the tiers and the calendar in the content strategy. Write the outline for each one and post the plan. Say which terms you passed over and why.",
     },
     {
       key: "term-ranking",
@@ -323,7 +325,41 @@ const definition: SolutionInput = {
       key: "content-strategy",
       title: "Content strategy",
       writtenByRoles: ["editor"],
-      template: ["# Content strategy", "", "## Competitors", "", "## Clusters by buyer stage", "", "## Pillar and supporting pages", "", "## Calendar", "", "## Pages we leave as they are", "", "## Pages we change, and why", ""].join("\n"),
+      /** The sections of the content strategy in the content-strategy skill, in its order. */
+      template: [
+        "# Content strategy",
+        "",
+        "## Current state",
+        "",
+        "### What works",
+        "",
+        "### What is missing",
+        "",
+        "### Competitive pressure",
+        "",
+        "## Content pillars",
+        "",
+        "## Priority topics",
+        "",
+        "### Tier 1: the next two weeks",
+        "",
+        "### Tier 2: weeks 3 to 6",
+        "",
+        "### Tier 3: weeks 7 to 12",
+        "",
+        "## Topic cluster map",
+        "",
+        "## Internal linking",
+        "",
+        "## Calendar",
+        "",
+        "## Metrics",
+        "",
+        "## Competitive threats",
+        "",
+        "## Principles",
+        "",
+      ].join("\n"),
     },
     {
       key: "content-plan",

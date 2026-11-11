@@ -41,6 +41,8 @@ export const ApprovalSubject = z
       title: Title,
       body: z.string().max(500000),
       previousBody: z.string().max(500000).nullable().default(null),
+      /** The strategy the lead wrote before the plan, when the entry names one. The person accepts it with the plan. */
+      strategy: z.object({ documentId: Id, title: Title, body: z.string().max(500000) }).nullable().default(null),
     }),
     /** An action on a task, in one sentence, with the task it acts on. */
     z.object({ kind: z.literal("task_action"), action: z.string().trim().min(1).max(500), taskIdentifier: z.string().trim().min(1).max(32), taskTitle: Title, taskId: Id.nullable().default(null) }),

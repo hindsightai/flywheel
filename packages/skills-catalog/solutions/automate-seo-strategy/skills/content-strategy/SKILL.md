@@ -1,76 +1,132 @@
 ---
 name: content-strategy
-description: How to turn the search research into a strategy of pages, score each page, order them in a calendar, and decide which pages to leave and which to change.
-version: 1
+description: How to research a site and write its content strategy - the current state, the pillars, the scored priority topics in three tiers, the cluster map, the links, the calendar, the metrics and the threats.
+version: 2
 tags: [solution, search, strategy]
 requires: []
 ---
 
 # Content strategy
 
-Write the strategy after the research comes back. Every page in it rests on a figure from that research. Choose no
-page before the research is done.
+The content strategy decides what the team writes, in which order, and why. Write it before the plan. The person
+reads the two together and accepts them together.
 
-## Start from the competitors
+Every claim in the strategy rests on a figure or a page you read. Give the figure, the tool or page it came from,
+and the date you read it. When you have no figure, write "no figure". Do not estimate a figure to fill the gap.
 
-Take the competitor set from the research. It holds two kinds of site. The first kind is the products the readers
-compare with ours. The second kind is the sites that rank for our terms.
+## Do the research first
 
-For each competitor, list the terms it ranks for and we do not. Give the position, the search volume and the date
-you read them. Name the tool or page each figure came from. These terms are the gaps the strategy fills.
+Answer these four groups of questions before you choose a topic.
 
-## Group the terms by buyer stage
+1. The business. Read the site. What does it sell, and to whom? What problems does the product solve? What is the
+   goal of the content: traffic, leads or authority? "What the person told the team" overrides what you infer.
+2. The customers. What do they ask before they buy? What objections do they have? What words do they use for their
+   problem? Read the sources you can reach: the site's own pages, forums, public discussions, reviews and any
+   sales or support notes the person gave.
+3. The current state. Which pages win clicks now? Read the clicks of each page for the last four weeks in Search
+   Console, split into searches that name the brand and searches that do not. Which subjects does the site cover,
+   and which does it not?
+4. The competitors. Which products do readers compare with ours? Which sites rank for our subjects? List the terms
+   they rank for and we do not. Read their content: the subjects they repeat, the subjects they miss and the pages
+   that are out of date.
 
-Put each term in one of three stages. Say the stage of each term.
+## Searchable and shareable
 
-- Comparison terms come first. These are alternatives, versus and review terms. The reader is close to a choice.
-- Terms for one tool or one task come second. The reader knows the problem and looks for a way to solve it.
-- Concept terms come last. The reader is learning what the subject is.
+Each topic is searchable, shareable, or both. Say which.
 
-A term that fits two stages goes in the stage nearer the choice.
+- A searchable topic answers a term people already search. It captures demand. It targets one term and matches
+  the intent of that term.
+- A shareable topic gives a new insight, original data or an argued position. It creates demand. People pass it
+  on.
 
-## Choose the pillar and its pages
+Put searchable topics first. Search traffic is the base the shareable topics build on.
 
-Choose one pillar page for the main subject. It covers the whole subject at a high level. Then choose 8 to 12
-supporting pages. Each one covers one part of the subject in depth.
+## Choose the pillars
 
-Give each page one main term. No other page of ours has that term as its main term. When two pages could rank for
-one term, merge them or give one of them a different term. When a page of ours already owns a term, use that
-page. Do not plan a second one.
+Choose 3 to 5 pillars. A pillar is a subject the site will own. Find candidates from four directions:
 
-The pillar links to every supporting page. Each supporting page links back to the pillar. Add each link to the link
-map.
+- the product: the problems it solves;
+- the audience: what the readers need to learn;
+- the search data: the subjects with search volume;
+- the competitors: the subjects they rank for.
 
-## Score each page
+A pillar aligns with the product, matches what the readers care about, has search volume or shares, and is broad
+enough for many topics.
 
-Score each planned page from 0 to 100. Use five parts with these weights:
+For each pillar, write:
 
-- search volume 30%
-- ease of ranking 20%
-- buying intent 20%
-- need for the pillar 15%
-- cross-link value 15%
+- why the site should own it, with the figure behind it;
+- the hub page, and whether it exists now or is new;
+- whether the pillar is searchable, shareable or both;
+- how it connects to the product;
+- its cluster of topics. Mark each one as an existing page or a new one.
 
-Score each part from 0 to 100, then apply its weight. Need for the pillar is how much the pillar depends on the page.
-Cross-link value is how many other pages of the strategy the page links to.
+## Map each topic to a buyer stage
 
-Say the figure and its source for each part. A part with no figure scores 0. Write "no figure" next to it. Do not
-estimate a figure to fill the gap.
+Put each topic in one of four stages. The modifiers in the search term show the stage.
 
-## Write the calendar
+- Awareness: "what is", "how to", "guide to", "introduction to". The reader learns the subject.
+- Consideration: "best", "top", "vs", "alternatives", "comparison". The reader compares options.
+- Decision: "pricing", "reviews", "demo", "trial", "buy". The reader is close to a choice.
+- Implementation: "templates", "examples", "tutorial", "how to use", "setup". The reader uses the product.
 
-Order the new pages by score, highest first. Put the pillar early, because the supporting pages link to it. Put
-the new pages for gaps before any change to a page that exists.
+A topic that fits two stages goes in the stage nearer the choice.
 
-Give each page in the calendar its main term, its stage, its score and a publish date. Put two pages from one stage
-in the same week only when the strategy says why.
+## Name the content type
+
+Give each topic one type:
+
+- use-case: a persona with a use-case;
+- hub or spoke: a hub covers a subject at a high level, and each spoke covers one part in depth;
+- template or example: high intent and a direct path to the product;
+- comparison: our product against a competitor, or alternatives to one;
+- thought leadership, data, case study or roundup: shareable types.
+
+Build the hub before its spokes. Most pages can live under the blog with good links. Use a separate hub address
+only for a subject with many layers of depth.
+
+## Score each topic
+
+Score each topic from 1 to 10 on four factors. Apply the weights, and give the total to one decimal place.
+
+- Customer impact, 40%: how often the subject came up in the research, how many customers face it, and how
+  strongly they feel it.
+- Content-market fit, 30%: how directly the product solves it, whether the team has its own insight or data, and
+  whether the page leads to interest in the product.
+- Search potential, 20%: the monthly searches, the difficulty, the related long-tail terms, and whether interest
+  grows or falls.
+- Resource requirements, 10%: whether the team can write it with authority, and the research and assets it needs.
+  A higher score means fewer resources.
+
+Write the score of each factor next to the total. A factor with no figure scores 0 and says "no figure".
+
+## Write the strategy
+
+Write the document under its headings, in this order.
+
+1. Current state. What works, with the pages and their non-brand clicks. What is missing. The competitive
+   pressure, competitor by competitor, with what each one publishes.
+2. Content pillars. Each pillar with the parts listed under "Choose the pillars".
+3. Priority topics. The next 12 topics in three tiers. Tier 1 is the next two weeks. Tier 2 is weeks 3 to 6. Tier
+   3 is weeks 7 to 12. For each topic give the topic, the type, the pillar, searchable or shareable, the target
+   term, the buyer stage and the score. Under each tier, say why those topics come first.
+4. Topic cluster map. Each pillar's hub and its pages, with the address of each existing page and the planned
+   address of each new one.
+5. Internal linking. How links flow from the spokes to the hub and from the hub to the product. The pages every new
+   page links to. The links between pillars.
+6. Calendar. Months 1 to 3, week by week: the topic, the type, the pillar and the planned length.
+7. Metrics. Leading numbers each month, lagging numbers each quarter, and the checks on each page's quality. Name
+   the source of each number.
+8. Competitive threats. Each threat, its priority and the content that answers it.
+9. Principles. The rules this strategy follows for this site, each with its reason.
 
 ## Leave the pages that win
 
 A page that gets non-brand clicks stays as it is. Read the clicks from searches that do not name the brand. A page
 with those clicks shows what the site already wins. A change can lose those clicks.
 
-Link to a winning page from the new pages. Do not change its text, its title or its term.
+Put a winning page in the cluster map as an existing page. Link to it from the new pages. Do not change its text,
+its title or its term.
 
 ## Change a page that loses
 
@@ -92,6 +148,6 @@ change from week to week for every page.
 ## Keep the strategy current
 
 Review the strategy once a month against the numbers. Read the clicks and the position of each page since the last
-review. Move each page up or down the calendar by what the numbers show.
+review. Move topics between the tiers by what the numbers show. Score new topics the same way.
 
 Write what changed in the strategy and why. Give the figure behind each change.

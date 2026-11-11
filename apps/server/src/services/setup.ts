@@ -1,6 +1,6 @@
 import { and, eq, notInArray, sql } from "drizzle-orm";
 import { businessFunctions, documentRevisions, documents, routineTriggers, routines, taskInteractions, tasks, type Executor } from "@hindsight-os/db";
-import type { Actor, InteractionStatus, SolutionAsk, SolutionDelivery, Task, TaskComment, TaskCommentCreate, TaskCreateArgs } from "@hindsight-os/shared";
+import type { Actor, InteractionStatus, Solution, SolutionAsk, SolutionDelivery, Task, TaskComment, TaskCommentCreate, TaskCreateArgs } from "@hindsight-os/shared";
 import { InteractionCreate, PLAN_HEADINGS, SYSTEM_ACTOR, findSolution, skippedResolution } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { ValidationError } from "../errors";
@@ -50,7 +50,7 @@ const ANSWERS_QUOTED_MAX_CHARS = 8000;
  * first: the entry's first look, posted as a comment, then what the plan needs from what the lead can reach now.
  * The text names no domain. The first look is the entry's own. A team from nothing has none.
  */
-function planTaskDescription(businessFunctionId: string, answers: string | null, deliveries: readonly SolutionDelivery[], firstLook: string | null): string {
+function planTaskDescription(businessFunctionId: string, answers: string | null, deliveries: readonly SolutionDelivery[], firstLook: string | null, strategy: { key: string; title: string } | null = null): string {
   const quoted = answers?.trim() ? answers.trim().slice(0, ANSWERS_QUOTED_MAX_CHARS) : null;
   return [
     'Read the document "What the person told the team". It holds every answer the person gave.',
@@ -61,6 +61,12 @@ function planTaskDescription(businessFunctionId: string, answers: string | null,
     "For a number you cannot reach, call request_access for its tool. Say what goes unmeasured without it.",
     "Build what the plan needs from what you can reach now. Do not wait for a tool.",
     "When a tool would make the work better, say so with suggest_connection. Then go on without it.",
+    ...(strategy
+      ? [
+          `Before you write the plan, do the research and write the document "${strategy.title}" with the skill ${strategy.key}. Write every section of it from figures you read, and name the source of each figure.`,
+          `The person reads "${strategy.title}" with the plan and accepts the two together. The plan's processes carry out the strategy.`,
+        ]
+      : []),
     `Write the plan of this business function from those answers and the plan's current text. Use the seven headings: ${PLAN_HEADINGS.map((heading) => JSON.stringify(heading)).join(", ")}.`,
     ...(deliveries.length > 0
       ? [
@@ -84,6 +90,13 @@ function planTaskDescription(businessFunctionId: string, answers: string | null,
     "When new research or a new reading comes back, read your open work against it. Stop the work it does not support, and say why.",
     "Follow the skill writing-a-plan.",
   ].join("\n\n");
+}
+
+/** The document the entry names as its strategy, with its title, or null. */
+function strategyDocumentOf(solution: Pick<Solution, "plan" | "documents"> | null | undefined): { key: string; title: string } | null {
+  const key = solution?.plan?.strategy;
+  const doc = key ? solution?.documents.find((row) => row.key === key) : undefined;
+  return doc ? { key: doc.key, title: doc.title } : null;
 }
 
 /**
@@ -346,7 +359,7 @@ export function createSetupService(deps: SetupServiceDeps) {
       companyId,
       {
         title: PLAN_TASK_TITLE,
-        description: planTaskDescription(businessFunctionId, answers, solution?.deliveries ?? [], solution?.plan?.firstLook ?? null),
+        description: planTaskDescription(businessFunctionId, answers, solution?.deliveries ?? [], solution?.plan?.firstLook ?? null, strategyDocumentOf(solution)),
         status: "todo",
         priority: 0,
         assignee: { kind: "agent", id: row.leadAgentId },
