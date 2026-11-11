@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { agents as agentsTable, newId, taskActivity, tasks as tasksTable, teams as teamsTable, workProducts as workProductsTable } from "@hindsight-os/db";
+import { agents as agentsTable, businessFunctions as businessFunctionsTable, newId, taskActivity, tasks as tasksTable, teams as teamsTable, workProducts as workProductsTable } from "@hindsight-os/db";
 import { HindsightError, type RetainItem } from "@hindsight-os/hindsight-client";
 import { DeliverableTypeCreate, MeasureDefine } from "@hindsight-os/shared";
 import { aWorkProduct, stagesForType, asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun } from "../test/fixtures";
@@ -648,6 +648,23 @@ describe("events of a deliverable", () => {
       expect(res.status).toBe(201);
       expect(await res.json()).toMatchObject({ result: "low", median: 50 });
       expect((await retainedAs(`result:${piece.id}:win-rate`))?.tags).toContain("result:low");
+    });
+
+    it("a piece under the median of a number where lower is better is retained with result:high", async () => {
+      // The SEO entry declares that a lower average position is better.
+      await ctx.db.update(businessFunctionsTable).set({ solutionKey: "automate-seo-strategy" }).where(eq(businessFunctionsTable.id, functionId));
+      await ctx.services.facts.define(companyId, functionId, MeasureDefine.parse({ key: "average-position-in-search", name: "Average position in search", source: "agent", from: "Search Console", readAtClock: "07:00" }));
+      const readPosition = async (workProductId: string, value: number) => {
+        const res = await ctx.request("POST", "/api/v1/agents/me/facts", { measureKey: "average-position-in-search", value, workProductId, readAt: minutesAgo(60) }, asAgent(agentKey));
+        expect(res.status).toBe(201);
+      };
+      for (const piece of [await aPiece("Zep"), await aPiece("Letta")]) await readPosition(piece.id, 12);
+      const piece = await aPiece("Mem0");
+      await readPosition(piece.id, 4);
+      const res = await lookBack({ workProductId: piece.id, measureKey: "average-position-in-search" });
+      expect(res.status).toBe(201);
+      expect(await res.json()).toMatchObject({ result: "high", median: 12 });
+      expect((await retainedAs(`result:${piece.id}:average-position-in-search`))?.content).toContain("below the median, and a lower number is better, so it is better than the median.");
     });
 
     it("a piece of a routine's task carries routine:<routine id>", async () => {

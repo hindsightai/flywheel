@@ -1,6 +1,6 @@
 import { agents, businessFunctions, deliverableTypes, facts, measures, newId, routineRevisions, routineRuns, routines, skillFiles, skillVersions, skills, taskActivity, tasks, teams, type Database, type Executor } from "@hindsight-os/db";
 import { HindsightError, type MentalModel, type MentalModelInput, type RetainItem } from "@hindsight-os/hindsight-client";
-import { CHARTER_DOCUMENT, ORGANIZATION_MISSION_DOCUMENT, PLAN_DOCUMENT, PROGRESS_DEFAULT_DAYS, deriveAgentScope, type AgentRecall, type AgentRecallResult, type ExperimentRead, type Lookback, type LookbackRecord } from "@hindsight-os/shared";
+import { CHARTER_DOCUMENT, ORGANIZATION_MISSION_DOCUMENT, PLAN_DOCUMENT, PROGRESS_DEFAULT_DAYS, betterOf, deriveAgentScope, findSolution, type AgentRecall, type AgentRecallResult, type ExperimentRead, type Lookback, type LookbackRecord } from "@hindsight-os/shared";
 import { and, asc, desc, eq, gte, inArray, isNotNull, ne, or } from "drizzle-orm";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -403,8 +403,9 @@ export function createMemoryService(deps: MemoryServiceDeps) {
    *
    * The piece must belong to a function of the agent's team, and it must have a reading. The server adds the
    * piece's readings with their dates and the team's median. The median is over the newest reading of each other
-   * piece of the function in the last 30 days, the window progress reads by default. The piece's newest reading
-   * above the median is `result:high`, below it `result:low`. The server decides this from the numbers, so the tag
+   * piece of the function in the last 30 days, the window progress reads by default. A piece better than the median
+   * is `result:high`, worse is `result:low`. For a number where lower is better, such as a position, a reading under
+   * the median is better. The server decides this from the numbers, so the tag
    * always agrees with the readings in the memory. The kind is `result`. A second look-back on the same piece and
    * number replaces the first.
    */
@@ -438,7 +439,8 @@ export function createMemoryService(deps: MemoryServiceDeps) {
       .orderBy(asc(facts.readAt));
     const newest = newestPerDeliverable(others.map((row) => ({ ...row, value: Number(row.value) })));
     const mid = newest.length > 0 ? median(newest.map((reading) => reading.value)) : null;
-    const result: "high" | "low" | null = mid === null || latest === mid ? null : latest > mid ? "high" : "low";
+    const lowerIsBetter = betterOf(findSolution(fn.solutionKey), key) === "lower";
+    const result: "high" | "low" | null = mid === null || latest === mid ? null : latest > mid !== lowerIsBetter ? "high" : "low";
 
     const identity = await identityOfWork(companyId, work);
     const scope = await scopeFor(companyId, agentId);
@@ -448,7 +450,7 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     const comparison =
       mid === null
         ? `No other piece has a reading of ${measure.name} in the last ${PROGRESS_DEFAULT_DAYS} days, so there is no median to compare with.`
-        : `The median of ${measure.name} is ${mid}${unit}, over the newest reading of ${newest.length} other ${newest.length === 1 ? "piece" : "pieces"} in the last ${PROGRESS_DEFAULT_DAYS} days. This piece is ${result === "high" ? "above" : result === "low" ? "below" : "at"} the median.`;
+        : `The median of ${measure.name} is ${mid}${unit}, over the newest reading of ${newest.length} other ${newest.length === 1 ? "piece" : "pieces"} in the last ${PROGRESS_DEFAULT_DAYS} days. This piece is ${latest > mid ? "above" : latest < mid ? "below" : "at"} the median${lowerIsBetter ? ", and a lower number is better" : ""}, so it is ${result === "high" ? "better than" : result === "low" ? "worse than" : "at"} the median.`;
     const documentId = `result:${work.id}:${key}`;
     const content = [
       `Look-back on the result of ${work.title}${identity ? ` (${identity.field}: ${identity.value})` : ""} by ${agent.name}.`,
