@@ -117,6 +117,13 @@ const definition: SolutionInput = {
         often: "Three pages a week.",
       },
       {
+        measure: "Pages that rank",
+        delivers: "Comparison, alternatives and versus pages for the products the research names.",
+        ownerRole: "writer",
+        how: "Write each page from the Researcher's list of products. Follow the outline, the style guide and the page checks. Say plainly where a competitor is stronger.",
+        often: "As the research names products.",
+      },
+      {
         measure: "Clicks per ranking page",
         delivers: "A pass, or a send-back with the lines to change, for each draft.",
         ownerRole: "reviewer",
@@ -157,12 +164,14 @@ const definition: SolutionInput = {
       "Which subjects the site should be found for. The Researcher's search research shows it.",
       "Which existing pages are worth improving. The Researcher's first read of the site shows it.",
       "How long a new page takes to rank here. The first month of readings shows it.",
+      "Which kind of page wins non-brand clicks for this site. The team tests it with start_experiment on page-kind, with comparison pages against topic pages, over four weeks.",
     ],
     good: [
       "Three pages a week, each for a term with evidence behind it.",
       "No two of our pages answer the same term.",
       "Non-brand clicks from search grow month on month.",
       "The person approves at least 2 of 3 pages with no change.",
+      "A rewrite is judged against pages of the same kind left unchanged in the same weeks.",
     ],
   },
   roles: [

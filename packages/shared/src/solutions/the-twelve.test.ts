@@ -777,6 +777,16 @@ describe("the level of each slot", () => {
     expect(findSolution("start-from-nothing")!.plan?.firstLook).toBeUndefined();
   });
 
+  /** Teams that test: the SEO plan names the first test and says how to judge a rewrite. */
+  it("starts the SEO plan with a test of the kind of page", () => {
+    const plan = findSolution("automate-seo-strategy")!.plan!;
+    const compare = plan.processes.find((process) => process.delivers.startsWith("Comparison, alternatives"));
+    expect(compare?.ownerRole).toBe("writer");
+    expect(plan.unknowns.some((line) => line.includes("start_experiment on page-kind"))).toBe(true);
+    expect(plan.good).toContain("A rewrite is judged against pages of the same kind left unchanged in the same weeks.");
+    expect(plan.good.join(" ")).not.toMatch(/before (and|a rewrite)|weeks before/i);
+  });
+
   /**
    * Spec section 7.1, make do: without a site connector, the team hands over finished pages to paste. Every entry
    * with a publish step to a site tells its lead to hand the work over when no tool for the site is connected.
