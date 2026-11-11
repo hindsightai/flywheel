@@ -340,9 +340,10 @@ describe("the shipped skills", () => {
    */
   it("teach testing a strategy as a method, with no sample to copy", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "testing-a-strategy")!;
-    expect(String(skill.frontmatter.version)).toBe("3");
+    expect(String(skill.frontmatter.version)).toBe("4");
     const body = skill.files[0]!.body;
-    for (const tool of ["read_progress", "record_reading", "write_plan", "propose_rule"]) expect(body, tool).toContain(tool);
+    for (const tool of ["read_progress", "record_reading", "write_plan", "propose_rule", "start_experiment", "list_experiments", "decide_experiment"]) expect(body, tool).toContain(tool);
+    expect(body).toContain("Compare two values that run at the same time.");
     expect(body).toContain("Keep everything else the same.");
     expect(body).toContain("It gives no other statistic.");
     // Part 9: the test and its result go into the plan, which replaces the function's mission.
