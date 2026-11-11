@@ -17,7 +17,11 @@ function useRuleWrite<TArgs, TResult>(companyId: string, call: (args: TArgs) => 
   const toastError = useErrorToast();
   return useMutation({
     mutationFn: call,
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.rulesRoot(companyId) }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.rulesRoot(companyId) });
+      // A proposed rule waits on the person. An accept, a drop or a change takes it off "Waiting on you".
+      for (const queryKey of [queryKeys.waiting(companyId), queryKeys.attention(companyId), queryKeys.sidebarBadges(companyId), queryKeys.improvements(companyId)]) void queryClient.invalidateQueries({ queryKey });
+    },
     ...(options.toast ? { onError: (err: unknown) => toastError(err) } : {}),
   });
 }

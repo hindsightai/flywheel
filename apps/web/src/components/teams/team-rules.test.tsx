@@ -3,6 +3,7 @@ import type { Rule } from "@hindsight-os/shared";
 import { agent, api, company, ids, me } from "@/test/fixtures";
 import { apiError, mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
+import { queryKeys } from "@/lib/api/keys";
 import { businessFunction, functionIds, rule, ruleIds, rulesOf, rulesPath, solution, sreFunction, teamRoutes } from "@/components/teams/test-fixtures";
 import { TeamSettings } from "./team-settings";
 import { TeamRules } from "./team-rules";
@@ -221,6 +222,16 @@ describe("TeamRules", () => {
     await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url === ruleUrl(ruleIds.proposal, "/accept"))).toBe(true));
     // The accepted rule is a new row. It is active, so it shows no Proposed badge.
     await waitFor(() => expect(within(screen.getByText("When two functions want the same slot, my own function keeps it.").closest("[data-testid='rule']") as HTMLElement).queryByText("Proposed")).toBeNull());
+  });
+
+  it("refreshes the count of what waits on the person when the person accepts a proposal", async () => {
+    const calls = mockFetch(ruleRoutes([fromPerson, proposal]));
+    const { client } = renderWithProviders(<TeamRules functions={[businessFunction()]} />, { company: company() });
+    const refresh = jest.spyOn(client, "invalidateQueries");
+    const row = await rowOf("When two functions want the same slot, my own function keeps it.");
+    fireEvent.click(within(row).getByRole("button", { name: "Accept" }));
+    await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url === ruleUrl(ruleIds.proposal, "/accept"))).toBe(true));
+    await waitFor(() => expect(refresh).toHaveBeenCalledWith({ queryKey: queryKeys.waiting(ids.company) }));
   });
 
   /** The person comes to see the rules. A proposal waits on them, so it leads, apart from the rules in force. */
