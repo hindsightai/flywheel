@@ -14,7 +14,7 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * overrides and the override wins. So the buyers, the topics, the site and the house style are not in this file.
  */
 /** The three skills every role gets. All three are in the general catalog. This entry ships no skill of its own. */
-const SHARED_SKILLS = ["operating-principles", "working-a-deliverable", "memory-protocol"] as const;
+const SHARED_SKILLS = ["operating-principles", "working-a-deliverable", "memory-protocol", "learning-from-results"] as const;
 
 /** The two only the lead gets. The lead is the only role that gives work out and records the numbers. */
 const LEAD_SKILLS = ["delegation-and-handoffs", "metrics-and-ledger"] as const;
@@ -232,7 +232,7 @@ const definition: SolutionInput = {
       toolsDenied: DENIED_TO_WORKERS,
     },
   ],
-  /** Eight lines, one per skill. A slug named twice would install the same skill twice. */
+  /** Nine lines, one per skill. A slug named twice would install the same skill twice. */
   skills: [
     // Part 9, Task 9.2: the lead writes the plan from the answers and proposes rules.
     { slug: "writing-a-plan", roles: ["content-lead"] },

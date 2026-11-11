@@ -62,11 +62,11 @@ describe("order to cash", () => {
   });
 
   /** Ten skills, every one in the general catalog. This solution ships no trade skill of its own. */
-  it("gives ten skills to the Collector and five to the CRM watcher", () => {
+  it("gives eleven skills to the Collector and six to the CRM watcher", () => {
     const skillsOf = (role: string) => ORDER_TO_CASH.skills.filter((skill) => skill.roles.includes(role)).map((skill) => skill.slug);
-    expect(ORDER_TO_CASH.skills).toHaveLength(10);
-    expect(skillsOf("collector")).toEqual(["writing-a-plan", "operating-principles", "working-a-deliverable", "delegation-and-handoffs", "memory-protocol", "accounts-and-vault", "asking-the-operator", "review-protocol", "metrics-and-ledger", "hosted-browser"]);
-    expect(skillsOf("crm-watcher")).toEqual(["operating-principles", "working-a-deliverable", "delegation-and-handoffs", "memory-protocol", "accounts-and-vault"]);
+    expect(ORDER_TO_CASH.skills).toHaveLength(11);
+    expect(skillsOf("collector")).toEqual(["writing-a-plan", "operating-principles", "working-a-deliverable", "delegation-and-handoffs", "memory-protocol", "learning-from-results", "accounts-and-vault", "asking-the-operator", "review-protocol", "metrics-and-ledger", "hosted-browser"]);
+    expect(skillsOf("crm-watcher")).toEqual(["operating-principles", "working-a-deliverable", "delegation-and-handoffs", "memory-protocol", "learning-from-results", "accounts-and-vault"]);
   });
 
   /**

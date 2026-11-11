@@ -10,7 +10,7 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * and the override wins. So the product, the documentation site and the repository are not in this file.
  */
 /** The four skills every role gets. Every one is in the general catalog and teaches a method. */
-const SHARED_SKILLS = ["operating-principles", "working-a-deliverable", "memory-protocol", "review-protocol"] as const;
+const SHARED_SKILLS = ["operating-principles", "working-a-deliverable", "memory-protocol", "learning-from-results", "review-protocol"] as const;
 
 /** The four more the Lead gets, which makes eight. The Lead decides what gets rewritten and reads the numbers. */
 const LEAD_SKILLS = ["delegation-and-handoffs", "metrics-and-ledger", "asking-the-operator", "suggesting-improvements"] as const;

@@ -10,7 +10,7 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * and the override wins. So the networks, the handles and the house voice are not in this file.
  */
 /** The four skills every role gets. Every one is in the general catalog and teaches a method. */
-const SHARED_SKILLS = ["operating-principles", "working-a-deliverable", "memory-protocol", "channel-playbook"] as const;
+const SHARED_SKILLS = ["operating-principles", "working-a-deliverable", "memory-protocol", "learning-from-results", "channel-playbook"] as const;
 
 /** The three only the Planner gets. The Planner is the only role that gives work out and asks the person. */
 const PLANNER_SKILLS = ["delegation-and-handoffs", "metrics-and-ledger", "asking-the-operator"] as const;
@@ -224,7 +224,7 @@ const definition: SolutionInput = {
       toolsDenied: DENIED_TO_WORKERS,
     },
   ],
-  /** Ten lines, one per skill. A slug named twice would install the same skill twice. */
+  /** Twelve lines, one per skill. A slug named twice would install the same skill twice. */
   skills: [
     // Part 9, Task 9.2: the lead writes the plan from the answers and proposes rules.
     { slug: "writing-a-plan", roles: ["planner"] },

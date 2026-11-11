@@ -775,6 +775,15 @@ describe("record_lookback", () => {
     expect(z.object(lookback.input).safeParse({ whatWentWrong: "a", why: "b" }).success).toBe(false);
     expect(z.object(lookback.input).safeParse({ whatWentWrong: "", why: "b", nextTime: "c" }).success).toBe(false);
   });
+
+  /** Part E1: a look-back on the result of one piece of work. The server adds the readings and the median. */
+  it("posts a look-back on a result with the piece, the number and the parts, and no task", async () => {
+    const { calls, api } = record();
+    await lookback.call(z.object(lookback.input).parse({ workProductId: "w1", measureKey: "win-rate", parts: "The opening names the price.", nextTime: "Name the price first." }), api, env);
+    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/lookbacks", body: { workProductId: "w1", measureKey: "win-rate", parts: "The opening names the price.", nextTime: "Name the price first." } }]);
+    const text = lookback.description;
+    for (const words of ["workProductId", "parts", "record_reading", "median", "result:high", "result:low"]) expect(text, words).toContain(words);
+  });
 });
 
 /** Part 6, Task 6.2: the lead of a team shapes its work. Each tool names the function and gives a reason. */

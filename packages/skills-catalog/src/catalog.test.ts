@@ -9,7 +9,7 @@ describe("the shipped skills", () => {
   /** Every one parses, every one teaches a method, and the set is the one the catalog ships. */
   it("are all present, each parsing and named by its directory", () => {
     const names = shippedSkills().map((skill) => skill.slug);
-    expect(names).toEqual(["accounts-and-vault", "asking-the-operator", "changing-a-repository", "channel-playbook", "delegation-and-handoffs", "hiring", "hosted-browser", "memory-protocol", "metrics-and-ledger", "operating-principles", "plans-to-tasks", "review-protocol", "suggesting-improvements", "supervising-the-company", "testing-a-strategy", "working-a-deliverable", "writing-a-plan"]);
+    expect(names).toEqual(["accounts-and-vault", "asking-the-operator", "changing-a-repository", "channel-playbook", "delegation-and-handoffs", "hiring", "hosted-browser", "learning-from-results", "memory-protocol", "metrics-and-ledger", "operating-principles", "plans-to-tasks", "review-protocol", "suggesting-improvements", "supervising-the-company", "testing-a-strategy", "working-a-deliverable", "writing-a-plan"]);
     for (const skill of shippedSkills()) {
       expect(skill.files[0]?.path).toBe("SKILL.md");
       expect(skill.frontmatter.description.length).toBeGreaterThan(20);
@@ -362,6 +362,74 @@ describe("the shipped skills", () => {
     expect(body).not.toMatch(/```|^\s*\|.*\|\s*$|example|for instance|such as|e\.g\./im);
   });
 
+  /**
+   * Part E3: the loop on results. The skill teaches the method. It sets no count of pieces, because the agent judges
+   * whether a finding is real. It names no domain and holds no sample an agent could copy.
+   */
+  describe("learning-from-results", () => {
+    const skill = () => shippedSkills().find((candidate) => candidate.slug === "learning-from-results")!;
+    const body = () => skill().files[0]!.body;
+
+    it("names the tools of the loop", () => {
+      for (const tool of ["recall", "record_lookback", "record_reading", "write_skill", "update_routine", "write_plan", "start_experiment"]) expect(body(), tool).toContain(`\`${tool}\``);
+    });
+
+    it("teaches each step: settle, pick the far pieces, take one apart, judge real or noise, change the smallest thing, test", () => {
+      expect(body()).toContain("median");
+      expect(body()).toMatch(/settle/);
+      expect(body()).toMatch(/noise/);
+      expect(body()).toMatch(/smallest/);
+      expect(body()).toMatch(/Search the team's memory with `recall` before/);
+      expect(body()).toMatch(/Read the result of the test before you change the same thing again/);
+    });
+
+    it("sets no count of pieces", () => {
+      expect(body()).not.toMatch(/\b(at least|minimum of|no fewer than)\b|\b\d+\s+(pieces|deliverables|readings)\b|\b(two|three|four|five|six|seven|eight|nine|ten)\s+(pieces|deliverables|readings)\b/i);
+    });
+
+    it("supplies no answer an agent can copy, and names no domain", () => {
+      expect(body()).not.toMatch(/```|^\s*\|.*\|\s*$|example|for instance|such as|e\.g\.|https?:/im);
+      expect(body()).not.toMatch(/\b(video|videos|channel|subscribers?|followers?|views|clicks|page|pages|article|blog|seo|keyword|thumbnail|profile|post|posts|email|invoice)\b/i);
+    });
+
+    it("keeps each sentence under 20 words, with no em dash", () => {
+      expect(body()).not.toContain("\u2014");
+      const sentences = body().replace(/^---[\s\S]*?\n---\n/, "").replace(/^#.*$/gm, "").split(/(?<=[.!?])\s+/);
+      for (const sentence of sentences) expect(sentence.trim().split(/\s+/).length, sentence).toBeLessThan(20);
+    });
+  });
+
+  /** Part E3: every team gets the loop, through the general skills each entry gives to every role. */
+  it("give learning-from-results to every role of every entry", () => {
+    for (const solution of Object.values(SOLUTIONS)) {
+      const declared = solution.skills.find((skill) => skill.slug === "learning-from-results");
+      expect(declared?.roles.length, solution.key).toBe(solution.roles.length);
+    }
+  });
+
+  /** Part E5: the memory-protocol skill says how an agent writes to memory and reads it, and where the brief puts it. */
+  describe("memory-protocol", () => {
+    const skill = () => shippedSkills().find((candidate) => candidate.slug === "memory-protocol")!;
+    const body = () => skill().files[0]!.body;
+
+    it("is version 4", () => {
+      expect(String(skill().frontmatter.version)).toBe("4");
+    });
+
+    it("says the agent records what it learns with record_lookback and searches with recall", () => {
+      expect(body()).toContain("`record_lookback`");
+      expect(body()).toContain("`recall`");
+      expect(body()).not.toContain("You cannot add a line to that record yourself");
+    });
+
+    it("says where the memory sections are in the brief", () => {
+      expect(body()).toContain('"What the team learned"');
+      expect(body()).toContain('"What you and your team already know"');
+      expect(body()).toMatch(/after the Plan/);
+      expect(body()).toMatch(/after the skills/);
+    });
+  });
+
   /** The YouTube entry gives the skill to its lead, who writes the result, and to the Editor, who sets the choice. */
   it("give testing-a-strategy to the YouTube lead and the Editor", () => {
     const declared = SOLUTIONS["run-a-youtube-channel"]!.skills.find((skill) => skill.slug === "testing-a-strategy");
@@ -622,11 +690,14 @@ describe("every skill a solution declares", () => {
     }
   });
 
-  /** Task 4.6 gave the YouTube entry its thirteenth skill, testing-a-strategy. */
-  it("goes to at least one role, and the twelve each declare between four and thirteen", () => {
+  /**
+   * Task 4.6 gave the YouTube entry its thirteenth skill, testing-a-strategy. Part E3 gave every entry
+   * learning-from-results, so an entry declares fourteen at most. The schema allows forty.
+   */
+  it("goes to at least one role, and the twelve each declare between four and fourteen", () => {
     for (const solution of Object.values(SOLUTIONS)) {
       expect(solution.skills.length, solution.key).toBeGreaterThanOrEqual(4);
-      expect(solution.skills.length, solution.key).toBeLessThanOrEqual(13);
+      expect(solution.skills.length, solution.key).toBeLessThanOrEqual(14);
       const slugs = solution.skills.map((skill) => skill.slug);
       expect(new Set(slugs).size, `${solution.key} names a skill twice`).toBe(slugs.length);
       // Every role holds the operating principles. It is what the rest of the skills assume.

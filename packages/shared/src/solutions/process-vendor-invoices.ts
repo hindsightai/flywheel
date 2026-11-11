@@ -12,7 +12,7 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * and the override wins. So the approval limits, the vendors and the payment days are not in this file.
  */
 /** The five skills both roles get. Every one is in the general catalog and teaches a method. */
-const SHARED_SKILLS = ["operating-principles", "working-a-deliverable", "memory-protocol", "accounts-and-vault", "asking-the-operator"] as const;
+const SHARED_SKILLS = ["operating-principles", "working-a-deliverable", "memory-protocol", "learning-from-results", "accounts-and-vault", "asking-the-operator"] as const;
 
 /** The four more the Controller gets, which makes nine. The Controller reads the numbers and asks the person. */
 const CONTROLLER_SKILLS = ["delegation-and-handoffs", "review-protocol", "metrics-and-ledger", "hosted-browser"] as const;

@@ -39,7 +39,7 @@ describe("GET /api/v1/solutions", () => {
     const { items } = (await res.json()) as { items: Record<string, unknown>[] };
     expect(items).toHaveLength(17);
     for (const item of items) expect(Object.keys(item).sort()).toEqual(["behavesLike", "category", "key", "measures", "name", "oneLine", "roleCount", "routineCount", "tools"]);
-    expect(items[0]).toEqual({ key: "run-a-youtube-channel", name: "Run a YouTube channel", oneLine: "Produces videos from scratch. Optimizes content to grow your audience.", category: "marketing", behavesLike: "artifact", roleCount: 5, routineCount: 7, measures: ["Video views", "Watch time", "Video engagement"], tools: ["youtube", "vimeo", "wistia"] });
+    expect(items[0]).toEqual({ key: "run-a-youtube-channel", name: "Run a YouTube channel", oneLine: "Produces videos from scratch. Optimizes content to grow your audience.", category: "marketing", behavesLike: "artifact", roleCount: 5, routineCount: 8, measures: ["Video views", "Watch time", "Video engagement"], tools: ["youtube", "vimeo", "wistia"] });
     expect(items.find((item) => item.key === "order-to-cash")).toEqual({ key: "order-to-cash", name: "Turn orders into cash", oneLine: "Track customer orders, send invoices, and ensure you get paid.", category: "finance", behavesLike: "case", roleCount: 2, routineCount: 4, measures: ["Invoices approved with no change", "Days from close to cash", "Amount outstanding"], tools: ["hubspot", "salesforce", "pipedrive", "mercury", "attio"] });
     // The six chips the catalog draws. Every card sits behind one of them, except the card for any work.
     expect(new Set(items.map((item) => item.category))).toEqual(new Set(["marketing", "support", "finance", "people", "sales", "research", "general"]));
@@ -61,7 +61,7 @@ describe("POST .../solutions/{key}/instantiate", () => {
     expect(res.status).toBe(201);
     // Task 9.4: only the lead. The lead hires the rest after the person accepts the plan.
     expect(body.agentIds).toHaveLength(1);
-    expect(body.routineIds).toHaveLength(7);
+    expect(body.routineIds).toHaveLength(8);
     expect(body.documentIds).toHaveLength(5);
     // Four the person owes. No work starts before the plan.
     expect(body.taskIds).toHaveLength(4);

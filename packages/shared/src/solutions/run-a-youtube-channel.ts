@@ -19,7 +19,7 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * one video moves through. The catalog already has a `channel-playbook`, which teaches Slack, Discord,
  * Teams and email. A Producer installed that one would read the wrong skill.
  */
-const SHARED_SKILLS = ["operating-principles", "review-protocol", "delegation-and-handoffs", "memory-protocol", "accounts-and-vault", "metrics-and-ledger", "youtube-channel-playbook", "working-a-deliverable"] as const;
+const SHARED_SKILLS = ["operating-principles", "review-protocol", "delegation-and-handoffs", "memory-protocol", "learning-from-results", "accounts-and-vault", "metrics-and-ledger", "youtube-channel-playbook", "working-a-deliverable"] as const;
 
 /**
  * The three skills the roles that make or judge a video get. Neither the Researcher nor the Publisher does.
@@ -321,6 +321,20 @@ const definition: SolutionInput = {
       timezone: "America/Chicago",
       ownerRole: "producer",
       instruction: "Score the week against the three numbers. Revise the plan with write_plan: what you learned and what you test next, with the reason. Plan next week: seven parts of what works, three parts of what you want to test.",
+    },
+    /*
+     * Part E4: the loop on results. The Publisher records a number on each video, so the lead compares each settled
+     * video with the median, takes apart the far ones and changes what the findings support. It runs before the
+     * weekly review, so the review reads the look-backs.
+     */
+    {
+      key: "results-review",
+      name: "Results review",
+      cron: "0 13 * * 0",
+      timezone: "America/Chicago",
+      ownerRole: "producer",
+      instruction:
+        "Follow the learning-from-results skill. Read the numbers of each video that settled since the last review. A video settles 7 days after it goes out. Find the median of each number over the settled videos, and how much it moves from video to video. Take apart each video far above or far below the median: the hook, the script, the visuals, the narration and the point where viewers left. Record a look-back on each one with record_lookback. Search the team's memory with recall. Then change the skill, the routine or the plan that the findings support, with the reason and the figures. When you judge a finding is noise, change nothing and say why.",
     },
     {
       key: "topic-backlog",

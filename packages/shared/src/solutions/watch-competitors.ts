@@ -10,7 +10,7 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * and the override wins. So the competitors, our prices and the deals we lost are not in this file.
  */
 /** The four skills every role gets. Three are in the general catalog; the fourth ships with this solution. */
-const SHARED_SKILLS = ["operating-principles", "working-a-deliverable", "memory-protocol", "battlecard-craft"] as const;
+const SHARED_SKILLS = ["operating-principles", "working-a-deliverable", "memory-protocol", "learning-from-results", "battlecard-craft"] as const;
 
 /** The four more the Analyst gets, which makes eight. The Analyst decides the order and signs off. */
 const ANALYST_SKILLS = ["delegation-and-handoffs", "review-protocol", "metrics-and-ledger", "asking-the-operator"] as const;

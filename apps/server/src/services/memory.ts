@@ -1,7 +1,7 @@
-import { agents, businessFunctions, deliverableTypes, newId, routineRevisions, routineRuns, routines, skillFiles, skillVersions, skills, taskActivity, tasks, teams, type Database, type Executor } from "@hindsight-os/db";
+import { agents, businessFunctions, deliverableTypes, facts, measures, newId, routineRevisions, routineRuns, routines, skillFiles, skillVersions, skills, taskActivity, tasks, teams, type Database, type Executor } from "@hindsight-os/db";
 import { HindsightError, type MentalModel, type MentalModelInput, type RetainItem } from "@hindsight-os/hindsight-client";
-import { CHARTER_DOCUMENT, ORGANIZATION_MISSION_DOCUMENT, PLAN_DOCUMENT, deriveAgentScope, type AgentRecall, type AgentRecallResult, type Lookback, type LookbackRecord } from "@hindsight-os/shared";
-import { and, desc, eq, inArray, or } from "drizzle-orm";
+import { CHARTER_DOCUMENT, ORGANIZATION_MISSION_DOCUMENT, PLAN_DOCUMENT, PROGRESS_DEFAULT_DAYS, deriveAgentScope, type AgentRecall, type AgentRecallResult, type ExperimentRead, type Lookback, type LookbackRecord } from "@hindsight-os/shared";
+import { and, asc, desc, eq, gte, inArray, isNotNull, ne, or } from "drizzle-orm";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent, listAgents, toApiStatus, type AgentRow } from "../repos/agents";
@@ -11,9 +11,10 @@ import { findDocumentByOwnerKey, findRevisionById, type DocumentRow, type Revisi
 import { agentRanOnTask } from "../repos/runs";
 import { findTask, type TaskRow } from "../repos/tasks";
 import { findUserById } from "../repos/users";
-import { findWorkProduct } from "../repos/work-products";
+import { findWorkProduct, type WorkProductRow } from "../repos/work-products";
 import type { OrganizationBank, OrganizationBanks } from "../slots/banks";
 import { identityFieldOf } from "./deliverable-fields";
+import { median, newestPerDeliverable } from "./progress";
 import { createTeamBanks, purposeOfPlan } from "./team-banks";
 
 export interface MemoryServiceDeps {
@@ -28,7 +29,7 @@ export interface MemoryServiceDeps {
  *
  * A person writes a `correction` on the team page (Task 5.6).
  */
-export type EventKind = "feedback" | "answer" | "verdict" | "review" | "published" | "change" | "result" | "supervisor" | "correction" | "lookback";
+export type EventKind = "feedback" | "answer" | "verdict" | "review" | "published" | "change" | "result" | "supervisor" | "correction" | "lookback" | "experiment";
 
 /** One event, ready to retain. `retainEvent` adds `kind:<kind>`. */
 export interface EventInput {
@@ -388,6 +389,99 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     }
   }
 
+  /** Part E1: the `routine:<routine id>` tags of the tasks of a piece: the task that created it and the tasks of its stages. */
+  async function routineTagsOfWork(companyId: string, work: WorkProductRow): Promise<string[]> {
+    const ofPiece = await db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.workProductId, work.id)));
+    const taskIds = [...new Set([...(work.createdByTaskId ? [work.createdByTaskId] : []), ...ofPiece.map((task) => task.id)])];
+    if (taskIds.length === 0) return [];
+    const rows = await db.select({ routineId: routineRuns.routineId }).from(routineRuns).where(and(eq(routineRuns.companyId, companyId), inArray(routineRuns.taskId, taskIds)));
+    return [...new Set(rows.map((row) => `routine:${row.routineId}`))];
+  }
+
+  /**
+   * Part E1: a look-back on the result of one piece of work, `result:<work product id>:<measure key>`.
+   *
+   * The piece must belong to a function of the agent's team, and it must have a reading. The server adds the
+   * piece's readings with their dates and the team's median. The median is over the newest reading of each other
+   * piece of the function in the last 30 days, the window progress reads by default. The piece's newest reading
+   * above the median is `result:high`, below it `result:low`. The server decides this from the numbers, so the tag
+   * always agrees with the readings in the memory. The kind is `result`. A second look-back on the same piece and
+   * number replaces the first.
+   */
+  async function recordResultLookback(companyId: string, agentId: string, input: LookbackRecord & { workProductId: string }): Promise<Lookback> {
+    const [company, agent, work] = await Promise.all([findCompanyById(db, companyId), findAgent(db, companyId, agentId), findWorkProduct(db, companyId, input.workProductId)]);
+    if (!company) throw new NotFoundError("Company not found", { companyId });
+    if (!agent) throw new NotFoundError("Agent not found", { agentId });
+    if (!work) throw new NotFoundError("Work product not found", { field: "workProductId", workProductId: input.workProductId });
+    const fn = await findFunction(db, companyId, work.businessFunctionId);
+    const teamId = await teamOfAgent(companyId, agent);
+    if (!fn || !teamId || fn.teamId !== teamId) throw new ForbiddenError("You can look back only on a piece of your team's work.", { code: "not_your_team", workProductId: work.id });
+    const own = await db
+      .select({ measureId: facts.measureId, key: measures.key, name: measures.name, unit: measures.unit, value: facts.value, readAt: facts.readAt })
+      .from(facts)
+      .innerJoin(measures, eq(measures.id, facts.measureId))
+      .where(and(eq(facts.companyId, companyId), eq(facts.workProductId, work.id)))
+      .orderBy(desc(facts.readAt));
+    if (own.length === 0) throw new ValidationError(`${work.title} has no reading yet. Record its number with record_reading first, then look back on it.`, { field: "workProductId", code: "no_reading" });
+    const keys = [...new Set(own.map((row) => row.key))];
+    if (!input.measureKey && keys.length > 1) throw new ValidationError(`${work.title} has readings of more than one number. Give measureKey: ${keys.join(", ")}.`, { field: "measureKey" });
+    const key = input.measureKey ?? keys[0]!;
+    const readings = own.filter((row) => row.key === key);
+    if (readings.length === 0) throw new ValidationError(`${work.title} has no reading of ${key}. Record it with record_reading first, or give measureKey: ${keys.join(", ")}.`, { field: "measureKey", code: "no_reading" });
+    const measure = readings[0]!;
+    const latest = Number(measure.value);
+    const since = new Date(Date.now() - PROGRESS_DEFAULT_DAYS * 24 * 60 * 60 * 1000);
+    const others = await db
+      .select({ taskId: facts.taskId, workProductId: facts.workProductId, value: facts.value, readAt: facts.readAt, dimensions: facts.dimensions })
+      .from(facts)
+      .where(and(eq(facts.companyId, companyId), eq(facts.measureId, measure.measureId), isNotNull(facts.workProductId), ne(facts.workProductId, work.id), gte(facts.readAt, since)))
+      .orderBy(asc(facts.readAt));
+    const newest = newestPerDeliverable(others.map((row) => ({ ...row, value: Number(row.value) })));
+    const mid = newest.length > 0 ? median(newest.map((reading) => reading.value)) : null;
+    const result: "high" | "low" | null = mid === null || latest === mid ? null : latest > mid ? "high" : "low";
+
+    const identity = await identityOfWork(companyId, work);
+    const scope = await scopeFor(companyId, agentId);
+    const tags = [...new Set([...scope.readTags, `fn:${fn.slug}`, ...(identity ? [identity.tag] : []), ...(await routineTagsOfWork(companyId, work)), ...(result ? [`result:${result}`] : [])])];
+    const unit = measure.unit && measure.unit !== "count" ? ` ${measure.unit}` : "";
+    const shown = readings.slice(0, 10).map((row) => `${Number(row.value)}${unit} on ${row.readAt.toISOString()}`);
+    const comparison =
+      mid === null
+        ? `No other piece has a reading of ${measure.name} in the last ${PROGRESS_DEFAULT_DAYS} days, so there is no median to compare with.`
+        : `The median of ${measure.name} is ${mid}${unit}, over the newest reading of ${newest.length} other ${newest.length === 1 ? "piece" : "pieces"} in the last ${PROGRESS_DEFAULT_DAYS} days. This piece is ${result === "high" ? "above" : result === "low" ? "below" : "at"} the median.`;
+    const documentId = `result:${work.id}:${key}`;
+    const content = [
+      `Look-back on the result of ${work.title}${identity ? ` (${identity.field}: ${identity.value})` : ""} by ${agent.name}.`,
+      `${measure.name}, newest first: ${shown.join(", ")}.`,
+      comparison,
+      `The parts that explain the number: ${cut(input.parts ?? "")}`,
+      `Next time: ${cut(input.nextTime)}`,
+    ].join("\n");
+    await retainEvent({ company, teamId, documentId, kind: "result", content, context: `look-back on the result of ${work.title}`, tags, scopes: [...new Set([...scope.readTags, `fn:${fn.slug}`])].map((tag) => [tag]), entities: identity ? [identity.tag] : [] });
+    // Run six: the team's models read the look-back now, not after the next consolidation.
+    void refreshModelIds(company, teamId, [whatWorksModelId(fn.id), ...(identity ? [entityModelId(fn.id, identity.value)] : [])]);
+    return { taskId: work.createdByTaskId, documentId, workProductId: work.id, measureKey: key, median: mid, result };
+  }
+
+  /** Refreshes these models of the team's bank now. A model the bank does not hold is skipped. This never throws. */
+  async function refreshModelIds(company: CompanyRow, teamId: string, ids: string[]): Promise<void> {
+    try {
+      const target = await teamBanks.existing(company, teamId);
+      if (!target) return;
+      await Promise.all(
+        ids.map(async (id) => {
+          try {
+            await target.hindsight.refreshMentalModel(target.bankId, id);
+          } catch (err) {
+            if (!isNotFound(err)) log.warn("a model was not refreshed", { companyId: company.id, modelId: id, error: errorOf(err) });
+          }
+        }),
+      );
+    } catch (err) {
+      log.warn("the models were not refreshed", { companyId: company.id, error: errorOf(err) });
+    }
+  }
+
   return {
     retainEvent,
     retainTaskEvent,
@@ -587,8 +681,12 @@ export function createMemoryService(deps: MemoryServiceDeps) {
      *
      * The agent may look back only on a task it worked or filed. It worked a task it holds, or one it ran on.
      * A Hindsight failure is logged and the agent still gets its answer.
+     *
+     * Part E1: with `workProductId`, the look-back is about the result of that piece. See `recordResultLookback`.
      */
     async recordLookback(companyId: string, agentId: string, input: LookbackRecord): Promise<Lookback> {
+      if (input.workProductId) return recordResultLookback(companyId, agentId, { ...input, workProductId: input.workProductId });
+      if (!input.taskId) throw new ValidationError("Give taskId, or give workProductId for a look-back on a result.", { field: "taskId" });
       const task = await findTask(db, companyId, input.taskId);
       if (!task) throw new NotFoundError("Task not found", { taskId: input.taskId });
       const holds = task.assigneeKind === "agent" && task.assigneeId === agentId;
@@ -600,8 +698,8 @@ export function createMemoryService(deps: MemoryServiceDeps) {
       const documentId = `lookback:${task.id}:${agentId}`;
       const content = [
         `Look-back on ${task.identifier} (${task.title}) by ${agent?.name ?? "an agent"}.`,
-        `What went wrong: ${cut(input.whatWentWrong)}`,
-        `Why: ${cut(input.why)}`,
+        `What went wrong: ${cut(input.whatWentWrong ?? "")}`,
+        `Why: ${cut(input.why ?? "")}`,
         `Next time: ${cut(input.nextTime)}`,
       ].join("\n");
       await retainTaskEvent({ companyId, taskId: task.id, agentId, documentId, kind: "lookback", content, context: `look-back on ${task.identifier}` });
@@ -760,6 +858,40 @@ export function createMemoryService(deps: MemoryServiceDeps) {
         await retainEvent({ company, teamId, documentId: `change:routine:${routine.id}:r${revisionNumber}`, kind: "change", content, context: `routine ${name} revision ${revisionNumber}`, tags, timestamp: revision.createdAt.toISOString() });
       } catch (err) {
         log.warn("retain routine change skipped", { companyId, routineId, revisionNumber, error: errorOf(err) });
+      }
+    },
+
+    /**
+     * Part E2: a decided test, `experiment:<test id>`, in the bank of the function's team.
+     *
+     * The content holds the question, the choice and its two values, the median and the sample size of each value,
+     * the weeks the test ran, the winner and the reason. The tags are the deciding agent's read tags and
+     * `fn:<function slug>`. The kind is `experiment`. An extension is no decision, so the caller retains only `kept`
+     * and `dropped`. This never throws.
+     */
+    async retainExperiment(input: { companyId: string; agentId: string; experiment: ExperimentRead; decidedOn: string }): Promise<void> {
+      const { experiment } = input;
+      try {
+        const [company, fn] = await Promise.all([findCompanyById(db, input.companyId), findFunction(db, input.companyId, experiment.businessFunctionId)]);
+        if (!company || !fn) return;
+        const scope = await scopeFor(input.companyId, input.agentId);
+        const days = Math.max(0, Math.round((Date.parse(`${input.decidedOn}T00:00:00.000Z`) - Date.parse(`${experiment.startedAt}T00:00:00.000Z`)) / (24 * 60 * 60 * 1000)));
+        const weeks = Math.round((days / 7) * 10) / 10;
+        const pieces = (n: number) => `${n} ${n === 1 ? "piece" : "pieces"}`;
+        const groups = experiment.readout.map((entry) => (entry.median === null ? `${entry.value}: no median, ${pieces(entry.sampleSize)}.` : `${entry.value}: median ${entry.median} over ${pieces(entry.sampleSize)}.`));
+        const winner = experiment.status === "kept" && experiment.keptValue ? experiment.keptValue : "none";
+        const content = [
+          `The test "${experiment.question}" was decided: ${experiment.status}.`,
+          `Choice: ${experiment.choiceField}. Values: ${experiment.values.join(" and ")}. Number: ${experiment.measureKey}.`,
+          ...groups,
+          `It ran ${weeks} ${weeks === 1 ? "week" : "weeks"} (${days} days), from ${experiment.startedAt} to ${input.decidedOn}.`,
+          `Winner: ${winner}.`,
+          `Reason: ${cut(experiment.result ?? "No reason was given.")}`,
+        ].join("\n");
+        const tags = [...new Set([...scope.readTags, `fn:${fn.slug}`])];
+        await retainEvent({ company, teamId: fn.teamId, documentId: `experiment:${experiment.id}`, kind: "experiment", content, context: `test on ${experiment.choiceField} decided`, tags });
+      } catch (err) {
+        log.warn("retain experiment skipped", { companyId: input.companyId, experimentId: experiment.id, error: errorOf(err) });
       }
     },
 

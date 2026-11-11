@@ -10,7 +10,7 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * and the override wins. So who we sell to, what we sell and the words of the first message are not in this file.
  */
 /** The five skills both roles get. Every one is in the general catalog and teaches a method. */
-const SHARED_SKILLS = ["operating-principles", "working-a-deliverable", "memory-protocol", "accounts-and-vault", "channel-playbook"] as const;
+const SHARED_SKILLS = ["operating-principles", "working-a-deliverable", "memory-protocol", "learning-from-results", "accounts-and-vault", "channel-playbook"] as const;
 
 /** The four more the Representative gets, which makes nine. It writes to people and reads the numbers. */
 const REPRESENTATIVE_SKILLS = ["delegation-and-handoffs", "review-protocol", "metrics-and-ledger", "asking-the-operator"] as const;

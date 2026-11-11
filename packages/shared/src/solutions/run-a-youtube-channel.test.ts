@@ -18,7 +18,7 @@ describe("run a YouTube channel", () => {
     expect(findSolution("run-a-youtube-channel")).toBe(RUN_A_YOUTUBE_CHANNEL);
     expect(findSolution("send-invoices")).toBeNull();
     expect(Object.keys(SOLUTIONS)[0]).toBe("run-a-youtube-channel");
-    expect(solutionSummaries()[0]).toEqual({ key: "run-a-youtube-channel", name: "Run a YouTube channel", oneLine: RUN_A_YOUTUBE_CHANNEL.identity.oneLine, category: "marketing", behavesLike: "artifact", roleCount: 5, routineCount: 7, measures: ["Video views", "Watch time", "Video engagement"], tools: ["youtube", "vimeo", "wistia"] });
+    expect(solutionSummaries()[0]).toEqual({ key: "run-a-youtube-channel", name: "Run a YouTube channel", oneLine: RUN_A_YOUTUBE_CHANNEL.identity.oneLine, category: "marketing", behavesLike: "artifact", roleCount: 5, routineCount: 8, measures: ["Video views", "Watch time", "Video engagement"], tools: ["youtube", "vimeo", "wistia"] });
   });
 
   it("declares five roles and five agents, with the models and the effort the catalog records", () => {
@@ -32,18 +32,19 @@ describe("run a YouTube channel", () => {
     expect(byKey.get("publisher")).toMatchObject({ models: ["sonnet"], effort: "low", count: 1 });
   });
 
-  it("gives eleven skills to the four roles that make or judge a video, and eight to the other two", () => {
+  it("gives twelve skills to the four roles that make or judge a video, and nine to the other two", () => {
     const skillsOf = (role: string) => RUN_A_YOUTUBE_CHANNEL.skills.filter((skill) => skill.roles.includes(role)).map((skill) => skill.slug);
-    // Thirteen declared: the eleven, writing-a-plan for the Producer, who leads, and testing-a-strategy for
-    // the Producer and the Editor (Task 4.6).
-    expect(RUN_A_YOUTUBE_CHANNEL.skills).toHaveLength(13);
-    expect(skillsOf("producer")).toHaveLength(13);
-    expect(skillsOf("editor")).toHaveLength(12);
-    expect(skillsOf("reviewer")).toHaveLength(11);
+    // Fourteen declared: the twelve, writing-a-plan for the Producer, who leads, and testing-a-strategy for
+    // the Producer and the Editor (Task 4.6). Part E3 gave every role learning-from-results.
+    expect(RUN_A_YOUTUBE_CHANNEL.skills).toHaveLength(14);
+    expect(skillsOf("producer")).toHaveLength(14);
+    expect(skillsOf("editor")).toHaveLength(13);
+    expect(skillsOf("reviewer")).toHaveLength(12);
+    for (const role of ["producer", "researcher", "editor", "reviewer", "publisher"]) expect(skillsOf(role)).toContain("learning-from-results");
     expect(skillsOf("producer")).toContain("testing-a-strategy");
     expect(skillsOf("editor")).toContain("testing-a-strategy");
     for (const role of ["researcher", "publisher"]) {
-      expect(skillsOf(role)).toHaveLength(8);
+      expect(skillsOf(role)).toHaveLength(9);
       expect(skillsOf(role)).not.toContain("motion-design");
       expect(skillsOf(role)).not.toContain("script-craft");
       expect(skillsOf(role)).not.toContain("visual-review");
@@ -51,15 +52,17 @@ describe("run a YouTube channel", () => {
   });
 
   /**
-   * Seven routines, and none of them names a format.
+   * Eight routines, and none of them names a format.
    *
    * A routine per format meant a Producer per format, and a channel has one Producer who owns it. What the
    * channel makes comes out of the first work item and the Researcher's topic list.
    */
-  it("declares seven routines, all running, with the cron the live channel uses", () => {
+  it("declares eight routines, all running, with the cron the live channel uses", () => {
     const byKey = new Map(RUN_A_YOUTUBE_CHANNEL.routines.map((routine) => [routine.key, routine]));
-    expect(RUN_A_YOUTUBE_CHANNEL.routines).toHaveLength(7);
-    expect(RUN_A_YOUTUBE_CHANNEL.routines.filter((routine) => routine.enabled)).toHaveLength(7);
+    expect(RUN_A_YOUTUBE_CHANNEL.routines).toHaveLength(8);
+    expect(RUN_A_YOUTUBE_CHANNEL.routines.filter((routine) => routine.enabled)).toHaveLength(8);
+    // Part E4: the lead reviews the results of the settled videos before the weekly review.
+    expect(byKey.get("results-review")).toMatchObject({ name: "Results review", cron: "0 13 * * 0", ownerRole: "producer" });
     expect(byKey.get("daily-start")).toMatchObject({ cron: "15 8 * * *", ownerRole: "producer" });
     expect(byKey.get("daily-report")).toMatchObject({ cron: "40 6 * * *", ownerRole: "producer" });
     expect(byKey.get("weekly-review")).toMatchObject({ name: "Weekly review", cron: "40 14 * * 0", ownerRole: "producer" });

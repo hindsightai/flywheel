@@ -18,7 +18,7 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * forbids in a general skill, so it would have to ship under this solution's own root. Nothing in P4.3 says
  * what it should teach. `CLAUDE.md` also says a skill teaches a method and never supplies the answer.
  */
-const SHARED_SKILLS = ["operating-principles", "working-a-deliverable", "delegation-and-handoffs", "memory-protocol", "accounts-and-vault"] as const;
+const SHARED_SKILLS = ["operating-principles", "working-a-deliverable", "delegation-and-handoffs", "memory-protocol", "learning-from-results", "accounts-and-vault"] as const;
 
 /** The four more the Collector gets, which makes nine. The CRM watcher reads one system and files work. */
 const COLLECTOR_SKILLS = ["asking-the-operator", "review-protocol", "metrics-and-ledger", "hosted-browser"] as const;

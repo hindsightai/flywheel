@@ -13,7 +13,7 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * The four skills every role gets. Three are in the general catalog; `search-demand-research` ships with this
  * solution, because it teaches a trade and names it, which `CLAUDE.md` forbids in a general skill.
  */
-const SHARED_SKILLS = ["operating-principles", "working-a-deliverable", "memory-protocol", "search-demand-research"] as const;
+const SHARED_SKILLS = ["operating-principles", "working-a-deliverable", "memory-protocol", "learning-from-results", "search-demand-research"] as const;
 
 /** The two only the Editor gets. The Editor is the only role that gives work out and reads the numbers. */
 const EDITOR_SKILLS = ["delegation-and-handoffs", "metrics-and-ledger"] as const;
@@ -265,7 +265,7 @@ const definition: SolutionInput = {
       toolsDenied: DENIED_TO_WORKERS,
     },
   ],
-  /** Thirteen lines, one per skill. A slug named twice would install the same skill twice. */
+  /** Fourteen lines, one per skill. A slug named twice would install the same skill twice. */
   skills: [
     // Part 9, Task 9.2: the lead writes the plan from the answers and proposes rules.
     { slug: "writing-a-plan", roles: ["editor"] },
@@ -310,6 +310,20 @@ const definition: SolutionInput = {
       instruction: "Read the three search numbers and record each one with record_reading. During a test, also read each test page's number and record it on that article's work product. Name the pages that gained and the pages that lost since yesterday.",
       /** The three numbers read on a page. The server records `browser` only while the agent is on that origin. */
       reads: ["clicks-from-search", "non-brand-clicks-from-search", "average-position-in-search"],
+    },
+    /*
+     * Part E4: the loop on results. The Editor records a number on each test page's work product, so the lead
+     * compares each settled article with the median, takes apart the far ones and changes what the findings
+     * support. It runs before the weekly review, so the review reads the look-backs.
+     */
+    {
+      key: "results-review",
+      name: "Results review",
+      cron: "0 13 * * 5",
+      timezone: "America/Chicago",
+      ownerRole: "editor",
+      instruction:
+        "Follow the learning-from-results skill. Read the numbers of each article that settled since the last review and has a reading on its work product. An article settles 28 days after it goes out, because search ranks a new page over weeks. Find the median of each number over the settled articles, and how much it moves from article to article. Take apart each article far above or far below the median: the search term, the page kind, the title, the opening and the headings. Record a look-back on each one with record_lookback. Search the team's memory with recall. Then change the skill, the routine or the plan that the findings support, with the reason and the figures. When you judge a finding is noise, change nothing and say why.",
     },
     {
       key: "weekly-review",

@@ -650,7 +650,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   /** Task 4.4: the function's numbers per day and the changes made to the team, on one timeline. */
   const progress = createProgressService({ db: deps.db });
   /** Part F: the tests a team runs. The medians come from the progress service. */
-  const experiments = createExperimentService({ db: deps.db, log: deps.log, progress, tasks });
+  const experiments = createExperimentService({ db: deps.db, log: deps.log, progress, tasks, memory });
   /** Rules: one sentence from the person that every agent obeys. Picking a solution writes them. */
   const rules = createRuleService({ db: deps.db, log: deps.log });
   /** The hold a rule puts on a deliverable task. A held act waits on an `approve` request that carries it. */

@@ -11,7 +11,7 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * and the override wins. So the sectors, the cheque size and the rules are not in this file.
  */
 /** The four skills every role gets. Three are in the general catalog; the fourth ships with this solution. */
-const SHARED_SKILLS = ["operating-principles", "working-a-deliverable", "memory-protocol", "diligence-notes"] as const;
+const SHARED_SKILLS = ["operating-principles", "working-a-deliverable", "memory-protocol", "learning-from-results", "diligence-notes"] as const;
 
 /** The four more the Principal gets, which makes eight. The Principal decides and asks the person. */
 const PRINCIPAL_SKILLS = ["delegation-and-handoffs", "review-protocol", "metrics-and-ledger", "asking-the-operator"] as const;

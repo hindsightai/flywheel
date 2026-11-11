@@ -15,7 +15,7 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * this file.
  */
 /** The four skills every role gets. Every one is in the general catalog and teaches a method. */
-const SHARED_SKILLS = ["operating-principles", "working-a-deliverable", "memory-protocol", "channel-playbook"] as const;
+const SHARED_SKILLS = ["operating-principles", "working-a-deliverable", "memory-protocol", "learning-from-results", "channel-playbook"] as const;
 
 /** The two only the lead gets. The lead is the only role that gives work out and records the numbers. */
 const LEAD_SKILLS = ["delegation-and-handoffs", "metrics-and-ledger"] as const;
@@ -214,7 +214,7 @@ const definition: SolutionInput = {
       toolsDenied: DENIED_TO_WORKERS,
     },
   ],
-  /** Ten lines, one per skill. A slug named twice would install the same skill twice. */
+  /** Eleven lines, one per skill. A slug named twice would install the same skill twice. */
   skills: [
     // Part 9, Task 9.2: the lead writes the plan from the answers and proposes rules.
     { slug: "writing-a-plan", roles: ["distribution-lead"] },

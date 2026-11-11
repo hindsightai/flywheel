@@ -14,7 +14,7 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * and the override wins. So the pages, the traffic and the signup flow are not in this file.
  */
 /** The four skills every role gets. Three are in the general catalog; the fourth ships with this solution. */
-const SHARED_SKILLS = ["operating-principles", "working-a-deliverable", "memory-protocol", "running-an-experiment"] as const;
+const SHARED_SKILLS = ["operating-principles", "working-a-deliverable", "memory-protocol", "learning-from-results", "running-an-experiment"] as const;
 
 /** The two only the Analyst gets. The Analyst is the only role that gives work out and asks the person. */
 const ANALYST_SKILLS = ["delegation-and-handoffs", "asking-the-operator"] as const;
@@ -223,7 +223,7 @@ const definition: SolutionInput = {
       toolsDenied: DENIED_TO_WORKERS,
     },
   ],
-  /** Ten lines, one per skill. A slug named twice would install the same skill twice. */
+  /** Twelve lines, one per skill. A slug named twice would install the same skill twice. */
   skills: [
     // Part 9, Task 9.2: the lead writes the plan from the answers and proposes rules.
     { slug: "writing-a-plan", roles: ["analyst"] },

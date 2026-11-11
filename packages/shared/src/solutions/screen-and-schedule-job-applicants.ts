@@ -11,7 +11,7 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * and the override wins. So the roles being hired, the bar and the interview panel are not in this file.
  */
 /** The five skills every role gets. Every one is in the general catalog and teaches a method. */
-const SHARED_SKILLS = ["operating-principles", "working-a-deliverable", "memory-protocol", "accounts-and-vault", "asking-the-operator"] as const;
+const SHARED_SKILLS = ["operating-principles", "working-a-deliverable", "memory-protocol", "learning-from-results", "accounts-and-vault", "asking-the-operator"] as const;
 
 /** The three only the Recruiter gets. The Recruiter is the only role that gives work out and reads the numbers. */
 const RECRUITER_SKILLS = ["delegation-and-handoffs", "review-protocol", "metrics-and-ledger"] as const;
@@ -207,7 +207,7 @@ const definition: SolutionInput = {
       toolsDenied: DENIED_TO_WORKERS,
     },
   ],
-  /** Nine lines, one per skill. A slug named twice would install the same skill twice. */
+  /** Eleven lines, one per skill. A slug named twice would install the same skill twice. */
   skills: [
     // Part 9, Task 9.2: the lead writes the plan from the answers and proposes rules.
     { slug: "writing-a-plan", roles: ["recruiter"] },

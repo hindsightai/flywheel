@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { agents as agentsTable, newId, taskActivity, tasks as tasksTable, teams as teamsTable } from "@hindsight-os/db";
+import { agents as agentsTable, newId, taskActivity, tasks as tasksTable, teams as teamsTable, workProducts as workProductsTable } from "@hindsight-os/db";
 import { HindsightError, type RetainItem } from "@hindsight-os/hindsight-client";
 import { DeliverableTypeCreate, MeasureDefine } from "@hindsight-os/shared";
 import { aWorkProduct, stagesForType, asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun } from "../test/fixtures";
@@ -604,6 +604,79 @@ describe("events of a deliverable", () => {
     expect(item?.content).toContain("Win rate");
     expect(item?.content).toContain("42");
     expect(item?.content).toContain(readAt);
+  });
+
+  /** Part E1: a look-back on the result of one piece of work. The server compares the piece with the team's median. */
+  describe("a look-back on a result", () => {
+    const minutesAgo = (minutes: number) => new Date(Math.floor((Date.now() - minutes * 60_000) / 60_000) * 60_000).toISOString();
+    beforeEach(async () => {
+      await ctx.services.facts.define(companyId, functionId, MeasureDefine.parse({ key: "win-rate", name: "Win rate", source: "agent", from: "The CRM", readAtClock: "07:00" }));
+    });
+    const aPiece = async (competitor: string) => (await aWorkProduct(ctx, companyId, { functionId, typeId: cardTypeId, title: competitor, fields: { competitor } })).workProduct as { id: string };
+    const read = async (workProductId: string, value: number, minutes: number) => {
+      const res = await ctx.request("POST", "/api/v1/agents/me/facts", { measureKey: "win-rate", value, workProductId, readAt: minutesAgo(minutes) }, asAgent(agentKey));
+      expect(res.status).toBe(201);
+    };
+    const lookBack = (body: Record<string, unknown>, key = agentKey) => ctx.request("POST", "/api/v1/agents/me/lookbacks", { parts: "The card leads with the price.", nextTime: "Lead each card with the price.", ...body }, asAgent(key));
+
+    it("a piece above the median is retained with kind:result and result:high, with its readings and the median", async () => {
+      const others = [await aPiece("Zep"), await aPiece("Letta"), await aPiece("Cognee")];
+      for (const [index, piece] of others.entries()) await read(piece.id, [20, 30, 40][index]!, 120);
+      const piece = await aPiece("Mem0");
+      await read(piece.id, 55, 180);
+      await read(piece.id, 70, 60);
+      const res = await lookBack({ workProductId: piece.id, measureKey: "win-rate" });
+      expect(res.status).toBe(201);
+      expect(await res.json()).toMatchObject({ workProductId: piece.id, documentId: `result:${piece.id}:win-rate`, measureKey: "win-rate", median: 30, result: "high" });
+      const item = await retainedAs(`result:${piece.id}:win-rate`);
+      expect(item?.tags).toEqual(expect.arrayContaining(["agent:writer", "fn:battlecards", "competitor:mem0", "kind:result", "result:high"]));
+      expect(item?.tags).not.toContain("kind:lookback");
+      expect(item?.content).toContain(`70 on ${minutesAgo(60)}`);
+      expect(item?.content).toContain(`55 on ${minutesAgo(180)}`);
+      expect(item?.content).toContain("The median of Win rate is 30");
+      expect(item?.content).toContain("3 other pieces");
+      expect(item?.content).toContain("The card leads with the price.");
+      expect(item?.content).toContain("Next time: Lead each card with the price.");
+    });
+
+    it("a piece below the median is retained with result:low, and the measure may be left out when the piece has one", async () => {
+      const others = [await aPiece("Zep"), await aPiece("Letta")];
+      for (const piece of others) await read(piece.id, 50, 120);
+      const piece = await aPiece("Mem0");
+      await read(piece.id, 10, 60);
+      const res = await lookBack({ workProductId: piece.id });
+      expect(res.status).toBe(201);
+      expect(await res.json()).toMatchObject({ result: "low", median: 50 });
+      expect((await retainedAs(`result:${piece.id}:win-rate`))?.tags).toContain("result:low");
+    });
+
+    it("a piece of a routine's task carries routine:<routine id>", async () => {
+      const routine = await (await ctx.request("POST", `${base()}/routines`, { name: "Daily card", taskTitle: "Card for {date}", agentId })).json();
+      const { run: fired } = await (await ctx.request("POST", `${base()}/routines/${routine.id}/run`)).json();
+      const piece = await aPiece("Mem0");
+      await ctx.db.update(workProductsTable).set({ createdByTaskId: fired.taskId }).where(eq(workProductsTable.id, piece.id));
+      await read(piece.id, 10, 60);
+      expect((await lookBack({ workProductId: piece.id })).status).toBe(201);
+      expect((await retainedAs(`result:${piece.id}:win-rate`))?.tags).toContain(`routine:${routine.id}`);
+    });
+
+    it("a piece with no reading is refused with a sentence that names record_reading, and nothing is retained", async () => {
+      const piece = await aPiece("Mem0");
+      const res = await lookBack({ workProductId: piece.id });
+      expect(res.status).toBe(400);
+      expect(JSON.stringify(await res.json())).toContain("record_reading");
+      await settle();
+      expect(retainedWith("result:")).toHaveLength(0);
+    });
+
+    it("an agent of another team is refused, and a look-back on a result needs the parts", async () => {
+      const piece = await aPiece("Mem0");
+      await read(piece.id, 10, 60);
+      const outsider = (await hireAgent(ctx, companyId, { role: "engineer", name: "Outsider" })) as { id: string; apiKey: { token: string } };
+      await createTeam(ctx, companyId, { name: "Other", slug: "other", agentIds: [outsider.id] });
+      expect((await lookBack({ workProductId: piece.id }, outsider.apiKey.token)).status).toBe(403);
+      expect((await ctx.request("POST", "/api/v1/agents/me/lookbacks", { workProductId: piece.id, nextTime: "x" }, asAgent(agentKey))).status).toBe(400);
+    });
   });
 });
 

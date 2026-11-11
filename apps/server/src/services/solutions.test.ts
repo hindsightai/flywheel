@@ -105,12 +105,12 @@ describe("picking a solution", () => {
     expect((await ctx.services.businessFunctions.get(companyId, made.businessFunctionId)).traits.hasArms).toBe(true);
   });
 
-  it("leaves one team, one function, the lead, seven routines and four setup tasks", async () => {
+  it("leaves one team, one function, the lead, eight routines and four setup tasks", async () => {
     // Four tasks: the three questions and the one account to connect. Task 9.4: no work starts before the plan.
     // UX fixes, Task 3: the install makes no standing task. The list of first tasks names every task.
-    expect(await counts()).toEqual({ teams: 1, functions: 1, agents: 1, routines: 7, tasks: 4 });
+    expect(await counts()).toEqual({ teams: 1, functions: 1, agents: 1, routines: 8, tasks: 4 });
     expect(made.agentIds).toHaveLength(1);
-    expect(made.routineIds).toHaveLength(7);
+    expect(made.routineIds).toHaveLength(8);
     expect(made.taskIds).toHaveLength(4);
     expect(made.documentIds).toHaveLength(5);
   });
@@ -145,8 +145,8 @@ describe("picking a solution", () => {
    * teach the trade, so they are not in the catalog every company gets. Every instance of a named role holds
    * the skill.
    */
-  it("installs the thirteen skills it declares and gives each one to every instance of the roles it names", async () => {
-    expect(made.skillIds).toHaveLength(13);
+  it("installs the fourteen skills it declares and gives each one to every instance of the roles it names", async () => {
+    expect(made.skillIds).toHaveLength(14);
     await open(made);
     const held = await ctx.services.skills.audit(companyId);
     const bySlug = new Map(held.map((row) => [row.slug, row.agentIds]));
@@ -154,7 +154,7 @@ describe("picking a solution", () => {
     const holders = (slug: string) => (bySlug.get(slug) ?? []).map((id) => names.find((row) => row.id === id)?.name).sort();
 
     expect([...bySlug.keys()].sort()).toEqual([
-      "accounts-and-vault", "delegation-and-handoffs", "memory-protocol", "metrics-and-ledger", "motion-design",
+      "accounts-and-vault", "delegation-and-handoffs", "learning-from-results", "memory-protocol", "metrics-and-ledger", "motion-design",
       "operating-principles", "review-protocol", "script-craft", "testing-a-strategy", "visual-review", "working-a-deliverable", "writing-a-plan", "youtube-channel-playbook",
     ]);
     // Part 9, Task 9.2: only the lead writes the plan, so only the lead holds the skill that teaches how.
@@ -348,14 +348,14 @@ describe("picking a solution", () => {
   it("gives each routine its cron, its timezone and the agent that starts it, and runs every one", async () => {
     await open(made);
     const built = await ctx.services.routines.list(companyId);
-    expect(built).toHaveLength(7);
+    expect(built).toHaveLength(8);
     const byName = new Map(built.map((routine) => [routine.name, routine]));
     expect(byName.get("Daily start")?.agentName).toBe("Producer");
     expect(byName.get("Topic backlog")?.agentName).toBe("Researcher");
     expect(byName.get("Studio reading")?.agentName).toBe("Publisher");
     expect(byName.get("Daily start")?.triggers[0]?.schedule).toEqual({ kind: "cron", expression: "15 8 * * *", timeZone: "America/Chicago" });
     // One line of work, so no routine belongs to a strategy anybody switched off.
-    expect(built.filter((routine) => routine.enabled)).toHaveLength(7);
+    expect(built.filter((routine) => routine.enabled)).toHaveLength(8);
     // Every routine names the function it runs for, which is what the Task Board reads them by.
     for (const routine of built) expect(routine.businessFunctionId, routine.name).toBe(made.businessFunctionId);
     // No routine belongs to an Editor or the Reviewer: their work arrives from the Producer.
@@ -485,7 +485,7 @@ describe("a pick that fails part way through", () => {
   it("leaves the first team untouched when a second is built from the same solution", async () => {
     const first = await pick();
     await pick("Generated Genius AI", { kind: "new", name: "Second channel" });
-    expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 2, routines: 14, tasks: 8 });
+    expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 2, routines: 16, tasks: 8 });
     expect((await ctx.services.businessFunctions.get(companyId, first.businessFunctionId)).slug).toBe("generated-genius-ai");
   });
 
@@ -522,8 +522,8 @@ describe("a case solution beside the video one", () => {
     );
   }, 60_000);
 
-  it("leaves two teams, two functions, two leads, eleven routines and eight setup tasks", async () => {
-    expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 2, routines: 11, tasks: 8 });
+  it("leaves two teams, two functions, two leads, twelve routines and eight setup tasks", async () => {
+    expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 2, routines: 12, tasks: 8 });
     expect(cash.agentIds).toHaveLength(1);
     expect(cash.routineIds).toHaveLength(4);
     // The plan, the three declared documents and the answers.
@@ -591,9 +591,9 @@ describe("a case solution beside the video one", () => {
     expect(await ctx.db.select().from(pipelineTransitions).where(eq(pipelineTransitions.pipelineId, cash.pipelineId))).toHaveLength(5);
   });
 
-  /** Ten skills, every one from the general catalog. This solution ships no trade skill of its own. */
-  it("installs the ten general skills the case solution declares", async () => {
-    expect(cash.skillIds).toHaveLength(10);
+  /** Eleven skills, every one from the general catalog. This solution ships no trade skill of its own. */
+  it("installs the eleven general skills the case solution declares", async () => {
+    expect(cash.skillIds).toHaveLength(11);
     await open(cash, "order-to-cash");
     // Each team has its own copy of a skill, so the audit is read for the copies of this team only.
     const held = (await ctx.services.skills.audit(companyId)).filter((row) => cash.skillIds.includes(row.skillId));
@@ -685,21 +685,21 @@ describe("the rules a pick writes", () => {
  * after the person accepts the plan. `tasks` is the setup tasks.
  */
 const TWELVE: [key: string, left: { agents: number; team: number; routines: number; tasks: number; documents: number; skills: number; measures: number; rules: number; holds: number; stages: number; types: number }][] = [
-  ["automate-seo-strategy", { agents: 1, team: 4, routines: 4, tasks: 2, documents: 7, skills: 13, measures: 4, rules: 8, holds: 1, stages: 6, types: 1 }],
-  ["get-recommended-in-ai-tools", { agents: 1, team: 3, routines: 4, tasks: 2, documents: 5, skills: 8, measures: 2, rules: 7, holds: 1, stages: 5, types: 1 }],
-  ["publish-long-form-content", { agents: 1, team: 3, routines: 4, tasks: 2, documents: 5, skills: 8, measures: 2, rules: 7, holds: 1, stages: 6, types: 1 }],
-  ["distribute-content-on-social", { agents: 1, team: 2, routines: 3, tasks: 4, documents: 5, skills: 10, measures: 1, rules: 8, holds: 1, stages: 5, types: 1 }],
-  ["turn-visitors-into-customers", { agents: 1, team: 3, routines: 3, tasks: 2, documents: 4, skills: 11, measures: 3, rules: 9, holds: 0, stages: 3, types: 1 }],
-  ["book-qualified-meetings", { agents: 1, team: 2, routines: 5, tasks: 3, documents: 5, skills: 11, measures: 3, rules: 8, holds: 0, stages: 6, types: 1 }],
-  ["run-social-media", { agents: 1, team: 5, routines: 4, tasks: 2, documents: 5, skills: 11, measures: 3, rules: 8, holds: 1, stages: 4, types: 1 }],
-  ["write-and-send-the-newsletter", { agents: 1, team: 3, routines: 3, tasks: 3, documents: 4, skills: 9, measures: 4, rules: 8, holds: 1, stages: 4, types: 1 }],
-  ["answer-support-tickets", { agents: 1, team: 4, routines: 4, tasks: 3, documents: 4, skills: 10, measures: 4, rules: 9, holds: 0, stages: 4, types: 1 }],
-  ["keep-documentation-up-to-date", { agents: 1, team: 4, routines: 4, tasks: 2, documents: 5, skills: 10, measures: 3, rules: 7, holds: 1, stages: 4, types: 1 }],
-  ["process-vendor-invoices", { agents: 1, team: 2, routines: 5, tasks: 5, documents: 5, skills: 10, measures: 4, rules: 9, holds: 0, stages: 6, types: 1 }],
-  ["screen-and-schedule-job-applicants", { agents: 1, team: 3, routines: 5, tasks: 5, documents: 5, skills: 10, measures: 3, rules: 9, holds: 0, stages: 5, types: 1 }],
-  ["onboard-new-employees", { agents: 1, team: 2, routines: 4, tasks: 4, documents: 4, skills: 10, measures: 3, rules: 8, holds: 0, stages: 5, types: 1 }],
-  ["watch-competitors", { agents: 1, team: 3, routines: 4, tasks: 2, documents: 5, skills: 10, measures: 1, rules: 7, holds: 1, stages: 4, types: 1 }],
-  ["look-for-investment-opportunities", { agents: 1, team: 3, routines: 4, tasks: 2, documents: 5, skills: 10, measures: 3, rules: 8, holds: 1, stages: 6, types: 2 }],
+  ["automate-seo-strategy", { agents: 1, team: 4, routines: 5, tasks: 2, documents: 7, skills: 14, measures: 4, rules: 8, holds: 1, stages: 6, types: 1 }],
+  ["get-recommended-in-ai-tools", { agents: 1, team: 3, routines: 4, tasks: 2, documents: 5, skills: 9, measures: 2, rules: 7, holds: 1, stages: 5, types: 1 }],
+  ["publish-long-form-content", { agents: 1, team: 3, routines: 4, tasks: 2, documents: 5, skills: 9, measures: 2, rules: 7, holds: 1, stages: 6, types: 1 }],
+  ["distribute-content-on-social", { agents: 1, team: 2, routines: 3, tasks: 4, documents: 5, skills: 11, measures: 1, rules: 8, holds: 1, stages: 5, types: 1 }],
+  ["turn-visitors-into-customers", { agents: 1, team: 3, routines: 3, tasks: 2, documents: 4, skills: 12, measures: 3, rules: 9, holds: 0, stages: 3, types: 1 }],
+  ["book-qualified-meetings", { agents: 1, team: 2, routines: 5, tasks: 3, documents: 5, skills: 12, measures: 3, rules: 8, holds: 0, stages: 6, types: 1 }],
+  ["run-social-media", { agents: 1, team: 5, routines: 4, tasks: 2, documents: 5, skills: 12, measures: 3, rules: 8, holds: 1, stages: 4, types: 1 }],
+  ["write-and-send-the-newsletter", { agents: 1, team: 3, routines: 3, tasks: 3, documents: 4, skills: 10, measures: 4, rules: 8, holds: 1, stages: 4, types: 1 }],
+  ["answer-support-tickets", { agents: 1, team: 4, routines: 4, tasks: 3, documents: 4, skills: 11, measures: 4, rules: 9, holds: 0, stages: 4, types: 1 }],
+  ["keep-documentation-up-to-date", { agents: 1, team: 4, routines: 4, tasks: 2, documents: 5, skills: 11, measures: 3, rules: 7, holds: 1, stages: 4, types: 1 }],
+  ["process-vendor-invoices", { agents: 1, team: 2, routines: 5, tasks: 5, documents: 5, skills: 11, measures: 4, rules: 9, holds: 0, stages: 6, types: 1 }],
+  ["screen-and-schedule-job-applicants", { agents: 1, team: 3, routines: 5, tasks: 5, documents: 5, skills: 11, measures: 3, rules: 9, holds: 0, stages: 5, types: 1 }],
+  ["onboard-new-employees", { agents: 1, team: 2, routines: 4, tasks: 4, documents: 4, skills: 11, measures: 3, rules: 8, holds: 0, stages: 5, types: 1 }],
+  ["watch-competitors", { agents: 1, team: 3, routines: 4, tasks: 2, documents: 5, skills: 11, measures: 1, rules: 7, holds: 1, stages: 4, types: 1 }],
+  ["look-for-investment-opportunities", { agents: 1, team: 3, routines: 4, tasks: 2, documents: 5, skills: 11, measures: 3, rules: 8, holds: 1, stages: 6, types: 2 }],
 ];
 
 /**

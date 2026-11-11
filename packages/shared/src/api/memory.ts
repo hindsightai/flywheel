@@ -5,25 +5,54 @@ import { Id } from "../domain/slug";
  * Part 5, Task 5.3: an agent's look-back on a deliverable that was sent back or failed a review.
  *
  * Memory keeps one look-back per task and agent. A second one replaces the first.
+ *
+ * Part E1: with `workProductId`, the look-back is about the result of that piece of work. The agent names the
+ * number, the parts of the piece that explain it, and what the team does next time. The server adds the readings
+ * with their dates and the team's median. Memory keeps one such look-back per piece and number.
  */
 export const LookbackRecord = z
   .object({
-    taskId: Id,
+    taskId: Id.optional(),
+    /** Part E1: the piece of work whose result this look-back explains. */
+    workProductId: Id.optional(),
+    /** Part E1: the key of the number the look-back explains. It may be left out when the piece has readings of one number only. */
+    measureKey: z.string().trim().min(1).max(64).optional(),
     /** What the person or the reviewer asked for. */
-    whatWentWrong: z.string().trim().min(1).max(2000),
+    whatWentWrong: z.string().trim().min(1).max(2000).optional(),
     /** The cause in the agent's own work. */
-    why: z.string().trim().min(1).max(2000),
-    /** What the agent will do differently. */
+    why: z.string().trim().min(1).max(2000).optional(),
+    /** Part E1: the parts of the piece that explain the number, and the point in the piece where a number changed. */
+    parts: z.string().trim().min(1).max(2000).optional(),
+    /** What the agent, or the team, will do differently. */
     nextTime: z.string().trim().min(1).max(2000),
+  })
+  .superRefine((input, ctx) => {
+    if (input.workProductId) {
+      if (!input.parts) ctx.addIssue({ code: "custom", path: ["parts"], message: "Give parts: the parts of the piece that explain the number." });
+      return;
+    }
+    if (!input.taskId) ctx.addIssue({ code: "custom", path: ["taskId"], message: "Give taskId, or give workProductId for a look-back on a result." });
+    if (!input.whatWentWrong) ctx.addIssue({ code: "custom", path: ["whatWentWrong"], message: "Give whatWentWrong." });
+    if (!input.why) ctx.addIssue({ code: "custom", path: ["why"], message: "Give why." });
   })
   .meta({ id: "LookbackRecord" });
 export type LookbackRecord = z.infer<typeof LookbackRecord>;
 
-/** What the route answers: the memory's stable id. */
+/**
+ * What the route answers: the memory's stable id.
+ *
+ * Part E1: a look-back on a result also answers the piece, the number, its median, and whether the piece's
+ * latest reading is above (`high`) or below (`low`) the median. `result` is null when no other piece has a
+ * reading of the number, or when the reading equals the median.
+ */
 export const Lookback = z
   .object({
-    taskId: Id,
+    taskId: Id.nullable(),
     documentId: z.string(),
+    workProductId: Id.optional(),
+    measureKey: z.string().optional(),
+    median: z.number().nullable().optional(),
+    result: z.enum(["high", "low"]).nullable().optional(),
   })
   .meta({ id: "Lookback" });
 export type Lookback = z.infer<typeof Lookback>;

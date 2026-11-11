@@ -325,16 +325,34 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
   /*
    * Part 5, Task 5.3: a deliverable closed after a send-back or a failed review. The agent that worked it says
    * what went wrong, why, and what it will do differently. Memory keeps one look-back per task and agent.
+   *
+   * Part E1: with workProductId, the look-back is about the result of that piece. The server adds the readings
+   * with their dates and the team's median, and tags the memory result:high or result:low.
    */
   define({
     name: "record_lookback",
     title: "Record a look-back",
-    description:
-      "Record what you learned from a deliverable that was sent back or failed a review before it went out. Give whatWentWrong: what the person or the reviewer asked for. Give why: the cause in your own work. Give nextTime: what you will do differently. Give facts, not feelings. You can look back only on a task you worked or filed. A second look-back on the same task replaces the first.",
-    input: { taskId: Id.optional(), whatWentWrong: z.string().min(1).max(2000), why: z.string().min(1).max(2000), nextTime: z.string().min(1).max(2000) },
+    description: [
+      "Record what you learned, so your team finds it with recall.",
+      "On a deliverable that was sent back or failed a review: give whatWentWrong, what the person or the reviewer asked for. Give why, the cause in your own work. Give nextTime, what you will do differently. You can look back only on a task you worked or filed. A second look-back on the same task replaces the first.",
+      "On the result of one piece of your team's work: give workProductId. Give measureKey, the number you explain. You may leave it out when the piece has readings of one number only. Give parts: the parts of the piece that explain the number, and the point in the piece where a number changed. Give nextTime: what the team does next time. The piece must have a reading. Record it first with record_reading. The server adds the readings with their dates and the team's median of that number. It tags the memory result:high when the piece's newest reading is above the median, and result:low when it is below. A second look-back on the same piece and number replaces the first.",
+      "Give the facts and the figures.",
+    ].join(" "),
+    input: {
+      taskId: Id.optional(),
+      workProductId: Id.optional(),
+      measureKey: z.string().min(1).max(64).optional(),
+      whatWentWrong: z.string().min(1).max(2000).optional(),
+      why: z.string().min(1).max(2000).optional(),
+      parts: z.string().min(1).max(2000).optional(),
+      nextTime: z.string().min(1).max(2000),
+    },
     claims: [],
     sideEffect: "write",
-    call: (a, api, env) => api("POST", "/api/v1/agents/me/lookbacks", { taskId: taskId(env, a.taskId), whatWentWrong: a.whatWentWrong, why: a.why, nextTime: a.nextTime }),
+    call: (a, api, env) =>
+      a.workProductId
+        ? api("POST", "/api/v1/agents/me/lookbacks", { workProductId: a.workProductId, ...(a.measureKey ? { measureKey: a.measureKey } : {}), parts: a.parts, nextTime: a.nextTime })
+        : api("POST", "/api/v1/agents/me/lookbacks", { taskId: taskId(env, a.taskId), whatWentWrong: a.whatWentWrong, why: a.why, nextTime: a.nextTime }),
   }),
   // Part D1: the agent reads its team's memory. The server keeps the search inside the agent's team bank.
   define({
@@ -541,7 +559,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "decide_experiment",
     title: "Decide a test",
     description:
-      "Decide a test on its review day. Give the medians and the sample sizes in the result. Give kept when one value won, dropped when neither won, and extended with a new review day when a side has too few pieces. Give value with kept: the value that won, one of the test's two values.",
+      "Decide a test on its review day. Give the medians and the sample sizes in the result. Give kept when one value won, dropped when neither won, and extended with a new review day when a side has too few pieces. Give value with kept: the value that won, one of the test's two values. A kept or dropped test goes to your team's memory with the median of each value, the weeks it ran, the winner and your result.",
     input: {
       experimentId: Id,
       decision: z.enum(["kept", "dropped", "extended"]),

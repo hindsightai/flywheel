@@ -383,6 +383,41 @@ describe("the twelve solutions", () => {
  * Part 9, Task 9.4: an entry declares a draft plan. The install writes it as revision 1 of the plan, and the lead
  * fits it to the person's answers before the person accepts it.
  */
+/**
+ * Part E4: an entry that records a number on each piece of its work reviews the results each week. The lead reads
+ * the pieces that settled, takes apart the ones far from the median and records a look-back on each. An entry with
+ * no number on each piece gets no review: it has no piece to compare.
+ */
+describe("the results review", () => {
+  /** A routine tells an agent to record a reading on one piece: on the piece's work product, or for its piece. */
+  const recordsEachPiece = (solution: Solution) => solution.routines.some((routine) => /record[^.]*(on (that|its) [^.]*work product|for its \w+)/i.test(routine.instruction));
+
+  it("finds the entries that record a number on each piece: the YouTube entry and the SEO entry", () => {
+    const keys = Object.values(SOLUTIONS).filter(recordsEachPiece).map((solution) => solution.key).sort();
+    expect(keys).toEqual(["automate-seo-strategy", "run-a-youtube-channel"]);
+  });
+
+  it("gives each entry with a number on each piece a weekly review owned by the lead, and no other entry one", () => {
+    for (const solution of Object.values(SOLUTIONS)) {
+      const review = solution.routines.find((routine) => routine.key === "results-review");
+      if (!recordsEachPiece(solution)) {
+        expect(review, solution.key).toBeUndefined();
+        continue;
+      }
+      expect(review?.name, solution.key).toBe("Results review");
+      expect(review?.ownerRole, solution.key).toBe(solution.roles.find((role) => role.lead)!.key);
+      // Once a week: a day of the week, and every day of the month.
+      const [, , dayOfMonth, month, dayOfWeek] = review!.cron.split(" ");
+      expect([dayOfMonth, month], solution.key).toEqual(["*", "*"]);
+      expect(dayOfWeek, solution.key).toMatch(/^[0-6]$/);
+      const text = review!.instruction;
+      for (const words of ["settled since the last review", "median", "record_lookback", "learning-from-results"]) expect(text, `${solution.key}: ${words}`).toContain(words);
+      // The routine says how many days a piece needs to settle for this function.
+      expect(text, solution.key).toMatch(/\b\d+ days\b/);
+    }
+  });
+});
+
 describe("the draft plan each entry declares", () => {
   const BANNED = /\b(objectives?|key results?|assumptions?|org proposals?|workstreams?|chief of staff|compan(y|ies))\b/i;
   const CATALOG = Object.keys(SOLUTIONS).filter((key) => key !== START_FROM_NOTHING.key);
@@ -579,7 +614,7 @@ describe("the entry that starts from nothing", () => {
 
   it("gives the lead the general skills, and no skill of a trade", () => {
     const slugs = entry().skills.map((skill) => skill.slug);
-    for (const slug of ["operating-principles", "writing-a-plan", "memory-protocol", "delegation-and-handoffs", "hiring", "testing-a-strategy"]) expect(slugs, slug).toContain(slug);
+    for (const slug of ["operating-principles", "writing-a-plan", "memory-protocol", "learning-from-results", "delegation-and-handoffs", "hiring", "testing-a-strategy"]) expect(slugs, slug).toContain(slug);
     for (const skill of entry().skills) expect(skill.roles, skill.slug).toEqual(["lead"]);
     expect(slugs).not.toContain("battlecard-craft");
     expect(slugs).not.toContain("channel-playbook");
