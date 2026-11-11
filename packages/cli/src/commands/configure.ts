@@ -4,11 +4,11 @@ import pc from "picocolors";
 import { HINDSIGHT_CLOUD_URL, readConfig, readEnvFile, writeConfig, type HindsightLlmProvider, type InstanceConfig } from "../config";
 import { realExec, type Exec } from "../exec";
 import { removeEnvValue, writeEnvValue } from "../harness-setup";
-import { healthy as realHealthy } from "../hindsight";
+import { healthy as realHealthy, memoryAccess, type MemoryAccess } from "../hindsight";
 import { currentPaths, type InstancePaths } from "../home";
 import { readPid } from "../pid";
 import { detectServiceManager } from "../service-manager";
-import { askMemory, embeddedModelNote, planManagedHindsight, type MemoryChoice } from "./onboard";
+import { accessProblem, askMemory, embeddedModelNote, planManagedHindsight, type MemoryChoice } from "./onboard";
 
 const API_KEY = "HOS_HINDSIGHT_API_KEY";
 const MEMORY_KINDS = ["embedded", "cloud", "external"] as const;
@@ -24,6 +24,8 @@ export interface ConfigureOptions {
 export interface ConfigureDeps {
   paths: InstancePaths;
   healthy?: ((url: string) => Promise<boolean>) | undefined;
+  /** Whether a memory service on another computer reads banks with the API key. */
+  access?: ((url: string, apiKey: string | undefined) => Promise<MemoryAccess>) | undefined;
   isPortFree?: ((port: number) => Promise<boolean>) | undefined;
   harnessLogin?: ((exec: Exec) => Promise<HindsightLlmProvider | null>) | undefined;
   exec?: Exec | undefined;
@@ -31,7 +33,7 @@ export interface ConfigureDeps {
   /** Whether a person is at this terminal. Decided from the terminal unless a test says. */
   interactive?: boolean | undefined;
   /** Where memory is kept. Asked of a person at the terminal when no --memory is given. */
-  chooseMemory?: ((healthy: (url: string) => Promise<boolean>) => Promise<MemoryChoice | null>) | undefined;
+  chooseMemory?: ((healthy: (url: string) => Promise<boolean>, access: (url: string, apiKey: string | undefined) => Promise<MemoryAccess>) => Promise<MemoryChoice | null>) | undefined;
   /** The Hindsight Cloud API key. Asked of a person at the terminal when no key is given. */
   askApiKey?: (() => Promise<string | null>) | undefined;
   /** Whether the supervisor of this instance runs now. */
@@ -61,11 +63,17 @@ async function askCloudKey(): Promise<string | null> {
 }
 
 /** The memory service the person asked for, from the flags, the environment, or the terminal. A string is the reason there is none. */
-async function resolveChoice(options: ConfigureOptions, deps: ConfigureDeps, interactive: boolean, healthy: (url: string) => Promise<boolean>): Promise<MemoryChoice | string | null> {
+async function resolveChoice(
+  options: ConfigureOptions,
+  deps: ConfigureDeps,
+  interactive: boolean,
+  healthy: (url: string) => Promise<boolean>,
+  access: (url: string, apiKey: string | undefined) => Promise<MemoryAccess>,
+): Promise<MemoryChoice | string | null> {
   const flagKey = options.memoryApiKey?.trim() || options.env[API_KEY]?.trim() || undefined;
   if (options.memory === undefined) {
     if (!interactive) return `Name the memory service with --memory ${MEMORY_KINDS.join("|")}.`;
-    return (deps.chooseMemory ?? askMemory)(healthy);
+    return (deps.chooseMemory ?? askMemory)(healthy, access);
   }
   if (options.memory === "embedded") return { kind: "embedded" };
   if (options.memory === "cloud") {
@@ -82,12 +90,14 @@ async function resolveChoice(options: ConfigureOptions, deps: ConfigureDeps, int
 
 /**
  * Changes the memory service of this instance. It writes config.json and the API key in the instance .env. It checks
- * that a memory service on another computer answers before it writes anything. It does not restart the instance.
+ * that a memory service on another computer accepts the API key before it writes anything. It does not restart the
+ * instance.
  */
 export async function runConfigure(options: ConfigureOptions, deps: ConfigureDeps): Promise<ConfigureResult> {
   const { paths } = deps;
   const say = deps.say ?? ((line: string) => console.log(line));
   const healthy = deps.healthy ?? realHealthy;
+  const access = deps.access ?? memoryAccess;
   const exec = deps.exec ?? realExec;
   const interactive = deps.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY);
   const fail = (line: string): ConfigureResult => {
@@ -98,7 +108,7 @@ export async function runConfigure(options: ConfigureOptions, deps: ConfigureDep
   const config = readConfig(paths);
   if (!config) return fail(`There is no ${paths.config}. Run ${pc.cyan("hindsight-os onboard")} first.`);
 
-  const choice = await resolveChoice(options, deps, interactive, healthy);
+  const choice = await resolveChoice(options, deps, interactive, healthy, access);
   if (choice === null) {
     say("Nothing changed.");
     return { changed: false };
@@ -125,8 +135,10 @@ export async function runConfigure(options: ConfigureOptions, deps: ConfigureDep
     next = planned.hindsight;
     modelNote = embeddedModelNote(planned.login);
   } else {
-    // A memory service that does not answer now would leave every memory feature broken after the restart.
-    if (!(await healthy(url))) return fail(`Nothing answers at ${url}/health, so nothing changed. Check the address and this computer's internet connection, then run the command again.`);
+    // A memory service that does not answer now, or refuses the key, would leave every memory feature broken after the
+    // restart. The health check answers without a key, so the check asks for the banks with the key.
+    const problem = accessProblem(await access(url, apiKey), isCloud(url) ? "Hindsight Cloud" : `Your Hindsight at ${url}`, url, apiKey);
+    if (problem) return fail(`${problem} Nothing changed.`);
     next = { mode: "external", url };
   }
 

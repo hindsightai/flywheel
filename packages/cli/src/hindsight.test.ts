@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { fakeExec, tempHome } from "../test/helpers";
 import { defaultConfig } from "./config";
 import { instancePaths } from "./home";
-import { ensureHindsight, hindsightChildEnv, hindsightSpec } from "./hindsight";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { ensureHindsight, hindsightChildEnv, hindsightSpec, memoryAccess } from "./hindsight";
 
 const { home, cleanup } = tempHome();
 after(cleanup);
@@ -245,4 +247,32 @@ test("the docker fallback's port variable and its port mapping agree when the ho
   assert.equal(result.child!.env!.HINDSIGHT_API_PORT, undefined);
   assert.equal(result.child!.env!.HINDSIGHT_API_HOST, undefined);
   assert.equal(result.child!.env!.HINDSIGHT_API_DATABASE_URL, undefined);
+});
+
+/** A memory service that reads banks only with the key "good". */
+async function keyedService(): Promise<{ url: string; close: () => void; seen: (string | undefined)[] }> {
+  const seen: (string | undefined)[] = [];
+  const server = createServer((req, res) => {
+    seen.push(req.headers.authorization);
+    if (req.url === "/v1/default/banks") res.writeHead(req.headers.authorization === "Bearer good" ? 200 : 401).end("{}");
+    else res.writeHead(404).end();
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, close: () => server.close(), seen };
+}
+
+test("memoryAccess sends the key as a bearer token and says whether the service accepts it", async () => {
+  const service = await keyedService();
+  try {
+    assert.deepEqual(await memoryAccess(service.url, "good"), { ok: true });
+    assert.deepEqual(await memoryAccess(service.url, "wrong"), { ok: false, reason: "refused" });
+    assert.deepEqual(await memoryAccess(service.url, undefined), { ok: false, reason: "refused" });
+    assert.deepEqual(service.seen, ["Bearer good", "Bearer wrong", undefined]);
+  } finally {
+    service.close();
+  }
+});
+
+test("memoryAccess says when nothing answers", async () => {
+  assert.deepEqual(await memoryAccess("http://127.0.0.1:1", "good", 500), { ok: false, reason: "unreachable" });
 });

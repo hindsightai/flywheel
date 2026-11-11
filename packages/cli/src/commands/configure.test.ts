@@ -18,9 +18,10 @@ function instance(id: string, hindsight: InstanceConfig["hindsight"], env = "") 
   const probed: string[] = [];
   const deps = (o: Partial<ConfigureDeps> = {}): ConfigureDeps => ({
     paths,
-    healthy: async (url) => {
-      probed.push(url);
-      return true;
+    healthy: async () => true,
+    access: async (url, apiKey) => {
+      probed.push(`${url} ${apiKey ?? "no key"}`);
+      return { ok: true };
     },
     isPortFree: async () => true,
     harnessLogin: async () => "claude-code",
@@ -39,7 +40,7 @@ test("configure --memory cloud writes an external block with the Cloud address a
   assert.deepEqual(result, { changed: true });
   assert.deepEqual(i.config().hindsight, { mode: "external", url: HINDSIGHT_CLOUD_URL });
   assert.deepEqual(i.env(), { HOS_LOG_LEVEL: "debug", HOS_HINDSIGHT_API_KEY: "hsk_test" });
-  assert.deepEqual(i.probed, [HINDSIGHT_CLOUD_URL]);
+  assert.deepEqual(i.probed, [`${HINDSIGHT_CLOUD_URL} hsk_test`], "the key is checked against Hindsight Cloud");
   assert.ok(i.said.includes("Memory service: Hindsight Cloud. It was Embedded Hindsight, on this computer at :8888."), i.said.join("\n"));
   assert.ok(i.said.some((l) => l.includes("does not copy it to the new one")));
 });
@@ -56,11 +57,30 @@ test("configure --memory cloud with no key and no terminal writes nothing and sa
 test("configure --memory external with an address that does not answer writes nothing and says why", async () => {
   const i = instance("external-down", defaultConfig("external-down").hindsight, "HOS_LOG_LEVEL=debug\n");
   const before = readFileSync(i.paths.config, "utf8");
-  const result = await runConfigure({ memory: "external", memoryUrl: "https://hindsight.example.com", memoryApiKey: "secret", env: {} }, i.deps({ healthy: async () => false }));
+  const result = await runConfigure({ memory: "external", memoryUrl: "https://hindsight.example.com", memoryApiKey: "secret", env: {} }, i.deps({ access: async () => ({ ok: false, reason: "unreachable" }) }));
   assert.deepEqual(result, { changed: false, exitCode: 1 });
   assert.equal(readFileSync(i.paths.config, "utf8"), before);
   assert.deepEqual(i.env(), { HOS_LOG_LEVEL: "debug" });
-  assert.ok(i.said.some((l) => l.includes("Nothing answers at https://hindsight.example.com/health")), i.said.join("\n"));
+  assert.ok(i.said.some((l) => l.includes("Nothing answers at https://hindsight.example.com.")), i.said.join("\n"));
+});
+
+test("configure --memory cloud with a key that Hindsight Cloud refuses writes nothing and says so", async () => {
+  const i = instance("cloud-bad-key", defaultConfig("cloud-bad-key").hindsight, "HOS_LOG_LEVEL=debug\n");
+  const before = readFileSync(i.paths.config, "utf8");
+  const result = await runConfigure({ memory: "cloud", env: { HOS_HINDSIGHT_API_KEY: "hsk_wrong" } }, i.deps({ access: async () => ({ ok: false, reason: "refused" }) }));
+  assert.deepEqual(result, { changed: false, exitCode: 1 });
+  assert.equal(readFileSync(i.paths.config, "utf8"), before);
+  assert.deepEqual(i.env(), { HOS_LOG_LEVEL: "debug" });
+  assert.ok(i.said.includes("Hindsight Cloud refused the API key. Check the key and enter it again. Nothing changed."), i.said.join("\n"));
+});
+
+test("configure --memory external with no key for a Hindsight that needs one writes nothing and says it needs a key", async () => {
+  const i = instance("external-needs-key", defaultConfig("external-needs-key").hindsight);
+  const before = readFileSync(i.paths.config, "utf8");
+  const result = await runConfigure({ memory: "external", memoryUrl: "https://hindsight.example.com", env: {} }, i.deps({ access: async () => ({ ok: false, reason: "refused" }) }));
+  assert.equal(result.exitCode, 1);
+  assert.equal(readFileSync(i.paths.config, "utf8"), before);
+  assert.ok(i.said.includes("Your Hindsight at https://hindsight.example.com needs an API key. Nothing changed."), i.said.join("\n"));
 });
 
 test("configure --memory embedded from Hindsight Cloud writes a managed block and removes the key", async () => {

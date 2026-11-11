@@ -7,7 +7,7 @@ import { openUrl } from "../browser";
 import { defaultConfig, HINDSIGHT_CLOUD_URL, normalizePublicUrl, readConfig, shownUrl, writeConfig, type HindsightLlmProvider, type InstanceConfig, type ManagedHindsight } from "../config";
 import { realExec, type Exec } from "../exec";
 import { claudeSignedIn, codexSignedIn, setUpHarnesses, terminalHarnessDeps, writeEnvValue } from "../harness-setup";
-import { healthy as realHealthy } from "../hindsight";
+import { healthy as realHealthy, memoryAccess, type MemoryAccess } from "../hindsight";
 import { currentPaths, resolveInstanceId, type InstancePaths } from "../home";
 import { installManagedCli, isEphemeralNpx, packageRoot, readManifest } from "../managed-install";
 import { readPid } from "../pid";
@@ -65,7 +65,18 @@ export function embeddedModelNote(login: HindsightLlmProvider | null): string {
   return "Embedded Hindsight needs a model to learn from runs. Sign in to Claude Code or Codex, and it uses that sign-in.";
 }
 
-export async function askMemory(healthy: (url: string) => Promise<boolean>): Promise<MemoryChoice | null> {
+/** Why a memory service did not take an API key, as a person reads it. Null when it took the key. */
+export function accessProblem(access: MemoryAccess, service: string, url: string, apiKey: string | undefined): string | null {
+  if (access.ok) return null;
+  if (access.reason === "unreachable") return `Nothing answers at ${url}. Check the address and this computer's internet connection.`;
+  if (access.reason === "status") return `${service} answered ${access.status} when Hindsight OS asked for its banks.`;
+  return apiKey ? `${service} refused the API key. Check the key and enter it again.` : `${service} needs an API key.`;
+}
+
+export async function askMemory(
+  healthy: (url: string) => Promise<boolean>,
+  access: (url: string, apiKey: string | undefined) => Promise<MemoryAccess> = memoryAccess,
+): Promise<MemoryChoice | null> {
   const kind = await p.select<MemoryChoice["kind"]>({
     message: "Where should Hindsight OS keep memory?",
     initialValue: "embedded",
@@ -78,8 +89,13 @@ export async function askMemory(healthy: (url: string) => Promise<boolean>): Pro
   if (p.isCancel(kind)) return null;
   if (kind === "embedded") return { kind };
   if (kind === "cloud") {
-    const apiKey = await p.password({ message: "Hindsight Cloud API key", validate: (v) => (v?.trim() ? undefined : "Enter the API key.") });
-    return p.isCancel(apiKey) ? null : { kind, apiKey: apiKey.trim() };
+    for (;;) {
+      const apiKey = await p.password({ message: "Hindsight Cloud API key", validate: (v) => (v?.trim() ? undefined : "Enter the API key.") });
+      if (p.isCancel(apiKey)) return null;
+      const problem = accessProblem(await access(HINDSIGHT_CLOUD_URL, apiKey.trim()), "Hindsight Cloud", HINDSIGHT_CLOUD_URL, apiKey.trim());
+      if (!problem) return { kind, apiKey: apiKey.trim() };
+      p.log.warn(problem);
+    }
   }
   for (;;) {
     const url = await p.text({
@@ -92,9 +108,14 @@ export async function askMemory(healthy: (url: string) => Promise<boolean>): Pro
       p.log.warn(`Nothing answers at ${url.trim()}/health. Check the address, or start your Hindsight.`);
       continue;
     }
-    const apiKey = await p.password({ message: "API key (leave empty if your Hindsight has none)" });
-    if (p.isCancel(apiKey)) return null;
-    return { kind, url: url.trim(), apiKey: apiKey.trim() || undefined };
+    for (;;) {
+      const apiKey = await p.password({ message: "API key (leave empty if your Hindsight has none)" });
+      if (p.isCancel(apiKey)) return null;
+      const key = apiKey.trim() || undefined;
+      const problem = accessProblem(await access(url.trim(), key), "Your Hindsight", url.trim(), key);
+      if (!problem) return { kind, url: url.trim(), apiKey: key };
+      p.log.warn(problem);
+    }
   }
 }
 

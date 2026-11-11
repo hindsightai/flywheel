@@ -42,6 +42,26 @@ export async function healthy(url: string, timeoutMs = 2000): Promise<boolean> {
   }
 }
 
+/** What a memory service says to an API key: it reads banks, it refuses the key, it does not answer, or another status. */
+export type MemoryAccess = { ok: true } | { ok: false; reason: "refused" | "unreachable" } | { ok: false; reason: "status"; status: number };
+
+/**
+ * Asks the memory service for its banks with the API key. The health check answers without a key, so only a call that
+ * needs the key shows a wrong one.
+ */
+export async function memoryAccess(url: string, apiKey: string | undefined, timeoutMs = 5000): Promise<MemoryAccess> {
+  try {
+    const headers: Record<string, string> = { "User-Agent": "hindsight-os" };
+    if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+    const res = await fetch(new URL("/v1/default/banks", url), { headers, signal: AbortSignal.timeout(timeoutMs) });
+    if (res.ok) return { ok: true };
+    if (res.status === 401 || res.status === 403) return { ok: false, reason: "refused" };
+    return { ok: false, reason: "status", status: res.status };
+  } catch {
+    return { ok: false, reason: "unreachable" };
+  }
+}
+
 /**
  * How each model provider the memory service can be configured with signs in. Exactly the variable for the configured
  * provider is forwarded: a `claude-code` memory service that also saw ANTHROPIC_API_KEY would quietly bill every call
