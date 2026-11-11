@@ -154,6 +154,20 @@ describe("TaskPage", () => {
       expect(shownIn(panel, "Battlecard: Mem0")).toHaveAttribute("aria-current", "true");
     });
 
+    it("puts the open document first, and the full-width button hides the thread until the person narrows it", async () => {
+      const user = userEvent.setup();
+      globalThis.__hosTestSearch = `document=${ids.document2}`;
+      mockFetch([...shared(), ...liveTask(), ...documentRoutes()]);
+      open();
+      await screen.findByTestId("task-document-panel");
+      expect(screen.getByTestId("task-side")).toHaveClass("order-first");
+      expect(screen.getByTestId("task-thread")).not.toHaveClass("lg:hidden");
+      await user.click(screen.getByRole("button", { name: "Show the document at full width" }));
+      expect(screen.getByTestId("task-thread")).toHaveClass("lg:hidden");
+      await user.click(screen.getByRole("button", { name: "Show the thread beside the document" }));
+      expect(screen.getByTestId("task-thread")).not.toHaveClass("lg:hidden");
+    });
+
     it("opens the panel from a card in the thread, and a second card switches the document", async () => {
       const user = userEvent.setup();
       const first = artifact({ title: "Script", kind: "document", documentId: ids.document });

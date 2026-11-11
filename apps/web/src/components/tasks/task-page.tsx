@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { FileText, Globe, Link2, ListChecks, MoreHorizontal, Paperclip, PanelRight, Trash2, X } from "lucide-react";
+import { FileText, Globe, Link2, ListChecks, Maximize2, Minimize2, MoreHorizontal, Paperclip, PanelRight, Trash2, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { isRequestWait, type TaskDetail } from "@hindsight-os/shared";
@@ -116,6 +116,8 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
   // A link that names a document opens the documents panel on it, with or without `?tab=`.
   const [panel, setPanel] = useState<Panel | null>(PANELS.includes(requestedTab as Panel) ? (requestedTab as Panel) : requestedDocument ? "documents" : null);
   const [openDocumentId, setOpenDocumentId] = useState(requestedDocument);
+  // The open document can take the whole width. The thread then hides until the person narrows it again.
+  const [documentWide, setDocumentWide] = useState(false);
   // A hand-over card in the thread opens its document here. The page stays mounted, so the URL cannot do it.
   const openDocument = (documentId: string) => {
     setOpenDocumentId(documentId);
@@ -280,10 +282,15 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
 
       <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
         {/*
-          While a document is open, the thread stays in view beside it. A long plan left an empty column on the left at
-          1280 px. The foot keeps clear of the decision bar.
+          While a document is open, it takes the main column on the left, and the thread stays in view in a column on
+          the right. The person came to read the document. The foot keeps clear of the decision bar.
         */}
-        <div ref={mainRef} style={panel === "documents" ? { top: mainTop } : undefined} className={cn("flex min-w-0 flex-1 flex-col gap-6", panel === "documents" && "lg:sticky")}>
+        <div
+          ref={mainRef}
+          data-testid="task-thread"
+          style={panel === "documents" ? { top: mainTop } : undefined}
+          className={cn("flex min-w-0 flex-col gap-6", panel === "documents" ? "lg:sticky lg:w-[380px] lg:shrink-0 xl:w-[420px]" : "flex-1", panel === "documents" && documentWide && "lg:hidden")}
+        >
           {/* Part 8: the steps under this task, with who holds each and where it is. The rail's tab shows the same. */}
           {task.children.length > 0 ? (
             <section aria-labelledby="task-children-heading" className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3">
@@ -296,18 +303,29 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
           <TaskConversation companyId={companyId} task={task} slug={slug} onOpenDocument={openDocument} requestInBar={readFirst?.request.id ?? null} />
         </div>
         {/*
-          A deliverable is read beside the work that made it. The conversation stays on the left. The document
-          takes the right column, which is where the rail was, and closing it gives the rail back. Below `lg` the
-          columns stack, so an open document comes first and the person lands on it.
+          A deliverable is read beside the work that made it. The document comes first, on the left, and takes the
+          width. Closing it gives the thread its column back and the rail returns on the right. Below `lg` the columns
+          stack, so an open document comes first and the person lands on it.
         */}
-        <div ref={sideRef} data-testid="task-side" style={{ top: sideTop }} className={cn("min-w-0 lg:sticky", panel !== "documents" && !railOpen && "lg:hidden", panel === "documents" && "order-first lg:order-none")}>
+        <div ref={sideRef} data-testid="task-side" style={panel === "documents" ? undefined : { top: sideTop }} className={cn("min-w-0", panel === "documents" ? "order-first flex-1" : "lg:sticky", panel !== "documents" && !railOpen && "lg:hidden")}>
         {panel === "documents" ? (
-          <aside data-testid="task-document-panel" className="flex w-full min-w-0 flex-col gap-2 lg:w-[460px] xl:w-[560px]">
+          <aside data-testid="task-document-panel" className="flex w-full min-w-0 flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-[13px] font-medium text-muted-foreground">{panelLabel.documents}</h2>
-              <IconButton aria-label={t("closeDocuments")} title={t("closeDocuments")} onClick={() => setPanel(null)}>
-                <X className="size-4" aria-hidden />
-              </IconButton>
+              <div className="flex items-center gap-1">
+                <IconButton
+                  aria-label={documentWide ? t("documentBesideThread") : t("documentWide")}
+                  title={documentWide ? t("documentBesideThread") : t("documentWide")}
+                  aria-pressed={documentWide}
+                  className="hidden lg:inline-flex"
+                  onClick={() => setDocumentWide((wide) => !wide)}
+                >
+                  {documentWide ? <Minimize2 className="size-4" aria-hidden /> : <Maximize2 className="size-4" aria-hidden />}
+                </IconButton>
+                <IconButton aria-label={t("closeDocuments")} title={t("closeDocuments")} onClick={() => setPanel(null)}>
+                  <X className="size-4" aria-hidden />
+                </IconButton>
+              </div>
             </div>
             {/* The key starts the panel again when a second card names another document, since the panel reads it once. */}
             <DocumentsPanel key={openDocumentId ?? "none"} ownerKind="task" ownerId={task.id} openDocumentId={openDocumentId} layout="narrow" linked={linkedDocuments} />

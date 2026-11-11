@@ -824,6 +824,8 @@
     "tabThread": "Thread",
     "tabDocuments": "Documents",
     "closeDocuments": "Close the document panel",
+    "documentWide": "Show the document at full width",
+    "documentBesideThread": "Show the thread beside the document",
     "waitingOnYou": "Waiting on you",
     "goToDecision": "Go to the decision",
     "storedStatus": "The task status is {status}. A request on it waits for you.",

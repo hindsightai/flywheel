@@ -71,7 +71,8 @@ export function PlanSubject({ subject, act = null, tests }: { subject: PlanSubje
       {subject.strategy ? (
         <section data-testid="plan-subject-strategy" className="flex flex-col gap-2 border-b border-border pb-4">
           <h3 className="text-[13px] font-semibold text-foreground">{subject.strategy.title}</h3>
-          <Markdown>{subject.strategy.body}</Markdown>
+          {/* The section names the strategy, so its own top heading is not drawn twice. */}
+          <Markdown>{subject.strategy.body.replace(/^\s*# [^\n]*\n/, "")}</Markdown>
         </section>
       ) : null}
       {changes ? <PlanChangesView testId="plan-subject-diff" body={subject.body} previous={subject.previousBody!} /> : <PlanBody body={subject.body} />}
