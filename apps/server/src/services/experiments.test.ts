@@ -1,4 +1,4 @@
-import { businessFunctions, experiments, tasks } from "@hindsight-os/db";
+import { businessFunctions, experiments, tasks, teams } from "@hindsight-os/db";
 import { MeasureDefine, ReadingRecord } from "@hindsight-os/shared";
 import { eq } from "drizzle-orm";
 import { aWorkProduct, createBusinessFunction, createCompany, createTask, createTeam, hireAgent } from "../test/fixtures";
@@ -184,5 +184,77 @@ describe("a test the team runs", () => {
     const after = (await ctx.services.experiments.list(companyId, setup.fn.id))[0]!.readout;
     expect(before[0]).toEqual({ value: "comparison", median: 30, sampleSize: 1 });
     expect(after).toEqual(before);
+  });
+});
+
+describe("the review of a test", () => {
+  const TITLE = "Decide the test: Which kind of page wins clicks";
+  /** A running test with a lead. `reviewOn` is moved by hand, because `start` needs a day after today. */
+  async function aRunningTest(reviewOn: string) {
+    const setup = await aTestingFunction();
+    await ctx.db.update(businessFunctions).set({ leadAgentId: setup.agentId }).where(eq(businessFunctions.id, setup.fn.id));
+    const e = await start(setup);
+    await ctx.db.update(experiments).set({ reviewOn }).where(eq(experiments.id, e.id));
+    return { ...setup, e };
+  }
+  const reviewTasks = async (functionId: string) => ctx.db.select().from(tasks).where(eq(tasks.businessFunctionId, functionId)).then((rows) => rows.filter((row) => row.title === TITLE));
+  const sweep = () => ctx.services.experiments.openDueReviews(new Date());
+
+  it("opens one review task for the lead on the review day", async () => {
+    const { fn, agentId, e } = await aRunningTest(today());
+    await sweep();
+    await sweep();
+    const found = await reviewTasks(fn.id);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ assigneeKind: "agent", assigneeId: agentId, status: "todo" });
+    expect(found[0]!.description).toContain("decide_experiment");
+    expect(found[0]!.description).toContain(e.id);
+    expect(found[0]!.description).toContain("comparison: no median yet");
+    const [row] = await ctx.db.select().from(experiments).where(eq(experiments.id, e.id));
+    expect(row?.reviewTaskId).toBe(found[0]!.id);
+  });
+
+  it("opens nothing before the review day", async () => {
+    const { fn } = await aRunningTest(inDays(1));
+    await sweep();
+    expect(await reviewTasks(fn.id)).toHaveLength(0);
+  });
+
+  it("opens nothing for a test that is decided", async () => {
+    const { fn, agentId, e } = await aRunningTest(today());
+    await ctx.services.experiments.decide(companyId, agentId, e.id, { decision: "dropped", result: "No difference." });
+    await sweep();
+    expect(await reviewTasks(fn.id)).toHaveLength(0);
+  });
+
+  it("opens a new review after an extension, on the new day", async () => {
+    const { fn, agentId, e } = await aRunningTest(today());
+    await sweep();
+    await ctx.services.experiments.decide(companyId, agentId, e.id, { decision: "extended", result: "Too few pages.", reviewOn: inDays(7) });
+    await sweep();
+    expect(await reviewTasks(fn.id)).toHaveLength(1);
+    await ctx.db.update(experiments).set({ reviewOn: today() }).where(eq(experiments.id, e.id));
+    await sweep();
+    const found = await reviewTasks(fn.id);
+    expect(found).toHaveLength(2);
+    expect(found.filter((row) => row.status === "todo")).toHaveLength(1);
+  });
+
+  it("opens a new review when the person cancelled the old one", async () => {
+    const { fn } = await aRunningTest(today());
+    await sweep();
+    const [first] = await reviewTasks(fn.id);
+    await ctx.db.update(tasks).set({ status: "cancelled" }).where(eq(tasks.id, first!.id));
+    await sweep();
+    expect(await reviewTasks(fn.id)).toHaveLength(2);
+  });
+
+  it("opens nothing for a function with no lead and does not fail", async () => {
+    const { fn } = await aRunningTest(today());
+    await ctx.db.update(businessFunctions).set({ leadAgentId: null }).where(eq(businessFunctions.id, fn.id));
+    const [row] = await ctx.db.select({ teamId: businessFunctions.teamId }).from(businessFunctions).where(eq(businessFunctions.id, fn.id));
+    await ctx.db.update(teams).set({ leadAgentId: null }).where(eq(teams.id, row!.teamId!));
+    await expect(sweep()).resolves.toBe(0);
+    expect(await reviewTasks(fn.id)).toHaveLength(0);
   });
 });

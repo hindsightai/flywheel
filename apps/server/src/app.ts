@@ -648,7 +648,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   /** Task 4.4: the function's numbers per day and the changes made to the team, on one timeline. */
   const progress = createProgressService({ db: deps.db });
   /** Part F: the tests a team runs. The medians come from the progress service. */
-  const experiments = createExperimentService({ db: deps.db, log: deps.log, progress });
+  const experiments = createExperimentService({ db: deps.db, log: deps.log, progress, tasks });
   /** Rules: one sentence from the person that every agent obeys. Picking a solution writes them. */
   const rules = createRuleService({ db: deps.db, log: deps.log });
   /** The hold a rule puts on a deliverable task. A held act waits on an `approve` request that carries it. */
@@ -779,6 +779,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const supervisor = createSupervisorService({ db: deps.db, log: deps.log, blockers, runs, recovery: runtime.recovery, executor: runtime.executor, agentApi, wakes, supervision });
   runtime.attachSupervisor(supervisor);
   runtime.registerPhase("supervisor", { everyMs: 60_000, run: (now) => supervisor.sweep(now).then(() => undefined) });
+  // Part F: a running test whose review day has come gets one task for the lead. Once an hour is enough for a day.
+  runtime.registerPhase("experiments", { everyMs: 3_600_000, run: (now) => experiments.openDueReviews(now).then(() => undefined) });
   // A rule with `publishAfterHours` sends out a deliverable nobody answered in time. Once a minute, with the other deadlines.
   runtime.registerPhase("rule-send-out-overdue", { everyMs: 60_000, run: (now) => ruleHolds.sendOutOverdue(now).then(() => undefined) });
   // GitHub cannot reach every server, so the server reads each open pull request. The service decides which are due.

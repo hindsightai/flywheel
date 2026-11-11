@@ -1,20 +1,22 @@
 import { and, eq } from "drizzle-orm";
 import { businessFunctions, newId, type Database } from "@hindsight-os/db";
-import { PROGRESS_MAX_DAYS, type Experiment, type ExperimentDecide, type ExperimentRead, type ExperimentStart } from "@hindsight-os/shared";
+import { PROGRESS_MAX_DAYS, SYSTEM_ACTOR, type Experiment, type ExperimentDecide, type ExperimentRead, type ExperimentStart } from "@hindsight-os/shared";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findFunction, typesOfFunctions } from "../repos/business-functions";
 import * as repo from "../repos/experiments";
 import { measuresByKeys, listMeasures } from "../repos/facts";
 import { findAgent } from "../repos/agents";
-import { scopeOfCall } from "../repos/function-of-task";
+import { leadOfFunction, scopeOfCall } from "../repos/function-of-task";
 import { choiceFieldsOf } from "./deliverable-fields";
 import type { ProgressService } from "./progress";
+import type { TaskService } from "./tasks";
 
 export interface ExperimentServiceDeps {
   db: Database;
   log: Logger;
   progress: Pick<ProgressService, "read">;
+  tasks: Pick<TaskService, "createWithin">;
   now?: () => Date;
 }
 
@@ -33,6 +35,7 @@ export const NOT_A_CHOICE = "Name a choice field of the deliverable type.";
  */
 export function createExperimentService(deps: ExperimentServiceDeps) {
   const { db, log, progress } = deps;
+  const tasks = deps.tasks;
   const now = deps.now ?? (() => new Date());
 
   /** The agent must work for the function: the same team, and the function is in its scope. */
@@ -64,6 +67,21 @@ export function createExperimentService(deps: ExperimentServiceDeps) {
       reads.push({ ...repo.toExperiment(row), measureKey: keyOf.get(row.measureId) ?? "", readout });
     }
     return reads;
+  }
+
+  /** The task text for the lead. It gives the readout and names the tool that ends the test. */
+  function reviewDescription(read: ExperimentRead): string {
+    const lines = read.readout.map((entry) => `- ${entry.value}: ${entry.median === null ? "no median yet" : `median ${entry.median}`}, ${entry.sampleSize} ${entry.sampleSize === 1 ? "piece" : "pieces"}`);
+    return [
+      `The test started on ${read.startedAt}. Its review day is ${read.reviewOn}.`,
+      `Question: ${read.question}`,
+      `Expected: ${read.expected}`,
+      `Number: ${read.measureKey}. Choice: ${read.choiceField}.`,
+      "Readout to today:",
+      ...lines,
+      `Test id: ${read.id}`,
+      "Decide the test with decide_experiment: kept, dropped, or extended with a new review day. Write the result with the medians and the sample sizes.",
+    ].join("\n");
   }
 
   return {
@@ -145,6 +163,60 @@ export function createExperimentService(deps: ExperimentServiceDeps) {
       });
       log.info("experiment decided", { companyId, experimentId: id, decision: input.decision, agentId });
       return repo.toExperiment(row);
+    },
+
+    /**
+     * Opens the review task of each running test whose review day has come.
+     *
+     * "Today" is the UTC day, as in `start` and `list`. A test has no time zone of its own. A test is due when its
+     * review day is today or earlier and it has no open review task. A stored task that is done or cancelled does
+     * not count as open. Each test runs in its own transaction on the locked row, so two sweeps open one task and one
+     * failure leaves the other tests alone. The task goes to the lead of the function and wakes it.
+     */
+    async openDueReviews(at: Date): Promise<number> {
+      const today = dayOf(at);
+      let opened = 0;
+      for (const due of await repo.listDueRunning(db, today)) {
+        try {
+          const lead = await leadOfFunction(db, due.companyId, due.businessFunctionId);
+          if (!lead) {
+            log.warn("no review task: the function has no lead", { companyId: due.companyId, experimentId: due.id, businessFunctionId: due.businessFunctionId });
+            continue;
+          }
+          const [read] = await withReadout(due.companyId, due.businessFunctionId, [due]);
+          const made = await db.transaction(async (tx) => {
+            const row = await repo.lockExperiment(tx, due.id);
+            if (!row || row.status !== "running" || row.reviewOn > today) return null;
+            if (row.reviewTaskId && (await repo.isTaskOpen(tx, row.companyId, row.reviewTaskId))) return null;
+            const task = await tasks.createWithin(
+              tx,
+              row.companyId,
+              {
+                title: `Decide the test: ${row.question}`,
+                description: reviewDescription(read!),
+                status: "todo",
+                priority: 0,
+                assignee: { kind: "agent", id: lead },
+                parentTaskId: null,
+                projectId: null,
+                dueDate: null,
+                businessFunctionId: row.businessFunctionId,
+              },
+              null,
+              { createdBy: SYSTEM_ACTOR },
+            );
+            await repo.updateExperiment(tx, row.id, { reviewTaskId: task.id });
+            return task;
+          });
+          if (made) {
+            opened += 1;
+            log.info("experiment review opened", { companyId: due.companyId, experimentId: due.id, taskId: made.id, leadAgentId: lead });
+          }
+        } catch (err) {
+          log.warn("experiment review could not open", { companyId: due.companyId, experimentId: due.id, error: err instanceof Error ? err.message : String(err) });
+        }
+      }
+      return opened;
     },
   };
 }

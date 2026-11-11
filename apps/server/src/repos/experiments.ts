@@ -1,4 +1,4 @@
-import { and, asc, eq, notInArray, sql } from "drizzle-orm";
+import { and, asc, eq, lte, notInArray, sql } from "drizzle-orm";
 import { experiments, tasks, type Executor } from "@hindsight-os/db";
 import type { Experiment } from "@hindsight-os/shared";
 
@@ -53,6 +53,27 @@ export async function findRunningOnChoice(db: Executor, companyId: string, funct
     .where(and(eq(experiments.companyId, companyId), eq(experiments.businessFunctionId, functionId), eq(experiments.choiceField, choiceField), eq(experiments.status, "running")))
     .limit(1);
   return row ?? null;
+}
+
+/** The running tests whose review day is `today` or earlier, the oldest first. */
+export async function listDueRunning(db: Executor, today: string): Promise<ExperimentRow[]> {
+  return db
+    .select()
+    .from(experiments)
+    .where(and(eq(experiments.status, "running"), lte(experiments.reviewOn, today)))
+    .orderBy(asc(experiments.reviewOn), asc(experiments.id));
+}
+
+/** The row, locked until the transaction ends. */
+export async function lockExperiment(db: Executor, id: string): Promise<ExperimentRow | null> {
+  const [row] = await db.select().from(experiments).where(eq(experiments.id, id)).for("update").limit(1);
+  return row ?? null;
+}
+
+/** True when the task exists and is neither done nor cancelled. */
+export async function isTaskOpen(db: Executor, companyId: string, taskId: string): Promise<boolean> {
+  const [row] = await db.select({ status: tasks.status }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, taskId))).limit(1);
+  return row !== undefined && row.status !== "done" && row.status !== "cancelled";
 }
 
 export async function updateExperiment(
