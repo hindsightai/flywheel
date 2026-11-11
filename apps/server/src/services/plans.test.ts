@@ -167,6 +167,12 @@ describe("the lead writes the plan first", () => {
     expect(planTask.description).toContain("suggest_connection");
   });
 
+  it("tells the lead to file only the processes that need no other result, and to file the rest later", async () => {
+    const { planTask } = await aTeamFromNothing();
+    expect(planTask.description).toContain("Then file the first task of each process that needs no other result. File the rest when the results come back.");
+    expect(planTask.description).toContain("When new research or a new reading comes back, read your open work against it.");
+  });
+
   it("names each home the entry's work is delivered to, with its kind, so the lead can look up the tools", async () => {
     const made = await ctx.services.solutions.instantiate(companyId, WATCH_COMPETITORS.key, { name: "Battlecards", variables: {}, harness: { kind: "fake", model: null } }, by());
     await settleSetup(ctx, companyId, made.businessFunctionId);

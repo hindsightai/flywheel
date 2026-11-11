@@ -1,7 +1,7 @@
 ---
 name: writing-a-plan
 description: "How a team lead writes the plan of its business function: the measure, the measures that multiply into it, a process for each, the team, what is not known, what good looks like and where the work is delivered. Then the rules, the person's acceptance, the hires and the first tasks."
-version: 14
+version: 15
 tags: [doctrine, plan, rules]
 requires: [operating-principles]
 ---
@@ -150,7 +150,11 @@ Create a routine with `create_routine` only when no routine of your function doe
 
 ### The first tasks
 
-Then file the first task of each process with `create_task`, for the agent that owns it. Send `parentTaskId` as null. Give `moves` when the task moves a number your function reports.
+Then file the first task of each process that needs no other result. Use `create_task`, for the agent that owns it. Send `parentTaskId` as null. Give `moves` when the task moves a number your function reports.
+
+When a process needs the result of another process, file only the first one. File the next one when the result comes back. Read the result before you choose what the next one does.
+
+When new research or a new reading comes back, read your open work against it. Stop the work it does not support, and say why.
 
 Every task must have an end that an agent can reach. Do not file a task that stays open while the team works. The business function holds the result, and its numbers show it.
 

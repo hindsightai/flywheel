@@ -1004,7 +1004,9 @@ describe("the answer to a plan request", () => {
     const { prompt } = buildRunPrompt({ ...base, answers: [answer("accepted")] });
     expect(prompt).toContain(PLAN_OPENS_THE_WORK);
     expect(PLAN_OPENS_THE_WORK).toContain("hire_agent");
-    expect(PLAN_OPENS_THE_WORK).toContain("first task of each process");
+    expect(PLAN_OPENS_THE_WORK).toContain("first task of each process that needs no other result");
+    expect(PLAN_OPENS_THE_WORK).toContain("File the rest when the results come back.");
+    expect(PLAN_OPENS_THE_WORK).toContain("read your open work against it");
     // Task 9.4: a role the catalog suggests is hired by its key, so it takes its skills, stages and routines.
     expect(PLAN_OPENS_THE_WORK).toContain("roleKey");
   });
