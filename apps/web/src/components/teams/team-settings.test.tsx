@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 import { useRouter } from "@/i18n/navigation";
 import { queryKeys } from "@/lib/api/keys";
 import { agent, api, company, ids, me } from "@/test/fixtures";
@@ -100,6 +101,7 @@ describe("TeamSettings", () => {
     expect(toggle).not.toBeChecked();
     await userEvent.click(toggle);
     await waitFor(() => expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ traits: { ...businessFunction().traits, hasArms: true } }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Generated Genius AI now tests what it tries."));
   });
 
   it("says how many of the team's routines missed their time, and links each routine to its page", async () => {

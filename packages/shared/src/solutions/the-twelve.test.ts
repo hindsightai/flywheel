@@ -855,6 +855,7 @@ describe("the featured entries", () => {
     expect(solutionSummaries().map((entry) => entry.key)).not.toContain("distribute-content-on-social");
     expect(findSolution("distribute-content-on-social")).not.toBeNull();
   });
+});
 
 describe("the entries that test", () => {
   it("tests only where a team chooses what to make and a number says which choice works", () => {
@@ -864,5 +865,4 @@ describe("the entries that test", () => {
       .sort();
     expect(testing).toEqual(["run-a-youtube-channel", "turn-visitors-into-customers"]);
   });
-});
 });

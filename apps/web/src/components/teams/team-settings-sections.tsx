@@ -125,7 +125,10 @@ export function TeamFunctions({ functions }: { functions: readonly BusinessFunct
                 checked={fn.traits.hasArms}
                 disabled={setTraits.isPending}
                 aria-label={t("testingLabel", { name: fn.name })}
-                onCheckedChange={(on) => setTraits.mutate({ functionId: fn.id, traits: { ...fn.traits, hasArms: on } })}
+                // The server replaces the whole trait set, so the client sends every trait.
+                onCheckedChange={(on) =>
+                  setTraits.mutate({ functionId: fn.id, traits: { ...fn.traits, hasArms: on } }, { onSuccess: () => toast.success(t(on ? "testingOn" : "testingOff", { name: fn.name })) })
+                }
               />
             </label>
             {fn.status === "setting_up" || pausing === fn.id ? null : (

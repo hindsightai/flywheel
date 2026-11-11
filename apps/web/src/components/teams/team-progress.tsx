@@ -355,11 +355,11 @@ function MeasureTab({
 
 /** What the line over the chart says of the target. It says only what the lead set. */
 function targetLine(t: ReturnType<typeof useTranslations>, measure: ProgressMeasure, format: (value: number) => string): string {
-  if (measure.target === null) return t("noTarget");
+  if (measure.target == null) return t("noTarget");
   const target = format(measure.target);
-  if (measure.targetBy === null) return t("targetOnly", { target });
+  if (measure.targetBy == null) return t("targetOnly", { target });
   const date = formatCalendarDay(measure.targetBy);
-  if (measure.baseline === null || measure.baselineAt === null) return t("targetByOnly", { target, date });
+  if (measure.baseline == null || measure.baselineAt == null) return t("targetByOnly", { target, date });
   return t("targetBy", { target, date, baseline: format(measure.baseline), baselineDate: formatCalendarMonthDay(measure.baselineAt) });
 }
 
