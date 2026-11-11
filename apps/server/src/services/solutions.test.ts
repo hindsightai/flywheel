@@ -595,7 +595,8 @@ describe("a case solution beside the video one", () => {
   it("installs the ten general skills the case solution declares", async () => {
     expect(cash.skillIds).toHaveLength(10);
     await open(cash, "order-to-cash");
-    const held = await ctx.services.skills.audit(companyId);
+    // Each team has its own copy of a skill, so the audit is read for the copies of this team only.
+    const held = (await ctx.services.skills.audit(companyId)).filter((row) => cash.skillIds.includes(row.skillId));
     const bySlug = new Map(held.map((row) => [row.slug, row.agentIds]));
     const names = await ctx.db.select({ id: agents.id, name: agents.name }).from(agents).where(eq(agents.companyId, companyId));
     const holders = (slug: string) => (bySlug.get(slug) ?? []).map((id) => names.find((row) => row.id === id)?.name).filter((name) => name === "CRM watcher" || name === "Collector").sort();
@@ -868,7 +869,8 @@ describe("the stages of each type", () => {
     const types = await typesOfFunction(made);
     expect(types[0]?.fields.filter((field) => field.choice).map((field) => field.name)).toEqual(["page-kind"]);
     await open(made, "automate-seo-strategy");
-    const held = await ctx.services.skills.audit(companyId);
+    // Each team has its own copy of a skill, so the audit is read for the copies of this team only.
+    const held = (await ctx.services.skills.audit(companyId)).filter((row) => made.skillIds.includes(row.skillId));
     const names = await ctx.db.select({ id: agents.id, name: agents.name }).from(agents).where(eq(agents.companyId, companyId));
     const holders = (held.find((row) => row.slug === "testing-a-strategy")?.agentIds ?? []).map((id) => names.find((row) => row.id === id)?.name).sort();
     expect(holders).toEqual(["Editor"]);

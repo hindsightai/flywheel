@@ -3113,7 +3113,8 @@
       "policy": "Who may be given what",
       "policyOrigins": "Allowed kinds",
       "policySaved": "Policy saved."
-    }
+    },
+    "organizationGroup": "Organization skills"
   },
   "plugins": {
     "title": "Plugins",
@@ -4514,6 +4515,7 @@
       "rules": "Rules",
       "plans": "Plans",
       "routines": "Routines",
+      "skills": "Skills",
       "tools": "Tools and delivery",
       "spend": "Spend",
       "delete": "Delete"
@@ -4570,11 +4572,17 @@
       "rules": "Rules · Team settings",
       "plans": "Plans · Team settings",
       "routines": "Routines · Team settings",
+      "skills": "Skills · Team settings",
       "tools": "Tools and delivery · Team settings",
       "spend": "Spend · Team settings",
       "delete": "Delete · Team settings"
     },
     "agentsElsewhere": "Hire, move and retire the team's agents on its Agents page.",
-    "openAgents": "Open Agents"
+    "openAgents": "Open Agents",
+    "skills": "Skills",
+    "noSkills": "This team has no skills yet.",
+    "skillVersion": "Version {n}",
+    "skillNoAgents": "Given to no agent",
+    "skillChange": "{who}: {reason}"
   }
 }

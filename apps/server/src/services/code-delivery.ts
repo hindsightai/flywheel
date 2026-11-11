@@ -17,7 +17,7 @@ export interface CodeDeliveryDeps {
   agents: Pick<AgentService, "hireWithin">;
   pipelines: Pick<PipelineService, "addStageWithin" | "shiftStagesWithin" | "putTransitionsWithin">;
   /** Gives the engineer its method. The skill service is built later, so `app.ts` binds this. */
-  skills: { installForAgentsWithin(tx: Executor, companyId: string, entry: CatalogSkill, agentIds: string[], actor: Actor | null): Promise<string> };
+  skills: { installForAgentsWithin(tx: Executor, companyId: string, teamId: string, entry: CatalogSkill, agentIds: string[], actor: Actor | null): Promise<string> };
   /** What the catalog ships. A test can replace it. */
   catalog?: () => readonly CatalogSkill[];
   /** The harness kinds that may change code. A flow test passes the fake harness. */
@@ -122,7 +122,7 @@ export function createCodeDeliveryService(deps: CodeDeliveryDeps) {
     );
     const method = (deps.catalog ?? shippedSkills)().find((skill) => skill.slug === ENGINEER_SKILL);
     if (!method) throw new Error(`The catalog does not ship ${ENGINEER_SKILL}`);
-    await deps.skills.installForAgentsWithin(tx, companyId, method, [hired.id], by);
+    await deps.skills.installForAgentsWithin(tx, companyId, fn.teamId, method, [hired.id], by);
     return hired.id;
   }
 

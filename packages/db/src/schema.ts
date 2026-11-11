@@ -3392,13 +3392,16 @@ export const pluginLifecycleAcknowledgments = hos.table(
  * root whose frontmatter names and describes it, plus whatever other files it needs; the body of `SKILL.md`
  * is what reaches the prompt.
  *
- * `slug` is the name in the frontmatter and the address in the URL, unique per company.
+ * `slug` is the name in the frontmatter and the address in the URL. A team owns its skills, and a slug is unique in
+ * the team. A skill with no team is an organization skill. Its slug is unique among the organization skills.
  */
 export const skills = hos.table(
   "skills",
   {
     id: uuid("id").primaryKey(),
     companyId: companyId(),
+    /** The team that owns the skill. A team delete deletes its skills. Null is an organization skill. */
+    teamId: uuid("team_id").references((): AnyPgColumn => teams.id, { onDelete: "cascade" }),
     slug: text("slug").notNull(),
     name: text("name").notNull(),
     description: text("description").notNull().default(""),
@@ -3418,7 +3421,13 @@ export const skills = hos.table(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [uniqueIndex("skills_company_slug_uq").on(t.companyId, t.slug), index("skills_company_origin_idx").on(t.companyId, t.origin), actorPair("skills_created_by_pair", t.createdByKind, t.createdById)],
+  (t) => [
+    uniqueIndex("skills_team_slug_uq").on(t.teamId, t.slug),
+    uniqueIndex("skills_company_slug_no_team_uq").on(t.companyId, t.slug).where(sql`${t.teamId} is null`),
+    index("skills_company_team_idx").on(t.companyId, t.teamId),
+    index("skills_company_origin_idx").on(t.companyId, t.origin),
+    actorPair("skills_created_by_pair", t.createdByKind, t.createdById),
+  ],
 );
 
 /**

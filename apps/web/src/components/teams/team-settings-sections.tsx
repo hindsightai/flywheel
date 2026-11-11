@@ -7,9 +7,10 @@ import type { Agent, BusinessFunction, Routine, Team } from "@hindsight-os/share
 import { Badge, Button, SectionLabel, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useCostBreakdown } from "@/lib/api/costs";
+import { useTeamSkills } from "@/lib/api/skills";
 import { usePatchTeam, useSetFunctionStatus, useSetFunctionTraits } from "@/lib/api/teams";
 import { formatMoney } from "@/lib/format";
-import { useAgentLabel } from "@/components/actor-chip";
+import { useActorLabel, useAgentLabel } from "@/components/actor-chip";
 import { AgentAvatar } from "@/components/agent-character/agent-avatar";
 import { useCompany } from "@/components/company-context";
 import { agentsHref, functionHref } from "@/components/nav-items";
@@ -196,6 +197,54 @@ export function TeamRoutines({ routines, late }: { routines: readonly Routine[];
               </Link>
             </li>
           ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/**
+ * The skills the team owns. Each row names the agents that have the skill, its version, and the last change: who
+ * made it and the reason. An agent of the team can change a skill, so the reason is what the person reads.
+ */
+export function TeamSkills({ team }: { team: Team }) {
+  const company = useCompany();
+  const t = useTranslations("teamSettings");
+  const skills = useTeamSkills(company.id, team.id);
+  const agentLabel = useAgentLabel(company.id);
+  const actorLabel = useActorLabel(company.id);
+  const items = skills.data?.items ?? [];
+  return (
+    <section id="skills" data-testid="team-skills" className="flex scroll-mt-4 flex-col gap-3">
+      <SectionLabel count={items.length}>{t("skills")}</SectionLabel>
+      {skills.isPending ? null : items.length === 0 ? (
+        <p className="text-[13px] text-muted-foreground">{t("noSkills")}</p>
+      ) : (
+        <ul className={CARD}>
+          {items.map((skill) => {
+            const holders = skill.agentIds.map((id) => agentLabel({ id })).filter((name): name is string => name !== null);
+            // An install with no person behind it has no author. The row then shows the reason alone.
+            const author = skill.lastChange ? actorLabel(skill.lastChange.author) : null;
+            const reason = skill.lastChange?.summary ?? null;
+            return (
+              <li key={skill.id} data-testid={`team-skill-${skill.id}`} className="flex flex-col gap-1 px-4 py-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <Link href={`/c/${company.slug}/skills/studio/${skill.id}`} className="truncate font-mono text-[13px] font-medium text-foreground hover:underline">
+                    {skill.slug}
+                  </Link>
+                  <span className="shrink-0 text-[12px] tabular-nums text-muted-foreground">{t("skillVersion", { n: skill.currentVersion })}</span>
+                </div>
+                <div data-testid="team-skill-agents" className="text-[12px] text-muted-foreground">
+                  {holders.length > 0 ? holders.join(", ") : t("skillNoAgents")}
+                </div>
+                {author || reason ? (
+                  <div data-testid="team-skill-change" className="text-[12px] text-muted-foreground">
+                    {author && reason ? t("skillChange", { who: author, reason }) : (author ?? reason)}
+                  </div>
+                ) : null}
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>

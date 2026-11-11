@@ -39,6 +39,10 @@ function useSkillWrite<TArgs, TResult>(companyId: string, call: (args: TArgs) =>
 export function useSkills(companyId: string) {
   return useQuery({ queryKey: queryKeys.skills(companyId), queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/skills`, { schema: SkillList, signal }) });
 }
+/** The skills one team owns. The list of the team's settings reads it. */
+export function useTeamSkills(companyId: string, teamId: string) {
+  return useQuery({ queryKey: [...queryKeys.skills(companyId), "team", teamId], queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/skills?teamId=${teamId}`, { schema: SkillList, signal }) });
+}
 export function useSkill(companyId: string, skillId: string) {
   return useQuery({ queryKey: queryKeys.skill(companyId, skillId), queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/skills/${skillId}`, { schema: SkillDetail, signal }) });
 }

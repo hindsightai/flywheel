@@ -28,6 +28,8 @@ export type SkillVersionSummary = z.infer<typeof SkillVersionSummary>;
 export const Skill = z
   .object({
     id: Id,
+    /** The team that owns the skill. Null is an organization skill. */
+    teamId: Id.nullable(),
     slug: Slug,
     name: z.string(),
     description: z.string(),
@@ -40,6 +42,10 @@ export const Skill = z
     currentVersion: z.number().int().positive(),
     declaredVersion: z.string().nullable(),
     agentCount: z.number().int().nonnegative(),
+    /** The agents that have the skill. */
+    agentIds: z.array(Id),
+    /** The current version: who wrote it, when, and the reason they gave. */
+    lastChange: z.object({ author: Actor.nullable(), summary: z.string().nullable(), at: z.iso.datetime() }).nullable(),
     starCount: z.number().int().nonnegative(),
     /** Whether the reader has starred it. */
     starred: z.boolean(),

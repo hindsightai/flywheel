@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import {
   agentSkills,
   agents,
@@ -138,6 +138,34 @@ export function createSkillService(deps: SkillServiceDeps) {
     if (!row) throw new NotFoundError("Agent not found", { agentId });
   }
 
+  /** The skills of one team, or the organization skills when the team is null. */
+  const inTeam = (teamId: string | null): SQL => (teamId ? eq(skills.teamId, teamId) : isNull(skills.teamId));
+
+  /** What an agent reads: the skills of its team, and the organization skills. A team skill wins on a slug. */
+  const readableBy = (teamId: string | null): SQL => (teamId ? (or(eq(skills.teamId, teamId), isNull(skills.teamId)) as SQL) : isNull(skills.teamId));
+
+  async function teamOfAgent(exec: Executor, companyId: string, agentId: string): Promise<string | null> {
+    const [row] = await exec.select({ teamId: agents.teamId }).from(agents).where(and(eq(agents.companyId, companyId), eq(agents.id, agentId))).limit(1);
+    return row?.teamId ?? null;
+  }
+
+  /** A team skill goes only to the agents of its team. An organization skill goes to any agent. */
+  async function requireTeamAgents(companyId: string, row: SkillRow, agentIds: string[]): Promise<void> {
+    if (!row.teamId || agentIds.length === 0) return;
+    const rows = await db.select({ id: agents.id, teamId: agents.teamId }).from(agents).where(and(eq(agents.companyId, companyId), inArray(agents.id, agentIds)));
+    if (rows.some((agent) => agent.teamId !== row.teamId)) throw new ConflictError(`${row.slug} belongs to another team. Give it only to the agents of its team.`, { field: "agentIds" });
+  }
+
+  /** The skills by slug, with a team skill in place of an organization skill of the same slug. */
+  function bySlugFor(rows: SkillRow[]): Map<string, SkillRow> {
+    const out = new Map<string, SkillRow>();
+    for (const row of rows) {
+      const have = out.get(row.slug);
+      if (!have || (have.teamId === null && row.teamId !== null)) out.set(row.slug, row);
+    }
+    return out;
+  }
+
   async function requireCompany(companyId: string): Promise<void> {
     if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
   }
@@ -145,10 +173,10 @@ export function createSkillService(deps: SkillServiceDeps) {
   async function assemble(companyId: string, rows: SkillRow[], userId: string | null): Promise<Skill[]> {
     if (rows.length === 0) return [];
     const ids = rows.map((row) => row.id);
-    const counts = await db.select({ skillId: agentSkills.skillId, n: sql<number>`count(*)::int` }).from(agentSkills).where(inArray(agentSkills.skillId, ids)).groupBy(agentSkills.skillId);
+    const holders = await db.select({ skillId: agentSkills.skillId, agentId: agentSkills.agentId }).from(agentSkills).where(inArray(agentSkills.skillId, ids)).orderBy(asc(agentSkills.createdAt));
     const stars = await db.select({ skillId: skillStars.skillId, userId: skillStars.userId }).from(skillStars).where(inArray(skillStars.skillId, ids));
     const versions = await db
-      .select({ id: skillVersions.id, versionNumber: skillVersions.versionNumber, declaredVersion: skillVersions.declaredVersion })
+      .select({ id: skillVersions.id, versionNumber: skillVersions.versionNumber, declaredVersion: skillVersions.declaredVersion, summary: skillVersions.summary, authorKind: skillVersions.authorKind, authorId: skillVersions.authorId, createdAt: skillVersions.createdAt })
       .from(skillVersions)
       .where(inArray(skillVersions.id, rows.map((row) => row.currentVersionId).filter((id): id is string => id !== null)));
     const versionById = new Map(versions.map((row) => [row.id, row]));
@@ -158,13 +186,15 @@ export function createSkillService(deps: SkillServiceDeps) {
       .where(and(inArray(skillVersions.skillId, ids), inArray(skillVersions.summary, UPSTREAM_SUMMARIES)))
       .groupBy(skillVersions.skillId);
     const lastUpstream = new Map(upstreamWrites.map((row) => [row.skillId, Number(row.n)]));
-    const agentCount = new Map(counts.map((row) => [row.skillId, Number(row.n)]));
+    const agentIdsOf = new Map<string, string[]>();
+    for (const row of holders) agentIdsOf.set(row.skillId, [...(agentIdsOf.get(row.skillId) ?? []), row.agentId]);
     const shipped = new Map(catalog().map((entry) => [entry.slug, entry]));
     return rows.map((row) => {
       const current = row.currentVersionId ? versionById.get(row.currentVersionId) : undefined;
       const upstream = row.origin === "catalog" ? shipped.get(row.originRef ?? row.slug) : undefined;
       return {
         id: row.id,
+        teamId: row.teamId,
         slug: row.slug,
         name: row.name,
         description: row.description,
@@ -176,7 +206,11 @@ export function createSkillService(deps: SkillServiceDeps) {
         enabled: row.enabled,
         currentVersion: current?.versionNumber ?? 1,
         declaredVersion: current?.declaredVersion ?? null,
-        agentCount: agentCount.get(row.id) ?? 0,
+        agentCount: agentIdsOf.get(row.id)?.length ?? 0,
+        agentIds: agentIdsOf.get(row.id) ?? [],
+        lastChange: current
+          ? { author: current.authorKind && current.authorId ? ({ kind: current.authorKind, id: current.authorId } as Actor) : null, summary: current.summary, at: current.createdAt.toISOString() }
+          : null,
         starCount: stars.filter((star) => star.skillId === row.id).length,
         starred: userId !== null && stars.some((star) => star.skillId === row.id && star.userId === userId),
         // An update is a different declared version upstream. Content that changed without a version bump is
@@ -287,15 +321,16 @@ export function createSkillService(deps: SkillServiceDeps) {
     return (current?.n ?? 0) > Number(upstream?.n ?? 0);
   }
 
-  async function installEntry(companyId: string, entry: CatalogSkill, origin: "catalog" | "source", sourceId: string | null, actor: RequestActor | null, options: { onlyIfUnedited?: boolean } = {}): Promise<string> {
+  async function installEntry(companyId: string, entry: CatalogSkill, origin: "catalog" | "source", sourceId: string | null, actor: RequestActor | null, options: { onlyIfUnedited?: boolean; teamId?: string | null } = {}): Promise<string> {
     const meta = checkFiles(entry.files);
-    const [existing] = await db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.slug, entry.slug))).limit(1);
+    const teamId = options.teamId ?? null;
+    const [existing] = await db.select().from(skills).where(and(eq(skills.companyId, companyId), inTeam(teamId), eq(skills.slug, entry.slug))).limit(1);
     if (existing && existing.origin === "authored") throw new ConflictError(`You already have a skill called ${entry.slug} that you wrote yourself`, { field: "slug" });
     return db.transaction(async (tx) => {
       if (existing && options.onlyIfUnedited && (await editedNow(tx, existing.id))) throw new EditedMeanwhile();
       const skillId = existing?.id ?? newId();
       if (!existing) {
-        await tx.insert(skills).values({ id: skillId, companyId, slug: entry.slug, name: meta.name, description: meta.description, origin, originRef: entry.slug, sourceId, tags: meta.tags, license: meta.license, createdByKind: actor?.kind ?? null, createdById: actor?.id ?? null });
+        await tx.insert(skills).values({ id: skillId, companyId, teamId, slug: entry.slug, name: meta.name, description: meta.description, origin, originRef: entry.slug, sourceId, tags: meta.tags, license: meta.license, createdByKind: actor?.kind ?? null, createdById: actor?.id ?? null });
       }
       await writeVersion(tx, companyId, skillId, entry.files, meta, existing ? `Updated from ${origin}` : `Installed from ${origin}`, actor);
       return skillId;
@@ -303,7 +338,11 @@ export function createSkillService(deps: SkillServiceDeps) {
   }
 
   /**
-   * One catalog entry installed and given to the agents named, on the caller's transaction.
+   * One catalog entry copied into a team and given to the agents named, on the caller's transaction.
+   *
+   * Each team owns its copy. The first install writes version 1. A later install updates the copy only while the
+   * team has not changed it, and only when the catalog declares another version. A team that changed its copy
+   * keeps its change.
    *
    * `installEntry` opens a transaction of its own, so picking a solution could not install a skill without
    * leaving the row behind when the rest of the pick failed. This writes on the transaction it is handed.
@@ -312,20 +351,21 @@ export function createSkillService(deps: SkillServiceDeps) {
    * policy's own sentence: a function whose agents are missing the skills the solution declared is a team
    * that cannot do the work, and a silent skip would not say so.
    *
-   * A skill the company wrote itself under the same slug keeps its files. The agents are still given it:
-   * the person's own version is the one they meant to use.
+   * A skill the team wrote itself under the same slug keeps its files. The agents are still given it:
+   * the team's own version is the one it means to use.
    */
-  async function installForAgentsWithin(tx: Executor, companyId: string, entry: CatalogSkill, agentIds: string[], actor: RequestActor | null): Promise<string> {
+  async function installForAgentsWithin(tx: Executor, companyId: string, teamId: string, entry: CatalogSkill, agentIds: string[], actor: RequestActor | null): Promise<string> {
     const meta = checkFiles(entry.files);
     const verdict = evaluate(await policyOf(companyId, tx), { slug: entry.slug, origin: "catalog" });
     if (!verdict.allowed) throw new ConflictError(verdict.reason ?? "Not allowed", { field: "slug" });
-    const [existing] = await tx.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.slug, entry.slug))).limit(1);
+    const [existing] = await tx.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.teamId, teamId), eq(skills.slug, entry.slug))).limit(1);
     const skillId = existing?.id ?? newId();
     if (!existing) {
-      await tx.insert(skills).values({ id: skillId, companyId, slug: entry.slug, name: meta.name, description: meta.description, origin: "catalog", originRef: entry.slug, sourceId: null, tags: meta.tags, license: meta.license, createdByKind: actor?.kind ?? null, createdById: actor?.id ?? null });
-    }
-    if (!existing || existing.origin !== "authored") {
-      await writeVersion(tx, companyId, skillId, entry.files, meta, existing ? "Updated from catalog" : "Installed from catalog", actor);
+      await tx.insert(skills).values({ id: skillId, companyId, teamId, slug: entry.slug, name: meta.name, description: meta.description, origin: "catalog", originRef: entry.slug, sourceId: null, tags: meta.tags, license: meta.license, createdByKind: actor?.kind ?? null, createdById: actor?.id ?? null });
+      await writeVersion(tx, companyId, skillId, entry.files, meta, "Installed from catalog", actor);
+    } else if (existing.origin !== "authored" && !(await editedNow(tx, existing.id))) {
+      const [current] = existing.currentVersionId ? await tx.select({ declared: skillVersions.declaredVersion }).from(skillVersions).where(eq(skillVersions.id, existing.currentVersionId)).limit(1) : [];
+      if ((current?.declared ?? null) !== meta.declaredVersion) await writeVersion(tx, companyId, skillId, entry.files, meta, "Updated from catalog", actor);
     }
     const unique = [...new Set(agentIds)];
     // Additive: `putAgents` replaces the whole set, which would take the skill off every agent that already has it.
@@ -345,19 +385,20 @@ export function createSkillService(deps: SkillServiceDeps) {
      * a prompt with a hole in it.
      */
     async forAgent(companyId: string, agentId: string): Promise<PromptSkill[]> {
+      const teamId = await teamOfAgent(db, companyId, agentId);
+      // The skills of the agent's team given to the agent, and the organization skills a person gave it.
       const given = await db
         .select({ skill: skills })
         .from(agentSkills)
         .innerJoin(skills, eq(skills.id, agentSkills.skillId))
-        .where(and(eq(agentSkills.agentId, agentId), eq(skills.companyId, companyId), eq(skills.enabled, true)));
+        .where(and(eq(agentSkills.agentId, agentId), eq(skills.companyId, companyId), eq(skills.enabled, true), readableBy(teamId)));
       if (given.length === 0) return [];
       // A testing skill needs a function of the agent's team with testing on.
-      const [agentRow] = await db.select({ teamId: agents.teamId }).from(agents).where(and(eq(agents.id, agentId), eq(agents.companyId, companyId)));
-      const tests = agentRow?.teamId
-        ? (await db.select({ id: businessFunctions.id }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, agentRow.teamId), eq(businessFunctions.hasArms, true))).limit(1)).length > 0
+      const tests = teamId
+        ? (await db.select({ id: businessFunctions.id }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, teamId), eq(businessFunctions.hasArms, true))).limit(1)).length > 0
         : false;
-      const all = await db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.enabled, true)));
-      const bySlug = new Map(all.map((row) => [row.slug, row]));
+      const all = await db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.enabled, true), readableBy(teamId)));
+      const bySlug = bySlugFor(all);
       const ordered: SkillRow[] = [];
       const seen = new Set<string>();
       const bodies = new Map<string, { body: string; requires: string[] }>();
@@ -388,7 +429,7 @@ export function createSkillService(deps: SkillServiceDeps) {
         }
         ordered.push(row);
       };
-      for (const { skill } of given.sort((a, b) => a.skill.slug.localeCompare(b.skill.slug))) {
+      for (const skill of [...bySlugFor(given.map((entry) => entry.skill)).values()].sort((a, b) => a.slug.localeCompare(b.slug))) {
         if (!tests && TESTING_SKILLS.includes(skill.slug)) continue;
         await visit(skill, 0);
       }
@@ -399,9 +440,11 @@ export function createSkillService(deps: SkillServiceDeps) {
 
     // ---- skills ----
 
-    async list(companyId: string, userId: string | null): Promise<Skill[]> {
+    /** Every skill of the organization, or the skills of one team. */
+    async list(companyId: string, userId: string | null, filter: { teamId?: string | undefined } = {}): Promise<Skill[]> {
       await requireCompany(companyId);
-      return assemble(companyId, await db.select().from(skills).where(eq(skills.companyId, companyId)).orderBy(asc(skills.slug)), userId);
+      const where = filter.teamId ? and(eq(skills.companyId, companyId), eq(skills.teamId, filter.teamId)) : eq(skills.companyId, companyId);
+      return assemble(companyId, await db.select().from(skills).where(where).orderBy(asc(skills.slug)), userId);
     },
 
     async get(companyId: string, skillId: string, userId: string | null): Promise<SkillDetail> {
@@ -431,14 +474,14 @@ export function createSkillService(deps: SkillServiceDeps) {
     },
 
     /** Written here. The slug is the frontmatter's name, and there is no field beside it to disagree with. */
-    async create(companyId: string, input: SkillWrite, actor: RequestActor | null): Promise<SkillDetail> {
+    async create(companyId: string, input: SkillWrite, actor: RequestActor | null, options: { teamId?: string | null } = {}): Promise<SkillDetail> {
       await requireCompany(companyId);
       checkSummary(input.summary);
       const meta = checkFiles(input.files);
       const id = newId();
       try {
         await db.transaction(async (tx) => {
-          await tx.insert(skills).values({ id, companyId, slug: meta.slug, name: meta.name, description: meta.description, origin: "authored", tags: meta.tags, license: meta.license, createdByKind: actor?.kind ?? null, createdById: actor?.id ?? null });
+          await tx.insert(skills).values({ id, companyId, teamId: options.teamId ?? null, slug: meta.slug, name: meta.name, description: meta.description, origin: "authored", tags: meta.tags, license: meta.license, createdByKind: actor?.kind ?? null, createdById: actor?.id ?? null });
           await writeVersion(tx, companyId, id, input.files, meta, input.summary ?? "Created", actor);
         });
       } catch (err) {
@@ -513,12 +556,13 @@ export function createSkillService(deps: SkillServiceDeps) {
     async fork(companyId: string, skillId: string, slug: string, actor: RequestActor | null): Promise<SkillDetail> {
       const row = await loadRow(companyId, skillId);
       const files = (await filesOf(row.currentVersionId)).map((file) => (file.path === "SKILL.md" ? { ...file, body: file.body.replace(/^(---\n(?:[\s\S]*?\n)?name:\s*)[^\n]+/, `$1${slug}`) } : file));
-      return service.create(companyId, { files, summary: `Forked from ${row.slug}` }, actor);
+      // The copy stays in the team of the original.
+      return service.create(companyId, { files, summary: `Forked from ${row.slug}` }, actor, { teamId: row.teamId });
     },
 
     /** Whether a fork under this name would land: the studio asks before offering the button. */
     async forkPrecheck(companyId: string, slug: string): Promise<{ ok: boolean; reason: string | null }> {
-      const [taken] = await db.select({ id: skills.id }).from(skills).where(and(eq(skills.companyId, companyId), eq(skills.slug, slug))).limit(1);
+      const [taken] = await db.select({ id: skills.id }).from(skills).where(and(eq(skills.companyId, companyId), isNull(skills.teamId), eq(skills.slug, slug))).limit(1);
       return taken ? { ok: false, reason: `A skill called ${slug} already exists` } : { ok: true, reason: null };
     },
 
@@ -535,6 +579,7 @@ export function createSkillService(deps: SkillServiceDeps) {
         const known = await db.select({ id: agents.id }).from(agents).where(and(eq(agents.companyId, companyId), inArray(agents.id, unique)));
         if (known.length !== unique.length) throw new NotFoundError("One of those agents is not in this company", { field: "agentIds" });
       }
+      await requireTeamAgents(companyId, row, unique);
       await db.transaction(async (tx) => {
         await tx.delete(agentSkills).where(eq(agentSkills.skillId, skillId));
         if (unique.length > 0) await tx.insert(agentSkills).values(unique.map((agentId) => ({ agentId, skillId })));
@@ -545,11 +590,12 @@ export function createSkillService(deps: SkillServiceDeps) {
     /** Everything an agent has, from the agent's side: the Skills section on the agent page. */
     async forAgentList(companyId: string, agentId: string, userId: string | null): Promise<AgentSkillList> {
       await requireAgent(companyId, agentId);
-      const rows = await db.select({ skill: skills }).from(agentSkills).innerJoin(skills, eq(skills.id, agentSkills.skillId)).where(and(eq(agentSkills.agentId, agentId), eq(skills.companyId, companyId)));
+      const teamId = await teamOfAgent(db, companyId, agentId);
+      const rows = await db.select({ skill: skills }).from(agentSkills).innerJoin(skills, eq(skills.id, agentSkills.skillId)).where(and(eq(agentSkills.agentId, agentId), eq(skills.companyId, companyId), readableBy(teamId)));
       const given = rows.map((entry) => entry.skill).sort((a, b) => a.slug.localeCompare(b.slug));
       // The same walk the prompt makes: an enabled skill's requirements, and theirs, up to ten deep.
-      const all = await db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.enabled, true)));
-      const bySlug = new Map(all.map((row) => [row.slug, row]));
+      const all = await db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.enabled, true), readableBy(teamId)));
+      const bySlug = bySlugFor(all);
       const givenIds = new Set(given.map((row) => row.id));
       const requiredBy = new Map<string, Set<string>>();
       const requiresOf = async (row: SkillRow): Promise<string[]> => {
@@ -575,7 +621,7 @@ export function createSkillService(deps: SkillServiceDeps) {
         };
         await walk(root, 0);
       }
-      const required = all.filter((row) => requiredBy.has(row.id)).sort((a, b) => a.slug.localeCompare(b.slug));
+      const required = [...bySlug.values()].filter((row) => requiredBy.has(row.id)).sort((a, b) => a.slug.localeCompare(b.slug));
       const assembledRequired = await assemble(companyId, required, userId);
       return {
         items: await assemble(companyId, given, userId),
@@ -589,6 +635,7 @@ export function createSkillService(deps: SkillServiceDeps) {
       const row = await loadRow(companyId, skillId);
       const verdict = evaluate(await policyOf(companyId), row);
       if (!verdict.allowed) throw new ConflictError(verdict.reason ?? "Not allowed", { field: "skillId" });
+      await requireTeamAgents(companyId, row, [agentId]);
       await db.insert(agentSkills).values({ agentId, skillId }).onConflictDoNothing();
       return service.forAgentList(companyId, agentId, userId);
     },
@@ -647,7 +694,8 @@ export function createSkillService(deps: SkillServiceDeps) {
      */
     async discover(companyId: string): Promise<CatalogEntry[]> {
       await requireCompany(companyId);
-      const installed = await db.select().from(skills).where(eq(skills.companyId, companyId));
+      // The studio installs organization skills. A team's copy is the team's, and does not count here.
+      const installed = await db.select().from(skills).where(and(eq(skills.companyId, companyId), isNull(skills.teamId)));
       const installedBySlug = new Map(installed.map((row) => [row.slug, row]));
       const currentVersions = await db.select({ id: skillVersions.id, declaredVersion: skillVersions.declaredVersion }).from(skillVersions).where(inArray(skillVersions.id, installed.map((row) => row.currentVersionId).filter((id): id is string => id !== null)));
       const declaredById = new Map(currentVersions.map((row) => [row.id, row.declaredVersion]));
@@ -711,7 +759,7 @@ export function createSkillService(deps: SkillServiceDeps) {
       // Requirements come with it: a skill that needs another and arrives alone is a prompt with a hole.
       for (const required of skill.frontmatter.requires) {
         const dep = sourceId ? (await sourceSkills(await loadSource(companyId, sourceId))).find((candidate) => candidate.slug === required) : catalog().find((candidate) => candidate.slug === required);
-        const [have] = await db.select({ id: skills.id }).from(skills).where(and(eq(skills.companyId, companyId), eq(skills.slug, required))).limit(1);
+        const [have] = await db.select({ id: skills.id }).from(skills).where(and(eq(skills.companyId, companyId), isNull(skills.teamId), eq(skills.slug, required))).limit(1);
         if (dep && !have) await installEntry(companyId, dep, origin, sourceId, actor);
       }
       if (agentIds.length > 0) await service.putAgents(companyId, skillId, agentIds, actor?.kind === "user" ? actor.id : null);
@@ -721,7 +769,7 @@ export function createSkillService(deps: SkillServiceDeps) {
     /** Everything the catalog has, installed and given to nobody yet. The onboarding path's one call. */
     async installCatalog(companyId: string, actor: RequestActor | null): Promise<Skill[]> {
       for (const entry of catalog()) {
-        const [have] = await db.select({ id: skills.id }).from(skills).where(and(eq(skills.companyId, companyId), eq(skills.slug, entry.slug))).limit(1);
+        const [have] = await db.select({ id: skills.id }).from(skills).where(and(eq(skills.companyId, companyId), isNull(skills.teamId), eq(skills.slug, entry.slug))).limit(1);
         if (!have) await installEntry(companyId, entry, "catalog", null, actor);
       }
       return service.list(companyId, actor?.kind === "user" ? actor.id : null);
@@ -733,7 +781,7 @@ export function createSkillService(deps: SkillServiceDeps) {
       if (row.origin === "authored") throw new ConflictError("A skill written here has nothing upstream to update from", { field: "skillId" });
       const upstream = row.sourceId ? (await sourceSkills(await loadSource(companyId, row.sourceId))).find((candidate) => candidate.slug === (row.originRef ?? row.slug)) : catalog().find((candidate) => candidate.slug === (row.originRef ?? row.slug));
       if (!upstream) throw new NotFoundError("The skill this came from is no longer offered", { skillId });
-      await installEntry(companyId, upstream, row.origin as "catalog" | "source", row.sourceId, actor, options);
+      await installEntry(companyId, upstream, row.origin as "catalog" | "source", row.sourceId, actor, { ...options, teamId: row.teamId });
       return service.get(companyId, skillId, actor?.kind === "user" ? actor.id : null);
     },
 
@@ -861,6 +909,7 @@ export function createSkillService(deps: SkillServiceDeps) {
       if (!input) throw new NotFoundError("Test input not found", { inputId });
       const [agent] = await db.select({ id: agents.id }).from(agents).where(and(eq(agents.companyId, companyId), eq(agents.id, agentId))).limit(1);
       if (!agent) throw new NotFoundError("Agent not found", { agentId });
+      await requireTeamAgents(companyId, row, [agentId]);
       await db.insert(agentSkills).values({ agentId, skillId }).onConflictDoNothing();
       const id = newId();
       await db.transaction(async (tx) => {

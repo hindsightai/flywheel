@@ -5,8 +5,9 @@ import { BookOpen, Star } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import type { Skill } from "@hindsight-os/shared";
-import { Badge, Button, Identity, Switch, Toolbar } from "@hindsight-os/ui";
+import { Badge, Button, Identity, SectionLabel, Switch, Toolbar } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
+import { useTeams } from "@/lib/api/teams";
 import { useCatalogPreview, useCreateSkill, useInstallCatalog, useInstallSkill, useInstallUpdate, usePatchSkill, useSkillCatalog, useSkills, useStarSkill } from "@/lib/api/skills";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
@@ -32,6 +33,7 @@ export function SkillsPage({ tab = "installed" }: { tab?: Tab }) {
   const create = useCreateSkill(company.id);
   const [sort, setSort] = useState<Sort>("agents");
   const items = [...(skills.data?.items ?? [])].sort((a, b) => (sort === "agents" ? b.agentCount - a.agentCount : sort === "stars" ? b.starCount - a.starCount : a.slug.localeCompare(b.slug)));
+  const groups = useTeamGroups(company.id, items);
 
   return (
     <PageContainer>
@@ -84,17 +86,47 @@ export function SkillsPage({ tab = "installed" }: { tab?: Tab }) {
               }
             />
           ) : null}
-          <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            {items.map((skill) => (
-              <SkillCard key={skill.id} skill={skill} />
-            ))}
-          </ul>
+          {groups.map((group) => (
+            <section key={group.key} data-testid={`skill-group-${group.key}`} className="flex flex-col gap-3">
+              {group.name ? <SectionLabel count={group.items.length}>{group.name}</SectionLabel> : null}
+              <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                {group.items.map((skill) => (
+                  <SkillCard key={skill.id} skill={skill} />
+                ))}
+              </ul>
+            </section>
+          ))}
         </>
       )}
         </div>
       </SkillsLayout>
     </PageContainer>
   );
+}
+
+/**
+ * The skills by the team that owns them, teams by name, with the organization skills last. Two teams can each have a
+ * skill of one slug, so the team heading tells the copies apart. With no team skill, the page has one group and no
+ * heading.
+ */
+function useTeamGroups(companyId: string, items: readonly Skill[]): { key: string; name: string | null; items: Skill[] }[] {
+  const t = useTranslations("skills");
+  const anyTeam = items.some((skill) => skill.teamId !== null);
+  const teams = useTeams(companyId, { enabled: anyTeam });
+  if (!anyTeam) return items.length > 0 ? [{ key: "organization", name: null, items: [...items] }] : [];
+  const nameOf = new Map((teams.data?.items ?? []).map((team) => [team.id, team.name]));
+  const byTeam = new Map<string, Skill[]>();
+  for (const skill of items) {
+    const key = skill.teamId ?? "organization";
+    byTeam.set(key, [...(byTeam.get(key) ?? []), skill]);
+  }
+  const teamGroups = [...byTeam.entries()]
+    .filter(([key]) => key !== "organization")
+    // The heading waits for the team list. A team id is no name for a person.
+    .map(([key, list]) => ({ key, name: nameOf.get(key) ?? null, items: list }))
+    .sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""));
+  const organization = byTeam.get("organization");
+  return organization ? [...teamGroups, { key: "organization", name: t("organizationGroup"), items: organization }] : teamGroups;
 }
 
 function SkillCard({ skill }: { skill: Skill }) {

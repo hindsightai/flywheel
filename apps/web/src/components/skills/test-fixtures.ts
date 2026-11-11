@@ -5,6 +5,7 @@ export const sourceId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f11";
 
 export const skill = (overrides: Partial<Skill> = {}): Skill => ({
   id: skillId,
+  teamId: null,
   slug: "review-protocol",
   name: "review-protocol",
   description: "How a review is done here.",
@@ -17,6 +18,8 @@ export const skill = (overrides: Partial<Skill> = {}): Skill => ({
   currentVersion: 1,
   declaredVersion: "2",
   agentCount: 25,
+  agentIds: [],
+  lastChange: null,
   starCount: 3,
   starred: false,
   updateAvailable: false,

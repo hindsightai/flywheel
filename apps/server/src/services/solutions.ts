@@ -603,7 +603,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       const entry = deps.skills.entryFor(declared.slug, solution.key);
       if (!entry) throw new NotFoundError(`${solution.identity.name} declares a skill called ${declared.slug}, and nothing ships one`, { field: "skills", slug: declared.slug });
       const holders = declared.roles.flatMap((role) => agentsOfRole.get(role) ?? []);
-      skillIds.push(await deps.skills.installForAgentsWithin(tx, companyId, entry, holders, actor));
+      skillIds.push(await deps.skills.installForAgentsWithin(tx, companyId, teamId, entry, holders, actor));
     }
 
     const pipeline = await deps.pipelines.createPipelineWithin(
@@ -877,11 +877,15 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     const solution = findSolution(prepared.solutionKey);
     const role = solution?.roles.find((candidate) => candidate.key === prepared.roleKey);
     if (!solution || !role) return;
+    // The hire takes the copies of its team. An agent with no team takes no catalog skill.
+    const [hired] = await tx.select({ teamId: agentRows.teamId }).from(agentRows).where(and(eq(agentRows.companyId, companyId), eq(agentRows.id, agentId))).limit(1);
+    const teamId = hired?.teamId ?? null;
     for (const declared of solution.skills) {
+      if (!teamId) break;
       if (!declared.roles.includes(role.key)) continue;
       const entry = deps.skills.entryFor(declared.slug, solution.key);
       if (!entry) throw new NotFoundError(`${solution.identity.name} declares a skill called ${declared.slug}, and nothing ships one`, { field: "skills", slug: declared.slug });
-      await deps.skills.installForAgentsWithin(tx, companyId, entry, [agentId], null);
+      await deps.skills.installForAgentsWithin(tx, companyId, teamId, entry, [agentId], null);
     }
     // The stages of the role that nobody owns yet. A stage the person or the lead gave to somebody stays theirs.
     const steps = solution.steps.filter((step) => step.ownerRole === role.key).map((step) => step.key);

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { Clock, Coins, Layers, ListChecks, ScrollText, Settings2, Trash2, Wrench, Workflow } from "lucide-react";
+import { BookOpen, Clock, Coins, Layers, ListChecks, ScrollText, Settings2, Trash2, Wrench, Workflow } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { SubNav } from "@hindsight-os/ui";
 import type { Agent } from "@hindsight-os/shared";
@@ -21,7 +21,7 @@ import { TeamDelivery } from "@/components/teams/team-delivery";
 import { TeamName } from "@/components/teams/team-name";
 import { TeamPlans } from "@/components/teams/team-plans";
 import { TeamRules, useWaitingRuleCount } from "@/components/teams/team-rules";
-import { TeamFunctions, TeamLead, TeamRoutines, TeamSpend, TeamTools } from "@/components/teams/team-settings-sections";
+import { TeamFunctions, TeamLead, TeamRoutines, TeamSkills, TeamSpend, TeamTools } from "@/components/teams/team-settings-sections";
 import { TEAM_SETTINGS_PAGES, type TeamSettingsPage } from "@/components/teams/team-settings-pages";
 
 const ICONS: Record<TeamSettingsPage, typeof Settings2> = {
@@ -30,6 +30,7 @@ const ICONS: Record<TeamSettingsPage, typeof Settings2> = {
   rules: ListChecks,
   plans: ScrollText,
   routines: Clock,
+  skills: BookOpen,
   tools: Wrench,
   spend: Coins,
   delete: Trash2,
@@ -158,6 +159,8 @@ function SettingsBody({ section, team }: { section: TeamSettingsPage; team: NonN
       const teamRoutines = (routines.data?.items ?? []).filter((routine) => routine.businessFunctionId !== null && functionIds.has(routine.businessFunctionId));
       return <TeamRoutines routines={teamRoutines} late={lateRoutinesOf(teamRoutines, team.functions).length} />;
     }
+    case "skills":
+      return <TeamSkills team={team.team} />;
     case "tools":
       return (
         <section className="flex flex-col gap-4">

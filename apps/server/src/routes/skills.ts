@@ -59,7 +59,7 @@ const AgentParam = z.object({ companyId: z.uuid(), id: z.uuid() });
 const AgentSkillParam = z.object({ companyId: z.uuid(), id: z.uuid(), skillId: z.uuid() });
 
 const r = {
-  list: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/skills", tags, summary: "The company's skills, each with how many agents have it", request: { params: CompanyIdParam }, responses: { 200: json("Skills", SkillList), 404: notFound } }),
+  list: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/skills", tags, summary: "The organization's skills, or the skills of one team, each with the agents that have it", request: { params: CompanyIdParam, query: z.object({ teamId: z.uuid().optional() }) }, responses: { 200: json("Skills", SkillList), 404: notFound } }),
   create: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/skills", tags, summary: "Write a skill: its files, one of which is SKILL.md", request: { params: CompanyIdParam, ...body(SkillWrite) }, responses: { 201: json("Skill", SkillDetail), 400: invalid, 404: notFound, 409: conflict } }),
   audit: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/skills/audit", tags, summary: "Who has what: every skill and the agents it is given to", request: { params: CompanyIdParam }, responses: { 200: json("Audit", SkillAudit), 404: notFound } }),
   discover: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/skills/catalog", tags, summary: "What could be installed, from the shipped catalog and every source, marked installed or behind", request: { params: CompanyIdParam }, responses: { 200: json("Catalog", CatalogList), 404: notFound } }),
@@ -120,7 +120,7 @@ export function skillRoutes(deps: SkillRouteDeps) {
     return p.kind === "user" ? p.user.id : null;
   };
 
-  app.openapi(r.list, async (c) => c.json({ items: await skills.list(c.req.valid("param").companyId, await reader(c)) }, 200));
+  app.openapi(r.list, async (c) => c.json({ items: await skills.list(c.req.valid("param").companyId, await reader(c), { teamId: c.req.valid("query").teamId }) }, 200));
   app.openapi(r.create, async (c) => c.json(await skills.create(c.req.valid("param").companyId, c.req.valid("json"), await deps.currentActor(c)), 201));
   app.openapi(r.audit, async (c) => c.json({ items: await skills.audit(c.req.valid("param").companyId) }, 200));
   app.openapi(r.discover, async (c) => c.json({ items: await skills.discover(c.req.valid("param").companyId) }, 200));

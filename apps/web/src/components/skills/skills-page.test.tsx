@@ -136,4 +136,25 @@ describe("SkillsPage", () => {
       expect(within(await screen.findByTestId("catalog-channel-playbook")).getByText("Team skills")).toBeInTheDocument();
     });
   });
+
+  /** Each team owns its skills. Two teams can each have a skill of one slug, so the page groups them by team. */
+  it("groups the skills by team, with the organization skills last", async () => {
+    const video = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f01";
+    const marketing = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f02";
+    const at = "2026-10-22T00:00:00.000Z";
+    const team = (id: string, name: string, slug: string) => ({ id, companyId: ids.company, name, slug, leadAgentId: null, leadAgentName: null, agentIds: [], createdAt: at, updatedAt: at });
+    const items = [
+      skill({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f31", teamId: video, slug: "script-craft" }),
+      skill({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f32", teamId: marketing, slug: "script-craft" }),
+      skill({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f33", teamId: null, slug: "review-protocol" }),
+    ];
+    mockFetch(routes(items, [entry()], [{ path: `${base}/teams`, body: { items: [team(video, "Video Production", "video-production"), team(marketing, "Marketing", "marketing")] } }]));
+    renderWithProviders(<SkillsPage />, { company: company() });
+    const groups = await screen.findAllByTestId(/^skill-group-/);
+    await waitFor(() => expect(screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual(["Marketing", "Video Production", "Organization skills"]));
+    expect(groups).toHaveLength(3);
+    expect(within(screen.getByTestId(`skill-group-${video}`)).getByText("script-craft")).toBeInTheDocument();
+    expect(within(screen.getByTestId(`skill-group-${marketing}`)).getByText("script-craft")).toBeInTheDocument();
+    expect(within(screen.getByTestId("skill-group-organization")).getByText("review-protocol")).toBeInTheDocument();
+  });
 });

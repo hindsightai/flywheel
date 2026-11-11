@@ -8,6 +8,7 @@ export const TEAM_SETTINGS_PAGES = [
   "rules",
   "plans",
   "routines",
+  "skills",
   "tools",
   "spend",
   "delete",

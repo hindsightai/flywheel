@@ -6,7 +6,8 @@ import { queryKeys } from "@/lib/api/keys";
 import { agent, api, company, ids, me } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
-import { businessFunction, functionIds, routine, team, teamRoutes } from "@/components/teams/test-fixtures";
+import { skill } from "@/components/skills/test-fixtures";
+import { businessFunction, functionIds, routine, team, teamIds, teamRoutes } from "@/components/teams/test-fixtures";
 import { TeamSettings } from "./team-settings";
 import type { TeamSettingsPage } from "./team-settings-pages";
 
@@ -26,8 +27,8 @@ describe("TeamSettings", () => {
     expect(screen.queryByTestId("delete-section")).toBeNull();
     const menu = screen.getByRole("navigation", { name: "Settings sections" });
     const links = within(menu).getAllByRole("link");
-    expect(links.map((link) => link.textContent)).toEqual(["General", "Business functions", "Rules", "Plans", "Routines", "Tools and delivery", "Spend", "Delete"]);
-    expect(links.map((link) => link.getAttribute("href"))).toEqual(["general", "functions", "rules", "plans", "routines", "tools", "spend", "delete"].map((page) => `/c/acme/teams/video-production/settings/${page}`));
+    expect(links.map((link) => link.textContent)).toEqual(["General", "Business functions", "Rules", "Plans", "Routines", "Skills", "Tools and delivery", "Spend", "Delete"]);
+    expect(links.map((link) => link.getAttribute("href"))).toEqual(["general", "functions", "rules", "plans", "routines", "skills", "tools", "spend", "delete"].map((page) => `/c/acme/teams/video-production/settings/${page}`));
     expect(within(menu).getByRole("link", { current: "page" })).toHaveTextContent("Routines");
     // One h1, the team's name. The crumbs say which settings page this is.
     const header = screen.getByTestId("page-header");
@@ -173,3 +174,47 @@ describe("TeamSettings", () => {
     await waitFor(() => expect(client.getQueryData<{ items: unknown[] }>(queryKeys.teams(ids.company))?.items).toEqual([]));
   });
 });
+
+describe("TeamSettings skills", () => {
+  const writer = agent({ id: ids.writer, name: "Wren Ito" });
+  const lead = agent({ id: ids.cmo, name: "Casey Morgan" });
+  const ours = skill({
+    id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f21",
+    teamId: teamIds.video,
+    slug: "script-craft",
+    currentVersion: 3,
+    agentIds: [ids.cmo, ids.writer],
+    agentCount: 2,
+    lastChange: { author: { kind: "agent", id: ids.writer }, summary: "Hooks under five seconds kept more viewers", at: "2026-11-10T00:00:00.000Z" },
+  });
+  const theirs = skill({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f22", teamId: teamIds.marketing, slug: "other-team-skill" });
+  const renderSkills = () => {
+    const calls = mockFetch([
+      { path: api("/me"), body: me() },
+      { path: api(`/companies/${ids.company}/routines`), body: { items: [] } },
+      // The server answers the skills of the team asked for. The other team's skill is here to prove the screen asks.
+      { path: api(`/companies/${ids.company}/skills?teamId=${teamIds.video}`), body: { items: [ours] } },
+      { path: api(`/companies/${ids.company}/skills`), body: { items: [ours, theirs] } },
+      ...teamRoutes({ teams: [team({ agentIds: [ids.cmo, ids.writer], leadAgentId: ids.cmo })], agents: [lead, writer] }),
+    ]);
+    renderWithProviders(<TeamSettings teamSlug="video-production" section="skills" />, { company: company() });
+    return calls;
+  };
+
+  it("lists only the skills of the team", async () => {
+    renderSkills();
+    const list = await screen.findByTestId("team-skills");
+    expect(await within(list).findByText("script-craft")).toBeInTheDocument();
+    expect(within(list).queryByText("other-team-skill")).toBeNull();
+  });
+
+  it("shows the version, the agents that have each skill, and who changed it last with the reason", async () => {
+    renderSkills();
+    const row = await screen.findByTestId(`team-skill-${ours.id}`);
+    expect(within(row).getByRole("link", { name: "script-craft" })).toHaveAttribute("href", `/c/acme/skills/studio/${ours.id}`);
+    expect(within(row).getByText("Version 3")).toBeInTheDocument();
+    await waitFor(() => expect(within(row).getByTestId("team-skill-agents")).toHaveTextContent("Casey Morgan, Wren Ito"));
+    expect(within(row).getByTestId("team-skill-change")).toHaveTextContent("Wren Ito: Hooks under five seconds kept more viewers");
+  });
+});
+
