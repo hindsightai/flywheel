@@ -41,9 +41,41 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm lint:tokens
-      - run: pnpm test
+      - run: pnpm -r --if-present --filter '!@hindsight-os/server' test
       - run: pnpm test:scripts
       - run: pnpm build
+
+  # The server tests, in four parts at the same time. Each part has its own Postgres. The whole suite took 11 minutes
+  # on one runner.
+  server-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: hos
+          POSTGRES_PASSWORD: hos
+          POSTGRES_DB: hindsight_os
+        ports: ["5440:5432"]
+        options: >-
+          --health-cmd "pg_isready -U hos -d hindsight_os"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      HOS_DATABASE_URL: postgresql://hos:hos@localhost:5440/hindsight_os
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @hindsight-os/server exec vitest run --shard=${{ matrix.shard }}/4
 
   install:
     # The install a stranger would do: `npm pack` the published package, install that tarball into an empty

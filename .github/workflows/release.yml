@@ -28,22 +28,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  check:
+  # The version, and the checks of it. Every other job starts from it, so the tests, the install and the images run
+  # at the same time. Only the publish waits for all of them.
+  version:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    services:
-      postgres:
-        image: pgvector/pgvector:pg16
-        env:
-          POSTGRES_USER: hos
-          POSTGRES_PASSWORD: hos
-          POSTGRES_DB: hindsight_os
-        ports: ["5440:5432"]
-        options: >-
-          --health-cmd "pg_isready -U hos -d hindsight_os"
-          --health-interval 2s --health-timeout 3s --health-retries 30
-    env:
-      HOS_DATABASE_URL: postgresql://hos:hos@localhost:5440/hindsight_os
+    timeout-minutes: 5
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -72,6 +61,27 @@ jobs:
           fi
           node -e 'const n = require("./packages/cli/package.json").releaseNotes; if (!Array.isArray(n) || n.length === 0) { console.error("packages/cli/package.json has no releaseNotes. Make the release with scripts/release.mjs."); process.exit(1); }'
           echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  # Every check but the server tests. The server tests run in server-tests, in four parts at the same time.
+  check:
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: hos
+          POSTGRES_PASSWORD: hos
+          POSTGRES_DB: hindsight_os
+        ports: ["5440:5432"]
+        options: >-
+          --health-cmd "pg_isready -U hos -d hindsight_os"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      HOS_DATABASE_URL: postgresql://hos:hos@localhost:5440/hindsight_os
+    steps:
+      - uses: actions/checkout@v4
       # pnpm version comes from package.json#packageManager; passing `version` here would conflict with it.
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
@@ -83,15 +93,48 @@ jobs:
       - run: pnpm lint
       - run: pnpm lint:tokens
       - run: pnpm lint:words
-      - run: pnpm test
+      - run: pnpm -r --if-present --filter '!@hindsight-os/server' test
       - run: pnpm test:scripts
       - run: pnpm build
+
+  # The server tests, in four parts at the same time. Each part has its own Postgres. The whole suite took 11 minutes
+  # on one runner.
+  server-tests:
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: hos
+          POSTGRES_PASSWORD: hos
+          POSTGRES_DB: hindsight_os
+        ports: ["5440:5432"]
+        options: >-
+          --health-cmd "pg_isready -U hos -d hindsight_os"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      HOS_DATABASE_URL: postgresql://hos:hos@localhost:5440/hindsight_os
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @hindsight-os/server exec vitest run --shard=${{ matrix.shard }}/4
 
   install:
     # The install a person does: `npm pack` the package, install the tarball into an empty directory, and drive it to a
     # first completed run. `--upgrade` then updates this tarball to two tarballs built from it, with higher versions,
     # and rolls back. The publish job publishes this same tarball.
-    needs: check
+    needs: version
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -132,15 +175,16 @@ jobs:
           retention-days: 7
 
   image:
-    # The images go first. A published package then always has its browser image.
-    needs: [check, install]
+    # The images go before the publish. A published package then always has its browser image. A build whose tests
+    # fail leaves images with a version that no package has, and nothing reads them.
+    needs: version
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
       contents: read
       packages: write
     env:
-      VERSION: ${{ needs.check.outputs.version }}
+      VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3
@@ -173,14 +217,14 @@ jobs:
           cache-to: type=gha,mode=max
 
   publish:
-    needs: [check, install, image]
+    needs: [version, check, server-tests, install, image]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
       packages: write
     env:
-      VERSION: ${{ needs.check.outputs.version }}
+      VERSION: ${{ needs.version.outputs.version }}
     steps:
       # The checkout gives `.nvmrc` only. Nothing is built again.
       - uses: actions/checkout@v4
