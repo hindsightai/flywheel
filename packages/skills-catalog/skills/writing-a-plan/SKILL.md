@@ -111,7 +111,7 @@ Each work product goes to a place where people read it. Name that place for each
 6. For each home that is handed over, call `suggest_connection` with its kind. Say what the tool would change. Then go on without it.
 7. A home can be a repository, when your plan task lists the kind `code` for it. A person picks the repository. Do not pick one, and do not wait for the pick. Until the person picks it, treat that home as any other.
 
-Do not wait for a home to connect. File the first task of each process when the person accepts the plan. When a tool of the kind connects later, deliver there from the next piece on.
+Do not wait for a home to connect. File the first task of each process that needs no other result when the person accepts the plan. When a tool of the kind connects later, deliver there from the next piece on.
 
 ## 8. Propose the rules
 
