@@ -14,6 +14,7 @@ import { readingEvidenceSince } from "../repos/tool-invocations";
 import { findWorkProduct } from "../repos/work-products";
 import { choiceFieldsOf } from "./deliverable-fields";
 import { provingNames } from "./reading-evidence";
+import { defineKpiWithin, kpiOf } from "./kpis";
 import { requireLeadWhenAgent } from "./team-lead";
 import type { ConnectTasksService } from "./connect-tasks";
 import type { MemoryService } from "./memory";
@@ -431,12 +432,21 @@ export function createFactService(deps: FactServiceDeps) {
       return written;
     },
 
-    /** Part 6, Task 6.2: a person, or the lead of the function's team with a reason. */
+    /**
+     * Part 6, Task 6.2: a person, or the lead of the function's team with a reason.
+     *
+     * The measure gets its KPI in the same transaction, as an install gives it. So the lead can set a target on it.
+     */
     async define(companyId: string, functionId: string, input: MeasureDefine, actor: RequestActor | null = null): Promise<Measure> {
       await requireCompany(companyId);
       if (!(await findFunction(db, companyId, functionId))) throw new NotFoundError("Business function not found", { companyId, businessFunctionId: functionId });
       await requireLeadWhenAgent(db, companyId, functionId, actor, input.reason);
-      return db.transaction((tx) => defineWithin(tx, companyId, functionId, input, actor));
+      return db.transaction(async (tx) => {
+        const measure = await defineWithin(tx, companyId, functionId, input, actor);
+        const position = (await repo.listKpis(tx, companyId, functionId)).length;
+        await defineKpiWithin(tx, companyId, functionId, kpiOf(measure, position));
+        return measure;
+      });
     },
 
     async listMeasures(companyId: string, functionId: string): Promise<Measure[]> {

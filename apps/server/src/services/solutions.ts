@@ -23,7 +23,6 @@ import {
   type AgentHarness,
   type AgentRole,
   type DeliverableTypeCreate,
-  type KpiDefine,
   type Measure,
   type MeasureDefine,
   measureKeyOf,
@@ -59,6 +58,7 @@ import type { OrganizationBanks } from "../slots/banks";
 import type { TeamService } from "./company-teams";
 import type { DocumentService } from "./documents";
 import type { FactService } from "./facts";
+import { kpiOf } from "./kpis";
 import type { KpiService } from "./kpis";
 import type { InteractionService } from "./interactions";
 import type { PipelineService } from "./pipelines";
@@ -278,29 +278,7 @@ export function readingInstruction(instruction: string, functionId: string, meas
   ].join("\n");
 }
 
-/**
- * The KPI that reads one measure.
- *
- * `latest` over thirty days. A reading is the newest number somebody read, and the tile shows the time beside
- * it, so the reader judges for themselves how old it is. The window drops a reading too old to mean anything;
- * it is not a rule about how fresh a number has to be before it may appear.
- */
-export function kpiOf(measure: { id: string; key: string; name: string }, position: number): KpiDefine {
-  return {
-    key: measure.key,
-    name: measure.name,
-    measureId: measure.id,
-    windowDays: 30,
-    combine: "latest",
-    ratioDenominatorMeasureId: null,
-    dependsOn: [],
-    target: null,
-    baseline: null,
-    baselineAt: null,
-    targetBy: null,
-    position,
-  };
-}
+export { kpiOf } from "./kpis";
 
 /** The slug a function gets, derived from the name the person gave. The solution's own key is the fallback. */
 export function slugFor(name: string, fallback: string): string {

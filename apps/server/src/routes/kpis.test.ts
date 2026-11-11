@@ -1,4 +1,4 @@
-import { KpiDefine, MeasureDefine } from "@hindsight-os/shared";
+import { MeasureDefine } from "@hindsight-os/shared";
 import { eq } from "drizzle-orm";
 import { measures } from "@hindsight-os/db";
 import { asAgent, createBusinessFunction, createTask, createCompany, createTeam, hireAgent, UNKNOWN_ID } from "../test/fixtures";
@@ -22,8 +22,8 @@ beforeEach(async () => {
     functionId,
     MeasureDefine.parse({ key: "video-views", name: "Video views", source: "browser", from: "YouTube Studio", origin: "https://studio.youtube.com", readAtClock: "07:00" }),
   );
+  // Declaring the measure makes its KPI: latest over thirty days.
   measureId = measure.id;
-  await ctx.services.kpis.define(companyId, functionId, KpiDefine.parse({ key: "video-views", name: "Video views", measureId, windowDays: 30 }));
 });
 afterAll(() => ctx.close());
 
@@ -123,10 +123,27 @@ describe("the lead of a team declares a measure", () => {
   });
 });
 
+describe("a team from nothing declares a number and sets its target", () => {
+  it("declares a measure, which makes its KPI, then records a reading and sets the target", async () => {
+    const { made, leadId, lead } = await aTeamFromNothing(ctx, companyId);
+    const fn = made.businessFunctionId;
+    const declared = await ctx.request("POST", `/api/v1/companies/${companyId}/business-functions/${fn}/measures`, { key: "clicks-from-search", name: "Clicks from search", source: "agent", from: "An agent of the team", reason: "The plan reads clicks." }, lead);
+    expect(declared.status).toBe(201);
+    const measure = await declared.json();
+    const tiles = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/business-functions/${fn}/kpis`)).json()) as { items: Array<Record<string, unknown>> };
+    expect(tiles.items).toHaveLength(1);
+    expect(tiles.items[0]).toMatchObject({ measureKey: "clicks-from-search", kpi: { name: "Clicks from search", windowDays: 30, combine: "latest", target: null, position: 0 } });
+    await ctx.services.facts.record(companyId, { measureId: measure.id, taskId: null, value: 631, dimensions: {}, sampleSize: null, readAt: new Date(Date.now() - 86_400_000).toISOString() }, { kind: "agent", id: leadId }, "agent");
+    const set = await ctx.request("POST", "/api/v1/agents/me/kpi-targets", { businessFunctionId: fn, measureKey: "clicks-from-search", target: 1000, targetBy: "2027-02-01", reason: "Up from 631 a week" }, lead);
+    expect(set.status).toBe(200);
+    expect((await set.json()).kpi).toMatchObject({ key: "clicks-from-search", target: 1000, baseline: 631 });
+  });
+});
+
 describe("POST /api/v1/agents/me/kpi-targets", () => {
   const setTarget = (body: Record<string, unknown>, headers: Record<string, string>) => ctx.request("POST", "/api/v1/agents/me/kpi-targets", body, headers);
 
-  /** A team from nothing with one number, "clicks-from-search", and a reading of it on a given day. */
+  /** A team from nothing with one number, "clicks-from-search", its KPI, and a reading of it on a given day. */
   async function withClicks(read: { value: number; readAt: string; taskId?: string } | null, timezone = "UTC") {
     const team = await aTeamFromNothing(ctx, companyId);
     const measure = await ctx.services.facts.define(
@@ -134,7 +151,6 @@ describe("POST /api/v1/agents/me/kpi-targets", () => {
       team.made.businessFunctionId,
       MeasureDefine.parse({ key: "clicks-from-search", name: "Clicks from search", source: "agent", from: "An agent of the team", timezone }),
     );
-    await ctx.services.kpis.define(companyId, team.made.businessFunctionId, KpiDefine.parse({ key: "clicks-from-search", name: "Clicks from search", measureId: measure.id, windowDays: 7 }));
     if (read) await ctx.services.facts.record(companyId, { measureId: measure.id, taskId: read.taskId ?? null, value: read.value, dimensions: {}, sampleSize: null, readAt: read.readAt }, { kind: "agent", id: team.leadId }, "agent");
     return { ...team, measureId: measure.id };
   }

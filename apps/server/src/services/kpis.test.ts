@@ -22,9 +22,13 @@ afterAll(() => ctx.close());
 
 const DAY_MS = 86_400_000;
 
-/** Through the shapes the route parses, so a test gets the defaults a request would get. */
+/**
+ * Through the shapes the route parses, so a test gets the defaults a request would get.
+ *
+ * The measure has no KPI yet, so each test defines the KPI it reads.
+ */
 const measure = (over: Partial<MeasureDefineInput> = {}) =>
-  ctx.services.facts.define(companyId, functionId, MeasureDefine.parse({ key: "video-views", name: "Video views", source: "browser", from: "YouTube Studio", origin: "https://studio.youtube.com", readAtClock: "07:00", ...over }));
+  ctx.db.transaction((tx) => ctx.services.facts.defineWithin(tx, companyId, functionId, MeasureDefine.parse({ key: "video-views", name: "Video views", source: "browser", from: "YouTube Studio", origin: "https://studio.youtube.com", readAtClock: "07:00", ...over })));
 
 const kpi = (over: Partial<KpiDefineInput> & { measureId: string }) =>
   ctx.services.kpis.define(companyId, functionId, KpiDefine.parse({ key: "video-views", name: "Video views", windowDays: 7, ...over }));

@@ -48,6 +48,65 @@ export function combineValues(combine: Kpi["combine"], values: number[], denomin
 }
 
 /**
+ * The KPI that reads one measure.
+ *
+ * `latest` over thirty days. A reading is the newest number somebody read, and the tile shows the time beside
+ * it, so the reader judges for themselves how old it is. The window drops a reading too old to mean anything;
+ * it is not a rule about how fresh a number has to be before it may appear.
+ */
+export function kpiOf(measure: { id: string; key: string; name: string }, position: number): KpiDefine {
+  return {
+    key: measure.key,
+    name: measure.name,
+    measureId: measure.id,
+    windowDays: 30,
+    combine: "latest",
+    ratioDenominatorMeasureId: null,
+    dependsOn: [],
+    target: null,
+    baseline: null,
+    baselineAt: null,
+    targetBy: null,
+    position,
+  };
+}
+
+/** One KPI, from one measure. A ratio needs the measure it divides by, and both must be in this company. */
+export async function defineKpiWithin(tx: Executor, companyId: string, functionId: string, input: KpiDefine): Promise<Kpi> {
+  const measure = await repo.findMeasure(tx, companyId, input.measureId);
+  if (!measure) throw new NotFoundError("Measure not found in this company", { field: "measureId", measureId: input.measureId });
+  if (input.combine === "ratio" && !input.ratioDenominatorMeasureId) {
+    throw new ValidationError("A ratio names the measure it divides by", { field: "ratioDenominatorMeasureId" });
+  }
+  if (input.ratioDenominatorMeasureId && !(await repo.findMeasure(tx, companyId, input.ratioDenominatorMeasureId))) {
+    throw new NotFoundError("Measure not found in this company", { field: "ratioDenominatorMeasureId", measureId: input.ratioDenominatorMeasureId });
+  }
+  try {
+    const row = await repo.insertKpi(tx, {
+      id: newId(),
+      companyId,
+      businessFunctionId: functionId,
+      key: input.key,
+      name: input.name,
+      measureId: measure.id,
+      windowDays: input.windowDays,
+      combine: input.combine,
+      ratioDenominatorMeasureId: input.ratioDenominatorMeasureId,
+      dependsOn: input.dependsOn,
+      target: input.target === null ? null : String(input.target),
+      baseline: input.baseline === null ? null : String(input.baseline),
+      baselineAt: input.baselineAt,
+      targetBy: input.targetBy,
+      position: input.position,
+    });
+    return repo.toKpi(row);
+  } catch (err) {
+    if (isUniqueViolation(err)) throw new ConflictError(`This function already has a number called ${input.key}`, { field: "key" });
+    throw err;
+  }
+}
+
+/**
  * Reading a KPI.
  *
  * Every tile says when the number was read, so the evaluation carries the newest fact's time beside its value.
@@ -64,41 +123,6 @@ export function createKpiService(deps: KpiServiceDeps) {
 
   async function requireCompany(companyId: string): Promise<void> {
     if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
-  }
-
-  /** One KPI, from one measure. A ratio needs the measure it divides by, and both must be in this company. */
-  async function defineWithin(tx: Executor, companyId: string, functionId: string, input: KpiDefine): Promise<Kpi> {
-    const measure = await repo.findMeasure(tx, companyId, input.measureId);
-    if (!measure) throw new NotFoundError("Measure not found in this company", { field: "measureId", measureId: input.measureId });
-    if (input.combine === "ratio" && !input.ratioDenominatorMeasureId) {
-      throw new ValidationError("A ratio names the measure it divides by", { field: "ratioDenominatorMeasureId" });
-    }
-    if (input.ratioDenominatorMeasureId && !(await repo.findMeasure(tx, companyId, input.ratioDenominatorMeasureId))) {
-      throw new NotFoundError("Measure not found in this company", { field: "ratioDenominatorMeasureId", measureId: input.ratioDenominatorMeasureId });
-    }
-    try {
-      const row = await repo.insertKpi(tx, {
-        id: newId(),
-        companyId,
-        businessFunctionId: functionId,
-        key: input.key,
-        name: input.name,
-        measureId: measure.id,
-        windowDays: input.windowDays,
-        combine: input.combine,
-        ratioDenominatorMeasureId: input.ratioDenominatorMeasureId,
-        dependsOn: input.dependsOn,
-        target: input.target === null ? null : String(input.target),
-        baseline: input.baseline === null ? null : String(input.baseline),
-        baselineAt: input.baselineAt,
-        targetBy: input.targetBy,
-        position: input.position,
-      });
-      return repo.toKpi(row);
-    } catch (err) {
-      if (isUniqueViolation(err)) throw new ConflictError(`This function already has a number called ${input.key}`, { field: "key" });
-      throw err;
-    }
   }
 
   /**
@@ -139,11 +163,11 @@ export function createKpiService(deps: KpiServiceDeps) {
   }
 
   return {
-    defineWithin,
+    defineWithin: defineKpiWithin,
 
     async define(companyId: string, functionId: string, input: KpiDefine): Promise<Kpi> {
       await requireCompany(companyId);
-      const kpi = await db.transaction((tx) => defineWithin(tx, companyId, functionId, input));
+      const kpi = await db.transaction((tx) => defineKpiWithin(tx, companyId, functionId, input));
       log.info("kpi defined", { companyId, businessFunctionId: functionId, kpiId: kpi.id, key: kpi.key });
       return kpi;
     },
