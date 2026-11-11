@@ -23,7 +23,7 @@ export interface ExperimentServiceDeps {
 const DAY_MS = 24 * 60 * 60 * 1000;
 const dayOf = (at: Date): string => at.toISOString().slice(0, 10);
 
-export const DOES_NOT_TEST = "This function does not test. The person turns testing on in the plan.";
+export const DOES_NOT_TEST = "This function does not test. The person turns testing on in the function's settings.";
 export const NOT_A_CHOICE = "Name a choice field of the deliverable type.";
 
 /**
@@ -146,6 +146,9 @@ export function createExperimentService(deps: ExperimentServiceDeps) {
       const found = await repo.findExperiment(db, companyId, id);
       if (!found) throw new NotFoundError("Test not found", { companyId, experimentId: id });
       await requireWorksFor(companyId, agentId, found.businessFunctionId);
+      // Testing off is one rule: no test starts, no review opens, and no test is decided.
+      const fn = await findFunction(db, companyId, found.businessFunctionId);
+      if (!fn?.hasArms) throw new ValidationError(DOES_NOT_TEST, { field: "businessFunctionId", code: "testing_off" });
       if (input.decision === "extended") {
         if (!input.reviewOn) throw new ValidationError("An extension needs a new review day.", { field: "reviewOn" });
         if (input.reviewOn <= dayOf(now())) throw new ValidationError("Choose a review day after today.", { field: "reviewOn" });
@@ -176,7 +179,7 @@ export function createExperimentService(deps: ExperimentServiceDeps) {
      *
      * "Today" is the UTC day, as in `start` and `list`. A test has no time zone of its own. A test is due when its
      * review day is today or earlier and it has no open review task. A stored task that is done or cancelled does
-     * not count as open. Each test runs in its own transaction on the locked row, so two sweeps open one task and one
+     * not count as open. A function with testing off is skipped. Each test runs in its own transaction on the locked row, so two sweeps open one task and one
      * failure leaves the other tests alone. The task goes to the lead of the function and wakes it.
      */
     async openDueReviews(at: Date): Promise<number> {
@@ -184,6 +187,8 @@ export function createExperimentService(deps: ExperimentServiceDeps) {
       let opened = 0;
       for (const due of await repo.listDueRunning(db, today)) {
         try {
+          // A function with testing off gets no review task. Its tests wait until the person turns testing on.
+          if (!(await findFunction(db, due.companyId, due.businessFunctionId))?.hasArms) continue;
           const lead = await leadOfFunction(db, due.companyId, due.businessFunctionId);
           if (!lead) {
             log.warn("no review task: the function has no lead", { companyId: due.companyId, experimentId: due.id, businessFunctionId: due.businessFunctionId });
