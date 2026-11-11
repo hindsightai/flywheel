@@ -76,11 +76,14 @@ export function foldRuntimeLines(entries: readonly Entry[]): (Entry | { runtime:
   return out;
 }
 
-/** When a thread item happened. An interaction is timed by the moment the agent asked. */
+/**
+ * When a thread item happened. A decided request is timed by the decision: the card shows the person's answer, and it
+ * goes where the person gave it. A request with no decision yet is timed by the moment the agent asked.
+ */
 function threadItemAt(item: ThreadItem): string {
   if (item.type === "comment") return item.comment.createdAt;
   if (item.type === "activity") return item.activity.createdAt;
-  return item.interaction.createdAt;
+  return item.interaction.resolvedAt ?? item.interaction.createdAt;
 }
 
 /**
