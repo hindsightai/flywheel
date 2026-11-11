@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { DetectedHarnessKind } from "@hindsight-os/shared";
-import { HINDSIGHT_CLOUD_URL, hindsightUrl, readEnvFile, type HindsightLlmProvider } from "../config";
+import { HINDSIGHT_CLOUD_URL, hindsightUrl, isManaged, readEnvFile, type HindsightLlmProvider } from "../config";
 import { memoryDataDir } from "../instance-backup";
 import { SIGN_IN, startCommand } from "./shared";
 import type { Check, CheckResult, CheckState } from "./types";
@@ -45,7 +45,7 @@ async function memoryModel(ctx: Parameters<Check>[0], state: CheckState): Promis
 function memoryData(ctx: Parameters<Check>[0], state: CheckState): CheckResult[] {
   const config = state.config;
   const userHome = ctx.env.HOME;
-  if (!config || config.hindsight.mode !== "managed" || config.hindsight.runner === "docker" || !userHome) return [];
+  if (!config || !isManaged(config) || config.hindsight.runner === "docker" || !userHome) return [];
   const dir = memoryDataDir(config, userHome);
   if (existsSync(join(dir, "data"))) return [{ name: "Memory data", status: "pass", message: `Kept in ${dir}` }];
   return [{ name: "Memory data", status: "warn", message: `There is no memory data in ${dir}`, fix: "Start Hindsight OS once. The memory service makes the directory on its first start. Until then, `update` backs up no memory data" }];

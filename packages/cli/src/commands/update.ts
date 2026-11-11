@@ -95,10 +95,12 @@ export function memoryVersion(value: string): string {
  * hand stays. A config with no image follows the release, so it moves.
  */
 export function moveMemoryService(config: InstanceConfig, from: MemoryRelease, to: MemoryRelease | null): { config: InstanceConfig; lines: string[] } {
-  if (!to) return { config, lines: [] };
+  const memory = config.hindsight;
+  // A memory service on another computer, or a simulated one, has no package or image of this release.
+  if (!to || memory.mode !== "managed") return { config, lines: [] };
   const lines: string[] = [];
   const say = (line: string) => void (lines.includes(line) || lines.push(line));
-  const kept = config.hindsight.keptFromRelease;
+  const kept = memory.keptFromRelease;
   const move = (now: string | undefined, release: string, next: string, keptValue: string | undefined): string | undefined => {
     // A kept value is the value of a release, and moves as one.
     const old = keptValue !== undefined && now === keptValue ? keptValue : release;
@@ -110,11 +112,11 @@ export function moveMemoryService(config: InstanceConfig, from: MemoryRelease, t
     if (now !== next) say(`You set the memory service to ${now} by hand, so it stays. This release uses ${next}.`);
     return now;
   };
-  const pkg = move(config.hindsight.package, from.memoryPackage, to.memoryPackage, kept?.package)!;
-  const image = move(config.hindsight.image, from.memoryImage, to.memoryImage, kept?.image);
+  const pkg = move(memory.package, from.memoryPackage, to.memoryPackage, kept?.package)!;
+  const image = move(memory.image, from.memoryImage, to.memoryImage, kept?.image);
   // The mark stays only for a kept value that did not move.
   const stillKept = { ...(kept?.package !== undefined && kept.package === pkg ? { package: pkg } : {}), ...(kept?.image !== undefined && kept.image === image ? { image } : {}) };
-  const { keptFromRelease: _kept, ...hindsight } = config.hindsight;
+  const { keptFromRelease: _kept, ...hindsight } = memory;
   return { config: { ...config, hindsight: { ...hindsight, package: pkg, ...(image === undefined ? {} : { image }), ...(Object.keys(stillKept).length > 0 ? { keptFromRelease: stillKept } : {}) } }, lines };
 }
 

@@ -2,7 +2,7 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { tempHome } from "../../test/helpers";
-import { defaultConfig, HINDSIGHT_CLOUD_URL, readConfig, readEnvFile, writeConfig } from "../config";
+import { defaultConfig, HINDSIGHT_CLOUD_URL, isManaged, readConfig, readEnvFile, writeConfig, type InstanceConfig, type ManagedHindsight } from "../config";
 import { instancePaths } from "../home";
 import { readAccessToken } from "./access-token";
 import { planOnboard, runOnboard, type MemoryChoice } from "./onboard";
@@ -11,7 +11,13 @@ import { WEB_HOSTNAME } from "./start";
 const { home, cleanup } = tempHome();
 after(cleanup);
 
-test("planOnboard picks free ports starting at the defaults, the pg0 port above the database's, and reuses a healthy HOS_HINDSIGHT_URL", async () => {
+/** The memory service block of a config whose memory service runs on this computer. */
+function managedMemory(config: InstanceConfig | null | undefined): ManagedHindsight {
+  assert.ok(config && isManaged(config), "the memory service runs on this computer");
+  return config.hindsight;
+}
+
+test("planOnboard picks free ports starting at the defaults, and reuses a healthy HOS_HINDSIGHT_URL with only its address", async () => {
   const plan = await planOnboard(
     { instanceId: "default", env: { HOS_HINDSIGHT_URL: "http://localhost:8888" }, dev: false },
     { isPortFree: async (p) => p !== 4800 && p !== 8888 && p !== 54331, healthy: async (u) => u === "http://localhost:8888", harnessLogin: async () => "claude-code" },
@@ -19,9 +25,17 @@ test("planOnboard picks free ports starting at the defaults, the pg0 port above 
   assert.equal(plan.config.server.port, 4801);
   assert.equal(plan.config.web.port, 3200);
   assert.deepEqual(plan.config.database, { mode: "embedded", port: 54330 });
+  assert.deepEqual(plan.config.hindsight, { mode: "external", url: "http://localhost:8888" });
+});
+
+test("planOnboard gives Embedded Hindsight a free port, the pg0 port above the database's, and the model of the sign-in", async () => {
+  const plan = await planOnboard(
+    { instanceId: "default", env: {}, dev: false },
+    { isPortFree: async (p) => p !== 4800 && p !== 8888 && p !== 54331, healthy: async () => false, harnessLogin: async () => "claude-code" },
+  );
+  assert.ok(isManaged(plan.config));
+  assert.equal(plan.config.hindsight.port, 8889);
   assert.equal(plan.config.hindsight.pg0Port, 54332, "the first free port above the control plane's database");
-  assert.equal(plan.config.hindsight.mode, "external");
-  assert.equal(plan.config.hindsight.url, "http://localhost:8888");
   assert.equal(plan.config.hindsight.llmProvider, "claude-code");
 });
 
@@ -32,15 +46,13 @@ test("planOnboard adopts a memory service already answering on 8888 (or HOS_HIND
     return u === "http://127.0.0.1:8888";
   };
   const plan = await planOnboard({ instanceId: "default", env: {}, dev: false }, { isPortFree: async () => true, healthy, harnessLogin: async () => null });
-  assert.equal(plan.config.hindsight.mode, "external");
-  assert.equal(plan.config.hindsight.url, "http://127.0.0.1:8888");
+  assert.deepEqual(plan.config.hindsight, { mode: "external", url: "http://127.0.0.1:8888" });
   assert.ok(plan.notes.some((n) => n.includes("http://127.0.0.1:8888") && n.includes("already running")));
   assert.deepEqual(probed, ["http://127.0.0.1:8888"]);
   const other = await planOnboard({ instanceId: "default", env: { HOS_HINDSIGHT_PORT: "8891" }, dev: false }, { isPortFree: async () => true, healthy: async (u) => u === "http://127.0.0.1:8891", harnessLogin: async () => null });
-  assert.equal(other.config.hindsight.url, "http://127.0.0.1:8891");
+  assert.deepEqual(other.config.hindsight, { mode: "external", url: "http://127.0.0.1:8891" });
   const none = await planOnboard({ instanceId: "default", env: {}, dev: false }, { isPortFree: async () => true, healthy: async () => false, harnessLogin: async () => null });
-  assert.equal(none.config.hindsight.mode, "managed");
-  assert.equal(none.config.hindsight.port, 8888);
+  assert.equal(managedMemory(none.config).port, 8888);
 });
 
 /**
@@ -64,7 +76,7 @@ test("planOnboard writes a fake memory service when HOS_HINDSIGHT_MODE says so, 
       },
     },
   );
-  assert.equal(plan.config.hindsight.mode, "fake");
+  assert.deepEqual(plan.config.hindsight, { mode: "fake" });
   assert.deepEqual(probed, []);
   assert.ok(plan.notes.some((n) => n.includes("simulated")));
 });
@@ -75,9 +87,8 @@ test("planOnboard honours HOS_DATABASE_URL as an external database and the ports
     { isPortFree: async () => true, healthy: async () => false, harnessLogin: async () => null },
   );
   assert.deepEqual(plan.config.database, { mode: "external", url: "postgresql://hos:hos@localhost:5440/hindsight_os" });
-  assert.equal(plan.config.hindsight.pg0Port, 54331, "an external database leaves pg0 at the default");
-  assert.equal(plan.config.hindsight.mode, "managed");
-  assert.equal(plan.config.hindsight.llmProvider, "openai");
+  assert.equal(managedMemory(plan.config).pg0Port, 54331, "an external database leaves pg0 at the default");
+  assert.equal(managedMemory(plan.config).llmProvider, "openai");
   assert.ok(plan.notes.every((n) => !n.includes("hos:hos@")), "the database password is never printed");
 });
 
@@ -103,9 +114,9 @@ test("runOnboard --yes writes config and the secrets key, keeps an existing conf
   assert.equal(statSync(paths.secretsKey).mode & 0o777, 0o600);
   assert.equal(statSync(paths.config).mode & 0o777, 0o600);
   const first = readConfig(paths)!;
-  assert.equal(first.hindsight.llmProvider, "claude-code");
+  assert.equal(managedMemory(first).llmProvider, "claude-code");
   await runOnboard({ instanceId: "default", yes: true, service: false, browser: false, start: false, env: {} }, { ...deps, paths, harnessLogin: async () => "openai-codex" });
-  assert.equal(readConfig(paths)!.hindsight.llmProvider, "claude-code", "an existing config is preserved");
+  assert.equal(managedMemory(readConfig(paths)).llmProvider, "claude-code", "an existing config is preserved");
   assert.deepEqual(started, []);
 });
 
@@ -212,7 +223,7 @@ test("a sign-in made during onboard reaches the memory service", async () => {
         say: () => {},
       },
     );
-    assert.equal(readConfig(paths)?.hindsight.llmProvider, "claude-code");
+    assert.equal(managedMemory(readConfig(paths)).llmProvider, "claude-code");
   } finally {
     done();
   }
@@ -258,7 +269,7 @@ test("onboard on a running instance still offers the harness step, and restarts 
       { paths, interactive: true, harnessLogin: async () => "claude-code", setUpHarnesses: async () => true, restartService: async () => void (restarted += 1), say: (l) => said.push(l) },
     );
     assert.equal(restarted, 1);
-    assert.equal(readConfig(paths)?.hindsight.llmProvider, "claude-code");
+    assert.equal(managedMemory(readConfig(paths)).llmProvider, "claude-code");
     assert.ok(said.some((l) => l.includes("Already running")));
   } finally {
     done();
@@ -320,8 +331,7 @@ test("Embedded Hindsight runs on this computer and says which sign-in reads the 
 test("Hindsight Cloud uses the Cloud address and keeps the API key in the instance .env", async () => {
   const r = await onboardWith({ kind: "cloud", apiKey: "hsk_test" });
   try {
-    assert.equal(r.config.hindsight.mode, "external");
-    assert.equal(r.config.hindsight.url, HINDSIGHT_CLOUD_URL);
+    assert.deepEqual(r.config.hindsight, { mode: "external", url: HINDSIGHT_CLOUD_URL });
     assert.equal(r.env.HOS_HINDSIGHT_API_KEY, "hsk_test");
     assert.ok(r.said.includes("memory: Hindsight Cloud"));
     assert.ok(r.said.every((l) => !l.includes("Embedded Hindsight")), "nothing is set up to run on this computer");
@@ -334,7 +344,7 @@ test("External self-hosted Hindsight uses its address, and an API key only when 
   const withKey = await onboardWith({ kind: "external", url: "https://hindsight.example.com", apiKey: "secret" });
   const without = await onboardWith({ kind: "external", url: "https://hindsight.example.com" });
   try {
-    assert.equal(withKey.config.hindsight.url, "https://hindsight.example.com");
+    assert.deepEqual(withKey.config.hindsight, { mode: "external", url: "https://hindsight.example.com" });
     assert.equal(withKey.env.HOS_HINDSIGHT_API_KEY, "secret");
     assert.equal(without.config.hindsight.mode, "external");
     assert.equal(without.env.HOS_HINDSIGHT_API_KEY, undefined);

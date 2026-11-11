@@ -1,6 +1,6 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { webUrl, type InstanceConfig } from "./config";
+import { isManaged, webUrl, type InstanceConfig } from "./config";
 import { realExec, type Exec } from "./exec";
 import type { InstancePaths } from "./home";
 import { memoryStore } from "./instance-backup";
@@ -110,7 +110,7 @@ export async function waitForDatabasesDown(paths: InstancePaths, config: Instanc
       askedMemory = true;
       if (container) await exec("docker", ["stop", container], { timeoutMs: 120_000 });
       // The same pg0 that `uninstall` uses. Its `stop` runs `pg_ctl stop -w` and returns when postmaster.pid is gone.
-      else await exec("uvx", ["--from", "pg0-embedded", "pg0", "stop", "--name", config.hindsight.pg0Instance], { timeoutMs: 120_000 });
+      else if (isManaged(config)) await exec("uvx", ["--from", "pg0-embedded", "pg0", "stop", "--name", config.hindsight.pg0Instance], { timeoutMs: 120_000 });
       continue;
     }
     if (o.now() - started >= o.limitMs) throw new Error(`A database did not stop within ${Math.round(o.limitMs / 1000)} seconds: ${running.join(" and ")} still runs. Nothing was copied.`);

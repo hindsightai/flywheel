@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Command } from "commander";
 import pc from "picocolors";
-import { childEnv, databaseUrl, hindsightUrl, readConfig, shownUrl, WEB_HOSTNAME, webUrl, writeConfig, type InstanceConfig } from "../config";
+import { childEnv, databaseUrl, hindsightUrl, isManaged, readConfig, shownUrl, WEB_HOSTNAME, webUrl, writeConfig, type HindsightLlmProvider, type InstanceConfig, type ManagedConfig } from "../config";
 import { ensureHindsight } from "../hindsight";
 import { currentPaths, type InstancePaths } from "../home";
 import { LogFiles } from "../logs";
@@ -134,13 +134,16 @@ export async function runStart(options: StartOptions, deps: { paths?: InstancePa
 
     // The model the memory service runs on follows the sign-ins stored on this instance, not only what `onboard`
     // could detect before anyone had signed in: on a fresh machine the wizard's sign-in is the first one there is.
-    secrets = openInstanceSecrets(paths, databaseUrl(config));
-    let credential = await resolveMemoryCredential(config, secrets, note);
-    const memoryConfig = (provider: typeof credential.provider) => ({ ...config, hindsight: { ...config.hindsight, llmProvider: provider } });
+    // A memory service on another computer, or a simulated one, brings its own model.
+    const managed = isManaged(config) ? config : null;
+    secrets = managed ? openInstanceSecrets(paths, databaseUrl(config)) : null;
+    const credential = managed && secrets ? await resolveMemoryCredential(managed, secrets, note) : null;
+    const memoryConfig = (m: ManagedConfig, provider: HindsightLlmProvider): ManagedConfig => ({ ...m, hindsight: { ...m.hindsight, llmProvider: provider } });
     // With no model the memory service refuses to start, and the first organization needs its bank. So it runs with no
     // model until a sign-in arrives, and the web app opens, which is where a person signs in.
-    const noModel = memoryHasModel(credential, env) ? {} : { HINDSIGHT_API_LLM_PROVIDER: "none" };
-    const hindsight = await ensureHindsight({ paths, config: memoryConfig(credential.provider), env: { ...env, ...credential.env, ...noModel }, log: (l) => logs.write("memory", l), say });
+    const noModel = credential === null || memoryHasModel(credential, env) ? {} : { HINDSIGHT_API_LLM_PROVIDER: "none" };
+    const memoryInput = managed && credential ? memoryConfig(managed, credential.provider) : config;
+    const hindsight = await ensureHindsight({ paths, config: memoryInput, env: { ...env, ...credential?.env, ...noModel }, log: (l) => logs.write("memory", l), say });
     const children: ChildSpec[] = [];
     if (hindsight.child) children.push(hindsight.child);
 
@@ -174,15 +177,17 @@ export async function runStart(options: StartOptions, deps: { paths?: InstancePa
     // its environment once. The server touches the signal file; the memory service is restarted with what it now has,
     // so the first memory write of a brand-new company works without anyone restarting anything.
     const envFor = hindsight.envFor;
-    if (hindsight.child && envFor) {
+    if (hindsight.child && envFor && managed && secrets && credential) {
+      const reader = secrets;
+      let current = credential;
       credentialWatcher = watchCredentialSignal(paths, () => {
         void (async () => {
-          const next = await resolveMemoryCredential(config, secrets!, note);
-          if (next.provider === credential.provider && JSON.stringify(next.env) === JSON.stringify(credential.env)) return;
-          credential = next;
-          if (next.provider !== config.hindsight.llmProvider) writeConfig(paths, memoryConfig(next.provider));
+          const next = await resolveMemoryCredential(managed, reader, note);
+          if (next.provider === current.provider && JSON.stringify(next.env) === JSON.stringify(current.env)) return;
+          current = next;
+          if (next.provider !== managed.hindsight.llmProvider) writeConfig(paths, memoryConfig(managed, next.provider));
           say("a sign-in arrived; restarting the memory service so it can use it");
-          await sup.restart("memory", { env: envFor(memoryConfig(next.provider), { ...env, ...next.env }) });
+          await sup.restart("memory", { env: envFor(memoryConfig(managed, next.provider), { ...env, ...next.env }) });
         })().catch((err: unknown) => note(`could not restart the memory service with the new sign-in: ${err instanceof Error ? err.message : String(err)}`));
       });
     }

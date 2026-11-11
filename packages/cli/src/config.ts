@@ -21,35 +21,51 @@ export const InstanceConfig = z.object({
     z.object({ mode: z.literal("embedded"), port: Port }),
     z.object({ mode: z.literal("external"), url: z.url() }),
   ]),
-  hindsight: z.object({
-    /** managed: the CLI starts `hindsight-api` and supervises it; external: HOS_HINDSIGHT_URL / url is used as is; fake: the in-memory client (tests, CI). */
-    mode: z.enum(["managed", "external", "fake"]),
-    url: z.url().optional(),
-    port: Port,
-    /** The PyPI package that the `uvx` runner starts. A new release moves it, unless the person set it by hand. */
-    package: z.string().min(1),
-    /** The image that the `docker` runner starts. With no value, the runner uses the image of the running release. */
-    image: z.string().min(1).optional(),
-    /**
-     * The values above that `rollback --keep-data` kept from a newer release, because that memory service wrote the
-     * data. `update` moves them as release values. A value set by hand is never in here.
-     */
-    keptFromRelease: z.object({ package: z.string().min(1).optional(), image: z.string().min(1).optional() }).optional(),
-    llmProvider: HindsightLlmProvider,
-    pg0Instance: z.string().min(1),
-    /** The port of Hindsight's own pg0 cluster; `onboard` picks the first free port above the control plane's (Task 8). */
-    pg0Port: Port,
-    /** Set by ensureHindsight when uvx was unusable: "docker" or "source". */
-    runner: z.enum(["uvx", "docker", "source"]).optional(),
-  }),
+  /**
+   * The memory service. Each mode has its own fields. managed: the CLI starts `hindsight-api` and supervises it.
+   * external: a Hindsight at `url`, such as Hindsight Cloud, used as it is. fake: the in-memory client (tests, CI).
+   * A file from an older release has every field in every mode. The parse drops the fields a mode does not use.
+   */
+  hindsight: z.discriminatedUnion("mode", [
+    z.object({
+      mode: z.literal("managed"),
+      port: Port,
+      /** The PyPI package that the `uvx` runner starts. A new release moves it, unless the person set it by hand. */
+      package: z.string().min(1),
+      /** The image that the `docker` runner starts. With no value, the runner uses the image of the running release. */
+      image: z.string().min(1).optional(),
+      /**
+       * The values above that `rollback --keep-data` kept from a newer release, because that memory service wrote the
+       * data. `update` moves them as release values. A value set by hand is never in here.
+       */
+      keptFromRelease: z.object({ package: z.string().min(1).optional(), image: z.string().min(1).optional() }).optional(),
+      llmProvider: HindsightLlmProvider,
+      pg0Instance: z.string().min(1),
+      /** The port of Hindsight's own pg0 cluster; `onboard` picks the first free port above the control plane's (Task 8). */
+      pg0Port: Port,
+      /** Set by ensureHindsight when uvx was unusable: "docker" or "source". */
+      runner: z.enum(["uvx", "docker", "source"]).optional(),
+    }),
+    z.object({ mode: z.literal("external"), url: z.url() }),
+    z.object({ mode: z.literal("fake") }),
+  ]),
   /** The dist-tag that `update` follows. With no value, `update` follows `latest`. */
   release: z.object({ channel: z.enum(["latest", "next"]) }).optional(),
   /** The browser container that `browser start` runs. With no value, `update` does nothing to a browser. */
   browser: z.object({ image: z.string().min(1) }).optional(),
 });
 export type InstanceConfig = z.infer<typeof InstanceConfig>;
+/** The memory service that the CLI starts and supervises on this computer. */
+export type ManagedHindsight = Extract<InstanceConfig["hindsight"], { mode: "managed" }>;
+/** A config whose memory service the CLI starts and supervises on this computer. */
+export type ManagedConfig = InstanceConfig & { hindsight: ManagedHindsight };
 
-export function defaultConfig(instanceId: string): InstanceConfig {
+/** True when the CLI starts and supervises the memory service of this config. */
+export function isManaged(config: InstanceConfig): config is ManagedConfig {
+  return config.hindsight.mode === "managed";
+}
+
+export function defaultConfig(instanceId: string): ManagedConfig {
   return {
     version: 1,
     instanceId,
@@ -153,8 +169,13 @@ export function databaseUrl(config: InstanceConfig): string {
 /** The address of Hindsight Cloud's API. */
 export const HINDSIGHT_CLOUD_URL = "https://api.hindsight.vectorize.io";
 
+/** The address a fake memory service is given. The server reads no address in fake mode. */
+const FAKE_HINDSIGHT_URL = "http://127.0.0.1:8888";
+
 export function hindsightUrl(config: InstanceConfig): string {
-  return config.hindsight.url ?? `http://127.0.0.1:${config.hindsight.port}`;
+  const memory = config.hindsight;
+  if (memory.mode === "external") return memory.url;
+  return memory.mode === "managed" ? `http://127.0.0.1:${memory.port}` : FAKE_HINDSIGHT_URL;
 }
 
 /**

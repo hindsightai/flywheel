@@ -39,6 +39,43 @@ test("writeConfig creates the instance directory and readConfig validates what i
   assert.throws(() => readConfig(paths), /config\.json/);
 });
 
+test("an external config.json from an older release loads with only its address, and writeConfig writes only that", () => {
+  const old = {
+    version: 1,
+    instanceId: "default",
+    server: { port: 4800 },
+    web: { port: 3200 },
+    database: { mode: "embedded", port: 54330 },
+    hindsight: {
+      mode: "external",
+      url: "https://api.hindsight.vectorize.io",
+      port: 8888,
+      package: "hindsight-api==1.0.0",
+      image: "ghcr.io/vectorize-io/hindsight:1.0.0",
+      keptFromRelease: { package: "hindsight-api==1.0.0" },
+      llmProvider: "claude-code",
+      pg0Instance: "hindsight-os-default",
+      pg0Port: 54331,
+      runner: "docker",
+    },
+  };
+  writeFileSync(paths.config, JSON.stringify(old));
+  const config = readConfig(paths);
+  assert.deepEqual(config?.hindsight, { mode: "external", url: "https://api.hindsight.vectorize.io" });
+  writeConfig(paths, config!);
+  assert.deepEqual(JSON.parse(readFileSync(paths.config, "utf8")).hindsight, { mode: "external", url: "https://api.hindsight.vectorize.io" });
+});
+
+test("a fake config.json from an older release loads with only its mode", () => {
+  writeFileSync(paths.config, JSON.stringify({ ...defaultConfig("default"), hindsight: { ...defaultConfig("default").hindsight, mode: "fake" } }));
+  assert.deepEqual(readConfig(paths)?.hindsight, { mode: "fake" });
+});
+
+test("an external config.json with no address does not load", () => {
+  writeFileSync(paths.config, JSON.stringify({ ...defaultConfig("default"), hindsight: { mode: "external" } }));
+  assert.throws(() => readConfig(paths), /hindsight\.url/);
+});
+
 test("childEnv maps the config to HOS_* variables and lets .env and the process environment override it", () => {
   const config = { ...defaultConfig("default"), hindsight: { ...defaultConfig("default").hindsight, port: 8890 } };
   writeFileSync(paths.envFile, "HOS_LOG_LEVEL=debug\nHINDSIGHT_API_LLM_API_KEY=sk-test\n");

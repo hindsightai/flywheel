@@ -83,13 +83,16 @@ function configOf(paths: InstancePaths): InstanceConfig {
  */
 function configKeepingData(config: InstanceConfig, current: string, previous: string, release: MemoryRelease | null): InstanceConfig {
   const browser = config.browser?.image === browserImage(current) ? { browser: { image: browserImage(previous) } } : {};
-  const { package: pkg, image } = config.hindsight;
+  const memory = config.hindsight;
+  // Only a memory service on this computer runs a package or an image of a release.
+  if (memory.mode !== "managed") return { ...config, ...browser };
+  const { package: pkg, image } = memory;
   const kept = {
-    ...(config.hindsight.keptFromRelease ?? {}),
+    ...(memory.keptFromRelease ?? {}),
     ...(release && pkg === release.memoryPackage ? { package: pkg } : {}),
     ...(release && image !== undefined && image === release.memoryImage ? { image } : {}),
   };
-  const hindsight = Object.keys(kept).length > 0 ? { ...config.hindsight, keptFromRelease: kept } : config.hindsight;
+  const hindsight = Object.keys(kept).length > 0 ? { ...memory, keptFromRelease: kept } : memory;
   return { ...config, ...browser, hindsight };
 }
 
@@ -217,9 +220,10 @@ async function keepDataRollback(options: RollbackOptions, deps: UpdateDeps, o: {
 
   const configForTo = configKeepingData(config, current, previous, memoryReleaseOf(installedPackage(paths, current)));
   const previousMemory = memoryReleaseOf(installedPackage(paths, previous));
-  if (previousMemory && previousMemory.memoryPackage !== config.hindsight.package) {
-    const later = configForTo.hindsight.keptFromRelease ? " The next update moves it with the release." : "";
-    say(`The memory service stays on ${memoryVersion(config.hindsight.package)}, because it keeps the data it wrote since the update.${later}`);
+  const memory = config.hindsight;
+  if (memory.mode === "managed" && previousMemory && previousMemory.memoryPackage !== memory.package) {
+    const later = configForTo.hindsight.mode === "managed" && configForTo.hindsight.keptFromRelease ? " The next update moves it with the release." : "";
+    say(`The memory service stays on ${memoryVersion(memory.package)}, because it keeps the data it wrote since the update.${later}`);
   }
   const ctx = upgradeContext(paths, config, deps);
   const manager = await managerFor(paths, deps, exec);

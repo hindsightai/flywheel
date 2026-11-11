@@ -2,7 +2,7 @@ import { readFileSync, statSync } from "node:fs";
 import { desc, eq } from "drizzle-orm";
 import postgres from "postgres";
 import { companySecrets, createDatabase, createSecretBox } from "@hindsight-os/db";
-import type { HindsightLlmProvider, InstanceConfig } from "./config";
+import type { HindsightLlmProvider, ManagedConfig } from "./config";
 import type { InstancePaths } from "./home";
 
 /**
@@ -102,7 +102,7 @@ export function openInstanceSecrets(paths: InstancePaths, databaseUrl: string): 
 }
 
 /** The provider and sign-in the memory service should start with. Never throws: a database that cannot be read leaves the configured provider alone. */
-export async function resolveMemoryCredential(config: InstanceConfig, reader: SecretReader, log: (line: string) => void): Promise<MemoryCredential> {
+export async function resolveMemoryCredential(config: ManagedConfig, reader: SecretReader, log: (line: string) => void): Promise<MemoryCredential> {
   const configured = config.hindsight.llmProvider;
   try {
     const stored = await reader.keys();

@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import type { InstanceConfig } from "./config";
+import { hindsightUrl, type InstanceConfig, type ManagedConfig, type ManagedHindsight } from "./config";
 import { realExec, type Exec } from "./exec";
 import type { InstancePaths } from "./home";
 import type { ChildSpec } from "./supervisor";
@@ -25,7 +25,7 @@ export interface EnsureHindsightResult {
    * and a process reads its environment once, so the supervisor restarts it with this (the shape differs per source:
    * a container is handed its variables by name).
    */
-  envFor?: ((config: InstanceConfig, env: NodeJS.ProcessEnv) => NodeJS.ProcessEnv) | undefined;
+  envFor?: ((config: ManagedConfig, env: NodeJS.ProcessEnv) => NodeJS.ProcessEnv) | undefined;
 }
 
 export interface EnsureHindsightDeps {
@@ -48,7 +48,7 @@ export async function healthy(url: string, timeoutMs = 2000): Promise<boolean> {
  * per token instead of using the subscription the user signed in with, and the other keys are none of its business.
  * `openai-codex` (and `claude-code` without a token) sign in from the user's home, which is forwarded below.
  */
-const PROVIDER_CREDENTIALS: Record<InstanceConfig["hindsight"]["llmProvider"], readonly string[]> = {
+const PROVIDER_CREDENTIALS: Record<ManagedHindsight["llmProvider"], readonly string[]> = {
   "claude-code": ["CLAUDE_CODE_OAUTH_TOKEN"],
   "openai-codex": [],
   openai: ["OPENAI_API_KEY"],
@@ -64,13 +64,13 @@ const PROVIDER_CREDENTIALS: Record<InstanceConfig["hindsight"]["llmProvider"], r
 /** Every variable any provider signs in with; the docker command line names them all so a later sign-in needs no new flags. */
 export const ALL_PROVIDER_CREDENTIALS: readonly string[] = [...new Set(Object.values(PROVIDER_CREDENTIALS).flat())];
 
-export function providerCredentials(config: InstanceConfig, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+export function providerCredentials(config: ManagedConfig, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = {};
   for (const key of PROVIDER_CREDENTIALS[config.hindsight.llmProvider]) if (env[key] !== undefined) out[key] = env[key];
   return out;
 }
 
-export function hindsightChildEnv(config: InstanceConfig, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+export function hindsightChildEnv(config: ManagedConfig, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = {};
   const credentials = PROVIDER_CREDENTIALS[config.hindsight.llmProvider];
   for (const [k, v] of Object.entries(env))
@@ -86,7 +86,7 @@ export function hindsightChildEnv(config: InstanceConfig, env: NodeJS.ProcessEnv
 }
 
 /** What `-e NAME` would carry into the container: the memory service's own variables plus the provider's sign-in. */
-export function hindsightContainerEnv(config: InstanceConfig, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+export function hindsightContainerEnv(config: ManagedConfig, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const containerOwned = ["HINDSIGHT_API_DATABASE_URL", "HINDSIGHT_API_HOST", "HINDSIGHT_API_PORT"];
   return {
     ...Object.fromEntries(Object.entries(hindsightChildEnv(config, env)).filter(([k]) => k.startsWith("HINDSIGHT_API_") && !containerOwned.includes(k))),
@@ -125,21 +125,24 @@ export async function ensureHindsight(input: EnsureHindsightInput, deps: EnsureH
   const isHealthy = deps.healthy ?? healthy;
   const exec = deps.exec ?? realExec;
   const ensureUv = deps.ensureUv ?? realEnsureUv;
-  const { config, env, log, paths, say } = input;
-  const managedUrl = `http://127.0.0.1:${config.hindsight.port}`;
+  const { env, log, paths, say } = input;
 
-  if (config.hindsight.mode === "fake") return { url: env.HOS_HINDSIGHT_URL ?? managedUrl, child: null, source: "fake" };
+  if (input.config.hindsight.mode === "fake") return { url: env.HOS_HINDSIGHT_URL ?? hindsightUrl(input.config), child: null, source: "fake" };
 
   // 1. Something the operator pointed at, if it answers.
-  const external = env.HOS_HINDSIGHT_URL ?? config.hindsight.url;
+  const external = env.HOS_HINDSIGHT_URL ?? (input.config.hindsight.mode === "external" ? input.config.hindsight.url : undefined);
   if (external && (await isHealthy(external))) {
     say(`memory service reachable at ${external}`);
     return { url: external, child: null, source: "external" };
   }
-  if (config.hindsight.mode === "external") {
-    say(`memory service not reachable at ${external ?? managedUrl}; memory features answer 502 until it is`);
-    return { url: external ?? managedUrl, child: null, source: "external" };
+  if (input.config.hindsight.mode === "external") {
+    const url = external ?? input.config.hindsight.url;
+    say(`memory service not reachable at ${url}; memory features answer 502 until it is`);
+    return { url, child: null, source: "external" };
   }
+  // From here the CLI starts the memory service itself.
+  const config: ManagedConfig = { ...input.config, hindsight: input.config.hindsight };
+  const managedUrl = hindsightUrl(config);
   // 2. Our own from a previous start (the supervisor restarted but the child outlived it: adopt it).
   if (await isHealthy(managedUrl)) {
     say(`memory service already running at ${managedUrl}`);

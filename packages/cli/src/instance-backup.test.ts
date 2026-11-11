@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fakeExec, tempHome } from "../test/helpers";
-import { defaultConfig, writeConfig, type InstanceConfig } from "./config";
+import { defaultConfig, writeConfig, type ManagedConfig, type ManagedHindsight } from "./config";
 import { instancePaths, type InstancePaths } from "./home";
 import { assertBackupSpace, listBackups, memoryDataDir, pruneBackups, restoreBackup, takeBackup } from "./instance-backup";
 
@@ -15,11 +15,11 @@ let clock = Date.parse("2026-11-12T10:04:00.000Z");
 const now = () => new Date((clock += 1000));
 
 /** An instance with a control-plane data directory, a pg0 data directory, and a config.json. */
-function instance(id: string, runner?: InstanceConfig["hindsight"]["runner"]): { paths: InstancePaths; config: InstanceConfig; userHome: string } {
+function instance(id: string, runner?: ManagedHindsight["runner"]): { paths: InstancePaths; config: ManagedConfig; userHome: string } {
   const userHome = join(home, `user-${id}`);
   const paths = instancePaths(join(userHome, ".hindsight-os"), id);
   const base = defaultConfig(id);
-  const config: InstanceConfig = { ...base, hindsight: { ...base.hindsight, ...(runner ? { runner } : {}) } };
+  const config: ManagedConfig = { ...base, hindsight: { ...base.hindsight, ...(runner ? { runner } : {}) } };
   writeConfig(paths, config);
   mkdirSync(paths.postgres, { recursive: true, mode: 0o700 });
   writeFileSync(join(paths.postgres, "PG_VERSION"), "18\n");

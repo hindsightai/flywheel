@@ -1,7 +1,7 @@
 import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statfsSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import type { InstanceConfig } from "./config";
+import { isManaged, type InstanceConfig, type ManagedConfig } from "./config";
 import { realExec, type Exec } from "./exec";
 import type { InstancePaths } from "./home";
 
@@ -68,12 +68,12 @@ const COPY_IMAGE = "busybox";
  * Where pg0 keeps an instance: `~/.pg0/instances/<name>`, with the Postgres data in `data/` below it. The pg0 binary
  * in `pg0-embedded` 0.15.2 says so in its help for `--data-dir`. `hindsight-api` passes no `--data-dir`.
  */
-export function memoryDataDir(config: InstanceConfig, userHome: string = homedir()): string {
+export function memoryDataDir(config: ManagedConfig, userHome: string = homedir()): string {
   return join(userHome, ".pg0", "instances", config.hindsight.pg0Instance);
 }
 
 /** The Docker volume that holds the memory service's data when it runs in a container (`hindsight.ts`). */
-export function memoryVolume(config: InstanceConfig): string {
+export function memoryVolume(config: ManagedConfig): string {
   return `${config.hindsight.pg0Instance}-memory`;
 }
 
@@ -81,7 +81,7 @@ type MemoryStore = { kind: "directory"; dir: string } | { kind: "volume"; volume
 
 /** Where the memory service's data is. Null when this instance does not run the memory service itself. */
 export function memoryStore(config: InstanceConfig, userHome: string = homedir()): MemoryStore {
-  if (config.hindsight.mode !== "managed") return null;
+  if (!isManaged(config)) return null;
   if (config.hindsight.runner === "docker") return { kind: "volume", volume: memoryVolume(config) };
   return { kind: "directory", dir: memoryDataDir(config, userHome) };
 }

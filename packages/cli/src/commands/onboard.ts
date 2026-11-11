@@ -4,7 +4,7 @@ import pc from "picocolors";
 import { printBanner } from "../banner";
 import { accessLink, generateAccessToken, readAccessToken, writeAccessToken } from "./access-token";
 import { openUrl } from "../browser";
-import { defaultConfig, HINDSIGHT_CLOUD_URL, normalizePublicUrl, readConfig, shownUrl, writeConfig, type HindsightLlmProvider, type InstanceConfig } from "../config";
+import { defaultConfig, HINDSIGHT_CLOUD_URL, normalizePublicUrl, readConfig, shownUrl, writeConfig, type HindsightLlmProvider, type InstanceConfig, type ManagedHindsight } from "../config";
 import { realExec, type Exec } from "../exec";
 import { claudeSignedIn, codexSignedIn, setUpHarnesses, terminalHarnessDeps, writeEnvValue } from "../harness-setup";
 import { healthy as realHealthy } from "../hindsight";
@@ -59,13 +59,13 @@ export interface OnboardDeps {
 export type MemoryChoice = { kind: "embedded" } | { kind: "cloud"; apiKey: string } | { kind: "external"; url: string; apiKey?: string | undefined };
 
 /** The line that says which model Embedded Hindsight reads runs with. */
-function embeddedModelNote(login: HindsightLlmProvider | null): string {
+export function embeddedModelNote(login: HindsightLlmProvider | null): string {
   if (login === "claude-code") return "Embedded Hindsight reads each run with your Claude Code sign-in.";
   if (login === "openai-codex") return "Embedded Hindsight reads each run with your Codex sign-in.";
   return "Embedded Hindsight needs a model to learn from runs. Sign in to Claude Code or Codex, and it uses that sign-in.";
 }
 
-async function askMemory(healthy: (url: string) => Promise<boolean>): Promise<MemoryChoice | null> {
+export async function askMemory(healthy: (url: string) => Promise<boolean>): Promise<MemoryChoice | null> {
   const kind = await p.select<MemoryChoice["kind"]>({
     message: "Where should Hindsight OS keep memory?",
     initialValue: "embedded",
@@ -112,6 +112,22 @@ async function pickPort(preferred: number, isPortFree: (p: number) => Promise<bo
 
 const hidePassword = (url: string) => url.replace(/:[^:@/]+@/, ":***@");
 
+/**
+ * The memory service on this computer: a free port, its own pg0 cluster on the first free port above the control
+ * plane's database, the package and image of this release, and the model of the sign-in on this machine.
+ */
+export async function planManagedHindsight(
+  input: { instanceId: string; env: NodeJS.ProcessEnv; database: InstanceConfig["database"] },
+  deps: Pick<OnboardDeps, "isPortFree" | "harnessLogin" | "exec"> = {},
+): Promise<{ hindsight: ManagedHindsight; login: HindsightLlmProvider | null }> {
+  const isPortFree = deps.isPortFree ?? realIsPortFree;
+  const base = defaultConfig(input.instanceId).hindsight;
+  const port = await pickPort(Number(input.env.HOS_HINDSIGHT_PORT) || base.port, isPortFree);
+  const pg0Port = await pickPort((input.database.mode === "embedded" ? input.database.port : 54330) + 1, isPortFree);
+  const login = await (deps.harnessLogin ?? detectHarnessLogin)(deps.exec ?? realExec);
+  return { hindsight: { ...base, port, pg0Port, ...(login ? { llmProvider: login } : {}) }, login };
+}
+
 /** The configuration `onboard` would write: defaults, free ports, an external database or memory service when the environment names one. */
 export async function planOnboard(
   input: { instanceId: string; env: NodeJS.ProcessEnv; dev: boolean; memory?: MemoryChoice | undefined },
@@ -119,9 +135,8 @@ export async function planOnboard(
 ): Promise<{ config: InstanceConfig; notes: string[] }> {
   const isPortFree = deps.isPortFree ?? realIsPortFree;
   const healthy = deps.healthy ?? realHealthy;
-  const exec = deps.exec ?? realExec;
   const notes: string[] = [];
-  const config = defaultConfig(input.instanceId);
+  const config: InstanceConfig = defaultConfig(input.instanceId);
   config.server.port = await pickPort(Number(input.env.HOS_SERVER_PORT) || config.server.port, isPortFree);
   config.web.port = await pickPort(Number(input.env.HOS_WEB_PORT) || config.web.port, isPortFree);
   if (input.env.HOS_DATABASE_URL) {
@@ -131,19 +146,17 @@ export async function planOnboard(
     config.database = { mode: "embedded", port: await pickPort(Number(input.env.HOS_PG_PORT) || 54330, isPortFree) };
     notes.push(`database: embedded Postgres on :${config.database.port}`);
   }
-  // The memory service's own cluster: the first free port above the control plane's database.
-  config.hindsight.pg0Port = await pickPort((config.database.mode === "embedded" ? config.database.port : 54330) + 1, isPortFree);
   // Memory simulated in memory, which is what CI, offline work on the web app, and the install verification ask for.
   // Nothing is probed and no model is needed: there is no memory service to find or to give one to.
   if (input.env.HOS_HINDSIGHT_MODE === "fake") {
-    config.hindsight.mode = "fake";
+    config.hindsight = { mode: "fake" };
     notes.push("memory service: simulated in memory (HOS_HINDSIGHT_MODE=fake)");
     return { config, notes };
   }
   // A Hindsight that runs somewhere else, chosen at the terminal. Its own model reads the runs.
   if (input.memory && input.memory.kind !== "embedded") {
     const url = input.memory.kind === "cloud" ? HINDSIGHT_CLOUD_URL : input.memory.url;
-    config.hindsight = { ...config.hindsight, mode: "external", url };
+    config.hindsight = { mode: "external", url };
     notes.push(input.memory.kind === "cloud" ? "memory: Hindsight Cloud" : `memory: your Hindsight at ${url}`);
     return { config, notes };
   }
@@ -153,19 +166,20 @@ export async function planOnboard(
   const external = input.env.HOS_HINDSIGHT_URL;
   const local = `http://127.0.0.1:${preferredPort}`;
   if (external && (await healthy(external))) {
-    config.hindsight = { ...config.hindsight, mode: "external", url: external };
+    config.hindsight = { mode: "external", url: external };
     notes.push(`memory: your Hindsight at ${external} (HOS_HINDSIGHT_URL)`);
-  } else if (await healthy(local)) {
-    config.hindsight = { ...config.hindsight, mode: "external", url: local };
-    notes.push(`memory: your Hindsight, already running at ${local}. Hindsight OS uses it and never replaces it.`);
-  } else {
-    config.hindsight.port = await pickPort(preferredPort, isPortFree);
-    notes.push(`memory: Embedded Hindsight, on this computer at :${config.hindsight.port}`);
+    return { config, notes };
   }
-  const login = await (deps.harnessLogin ?? detectHarnessLogin)(exec);
-  if (login) config.hindsight.llmProvider = login;
+  if (await healthy(local)) {
+    config.hindsight = { mode: "external", url: local };
+    notes.push(`memory: your Hindsight, already running at ${local}. Hindsight OS uses it and never replaces it.`);
+    return { config, notes };
+  }
+  const managed = await planManagedHindsight({ instanceId: input.instanceId, env: input.env, database: config.database }, deps);
+  config.hindsight = managed.hindsight;
+  notes.push(`memory: Embedded Hindsight, on this computer at :${managed.hindsight.port}`);
   // Nothing is signed in yet: the wizard's own sign-in is picked up by the supervisor when it happens.
-  if (config.hindsight.mode === "managed") notes.push(embeddedModelNote(login));
+  notes.push(embeddedModelNote(managed.login));
   return { config, notes };
 }
 
