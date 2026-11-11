@@ -1,0 +1,152 @@
+import { businessFunctions, experiments, tasks } from "@hindsight-os/db";
+import { MeasureDefine, ReadingRecord } from "@hindsight-os/shared";
+import { eq } from "drizzle-orm";
+import { aWorkProduct, createBusinessFunction, createCompany, createTask, createTeam, hireAgent } from "../test/fixtures";
+import { createTestContext, type TestContext } from "../test/harness";
+
+let ctx: TestContext;
+let companyId: string;
+
+beforeAll(async () => {
+  ctx = await createTestContext({}, { databaseSuffix: "experimentsservice" });
+}, 120_000);
+beforeEach(async () => {
+  await ctx.reset();
+  companyId = (await createCompany(ctx)).id;
+});
+afterAll(() => ctx.close());
+
+const DAY_MS = 86_400_000;
+const today = () => new Date().toISOString().slice(0, 10);
+const inDays = (days: number) => new Date(Date.now() + days * DAY_MS).toISOString().slice(0, 10);
+
+/**
+ * A team of one agent with a function that tracks one type. The type has a choice field and a field that is no choice.
+ * `tests` is the trait that turns testing on. `choice` names the choice field, or null for a type with none.
+ */
+async function aFunction(options: { tests: boolean; choice: string | null }) {
+  const agent = (await hireAgent(ctx, companyId, { role: "general", name: "Analyst" })) as { id: string };
+  const team = await createTeam(ctx, companyId, { name: "Search", slug: "search", agentIds: [agent.id] });
+  const fn = await createBusinessFunction(ctx, companyId, {
+    teamId: team.id,
+    name: "Search",
+    slug: "search",
+    deliverableTypes: [
+      {
+        key: "page",
+        label: "Page",
+        fields: [{ name: "title", kind: "text", required: true }, ...(options.choice ? [{ name: options.choice, kind: "text", choice: true }] : []), { name: "topic", kind: "text" }],
+      },
+    ],
+  });
+  await ctx.services.facts.define(companyId, fn.id, MeasureDefine.parse({ key: "clicks-a-page", name: "Clicks a page", source: "agent", from: "An agent of the team" }));
+  await ctx.db.update(businessFunctions).set({ hasArms: options.tests }).where(eq(businessFunctions.id, fn.id));
+  return { agentId: agent.id, fn, typeId: fn.deliverableTypes[0]!.id };
+}
+const aTestingFunction = (over: { choice?: string } = {}) => aFunction({ tests: true, choice: over.choice ?? "page-kind" });
+const aFunctionThatDoesNotTest = () => aFunction({ tests: false, choice: "page-kind" });
+
+const aTest = (over: Record<string, unknown> = {}) => ({
+  question: "Which kind of page wins clicks",
+  choiceField: "page-kind",
+  values: ["comparison", "topic"] as [string, string],
+  measureKey: "clicks-a-page",
+  expected: "Comparison pages get more clicks a page",
+  reviewOn: inDays(28),
+  ...over,
+});
+const start = (setup: { agentId: string; fn: { id: string } }, input = aTest()) => ctx.services.experiments.start(companyId, setup.agentId, setup.fn.id, input);
+
+/** A page of the given kind, and one reading of its clicks. */
+async function aPageRead(setup: { agentId: string; fn: { id: string }; typeId: string }, kind: string, clicks: number, n: number) {
+  const { task } = await aWorkProduct(ctx, companyId, { functionId: setup.fn.id, typeId: setup.typeId, title: `${kind} ${n}`, fields: { title: `${kind} ${n}`, "page-kind": kind }, task: {} });
+  await ctx.services.facts.recordReading(
+    companyId,
+    ReadingRecord.parse({ measureKey: "clicks-a-page", value: clicks, taskId: task!.id, readAt: new Date(Date.now() - 60_000 * (n + 1)).toISOString() }),
+    { kind: "agent", id: setup.agentId },
+  );
+}
+
+describe("a test the team runs", () => {
+  it("starts a test on a choice field, with two values and a day to read it", async () => {
+    const setup = await aTestingFunction();
+    const e = await start(setup);
+    expect(e).toMatchObject({ status: "running", startedAt: today(), choiceField: "page-kind", values: ["comparison", "topic"], reviewOn: inDays(28), result: null, createdByAgentId: setup.agentId });
+  });
+
+  it("refuses a test when the function does not test", async () => {
+    const setup = await aFunctionThatDoesNotTest();
+    await expect(start(setup)).rejects.toThrow("This function does not test. The person turns testing on in the plan.");
+  });
+
+  it("refuses a field that is not a choice of the deliverable type", async () => {
+    const setup = await aTestingFunction();
+    await expect(start(setup, aTest({ choiceField: "topic" }))).rejects.toThrow("Name a choice field of the deliverable type.");
+    await expect(start(setup, aTest({ choiceField: "nothing-here" }))).rejects.toThrow("Name a choice field of the deliverable type.");
+  });
+
+  it("refuses a measure the function does not report, and a review day that is not after today", async () => {
+    const setup = await aTestingFunction();
+    await expect(start(setup, aTest({ measureKey: "subscribers" }))).rejects.toThrow("This function reports no number called subscribers.");
+    await expect(start(setup, aTest({ reviewOn: today() }))).rejects.toThrow("Choose a review day after today.");
+  });
+
+  it("refuses an agent that works for another team", async () => {
+    const setup = await aTestingFunction();
+    const other = (await hireAgent(ctx, companyId, { role: "general", name: "Outsider" })) as { id: string };
+    await createTeam(ctx, companyId, { name: "Other", slug: "other", agentIds: [other.id] });
+    await expect(ctx.services.experiments.start(companyId, other.id, setup.fn.id, aTest())).rejects.toThrow("This function is not the work of your team.");
+  });
+
+  it("refuses a second running test on the same choice", async () => {
+    const setup = await aTestingFunction();
+    await start(setup);
+    await expect(start(setup, aTest({ values: ["guide", "topic"] }))).rejects.toThrow("A test on page-kind is already running.");
+  });
+
+  it("decides a test with its result, and an extension needs a new day", async () => {
+    const setup = await aTestingFunction();
+    const e = await start(setup);
+    const review = await createTask(ctx, companyId, { title: "Read the page test" });
+    await ctx.db.update(experiments).set({ reviewTaskId: (review as { id: string }).id }).where(eq(experiments.id, e.id));
+    await expect(ctx.services.experiments.decide(companyId, setup.agentId, e.id, { decision: "extended", result: "Too few pages." })).rejects.toThrow("An extension needs a new review day.");
+
+    const extended = await ctx.services.experiments.decide(companyId, setup.agentId, e.id, { decision: "extended", result: "Too few pages.", reviewOn: inDays(42) });
+    expect(extended).toMatchObject({ status: "running", reviewOn: inDays(42), reviewTaskId: null });
+    const [closed] = await ctx.db.select({ status: tasks.status }).from(tasks).where(eq(tasks.id, (review as { id: string }).id));
+    expect(closed?.status).toBe("done");
+
+    const kept = await ctx.services.experiments.decide(companyId, setup.agentId, e.id, { decision: "kept", result: "Comparison: median 40 on 5 pages. Topic: median 22 on 5 pages." });
+    expect(kept).toMatchObject({ status: "kept", result: "Comparison: median 40 on 5 pages. Topic: median 22 on 5 pages." });
+    await expect(ctx.services.experiments.decide(companyId, setup.agentId, e.id, { decision: "dropped", result: "Changed my mind." })).rejects.toThrow("This test is decided already.");
+    // A decided test frees the choice for the next one.
+    await expect(start(setup)).resolves.toMatchObject({ status: "running" });
+  });
+
+  it("reads the medians of each value from the start day to today", async () => {
+    const setup = await aTestingFunction();
+    const e = await start(setup);
+    await aPageRead(setup, "comparison", 30, 1);
+    await aPageRead(setup, "comparison", 50, 2);
+    await aPageRead(setup, "topic", 10, 3);
+    await aPageRead(setup, "topic", 14, 4);
+    await aPageRead(setup, "topic", 90, 5);
+    const [listed] = await ctx.services.experiments.list(companyId, setup.fn.id);
+    expect(listed).toMatchObject({ id: e.id, measureKey: "clicks-a-page" });
+    expect(listed!.readout).toEqual([
+      { value: "comparison", median: 40, sampleSize: 2 },
+      { value: "topic", median: 14, sampleSize: 3 },
+    ]);
+  });
+
+  it("reads a value that has no piece yet as no median", async () => {
+    const setup = await aTestingFunction();
+    await start(setup);
+    await aPageRead(setup, "topic", 10, 1);
+    const [listed] = await ctx.services.experiments.list(companyId, setup.fn.id);
+    expect(listed!.readout).toEqual([
+      { value: "comparison", median: null, sampleSize: 0 },
+      { value: "topic", median: 10, sampleSize: 1 },
+    ]);
+  });
+});

@@ -65,3 +65,28 @@ export const ExperimentDecide = z
   })
   .meta({ id: "ExperimentDecide" });
 export type ExperimentDecide = z.infer<typeof ExperimentDecide>;
+
+/** The median of one value of the choice, from the start day to the review day. A value with no reading has no median. */
+export const ExperimentReadout = z
+  .object({
+    value: z.string(),
+    median: z.number().nullable(),
+    sampleSize: z.number().int().nonnegative(),
+  })
+  .meta({ id: "ExperimentReadout" });
+export type ExperimentReadout = z.infer<typeof ExperimentReadout>;
+
+/** A test with the medians of its two values. */
+export const ExperimentRead = Experiment.extend({
+  /** The key of the measure that decides. */
+  measureKey: z.string(),
+  readout: z.tuple([ExperimentReadout, ExperimentReadout]),
+}).meta({ id: "ExperimentRead" });
+export type ExperimentRead = z.infer<typeof ExperimentRead>;
+
+export const ExperimentList = z.object({ items: z.array(ExperimentRead) }).meta({ id: "ExperimentList" });
+export type ExperimentList = z.infer<typeof ExperimentList>;
+
+/** What an agent sends to start a test: the function it is for, and the test. */
+export const ExperimentStartRequest = ExperimentStart.extend({ businessFunctionId: Id }).meta({ id: "ExperimentStartRequest" });
+export type ExperimentStartRequest = z.infer<typeof ExperimentStartRequest>;

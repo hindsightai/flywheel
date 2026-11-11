@@ -499,6 +499,51 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     sideEffect: "write",
     call: (a, api) => api("POST", "/api/v1/agents/me/kpi-targets", a),
   }),
+  define({
+    name: "start_experiment",
+    title: "Start a test",
+    description:
+      "Start a test of one choice. Name the question from the plan, the choice field, its two values, the number that decides, what you expect, and the day you read it. Give half the new work each value. Leave everything else the same.",
+    input: {
+      businessFunctionId: Id,
+      question: z.string().min(1).max(600),
+      choiceField: z.string().min(1).max(80),
+      values: z.tuple([z.string().min(1).max(120), z.string().min(1).max(120)]),
+      measureKey: z.string().min(1).max(80),
+      expected: z.string().min(1).max(600),
+      reviewOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    },
+    claims: [],
+    sideEffect: "write",
+    call: (a, api) => api("POST", "/api/v1/agents/me/experiments", a),
+  }),
+  define({
+    name: "list_experiments",
+    title: "List tests",
+    description: "The tests of your function, running and decided. Each one gives the median and the sample size of its two values from the day it started.",
+    input: { businessFunctionId: Id },
+    claims: [],
+    sideEffect: "read",
+    call: (a, api) => api("GET", `/api/v1/agents/me/experiments?businessFunctionId=${encodeURIComponent(a.businessFunctionId)}`),
+  }),
+  define({
+    name: "decide_experiment",
+    title: "Decide a test",
+    description:
+      "Decide a test on its review day. Give the medians and the sample sizes in the result. Keep the winning value, drop it, or extend to a new day when a side has too few pieces.",
+    input: {
+      experimentId: Id,
+      decision: z.enum(["kept", "dropped", "extended"]),
+      result: z.string().min(1).max(1200),
+      reviewOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    },
+    claims: [],
+    sideEffect: "write",
+    call: (a, api) => {
+      const { experimentId, ...body } = a;
+      return api("POST", `/api/v1/agents/me/experiments/${experimentId}/decide`, body);
+    },
+  }),
   define({ name: "api_request", title: "API request", description: "A Hindsight OS API call under /api/v1 with your key. Your key reaches the routes these tools use; the operator's own routes answer operator_only.", input: { method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]), path: z.string().min(1), body: z.record(z.string(), z.unknown()).optional() }, claims: ["api:call"], sideEffect: "write", call: (a, api) => api(a.method, a.path, a.body) }),
 ]);
 

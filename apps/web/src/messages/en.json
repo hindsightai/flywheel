@@ -2740,6 +2740,14 @@
       "setTarget": {
         "done": "{agent} set a target",
         "tried": "{agent} tried to set a target"
+      },
+      "startExperiment": {
+        "done": "{agent} started a test",
+        "tried": "{agent} tried to start a test"
+      },
+      "decideExperiment": {
+        "done": "{agent} decided a test",
+        "tried": "{agent} tried to decide a test"
       }
     },
     "refusal": ". Refused: {reason}.",

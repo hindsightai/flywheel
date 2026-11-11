@@ -57,6 +57,9 @@ describe("tool catalog", () => {
       "delete_routine",
       "declare_measure",
       "set_target",
+      "start_experiment",
+      "list_experiments",
+      "decide_experiment",
       "api_request",
     ]);
     expect(new Set(CATALOG.map((t) => t.name)).size).toBe(CATALOG.length);
@@ -931,5 +934,31 @@ describe("set_target", () => {
     expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/kpi-targets", body: input }]);
     expect(z.object(tool.input).safeParse({ ...input, targetBy: "next spring" }).success).toBe(false);
     expect(tool.claims).toEqual([]);
+  });
+});
+
+describe("the test tools", () => {
+  it("start a test, list the tests of a function and decide one, all under the agent door", async () => {
+    const calls: Array<{ method: string; path: string; body?: unknown }> = [];
+    const api = (async (method: string, path: string, body?: unknown) => {
+      calls.push({ method, path, body });
+      return {};
+    }) as never;
+    const run = (name: string, input: Record<string, unknown>) => {
+      const tool = CATALOG.find((t) => t.name === name)!;
+      return tool.call(z.object(tool.input).parse(input), api, {} as never);
+    };
+    const test = { businessFunctionId: "f1", question: "Which kind wins", choiceField: "page-kind", values: ["a", "b"], measureKey: "clicks", expected: "A wins", reviewOn: "2026-12-09" };
+    await run("start_experiment", test);
+    await run("list_experiments", { businessFunctionId: "f1" });
+    await run("decide_experiment", { experimentId: "e1", decision: "extended", result: "Too few pieces.", reviewOn: "2026-12-23" });
+    expect(calls).toEqual([
+      { method: "POST", path: "/api/v1/agents/me/experiments", body: test },
+      { method: "GET", path: "/api/v1/agents/me/experiments?businessFunctionId=f1", body: undefined },
+      { method: "POST", path: "/api/v1/agents/me/experiments/e1/decide", body: { decision: "extended", result: "Too few pieces.", reviewOn: "2026-12-23" } },
+    ]);
+    const start = CATALOG.find((t) => t.name === "start_experiment")!;
+    expect(z.object(start.input).safeParse({ ...test, values: ["a", "b", "c"] }).success).toBe(false);
+    expect(z.object(start.input).safeParse({ ...test, reviewOn: "next month" }).success).toBe(false);
   });
 });
