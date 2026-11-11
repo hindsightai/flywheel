@@ -142,7 +142,7 @@ describe("the lead writes the plan first", () => {
     const order = [
       "https://example.com",
       "Before you write the plan, do the first look below. Post what you found as a comment on this task.",
-      "First look: Read the site at the address the person gave. Say how many pages it has, who it is for, what it sells and the terms it seems to rank for.",
+      "First look: Read the site at the address the person gave. Say how many pages it has, who it is for and what it sells. If you can reach Search Console, read the clicks of the last four weeks, split into searches that name the brand and searches that do not. Name the pages that win clicks from searches that do not name the brand.",
       "Before you write the plan, read each number this function reports that you can reach. Record each one with record_reading, with the day it covers.",
       "For a number you cannot reach, call request_access for its tool. Say what goes unmeasured without it.",
       "Build what the plan needs from what you can reach now. Do not wait for a tool.",

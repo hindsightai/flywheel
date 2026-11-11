@@ -1,7 +1,7 @@
 ---
 name: search-demand-research
 description: "How to find out what people search for, rank the terms by the evidence, and say which terms the evidence does not support."
-version: 1
+version: 2
 tags: [solution, search, research]
 ---
 
@@ -36,6 +36,17 @@ Say plainly which terms you could find no demand figure for. A term with no figu
 Find the pages we already have. A term we already have a page for is a page to improve. Do not write a second page for it.
 
 Two of our own pages for one term take readers from each other. Say which page should own the term.
+
+## Split the brand from the rest
+
+Read the clicks from searches that name the brand apart from the rest. The team cannot move the brand's searches.
+Rank the pages by clicks from searches that do not name the brand. Those pages show what the site already wins.
+
+## Read what the competitors win
+
+Find the products the readers compare with ours. Use the search results and the tools you can reach. For each one,
+find the pages that bring it traffic, and the comparison, alternatives and versus pages that rank for its name. A
+term where a competitor's page ranks and ours does not is a gap. Put it on the list with its evidence.
 
 ## Rank the list
 

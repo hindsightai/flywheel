@@ -434,6 +434,22 @@ describe("a solution's own skills", () => {
   });
 });
 
+/** Teams that test: research splits the brand from the rest and reads the competitors' pages. It gives no sample output. */
+describe("search-demand-research", () => {
+  const skill = () => solutionSkills("automate-seo-strategy").find((entry) => entry.slug === "search-demand-research")!;
+
+  it("is version 2 and has a section for the brand split and one for the competitors' pages", () => {
+    expect(skill().frontmatter.version).toBe("2");
+    const body = skill().files[0]!.body;
+    expect(body).toContain("## Split the brand from the rest");
+    expect(body).toContain("## Read what the competitors win");
+  });
+
+  it("gives no sample output", () => {
+    expect(skill().files[0]!.body).not.toMatch(/```|^\s*\|.*\|\s*$|for instance|e\.g\./im);
+  });
+});
+
 /**
  * Run three: the Hindsight OS cards summed up a pricing page. A good card opens with the buyer's decision and says
  * where we lose. The skill names the parts and their order. It holds no card an agent could copy.

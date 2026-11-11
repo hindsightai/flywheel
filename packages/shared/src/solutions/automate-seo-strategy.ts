@@ -91,7 +91,7 @@ const definition: SolutionInput = {
    * person accepts it before anybody else is hired.
    */
   plan: {
-    firstLook: "Read the site at the address the person gave. Say how many pages it has, who it is for, what it sells and the terms it seems to rank for.",
+    firstLook: "Read the site at the address the person gave. Say how many pages it has, who it is for and what it sells. If you can reach Search Console, read the clicks of the last four weeks, split into searches that name the brand and searches that do not. Name the pages that win clicks from searches that do not name the brand.",
     achieve: [
       "Bring more visitors to the site from search, at no cost for each visitor.",
       "The measure: non-brand clicks from search a week, read in Search Console. Brand clicks follow the fame of the product. The team reads them for context and does not aim at them.",

@@ -773,7 +773,7 @@ describe("the level of each slot", () => {
 
   /** Part 1, Task 8: the lead's first research before the plan. It reads what the person gave. */
   it("gives the SEO entry a first look at the site", () => {
-    expect(findSolution("automate-seo-strategy")!.plan?.firstLook).toBe("Read the site at the address the person gave. Say how many pages it has, who it is for, what it sells and the terms it seems to rank for.");
+    expect(findSolution("automate-seo-strategy")!.plan?.firstLook).toBe("Read the site at the address the person gave. Say how many pages it has, who it is for and what it sells. If you can reach Search Console, read the clicks of the last four weeks, split into searches that name the brand and searches that do not. Name the pages that win clicks from searches that do not name the brand.");
     expect(findSolution("start-from-nothing")!.plan?.firstLook).toBeUndefined();
   });
 
