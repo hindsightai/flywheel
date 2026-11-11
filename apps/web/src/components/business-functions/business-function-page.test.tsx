@@ -390,4 +390,33 @@ describe("BusinessFunctionPage", () => {
     await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith("/c/acme/teams/video-production"));
     expect(calls.filter((call) => call.method === "DELETE").map((call) => call.url)).toEqual([fnPath]);
   });
+  it("lists the tests of a function that tests, and lists none for one that does not", async () => {
+    const fn = withTrait(businessFunction(), "hasArms", true);
+    mockFetch([
+      ...routes({ functions: [fn] }),
+      { path: api(`/companies/${ids.company}/pipelines/${pipelineId}`), body: pipeline() },
+      {
+        path: api(`/companies/${ids.company}/business-functions/${fn.id}/experiments`),
+        body: {
+          items: [
+            {
+              id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7a01", companyId: ids.company, businessFunctionId: fn.id, question: "Does a question in the title bring more clicks?", choiceField: "titleStyle",
+              values: ["question", "statement"], measureId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7a02", expected: "The question wins.", startedAt: "2026-11-01", reviewOn: "2026-11-29", status: "running",
+              result: null, reviewTaskId: null, createdByAgentId: null, createdAt: "2026-11-01T09:00:00.000Z", updatedAt: "2026-11-01T09:00:00.000Z", measureKey: "clicks",
+              readout: [{ value: "question", median: 120, sampleSize: 6 }, { value: "statement", median: null, sampleSize: 0 }],
+            },
+          ],
+        },
+      },
+    ]);
+    renderWithProviders(<BusinessFunctionPage functionSlug="generated-genius-ai" />, { company: company() });
+    const list = await screen.findByTestId("experiments");
+    expect(within(list).getByText("Does a question in the title bring more clicks?")).toBeInTheDocument();
+  });
+
+  it("draws no test list for a function that does not test", async () => {
+    render("generated-genius-ai");
+    await screen.findByRole("heading", { name: "Generated Genius AI" });
+    expect(screen.queryByTestId("experiments")).toBeNull();
+  });
 });

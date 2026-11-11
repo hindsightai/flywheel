@@ -18,6 +18,7 @@ import { PageContainer, PageHeader } from "@/components/app-shell";
 import { DeleteSection } from "@/components/removal/delete-section";
 import { PlanHero } from "@/components/business-functions/plan";
 import { PublishSlots } from "@/components/business-functions/publish-slots";
+import { ExperimentsList } from "@/components/business-functions/experiments-list";
 import { FunctionTools } from "@/components/business-functions/function-tools";
 import { FunctionWorkProducts } from "@/components/business-functions/function-work-products";
 import { useCompany } from "@/components/company-context";
@@ -189,6 +190,9 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
 
       {/* Task 11: a measure nothing has read takes no tile. */}
       <KpiTiles functionId={fn.id} published={published.length} onlyRead />
+
+      {/* A function that tests lists its tests under its numbers. Any other function draws nothing here. */}
+      <ExperimentsList fn={fn} />
 
       {/* Task 11: the stages show only when the function has them. */}
       {stages.length > 0 ? (

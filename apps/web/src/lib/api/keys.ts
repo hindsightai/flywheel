@@ -204,6 +204,8 @@ export const queryKeys = {
    */
   kpis: (companyId: string, functionId: string) => ["company", companyId, "business-functions", "one", functionId, "kpis"] as const,
   measures: (companyId: string, functionId: string) => ["company", companyId, "business-functions", "one", functionId, "measures"] as const,
+  /** The tests one function runs. Under the function, as the tiles are. */
+  experiments: (companyId: string, functionId: string) => ["company", companyId, "business-functions", "one", functionId, "experiments"] as const,
   /**
    * Task 1.7: the rules. One prefix, because a change retires a row in every list that shows it, and in its history.
    * A list without a function reads every rule of the organization.

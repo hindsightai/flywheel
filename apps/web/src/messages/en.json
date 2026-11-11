@@ -3746,6 +3746,17 @@
       "cannotStart": "The team cannot start without it.",
       "why": "Why"
     },
+    "experiments": {
+      "heading": "Tests",
+      "running": "Running",
+      "kept": "Kept",
+      "dropped": "Dropped",
+      "value": "{median} median, {count, plural, one {# reading} other {# readings}}",
+      "noReading": "No reading yet",
+      "readOn": "Read on {date}",
+      "keptOn": "Decided {date}: kept",
+      "droppedOn": "Decided {date}: dropped"
+    },
     "workProductsBox": {
       "heading": "Work products",
       "type": "Type",
