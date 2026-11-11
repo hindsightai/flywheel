@@ -50,11 +50,13 @@ const definition: SolutionInput = {
     ],
   },
   /** The same type as TRACKS: the function tracks an article and the article is what leaves the company. */
-  produces: [{ key: "article", label: "Article", completedBy: "publish", filedBy: "writer" }],
+  /** No article starts before the Editor writes the content strategy. */
+  produces: [{ key: "article", label: "Article", completedBy: "publish", filedBy: "writer", needsDocument: "content-strategy" }],
   behavesLike: "artifact",
   tests: true,
   steps: [
-    { key: "term-picked", name: "Term picked", ownerRole: "researcher", description: "The search term, with the evidence that people search it.", next: ["outline"] },
+    { key: "term-picked", name: "Term picked", ownerRole: "researcher", description: "The search term, with the evidence that people search it.", next: ["brief"] },
+    { key: "brief", name: "Brief", ownerRole: "researcher", description: "The top results read, the gap, and the length and sections our page needs.", next: ["outline"] },
     { key: "outline", name: "Outline", ownerRole: "editor", description: "What the page answers, in order, approved before anybody writes.", next: ["draft"] },
     { key: "draft", name: "Draft", ownerRole: "writer", description: "The page written against the outline and the style guide.", next: ["review"] },
     { key: "review", name: "Review", ownerRole: "reviewer", description: "Read against the style guide and the outline.", next: ["published"] },
@@ -73,18 +75,20 @@ const definition: SolutionInput = {
    * `COUNTS` in `apps/server/src/services/facts.ts` holds the count.
    */
   reports: [
-    { name: "Clicks from search", does: "Agents will write the pages people search for and fix the ones that lost rank.", source: "browser", from: "Search Console", origin: "https://search.google.com", readAt: "07:00", unit: "count" },
+    { name: "Clicks from search", does: "Agents will write the pages people search for and fix the ones whose clicks fall.", source: "browser", from: "Search Console", origin: "https://search.google.com", readAt: "07:00", unit: "count" },
     { name: "Non-brand clicks from search", does: "Agents will read the clicks from searches that do not name the brand.", source: "browser", from: "Search Console", origin: "https://search.google.com", readAt: "07:00", unit: "count" },
-    { name: "Average position in search", does: "Agents will rewrite the pages that rank on page two until they rank on page one.", source: "browser", from: "Search Console", origin: "https://search.google.com", readAt: "07:00", unit: "count", better: "lower" },
+    { name: "Average position in search", does: "Agents will read the position of each page in the calendar.", source: "browser", from: "Search Console", origin: "https://search.google.com", readAt: "07:00", unit: "count", better: "lower" },
     { name: "Articles published", does: "Agents will pick a term, write the page and publish it every week.", source: "count", from: "article rows", unit: "count" },
   ],
   /**
    * The rules this entry starts with. Every team also gets the six standard guardrails.
    *
-   * The rule holds each article at the server. The content plan belongs to the agents, so no rule holds a change to it.
+   * The first rule holds each article at the server. The second has no act: the agents check it. The content plan
+   * belongs to the agents, so no rule holds a change to it.
    */
   rules: [
     { text: "Hold every article for my approval before it goes out.", act: "send_out_deliverable" },
+    { text: "Do not change a page that gets non-brand clicks unless its numbers fall for four weeks." },
   ],
   /**
    * Part 9, Task 9.4: the draft plan the Editor starts from. The Editor fits it to the site and its research, and the
@@ -104,10 +108,24 @@ const definition: SolutionInput = {
     processes: [
       {
         measure: "Pages that rank",
+        delivers: "The content strategy: the competitors, the terms by buyer stage, the pillar and its pages, and the calendar.",
+        ownerRole: "editor",
+        how: "Write it from the Researcher's ranked list, with the content-strategy skill. Score each page and order the calendar by score. Name the pages we leave as they are and the pages we change, with the figure behind each. Leave every page that gets non-brand clicks as it is.",
+        often: "Once before the first article. A review each month against the numbers.",
+      },
+      {
+        measure: "Pages that rank",
         delivers: "A ranked list of search terms, each with its evidence and the page the site already has for it.",
         ownerRole: "researcher",
-        how: "Read the site's own pages first. Learn who reads the site and what it sells them. Research the subjects those readers search for. Rank a term by the evidence that people search it. Add what ranks for it now and how hard those pages look to beat. Say which terms the evidence does not support. A term the site already answers is a page to improve.",
+        how: "Read the site's own pages first. Learn who reads the site and what it sells them. Research the subjects those readers search for. Rank a term by the evidence that people search it. Add what ranks for it now and how hard those pages look to beat. Say which terms the evidence does not support. A term the site already answers keeps its page. Do not plan a second page for it.",
         often: "Twice a week.",
+      },
+      {
+        measure: "Pages that rank",
+        delivers: "An approved outline for each page, from the brief.",
+        ownerRole: "editor",
+        how: "Pick the next page from the calendar in the content strategy. Write the outline from the Researcher's brief. Approve it before anybody writes.",
+        often: "Three outlines a week.",
       },
       {
         measure: "Pages that rank",
@@ -120,7 +138,7 @@ const definition: SolutionInput = {
         measure: "Pages that rank",
         delivers: "Comparison, alternatives and versus pages for the products the research names.",
         ownerRole: "writer",
-        how: "Write each page from the Researcher's list of products. Follow the outline, the style guide and the page checks. Say plainly where a competitor is stronger.",
+        how: "Write each page from the calendar and the fact sheet of each competitor. Use the competitor-pages skill. Follow the outline, the style guide and the page checks. Say plainly where a competitor is stronger.",
         often: "As the research names products.",
       },
       {
@@ -132,9 +150,9 @@ const definition: SolutionInput = {
       },
       {
         measure: "Clicks per ranking page",
-        delivers: "The search numbers read each day, and the pages to rewrite.",
+        delivers: "The search numbers read each day, and the pages to change.",
         ownerRole: "editor",
-        how: "Read clicks and position in Search Console and record each with record_reading. Rewrite a page that ranks on page two before you write a new one.",
+        how: "Read clicks and position in Search Console and record each with record_reading. Change a page only when the content strategy says to change it. A page that gets non-brand clicks stays as it is.",
         often: "Daily reading. Weekly review.",
       },
     ],
@@ -144,7 +162,7 @@ const definition: SolutionInput = {
         role: "researcher",
         reason: "Picks the terms from evidence, so no page is written for a term nobody searches.",
         charter:
-          "You are the Researcher of the {{team_name}} team. You rank the search terms. Each term on your list carries its evidence: its searches and the pages that rank for it now. Say plainly which terms the evidence does not support. Read the site before you rank. Learn who reads it and what it sells them, then research what those readers search for. A term the site already has a page for is a page to improve. Never suggest a second page for one term.",
+          "You are the Researcher of the {{team_name}} team. You rank the search terms. Each term on your list carries its evidence: its searches and the pages that rank for it now. Say plainly which terms the evidence does not support. Read the site before you rank. Learn who reads it and what it sells them, then research what those readers search for. A term the site already has a page for keeps that page. Never suggest a second page for one term.",
       },
       {
         role: "writer",
@@ -172,6 +190,7 @@ const definition: SolutionInput = {
       "Non-brand clicks from search grow month on month.",
       "The person approves at least 2 of 3 pages with no change.",
       "A rewrite is judged against pages of the same kind left unchanged in the same weeks.",
+      "No page that gets non-brand clicks changes without a fall in its numbers.",
     ],
   },
   roles: [
@@ -193,7 +212,8 @@ const definition: SolutionInput = {
         "You own the SEO strategy. The Researcher reads the site to learn who reads it and what it sells them.",
         "Then the Researcher researches the subjects those readers search for. You write the strategy in the content plan.",
         "",
-        "You read the Researcher's ranked terms and decide what gets written. You approve the outline before",
+        "Before the first article, write the content strategy from the Researcher's ranked terms.",
+        "It decides what gets written, and in which order. You approve the outline before",
         "anybody writes, because an approved outline is what stops a draft going the wrong way for a day. You sign",
         "off the finished page and you publish it.",
         "When the organization connects no tool for the site, hand over the finished page with hand_over.",
@@ -243,7 +263,7 @@ const definition: SolutionInput = {
       toolsDenied: DENIED_TO_WORKERS,
     },
   ],
-  /** Eleven lines, one per skill. A slug named twice would install the same skill twice. */
+  /** Thirteen lines, one per skill. A slug named twice would install the same skill twice. */
   skills: [
     // Part 9, Task 9.2: the lead writes the plan from the answers and proposes rules.
     { slug: "writing-a-plan", roles: ["editor"] },
@@ -257,6 +277,10 @@ const definition: SolutionInput = {
     { slug: "testing-a-strategy", roles: ["editor"] },
     // The Writer meets the page rules while writing. The Reviewer checks them.
     { slug: "page-checks", roles: ["writer", "reviewer"] },
+    // The Editor writes the strategy. The Researcher supplies the figures it rests on.
+    { slug: "content-strategy", roles: ["editor", "researcher"] },
+    // The Editor plans the comparison pages, the Writer writes them and the Reviewer checks them.
+    { slug: "competitor-pages", roles: ["editor", "writer", "reviewer"] },
   ],
   routines: [
     {
@@ -265,7 +289,7 @@ const definition: SolutionInput = {
       cron: "30 8 * * 1",
       timezone: "America/Chicago",
       ownerRole: "editor",
-      instruction: "Pick this week's three pages from the ranked terms. Write the outline for each one and post the plan. Say which terms you passed over and why.",
+      instruction: "Pick this week's three pages from the calendar in the content strategy. Write the outline for each one and post the plan. Say which terms you passed over and why.",
     },
     {
       key: "term-ranking",
@@ -291,10 +315,16 @@ const definition: SolutionInput = {
       cron: "0 15 * * 5",
       timezone: "America/Chicago",
       ownerRole: "editor",
-      instruction: "Score the week against the three numbers. Update the content plan with what you learned. Name the pages to rewrite and the terms to stop writing for.",
+      instruction: "Score the week against the three numbers. Update the content plan with what you learned. Name the pages the content strategy says to change, and the terms to stop writing for.",
     },
   ],
   documents: [
+    {
+      key: "content-strategy",
+      title: "Content strategy",
+      writtenByRoles: ["editor"],
+      template: ["# Content strategy", "", "## Competitors", "", "## Clusters by buyer stage", "", "## Pillar and supporting pages", "", "## Calendar", "", "## Pages we leave as they are", "", "## Pages we change, and why", ""].join("\n"),
+    },
     {
       key: "content-plan",
       title: "Content plan",

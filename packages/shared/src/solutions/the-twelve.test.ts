@@ -787,6 +787,29 @@ describe("the level of each slot", () => {
     expect(plan.good.join(" ")).not.toMatch(/before (and|a rewrite)|weeks before/i);
   });
 
+  /** Teams that test: the Editor writes the content strategy first, and no article starts before it. */
+  it("writes the content strategy before the first article, and leaves the pages that win", () => {
+    const seo = findSolution("automate-seo-strategy")!;
+    const strategy = seo.documents.find((doc) => doc.key === "content-strategy")!;
+    expect(strategy.title).toBe("Content strategy");
+    expect(strategy.writtenByRoles).toEqual(["editor"]);
+    for (const heading of ["Competitors", "Clusters by buyer stage", "Pillar and supporting pages", "Calendar", "Pages we leave as they are", "Pages we change, and why"]) {
+      expect(strategy.template, heading).toContain(`## ${heading}`);
+    }
+    expect(seo.produces.find((type) => type.key === "article")?.needsDocument).toBe("content-strategy");
+    const steps = seo.steps.map((step) => step.key);
+    expect(steps.slice(0, 3)).toEqual(["term-picked", "brief", "outline"]);
+    expect(seo.steps.find((step) => step.key === "brief")).toMatchObject({ name: "Brief", ownerRole: "researcher", next: ["outline"] });
+    expect(seo.steps.find((step) => step.key === "term-picked")?.next).toEqual(["brief"]);
+    const holders = (slug: string) => seo.skills.find((skill) => skill.slug === slug)?.roles;
+    expect(holders("content-strategy")).toEqual(["editor", "researcher"]);
+    expect(holders("competitor-pages")).toEqual(["editor", "writer", "reviewer"]);
+    expect(seo.plan!.processes[0]).toMatchObject({ delivers: expect.stringMatching(/^The content strategy/), ownerRole: "editor" });
+    expect(seo.plan!.good).toContain("No page that gets non-brand clicks changes without a fall in its numbers.");
+    expect(seo.rules).toContainEqual({ text: "Do not change a page that gets non-brand clicks unless its numbers fall for four weeks." });
+    expect(JSON.stringify(seo)).not.toMatch(/page two/i);
+  });
+
   /** Teams that test: a test reads each page, so the daily reading records the number on each article's work product. */
   it("reads each page in a test onto its article's work product", () => {
     const routine = findSolution("automate-seo-strategy")!.routines.find((candidate) => candidate.key === "search-console-reading")!;
