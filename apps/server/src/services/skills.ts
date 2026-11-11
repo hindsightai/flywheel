@@ -21,6 +21,9 @@ import {
 import type {
   Actor,
   AgentSkillList,
+  AgentSkillWrite,
+  AgentSkillWriteResult,
+  ApprovePayload,
   CatalogEntry,
   CatalogPreview,
   Skill,
@@ -40,6 +43,9 @@ import type {
   SkillWrite,
   Task,
   TaskCreateArgs,
+  TaskInteraction,
+  TeamSkillList,
+  TeamSkillRead,
 } from "@hindsight-os/shared";
 import { FrontmatterError, parseSkillMarkdown, readSkillsRoot, shippedSkills, solutionSkills, type CatalogSkill } from "@hindsight-os/skills-catalog";
 import { join } from "node:path";
@@ -47,7 +53,11 @@ import type { RequestActor } from "../auth/current-actor";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, DomainError, NotFoundError, ValidationError } from "../errors";
 import { findCompanyById } from "../repos/companies";
+import { findOpenSkillWrite, findInteraction, toTaskInteraction } from "../repos/interactions";
+import { listHoldingRules } from "../repos/rules";
 import type { Logger } from "../log";
+import type { InteractionService } from "./interactions";
+import type { MemoryService } from "./memory";
 import type { SkillGit } from "./skill-git";
 
 /** Skills only a team that tests is given. The agent_skills rows stay, so the setting decides at read time. */
@@ -64,6 +74,20 @@ export interface SkillServiceDeps {
   /** What the shipped catalog holds. Injected so a test can ship two skills and prove an update is seen. */
   catalog?: () => CatalogSkill[];
   now?: () => Date;
+  /** Part C2: a rule with the act `change_skill` holds an agent's write on an `approve` request. */
+  requests?: Pick<InteractionService, "requestOnNewTaskWithin" | "reopenWithin" | "refreshApprovalWithin"> | undefined;
+  /** Part C3: a version an agent writes goes to memory after the commit, with the reason. */
+  memory?: Pick<MemoryService, "retainSkillChange"> | undefined;
+}
+
+/** Part C2: what a held skill change carries, and what the yes writes. */
+export type HeldSkillWrite = Extract<NonNullable<ApprovePayload["effect"]>, { kind: "write_skill" }>;
+
+/** The files of a version as one text, so the approval card can show the change as a diff. */
+function filesAsText(files: SkillFile[]): string {
+  const ordered = [...files].sort((a, b) => (a.path === "SKILL.md" ? -1 : b.path === "SKILL.md" ? 1 : a.path.localeCompare(b.path)));
+  const text = ordered.length === 1 ? ordered[0]!.body : ordered.map((file) => `### ${file.path}\n\n${file.body}`).join("\n\n");
+  return text.slice(0, 500_000);
 }
 
 type SkillRow = typeof skills.$inferSelect;
@@ -112,7 +136,7 @@ export function checkFiles(files: SkillFile[]): { slug: string; name: string; de
  * The summaries of the versions that an install or an update writes. A skill is edited when its current version is
  * newer than the last of these, so a skill installed before `edited` existed counts correctly too.
  */
-const UPSTREAM_SUMMARIES = ["Installed from catalog", "Updated from catalog", "Installed from source", "Updated from source"];
+export const UPSTREAM_SUMMARIES = ["Installed from catalog", "Updated from catalog", "Installed from source", "Updated from source"];
 
 /**
  * A summary that a person or an agent sends. An upstream summary would make an edit look like an install, so
@@ -373,6 +397,64 @@ export function createSkillService(deps: SkillServiceDeps) {
     return skillId;
   }
 
+  /** Part C1: the team of the agent. An agent on no team has no team skills to read or write. */
+  async function requireTeamOfAgent(companyId: string, agentId: string): Promise<string> {
+    await requireAgent(companyId, agentId);
+    const teamId = await teamOfAgent(db, companyId, agentId);
+    if (!teamId) throw new ConflictError("You are on no team, so you have no team skills.", { agentId });
+    return teamId;
+  }
+
+  async function teamRow(exec: Executor, companyId: string, teamId: string, slug: string): Promise<SkillRow | null> {
+    const [row] = await exec.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.teamId, teamId), eq(skills.slug, slug))).limit(1);
+    return row ?? null;
+  }
+
+  /** The agents that get the skill must be agents of its team. */
+  async function requireAgentsOfTeam(exec: Executor, companyId: string, teamId: string, slug: string, agentIds: readonly string[]): Promise<void> {
+    if (agentIds.length === 0) return;
+    const rows = await exec.select({ id: agents.id, teamId: agents.teamId }).from(agents).where(and(eq(agents.companyId, companyId), inArray(agents.id, [...agentIds])));
+    if (rows.length !== agentIds.length) throw new NotFoundError("One of those agents is not in this organization", { field: "agentIds" });
+    if (rows.some((agent) => agent.teamId !== teamId)) throw new ConflictError(`${slug} is a skill of your team. Give it only to the agents of your team.`, { field: "agentIds" });
+  }
+
+  /**
+   * Part C1 and C2: an agent's write, on the caller's transaction. A new version of the team's skill, or a new skill
+   * of the team. The author of the version is the agent, and the summary is the reason.
+   *
+   * A held write runs this on the yes, so it checks the files and the agents again: the team can change while the
+   * request waits.
+   */
+  async function applyAgentWriteWithin(tx: Executor, companyId: string, write: Omit<HeldSkillWrite, "kind">): Promise<{ skillId: string; versionNumber: number }> {
+    const meta = checkFiles(write.files);
+    if (meta.slug !== write.slug) throw new ValidationError(`The frontmatter names this skill ${meta.slug}. Give the slug ${meta.slug}, or change the name in SKILL.md.`, { field: "SKILL.md.name" });
+    const author: RequestActor = { kind: "agent", id: write.agentId };
+    const existing = await teamRow(tx, companyId, write.teamId, write.slug);
+    const skillId = existing?.id ?? newId();
+    if (!existing) {
+      await tx.insert(skills).values({ id: skillId, companyId, teamId: write.teamId, slug: meta.slug, name: meta.name, description: meta.description, origin: "authored", tags: meta.tags, license: meta.license, createdByKind: "agent", createdById: write.agentId });
+    }
+    const versionId = await writeVersion(tx, companyId, skillId, write.files, meta, write.reason, author);
+    if (write.agentIds !== null) {
+      const unique = [...new Set(write.agentIds)];
+      await requireAgentsOfTeam(tx, companyId, write.teamId, write.slug, unique);
+      await tx.delete(agentSkills).where(eq(agentSkills.skillId, skillId));
+      if (unique.length > 0) await tx.insert(agentSkills).values(unique.map((agentId) => ({ agentId, skillId })));
+    }
+    const [version] = await tx.select({ n: skillVersions.versionNumber }).from(skillVersions).where(eq(skillVersions.id, versionId)).limit(1);
+    return { skillId, versionNumber: version?.n ?? 1 };
+  }
+
+  /**
+   * Part C2: an active rule with the act `change_skill` that holds a write of this team. A rule of any function of the
+   * team holds it, and a rule for every team holds it too.
+   */
+  async function skillChangeRule(exec: Executor, companyId: string, teamId: string) {
+    const fns = await exec.select({ id: businessFunctions.id }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, teamId))).orderBy(asc(businessFunctions.id));
+    const [rule] = await listHoldingRules(exec, companyId, fns.map((fn) => fn.id), "change_skill");
+    return rule ? { rule, functionIds: fns.map((fn) => fn.id) } : null;
+  }
+
   const service = {
     // ---- the skills an agent reads ----
 
@@ -436,6 +518,89 @@ export function createSkillService(deps: SkillServiceDeps) {
       const out: PromptSkill[] = [];
       for (const row of ordered) out.push({ slug: row.slug, description: row.description, body: (await read(row)).body });
       return out;
+    },
+
+    // ---- the skills an agent changes: Part C ----
+
+    /** `list_skills`: the skills of the agent's team, each with its version and the agents that have it. */
+    async listForTeamOfAgent(companyId: string, agentId: string): Promise<TeamSkillList> {
+      const teamId = await requireTeamOfAgent(companyId, agentId);
+      return { items: await assemble(companyId, await db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.teamId, teamId))).orderBy(asc(skills.slug)), null) };
+    },
+
+    /** `get_skill`: one skill of the agent's team, with the files of the current version or of the version named. */
+    async readForAgent(companyId: string, agentId: string, slug: string, versionNumber?: number): Promise<TeamSkillRead> {
+      const teamId = await requireTeamOfAgent(companyId, agentId);
+      const row = await teamRow(db, companyId, teamId, slug);
+      if (!row) throw new NotFoundError(`Your team has no skill called ${slug}.`, { slug });
+      const detail = await service.get(companyId, row.id, null);
+      if (versionNumber === undefined || versionNumber === detail.currentVersion) return { ...detail, versionNumber: detail.currentVersion };
+      return { ...detail, files: await service.filesAt(companyId, row.id, versionNumber), versionNumber };
+    },
+
+    /**
+     * `write_skill`: a new skill of the agent's team, or a new version of one.
+     *
+     * The checks are the studio's: the frontmatter, the size and a relative path. A slug of another team or of the
+     * organization is refused, so an agent never changes what another team reads. With no rule, the version is
+     * written at once. A rule with the act `change_skill` holds the write on an `approve` request, and the yes writes
+     * it. A second write while the request waits puts the new files on the same request.
+     */
+    async writeByAgent(companyId: string, author: { agentId: string; runId: string | null }, input: AgentSkillWrite): Promise<{ held: boolean; result: AgentSkillWriteResult }> {
+      const teamId = await requireTeamOfAgent(companyId, author.agentId);
+      checkSummary(input.reason);
+      const meta = checkFiles(input.files);
+      if (meta.slug !== input.slug) throw new ValidationError(`The frontmatter names this skill ${meta.slug}. Give the slug ${meta.slug}, or change the name in SKILL.md.`, { field: "SKILL.md.name" });
+      const existing = await teamRow(db, companyId, teamId, input.slug);
+      if (!existing) {
+        const [elsewhere] = await db.select({ teamId: skills.teamId }).from(skills).where(and(eq(skills.companyId, companyId), eq(skills.slug, input.slug))).limit(1);
+        if (elsewhere) throw new ConflictError(`${input.slug} is a skill of ${elsewhere.teamId ? "another team" : "the organization"}. Give your skill another name.`, { field: "slug" });
+      }
+      // A new skill goes to the agent that wrote it, unless the agent names who gets it.
+      const agentIds = input.agentIds ? [...new Set(input.agentIds)] : existing ? null : [author.agentId];
+      if (agentIds && agentIds.length > 0) {
+        const verdict = evaluate(await policyOf(companyId), { slug: input.slug, origin: existing?.origin ?? "authored" });
+        if (!verdict.allowed) throw new ConflictError(verdict.reason ?? "Not allowed", { field: "agentIds" });
+        await requireAgentsOfTeam(db, companyId, teamId, input.slug, agentIds);
+      }
+      const write: HeldSkillWrite = { kind: "write_skill", teamId, slug: input.slug, files: input.files, agentIds, reason: input.reason.trim(), agentId: author.agentId };
+
+      const outcome = await db.transaction(async (tx) => {
+        const hold = deps.requests ? await skillChangeRule(tx, companyId, teamId) : null;
+        if (!hold || !deps.requests) return { written: await applyAgentWriteWithin(tx, companyId, write), request: null, ruleText: null };
+        const [agent] = await tx.select({ name: agents.name }).from(agents).where(eq(agents.id, author.agentId)).limit(1);
+        const who = agent?.name ?? "An agent";
+        const title = (existing ? `${who} wants to change the skill ${input.slug}` : `${who} wants to add the skill ${input.slug}`).slice(0, 200);
+        const detail = `${existing ? "The change" : "The new skill"}: ${write.reason}\n\nThe rule says: ${hold.rule.text}`;
+        const previousBody = existing ? filesAsText(await filesOf(existing.currentVersionId)) : null;
+        const payload: ApprovePayload = { title, detail, effect: write, ruleId: hold.rule.id, subject: { kind: "document", title: `The skill ${input.slug}`, body: filesAsText(input.files), previousBody, documentId: null } };
+        const open = await findOpenSkillWrite(tx, companyId, teamId, input.slug);
+        let request: TaskInteraction;
+        if (open?.status === "change_requested") request = await deps.requests.reopenWithin(tx, companyId, open.id, { title, payload: { ...payload, closesTask: true } });
+        else if (open) {
+          await deps.requests.refreshApprovalWithin(tx, companyId, open.id, { ...payload, closesTask: true });
+          request = toTaskInteraction((await findInteraction(tx, companyId, open.id))!);
+        } else {
+          request = await deps.requests.requestOnNewTaskWithin(tx, companyId, { title, description: detail, businessFunctionId: hold.functionIds.length === 1 ? hold.functionIds[0]! : null }, payload, { kind: "agent", id: author.agentId });
+        }
+        return { written: null, request, ruleText: hold.rule.text };
+      });
+
+      if (outcome.written) {
+        log.info("an agent wrote a skill", { companyId, agentId: author.agentId, teamId, slug: input.slug, versionNumber: outcome.written.versionNumber });
+        // After the commit. `retainSkillChange` never throws.
+        if (deps.memory) void deps.memory.retainSkillChange(companyId, { skillId: outcome.written.skillId, versionNumber: outcome.written.versionNumber });
+        return { held: false, result: { skill: await service.get(companyId, outcome.written.skillId, null), request: null, message: null } };
+      }
+      log.info("a rule held an agent's skill change", { companyId, agentId: author.agentId, teamId, slug: input.slug, requestId: outcome.request!.id });
+      const message = `The change to ${input.slug} waits for a person. The rule says: ${outcome.ruleText} The person reads your reason and the change on the request. You are woken when they decide. Go on with your other work.`;
+      return { held: true, result: { skill: existing ? await service.get(companyId, existing.id, null) : null, request: outcome.request, message } };
+    },
+
+    /** Part C2: the yes to a held skill change writes it, on the deciding transaction. */
+    async applyHeldWriteWithin(tx: Executor, companyId: string, write: HeldSkillWrite): Promise<void> {
+      const { kind: _kind, ...rest } = write;
+      await applyAgentWriteWithin(tx, companyId, rest);
     },
 
     // ---- skills ----

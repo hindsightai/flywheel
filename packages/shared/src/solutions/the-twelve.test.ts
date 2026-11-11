@@ -222,6 +222,11 @@ describe("the twelve solutions", () => {
     }
   });
 
+  /** Part C2: agents change their skills with no approval. Only the person adds a rule that holds a skill change. */
+  it("give no solution a rule that holds a skill change", () => {
+    for (const solution of Object.values(SOLUTIONS)) expect(solution.rules.filter((rule) => rule.act === "change_skill"), solution.key).toEqual([]);
+  });
+
   /**
    * Task 9.4: the work starts when the person accepts the plan. The lead files the first task of each process,
    * written for its subject. So no entry fixes a task text in advance.

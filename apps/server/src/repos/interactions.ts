@@ -204,6 +204,26 @@ export async function findOpenApproveForTaskEffect(db: Executor, companyId: stri
   return row ?? null;
 }
 
+/** Part C2: the open `approve` request that holds a write of one skill of a team. A second write reuses it. */
+export async function findOpenSkillWrite(db: Executor, companyId: string, teamId: string, slug: string): Promise<InteractionRow | null> {
+  const [row] = await db
+    .select()
+    .from(taskInteractions)
+    .where(
+      and(
+        eq(taskInteractions.companyId, companyId),
+        eq(taskInteractions.kind, "approve"),
+        inArray(taskInteractions.status, [...OPEN_APPROVE_STATUSES]),
+        sql`${taskInteractions.payload}->'effect'->>'kind' = 'write_skill'`,
+        sql`${taskInteractions.payload}->'effect'->>'teamId' = ${teamId}`,
+        sql`${taskInteractions.payload}->'effect'->>'slug' = ${slug}`,
+      ),
+    )
+    .orderBy(asc(taskInteractions.createdAt), asc(taskInteractions.id))
+    .limit(1);
+  return row ?? null;
+}
+
 /** The open `approve` request an agent made on a task with no effect of the server's. Its next request reuses it. */
 export async function findOpenOwnApprove(db: Executor, companyId: string, taskId: string, agentId: string, effectKind: string | null): Promise<InteractionRow | null> {
   const [row] = await db

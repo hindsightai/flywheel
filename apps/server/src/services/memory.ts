@@ -1,4 +1,4 @@
-import { businessFunctions, newId, routineRuns, taskActivity, tasks, teams, type Database, type Executor } from "@hindsight-os/db";
+import { businessFunctions, newId, routineRevisions, routineRuns, routines, skillFiles, skillVersions, skills, taskActivity, tasks, teams, type Database, type Executor } from "@hindsight-os/db";
 import { HindsightError, type MentalModel, type MentalModelInput, type RetainItem } from "@hindsight-os/hindsight-client";
 import { CHARTER_DOCUMENT, ORGANIZATION_MISSION_DOCUMENT, PLAN_DOCUMENT, deriveAgentScope, type Lookback, type LookbackRecord } from "@hindsight-os/shared";
 import { and, desc, eq } from "drizzle-orm";
@@ -626,6 +626,74 @@ export function createMemoryService(deps: MemoryServiceDeps) {
         }
       } catch (err) {
         log.warn("retain change skipped", { companyId: doc.companyId, documentId: doc.id, error: errorOf(err) });
+      }
+    },
+
+    /**
+     * Part C3: a skill version that an agent wrote: `change:skill:<skill id>:v<version>`, with the reason.
+     *
+     * The version is the current version when the caller names none. A version by a person or by an install is not
+     * an agent's change, so it is not retained. The memory goes to the bank of the skill's team. Its tags are the
+     * agent's read tags and `fn:` of each function of the team.
+     */
+    async retainSkillChange(companyId: string, ref: { skillId: string; versionNumber?: number } | { teamId: string; slug: string }): Promise<void> {
+      try {
+        const [skill] =
+          "skillId" in ref
+            ? await db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.id, ref.skillId))).limit(1)
+            : await db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.teamId, ref.teamId), eq(skills.slug, ref.slug))).limit(1);
+        if (!skill?.teamId) return;
+        const number = "skillId" in ref ? ref.versionNumber : undefined;
+        const [version] = await db
+          .select()
+          .from(skillVersions)
+          .where(number === undefined ? eq(skillVersions.id, skill.currentVersionId ?? "") : and(eq(skillVersions.skillId, skill.id), eq(skillVersions.versionNumber, number)))
+          .limit(1);
+        if (!version || version.authorKind !== "agent" || !version.authorId) return;
+        const company = await findCompanyById(db, companyId);
+        const agent = await findAgent(db, companyId, version.authorId);
+        if (!company || !agent) return;
+        const [main] = await db.select({ body: skillFiles.body }).from(skillFiles).where(and(eq(skillFiles.versionId, version.id), eq(skillFiles.path, "SKILL.md"))).limit(1);
+        const fns = await db.select({ slug: businessFunctions.slug }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, skill.teamId)));
+        const tags = [...new Set([...(await scopeFor(companyId, agent.id)).readTags, ...fns.map((fn) => `fn:${fn.slug}`)])];
+        const reason = version.summary?.trim() ? version.summary.trim() : "No reason was given.";
+        const what = version.versionNumber === 1 ? `${agent.name} added the skill ${skill.slug}.` : `${agent.name} changed the skill ${skill.slug} (version ${version.versionNumber}).`;
+        const content = [what, `Reason: ${reason}`, "", cut(main?.body ?? "")].join("\n");
+        await retainEvent({ company, teamId: skill.teamId, documentId: `change:skill:${skill.id}:v${version.versionNumber}`, kind: "change", content, context: `skill ${skill.slug} version ${version.versionNumber}`, tags, timestamp: version.createdAt.toISOString() });
+      } catch (err) {
+        log.warn("retain skill change skipped", { companyId, ...ref, error: errorOf(err) });
+      }
+    },
+
+    /**
+     * Part C3: a routine revision that an agent wrote: `change:routine:<routine id>:r<revision>`, with the reason.
+     *
+     * Revision 1 is the routine the agent created. Its reason is the reason the agent gave for the routine. A revision
+     * by a person is not retained. The tags are the agent's read tags, `fn:` of the routine's function and
+     * `routine:<routine id>`.
+     */
+    async retainRoutineChange(companyId: string, routineId: string, revisionNumber: number): Promise<void> {
+      try {
+        const [routine] = await db.select().from(routines).where(and(eq(routines.companyId, companyId), eq(routines.id, routineId))).limit(1);
+        if (!routine) return;
+        const [revision] = await db.select().from(routineRevisions).where(and(eq(routineRevisions.routineId, routineId), eq(routineRevisions.revisionNumber, revisionNumber))).limit(1);
+        if (!revision || revision.authorKind !== "agent" || !revision.authorId) return;
+        const company = await findCompanyById(db, companyId);
+        const agent = await findAgent(db, companyId, revision.authorId);
+        if (!company || !agent) return;
+        const fn = routine.businessFunctionId ? await findFunction(db, companyId, routine.businessFunctionId) : null;
+        const teamId = fn?.teamId ?? (await teamOfAgent(companyId, agent));
+        const tags = [...new Set([...(await scopeFor(companyId, agent.id)).readTags, ...(fn ? [`fn:${fn.slug}`] : []), `routine:${routine.id}`])];
+        const given = revisionNumber === 1 ? routine.reason : revision.summary;
+        const reason = given?.trim() ? given.trim() : "No reason was given.";
+        const definition = revision.definition as { name?: unknown; instructions?: unknown };
+        const name = typeof definition.name === "string" ? definition.name : routine.name;
+        const instructions = typeof definition.instructions === "string" ? definition.instructions : routine.instructions;
+        const what = revisionNumber === 1 ? `${agent.name} created the routine ${name}.` : `${agent.name} changed the routine ${name} (revision ${revisionNumber}).`;
+        const content = [what, `Reason: ${reason}`, "", cut(instructions)].join("\n");
+        await retainEvent({ company, teamId, documentId: `change:routine:${routine.id}:r${revisionNumber}`, kind: "change", content, context: `routine ${name} revision ${revisionNumber}`, tags, timestamp: revision.createdAt.toISOString() });
+      } catch (err) {
+        log.warn("retain routine change skipped", { companyId, routineId, revisionNumber, error: errorOf(err) });
       }
     },
 

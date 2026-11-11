@@ -2750,6 +2750,10 @@
       "decideExperiment": {
         "done": "{agent} decided a test",
         "tried": "{agent} tried to decide a test"
+      },
+      "writeSkill": {
+        "done": "{agent} wrote a skill",
+        "tried": "{agent} tried to write a skill"
       }
     },
     "refusal": ". Refused: {reason}.",
@@ -3929,7 +3933,8 @@
       "account_change": "A change to an account",
       "accept_terms": "Terms or an agreement",
       "new_kind_of_act": "The first outside act of a kind",
-      "hire_agent": "A hire by an agent"
+      "hire_agent": "A hire by an agent",
+      "change_skill": "A change to a skill by an agent"
     },
     "fromOrganization": "{count, plural, one {1 rule from the organization also holds here} other {# rules from the organization also hold here}}",
     "changeInOrganization": "Change in organization settings",

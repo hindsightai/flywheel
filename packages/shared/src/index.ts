@@ -71,6 +71,7 @@ export * from "./domain/browsers";
 export * from "./domain/web-access";
 export * from "./api/approval-subject";
 export * from "./api/interactions";
+export * from "./api/agent-skills";
 export * from "./api/answer-outcome";
 export * from "./api/budgets";
 export * from "./api/costs";

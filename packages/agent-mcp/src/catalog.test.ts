@@ -60,6 +60,9 @@ describe("tool catalog", () => {
       "start_experiment",
       "list_experiments",
       "decide_experiment",
+      "list_skills",
+      "get_skill",
+      "write_skill",
       "api_request",
     ]);
     expect(new Set(CATALOG.map((t) => t.name)).size).toBe(CATALOG.length);
@@ -967,5 +970,38 @@ describe("the test tools", () => {
     const start = CATALOG.find((t) => t.name === "start_experiment")!;
     expect(z.object(start.input).safeParse({ ...test, values: ["a", "b", "c"] }).success).toBe(false);
     expect(z.object(start.input).safeParse({ ...test, reviewOn: "next month" }).success).toBe(false);
+  });
+});
+
+/** Part C1: the agent changes its team's skills. */
+describe("the skill tools", () => {
+  const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+  const tool = (name: string) => CATALOG.find((t) => t.name === name)!;
+  const callOf = async (name: string, input: Record<string, unknown>) => {
+    const calls: { method: string; path: string; body: unknown }[] = [];
+    const api = (async (method: string, path: string, body?: unknown) => {
+      calls.push({ method, path, body });
+      return {};
+    }) as Parameters<ReturnType<typeof tool>["call"]>[1];
+    await tool(name).call(z.object(tool(name).input).parse(input), api, env);
+    return calls;
+  };
+
+  it("list_skills and get_skill read the team's skills at the agent door", async () => {
+    expect(tool("list_skills").sideEffect).toBe("read");
+    expect(tool("get_skill").sideEffect).toBe("read");
+    expect(await callOf("list_skills", {})).toEqual([{ method: "GET", path: "/api/v1/agents/me/skills", body: undefined }]);
+    expect(await callOf("get_skill", { slug: "a-skill" })).toEqual([{ method: "GET", path: "/api/v1/agents/me/skills/a-skill", body: undefined }]);
+    expect(await callOf("get_skill", { slug: "a-skill", version: 2 })).toEqual([{ method: "GET", path: "/api/v1/agents/me/skills/a-skill?version=2", body: undefined }]);
+  });
+
+  it("write_skill posts the slug, the files, the agents and the reason, and needs the reason", async () => {
+    const write = tool("write_skill");
+    expect(write.sideEffect).toBe("write");
+    const body = { slug: "a-skill", files: [{ path: "SKILL.md", body: "---\nname: a-skill\ndescription: d\n---\n" }], agentIds: ["a2"], reason: "Four pieces show it." };
+    expect(await callOf("write_skill", body)).toEqual([{ method: "POST", path: "/api/v1/agents/me/skills", body }]);
+    expect(z.object(write.input).safeParse({ slug: "a-skill", files: body.files }).success).toBe(false);
+    expect(z.object(write.input).safeParse({ ...body, reason: "" }).success).toBe(false);
+    expect(write.description).toContain("Give reason: the findings behind the change");
   });
 });

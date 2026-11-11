@@ -1,5 +1,5 @@
-import { and, asc, eq, gt, gte, inArray, isNull, lt, or } from "drizzle-orm";
-import { agents, deliverableTypes, documentRevisions, documents, facts, measures as measureTable, routines, rules, type Database } from "@hindsight-os/db";
+import { and, asc, eq, gt, gte, inArray, isNull, lt, notInArray, or } from "drizzle-orm";
+import { agents, deliverableTypes, documentRevisions, documents, facts, measures as measureTable, routines, rules, skillVersions, skills, type Database } from "@hindsight-os/db";
 import {
   CHARTER_DOCUMENT,
   PLAN_DOCUMENT,
@@ -16,6 +16,7 @@ import {
 import { NotFoundError, ValidationError } from "../errors";
 import { findFunction } from "../repos/business-functions";
 import { listKpis, listMeasures } from "../repos/facts";
+import { UPSTREAM_SUMMARIES } from "./skills";
 
 export interface ProgressServiceDeps {
   db: Database;
@@ -113,8 +114,10 @@ const BY_SOMEBODY: Array<"user" | "agent"> = ["user", "agent"];
  * One function's numbers, one point per UTC day, and the changes made to the team in the same window. The
  * changes are the plan's revisions, the function's rules and the rules for every team, and the charters of
  * the agents on the function's team, and the deliverable types, routines and measures a person or an agent
- * declared. What the install wrote is the starting point, so it is not a change: revision 1 of a document, a rule
- * the catalog entry or a guardrail wrote, and a type, routine or measure with no author or the system as author.
+ * declared, and each version of a skill of the team that a person or an agent wrote. What the install wrote is the
+ * starting point, so it is not a change: revision 1 of a document, a rule the catalog entry or a guardrail wrote, a
+ * type, routine or measure with no author or the system as author, and a skill version that an install or an
+ * update wrote.
  */
 export function createProgressService(deps: ProgressServiceDeps) {
   const { db } = deps;
@@ -206,6 +209,30 @@ export function createProgressService(deps: ProgressServiceDeps) {
     return [...types.map((row) => change("deliverable_type", row)), ...routineRows.map((row) => change("routine", row)), ...measureRows.map((row) => change("measure", row))];
   }
 
+  /**
+   * Part C3: each version of a skill of the function's team that a person or an agent wrote. A new skill is version 1.
+   * The version's summary is the reason. An install or an update from the catalog is not a change.
+   */
+  async function skillChanges(companyId: string, teamId: string | null, start: Date, end: Date): Promise<ProgressChange[]> {
+    if (!teamId) return [];
+    const rows = await db
+      .select({ slug: skills.slug, versionNumber: skillVersions.versionNumber, summary: skillVersions.summary, authorKind: skillVersions.authorKind, authorId: skillVersions.authorId, createdAt: skillVersions.createdAt })
+      .from(skillVersions)
+      .innerJoin(skills, eq(skills.id, skillVersions.skillId))
+      .where(
+        and(
+          eq(skills.companyId, companyId),
+          eq(skills.teamId, teamId),
+          inArray(skillVersions.authorKind, BY_SOMEBODY),
+          or(isNull(skillVersions.summary), notInArray(skillVersions.summary, UPSTREAM_SUMMARIES)),
+          gte(skillVersions.createdAt, start),
+          lt(skillVersions.createdAt, end),
+        ),
+      )
+      .orderBy(asc(skillVersions.createdAt));
+    return rows.map((row) => ({ at: row.createdAt.toISOString(), kind: "skill" as const, title: row.slug, revisionNumber: row.versionNumber, agent: null, reason: row.summary, author: actorOf(row.authorKind, row.authorId) }));
+  }
+
   return {
     async read(companyId: string, functionId: string, query: ProgressQuery): Promise<FunctionProgress> {
       const fn = await findFunction(db, companyId, functionId);
@@ -271,6 +298,7 @@ export function createProgressService(deps: ProgressServiceDeps) {
         })),
         ...(await ruleChanges(companyId, functionId, start, end)),
         ...(await shapeChanges(companyId, functionId, start, end)),
+        ...(await skillChanges(companyId, fn.teamId, start, end)),
       ].sort((a, b) => a.at.localeCompare(b.at));
 
       return { businessFunctionId: fn.id, from, to, choice: query.choice ?? null, measures, changes };

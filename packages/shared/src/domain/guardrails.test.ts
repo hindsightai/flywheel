@@ -32,11 +32,16 @@ describe("standard guardrails", () => {
     expect(new Set(keys).size).toBe(keys.length);
   });
 
-  it("lists nine act kinds", () => {
+  it("lists ten act kinds", () => {
     expect([...ACT_KINDS]).toEqual([
       "send_out_deliverable", "outside_tool_write", "message_many", "spend", "delete_outside",
-      "account_change", "accept_terms", "new_kind_of_act", "hire_agent",
+      "account_change", "accept_terms", "new_kind_of_act", "hire_agent", "change_skill",
     ]);
+  });
+
+  /** Part C2: only the person adds a rule that holds a skill change. */
+  it("has no guardrail that holds a skill change", () => {
+    expect(STANDARD_GUARDRAILS.some((g) => g.act === "change_skill")).toBe(false);
   });
 
   it("rejects unknown setting keys", () => {

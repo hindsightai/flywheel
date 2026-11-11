@@ -81,16 +81,17 @@ export type ProgressMeasure = z.infer<typeof ProgressMeasure>;
  * What a change on the timeline is. A rule that an agent proposed and nobody answered is not a change yet.
  *
  * Part 6, Task 6.2: a deliverable type, a routine or a measure that a person or an agent declared after the install.
+ * Part C3: `skill` is a new skill of the team, or a new version of one, that a person or an agent wrote.
  */
-export const PROGRESS_CHANGE_KINDS = ["plan", "rule_added", "rule_changed", "rule_accepted", "rule_dropped", "charter", "deliverable_type", "routine", "measure"] as const;
+export const PROGRESS_CHANGE_KINDS = ["plan", "rule_added", "rule_changed", "rule_accepted", "rule_dropped", "charter", "deliverable_type", "routine", "measure", "skill"] as const;
 export const ProgressChangeKind = z.enum(PROGRESS_CHANGE_KINDS);
 export type ProgressChangeKind = z.infer<typeof ProgressChangeKind>;
 
 /**
  * One change to the team, with its reason.
  *
- * `title` is the rule's sentence, or the name of the type, routine or measure, and null for a revision. `revisionNumber` is the revision of the mission or
- * of a charter, and null for a rule. `agent` is the agent whose charter changed. The web builds the sentence
+ * `title` is the rule's sentence, or the name of the type, routine, measure or skill, and null for a revision. `revisionNumber` is the revision of the mission or
+ * of a charter, or the version of a skill, and null for a rule. `agent` is the agent whose charter changed. The web builds the sentence
  * from these. `reason` is the reason the author gave, or null when the author gave none.
  */
 export const ProgressChange = z

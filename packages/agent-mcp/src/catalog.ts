@@ -545,6 +545,44 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
       return api("POST", `/api/v1/agents/me/experiments/${experimentId}/decide`, body);
     },
   }),
+  /*
+   * Part C: the team owns its skills, and its agents change them. The server refuses a skill of another team. With
+   * no rule the version is written at once. A rule with the act change_skill holds the write for the person.
+   */
+  define({
+    name: "list_skills",
+    title: "List the team's skills",
+    description:
+      "The skills of your team: each skill's slug, its description, its current version, the reason for its last change, and the agents that have it. Read it before you write a skill. Change the skill that holds the method before you add a new skill.",
+    input: {},
+    claims: [],
+    sideEffect: "read",
+    call: (_a, api) => api("GET", "/api/v1/agents/me/skills"),
+  }),
+  define({
+    name: "get_skill",
+    title: "Read a skill",
+    description: "Read the files of one skill of your team. Give slug. Give version to read an earlier version. Leave version out to read the current version. Read the current version before you write a new one.",
+    input: { slug: z.string().min(1).max(100), version: z.number().int().positive().optional() },
+    claims: [],
+    sideEffect: "read",
+    call: (a, api) => api("GET", `/api/v1/agents/me/skills/${encodeURIComponent(a.slug)}${a.version !== undefined ? `?version=${a.version}` : ""}`),
+  }),
+  define({
+    name: "write_skill",
+    title: "Write a skill",
+    description:
+      "Write a new skill of your team, or a new version of one. Give slug: the name in the frontmatter of SKILL.md. Give files: every file of the skill. A version replaces all the files. SKILL.md starts with frontmatter that gives name and description. Each path is relative to the skill. Give agentIds: the agents of your team that get the skill. Leave agentIds out to keep the agents that have it. A new skill with no agentIds goes to you. Give reason: the findings behind the change, with the pieces of work and the figures that show them. Each agent that has the skill reads the new version in its next run. A rule can hold the change for the person. Then the answer says so, and you are woken when the person decides.",
+    input: {
+      slug: z.string().min(1).max(100),
+      files: z.array(z.object({ path: z.string().min(1).max(200), body: z.string().max(200_000) })).min(1).max(100),
+      agentIds: z.array(Id).max(500).optional(),
+      reason: z.string().min(1).max(500),
+    },
+    claims: [],
+    sideEffect: "write",
+    call: (a, api) => api("POST", "/api/v1/agents/me/skills", a),
+  }),
   define({ name: "api_request", title: "API request", description: "A Hindsight OS API call under /api/v1 with your key. Your key reaches the routes these tools use; the operator's own routes answer operator_only.", input: { method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]), path: z.string().min(1), body: z.record(z.string(), z.unknown()).optional() }, claims: ["api:call"], sideEffect: "write", call: (a, api) => api(a.method, a.path, a.body) }),
 ]);
 

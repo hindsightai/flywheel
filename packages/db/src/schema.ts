@@ -229,6 +229,7 @@ export const actKind = hos.enum("act_kind", [
   "accept_terms",
   "new_kind_of_act",
   "hire_agent",
+  "change_skill",
 ]);
 /** Kept in step with RULE_SOURCES in packages/shared/src/api/rules.ts. The migrate test checks it. */
 export const ruleSource = hos.enum("rule_source", ["entry", "guardrail", "person", "proposed"]);

@@ -15,10 +15,11 @@ import { Link } from "@/i18n/navigation";
 import { AskOnce } from "@/components/teams/ask-once";
 
 /**
- * The acts the server sees, and so holds, today: a deliverable that goes out, and a call to a connector tool.
- * UX spec section 6 rule 5. The agents check every other rule, and each review checks that they did.
+ * The acts the server sees, and so holds, today: a deliverable that goes out, a call to a connector tool, and a
+ * skill change by an agent. UX spec section 6 rule 5. The agents check every other rule, and each review checks
+ * that they did.
  */
-const SERVER_HOLDS: ReadonlySet<ActKind> = new Set<ActKind>(["send_out_deliverable", "outside_tool_write", "delete_outside", "new_kind_of_act"]);
+const SERVER_HOLDS: ReadonlySet<ActKind> = new Set<ActKind>(["send_out_deliverable", "outside_tool_write", "delete_outside", "new_kind_of_act", "change_skill"]);
 
 /** True when the server holds the act this rule names. */
 export function serverHolds(rule: Pick<Rule, "act">): boolean {

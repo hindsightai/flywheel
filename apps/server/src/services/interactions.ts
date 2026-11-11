@@ -60,7 +60,7 @@ export interface InteractionServiceDeps {
    */
   toolCalls?: HeldCallSeam;
   /** Part 5: a person's answers and verdicts, and a deliverable a yes sent out, go to memory after the commit. */
-  memory?: Pick<MemoryService, "retainTaskEvent" | "retainPublished" | "createPersonModel" | "refreshModelsOf"> | undefined;
+  memory?: Pick<MemoryService, "retainTaskEvent" | "retainPublished" | "createPersonModel" | "refreshModelsOf" | "retainSkillChange"> | undefined;
 }
 
 /** Where a decision on a held tool call goes. The tool layer marks the request when it has made or refused the call. */
@@ -461,7 +461,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       if (!after) throw new NotFoundError("Interaction not found", { interactionId: id });
       return repo.toTaskInteraction(after);
     }
-    let after: { row: repo.InteractionRow; round: number; sentOut: boolean } | null = null;
+    let after: { row: repo.InteractionRow; round: number; sentOut: boolean; skillWritten: boolean } | null = null;
     const decided = await db.transaction(async (tx) => {
       const row = await repo.lockInteraction(tx, companyId, id);
       if (!row) throw new NotFoundError("Interaction not found", { interactionId: id });
@@ -502,7 +502,12 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       }))!;
       await insertActivity(tx, { id: newId(), companyId, taskId: row.taskId, actorKind: by.kind, actorId: by.id, kind: "approval_decided", data: { interactionId: id, status, ...(note ? { note } : {}) } });
       // Part 5: a round counts every decision on the task's approve requests. A request sent back and asked again is decided twice.
-      after = { row, round: await countActivityOfKind(tx, companyId, row.taskId, "approval_decided"), sentOut: next === "approved" && payload.effect?.kind === "send_out" && settled.effectState === "done" };
+      after = {
+        row,
+        round: await countActivityOfKind(tx, companyId, row.taskId, "approval_decided"),
+        sentOut: next === "approved" && payload.effect?.kind === "send_out" && settled.effectState === "done",
+        skillWritten: next === "approved" && payload.effect?.kind === "write_skill" && settled.effectState === "done",
+      };
       await deps.governance.release(tx, { companyId, taskId: row.taskId, codes: REQUEST_CODES, resolvedBy: "operator" });
       if (next !== "revision_requested") await closeOwnTaskWithin(tx, row, next === "approved" ? settled.effectState : "refused", by);
       /*
@@ -516,7 +521,16 @@ export function createInteractionService(deps: InteractionServiceDeps) {
        */
       const task = next === "revision_requested" ? await findTask(tx, companyId, row.taskId) : null;
       const open = task !== null && task.status !== "done" && task.status !== "cancelled";
-      const again = payload.effect?.kind === "send_out" ? null : payload.effect?.kind === "complete_task" ? "request_review" : payload.effect?.kind === "accept_plan" ? "request_plan_approval" : "request_approval";
+      const again =
+        payload.effect?.kind === "send_out"
+          ? null
+          : payload.effect?.kind === "complete_task"
+            ? "request_review"
+            : payload.effect?.kind === "accept_plan"
+              ? "request_plan_approval"
+              : payload.effect?.kind === "write_skill"
+                ? "write_skill"
+                : "request_approval";
       const asked = task && open && again === null ? (deps.tasks.reworkerOf(task) ?? row.requestedByAgentId) : row.requestedByAgentId;
       /*
        * Spec 2026-11-03, rule 5: a held task sent back moves its work product back to the reworker's earlier stage,
@@ -541,7 +555,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       return repo.toTaskInteraction(updated);
     });
     if (decided) deps.log.info("an approve request was decided", { companyId, interactionId: id, next });
-    const outcome = after as { row: repo.InteractionRow; round: number; sentOut: boolean } | null;
+    const outcome = after as { row: repo.InteractionRow; round: number; sentOut: boolean; skillWritten: boolean } | null;
     if (decided && outcome && deps.memory) {
       const { row, round } = outcome;
       // A person's verdict, with the note. The sweep that sends out an overdue deliverable is not a person.
@@ -562,6 +576,8 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       }
       const effect = (row.payload as unknown as ApprovePayload).effect;
       if (outcome.sentOut && effect?.kind === "send_out") void deps.memory.retainPublished(companyId, { taskId: effect.taskId });
+      // Part C3: the skill change a person approved goes to memory as the agent's change, with the agent's reason.
+      if (outcome.skillWritten && effect?.kind === "write_skill") void deps.memory.retainSkillChange(companyId, { teamId: effect.teamId, slug: effect.slug });
     }
     return decided;
   }

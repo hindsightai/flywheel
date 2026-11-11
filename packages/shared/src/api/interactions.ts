@@ -3,6 +3,7 @@ import { TaskPriority } from "../domain/priority";
 import { Id } from "../domain/slug";
 import { Actor } from "./actors";
 import { ApprovalSubject } from "./approval-subject";
+import { SkillFile } from "./skills";
 
 /**
  * `approve` is the request to approve one thing. The server makes it: a rule hold, an agent's request, a held tool
@@ -84,7 +85,7 @@ export type SuggestedTasksPayload = z.infer<typeof SuggestedTasksPayload>;
  *
  * `send_out` marks a deliverable task done, which sends it out. `complete_task` marks a task done after a review.
  * `run_tool_call` makes the held tool call once, as it was sealed. `hire_agent` starts the held hire. `accept_plan`
- * accepts a revision of a business function's plan.
+ * accepts a revision of a business function's plan. `write_skill` writes the skill change an agent asked for.
  */
 export const RequestEffect = z
   .discriminatedUnion("kind", [
@@ -94,6 +95,11 @@ export const RequestEffect = z
     z.object({ kind: z.literal("hire_agent"), agentId: Id }),
     /** Part 9, Task 9.3: the person accepts this revision of the function's plan. Then the lead may hire. */
     z.object({ kind: z.literal("accept_plan"), businessFunctionId: Id, documentId: Id, revisionId: Id, tests: z.boolean().optional() }),
+    /**
+     * Part C2: a rule with the act `change_skill` held this write. The yes writes the files as a new version of the
+     * team's skill, or as a new skill. `agentIds` is the set of agents that get it. Null keeps the set the skill has.
+     */
+    z.object({ kind: z.literal("write_skill"), teamId: Id, slug: z.string().min(1).max(200), files: z.array(SkillFile).min(1).max(100), agentIds: z.array(Id).max(500).nullable(), reason: z.string().min(1).max(500), agentId: Id }),
   ])
   .meta({ id: "RequestEffect" });
 export type RequestEffect = z.infer<typeof RequestEffect>;

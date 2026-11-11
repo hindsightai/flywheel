@@ -67,6 +67,7 @@ import { environmentRoutes } from "./routes/environments";
 import { factRoutes } from "./routes/facts";
 import { learnedRoutes } from "./routes/learned";
 import { lookbackRoutes } from "./routes/lookbacks";
+import { agentSkillRoutes } from "./routes/agent-skills";
 import { experimentRoutes } from "./routes/experiments";
 import { kpiRoutes } from "./routes/kpis";
 import { harnessRoutes } from "./routes/harnesses";
@@ -415,7 +416,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
    * Built on the task service's own transactional create, so a task a routine materialised is
    * indistinguishable from one anybody asked for by hand — same thread, same requests, same audit trail.
    */
-  const routines = createRoutineService({ db: deps.db, log: deps.log, tasks, publicBaseUrl: config.publicUrl });
+  const routines = createRoutineService({ db: deps.db, log: deps.log, tasks, publicBaseUrl: config.publicUrl, memory });
   // P10c R21, R22: closing a project hands its temps' open work to somebody who stays and then retires them, so the
   // project service is built after the agents and the tasks rather than before them. Neither depends on it.
   const projects = createProjectService({ db: deps.db, log: deps.log, tenancy: slots.TENANCY, agents, tasks });
@@ -661,16 +662,26 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
    */
   // Part 9: the plan of each business function. A yes on a plan request accepts it, through the effects.
   const plans = createPlanService({ db: deps.db, log: deps.log, documents, agentApi, interactions });
-  const approvalEffects = createApprovalEffects({ log: deps.log, ruleHolds, tasks, agents, plans });
-  requestEffectsRef.settleRequestWithin = approvalEffects.settleRequestWithin;
   /**
    * Skills: the company's doctrine, as files an agent reads in its prompt. The git layer clones into the
    * instance directory and hands a source's credential to git through an askpass helper, never an argument.
    *
-   * Built before the solution service, which installs the skills a solution's SKILLS lines declare.
+   * Built before the solution service, which installs the skills a solution's SKILLS lines declare. Part C: built
+   * before the effects too, because a yes to a held skill change writes it.
    */
   const skillGit = deps.skillGit ?? createSkillGit({ git: createGitRunner(), rootDir: join(config.instanceDir ?? join(tmpdir(), "hindsight-os"), "skill-sources") });
-  const skillsService = createSkillService({ db: deps.db, log: deps.log, git: skillGit, secrets, tasks: { createWithin: tasks.createWithin, remove: (companyId, taskId, actor) => tasks.remove(companyId, taskId, actor) }, ...(deps.skillCatalog ? { catalog: deps.skillCatalog } : {}) });
+  const skillsService = createSkillService({
+    db: deps.db,
+    log: deps.log,
+    git: skillGit,
+    secrets,
+    tasks: { createWithin: tasks.createWithin, remove: (companyId, taskId, actor) => tasks.remove(companyId, taskId, actor) },
+    requests: interactions,
+    memory,
+    ...(deps.skillCatalog ? { catalog: deps.skillCatalog } : {}),
+  });
+  const approvalEffects = createApprovalEffects({ log: deps.log, ruleHolds, tasks, agents, plans, skills: skillsService });
+  requestEffectsRef.settleRequestWithin = approvalEffects.settleRequestWithin;
   engineerSkillRef.installForAgentsWithin = skillsService.installForAgentsWithin;
   /**
    * P2: picking a solution. Built on the eight services it writes through, because the whole pick is one
@@ -904,6 +915,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", businessFunctionRoutes({ businessFunctions, progress, functionRemoval, currentActor }));
   app.route("/", factRoutes({ facts, currentActor, principal }));
   app.route("/", lookbackRoutes({ memory, principal }));
+  app.route("/", agentSkillRoutes({ skills: skillsService, principal }));
   app.route("/", planRoutes({ plans, principal, trust }));
   app.route("/", improvementRoutes({ improvements, principal, trust }));
   app.route("/", pullRequestRoutes({ pullRequests, principal, trust }));

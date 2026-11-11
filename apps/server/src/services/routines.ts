@@ -23,6 +23,7 @@ import type { RequestActor } from "../auth/current-actor";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { findCompanyById } from "../repos/companies";
 import type { Logger } from "../log";
+import type { MemoryService } from "./memory";
 import { ScheduleError, describeSchedule, nextDueAt, nextFires, validateSchedule } from "./routine-schedule";
 import { hashSecret, mintPublicId, mintSecret, secretMatches } from "./routine-secrets";
 import { ONLY_THE_LEAD, requireLeadWhenAgent, requireOnTeam } from "./team-lead";
@@ -35,6 +36,8 @@ export interface RoutineServiceDeps {
   now?: () => Date;
   /** For the public URL on a trigger. Absent in tests, where the path alone is what matters. */
   publicBaseUrl?: string | undefined;
+  /** Part C3: a routine an agent creates or changes goes to memory after the commit, with the reason. */
+  memory?: Pick<MemoryService, "retainRoutineChange"> | undefined;
 }
 
 /** A trigger due longer ago than this has been missed. The sweep runs each tick, well inside it. */
@@ -250,23 +253,25 @@ export function createRoutineService(deps: RoutineServiceDeps) {
   }
 
   /** A revision per change, including the first, so a routine is never a definition with no history. */
-  async function writeRevision(tx: Executor, companyId: string, row: RoutineRow, summary: string | null, actor: RequestActor | null): Promise<void> {
+  async function writeRevision(tx: Executor, companyId: string, row: RoutineRow, summary: string | null, actor: RequestActor | null): Promise<number> {
     const [last] = await tx
       .select({ revisionNumber: routineRevisions.revisionNumber })
       .from(routineRevisions)
       .where(eq(routineRevisions.routineId, row.id))
       .orderBy(desc(routineRevisions.revisionNumber))
       .limit(1);
+    const revisionNumber = (last?.revisionNumber ?? 0) + 1;
     await tx.insert(routineRevisions).values({
       id: newId(),
       companyId,
       routineId: row.id,
-      revisionNumber: (last?.revisionNumber ?? 0) + 1,
+      revisionNumber,
       definition: definitionOf(row),
       summary,
       authorKind: actor?.kind ?? null,
       authorId: actor?.id ?? null,
     });
+    return revisionNumber;
   }
 
   function scheduleOrThrow(schedule: RoutineSchedule | null, kind: "schedule" | "public"): RoutineSchedule | null {
@@ -547,6 +552,8 @@ export function createRoutineService(deps: RoutineServiceDeps) {
       // The schedule is validated by `insertTrigger`, which every path to a trigger goes through. Checking
       // it again here would be a second place to keep in step, and the one that gets forgotten.
       const { id, secret } = await db.transaction((tx) => createWithin(tx, companyId, input, actor));
+      // Part C3: the routine an agent created is a change of its team. `retainRoutineChange` never throws.
+      if (actor?.kind === "agent" && deps.memory) void deps.memory.retainRoutineChange(companyId, id, 1);
       return { routine: await one(companyId, id), secret };
     },
 
@@ -573,12 +580,13 @@ export function createRoutineService(deps: RoutineServiceDeps) {
       }
       if (input.onMissed !== undefined) changes.onMissed = input.onMissed;
       if (input.skipWhenQuiet !== undefined) changes.skipWhenQuiet = input.skipWhenQuiet;
-      const after = await db.transaction(async (tx) => {
+      const { after, revisionNumber } = await db.transaction(async (tx) => {
         const [updated] = await tx.update(routines).set(changes).where(eq(routines.id, routineId)).returning();
         if (!updated) throw new NotFoundError("Routine not found", { routineId });
-        await writeRevision(tx, companyId, updated, input.summary ?? null, actor);
-        return updated;
+        return { after: updated, revisionNumber: await writeRevision(tx, companyId, updated, input.summary ?? null, actor) };
       });
+      // Part C3: a revision by an agent goes to memory with its reason. `retainRoutineChange` never throws.
+      if (actor?.kind === "agent" && deps.memory) void deps.memory.retainRoutineChange(companyId, routineId, revisionNumber);
       if (clock && input.schedule) await this.patchTrigger(companyId, routineId, clock.id, { schedule: input.schedule });
       // Turned back on with `catch_up`. While it was off the clock recorded each window as "off", so each trigger
       // counts from its newest run that was not one of those.

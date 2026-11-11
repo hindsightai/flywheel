@@ -4,6 +4,7 @@ import type { Logger } from "../log";
 import type { AgentService } from "./agents";
 import type { PlanService } from "./plans";
 import type { RuleHoldService } from "./rule-holds";
+import type { SkillService } from "./skills";
 import type { TaskService } from "./tasks";
 
 /** The three decisions a person makes on an `approve` request. */
@@ -44,6 +45,15 @@ export interface ApprovalEffectsDeps {
   agents: Pick<AgentService, "decideHireWithin">;
   /** Part 9, Task 9.3: `accept_plan` marks the function's plan accepted, so its lead may hire. */
   plans: Pick<PlanService, "acceptWithin">;
+  /** Part C2: `write_skill` writes the skill change a rule held. */
+  skills: Pick<SkillService, "applyHeldWriteWithin">;
+}
+
+/** The effect as a log line reads it. A held skill change carries its files, and the log keeps only the slug. */
+function loggedEffect(effect: RequestEffect): Record<string, unknown> {
+  if (effect.kind !== "write_skill") return effect;
+  const { files: _files, ...rest } = effect;
+  return rest;
 }
 
 /**
@@ -123,17 +133,20 @@ export function createApprovalEffects(deps: ApprovalEffectsDeps) {
           case "accept_plan":
             await deps.plans.acceptWithin(inner, companyId, effect);
             break;
+          case "write_skill":
+            await deps.skills.applyHeldWriteWithin(inner, companyId, effect);
+            break;
           // The tool layer makes a held call outside this transaction, because the call goes upstream. The
           // interaction service hands it over before it gets here.
           case "run_tool_call":
             throw new Error("A held tool call is made by the tool layer, not here.");
         }
       });
-      deps.log.info("a request did the act it carried", { companyId, interactionId: request.id, ...effect });
+      deps.log.info("a request did the act it carried", { companyId, interactionId: request.id, ...loggedEffect(effect) });
       return { effectState: "done", effectError: null };
     } catch (err) {
       const sentence = err instanceof Error && err.message !== "" ? err.message : "The act failed.";
-      deps.log.warn("a request was approved and the act failed", { companyId, interactionId: request.id, ...effect, reason: sentence });
+      deps.log.warn("a request was approved and the act failed", { companyId, interactionId: request.id, ...loggedEffect(effect), reason: sentence });
       return { effectState: "failed", effectError: sentence };
     }
   }
