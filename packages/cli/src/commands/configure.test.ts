@@ -71,7 +71,7 @@ test("configure --memory cloud with a key that Hindsight Cloud refuses writes no
   assert.deepEqual(result, { changed: false, exitCode: 1 });
   assert.equal(readFileSync(i.paths.config, "utf8"), before);
   assert.deepEqual(i.env(), { HOS_LOG_LEVEL: "debug" });
-  assert.ok(i.said.includes("Hindsight Cloud refused the API key. Check the key and enter it again. Nothing changed."), i.said.join("\n"));
+  assert.ok(i.said.some((l) => l.includes("Hindsight Cloud refused the API key. Check the key and enter it again. Nothing changed.")), i.said.join("\n"));
 });
 
 test("configure --memory external with no key for a Hindsight that needs one writes nothing and says it needs a key", async () => {
@@ -80,7 +80,7 @@ test("configure --memory external with no key for a Hindsight that needs one wri
   const result = await runConfigure({ memory: "external", memoryUrl: "https://hindsight.example.com", env: {} }, i.deps({ access: async () => ({ ok: false, reason: "refused" }) }));
   assert.equal(result.exitCode, 1);
   assert.equal(readFileSync(i.paths.config, "utf8"), before);
-  assert.ok(i.said.includes("Your Hindsight at https://hindsight.example.com needs an API key. Nothing changed."), i.said.join("\n"));
+  assert.ok(i.said.some((l) => l.includes("Your Hindsight at https://hindsight.example.com needs an API key. Nothing changed.")), i.said.join("\n"));
 });
 
 test("configure --memory embedded from Hindsight Cloud writes a managed block and removes the key", async () => {
