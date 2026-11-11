@@ -10,6 +10,8 @@ export type CommitmentSlotRow = typeof commitmentSlots.$inferSelect;
 
 /** Built with conditional assignment so no key is ever explicitly undefined. */
 export interface BusinessFunctionChanges {
+  /** The lead's choice about testing. The person's switch clears it. */
+  testsAsked?: boolean | null;
   teamId?: string;
   name?: string;
   status?: BusinessFunctionStatus;

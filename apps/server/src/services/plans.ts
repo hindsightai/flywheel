@@ -1,6 +1,6 @@
 import { and, desc, eq, ne, sql } from "drizzle-orm";
 import { businessFunctions, taskInteractions, teams, type Database, type Executor } from "@hindsight-os/db";
-import { ANY_WORK_CATEGORY, PLAN_DOCUMENT, defaultTeamName, PLAN_HEADINGS, PLAN_MAX_CHARS, emptyPlanSections, missingPlanHeadings, type ApprovePayload, type BusinessFunctionPlan, type DocumentDetail, type PlanApprovalCreate, type PlanWrite, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
+import { ANY_WORK_CATEGORY, START_FROM_NOTHING, PLAN_DOCUMENT, defaultTeamName, PLAN_HEADINGS, PLAN_MAX_CHARS, emptyPlanSections, missingPlanHeadings, type ApprovePayload, type BusinessFunctionPlan, type DocumentDetail, type PlanApprovalCreate, type PlanWrite, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { reach } from "./milestones";
@@ -24,6 +24,8 @@ export const ONLY_THE_LEAD_WRITES_THE_PLAN = "Only the team lead writes the plan
 export const PLAN_NEEDS_REASON = "Say why the plan changed.";
 /** The refusal of a change to testing once the person accepted the plan. */
 export const TESTING_IS_SET = "Testing is set. The person changes it in the function's settings.";
+/** The refusal of `tests` for a function whose catalog entry sets testing. */
+export const CATALOG_SETS_TESTING = "The catalog entry sets testing. The person changes it in the function's settings.";
 export const PLAN_TOO_LONG = "The plan is too long. Keep it under 20,000 characters.";
 /** The refusal of a hire before the person accepted the plan of the hiring agent's function. */
 export const HIRE_BEFORE_PLAN = "Nobody is hired before the person accepts the plan. Write the plan with write_plan, then ask for approval with request_plan_approval.";
@@ -163,14 +165,16 @@ export function createPlanService(deps: PlanServiceDeps) {
       const fn = await requireFunction(p.companyId, input.businessFunctionId);
       if (!fn.pipelineId) throw new ConflictError("This business function has no pipeline, so it has no plan.", { businessFunctionId: fn.id });
       await assertPlanWrite(db, p.companyId, p.agentId, fn.pipelineId, input.body, input.reason);
+      // A catalog entry sets testing itself. Only a function from nothing takes the lead's choice.
+      if (input.tests !== undefined && fn.solutionKey !== "" && fn.solutionKey !== START_FROM_NOTHING.key) throw new ConflictError(CATALOG_SETS_TESTING, { code: "testing_set", businessFunctionId: fn.id });
       // After the person accepts the plan, the setting belongs to the person.
       if (fn.planAcceptedAt && input.tests !== undefined && input.tests !== fn.hasArms) throw new ConflictError(TESTING_IS_SET, { code: "testing_set", businessFunctionId: fn.id });
       // The document write commits on its own. If the refresh below fails, the next write or the next ask repairs the card.
       const written = await deps.agentApi.upsertDocument(p, { ownerKind: "pipeline", ownerId: fn.pipelineId, key: PLAN_DOCUMENT.key, title: PLAN_DOCUMENT.title, body: input.body, summary: input.reason.trim() });
       // UX fixes, Task 5: the lead's name for the function waits for the person to accept the plan.
-      if (input.name) await db.update(businessFunctions).set({ planName: input.name, updatedAt: new Date() }).where(and(eq(businessFunctions.companyId, p.companyId), eq(businessFunctions.id, fn.id)));
       // Teams that test, Task E3: the lead's answer waits here. The person's yes on the plan turns testing on.
-      if (!fn.planAcceptedAt && input.tests !== undefined) await db.update(businessFunctions).set({ testsAsked: input.tests, updatedAt: new Date() }).where(and(eq(businessFunctions.companyId, p.companyId), eq(businessFunctions.id, fn.id)));
+      const saveTests = !fn.planAcceptedAt && input.tests !== undefined;
+      if (input.name || saveTests) await db.update(businessFunctions).set({ ...(input.name ? { planName: input.name } : {}), ...(saveTests ? { testsAsked: input.tests! } : {}), updatedAt: new Date() }).where(and(eq(businessFunctions.companyId, p.companyId), eq(businessFunctions.id, fn.id)));
       if (!fn.planAcceptedAt) {
         const named = { ...fn, planName: input.name ?? fn.planName, testsAsked: input.tests ?? fn.testsAsked };
         // One transaction: the lock on the card holds until the update, so a yes cannot land between them.
@@ -218,7 +222,7 @@ export function createPlanService(deps: PlanServiceDeps) {
        * name, such as "Marketing team", keeps it. A team with two functions keeps its name too.
        */
       const name = fn.planName && fn.planName !== fn.name ? fn.planName : fn.name;
-      await tx.update(businessFunctions).set({ name, planAcceptedAt: new Date(), planAcceptedRevisionId: effect.revisionId, ...(effect.tests === undefined ? {} : { hasArms: effect.tests }), updatedAt: new Date() }).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, fn.id)));
+      await tx.update(businessFunctions).set({ name, planAcceptedAt: new Date(), planAcceptedRevisionId: effect.revisionId, ...(fn.testsAsked === null ? {} : { hasArms: fn.testsAsked }), updatedAt: new Date() }).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, fn.id)));
       await reach(tx, log, companyId, fn.id, "plan_accepted", { revisionId: effect.revisionId });
       if (name !== fn.name) {
         /*

@@ -264,6 +264,8 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
           changes.pipelineId = patch.pipelineId;
         }
         if (patch.traits !== undefined) Object.assign(changes, patch.traits);
+        // The person's switch settles testing. A lead's choice from the plan must not override it at acceptance.
+        if (patch.traits?.hasArms !== undefined) changes.testsAsked = null;
         await repo.updateFunction(tx, companyId, id, changes);
         if (patch.commitment !== undefined) {
           if (patch.commitment === null) await repo.deleteCommitment(tx, companyId, id);

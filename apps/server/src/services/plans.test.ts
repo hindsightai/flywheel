@@ -612,6 +612,42 @@ describe("the lead decides in the plan whether the team tests", () => {
     expect(await hasArms(made.businessFunctionId)).toBe(false);
   });
 
+  it("refuses tests:false after acceptance when testing is on", async () => {
+    const { made, writePlan, requestApproval } = await aTeamFromNothing();
+    await writePlan({ body: aPlan(), reason: "First version.", tests: true });
+    await ctx.services.interactions.accept(companyId, (await (await requestApproval()).json()).id, {}, by());
+    const res = await writePlan({ body: aPlan("again"), reason: "Second version.", tests: false });
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.message).toBe("Testing is set. The person changes it in the function's settings.");
+    expect(await hasArms(made.businessFunctionId)).toBe(true);
+  });
+
+  it("allows a value equal to the current setting after acceptance", async () => {
+    const { writePlan, requestApproval } = await aTeamFromNothing();
+    await writePlan({ body: aPlan(), reason: "First version.", tests: true });
+    await ctx.services.interactions.accept(companyId, (await (await requestApproval()).json()).id, {}, by());
+    expect((await writePlan({ body: aPlan("again"), reason: "Second version.", tests: true })).status).toBe(200);
+  });
+
+  it("refuses tests for a function whose catalog entry sets testing", async () => {
+    const { made, writePlan } = await aTeamFromNothing();
+    await ctx.db.update(businessFunctions).set({ solutionKey: WATCH_COMPETITORS.key }).where(eq(businessFunctions.id, made.businessFunctionId));
+    const res = await writePlan({ body: aPlan(), reason: "First version.", tests: true });
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.message).toBe("The catalog entry sets testing. The person changes it in the function's settings.");
+  });
+
+  it("keeps the person's switch over the lead's choice at acceptance", async () => {
+    const { made, writePlan, requestApproval } = await aTeamFromNothing();
+    await writePlan({ body: aPlan(), reason: "First version.", tests: true });
+    const request = await (await requestApproval()).json();
+    await ctx.services.businessFunctions.patch(companyId, made.businessFunctionId, { traits: { ...(await ctx.services.businessFunctions.get(companyId, made.businessFunctionId)).traits, hasArms: false } });
+    const [row] = await ctx.db.select({ testsAsked: businessFunctions.testsAsked }).from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
+    expect(row!.testsAsked).toBeNull();
+    await ctx.services.interactions.accept(companyId, request.id, {}, by());
+    expect(await hasArms(made.businessFunctionId)).toBe(false);
+  });
+
   it("shows the newest answer on a pending card", async () => {
     const { writePlan, requestApproval, plan } = await aTeamFromNothing();
     await writePlan({ body: aPlan(), reason: "First version.", tests: true });

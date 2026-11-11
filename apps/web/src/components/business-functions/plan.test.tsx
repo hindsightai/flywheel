@@ -295,14 +295,14 @@ describe("The plan request", () => {
     expect(screen.getByTestId("approval-act")).toHaveTextContent("Accept revision 3 of the plan. The team works to it from now on.");
   });
 
-  it("says the team tests when the answer is yes", () => {
+  it("says what the team does when the answer is yes", () => {
     renderRequest(planRequest({ payload: { title: "Accept the plan", effect: { kind: "accept_plan", businessFunctionId: functionIds.shorts, documentId: planId, revisionId: revisionOf(3).id, tests: true }, subject: { kind: "plan", businessFunctionId: functionIds.shorts, documentId: planId, revisionNumber: 3, title: "Plan", body: body("Process 3."), previousBody: null } } }));
-    expect(screen.getByTestId("plan-subject-tests")).toHaveTextContent("The team tests what it tries");
+    expect(screen.getByTestId("plan-subject-tests")).toHaveTextContent("The team tries two versions of its work and keeps the one that does better.");
   });
 
   it("says the team does not test when the answer is no", () => {
     renderRequest(planRequest({ payload: { title: "Accept the plan", effect: { kind: "accept_plan", businessFunctionId: functionIds.shorts, documentId: planId, revisionId: revisionOf(3).id, tests: false }, subject: { kind: "plan", businessFunctionId: functionIds.shorts, documentId: planId, revisionNumber: 3, title: "Plan", body: body("Process 3."), previousBody: null } } }));
-    expect(screen.getByTestId("plan-subject-tests")).toHaveTextContent("The team does not test");
+    expect(screen.getByTestId("plan-subject-tests")).toHaveTextContent("The team does not test what it tries.");
   });
 
   it("shows no testing line when the request has no answer", () => {
