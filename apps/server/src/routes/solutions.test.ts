@@ -45,11 +45,11 @@ describe("GET /api/v1/solutions", () => {
     expect(items.at(-1)).toEqual({ key: "start-from-nothing", name: "Build your own", oneLine: expect.any(String), category: "general", behavesLike: "artifact", roleCount: 1, routineCount: 0, measures: [], tools: [] });
   });
 
-  it("reads one entry with all twenty parts, and answers 404 for a key nothing declares", async () => {
+  it("reads one entry with all twenty-one parts, and answers 404 for a key nothing declares", async () => {
     const res = await ctx.request("GET", "/api/v1/solutions/run-a-youtube-channel");
     expect(res.status).toBe(200);
     const solution = await res.json();
-    expect(Object.keys(solution).sort()).toEqual(["behavesLike", "deliveries", "documents", "firstOutputWithin", "identity", "key", "memory", "outputs", "plan", "produces", "promises", "reports", "roles", "routines", "rules", "skills", "startingWork", "steps", "strategies", "tracks"]);
+    expect(Object.keys(solution).sort()).toEqual(["behavesLike", "deliveries", "documents", "firstOutputWithin", "identity", "key", "memory", "outputs", "plan", "produces", "promises", "reports", "roles", "routines", "rules", "skills", "startingWork", "steps", "strategies", "tests", "tracks"]);
     expect((await ctx.request("GET", "/api/v1/solutions/run-a-tv-channel")).status).toBe(404);
   });
 });
@@ -82,7 +82,7 @@ describe("POST .../solutions/{key}/instantiate", () => {
       slug: "generated-genius-ai",
       solutionKey: "run-a-youtube-channel",
       status: "setting_up",
-      traits: { reviewableOutput: true, owedToAPerson: true, hasStages: true, waitsOutside: false, hasWindow: false, hasArms: false, manyInstances: false },
+      traits: { reviewableOutput: true, owedToAPerson: true, hasStages: true, waitsOutside: false, hasWindow: false, hasArms: true, manyInstances: false },
     });
     const teams = await (await ctx.request("GET", `/api/v1/companies/${companyId}/teams`)).json();
     // Functional teams, Task 8: the first marketing entry makes Marketing team, under a slug from its own name.
