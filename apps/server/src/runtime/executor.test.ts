@@ -289,7 +289,8 @@ describe("result contract", () => {
     ctx.fakeAdapter.behave({});
     await run();
     expect((await latestRun(t.id)).invocationSource).toBe("commented");
-  });
+    // Two runs, a comment and a cancel, end to end. It takes under a second alone, and passed 5 seconds on a busy CI runner.
+  }, 20_000);
   it("the session id is kept per (agent, task) and offered back on the next run unless forceFreshSession", async () => {
     const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
     ctx.fakeAdapter.behave({ sessionId: "sess-1" });
