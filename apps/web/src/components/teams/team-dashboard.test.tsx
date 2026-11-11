@@ -23,7 +23,7 @@ import {
 } from "@/components/teams/test-fixtures";
 import { pipeline, stage } from "@/components/pipelines/test-fixtures";
 import { inStage, workProductIds, workProductItem } from "@/components/work-products/test-fixtures";
-import type { TaskListItem } from "@hindsight-os/shared";
+import type { FunctionProgress, TaskListItem } from "@hindsight-os/shared";
 import { TeamDashboard } from "./team-dashboard";
 
 /** The Ford video went out yesterday. The published cards show it. */
@@ -667,14 +667,14 @@ describe("TeamDashboard main measure", () => {
     ...overrides,
   });
   /** The progress of the video function: views on two days, and the engagement with no reading. */
-  const progress = {
+  const progress: FunctionProgress = {
     businessFunctionId: functionIds.shorts,
     from: "2026-10-17",
     to: "2026-10-18",
     choice: null,
     measures: [
-      { measureId: measureIds.engaged, key: "video-engagement", name: "Video engagement", unit: "count" as const, from: "video rows", points: [{ day: "2026-10-17", value: null, readings: 0 }, { day: "2026-10-18", value: null, readings: 0 }], lastReadAt: null, choices: null },
-      { measureId: measureIds.views, key: "video-views", name: "Video views", unit: "count" as const, from: "YouTube Studio", points: [{ day: "2026-10-17", value: 1_190, readings: 1 }, { day: "2026-10-18", value: 1_412, readings: 1 }], lastReadAt: "2026-10-18T23:59:59.000Z", choices: null },
+      { measureId: measureIds.engaged, key: "video-engagement", name: "Video engagement", unit: "count" as const, from: "video rows", points: [{ day: "2026-10-17", value: null, readings: 0 }, { day: "2026-10-18", value: null, readings: 0 }], lastReadAt: null, choices: null, target: null, targetBy: null, baseline: null, baselineAt: null },
+      { measureId: measureIds.views, key: "video-views", name: "Video views", unit: "count" as const, from: "YouTube Studio", points: [{ day: "2026-10-17", value: 1_190, readings: 1 }, { day: "2026-10-18", value: 1_412, readings: 1 }], lastReadAt: "2026-10-18T23:59:59.000Z", choices: null, target: null, targetBy: null, baseline: null, baselineAt: null },
     ],
     changes: [],
   };
