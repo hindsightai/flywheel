@@ -629,7 +629,15 @@ describe("the lead decides in the plan whether the team tests", () => {
     expect((await writePlan({ body: aPlan("again"), reason: "Second version.", tests: true })).status).toBe(200);
   });
 
-  it("refuses tests for a function whose catalog entry sets testing", async () => {
+  it("takes tests equal to the catalog entry's setting, and saves nothing", async () => {
+    const { made, writePlan } = await aTeamFromNothing();
+    await ctx.db.update(businessFunctions).set({ solutionKey: WATCH_COMPETITORS.key }).where(eq(businessFunctions.id, made.businessFunctionId));
+    expect((await writePlan({ body: aPlan(), reason: "First version.", tests: false })).status).toBe(200);
+    const [row] = await ctx.db.select({ testsAsked: businessFunctions.testsAsked }).from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
+    expect(row!.testsAsked).toBeNull();
+  });
+
+  it("refuses tests different from the catalog entry's setting", async () => {
     const { made, writePlan } = await aTeamFromNothing();
     await ctx.db.update(businessFunctions).set({ solutionKey: WATCH_COMPETITORS.key }).where(eq(businessFunctions.id, made.businessFunctionId));
     const res = await writePlan({ body: aPlan(), reason: "First version.", tests: true });

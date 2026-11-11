@@ -166,7 +166,10 @@ export function createPlanService(deps: PlanServiceDeps) {
       if (!fn.pipelineId) throw new ConflictError("This business function has no pipeline, so it has no plan.", { businessFunctionId: fn.id });
       await assertPlanWrite(db, p.companyId, p.agentId, fn.pipelineId, input.body, input.reason);
       // A catalog entry sets testing itself. Only a function from nothing takes the lead's choice.
-      if (input.tests !== undefined && fn.solutionKey !== "" && fn.solutionKey !== START_FROM_NOTHING.key) throw new ConflictError(CATALOG_SETS_TESTING, { code: "testing_set", businessFunctionId: fn.id });
+      // A catalog function ignores a value equal to its setting and refuses a different one.
+      const fromCatalog = fn.solutionKey !== "" && fn.solutionKey !== START_FROM_NOTHING.key;
+      if (fromCatalog && input.tests !== undefined && input.tests !== fn.hasArms) throw new ConflictError(CATALOG_SETS_TESTING, { code: "testing_set", businessFunctionId: fn.id });
+      if (fromCatalog) input = { ...input, tests: undefined };
       // After the person accepts the plan, the setting belongs to the person.
       if (fn.planAcceptedAt && input.tests !== undefined && input.tests !== fn.hasArms) throw new ConflictError(TESTING_IS_SET, { code: "testing_set", businessFunctionId: fn.id });
       // The document write commits on its own. If the refresh below fails, the next write or the next ask repairs the card.

@@ -116,6 +116,8 @@ describe("tool catalog", () => {
     await write.call(z.object(write.input).parse({ businessFunctionId: fn, body: "# Plan", reason: "First version." }), api, env);
     // UX fixes, Task 5: the lead may name the function in its plan. The name applies when the person accepts the plan.
     expect(write.description).toContain("Give name");
+    expect(write.description).toContain("Give tests only when the function starts from nothing");
+    expect(write.description).toContain("leave tests out for a catalog function");
     expect(z.object(write.input).safeParse({ businessFunctionId: fn, body: "# Plan", reason: "x", name: "" }).success).toBe(false);
     await write.call(z.object(write.input).parse({ businessFunctionId: fn, body: "# Plan", reason: "Named.", name: "Field sales" }), api, env);
     const ask = CATALOG.find((t) => t.name === "request_plan_approval")!;

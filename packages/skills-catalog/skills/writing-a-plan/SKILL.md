@@ -82,6 +82,10 @@ List each thing the plan depends on that nobody has confirmed. For each one, say
 
 Do not hide a gap in another section. Write it here.
 
+A catalog entry sets testing itself. When your function comes from a catalog entry, leave `tests` out of `write_plan`.
+
+When the function starts from nothing, do the rest of this step.
+
 Decide whether the team tests what it tries. Say yes only when all four hold:
 
 1. The function succeeds by a number the team can read again and again.

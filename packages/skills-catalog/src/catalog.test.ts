@@ -207,6 +207,7 @@ describe("the shipped skills", () => {
     expect(body).toContain("When the person gave no target, propose one. Set it with `set_target`: the target, the day, and the reason.");
     expect(body).toContain("Name the target and its day. They are the ones you set with `set_target`.");
     expect(body).toContain("Decide whether the team tests what it tries.");
+    expect(body).toContain("When your function comes from a catalog entry, leave `tests` out of `write_plan`.");
     expect(body).toContain("No correct answer exists to look up.");
     expect(body).toContain("independent check");
     expect(body).toContain("what it delivers, which agent owns it, how it works, and how often it runs");
