@@ -174,6 +174,20 @@ export const CommitmentUpsert = z
 export type CommitmentUpsert = z.infer<typeof CommitmentUpsert>;
 export type CommitmentUpsertInput = z.input<typeof CommitmentUpsert>;
 
+/**
+ * set_cadence: the lead of a function sets its promise, with the reason.
+ *
+ * An entry may leave the cadence to the person. The lead reads the person's answer and sets the promise here.
+ */
+export const CommitmentSet = z
+  .object({
+    businessFunctionId: Id,
+    commitment: CommitmentUpsert,
+    reason: z.string().min(1).max(1000),
+  })
+  .meta({ id: "CommitmentSet" });
+export type CommitmentSet = z.infer<typeof CommitmentSet>;
+
 export const COMMITMENT_SLOT_STATUSES = ["filled", "skipped"] as const;
 export const CommitmentSlotStatus = z.enum(COMMITMENT_SLOT_STATUSES);
 export type CommitmentSlotStatus = z.infer<typeof CommitmentSlotStatus>;

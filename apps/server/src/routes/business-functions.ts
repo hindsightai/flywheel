@@ -1,6 +1,6 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { BusinessFunction, BusinessFunctionCreate, BusinessFunctionList, BusinessFunctionPatch, CalendarDay, CommitmentSlotDay, DeliverableTypeCreate, FunctionProgress, ProgressQuery, RemovalPreview } from "@hindsight-os/shared";
-import type { CurrentActorResolver } from "../auth/current-actor";
+import { BusinessFunction, BusinessFunctionCreate, BusinessFunctionList, BusinessFunctionPatch, CalendarDay, CommitmentSet, CommitmentSlotDay, DeliverableTypeCreate, FunctionProgress, ProgressQuery, RemovalPreview } from "@hindsight-os/shared";
+import { requireAgentPrincipal, type CurrentActorResolver, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import { ForbiddenError } from "../errors";
 import type { BusinessFunctionService } from "../services/business-functions";
@@ -14,6 +14,7 @@ export interface BusinessFunctionRouteDeps {
   progress: ProgressService;
   functionRemoval: FunctionRemovalService;
   currentActor: CurrentActorResolver;
+  principal: PrincipalResolver;
 }
 
 const tags = ["Business functions"];
@@ -120,6 +121,26 @@ const r = {
   }),
 };
 
+/**
+ * set_cadence: the lead sets the function's promise from the person's answer.
+ *
+ * The function goes in the body. The route sits under `/agents/me`, which the agent surface allows whole.
+ */
+const setCommitmentRoute = createRoute({
+  method: "put",
+  path: "/api/v1/agents/me/commitment",
+  tags: ["Agent (facts)"],
+  summary: "set_cadence: the team lead sets the function's promise and its work in progress cap, with the reason",
+  request: body(CommitmentSet),
+  responses: {
+    200: json("The function with its promise", BusinessFunction),
+    400: errorResponse("Validation failed"),
+    401: errorResponse("No agent key"),
+    403: errorResponse("Only the team lead shapes the team's work"),
+    404: errorResponse("Company or function not found"),
+  },
+});
+
 export function businessFunctionRoutes(deps: BusinessFunctionRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
   app.openapi(r.list, async (c) => c.json({ items: await deps.businessFunctions.list(c.req.valid("param").companyId) }, 200));
@@ -131,6 +152,10 @@ export function businessFunctionRoutes(deps: BusinessFunctionRouteDeps) {
   app.openapi(r.patch, async (c) => {
     const { companyId, id } = c.req.valid("param");
     return c.json(await deps.businessFunctions.patch(companyId, id, c.req.valid("json")), 200);
+  });
+  app.openapi(setCommitmentRoute, async (c) => {
+    const p = await requireAgentPrincipal(deps.principal, c);
+    return c.json(await deps.businessFunctions.setCommitment(p.companyId, c.req.valid("json"), await deps.currentActor(c)), 200);
   });
   app.openapi(r.addType, async (c) => {
     const { companyId, id } = c.req.valid("param");

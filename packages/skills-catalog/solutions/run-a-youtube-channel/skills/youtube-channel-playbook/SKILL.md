@@ -1,13 +1,13 @@
 ---
 name: youtube-channel-playbook
 description: "How a team runs a YouTube channel: the registry it keeps, the style rules each channel decides, how a video is packaged, and the stages one video moves through."
-version: 3
+version: 4
 tags: [solution, youtube]
 ---
 
 # The channel playbook
 
-A channel publishes videos at fixed times and reports what each one did. This skill says what the team writes down and how one video gets made.
+A channel publishes videos at the cadence its owner sets, and reports what each one did. This skill says what the team writes down and how one video gets made.
 
 Four references sit beside this file. Read the one for the work in front of you.
 
@@ -22,7 +22,7 @@ The team keeps a plan. Its processes hold the next topics, the script direction 
 
 ## Slots
 
-The channel publishes at the times the registry names. A slot that passes with nothing approved is written in the release record with its reason.
+When the cadence names times of day, each time is a slot. The registry names them. A slot that passes with nothing approved is written in the release record with its reason.
 
 Nothing is published late into a slot that has gone. Two videos are never published at once to make up for one that was skipped.
 

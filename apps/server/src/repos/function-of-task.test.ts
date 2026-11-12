@@ -31,7 +31,7 @@ describe("the function a task works for", () => {
     // Task 3.9: the function names no case.
     expect(found).not.toHaveProperty("caseIdentifier");
     // Only the type the entry sends out. A type the function only tracks is never a deliverable.
-    expect(found?.deliverables.map((d) => [d.label, d.completedBy, d.filedBy])).toEqual([["Short video", "publish", "editor"]]);
+    expect(found?.deliverables.map((d) => [d.label, d.completedBy, d.filedBy])).toEqual([["Video", "publish", "editor"]]);
   });
 
   it("finds it on a task a routine made, which carries the routine's function", async () => {

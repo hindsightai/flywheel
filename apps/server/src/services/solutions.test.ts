@@ -1,5 +1,5 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { accessRequests, agentWakeupRequests, agents, businessFunctions, deliverableTypes, documents, facts, pipelineStages, pipelineTransitions, pipelines, routineTriggers, routines, taskInteractions, tasks, teams } from "@hindsight-os/db";
+import { accessRequests, agentWakeupRequests, agents, businessFunctions, deliverableTypes, documents, facts, pipelineStages, pipelineTransitions, pipelines, routineTriggers, routines, taskInteractions, tasks, teams, users } from "@hindsight-os/db";
 import { ORDER_TO_CASH, RUN_A_YOUTUBE_CHANNEL, SOLUTIONS, STANDARD_GUARDRAILS, Solution, WATCH_COMPETITORS, draftPlanOf, findSolution, suggestedTeamSize, type SolutionInstantiate, type SolutionInstantiated } from "@hindsight-os/shared";
 import { listCommentsForTask } from "../repos/task-comments";
 import { createCompany } from "../test/fixtures";
@@ -26,8 +26,14 @@ beforeEach(async () => {
 });
 afterAll(() => ctx.close());
 
-const pick = (name = "Generated Genius AI", team: SolutionInstantiate["team"] = null) =>
+const pick = (name = "Example channel", team: SolutionInstantiate["team"] = null) =>
   ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name, variables: { team_name: "Media Network" }, team }, { kind: "user", id: operatorId });
+
+/** The timezone of a routine's one cron trigger. Null for a trigger with no cron. */
+const zoneOf = (routine: { triggers: Array<{ schedule: { kind: string; timeZone?: string } | null }> }) => {
+  const schedule = routine.triggers[0]?.schedule;
+  return schedule?.kind === "cron" ? (schedule.timeZone ?? null) : null;
+};
 
 /** Task 9.4: setup answered, the plan written and accepted, and every suggested role hired by its key. */
 const open = (made: SolutionInstantiated, key = "run-a-youtube-channel") => openThePlan(ctx, companyId, made, key);
@@ -76,14 +82,17 @@ describe("reading a solution before anything is written", () => {
   it("turns each REPORTS line into a measure, keyed by the slug of its name", () => {
     const measures = measuresOf(RUN_A_YOUTUBE_CHANNEL);
     expect(measures.map((measure) => measure.key)).toEqual(["video-views", "watch-time", "video-engagement"]);
-    // The zone comes from the promise: a number read at 07:00 is read where the function publishes.
-    for (const measure of measures) expect(measure.timezone).toBe("America/Chicago");
+    // The entry promises nothing, so the zone is the one the install gives, and UTC when it gives none.
+    for (const measure of measures) expect(measure.timezone).toBe("UTC");
+    for (const measure of measuresOf(RUN_A_YOUTUBE_CHANNEL, "Europe/Lisbon")) expect(measure.timezone).toBe("Europe/Lisbon");
+    // An entry that promises a zone keeps it.
+    for (const measure of measuresOf(findSolution("answer-support-tickets")!, "Europe/Lisbon")) expect(measure.timezone).toBe("America/Chicago");
   });
 
   it("derives a slug from the name, and leaves room for the team's suffix", () => {
-    expect(slugFor("Generated Genius AI", "fallback")).toBe("generated-genius-ai");
+    expect(slugFor("Example channel", "fallback")).toBe("example-channel");
     expect(slugFor("...", "fallback")).toBe("fallback");
-    expect(teamSlugFor("generated-genius-ai")).toBe("generated-genius-ai-team");
+    expect(teamSlugFor("example-channel")).toBe("example-channel-team");
     expect(teamSlugFor("a".repeat(64)).length).toBeLessThanOrEqual(64);
   });
 });
@@ -105,13 +114,13 @@ describe("picking a solution", () => {
     expect((await ctx.services.businessFunctions.get(companyId, made.businessFunctionId)).traits.hasArms).toBe(true);
   });
 
-  it("leaves one team, one function, the lead, eight routines and four setup tasks", async () => {
-    // Four tasks: the three questions and the one account to connect. Task 9.4: no work starts before the plan.
+  it("leaves one team, one function, the lead, eight routines and five setup tasks", async () => {
+    // Five tasks: the four questions and the one account to connect. Task 9.4: no work starts before the plan.
     // UX fixes, Task 3: the install makes no standing task. The list of first tasks names every task.
-    expect(await counts()).toEqual({ teams: 1, functions: 1, agents: 1, routines: 8, tasks: 4 });
+    expect(await counts()).toEqual({ teams: 1, functions: 1, agents: 1, routines: 8, tasks: 5 });
     expect(made.agentIds).toHaveLength(1);
     expect(made.routineIds).toHaveLength(8);
-    expect(made.taskIds).toHaveLength(4);
+    expect(made.taskIds).toHaveLength(5);
     expect(made.documentIds).toHaveLength(5);
   });
 
@@ -170,9 +179,9 @@ describe("picking a solution", () => {
     }
   });
 
-  it("owes four tasks to a person: the one credential and the three questions", async () => {
+  it("owes five tasks to a person: the one credential and the four questions", async () => {
     const owed = await setupRequestsOf(ctx, companyId, made.businessFunctionId);
-    expect(owed.map(({ task }) => task.title).sort()).toEqual(["Connect video hosting", "What do you want the channel to reach?", "What is the channel about, and in what format?", "Which channel, under which handle?"]);
+    expect(owed.map(({ task }) => task.title).sort()).toEqual(["Connect video hosting", "How often should the channel publish, and when?", "What do you want the channel to reach?", "What is the channel about, and in what format?", "Which channel, under which handle?"]);
     // A setup task is the person's. No agent holds it, and it waits in todo for the answer.
     for (const { task } of owed) expect([task.assigneeKind, task.assigneeId, task.status], task.title).toEqual([null, null, "todo"]);
     // Every task names the function, which is what the Waiting on you queue groups by.
@@ -192,7 +201,7 @@ describe("picking a solution", () => {
     expect(question).toMatchObject({ id: "answer", allowOther: true });
     expect(question?.options.length).toBeGreaterThan(0);
     // One request per setup task, and none on the work the team starts by itself.
-    expect(owed).toHaveLength(4);
+    expect(owed).toHaveLength(5);
   });
 
   it("writes the slot key on each connect task, and no picked tool", async () => {
@@ -308,15 +317,14 @@ describe("picking a solution", () => {
     expect(built.status).toBe("setting_up");
     expect(built.pipelineId).toBe(made.pipelineId);
     expect(built.deliverableTypes.map((type) => type.key)).toEqual(["short-video"]);
-    expect(built.commitment).toMatchObject({ kind: "clock_slot", times: ["08:00", "11:00", "14:00", "18:00"], timezone: "America/Chicago", wipCap: 8 });
+    // The entry promises no cadence. The Producer sets it with set_cadence from the person's answer.
+    expect(built.commitment).toBeNull();
   });
 
   /**
-   * The four stages the live network runs.
+   * The four stages of one video: fact sheet, script, build, upload.
    *
-   * `companies/media-network/skills/channel-playbook/channels.md`, "One video, start to finish": fact sheet,
-   * script, build, upload. The editor whose turn it is writes the script and builds the video, and the
-   * producer reviews both. Review is a step on the build, so it is not a stage of its own.
+   * The editor whose turn it is writes the script and builds the video, and the producer reviews both. Review is a step on the build, so it is not a stage of its own.
    */
   it("gives the function four stages, each owned by the agent that holds that step, and three edges", async () => {
     // Task 9.4: no stage has an owner before the lead hires its role. The Producer owns none of the four.
@@ -342,10 +350,10 @@ describe("picking a solution", () => {
   /** Task 8.3: the subtitle read "From Run a YouTube channel. It runs for Run a YouTube channel." */
   it("says once which function a routine runs for", async () => {
     const built = await ctx.services.routines.list(companyId);
-    for (const routine of built) expect(routine.description, routine.name).toBe("Runs for Generated Genius AI.");
+    for (const routine of built) expect(routine.description, routine.name).toBe("Runs for Example channel.");
   });
 
-  it("gives each routine its cron, its timezone and the agent that starts it, and runs every one", async () => {
+  it("gives each routine its cron, the timezone of the person who installs, and the agent that starts it", async () => {
     await open(made);
     const built = await ctx.services.routines.list(companyId);
     expect(built).toHaveLength(8);
@@ -353,7 +361,10 @@ describe("picking a solution", () => {
     expect(byName.get("Daily start")?.agentName).toBe("Producer");
     expect(byName.get("Topic backlog")?.agentName).toBe("Researcher");
     expect(byName.get("Studio reading")?.agentName).toBe("Publisher");
-    expect(byName.get("Daily start")?.triggers[0]?.schedule).toEqual({ kind: "cron", expression: "15 8 * * *", timeZone: "America/Chicago" });
+    const dailyStart = RUN_A_YOUTUBE_CHANNEL.routines.find((routine) => routine.key === "daily-start")!;
+    // The operator has no timezone, so the routines run in UTC until the Producer sets the team's own times.
+    expect(byName.get("Daily start")?.triggers[0]?.schedule).toEqual({ kind: "cron", expression: dailyStart.cron, timeZone: "UTC" });
+    for (const routine of built) expect(zoneOf(routine), routine.name).toBe("UTC");
     // One line of work, so no routine belongs to a strategy anybody switched off.
     expect(built.filter((routine) => routine.enabled)).toHaveLength(8);
     // Every routine names the function it runs for, which is what the Task Board reads them by.
@@ -378,7 +389,7 @@ describe("picking a solution", () => {
     expect(plan).toMatchObject({ key: "plan", title: "Plan", ownerKind: "pipeline", ownerId: made.pipelineId });
     expect(plan.currentRevision.revisionNumber).toBe(1);
     // Task 9.4: the entry's draft plan, with the team's name filled in.
-    expect(plan.currentRevision.body).toBe(draftPlanOf(RUN_A_YOUTUBE_CHANNEL, { team_name: "Media Network", function_name: "Generated Genius AI" }));
+    expect(plan.currentRevision.body).toBe(draftPlanOf(RUN_A_YOUTUBE_CHANNEL, { team_name: "Media Network", function_name: "Example channel" }));
     expect(plan.currentRevision.body).toContain("- **Publisher** (`publisher`).");
   });
 
@@ -389,7 +400,8 @@ describe("picking a solution", () => {
     // `browser` and not `connector`: no connector can read a view count, so the measure names what reads it.
     // `browser` names the page as well, which is what the server compares the agent's browser against.
     for (const measure of measures) {
-      expect(measure).toMatchObject({ source: "browser", from: "YouTube Studio", origin: "https://studio.youtube.com", readAtClock: "07:00", timezone: "America/Chicago" });
+      // No read time: the Producer sets when the numbers are read, from the team's cadence.
+      expect(measure).toMatchObject({ source: "browser", from: "YouTube Studio", origin: "https://studio.youtube.com", readAtClock: null, timezone: "UTC" });
     }
     expect(measures.find((measure) => measure.key === "watch-time")?.unit).toBe("percent");
     expect(made.measureIds).toHaveLength(3);
@@ -404,7 +416,7 @@ describe("picking a solution", () => {
   /**
    * P3 Task 3.1: the routine that reads the numbers.
    *
-   * `studio-reading` runs at 07:00 and 19:00. Its task has to say which numbers to read, the page to read them
+   * `studio-reading` runs at the times the Producer sets. Its task has to say which numbers to read, the page to read them
    * on, and where to post each one, or the Publisher reads three numbers and writes nothing down.
    */
   it("gives the studio reading routine a task that names all three numbers and the page", async () => {
@@ -443,10 +455,10 @@ describe("picking a solution", () => {
    */
   it("builds a second team from the same solution, under its own slug", async () => {
     // With no team choice, a second marketing pick joins Marketing team. A second channel asks for its own team.
-    const second = await pick("Generated Genius AI", { kind: "new", name: "Second channel" });
-    expect(second.businessFunctionSlug).toBe("generated-genius-ai-2");
+    const second = await pick("Example channel", { kind: "new", name: "Second channel" });
+    expect(second.businessFunctionSlug).toBe("example-channel-2");
     expect((await counts()).functions).toBe(2);
-    expect((await ctx.services.businessFunctions.get(companyId, second.businessFunctionId)).name).toBe("Generated Genius AI 2");
+    expect((await ctx.services.businessFunctions.get(companyId, second.businessFunctionId)).name).toBe("Example channel 2");
   });
 
   it("allows a different solution in the same company", async () => {
@@ -461,10 +473,31 @@ describe("picking a solution", () => {
  * The person presses one button. A team with four of its six agents, or a function whose stages nobody owns,
  * gives the person a screen that cannot say which half is missing.
  */
+/**
+ * The Boss's rule of 2026-11-12: the entry names no timezone. The routines and the numbers take the zone of the
+ * person who installs, and UTC when that person has none.
+ */
+describe("the timezone a pick uses", () => {
+  it("gives the routines and the numbers the timezone of the person who installs", async () => {
+    await ctx.db.update(users).set({ timezone: "Asia/Tokyo" }).where(eq(users.id, operatorId));
+    const made = await pick();
+    const built = await ctx.services.routines.list(companyId);
+    expect(built).toHaveLength(RUN_A_YOUTUBE_CHANNEL.routines.length);
+    for (const routine of built) expect(zoneOf(routine), routine.name).toBe("Asia/Tokyo");
+    for (const measure of await ctx.services.facts.listMeasures(companyId, made.businessFunctionId)) expect(measure.timezone, measure.key).toBe("Asia/Tokyo");
+  });
+
+  it("falls back to UTC when the person's timezone is not one the clock knows", async () => {
+    await ctx.db.update(users).set({ timezone: "Not/AZone" }).where(eq(users.id, operatorId));
+    await pick();
+    for (const routine of await ctx.services.routines.list(companyId)) expect(zoneOf(routine), routine.name).toBe("UTC");
+  });
+});
+
 describe("a pick that fails part way through", () => {
   it("leaves no team, no agents, no function, no routines and no tasks", async () => {
     // The pipeline key is taken, so the pick fails at step 4, after the team and all six hires are written.
-    await ctx.services.pipelines.createPipeline(companyId, { key: "generated-genius-ai", name: "Taken", description: "", intakeForm: [], stages: [] }, null);
+    await ctx.services.pipelines.createPipeline(companyId, { key: "example-channel", name: "Taken", description: "", intakeForm: [], stages: [] }, null);
     await expect(pick()).rejects.toThrow(/pipeline with that key already exists/);
     expect(await counts()).toEqual({ teams: 0, functions: 0, agents: 0, routines: 0, tasks: 0 });
     expect(await ctx.db.select().from(pipelines).where(eq(pipelines.companyId, companyId))).toHaveLength(1);
@@ -473,7 +506,7 @@ describe("a pick that fails part way through", () => {
   });
 
   it("says nothing was created, so the person knows to press it again", async () => {
-    await ctx.services.pipelines.createPipeline(companyId, { key: "generated-genius-ai", name: "Taken", description: "", intakeForm: [], stages: [] }, null);
+    await ctx.services.pipelines.createPipeline(companyId, { key: "example-channel", name: "Taken", description: "", intakeForm: [], stages: [] }, null);
     await expect(pick()).rejects.toThrow(/Nothing was created/);
   });
 
@@ -484,9 +517,9 @@ describe("a pick that fails part way through", () => {
    */
   it("leaves the first team untouched when a second is built from the same solution", async () => {
     const first = await pick();
-    await pick("Generated Genius AI", { kind: "new", name: "Second channel" });
-    expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 2, routines: 16, tasks: 8 });
-    expect((await ctx.services.businessFunctions.get(companyId, first.businessFunctionId)).slug).toBe("generated-genius-ai");
+    await pick("Example channel", { kind: "new", name: "Second channel" });
+    expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 2, routines: 16, tasks: 10 });
+    expect((await ctx.services.businessFunctions.get(companyId, first.businessFunctionId)).slug).toBe("example-channel");
   });
 
   /** A name another solution already took gets the next free slug too, rather than a refusal part way through. */
@@ -522,8 +555,8 @@ describe("a case solution beside the video one", () => {
     );
   }, 60_000);
 
-  it("leaves two teams, two functions, two leads, twelve routines and eight setup tasks", async () => {
-    expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 2, routines: 12, tasks: 8 });
+  it("leaves two teams, two functions, two leads, twelve routines and nine setup tasks", async () => {
+    expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 2, routines: 12, tasks: 9 });
     expect(cash.agentIds).toHaveLength(1);
     expect(cash.routineIds).toHaveLength(4);
     // The plan, the three declared documents and the answers.
@@ -537,7 +570,7 @@ describe("a case solution beside the video one", () => {
     const rows = await ctx.db.select().from(tasks).where(eq(tasks.companyId, companyId));
     const mine = (id: string) => rows.filter((row) => row.businessFunctionId === id).length;
     // Each function's first work. UX fixes, Task 3: no standing task.
-    expect(mine(video.businessFunctionId)).toBe(4);
+    expect(mine(video.businessFunctionId)).toBe(5);
     expect(mine(cash.businessFunctionId)).toBe(4);
     expect(rows.filter((row) => row.businessFunctionId === null)).toEqual([]);
     // Nothing waits on anybody outside yet: the wait is written when a deal reaches the customer.
@@ -628,7 +661,7 @@ describe("a case solution beside the video one", () => {
 
   it("puts both functions in one rail, in name order", async () => {
     const rail = await ctx.services.businessFunctions.list(companyId);
-    expect(rail.map((fn) => fn.name)).toEqual(["Collect what we are owed", "Generated Genius AI"]);
+    expect(rail.map((fn) => fn.name)).toEqual(["Collect what we are owed", "Example channel"]);
     expect(rail.map((fn) => fn.teamId).sort()).toEqual([cash.teamId, video.teamId].sort());
   });
 });
@@ -648,7 +681,7 @@ describe("the rules a pick writes", () => {
     for (const rule of rules) expect(rule).toMatchObject({ businessFunctionId: made.businessFunctionId, status: "active", reason: null });
     const guardrails = rules.filter((rule) => rule.source === "guardrail");
     expect(guardrails.map((rule) => [rule.text, rule.act, rule.setting]).sort()).toEqual(STANDARD_GUARDRAILS.map((guardrail) => [guardrail.text, guardrail.act, guardrail.setting ?? null]).sort());
-    expect(rules.filter((rule) => rule.source === "entry").map((rule) => [rule.text, rule.act, rule.setting])).toEqual([["Hold every short video for my approval before it goes out.", "send_out_deliverable", null]]);
+    expect(rules.filter((rule) => rule.source === "entry").map((rule) => [rule.text, rule.act, rule.setting])).toEqual([["Hold every video for my approval before it goes out.", "send_out_deliverable", null]]);
   });
 
   it("writes prompt-only rules with no act, for an entry that sends out no deliverable", async () => {
@@ -938,13 +971,13 @@ describe("the team starts working", () => {
   it("writes each answer into the answers document, under the question it answers, and closes its task", async () => {
     const owed = await setupRequestsOf(ctx, companyId, made.businessFunctionId);
     const question = owed.find(({ request }) => request.kind === "questions")!;
-    await answerSetupRequest(ctx, companyId, question.request, "Business history, one minute each.");
+    await answerSetupRequest(ctx, companyId, question.request, "An example subject, in an example format.");
     const [task] = await ctx.db.select().from(tasks).where(eq(tasks.id, question.task.id));
-    expect(task).toMatchObject({ status: "done", resolution: "Business history, one minute each." });
+    expect(task).toMatchObject({ status: "done", resolution: "An example subject, in an example format." });
     const docs = await ctx.services.documents.list(companyId, "pipeline", made.pipelineId);
     const detail = await ctx.services.documents.get(companyId, docs.find((doc) => doc.key === "answers")!.id);
     expect(detail.currentRevision.body).toContain("## What is the channel about, and in what format?");
-    expect(detail.currentRevision.body).toContain("Business history, one minute each.");
+    expect(detail.currentRevision.body).toContain("An example subject, in an example format.");
   });
 
   /** A function still setting up has answered nothing, so nothing is pulled forward. */
@@ -962,12 +995,15 @@ describe("the team starts working", () => {
  * Answering the last question makes today's routines due now, not tomorrow.
  *
  * Every daily routine fired once since this time yesterday, on its own clock. So the test sets the clock and does
- * not read the wall clock. 2026-11-01 is the day Chicago falls back, and its day has 25 hours. A 24-hour look-back
- * missed "Daily report" at 06:00 that day and "Daily start" at 08:11.
+ * not read the wall clock. The person who installs is in Chicago, so the routines run on Chicago time. 2026-11-01
+ * is the day Chicago falls back, and its day has 25 hours. A 24-hour look-back missed a morning routine that day.
  */
 describe("a function that starts catches up on today's routines", () => {
   const CHICAGO = "America/Chicago";
   const at = (year: number, month: number, day: number, hour: number, minute: number) => instantOf({ year, month, day, hour, minute }, CHICAGO);
+  beforeEach(async () => {
+    await ctx.db.update(users).set({ timezone: CHICAGO }).where(eq(users.id, operatorId));
+  });
   afterEach(() => {
     vi.useRealTimers();
   });

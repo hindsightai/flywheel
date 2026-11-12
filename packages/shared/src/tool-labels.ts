@@ -42,6 +42,7 @@ const COMPANY: Record<string, string> = {
   declare_deliverable_type: "Declared a deliverable type",
   declare_measure: "Declared a number to report",
   set_target: "Set a target",
+  set_cadence: "Set the cadence",
   start_experiment: "Started a test",
   list_experiments: "Read the tests",
   decide_experiment: "Decided a test",

@@ -411,7 +411,11 @@ export const SolutionRoutine = z
     name: z.string().min(1).max(120),
     /** The five standard cron fields. */
     cron: z.string().min(1).max(100),
-    timezone: z.string().min(1).max(64).default("UTC"),
+    /**
+     * The zone the cron is read in. Null leaves it to the install: the timezone of the person who installs, and
+     * UTC when that person has none.
+     */
+    timezone: z.string().min(1).max(64).nullable().default(null),
     ownerRole: Slug,
     /** What one run does. It becomes the routine's instructions. */
     instruction: z.string().min(1).max(50_000),

@@ -215,6 +215,56 @@ describe("the lead of a function", () => {
   });
 });
 
+/**
+ * set_cadence: the lead sets the function's promise from the person's answer.
+ *
+ * An entry may leave the cadence to the person, as the YouTube entry does. The lead reads the answer and sets the
+ * promise through the same patch a person uses. The rules are the ones every lead write follows.
+ */
+describe("PUT /api/v1/agents/me/commitment", () => {
+  const cadence = (businessFunctionId: string, extra: Record<string, unknown> = {}) => ({
+    businessFunctionId,
+    commitment: { kind: "clock_slot", times: ["10:00", "16:00"], timezone: "Europe/Lisbon", wipCap: 3 },
+    reason: "The person asked for two videos a day.",
+    ...extra,
+  });
+  const setCadence = (body: Record<string, unknown>, headers?: Record<string, string>) => ctx.request("PUT", "/api/v1/agents/me/commitment", body, headers);
+
+  it("the lead sets the promise, and the function reads it", async () => {
+    const { made, lead } = await aTeamFromNothing(ctx, companyId);
+    const res = await setCadence(cadence(made.businessFunctionId), lead);
+    expect(res.status).toBe(200);
+    expect((await res.json()).commitment).toMatchObject({ kind: "clock_slot", times: ["10:00", "16:00"], timezone: "Europe/Lisbon", wipCap: 3 });
+    const read = await (await ctx.request("GET", `${base()}/${made.businessFunctionId}`)).json();
+    expect(read.commitment).toMatchObject({ kind: "clock_slot", times: ["10:00", "16:00"], timezone: "Europe/Lisbon", wipCap: 3 });
+  });
+
+  it("replaces the promise the lead set before", async () => {
+    const { made, lead } = await aTeamFromNothing(ctx, companyId);
+    await setCadence(cadence(made.businessFunctionId), lead);
+    const res = await setCadence(cadence(made.businessFunctionId, { commitment: { kind: "rate", count: 5, periodMinutes: 10_080 } }), lead);
+    expect(res.status).toBe(200);
+    expect((await res.json()).commitment).toMatchObject({ kind: "rate", count: 5, periodMinutes: 10_080, times: [], timezone: null });
+  });
+
+  it("refuses an agent that does not lead the function, and a lead that gives no reason", async () => {
+    const { made, lead, other } = await aTeamFromNothing(ctx, companyId);
+    const refused = await setCadence(cadence(made.businessFunctionId), other);
+    expect(refused.status).toBe(403);
+    expect((await refused.json()).error.message).toBe("Only the team lead shapes the team's work.");
+    expect((await setCadence(cadence(made.businessFunctionId, { reason: " " }), lead)).status).toBe(400);
+    expect((await (await ctx.request("GET", `${base()}/${made.businessFunctionId}`)).json()).commitment).toBeNull();
+  });
+
+  it("refuses a clock slot promise with no timezone, and a person with no agent key", async () => {
+    const { made, lead } = await aTeamFromNothing(ctx, companyId);
+    const noZone = await setCadence(cadence(made.businessFunctionId, { commitment: { kind: "clock_slot", times: ["10:00"] } }), lead);
+    expect(noZone.status).toBe(400);
+    expect((await noZone.json()).error.message).toBe("A clock slot promise needs a timezone");
+    expect((await setCadence(cadence(made.businessFunctionId))).status).toBe(401);
+  });
+});
+
 describe("the lead of a team declares a deliverable type", () => {
   const summaryType = {
     key: "summary",

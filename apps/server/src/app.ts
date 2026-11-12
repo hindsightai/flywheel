@@ -913,7 +913,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", trustRoutes({ trust, principal, currentActor }));
   app.route("/", projectRoutes({ projects }));
   app.route("/", teamRoutes({ teams, functionRemoval, currentActor }));
-  app.route("/", businessFunctionRoutes({ businessFunctions, progress, functionRemoval, currentActor }));
+  app.route("/", businessFunctionRoutes({ businessFunctions, progress, functionRemoval, currentActor, principal }));
   app.route("/", factRoutes({ facts, currentActor, principal }));
   app.route("/", lookbackRoutes({ memory, principal }));
   app.route("/", agentRecallRoutes({ memory, principal }));

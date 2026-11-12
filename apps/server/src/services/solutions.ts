@@ -1,6 +1,6 @@
 import catalogue from "@hindsight-os/shared/connectors/catalogue.json" with { type: "json" };
 import { and, eq, inArray, isNull, ne } from "drizzle-orm";
-import { agents as agentRows, businessFunctions as functionRows, deliverableTypes as typeRows, pipelineStages, routines as routineRows, teams as teamRows, type Database, type Executor } from "@hindsight-os/db";
+import { agents as agentRows, businessFunctions as functionRows, deliverableTypes as typeRows, pipelineStages, routines as routineRows, teams as teamRows, users as userRows, type Database, type Executor } from "@hindsight-os/db";
 import type { MemoryService } from "./memory";
 import {
   Slug,
@@ -223,13 +223,31 @@ export function lifecycleTypeKeyOf(solution: Solution): string | null {
 export { measureKeyOf };
 
 /**
+ * The timezone of the person who installs, and UTC when that person has none.
+ *
+ * A zone the clock does not know is UTC too, so a bad profile value never stops an install.
+ */
+async function zoneOfInstaller(tx: Executor, actor: RequestActor): Promise<string> {
+  if (actor.kind !== "user") return "UTC";
+  const [row] = await tx.select({ timezone: userRows.timezone }).from(userRows).where(eq(userRows.id, actor.id)).limit(1);
+  const zone = row?.timezone?.trim();
+  if (!zone) return "UTC";
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: zone });
+    return zone;
+  } catch {
+    return "UTC";
+  }
+}
+
+/**
  * The measures the solution's REPORTS lines become. One per line.
  *
- * The timezone is the function's own promise. A number read at 07:00 is read in the zone the function
- * publishes in, and a solution that promises nothing leaves it at UTC.
+ * The timezone is the function's own promise, so a number is read in the zone the function publishes in. A
+ * solution that promises no zone takes the zone the install gives: the zone of the person who installs.
  */
-export function measuresOf(solution: Solution): MeasureDefine[] {
-  const timezone = solution.promises?.timezone ?? "UTC";
+export function measuresOf(solution: Solution, fallbackZone = "UTC"): MeasureDefine[] {
+  const timezone = solution.promises?.timezone ?? fallbackZone;
   return solution.reports.map((report, index) => ({
     key: measureKeyOf(report, index),
     name: report.name,
@@ -504,6 +522,9 @@ export function createSolutionService(deps: SolutionServiceDeps) {
      */
     const values = { ...input.variables, function_name: input.variables.function_name ?? name, team_name: input.variables.team_name ?? name };
 
+    // The zone a routine or a number uses when the entry names none: the zone of the person who installs.
+    const zone = await zoneOfInstaller(tx, actor);
+
     const team = await teamOfPick(tx, companyId, solution, input.team ?? null);
     const teamId = team.id;
 
@@ -660,7 +681,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     const measureIds: string[] = [];
     const kpiIds: string[] = [];
     const measureOfKey = new Map<string, Measure>();
-    for (const [index, input] of measuresOf(solution).entries()) {
+    for (const [index, input] of measuresOf(solution, zone).entries()) {
       const measure = await deps.facts.defineWithin(tx, companyId, businessFunctionId, input);
       measureIds.push(measure.id);
       measureOfKey.set(measure.key, measure);
@@ -694,7 +715,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
           skipWhenOpen: true,
           onMissed: "skip",
           skipWhenQuiet: false,
-          trigger: { kind: "schedule", schedule: { kind: "cron", expression: routine.cron, timeZone: routine.timezone }, enabled: runs },
+          trigger: { kind: "schedule", schedule: { kind: "cron", expression: routine.cron, timeZone: routine.timezone ?? zone }, enabled: runs },
         },
         // B16: the catalog entry wrote the routine, so the product signs it. The progress route leaves it out.
         SYSTEM_ACTOR,

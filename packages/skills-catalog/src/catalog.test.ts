@@ -484,6 +484,18 @@ describe("a solution's own skills", () => {
     expect(playbook.files.map((file) => file.path)).toEqual(["SKILL.md", "references/channel-registry.md", "references/packaging.md", "references/stages-of-a-video.md", "references/style-rules.md"]);
   });
 
+  /** The Boss's rule of 2026-11-12: the skills teach how to make a video. They hold no choice of the channel he runs. */
+  it("hold no format, look or schedule of the channel the Boss runs", () => {
+    for (const skill of solutionSkills("run-a-youtube-channel")) {
+      for (const file of skill.files) {
+        for (const choice of [/explainer/i, /short script/i, /fixed times/i, /business history/i, /generated genius/i, /\b\d{2}:\d{2}\b/]) {
+          expect(file.body, `${skill.slug}/${file.path}`).not.toMatch(choice);
+        }
+      }
+      expect(skill.frontmatter.description, skill.slug).not.toMatch(/explainer|short/i);
+    }
+  });
+
   it("do not collide with a general skill, and answer empty for a solution that ships none", () => {
     const general = new Set(shippedSkills().map((skill) => skill.slug));
     for (const skill of solutionSkills("run-a-youtube-channel")) expect(general.has(skill.slug), skill.slug).toBe(false);

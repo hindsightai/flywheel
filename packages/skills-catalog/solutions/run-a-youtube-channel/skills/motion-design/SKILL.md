@@ -1,7 +1,7 @@
 ---
 name: motion-design
-description: "How to build the pictures and the motion of a short explainer video: timing to the narration, what moves, readability on a phone, and the checks before a cut is handed over."
-version: 2
+description: "How to build the pictures and the motion of a narrated video: timing to the narration, what moves, readability on a phone, and the checks before a cut is handed over."
+version: 3
 tags: [solution, youtube, build]
 ---
 

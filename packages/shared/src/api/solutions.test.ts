@@ -149,7 +149,7 @@ describe("the solution schema", () => {
 
 describe("reading a template", () => {
   it("fills the holes the company supplied and leaves the rest alone", () => {
-    expect(fillVariables("The {{function_name}} Producer of {{team_name}}", { function_name: "Generated Genius AI" })).toBe("The Generated Genius AI Producer of {{team_name}}");
+    expect(fillVariables("The {{function_name}} Producer of {{team_name}}", { function_name: "Example channel" })).toBe("The Example channel Producer of {{team_name}}");
   });
 
   it("numbers the second instance of a role and leaves the first one plain", () => {

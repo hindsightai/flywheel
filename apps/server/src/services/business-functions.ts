@@ -6,6 +6,7 @@ import type {
   BusinessFunctionPatch,
   CommitmentSlot,
   CommitmentSlotDay,
+  CommitmentSet,
   CommitmentSlotRecord,
   CommitmentUpsert,
   DeliverableTypeCreate,
@@ -229,6 +230,34 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
     return id;
   }
 
+  async function patch(companyId: string, id: string, patch: BusinessFunctionPatch): Promise<BusinessFunction> {
+    await requireCompany(companyId);
+    await db.transaction(async (tx) => {
+      const current = await repo.findFunction(tx, companyId, id);
+      if (!current) throw new NotFoundError("Business function not found", { companyId, businessFunctionId: id });
+      const changes: repo.BusinessFunctionChanges = { updatedAt: now() };
+      if (patch.teamId !== undefined) {
+        await requireTeam(tx, companyId, patch.teamId);
+        changes.teamId = patch.teamId;
+      }
+      if (patch.name !== undefined) changes.name = patch.name;
+      if (patch.status !== undefined) changes.status = patch.status;
+      if (patch.pipelineId !== undefined) {
+        if (patch.pipelineId) await requirePipeline(tx, companyId, patch.pipelineId);
+        changes.pipelineId = patch.pipelineId;
+      }
+      if (patch.traits !== undefined) Object.assign(changes, patch.traits);
+      // The person's switch settles testing. A lead's choice from the plan must not override it at acceptance.
+      if (patch.traits?.hasArms !== undefined) changes.testsAsked = null;
+      await repo.updateFunction(tx, companyId, id, changes);
+      if (patch.commitment !== undefined) {
+        if (patch.commitment === null) await repo.deleteCommitment(tx, companyId, id);
+        else await setCommitment(tx, companyId, id, patch.commitment);
+      }
+    });
+    return one(companyId, id);
+  }
+
   return {
     createWithin,
 
@@ -248,32 +277,20 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
       return one(companyId, id);
     },
 
-    async patch(companyId: string, id: string, patch: BusinessFunctionPatch): Promise<BusinessFunction> {
+    patch,
+
+    /**
+     * set_cadence: the lead sets the function's promise, with the reason. A person passes too.
+     *
+     * It uses the patch a person makes. An agent passes only as the lead of the function, with a reason. The
+     * function has no activity log, so the reason goes to the server log.
+     */
+    async setCommitment(companyId: string, input: CommitmentSet, actor: RequestActor | null): Promise<BusinessFunction> {
       await requireCompany(companyId);
-      await db.transaction(async (tx) => {
-        const current = await repo.findFunction(tx, companyId, id);
-        if (!current) throw new NotFoundError("Business function not found", { companyId, businessFunctionId: id });
-        const changes: repo.BusinessFunctionChanges = { updatedAt: now() };
-        if (patch.teamId !== undefined) {
-          await requireTeam(tx, companyId, patch.teamId);
-          changes.teamId = patch.teamId;
-        }
-        if (patch.name !== undefined) changes.name = patch.name;
-        if (patch.status !== undefined) changes.status = patch.status;
-        if (patch.pipelineId !== undefined) {
-          if (patch.pipelineId) await requirePipeline(tx, companyId, patch.pipelineId);
-          changes.pipelineId = patch.pipelineId;
-        }
-        if (patch.traits !== undefined) Object.assign(changes, patch.traits);
-        // The person's switch settles testing. A lead's choice from the plan must not override it at acceptance.
-        if (patch.traits?.hasArms !== undefined) changes.testsAsked = null;
-        await repo.updateFunction(tx, companyId, id, changes);
-        if (patch.commitment !== undefined) {
-          if (patch.commitment === null) await repo.deleteCommitment(tx, companyId, id);
-          else await setCommitment(tx, companyId, id, patch.commitment);
-        }
-      });
-      return one(companyId, id);
+      await requireLeadWhenAgent(db, companyId, input.businessFunctionId, actor, input.reason);
+      const changed = await patch(companyId, input.businessFunctionId, { commitment: input.commitment });
+      log.info("commitment set", { companyId, businessFunctionId: input.businessFunctionId, kind: input.commitment.kind, actor: actor ? `${actor.kind}:${actor.id}` : null, reason: input.reason });
+      return changed;
     },
 
     /** A type added to a function that is already running. The field list a running function has is its own. */

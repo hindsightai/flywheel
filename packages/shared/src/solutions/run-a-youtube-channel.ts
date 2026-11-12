@@ -3,12 +3,12 @@ import { Solution, type SolutionInput } from "../api/solutions";
 /**
  * Run a YouTube channel: the first entry in the catalog.
  *
- * Every value here comes from the channel the person runs today. Part 9, Task 9.4: the install hires the Producer.
- * The draft plan suggests the four other roles, and the Producer hires them after the person accepts the plan.
+ * The entry holds what a team needs to make videos: the roles, the steps, the skills, the rules and the measures.
+ * It holds no choice of one channel. The person gives the subject, the format, the handle, the goal and the
+ * cadence in the setup answers. The Producer sets the team's promise and its routine times from those answers.
  *
- * Two layers, and only the first is here. The solution ships the template; the company adds its own overrides
- * and the override wins. So the server block, the handle, the subject and the tool paths of the live channel
- * are not in this file.
+ * Part 9, Task 9.4: the install hires the Producer. The draft plan suggests the four other roles, and the
+ * Producer hires them after the person accepts the plan.
  */
 /**
  * The eight skills every role gets. Seven are in the general catalog and teach a method.
@@ -43,14 +43,18 @@ const definition: SolutionInput = {
     name: "Run a YouTube channel",
     functionName: "YouTube channel",
     oneLine: "Produces videos from scratch. Optimizes content to grow your audience.",
-    forWho: "Somebody who wants a channel that publishes every day without them making each video.",
+    forWho: "Somebody who wants a channel that publishes on a steady schedule without them making each video.",
     category: "marketing",
     icon: "video",
     variables: ["team_name"],
   },
+  /*
+   * The key stays `short-video`, because a running function matches its stored type to this entry by key. The
+   * label names no format: Shorts, long form or both is the person's answer.
+   */
   tracks: {
     key: "short-video",
-    label: "Short video",
+    label: "Video",
     fields: [
       { name: "title", kind: "text", required: true },
       { name: "duration-seconds", kind: "number", required: true, choice: true },
@@ -63,12 +67,16 @@ const definition: SolutionInput = {
       { name: "slot", kind: "text", required: false },
     ],
   },
-  /** The same type as TRACKS: the function tracks a video and the video is what leaves the company. */
-  produces: [{ key: "short-video", label: "Short video", completedBy: "publish", filedBy: "editor", maxBytes: 262_144_000 }],
+  /**
+   * The same type as TRACKS: the function tracks a video and the video is what leaves the company.
+   *
+   * No size cap of its own. The product's deliverable ceiling applies, so a long video fits as well as a short one.
+   */
+  produces: [{ key: "short-video", label: "Video", completedBy: "publish", filedBy: "editor" }],
   behavesLike: "artifact",
   tests: true,
   /*
-   * One video, start to finish, as the live channel runs it.
+   * One video, start to finish.
    *
    * Four stages and not five: the review is a review step on the build, not a stage of its own. The editor
    * whose turn it is writes the script and then builds it, and the producer reviews the script before anybody
@@ -80,9 +88,14 @@ const definition: SolutionInput = {
     { key: "build", name: "Build", ownerRole: "editor", description: "Voices, images, animation and the render. The Reviewer watches it, then the Producer.", next: ["upload"] },
     { key: "upload", name: "Upload", ownerRole: "publisher", description: "Uploaded and scheduled for its slot.", next: [] },
   ],
-  promises: { kind: "clock_slot", times: ["08:00", "11:00", "14:00", "18:00"], timezone: "America/Chicago", wipCap: 8 },
+  /*
+   * No promise. The cadence is the person's answer. The Producer sets the promise with set_cadence from it,
+   * before the person accepts the plan.
+   */
+  promises: null,
   /**
-   * The three numbers, each read from a page rather than from an API.
+   * The three numbers, each read from a page rather than from an API. No line names a read time: the Studio
+   * reading routine reads them, at the times the Producer sets.
    *
    * `browser` and not `connector`: both YouTube entries in `connectors/catalogue.json` carry `methods: []`, so
    * nothing can call an API for a view count. The Publisher opens `studio.youtube.com` in the browser this
@@ -108,17 +121,16 @@ const definition: SolutionInput = {
     },
   ],
   reports: [
-    { name: "Video views", does: "Agents will build a content strategy to get more views.", source: "browser", from: "YouTube Studio", origin: "https://studio.youtube.com", readAt: "07:00", unit: "count" },
+    { name: "Video views", does: "Agents will build a content strategy to get more views.", source: "browser", from: "YouTube Studio", origin: "https://studio.youtube.com", unit: "count" },
     {
       name: "Watch time",
       does: "Agents will measure watch time and build videos that keep people engaged.",
       source: "browser",
       from: "YouTube Studio",
       origin: "https://studio.youtube.com",
-      readAt: "07:00",
       unit: "percent",
     },
-    { name: "Video engagement", does: "Agents will optimize videos for likes and comments.", source: "browser", from: "YouTube Studio", origin: "https://studio.youtube.com", readAt: "07:00", unit: "count" },
+    { name: "Video engagement", does: "Agents will optimize videos for likes and comments.", source: "browser", from: "YouTube Studio", origin: "https://studio.youtube.com", unit: "count" },
   ],
   /**
    * The rules this entry starts with. Every team also gets the six standard guardrails.
@@ -127,7 +139,7 @@ const definition: SolutionInput = {
    * strategy. An agent may reply to a comment.
    */
   rules: [
-    { text: "Hold every short video for my approval before it goes out.", act: "send_out_deliverable" },
+    { text: "Hold every video for my approval before it goes out.", act: "send_out_deliverable" },
   ],
   /**
    * Part 9, Task 9.4: the draft plan the Producer starts from. The Producer fits it to the person's answers, and
@@ -149,7 +161,7 @@ const definition: SolutionInput = {
         delivers: "A ranked topic list with its evidence, and one fact sheet per video.",
         ownerRole: "researcher",
         how: "Rank topics by evidence of demand: searches, what wins on similar channels, and what nobody covers well. Say plainly which ideas the evidence does not support.",
-        often: "The topic list three times a week. One fact sheet per video.",
+        often: "The topic list on the schedule the Producer sets. One fact sheet per video.",
       },
       {
         measure: "Videos published a day",
@@ -167,16 +179,16 @@ const definition: SolutionInput = {
       },
       {
         measure: "Videos published a day",
-        delivers: "Each approved video live at its slot, and the three numbers read twice a day.",
+        delivers: "Each approved video live at its slot, and the three numbers read at the times the Producer sets.",
         ownerRole: "publisher",
         how: "Upload with the title, description and thumbnail the Producer approved. Read views, watch time and engagement in YouTube Studio. Record each number with record_reading.",
-        often: "Each slot. The numbers at 07:00 and 19:00.",
+        often: "Each slot. The numbers at the times the Producer sets.",
       },
       {
         measure: "Views per video",
         delivers: "A test of one choice each week, and a plan revised from its result.",
         ownerRole: "producer",
-        how: "Seven in ten videos repeat what works. Three in ten test one choice. Compare the numbers by that choice before you change the plan.",
+        how: "Decide from the numbers how many videos repeat proven choices and how many test one choice. Compare the numbers by that choice before you change the plan.",
         often: "Weekly.",
       },
     ],
@@ -204,7 +216,7 @@ const definition: SolutionInput = {
         role: "publisher",
         reason: "Gets each video out at its slot and reads what it did.",
         charter:
-          "You are the Publisher of the {{team_name}} team. You upload the cut the Reviewer passed, with the title, description and thumbnail the Producer approved. Publish it at its slot. Write one line per publish in the release record. A slot that passed with nothing approved goes in the skipped list with its reason. Read the three numbers in Studio twice a day and record each one with record_reading. Answer new comments in the channel voice.",
+          "You are the Publisher of the {{team_name}} team. You upload the cut the Reviewer passed, with the title, description and thumbnail the Producer approved. Publish it at its slot. Write one line per publish in the release record. A slot that passed with nothing approved goes in the skipped list with its reason. Read the three numbers in Studio at the times the Producer sets, and record each one with record_reading. Answer new comments in the channel voice.",
       },
     ],
     unknowns: [
@@ -241,6 +253,11 @@ const definition: SolutionInput = {
         "",
         "You hold the cadence this channel set. A slot that passes with nothing approved is written down with its",
         "reason and never made up. Stop starting new videos while the finished ones wait.",
+        "",
+        "The person's answer to \"How often should the channel publish, and when?\" sets the cadence. Before you",
+        "ask the person to accept the plan, set the promise with set_cadence from that answer. Then set the",
+        "schedule of each routine with update_routine, so that each routine fits the cadence. When the person gave",
+        "no cadence, propose one in the plan and set it the same way.",
       ].join("\n"),
       toolsDenied: DENIED_TO_ALL,
     },
@@ -297,30 +314,33 @@ const definition: SolutionInput = {
     ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
     ...VIDEO_SKILLS.map((slug) => ({ slug, roles: [...VIDEO_ROLES] })),
   ],
+  /*
+   * Each cron is only the first schedule of its routine. It names no timezone, so the install uses the zone of the
+   * person who installs. No routine runs before the person accepts the plan, and before that the Producer sets
+   * each schedule with update_routine from the person's answers. The results review runs before the weekly review
+   * on the same day.
+   */
   routines: [
     {
       key: "daily-start",
       name: "Daily start",
-      cron: "15 8 * * *",
-      timezone: "America/Chicago",
+      cron: "0 10 * * *",
       ownerRole: "producer",
       instruction: "Plan today. Post the plan, then start today's videos at the cadence this channel set and inside the work in progress cap. Say which slots today's videos are for.",
     },
     {
       key: "daily-report",
       name: "Daily report",
-      cron: "40 6 * * *",
-      timezone: "America/Chicago",
+      cron: "0 9 * * *",
       ownerRole: "producer",
       instruction: "Read Studio and the pipeline. Post the report: what published yesterday, what the three numbers read, what is in each stage, and what is blocked.",
     },
     {
       key: "weekly-review",
       name: "Weekly review",
-      cron: "40 14 * * 0",
-      timezone: "America/Chicago",
+      cron: "0 15 * * 1",
       ownerRole: "producer",
-      instruction: "Score the week against the three numbers. Revise the plan with write_plan: what you learned and what you test next, with the reason. Plan next week: seven parts of what works, three parts of what you want to test.",
+      instruction: "Score the week against the three numbers. Revise the plan with write_plan: what you learned and what you test next, with the reason. Plan next week. Decide from the numbers how many videos repeat proven choices and how many test one choice.",
     },
     /*
      * Part E4: the loop on results. The Publisher records a number on each video, so the lead compares each settled
@@ -330,8 +350,7 @@ const definition: SolutionInput = {
     {
       key: "results-review",
       name: "Results review",
-      cron: "0 13 * * 0",
-      timezone: "America/Chicago",
+      cron: "0 13 * * 1",
       ownerRole: "producer",
       instruction:
         "Follow the learning-from-results skill. Read the numbers of each video that settled since the last review. A video settles 7 days after it goes out. Find the median of each number over the settled videos, and how much it moves from video to video. Take apart each video far above or far below the median: the hook, the script, the visuals, the narration and the point where viewers left. Record a look-back on each one with record_lookback. Search the team's memory with recall. Then change the skill, the routine or the plan that the findings support, with the reason and the figures. When you judge a finding is noise, change nothing and say why.",
@@ -339,24 +358,21 @@ const definition: SolutionInput = {
     {
       key: "topic-backlog",
       name: "Topic backlog",
-      cron: "0 5 * * 1,3,5",
-      timezone: "America/Chicago",
+      cron: "0 8 * * 1",
       ownerRole: "researcher",
       instruction: "Write the ranked topic list. Each topic carries the evidence that somebody wants it. Say which ideas the evidence does not support.",
     },
     {
       key: "channel-scouting",
       name: "Channel scouting",
-      cron: "20 11 * * 1,4",
-      timezone: "America/Chicago",
+      cron: "0 11 * * 1",
       ownerRole: "researcher",
       instruction: "Record what is winning on six comparable channels: the formats, the hooks and the packaging. Say what this channel could take and what it should not.",
     },
     {
       key: "studio-reading",
       name: "Studio reading",
-      cron: "0 7,19 * * *",
-      timezone: "America/Chicago",
+      cron: "0 8 * * *",
       ownerRole: "publisher",
       instruction: "Read the lifetime numbers in Studio for each published video: views, average percent watched and engaged views. Record each one with record_reading, for its video, at the time you read it.",
       /** The three numbers this run reads. The task names each key and the page, so the Publisher posts three facts. */
@@ -365,8 +381,7 @@ const definition: SolutionInput = {
     {
       key: "comment-replies",
       name: "Comment replies",
-      cron: "10 17 * * *",
-      timezone: "America/Chicago",
+      cron: "0 16 * * *",
       ownerRole: "publisher",
       instruction: "Answer new comments in the channel voice. Pass anything that needs a decision to the Producer instead of answering it.",
     },
@@ -442,6 +457,12 @@ const definition: SolutionInput = {
         title: "What do you want the channel to reach?",
         detail: "The result you want, and by when. The Producer plans the videos against it.",
         ask: { verb: "do", instruction: "Say what the channel should reach, and by when.", confirmLabel: "Save the answer", inWords: true },
+      },
+      {
+        key: "how-often-the-channel-publishes",
+        title: "How often should the channel publish, and when?",
+        detail: "How many videos a day or a week, the times they go out, and your timezone. The Producer sets the team's schedule from this answer.",
+        ask: { verb: "do", instruction: "Say how often the channel publishes, at what times, and in which timezone.", confirmLabel: "Save the answer", inWords: true },
       },
     ],
     connections: [

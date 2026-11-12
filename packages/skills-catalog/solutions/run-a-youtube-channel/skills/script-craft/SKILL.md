@@ -1,7 +1,7 @@
 ---
 name: script-craft
-description: "How to write a script for a short explainer video: the opening, one idea per line, the length the slot allows, and what to cut."
-version: 1
+description: "How to write a script for a narrated video: the opening, one idea per line, the length the format allows, and what to cut."
+version: 2
 tags: [solution, youtube, writing]
 ---
 
@@ -41,7 +41,7 @@ A claim you want that is not on the fact sheet goes back to the Researcher as a 
 
 Cut the line that repeats the one before it. Cut the recap. Cut the aside that needs its own explanation.
 
-Cut anything the picture already says. The narration and the picture do different work, and saying both is the most common fault in a short script.
+Cut anything the picture already says. The narration and the picture do different work, and saying both is the most common fault in a script.
 
 ## Handing it over
 

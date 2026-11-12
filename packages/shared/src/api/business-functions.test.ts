@@ -56,14 +56,14 @@ describe("DeliverableType", () => {
 
 describe("CommitmentUpsert", () => {
   it("takes the three timing shapes and leaves the fields the kind does not use null", () => {
-    expect(CommitmentUpsert.parse({ kind: "clock_slot", times: ["08:00", "18:00"], timezone: "America/Chicago", wipCap: 8 })).toEqual({
+    expect(CommitmentUpsert.parse({ kind: "clock_slot", times: ["10:00", "16:00"], timezone: "Europe/Lisbon", wipCap: 3 })).toEqual({
       kind: "clock_slot",
-      times: ["08:00", "18:00"],
-      timezone: "America/Chicago",
+      times: ["10:00", "16:00"],
+      timezone: "Europe/Lisbon",
       count: null,
       periodMinutes: null,
       withinMinutes: null,
-      wipCap: 8,
+      wipCap: 3,
     });
     expect(CommitmentUpsert.parse({ kind: "rate", count: 50, periodMinutes: 1440 })).toMatchObject({ count: 50, periodMinutes: 1440, times: [] });
     expect(CommitmentUpsert.safeParse({ kind: "hourly" }).success).toBe(false);
@@ -73,10 +73,10 @@ describe("CommitmentUpsert", () => {
 
 describe("BusinessFunctionCreate", () => {
   it("needs a team, and starts setting up with no traits, no types and no promise", () => {
-    expect(BusinessFunctionCreate.parse({ teamId: ID, name: "Generated Genius AI", slug: "generated-genius-ai" })).toEqual({
+    expect(BusinessFunctionCreate.parse({ teamId: ID, name: "Example channel", slug: "example-channel" })).toEqual({
       teamId: ID,
-      name: "Generated Genius AI",
-      slug: "generated-genius-ai",
+      name: "Example channel",
+      slug: "example-channel",
       solutionKey: "",
       status: "setting_up",
       pipelineId: null,

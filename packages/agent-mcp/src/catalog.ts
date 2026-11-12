@@ -1,4 +1,4 @@
-import { ACT_KINDS, AGENT_ROLES, CLAIMS, CONNECTOR_KIND_KEYS, FIELD_KINDS, MEASURE_UNITS, PLAN_HEADINGS, type Claim } from "@hindsight-os/shared";
+import { ACT_KINDS, AGENT_ROLES, CLAIMS, ClockTime, COMMITMENT_KINDS, CONNECTOR_KIND_KEYS, FIELD_KINDS, MEASURE_UNITS, PLAN_HEADINGS, type Claim } from "@hindsight-os/shared";
 import { z } from "zod";
 import { ApiCallError, type ApiCall } from "./client";
 import type { AgentMcpEnv } from "./env";
@@ -527,6 +527,31 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     claims: [],
     sideEffect: "write",
     call: (a, api) => api("POST", "/api/v1/agents/me/kpi-targets", a),
+  }),
+  define({
+    name: "set_cadence",
+    title: "Set the cadence",
+    description:
+      "Set how often your function delivers its work, from the person's answer. Only the team lead may do this. Give businessFunctionId for your team's function. Give kind: clock_slot for work that goes out at set times of day, rate for a count of pieces in a period, or response_window for an answer within a time. For clock_slot, give times as HH:MM and the timezone. Use the timezone the person named, else the timezone of your function's routines. For rate, give count and periodMinutes. For response_window, give withinMinutes. Give wipCap: how many finished pieces may wait before the team stops starting new ones. Give the reason: what the person said, or the line of the plan. A new call replaces the cadence.",
+    input: {
+      businessFunctionId: Id,
+      kind: z.enum(COMMITMENT_KINDS),
+      times: z.array(ClockTime).max(48).optional(),
+      timezone: z.string().min(1).max(60).optional(),
+      count: z.number().int().positive().optional(),
+      periodMinutes: z.number().int().positive().optional(),
+      withinMinutes: z.number().int().positive().optional(),
+      wipCap: z.number().int().positive().optional(),
+      reason: z.string().min(1).max(1000),
+    },
+    claims: [],
+    sideEffect: "write",
+    call: (a, api) =>
+      api("PUT", "/api/v1/agents/me/commitment", {
+        businessFunctionId: a.businessFunctionId,
+        commitment: { kind: a.kind, times: a.times ?? [], timezone: a.timezone ?? null, count: a.count ?? null, periodMinutes: a.periodMinutes ?? null, withinMinutes: a.withinMinutes ?? null, wipCap: a.wipCap ?? null },
+        reason: a.reason,
+      }),
   }),
   define({
     name: "start_experiment",

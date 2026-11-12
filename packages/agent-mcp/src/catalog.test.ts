@@ -58,6 +58,7 @@ describe("tool catalog", () => {
       "delete_routine",
       "declare_measure",
       "set_target",
+      "set_cadence",
       "start_experiment",
       "list_experiments",
       "decide_experiment",
@@ -949,6 +950,29 @@ describe("set_target", () => {
     expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/kpi-targets", body: input }]);
     expect(z.object(tool.input).safeParse({ ...input, targetBy: "next spring" }).success).toBe(false);
     expect(tool.claims).toEqual([]);
+  });
+});
+
+describe("set_cadence", () => {
+  it("puts the promise on the cadence route, and refuses a time that is not a time of day", async () => {
+    const calls: Array<{ method: string; path: string; body: unknown }> = [];
+    const api = (async (method: string, path: string, body?: unknown) => {
+      calls.push({ method, path, body });
+      return {};
+    }) as never;
+    const tool = CATALOG.find((t) => t.name === "set_cadence")!;
+    const input = { businessFunctionId: "f1", kind: "clock_slot", times: ["10:00", "16:00"], timezone: "Europe/Lisbon", wipCap: 3, reason: "The person's answer" };
+    await tool.call(z.object(tool.input).parse(input), api, {} as never);
+    expect(calls).toEqual([
+      {
+        method: "PUT",
+        path: "/api/v1/agents/me/commitment",
+        body: { businessFunctionId: "f1", commitment: { kind: "clock_slot", times: ["10:00", "16:00"], timezone: "Europe/Lisbon", count: null, periodMinutes: null, withinMinutes: null, wipCap: 3 }, reason: "The person's answer" },
+      },
+    ]);
+    expect(z.object(tool.input).safeParse({ ...input, times: ["evening"] }).success).toBe(false);
+    expect(tool.claims).toEqual([]);
+    expect(tool.sideEffect).toBe("write");
   });
 });
 

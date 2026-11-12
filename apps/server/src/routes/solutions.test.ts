@@ -63,8 +63,8 @@ describe("POST .../solutions/{key}/instantiate", () => {
     expect(body.agentIds).toHaveLength(1);
     expect(body.routineIds).toHaveLength(8);
     expect(body.documentIds).toHaveLength(5);
-    // Four the person owes. No work starts before the plan.
-    expect(body.taskIds).toHaveLength(4);
+    // Five the person owes: four questions and one sign-in. No work starts before the plan.
+    expect(body.taskIds).toHaveLength(5);
     expect(body.caseIds).toBeUndefined();
     // The six standard guardrails and the one rule the entry declares.
     expect(body.ruleIds).toHaveLength(7);
