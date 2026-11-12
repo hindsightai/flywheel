@@ -685,7 +685,7 @@ describe("the rules a pick writes", () => {
  * after the person accepts the plan. `tasks` is the setup tasks.
  */
 const TWELVE: [key: string, left: { agents: number; team: number; routines: number; tasks: number; documents: number; skills: number; measures: number; rules: number; holds: number; stages: number; types: number }][] = [
-  ["automate-seo-strategy", { agents: 1, team: 4, routines: 5, tasks: 2, documents: 7, skills: 14, measures: 4, rules: 8, holds: 1, stages: 6, types: 1 }],
+  ["automate-seo-strategy", { agents: 1, team: 4, routines: 5, tasks: 2, documents: 7, skills: 15, measures: 4, rules: 8, holds: 1, stages: 6, types: 1 }],
   ["get-recommended-in-ai-tools", { agents: 1, team: 3, routines: 4, tasks: 2, documents: 5, skills: 9, measures: 2, rules: 7, holds: 1, stages: 5, types: 1 }],
   ["publish-long-form-content", { agents: 1, team: 3, routines: 4, tasks: 2, documents: 5, skills: 9, measures: 2, rules: 7, holds: 1, stages: 6, types: 1 }],
   ["distribute-content-on-social", { agents: 1, team: 2, routines: 3, tasks: 4, documents: 5, skills: 11, measures: 1, rules: 8, holds: 1, stages: 5, types: 1 }],

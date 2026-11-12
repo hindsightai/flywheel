@@ -126,28 +126,28 @@ const definition: SolutionInput = {
         measure: "Pages that rank",
         delivers: "An approved outline for each page, from the brief.",
         ownerRole: "editor",
-        how: "Pick the next page from the calendar in the content strategy. Write the outline from the Researcher's brief. Approve it before anybody writes.",
+        how: "Pick the next page from the calendar in the content strategy. Write the outline from the Researcher's brief. Plan in it the hook, each short story and each call to action. The writing-a-page skill says how. Approve it before anybody writes.",
         often: "Three outlines a week.",
       },
       {
         measure: "Pages that rank",
         delivers: "Three pages a week, each from an outline the Editor approved.",
         ownerRole: "writer",
-        how: "Answer the searcher's question in the first paragraph. Follow the outline and the style guide.",
+        how: "Write the page with the writing-a-page skill, in the voice of the style guide and its examples. Follow the outline and the page checks.",
         often: "Three pages a week.",
       },
       {
         measure: "Pages that rank",
         delivers: "Comparison, alternatives and versus pages for the products the research names.",
         ownerRole: "writer",
-        how: "Write each page from the calendar and the fact sheet of each competitor. Use the competitor-pages skill. Follow the outline, the style guide and the page checks. Say plainly where a competitor is stronger.",
+        how: "Write each page from the calendar and the fact sheet of each competitor. Use the competitor-pages skill and the writing-a-page skill. Follow the outline, the style guide and the page checks. Say plainly where a competitor is stronger.",
         often: "As the research names products.",
       },
       {
         measure: "Clicks per ranking page",
         delivers: "A pass, or a send-back with the lines to change, for each draft.",
         ownerRole: "reviewer",
-        how: "Read the page against the outline, the style guide and the sources. Check that the title and the first paragraph answer the term.",
+        how: "Read the page against the outline, the style guide, the sources and the page checks. Score it with the writing-a-page skill. Send back a page that does not sound like the examples in the style guide.",
         often: "Each draft, before the Editor signs off.",
       },
       {
@@ -170,13 +170,13 @@ const definition: SolutionInput = {
         role: "writer",
         reason: "Writes the pages, so the cadence holds.",
         charter:
-          "You are the Writer of the {{team_name}} team. You write the page against the approved outline and the style guide. Answer the question in the first paragraph, then give the reader what they came for. Follow the style guide on claims and sources. Do not change the outline. When a part cannot be written as approved, name the part and the reason. Hand it back to the Editor.",
+          "You are the Writer of the {{team_name}} team. You write the page against the approved outline and the style guide, with the writing-a-page skill. Write in the voice of the style guide and of the published pages it names. Open with a hook. Answer the question by the end of the opening. Then give the reader what they came for. Follow the style guide on claims and sources. Do not change the outline. When a part cannot be written as approved, name the part and the reason. Hand it back to the Editor.",
       },
       {
         role: "reviewer",
         reason: "Reads every draft before it goes out. The agent that wrote a page does not judge it.",
         charter:
-          "You are the Reviewer of the {{team_name}} team. You read every draft before it goes out. Check the page against the outline, the style guide and the sources. Then send it back with the exact lines to change, or pass it to the Editor. Say which. The style guide overrides your own taste.",
+          "You are the Reviewer of the {{team_name}} team. You read every draft before it goes out. Check the page against the outline, the style guide and the sources. Score it with the writing-a-page skill. A correct page that does not sound like the examples in the style guide goes back. Then send it back with the exact lines to change, or pass it to the Editor. Say which. The style guide overrides your own taste.",
       },
     ],
     unknowns: [
@@ -265,7 +265,7 @@ const definition: SolutionInput = {
       toolsDenied: DENIED_TO_WORKERS,
     },
   ],
-  /** Fourteen lines, one per skill. A slug named twice would install the same skill twice. */
+  /** Fifteen lines, one per skill. A slug named twice would install the same skill twice. */
   skills: [
     // Part 9, Task 9.2: the lead writes the plan from the answers and proposes rules.
     { slug: "writing-a-plan", roles: ["editor"] },
@@ -283,6 +283,9 @@ const definition: SolutionInput = {
     { slug: "content-strategy", roles: ["editor", "researcher"] },
     // The Editor plans the comparison pages, the Writer writes them and the Reviewer checks them.
     { slug: "competitor-pages", roles: ["editor", "writer", "reviewer"] },
+    // The Editor plans the hook, the stories and the calls to action in the outline. The Writer writes the page with
+    // it. The Reviewer scores the page with it.
+    { slug: "writing-a-page", roles: ["editor", "writer", "reviewer"] },
   ],
   routines: [
     {
@@ -387,7 +390,42 @@ const definition: SolutionInput = {
       title: "Style guide",
       writtenByRoles: ["editor"],
       writtenByThePerson: true,
-      template: ["# Style guide", "", "## Who reads this site", "", "## How we sound", "", "## Page shape", "", "## Words we do not use", "", "## Claims and sources", ""].join("\n"),
+      template: [
+        "# Style guide",
+        "",
+        "The Editor fills this in from the site's own published pages and product pages. Every rule here comes from what the site already publishes.",
+        "",
+        "## Who reads this site",
+        "",
+        "## Voice",
+        "",
+        "Three or four voice traits. Under each one, two lines from our published pages that show it, and two kinds of line to avoid.",
+        "",
+        "## Tone by page type",
+        "",
+        "The tone of product pages, long articles and comparison pages. Long articles name the narrator and whether they speak in the first person.",
+        "",
+        "## Key messages",
+        "",
+        "## Where we stand against each competitor",
+        "",
+        "One line for each competitor: what we lead with, and what we grant them.",
+        "",
+        "## Calls to action by page type",
+        "",
+        "## Examples from our published pages",
+        "",
+        "Three passages from our published pages, each with its address and why it works.",
+        "",
+        "## Names and terms",
+        "",
+        "## Words we do not use",
+        "",
+        "## Page shape",
+        "",
+        "## Claims and sources",
+        "",
+      ].join("\n"),
     },
     {
       key: "publish-record",

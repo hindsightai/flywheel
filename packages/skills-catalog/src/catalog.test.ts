@@ -495,7 +495,7 @@ describe("a solution's own skills", () => {
   it("are the eleven the five solutions ship, each under its own solution", () => {
     const owned = (key: string) => solutionSkills(key).map((skill) => skill.slug);
     expect(owned("run-a-youtube-channel")).toEqual(["motion-design", "script-craft", "visual-review", "youtube-channel-playbook"]);
-    expect(owned("automate-seo-strategy")).toEqual(["competitor-pages", "content-strategy", "page-checks", "search-demand-research"]);
+    expect(owned("automate-seo-strategy")).toEqual(["competitor-pages", "content-strategy", "page-checks", "search-demand-research", "writing-a-page"]);
     expect(owned("turn-visitors-into-customers")).toEqual(["running-an-experiment"]);
     expect(owned("watch-competitors")).toEqual(["battlecard-craft"]);
     expect(owned("look-for-investment-opportunities")).toEqual(["diligence-notes"]);
@@ -607,6 +607,39 @@ describe("page-checks", () => {
 });
 
 /**
+ * The SEO run of 2026-11-11: the Writer had one sentence of method, and the article read like a fact sheet. The skill
+ * holds the writing method of the seomachine /write command. It gives no sample output.
+ */
+describe("writing-a-page", () => {
+  const skill = () => solutionSkills("automate-seo-strategy").find((entry) => entry.slug === "writing-a-page")!;
+
+  it("is version 1 and has a section for each step of the method", () => {
+    expect(skill().frontmatter.version).toBe("1");
+    const body = skill().files[0]!.body;
+    for (const heading of ["Read before you write", "The voice", "The opening", "The sections", "Short stories", "Calls to action", "Sources", "Questions and the close", "Write one section at a time", "Score the page before review"]) {
+      expect(body, heading).toContain(`## ${heading}`);
+    }
+  });
+
+  it("bans the generic openings and asks for a hook, the three moves, stories and calls to action", () => {
+    const body = skill().files[0]!.body;
+    for (const rule of ["Never open with the product or category name followed by \"is\"", "Agree.", "Promise.", "Preview.", "two or three short stories", "Put the first one within the\nfirst 500 words"]) {
+      expect(body, rule).toContain(rule);
+    }
+  });
+
+  it("keeps the date read off the page and leaves out a claim it cannot back", () => {
+    const body = skill().files[0]!.body;
+    expect(body).toContain("Keep the date read in the fact sheet, not on the page.");
+    expect(body).toContain("Do not write that you did not verify a claim.");
+  });
+
+  it("gives no sample output", () => {
+    expect(skill().files[0]!.body).not.toMatch(/```|^\s*\|.*\|\s*$|for instance|e\.g\./im);
+  });
+});
+
+/**
  * Run three: the Hindsight OS cards summed up a pricing page. A good card opens with the buyer's decision and says
  * where we lose. The skill names the parts and their order. It holds no card an agent could copy.
  */
@@ -692,12 +725,13 @@ describe("every skill a solution declares", () => {
 
   /**
    * Task 4.6 gave the YouTube entry its thirteenth skill, testing-a-strategy. Part E3 gave every entry
-   * learning-from-results, so an entry declares fourteen at most. The schema allows forty.
+   * learning-from-results. The SEO entry got writing-a-page, so an entry declares fifteen at most. The schema allows
+   * forty.
    */
-  it("goes to at least one role, and the twelve each declare between four and fourteen", () => {
+  it("goes to at least one role, and the twelve each declare between four and fifteen", () => {
     for (const solution of Object.values(SOLUTIONS)) {
       expect(solution.skills.length, solution.key).toBeGreaterThanOrEqual(4);
-      expect(solution.skills.length, solution.key).toBeLessThanOrEqual(14);
+      expect(solution.skills.length, solution.key).toBeLessThanOrEqual(15);
       const slugs = solution.skills.map((skill) => skill.slug);
       expect(new Set(slugs).size, `${solution.key} names a skill twice`).toBe(slugs.length);
       // Every role holds the operating principles. It is what the rest of the skills assume.
