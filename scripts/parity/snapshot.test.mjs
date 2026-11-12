@@ -126,3 +126,23 @@ test("agentPath puts AGENTS.md at the agent id and other files under it", () => 
   assert.equal(agentPath("o1/agents/a1/instructions/AGENTS.md"), "a1.md");
   assert.equal(agentPath("o1/agents/a1/instructions/PRACTICES.md"), "a1/PRACTICES.md");
 });
+
+test("redact keeps a label under a weak secret name and hides a real value", () => {
+  const src = [
+    'FIRST_PASS = "first_pass_minutes"  # start to the first hand-in',
+    'PREVIEW_KEY = "preview-url"',
+    'NOTE_KEY = "the note of the run"',
+    'DB_PASS = "hunter2"',
+    'STRIPE_KEY = "rk_9fQ2xLmP0aZ"',
+    'API_KEY = "first_pass_minutes"',
+    'PASSWORD = "correct horse battery"',
+  ].join("\n");
+  const out = redact(src).split("\n");
+  assert.equal(out[0], 'FIRST_PASS = "first_pass_minutes"  # start to the first hand-in');
+  assert.equal(out[1], 'PREVIEW_KEY = "preview-url"');
+  assert.equal(out[2], 'NOTE_KEY = "the note of the run"');
+  assert.equal(out[3], 'DB_PASS = "<secret>"');
+  assert.equal(out[4], 'STRIPE_KEY = "<secret>"');
+  assert.equal(out[5], 'API_KEY = "<secret>"');
+  assert.equal(out[6], 'PASSWORD = "<secret>"');
+});

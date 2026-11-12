@@ -37,6 +37,21 @@ export function isSecretName(name) {
   return false;
 }
 
+// A weak name ends in "pass", or in "key" with no owner word before it, such as FIRST_PASS or PREVIEW_KEY.
+// Under a weak name, a value of lowercase words joined by "_", "-" or spaces is a label. The label stays.
+const PLAIN_LABEL = /^[a-z]+(?:[_\- ][a-z]+)+$/;
+
+function isWeakSecretName(name) {
+  const words = name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").split(/[_\-.\s]+/).filter(Boolean).map((w) => w.toLowerCase());
+  const last = words[words.length - 1];
+  return last === "pass" || (last === "key" && !KEY_OWNERS.has(words[words.length - 2]));
+}
+
+/** True when the value under a secret name is a label, and redaction keeps it. */
+function isLabel(name, value) {
+  return isWeakSecretName(name) && PLAIN_LABEL.test(value.trim().replace(/^(["'])(.*)\1,?$/, "$2"));
+}
+
 // Token shapes that are secret with no name next to them.
 const TOKEN_SHAPES = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
@@ -55,12 +70,12 @@ const SCALAR_KEEP = /^(?:true|false|null|~|-?\d+(?:\.\d+)?)\s*,?\s*$/;
 function redactLine(line) {
   // NAME=value, as in env files, shell scripts and compose lists.
   let m = line.match(/^(\s*(?:-\s+)?(?:export\s+)?)([A-Za-z_][A-Za-z0-9_]*)=(\S.*)$/);
-  if (m && isSecretName(m[2]) && m[3].trim() !== SECRET) return `${m[1]}${m[2]}=${SECRET}`;
+  if (m && isSecretName(m[2]) && m[3].trim() !== SECRET && !isLabel(m[2], m[3])) return `${m[1]}${m[2]}=${SECRET}`;
   // name: value, as in YAML, and "name": "value", as in pretty JSON.
   m = line.match(/^(\s*(?:-\s+)?)(["']?)([A-Za-z_][\w.-]*)\2(\s*:\s+)(.+)$/);
   if (m && isSecretName(m[3])) {
     const value = m[5];
-    if (SCALAR_KEEP.test(value) || /^[{[|>]/.test(value) || value.includes(SECRET)) return line;
+    if (SCALAR_KEEP.test(value) || /^[{[|>]/.test(value) || value.includes(SECRET) || isLabel(m[3], value)) return line;
     if (m[2] === '"') {
       const comma = /,\s*$/.test(value) ? "," : "";
       if (/^"/.test(value)) return `${m[1]}"${m[3]}"${m[4]}"${SECRET}"${comma}`;
@@ -79,7 +94,7 @@ export function redact(text) {
   out = out.split("\n").map(redactLine).join("\n");
   // Inline name = "value" and "name":"value", as in TOML tables and minified JSON.
   out = out.replace(/(["']?)([A-Za-z_][\w.-]*)\1(\s*[:=]\s*)(["'])((?:(?!\4)[^\\\n]|\\.)*)\4/g, (all, q, name, sepr, quote, value) =>
-    isSecretName(name) && value !== "" && value !== SECRET ? `${q}${name}${q}${sepr}${quote}${SECRET}${quote}` : all,
+    isSecretName(name) && value !== "" && value !== SECRET && !isLabel(name, value) ? `${q}${name}${q}${sepr}${quote}${SECRET}${quote}` : all,
   );
   return out;
 }
@@ -90,7 +105,7 @@ export function redactObject(value) {
   if (value && typeof value === "object") {
     const out = {};
     for (const [k, v] of Object.entries(value)) {
-      if (isSecretName(k) && typeof v === "string" && v !== "") out[k] = SECRET;
+      if (isSecretName(k) && typeof v === "string" && v !== "" && !isLabel(k, v)) out[k] = SECRET;
       else if (isSecretName(k) && v && typeof v === "object" && typeof v.value === "string") out[k] = { ...redactObject(v), value: SECRET };
       else out[k] = redactObject(v);
     }
