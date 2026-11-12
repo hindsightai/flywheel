@@ -366,10 +366,12 @@ const HOST_COMMANDS = {
   "claude-skills-and-plugins.txt": "echo '## ~/.claude/skills'; find ~/.claude/skills -mindepth 1 -maxdepth 2 -printf '%P\\n' | sort; echo '## ~/.claude/plugins'; find ~/.claude/plugins -mindepth 1 -maxdepth 3 -printf '%P\\n' | sort; echo '## ~/.codex/skills'; find ~/.codex/skills -mindepth 1 -maxdepth 2 -printf '%P\\n' | sort; echo '## ~/.codex/plugins'; find ~/.codex/plugins -mindepth 1 -maxdepth 3 -printf '%P\\n' | sort",
   "systemd/paperclipai.service.d.txt": "for f in ~/.config/systemd/user/paperclipai.service.d/*; do echo \"## $(basename $f)\"; cat \"$f\"; done",
   "crontab.txt": "crontab -l",
-  "docker-ps.txt": "docker ps --no-trunc --format '{{.Names}}\\t{{.Image}}\\t{{.Status}}\\t{{.Ports}}\\t{{.Command}}'",
-  "systemctl-user.txt": "systemctl --user list-units --all --no-pager; echo; systemctl --user list-timers --all --no-pager",
+  "docker-ps.txt": "docker ps --no-trunc --format '{{.Names}}\\t{{.Image}}\\t{{.State}}\\t{{.Ports}}\\t{{.Command}}'",
+  // Timers print only the timer and its unit. The times change on each pull.
+  "systemctl-user.txt": "systemctl --user list-units --all --no-pager; echo; echo 'TIMER ACTIVATES'; systemctl --user list-timers --all --no-pager --no-legend | awk '{print $(NF-1), $NF}'",
   "nproc.txt": "nproc",
-  "free.txt": "free -h",
+  // Only the totals. Used and free memory change on each pull.
+  "free.txt": "free -h | awk 'NR==1{print \"total\"} NR>1{print $1, $2}'",
   "versions.txt":
     "echo \"claude: $(claude --version 2>&1)\"; echo \"codex: $(codex --version 2>&1)\"; echo \"node: $(node --version)\"; " +
     "echo \"ffmpeg: $(ffmpeg -version 2>&1 | head -1)\"; " +
