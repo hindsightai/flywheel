@@ -31,7 +31,7 @@ The layout:
 | `text/host/` | Browser, review-wake, Claude, Codex and systemd files, and the output of read commands. |
 | `text/host/packages.txt` | The Python packages of `~/qc-venv` and `~/venv-video`, and the video engine `package.json`. |
 | `text/host/assets.txt` | The size and path of each file in `~/sfx-library`, `~/qc-models` and each font. |
-| `text/host/env.txt` | The env of the newest run of one fixed agent per adapter type. Per-run values read `<per-run>`. |
+| `text/host/env.txt` | The env of the newest run of each media network agent. Per-run values read `<per-run>`. |
 | `text/starter/` | The `deploy/` and `plugins/` files of the starter repo, for services the live host does not run. |
 | `api/<name>.<prefix>.json` | The GET answer for each organization, with one key per line. |
 | `manifest.json` | The path, sha256 and words of each file, the organizations, the date and the skipped routes. |
