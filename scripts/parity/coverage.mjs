@@ -14,8 +14,13 @@ export const REASONS = ["heading", "blank", "front-matter", "issue-number", "sec
 export const MAX_UNCITED_LINES = 5;
 export const MAX_REPORTED = 20;
 
-const TEXT_EXTS = new Set([".md", ".txt", ".yml", ".yaml", ".json", ".toml", ".service"]);
+const TEXT_EXTS = new Set([".md", ".txt", ".yml", ".yaml", ".json", ".toml", ".service", ".lock", ".sql", ".conf"]);
 const CODE_EXTS = new Set([".py", ".js", ".mjs", ".ts", ".sh", ".cjs"]);
+export const MAX_SMALL_DATA_LINES = 500;
+
+/** True when a line holds only brackets, braces, commas, colons and whitespace. The text rule does not count it. */
+const isFiller = (line) => /^[\s[\]{},:]*$/.test(line);
+const counts = (line) => !isFiller(line);
 
 function escapeRe(s) {
   return s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
@@ -94,7 +99,9 @@ export function kindOf(path, text, prefix) {
     return "api";
   }
   const ext = extname(path);
+  const base = posix.basename(path);
   if (ext === ".cjs" && path.startsWith("text/host/")) return "text";
+  if (base.endsWith(".example") || base === "Dockerfile" || base.startsWith("Dockerfile.")) return "text";
   if (TEXT_EXTS.has(ext)) return "text";
   if (CODE_EXTS.has(ext) || text.startsWith("#!") || path.split("/").includes("bin")) return "code";
   if (ext === "") return "text";
@@ -180,15 +187,22 @@ function readList(path, errors, root) {
   return [];
 }
 
+/** True when a line starts with #, or when its letters are all capitals and it has 3 letters or more. */
+function isHeading(line) {
+  if (/^\s*#/.test(line)) return true;
+  const letters = line.match(/\p{L}/gu) ?? [];
+  return letters.length >= 3 && letters.every((c) => /\p{Lu}/u.test(c));
+}
+
 /** The reason an uncited entry does not fit its lines, or null when it fits. */
 function misfit(entry, lines, [a, b]) {
   const range = lines.slice(a, b + 1);
   const text = range.filter((l) => l.trim() !== "");
   switch (entry.reason) {
     case "blank":
-      return range.every((l) => l.trim() === "") ? null : "a line is not empty";
+      return range.every(isFiller) ? null : "a line holds more than brackets, braces, commas and colons";
     case "heading":
-      return text.every((l) => /^\s*#/.test(l)) ? null : "a line does not start with #";
+      return text.every(isHeading) ? null : "a line does not start with # and is not in capitals";
     case "secret-name":
       return text.every((l) => l.includes("<secret>")) ? null : "a line does not hold <secret>";
     case "issue-number":
@@ -206,7 +220,7 @@ function group(lines, covered) {
   const out = [];
   let cur = null;
   for (let i = 0; i < lines.length; i += 1) {
-    if (lines[i].trim() === "") continue;
+    if (!counts(lines[i])) continue;
     if (covered.has(i)) {
       cur = null;
       continue;
@@ -268,6 +282,28 @@ export function coverage({ root = ROOT, ledgerPaths, uncitedPaths, snapshotDir }
     files.set(path, { path, kind, text, lines: text.split("\n"), covered: new Set() });
   }
 
+  // Code files with the same sha256 are byte copies. A row on one copy counts for each copy.
+  const shaOf = new Map((manifest.files ?? []).map((f) => [f.path, f.sha256]));
+  const copiesOf = (path) => {
+    const sha = shaOf.get(path);
+    if (!sha) return new Set([path]);
+    return new Set([...files.values()].filter((f) => f.kind === "code" && shaOf.get(f.path) === sha).map((f) => f.path).concat(path));
+  };
+
+  // A wholeFile row covers each line of a json data file. A data file is under fixtures/, is index.json or is long.
+  for (const row of rows) {
+    if (row.wholeFile !== true) continue;
+    const own = files.get(row.source);
+    const source = String(row.source ?? "");
+    const length = own ? own.lines.length - (own.lines.at(-1) === "" ? 1 : 0) : 0;
+    const data = source.endsWith(".json") && (source.includes("/fixtures/") || posix.basename(source) === "index.json" || length > MAX_SMALL_DATA_LINES);
+    if (!data) {
+      errors.push(`row ${row.id}: wholeFile is valid only on a .json data file: under /fixtures/, named index.json, or over ${MAX_SMALL_DATA_LINES} lines`);
+      continue;
+    }
+    if (own) for (let i = 0; i < own.lines.length; i += 1) own.covered.add(i);
+  }
+
   // A row covers its own range, found by hash. Its hash also covers each run of the same lines in every other file.
   const byLength = new Map();
   for (const row of rows) {
@@ -324,8 +360,8 @@ export function coverage({ root = ROOT, ledgerPaths, uncitedPaths, snapshotDir }
       errors.push(`${where}: reason "${entry.reason}" is not one of ${REASONS.join(", ")}`);
       continue;
     }
-    if (entry.reason === "identity" && !entry.source.startsWith("api/")) {
-      errors.push(`${where}: the reason identity is only valid in api/ files`);
+    if (entry.reason === "identity" && !/^(api|text\/host)\//.test(entry.source)) {
+      errors.push(`${where}: the reason identity is only valid in api/ and text/host/ files`);
       continue;
     }
     const why = misfit(entry, f.lines, range);
@@ -347,8 +383,8 @@ export function coverage({ root = ROOT, ledgerPaths, uncitedPaths, snapshotDir }
   for (const f of files.values()) {
     const uncovered = [];
     if (f.kind === "text") {
-      const text = f.lines.filter((l) => l.trim() !== "");
-      const open = f.lines.filter((l, i) => l.trim() !== "" && !f.covered.has(i));
+      const text = f.lines.filter(counts);
+      const open = f.lines.filter((l, i) => counts(l) && !f.covered.has(i));
       summary.textLines += text.length;
       summary.uncoveredLines += open.length;
       uncovered.push(...group(f.lines, f.covered));
@@ -379,7 +415,8 @@ export function coverage({ root = ROOT, ledgerPaths, uncitedPaths, snapshotDir }
     }
     const isPackage = posix.basename(f.path) === "package.json";
     if (f.kind === "code" || isPackage) {
-      const tools = rows.filter((r) => r.kind === "tool" && r.source === f.path);
+      const copies = copiesOf(f.path);
+      const tools = rows.filter((r) => r.kind === "tool" && copies.has(r.source));
       const entries = entryPoints(f.path, f.text);
       summary.entryPoints += entries.length;
       for (const e of entries) {
@@ -389,7 +426,8 @@ export function coverage({ root = ROOT, ledgerPaths, uncitedPaths, snapshotDir }
       }
     }
     if (f.kind === "code") {
-      const mine = rows.filter((r) => r.source === f.path);
+      const copies = copiesOf(f.path);
+      const mine = rows.filter((r) => copies.has(r.source));
       const texts = readmesFor(f.path, readmes);
       for (const c of constantsOf(f.path, f.text)) {
         if (!isThreshold(c, texts)) continue;

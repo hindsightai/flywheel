@@ -224,6 +224,7 @@ export function validateLedger({ root = ROOT, ledgerPath, uncitedPath, snapshotD
     if (!AREAS.includes(row.area)) errors.push(`${where}: area "${row.area}" is not one of ${AREAS.join(", ")}`);
     if (!KINDS.includes(row.kind)) errors.push(`${where}: kind "${row.kind}" is not one of ${KINDS.join(", ")}`);
     if (!STATUSES.includes(row.status)) errors.push(`${where}: status "${row.status}" is not one of ${STATUSES.join(", ")}`);
+    if (row.wholeFile !== undefined && typeof row.wholeFile !== "boolean") errors.push(`${where}: wholeFile "${row.wholeFile}" is not true or false`);
     if (row.kind === "channel" && row.status === "shipped") errors.push(`${where}: a channel row cannot be shipped`);
     if ((row.status === "dropped" || row.status === "onboarding") && !String(row.reason ?? "").trim()) errors.push(`${where}: is ${row.status} and has no reason`);
     if (row.status === "dropped" && !String(row.approvedBy ?? "").trim()) errors.push(`${where}: is dropped and has no approvedBy`);

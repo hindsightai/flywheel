@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
@@ -41,7 +42,7 @@ function run({ files = {}, rows = [], uncited = [], ledgers = null, snapshot = t
     const all = { "api/agents.MEDA.json": AGENTS, ...files };
     if (snapshot) {
       for (const [rel, text] of Object.entries(all)) write(`snap/${rel}`, text);
-      const manifest = { organizations: [{ id: MEDIA, prefix: "MEDA" }], files: Object.keys(all).map((path) => ({ path })) };
+      const manifest = { organizations: [{ id: MEDIA, prefix: "MEDA" }], files: Object.entries(all).map(([path, text]) => ({ path, sha256: createHash("sha256").update(text).digest("hex") })) };
       write("snap/manifest.json", JSON.stringify(manifest));
     }
     const ledgerPaths = [];
@@ -114,7 +115,7 @@ test("text: the file types that the rule counts", () => {
       "text/host/b.service": "[Unit]",
       "text/host/c.cjs": "module.exports = 1;",
       "text/host/Dockerfile": "FROM node",
-      "text/tools/t/conf.json": "{}",
+      "text/tools/t/conf.json": "{\"a\": 1}",
       "text/tools/t/run": "#!/bin/sh\necho hi",
       "text/tools/t/x.png": "binary",
     },
@@ -122,6 +123,26 @@ test("text: the file types that the rule counts", () => {
   for (const p of ["text/host/a.toml", "text/host/b.service", "text/host/c.cjs", "text/host/Dockerfile", "text/tools/t/conf.json"]) assert.equal(fileOf(r, p)?.rule, "text", p);
   assert.equal(fileOf(r, "text/tools/t/run")?.rule, "code");
   assert.equal(fileOf(r, "text/tools/t/x.png"), undefined);
+});
+
+test("text: lock, sql, conf, .example and Dockerfile files are text, and css and svg are not counted", () => {
+  const paths = ["text/tools/t/package-lock.lock", "text/starter/deploy/init.sql", "text/host/nginx.conf", "text/host/jobs.env.example", "text/starter/deploy/Dockerfile.worker", "text/tools/t/bin/Dockerfile"];
+  const files = Object.fromEntries(paths.map((p) => [p, "FROM node"]));
+  const r = run({ files: { ...files, "text/tools/t/a.css": "a {}", "text/tools/t/b.svg": "<svg/>" } });
+  for (const p of paths) assert.equal(fileOf(r, p)?.rule, "text", p);
+  assert.equal(fileOf(r, "text/tools/t/a.css"), undefined);
+  assert.equal(r.summary.notCounted[".css"], 1);
+  assert.equal(r.summary.notCounted[".svg"], 1);
+  const entry = run({ files, uncited: [{ source: "text/host/jobs.env.example", lines: "1", reason: "heading" }] });
+  assert.ok(!hasError(entry, /not in the scope/));
+});
+
+test("text: a line of only brackets, braces, commas and colons is not counted, the same as a blank line", () => {
+  const text = ["{", '  "a": [', "    1", "  ],", '  "b": {', "  },", "  : ,", "}"].join("\n");
+  const r = run({ files: { "text/tools/t/conf.json": text } });
+  // A punctuation line joins the ranges on each side of it.
+  assert.deepEqual(linesOf(r, "text/tools/t/conf.json"), ["2-5"]);
+  assert.equal(r.summary.textLines, 3);
 });
 
 test("uncited: an entry that spans more than 5 lines fails", () => {
@@ -147,9 +168,23 @@ test("uncited heading: fits a line that starts with #, not a line of text", () =
   assert.equal(fits("heading", "6").ok, false);
 });
 
+test("uncited heading: fits a line in capitals with at least 3 letters", () => {
+  const text = ["PREAMBLE", "UNIT LOAD ACTIVE SUB DESCRIPTION", "OK", "Not A HEADING", "NO-2"].join("\n");
+  assert.equal(fits("heading", "1-2", text).ok, true);
+  assert.equal(fits("heading", "3", text).ok, false);
+  assert.equal(fits("heading", "4", text).ok, false);
+  assert.equal(fits("heading", "5", text).ok, false);
+});
+
 test("uncited blank: fits an empty line, not a line of text", () => {
   assert.equal(fits("blank", "5").ok, true);
   assert.equal(fits("blank", "6").ok, false);
+});
+
+test("uncited blank: fits a line of only brackets, braces, commas and colons", () => {
+  const text = ["{", "  },", "  ],", "]", ' "a": 1'].join("\n");
+  assert.equal(fits("blank", "1-4", text).ok, true);
+  assert.equal(fits("blank", "5", text).ok, false);
 });
 
 test("uncited front-matter: fits the leading --- block, not the lines after it", () => {
@@ -175,6 +210,12 @@ test("uncited identity: fits a line of an api file, not a line of a text file", 
   assert.equal(ok, true);
   assert.ok(!namesOf(r, "api/agents.MEDA.json").includes("id"));
   assert.equal(fits("identity", "6").ok, false);
+});
+
+test("uncited identity: is valid in a file under text/host/, and invalid in other text files", () => {
+  const text = "run 1a2b3c on agent a1, unit dev-sda.device";
+  assert.equal(fits("identity", "1", text, "text/host/units.txt").ok, true);
+  assert.equal(fits("identity", "1", text, "text/tools/t/units.txt").ok, false);
 });
 
 test("uncited: an entry whose source is not in the scope fails", () => {
@@ -255,6 +296,48 @@ test("code: a README outside the tool folder does not make a constant a threshol
   const files = { "text/tools/business-tools/qc/qc.py": CLI, "text/tools/business-tools/README.md": README, "text/tools/business-tools/other/README.md": README };
   const names = namesOf(run({ files }), "text/tools/business-tools/qc/qc.py");
   assert.ok(!names.some((n) => n.startsWith("constant")), names.join(", "));
+});
+
+test("code: a tool row on one byte copy of a file covers the entry points of the other copy", () => {
+  const files = { "text/tools/business-tools/bin/qc": CLI, "text/tools/business-tools/qc/qc.py": CLI, "text/tools/business-tools/qc/README.md": README };
+  const before = run({ files });
+  assert.ok(namesOf(before, "text/tools/business-tools/bin/qc").includes("entry check"));
+  const r = run({ files, rows: [tool({ note: "check, fix and __main__" })] });
+  assert.deepEqual(namesOf(r, "text/tools/business-tools/bin/qc").filter((n) => n.startsWith("entry")), []);
+  assert.deepEqual(namesOf(r, "text/tools/business-tools/qc/qc.py").filter((n) => n.startsWith("entry")), []);
+});
+
+test("code: a row with the number on one byte copy covers the threshold of the other copy", () => {
+  const files = { "text/tools/business-tools/qc/bin/qc": CLI, "text/tools/business-tools/qc/qc.py": CLI, "text/tools/business-tools/qc/README.md": README };
+  const r = run({ files, rows: [tool({ id: "tools.qc-loudness", kind: "rule", hash: hashText("THRESHOLD_DB = -14"), lines: "2", numbers: ["-14"] })] });
+  assert.ok(!namesOf(r, "text/tools/business-tools/qc/bin/qc").includes("constant THRESHOLD_DB = -14"));
+  assert.ok(namesOf(r, "text/tools/business-tools/qc/bin/qc").includes("constant MAX_RETRIES = 3"));
+  const other = run({ files: { ...files, "text/tools/business-tools/qc/qc.py": `${CLI}\n` }, rows: [tool({ id: "tools.qc-loudness", kind: "rule", hash: hashText("THRESHOLD_DB = -14"), lines: "2", numbers: ["-14"] })] });
+  assert.ok(namesOf(other, "text/tools/business-tools/qc/bin/qc").includes("constant THRESHOLD_DB = -14"));
+});
+
+const DATA = ["[", '  { "type": "record", "at": 1 },', '  { "type": "record", "at": 2 },', '  { "type": "record", "at": 3 }', "]"].join("\n");
+const whole = (source, over = {}) => row({ id: "tools.records", area: "tools", kind: "rule", source, hash: hashText('  { "type": "record", "at": 1 },'), lines: "2", wholeFile: true, ...over });
+
+test("wholeFile: a row covers each line of a json data file", () => {
+  const big = ["[", ...Array.from({ length: 510 }, (_, i) => `  { "at": ${i} },`), "]"].join("\n");
+  for (const source of ["text/tools/t/fixtures/run.json", "text/tools/t/index.json"]) {
+    const r = run({ files: { [source]: DATA }, rows: [whole(source)] });
+    assert.deepEqual(r.errors, [], source);
+    assert.equal(fileOf(r, source), undefined, source);
+  }
+  const r = run({ files: { "text/tools/t/big.json": big }, rows: [whole("text/tools/t/big.json", { hash: hashText('  { "at": 0 },') })] });
+  assert.deepEqual(r.errors, []);
+  assert.equal(fileOf(r, "text/tools/t/big.json"), undefined);
+});
+
+test("wholeFile: on a file that is not a json data file, the row fails and covers only its range", () => {
+  const md = DATA.replace(/^\[|\]$/g, "#");
+  for (const [source, text] of [["text/tools/t/small.json", DATA], ["text/tools/t/fixtures/run.md", md]]) {
+    const r = run({ files: { [source]: text }, rows: [whole(source)] });
+    assert.ok(hasError(r, /row tools\.records: .*wholeFile/), source);
+    assert.ok(linesOf(r, source).length > 0, source);
+  }
 });
 
 const API = JSON.stringify([{ id: "a1", companyId: MEDIA, name: "Editor", adapterConfig: { args: ["--x"], model: "m" }, tags: [{ k: 1 }, { k: 2 }] }], null, 2);

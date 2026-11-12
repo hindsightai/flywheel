@@ -59,6 +59,7 @@ A row:
   check: scripts/parity/checks/craft.test.mjs
   status: open           # open | shipped | onboarding | dropped
   reason: ""
+  wholeFile: false       # true covers each line of a .json data file; hash and lines still cite 12 lines or fewer
 ```
 
 `pnpm parity:test` fails on each of these:
@@ -88,10 +89,18 @@ The scope is the instructions of its agents, `text/skills/` without `orgs/`, `te
 
 1. **Text files.** A row or an `uncited.yaml` entry covers each line that holds text. A row covers the lines that its
    hash finds. The hash also covers the same lines in every other file of the scope, so one row covers each copy.
+   A line of only brackets, braces, commas and colons is not counted, the same as a blank line. The text files are
+   `.md`, `.txt`, `.yml`, `.yaml`, `.json`, `.toml`, `.service`, `.lock`, `.sql` and `.conf`. A file whose name ends
+   in `.example`, a `Dockerfile`, a `Dockerfile.<name>`, a file with no extension and a `.cjs` file in `text/host/`
+   are also text files. The script does not count `.css`, `.svg` or other types. It prints them as "not counted".
+   A row with `wholeFile: true` covers each line of its `source`. The source must be a `.json` data file. Its path
+   holds `/fixtures/`, or it is named `index.json`, or it has more than 500 lines. On any other file the row is an
+   error.
 2. **Code files.** Each entry point needs a row of kind `tool` whose `source` is the file. An entry point is an
    argparse subcommand, a `__main__` block, a `.command()` call, a file in `bin/`, a `#!` file, or a `package.json`
    `bin` or `scripts` entry. When a file has more than one, the row's `id`, `heading` or `note` names it. A
    module-level constant that a README of the tool names is a threshold. It needs a row with its value in `numbers`.
+   Two code files with the same sha256 in `manifest.json` are byte copies. A row on one copy counts for each copy.
    The script counts no other code lines.
 3. **API files.** The unit is a key path, with array indexes removed. A row or an `uncited.yaml` entry covers it when
    its range holds a line with that key. In `api/documents.MEDA.json` the unit is the document key without its topic
@@ -105,9 +114,11 @@ An `uncited.yaml` entry:
   reason: front-matter   # heading | blank | front-matter | issue-number | secret-name | identity
 ```
 
-An entry spans 5 lines or fewer. The script checks that its reason fits each line. A `heading` line starts with `#`.
-A `blank` line is empty. A `front-matter` line is in the leading `---` block. A `secret-name` line holds `<secret>`.
-An `issue-number` line holds an identifier such as `MEDA-123`. The reason `identity` is valid only in `api/` files.
+An entry spans 5 lines or fewer. The script checks that its reason fits each line. A `heading` line starts with `#`,
+or its letters are all capitals and it has 3 letters or more, such as `PREAMBLE`. A `blank` line is empty or holds
+only brackets, braces, commas and colons. A `front-matter` line is in the leading `---` block. A `secret-name` line
+holds `<secret>`. An `issue-number` line holds an identifier such as `MEDA-123`. The reason `identity` is valid only
+in `api/` and `text/host/` files.
 
 The script prints the gaps of each file, up to 20, and the count of the rest. It exits 1 on any gap or bad entry.
 `--ledger` and `--uncited` can each be given more than once. `--snapshot` sets the snapshot folder. `--json` prints

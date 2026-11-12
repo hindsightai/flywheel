@@ -111,6 +111,12 @@ test("a long range passes when the whole heading section is 12 lines or fewer", 
   assert.deepEqual(r.errors, []);
 });
 
+test("a wholeFile row is checked on its hash and lines, and wholeFile must be true or false", () => {
+  assert.deepEqual(run([row({ wholeFile: true })]).errors, []);
+  assert.ok(has(run([row({ wholeFile: true, hash: hashText("Put the turn at second 41.") })]), /no text .* has the hash/));
+  assert.ok(has(run([row({ wholeFile: "yes" })]), /wholeFile "yes" is not true or false/));
+});
+
 test("a hash that no text in the source has fails", () => {
   assert.ok(has(run([row({ hash: hashText("Put the turn at second 41.") })]), /no text .* has the hash/));
 });
