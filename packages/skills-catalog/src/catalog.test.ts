@@ -630,12 +630,16 @@ describe("page-checks", () => {
 /**
  * The SEO run of 2026-11-11: the Writer had one sentence of method, and the article read like a fact sheet. The skill
  * holds the writing method of the seomachine /write command. It gives no sample output.
+ *
+ * The run of 2026-11-12 (MYORGA-208): the article said "we", argued no message, labelled each story as an
+ * illustration, and put its first product link near word 1,900. Version 2 asks for the first person, the core message
+ * with its proof, no hedges, a product call to action in the first 500 words, and the seomachine length and link counts.
  */
 describe("writing-a-page", () => {
   const skill = () => solutionSkills("automate-seo-strategy").find((entry) => entry.slug === "writing-a-page")!;
 
-  it("is version 1 and has a section for each step of the method", () => {
-    expect(skill().frontmatter.version).toBe("1");
+  it("is version 2 and has a section for each step of the method", () => {
+    expect(skill().frontmatter.version).toBe("2");
     const body = skill().files[0]!.body;
     for (const heading of ["Read before you write", "The voice", "The opening", "The sections", "Short stories", "Calls to action", "Sources", "Questions and the close", "Write one section at a time", "Score the page before review"]) {
       expect(body, heading).toContain(`## ${heading}`);
@@ -645,6 +649,13 @@ describe("writing-a-page", () => {
   it("bans the generic openings and asks for a hook, the three moves, stories and calls to action", () => {
     const body = skill().files[0]!.body;
     for (const rule of ["Never open with the product or category name followed by \"is\"", "Agree.", "Promise.", "Preview.", "two or three short stories", "Put the first one within the\nfirst 500 words"]) {
+      expect(body, rule).toContain(rule);
+    }
+  });
+
+  it("asks for the first person, the core message with its proof, no hedges and no story labels", () => {
+    const body = skill().files[0]!.body;
+    for (const rule of ["Use \"I\" for what that person did", "Argue the core message of the style guide", "Do not hedge.", "Do not add a line that says the story is an illustration", "A link to another", "2,000 words or more", "1 to 2 percent", "three to five pages of the site", "Do not repeat an answer that a section already gives"]) {
       expect(body, rule).toContain(rule);
     }
   });
@@ -673,8 +684,8 @@ function craftSkill(key: string, slug: string) {
 describe("writing-an-article", () => {
   const skill = craftSkill("publish-long-form-content", "writing-an-article");
 
-  it("is version 1 and has a section for each step of the method", () => {
-    expect(skill().frontmatter.version).toBe("1");
+  it("is version 2 and has a section for each step of the method", () => {
+    expect(skill().frontmatter.version).toBe("2");
     const body = skill().files[0]!.body;
     for (const heading of ["Read before you write", "The voice", "The opening", "The sections", "Short stories", "Calls to action", "Sources", "Questions and the close", "Write one section at a time", "Score the article before review"]) {
       expect(body, heading).toContain(`## ${heading}`);
@@ -684,6 +695,13 @@ describe("writing-an-article", () => {
   it("bans the generic openings and asks for a hook, the three moves, stories and calls to action", () => {
     const body = skill().files[0]!.body;
     for (const rule of ["Never open with the product or category name followed by \"is\"", "Agree.", "Promise.", "Preview.", "two or three short stories", "Put the first one within\nthe first 500 words"]) {
+      expect(body, rule).toContain(rule);
+    }
+  });
+
+  it("asks for the first person, the core message with its proof, no hedges and no story labels", () => {
+    const body = skill().files[0]!.body;
+    for (const rule of ["Use \"I\" for what that person did", "Argue the core message of the style guide", "Do not hedge.", "Do not add a line that says the story is an illustration", "A link to another", "2,000 words or more", "1 to 2 percent", "three to five pages of the site", "Do not repeat an answer that a section already gives"]) {
       expect(body, rule).toContain(rule);
     }
   });

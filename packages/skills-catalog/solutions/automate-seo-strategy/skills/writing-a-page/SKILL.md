@@ -1,7 +1,7 @@
 ---
 name: writing-a-page
 description: How to write a search page that a reader stays on and acts on. The hook and the opening, the voice from the style guide, the sections and their lengths, the short stories, the calls to action, the sources, and the edit and score passes before review.
-version: 1
+version: 2
 tags: [solution, search, writing]
 requires: []
 ---
@@ -33,6 +33,10 @@ When the style guide has no voice or no examples, tell the Editor before you wri
 
 Take the voice for long pages from the style guide. Then hold to it in every section.
 
+When the style guide names a person's voice for long pieces, such as the founder's, write as that person.
+Use "I" for what that person did, saw or thinks. Use "we" only for what the team or the company did. Do not trade
+"I" for "we" to sound safe.
+
 - Lead with the point. Put the answer before the background.
 - Take a position and give the reason. A reader who checks claims trusts a clear view with evidence. A page that
   hedges every line reads as a page that knows nothing.
@@ -40,6 +44,11 @@ Take the voice for long pages from the style guide. Then hold to it in every sec
 - Say what a thing does, with the number, the name and the version.
 - Use the key messages of the style guide where the page has room for them. Use the position it gives against each
   competitor.
+- Argue the core message of the style guide. State it in the opening or the first section. Back it with its proof
+  from the fact sheet: the number, the name and the source. A page that only explains the facts gives the reader no
+  reason to choose us.
+- Do not hedge. Do not write "in our reading", "as far as we can tell", or that a source gives no figure. Say what
+  the source says, or leave the point out.
 
 ## The opening
 
@@ -82,6 +91,10 @@ Keep 40 to 70 percent of the page as prose. A page of lists and tables gives fac
 reader would run something, give a real snippet from the official documentation and link its source. Aim for a
 reading grade of 8 to 10.
 
+Unless the brief gives a length, write 2,000 words or more. 2,500 to 3,000 words is better. Use the term in the title,
+in the first 100 words and in two or more H2 headings. Keep it at 1 to 2 percent of the words.
+Link three to five pages of the site and two or three outside sources.
+
 ## Short stories
 
 Put two or three short stories in the page. A reader remembers a fact inside a story. Each story has:
@@ -93,14 +106,16 @@ Put two or three short stories in the page. A reader remembers a fact inside a s
 Keep each story to 50 to 150 words. Put one in or near the opening, one in the middle and one near the end.
 
 A story about a real person or customer needs a source. Never present an invented story as a real customer. An
-illustration is fine when the page does not claim it happened.
+illustration is fine when the page does not claim it happened. Frame it as one, with "Say you" or "Picture", and
+give the person a name. Do not add a line that says the story is an illustration or is not a real case.
 
 ## Calls to action
 
 Put two or three calls to action in the page, each one tied to the section before it. Put the first one within the
 first 500 words.
 
-- After the first section that gives value: a soft one, to read or see more.
+- After the first section that gives value, within the first 500 words: a soft one, to see the product at work.
+  A link to another page is not a call to action.
 - After a comparison or a proof section: a stronger one, to try the product.
 - At the end: the strongest one, with the reason to act now.
 
@@ -121,6 +136,9 @@ or find the source. Name a disagreement between sources once, in the section it 
 
 When the outline has a questions section, take four to six questions from the research: the questions people ask in
 search and in forums. Answer each one in 40 to 60 words. Put the direct answer in the first sentence.
+
+Do not repeat an answer that a section already gives. When a section answers a question in a box, leave that
+question out of the questions section.
 
 The close adds something new. It is not only a summary.
 
@@ -158,6 +176,9 @@ Score the whole page on these, in this order of weight:
 
 Check the opening and the stories again: one hook in the first two sentences, the three moves after it, two or three
 stories, two or three calls to action with the first within 500 words.
+
+Check the voice again: the first person where the style guide names a person, the core message with its proof, no
+hedge, and no line that labels a story. Count the words and the links.
 
 Fix the three to five worst faults and score again. After two rounds, send the page to review with the faults that
 remain named.
