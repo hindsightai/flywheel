@@ -11,8 +11,10 @@ steady growth. The agents chose what to try, measured it, and kept what works.
 
 Before you plan, write code, or judge whether a screen is right, read, in this order:
 
-- `docs/superpowers/README.md`: what is live. One plan, eleven specs, three mocks.
-- `docs/superpowers/plans/2026-10-31-teams-that-learn.md`: the plan. Work from it and nothing else.
+- `docs/superpowers/README.md`: what is live. The live plans, eleven specs, three mocks.
+- `docs/superpowers/plans/`: the live plans that `docs/superpowers/README.md` lists. Work from those and nothing else.
+  `2026-11-12-media-parity.md` holds the media work. Its ledger in `parity/ledger.yaml` lists every capability of
+  the live media network.
 - `docs/superpowers/specs/2026-10-31-data-strategy.md`: what the plan builds and why. Five things hold all the data
   a person needs: mission, rules, agents, tasks and memory.
 - `docs/superpowers/specs/2026-10-31-changing-how-work-behaves-hotsauce-vs-paperclip.md`: the gap analysis the
