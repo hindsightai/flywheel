@@ -412,7 +412,8 @@ function main() {
   const result = coverage({ ledgerPaths: all("--ledger"), uncitedPaths: all("--uncited"), snapshotDir });
   if (args.includes("--json")) {
     console.log(JSON.stringify(result, null, 2));
-    process.exit(result.ok ? 0 : 1);
+    process.exitCode = result.ok ? 0 : 1;
+    return;
   }
   for (const n of result.notes) console.log(`note: ${n}`);
   for (const f of result.files) {
@@ -434,7 +435,8 @@ function main() {
   for (const e of result.errors) console.error(`error: ${e}`);
   if (!result.ok) {
     console.error(`coverage: fails (${result.errors.length} errors, ${result.files.length} files with gaps)`);
-    process.exit(1);
+    process.exitCode = 1;
+    return;
   }
   console.log("coverage: ok");
 }

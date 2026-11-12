@@ -259,7 +259,8 @@ function main() {
   for (const e of errors) console.error(`error: ${e}`);
   if (errors.length > 0) {
     console.error(`${errors.length} errors`);
-    process.exit(1);
+    process.exitCode = 1;
+    return;
   }
   console.log("ledger: ok");
 }
