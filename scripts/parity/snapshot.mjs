@@ -395,9 +395,29 @@ function pullHost(out) {
   return n;
 }
 
-/** The env of the newest run of each adapter type. Secret values read <secret>. */
+// The env of one fixed agent per adapter type, so env.txt changes only when the harness changes.
+const ENV_AGENTS = {
+  claude_local: "026d4f7b-fcc2-4d02-af93-94e742bdcadf", // the YouTube Producer
+  codex_local: "dda3e133-dc09-42e9-aec7-fa16847c099a", // the DevRel Lead
+};
+// Values that change on each run. They read <per-run>.
+const PER_RUN_NAME = /^(?:PAPERCLIP_(?:RUN|TASK|ISSUE|WAKE)_[A-Z_]*|[A-Z_]*SCRATCH[A-Z_]*|TMPDIR|TEMP|TMP)$/;
+
+/** The lines of one adapter.invoke payload, with secrets and per-run values replaced. */
+export function envLines(payload, runId) {
+  const perRun = (v) => (runId ? v.split(runId).join("<run>") : v);
+  const lines = [`# command: ${payload.command ?? ""}`, `# commandArgs: ${perRun(JSON.stringify(payload.commandArgs ?? []))}`];
+  for (const [k, v] of Object.entries(payload.env ?? {}).sort(([a], [b]) => a.localeCompare(b))) {
+    if (isSecretName(k)) lines.push(`${k}=${SECRET}`);
+    else if (PER_RUN_NAME.test(k)) lines.push(`${k}=<per-run>`);
+    else lines.push(`${k}=${perRun(typeof v === "string" ? v : JSON.stringify(v))}`);
+  }
+  return lines;
+}
+
+/** The env of the newest run of a fixed agent for each adapter type. Secret values read <secret>. */
 async function pullEnv(out, organizations) {
-  const listing = ssh(`cd ~/${INSTANCE}/data/run-logs && find . -type f -name '*.ndjson*' -printf '%T@ %P\\n' | sort -rn | head -500`);
+  const listing = ssh(`cd ~/${INSTANCE}/data/run-logs && find . -type f -name '*.ndjson*' -printf '%T@ %P\\n' | sort -rn | head -2000`);
   const adapterOf = new Map();
   for (const org of organizations) {
     const r = await get(`/companies/${org.id}/agents`);
@@ -408,23 +428,17 @@ async function pullEnv(out, organizations) {
     const [, path] = line.split(" ");
     const [, agentId, file] = path.split("/");
     const type = adapterOf.get(agentId) ?? "unknown";
-    if (!newest.has(type)) newest.set(type, { agentId, runId: file.replace(/\.ndjson.*$/, ""), path });
+    const fixed = ENV_AGENTS[type];
+    if (fixed && agentId !== fixed) continue;
+    if (!newest.has(type)) newest.set(type, { agentId, runId: file.replace(/\.ndjson.*$/, "") });
   }
   const blocks = [];
-  for (const [type, run] of newest) {
+  for (const [type, run] of [...newest].sort(([a], [b]) => a.localeCompare(b))) {
     const r = await get(`/heartbeat-runs/${run.runId}/events`);
     const invoke = Array.isArray(r.json) ? r.json.find((e) => e.eventType === "adapter.invoke") : null;
-    const lines = [`## adapter ${type}, run ${run.runId}, agent ${run.agentId}, log ${run.path}`];
-    if (!invoke) {
-      lines.push(`# no adapter.invoke event (status ${r.status})`);
-    } else {
-      const p = invoke.payload ?? {};
-      lines.push(`# command: ${p.command ?? ""}`);
-      lines.push(`# commandArgs: ${JSON.stringify(p.commandArgs ?? [])}`);
-      for (const [k, v] of Object.entries(p.env ?? {}).sort(([a], [b]) => a.localeCompare(b))) {
-        lines.push(isSecretName(k) ? `${k}=${SECRET}` : `${k}=${typeof v === "string" ? v : JSON.stringify(v)}`);
-      }
-    }
+    const lines = [`## adapter ${type}, agent ${run.agentId}`];
+    if (!invoke) lines.push(`# no adapter.invoke event (status ${r.status})`);
+    else lines.push(...envLines(invoke.payload ?? {}, run.runId));
     blocks.push(lines.join("\n"));
   }
   writeOut(join(out, "text", "host", "env.txt"), `${blocks.join("\n\n")}\n`);

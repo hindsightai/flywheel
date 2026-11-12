@@ -146,3 +146,24 @@ test("redact keeps a label under a weak secret name and hides a real value", () 
   assert.equal(out[5], 'API_KEY = "<secret>"');
   assert.equal(out[6], 'PASSWORD = "<secret>"');
 });
+
+test("envLines hides secrets and per-run values, and keeps the harness", async () => {
+  const { envLines } = await import("./snapshot.mjs");
+  const lines = envLines(
+    {
+      command: "claude",
+      commandArgs: ["--print", "--append-system-prompt-file", "/runs/r-123/prompt.md", "--max-turns", "1000"],
+      env: { GEMINI_API_KEY: "AIzaXXXX", PAPERCLIP_RUN_ID: "r-123", PAPERCLIP_WAKE_REASON: "assigned", RUN_SCRATCH_DIR: "/tmp/r-123", NODE_PATH: "/opt/engine/node_modules" },
+    },
+    "r-123",
+  );
+  assert.deepEqual(lines, [
+    "# command: claude",
+    '# commandArgs: ["--print","--append-system-prompt-file","/runs/<run>/prompt.md","--max-turns","1000"]',
+    "GEMINI_API_KEY=<secret>",
+    "NODE_PATH=/opt/engine/node_modules",
+    "PAPERCLIP_RUN_ID=<per-run>",
+    "PAPERCLIP_WAKE_REASON=<per-run>",
+    "RUN_SCRATCH_DIR=<per-run>",
+  ]);
+});
