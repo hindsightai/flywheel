@@ -1,0 +1,3 @@
+# Source ranges that no ledger row cites. Each entry spans 5 lines or fewer.
+# The reason is one of: heading, blank, front-matter, issue-number, secret-name.
+[]

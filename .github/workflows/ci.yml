@@ -43,6 +43,7 @@ jobs:
       - run: pnpm lint:tokens
       - run: pnpm -r --if-present --filter '!@hindsight-os/server' test
       - run: pnpm test:scripts
+      - run: pnpm parity:test
       - run: pnpm build
 
   # The server tests, in four parts at the same time. Each part has its own Postgres. The whole suite took 11 minutes

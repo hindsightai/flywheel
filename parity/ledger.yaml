@@ -1,0 +1,3 @@
+# One row per rule, method, routine, tool and harness setting of the live media network.
+# parity/README.md gives the row format. scripts/parity/ledger.mjs validates this file.
+[]

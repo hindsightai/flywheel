@@ -37,3 +37,58 @@ The layout:
 | `manifest.json` | The path, sha256 and words of each file, the organizations, the date and the skipped routes. |
 
 The script sets its paths from `PARITY_SSH_HOST`, `PARITY_SSH_KEY`, `PARITY_API`, `PARITY_STARTER` and `PARITY_OUT`.
+
+## The ledger
+
+`ledger.yaml` has one row for each rule, method, routine, tool and harness setting of the live setup. A row names its
+source text, its home in the product and its check. `uncited.yaml` lists the source ranges that no row cites.
+
+A row:
+
+```yaml
+- id: craft.script-turn
+  area: craft            # craft | youtube | linkedin | technical | director | harness | tools
+  kind: method           # method | rule | routine | tool | harness | channel
+  source: text/skills/script-craft/SKILL.md
+  heading: "The turn"    # the source section, found by heading
+  hash: 3f9a…            # sha256 of the cited text, whitespace normalized
+  lines: 100-108         # a hint only; the hash finds the text
+  numbers: []            # each threshold, as it appears in the source
+  target: packages/skills-catalog/trades/video/writing-a-video-script/SKILL.md
+  targetHeading: "The turn"
+  check: scripts/parity/checks/craft.test.mjs
+  status: open           # open | shipped | onboarding | dropped
+  reason: ""
+```
+
+`pnpm parity:test` fails on each of these:
+
+- An id repeats, or `area`, `kind` or `status` is not in its list.
+- The `source` is not in `manifest.json`.
+- The cited range is longer than 12 lines. A whole heading section with 12 lines of text or fewer can be cited.
+- No text in the source has the row's `hash`.
+- A `shipped` row has no `target`, or its `targetHeading` is not a heading in the file.
+- A number of a `shipped` row is not in the target section, matched on word boundaries.
+- A `shipped` row's check does not exist, holds no test whose name contains the row id, or fails when run.
+- A `channel` row has status `shipped`.
+- A `dropped` or `onboarding` row has no `reason`, or a `dropped` row has no `approvedBy`.
+
+The validator runs a `.mjs` check with `node --test --test-name-pattern=<id>`. It runs a `.ts` check with vitest or
+jest, from the package of the file. At least one test must run, and none can fail.
+
+In CI the snapshot is absent. Then `parity:test` skips the source and hash checks and prints a note.
+
+To get the hash of a range, run `node scripts/parity/ledger.mjs hash <source> <a-b>`.
+
+## The commands
+
+| Command | What it does |
+|---|---|
+| `pnpm parity:snapshot` | Pulls the live setup into the local snapshot. |
+| `pnpm parity:test` | Validates the ledger and runs the check of each `shipped` row. |
+| `pnpm parity:coverage` | Fails on a line of the media network that no row and no `uncited.yaml` entry covers. Task A3 builds it. |
+| `pnpm parity:drift` | Takes a new snapshot and fails on a live change that no row cites. Task A4 builds it. |
+
+## Before you report a part of the plan done
+
+Run `pnpm parity:drift`, `pnpm parity:test` and `pnpm parity:coverage`. Report the exit code of each one.
