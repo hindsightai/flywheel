@@ -360,8 +360,8 @@ export function coverage({ root = ROOT, ledgerPaths, uncitedPaths, snapshotDir }
       errors.push(`${where}: reason "${entry.reason}" is not one of ${REASONS.join(", ")}`);
       continue;
     }
-    if (entry.reason === "identity" && !/^(api|text\/host)\//.test(entry.source)) {
-      errors.push(`${where}: the reason identity is only valid in api/ and text/host/ files`);
+    if (entry.reason === "identity" && !/^(api|text\/host)\//.test(entry.source) && !entry.source.endsWith(".lock")) {
+      errors.push(`${where}: the reason identity is only valid in api/ and text/host/ files and lock files`);
       continue;
     }
     const why = misfit(entry, f.lines, range);

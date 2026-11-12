@@ -218,6 +218,11 @@ test("uncited identity: is valid in a file under text/host/, and invalid in othe
   assert.equal(fits("identity", "1", text, "text/tools/t/units.txt").ok, false);
 });
 
+test("uncited identity: is valid in a lock file, for its hash pins", () => {
+  const lock = "    --hash=sha256:3f9a0c1d2e4b5a6978";
+  assert.equal(fits("identity", "1", lock, "text/starter/deploy/tts/requirements.lock").ok, true);
+});
+
 test("uncited: an entry whose source is not in the scope fails", () => {
   const r = run({ files: skill(), uncited: [{ source: "text/skills/missing.md", lines: "1", reason: "blank" }] });
   assert.ok(hasError(r, /missing\.md is not in the scope/));

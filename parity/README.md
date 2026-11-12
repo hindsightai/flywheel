@@ -118,7 +118,7 @@ An entry spans 5 lines or fewer. The script checks that its reason fits each lin
 or its letters are all capitals and it has 3 letters or more, such as `PREAMBLE`. A `blank` line is empty or holds
 only brackets, braces, commas and colons. A `front-matter` line is in the leading `---` block. A `secret-name` line
 holds `<secret>`. An `issue-number` line holds an identifier such as `MEDA-123`. The reason `identity` is valid only
-in `api/` and `text/host/` files.
+in `api/` files, `text/host/` files and `.lock` files, for the hash pins.
 
 The script prints the gaps of each file, up to 20, and the count of the rest. It exits 1 on any gap or bad entry.
 `--ledger` and `--uncited` can each be given more than once. `--snapshot` sets the snapshot folder. `--json` prints
