@@ -310,7 +310,7 @@ export function slugFor(name: string, fallback: string): string {
 /**
  * The first slug in the series that nothing holds.
  *
- * `generated-genius-ai`, then `generated-genius-ai-2`, and so on. The ordinal goes back with it so the
+ * `example-channel`, then `example-channel-2`, and so on. The ordinal goes back with it so the
  * function's name can carry the same number and the two never disagree.
  */
 export function freeSlug(base: string, taken: ReadonlySet<string>): { slug: string; ordinal: number } {
@@ -646,7 +646,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       pipelineId: pipeline.id,
       traits: { ...traitsOfPreset(solution.behavesLike), ...(solution.tests ? { hasArms: true } : {}) },
       deliverableTypes: typesOf(solution),
-      commitment: solution.promises,
+      // The entry gives the times and the cap. A promise that names no zone takes the zone of the person who installs.
+      commitment: solution.promises ? { ...solution.promises, timezone: solution.promises.timezone ?? zone } : null,
     }, { awaitsPlan: true, leadAgentId });
     // Every agent the install hires works for this function. A team may hold several functions.
     if (agentIds.length > 0) await tx.update(agentRows).set({ businessFunctionId }).where(and(eq(agentRows.companyId, companyId), inArray(agentRows.id, agentIds)));

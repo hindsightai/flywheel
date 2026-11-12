@@ -74,8 +74,8 @@ export const businessFunction = (overrides: Partial<BusinessFunction> = {}): Bus
   id: functionIds.shorts,
   companyId: ids.company,
   teamId: teamIds.video,
-  name: "Generated Genius AI",
-  slug: "generated-genius-ai",
+  name: "Example channel",
+  slug: "example-channel",
   solutionKey: "run-a-youtube-channel",
   status: "running",
   pipelineId: null,
@@ -258,8 +258,8 @@ export const sendOutRequest = (overrides: Partial<TaskInteraction> = {}): TaskIn
 
 export const waitingGroup = (overrides: Partial<WaitingGroup> = {}): WaitingGroup => ({
   businessFunctionId: functionIds.shorts,
-  businessFunctionName: "Generated Genius AI",
-  businessFunctionSlug: "generated-genius-ai",
+  businessFunctionName: "Example channel",
+  businessFunctionSlug: "example-channel",
   businessFunctionStatus: "running",
   teamId: teamIds.video,
   questions: [waitingQuestion({ id: approvalId, kind: "approve", title: "Send out the Ford video", taskId: deliverableTaskId, taskIdentifier: "MEDA-387", taskTitle: "Ford's $5 day came with home inspectors" })],

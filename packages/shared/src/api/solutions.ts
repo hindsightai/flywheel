@@ -779,7 +779,12 @@ export const Solution = z
     tests: z.boolean().default(false),
     /** The stages of the work. Empty for an entry that starts with no deliverable type. */
     steps: z.array(SolutionStep).max(40).default([]),
-    /** The timing promise and the work in progress cap. Null for a solution that promises nothing. */
+    /**
+     * The timing promise and the work in progress cap. Null for a solution that promises nothing.
+     *
+     * The entry names no timezone. The install fills it: the timezone of the person who installs, and UTC when
+     * that person has none. A clock slot promise is checked after that, so it always has a zone.
+     */
     promises: CommitmentUpsert.nullable().default(null),
     /** The ways this process works, each one a person can switch off before they pick it. */
     strategies: z.array(SolutionStrategy).max(10).default([]),

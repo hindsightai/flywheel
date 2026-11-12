@@ -75,7 +75,7 @@ const definition: SolutionInput = {
     { key: "decided", name: "Decided", ownerRole: "analyst", description: "The window closed, a person read the result, and one arm stays.", next: [] },
   ],
   /** Fourteen days from starting a test to deciding it, and two tests at once at most. */
-  promises: { kind: "response_window", withinMinutes: 20_160, timezone: "America/Chicago", wipCap: 2 },
+  promises: { kind: "response_window", withinMinutes: 20_160, wipCap: 2 },
   /**
    * Three numbers, and two of them come through a connector.
    *
@@ -239,7 +239,6 @@ const definition: SolutionInput = {
       key: "daily-numbers",
       name: "Daily numbers",
       cron: "0 8 * * *",
-      timezone: "America/Chicago",
       ownerRole: "analyst",
       instruction: "Read the rate and the signup count through the connector and record each one. Say which running test is ahead and whether its window has closed.",
       /** The two numbers a connector serves. Nothing else can fetch them, so the routine names them. */
@@ -249,7 +248,6 @@ const definition: SolutionInput = {
       key: "weekly-test-plan",
       name: "Weekly test plan",
       cron: "30 8 * * 1",
-      timezone: "America/Chicago",
       ownerRole: "analyst",
       instruction: "Read where visitors leave and write the next test: the question, the arms, the number that decides it and how long it runs. Say which test you passed over and why.",
     },
@@ -257,7 +255,6 @@ const definition: SolutionInput = {
       key: "weekly-test-record",
       name: "Weekly test record",
       cron: "0 15 * * 5",
-      timezone: "America/Chicago",
       ownerRole: "analyst",
       instruction: "Write every test that closed this week into the test record: the question, the arms, the measure that decided it, the winner and what we learned. Include the tests that changed nothing.",
     },

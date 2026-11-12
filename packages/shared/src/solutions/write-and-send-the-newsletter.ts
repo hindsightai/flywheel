@@ -60,7 +60,7 @@ const definition: SolutionInput = {
     { key: "sent", name: "Sent", ownerRole: "editor", description: "Gone to the list, and in the send record.", next: [] },
   ],
   /** One issue a week, and no more than two finished issues waiting. */
-  promises: { kind: "rate", count: 1, periodMinutes: 10_080, timezone: "America/Chicago", wipCap: 2 },
+  promises: { kind: "rate", count: 1, periodMinutes: 10_080, wipCap: 2 },
   /**
    * Four numbers, and one of them cannot be counted yet.
    *
@@ -225,7 +225,6 @@ const definition: SolutionInput = {
       key: "plan-the-issue",
       name: "Plan the issue",
       cron: "0 9 * * 1",
-      timezone: "America/Chicago",
       ownerRole: "editor",
       instruction: "Plan this week's issue: what it carries, in what order, and what the reader should do at the end. Post the plan and start the draft.",
     },
@@ -233,7 +232,6 @@ const definition: SolutionInput = {
       key: "send-day",
       name: "Send day",
       cron: "0 9 * * 4",
-      timezone: "America/Chicago",
       ownerRole: "editor",
       instruction: "Send this week's approved issue. If nothing is approved, write the skipped week in the send record with its reason, and say what blocked it.",
     },
@@ -241,7 +239,6 @@ const definition: SolutionInput = {
       key: "weekly-review",
       name: "Weekly review",
       cron: "0 15 * * 5",
-      timezone: "America/Chicago",
       ownerRole: "editor",
       instruction: "Read the numbers in your prompt, and write none of them into a document. In the send record, name the subject lines that were opened and the ones that were not.",
     },

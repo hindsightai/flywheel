@@ -22,7 +22,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   await ctx.reset();
   companyId = (await createCompany(ctx)).id;
-  const made = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "GG", variables: {}, harness: { kind: "fake", model: null } }, { kind: "user", id: ctx.operator.id });
+  const made = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "Example channel", variables: {}, harness: { kind: "fake", model: null } }, { kind: "user", id: ctx.operator.id });
   functionId = made.businessFunctionId;
   pipelineId = made.pipelineId;
   agentIds = made.agentIds;

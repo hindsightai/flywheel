@@ -75,7 +75,7 @@ describe("Sidebar, the top-level menu", () => {
       "/c/acme/teams/video-production/work",
       "/c/acme/teams/video-production/board",
       "/c/acme/teams/video-production/published",
-      "/c/acme/f/generated-genius-ai",
+      "/c/acme/f/example-channel",
       `/c/acme/teams/video-production/agents/${ids.cmo}`,
       "/c/acme/teams/video-production/settings",
     ]);
@@ -228,14 +228,14 @@ describe("Sidebar, the top-level menu", () => {
     window.localStorage.setItem("hos-sidebar", "collapsed");
     renderSidebar("/c/acme/overview");
     expect(await screen.findByRole("button", { name: changeTeam("Video Production") })).toHaveAttribute("title", "Video Production. No agent works now.");
-    await within(nav()).findByRole("link", { name: "Generated Genius AI" });
+    await within(nav()).findByRole("link", { name: "Example channel" });
     expect(within(nav()).getAllByRole("link").map((link) => link.getAttribute("title"))).toEqual([
       "Home",
       "Waiting on you",
       "Work in progress",
       "Tasks",
       "Published work",
-      "Generated Genius AI",
+      "Example channel",
       "Team settings",
     ]);
     expect(within(nav()).getByRole("button", { name: "Search" })).toBeInTheDocument();
@@ -372,8 +372,8 @@ describe("Sidebar, the rows under a team", () => {
   });
 
   it("marks the function row on the function's plan page", async () => {
-    renderSidebar("/c/acme/f/generated-genius-ai/plan");
-    expect(await within(nav()).findByRole("link", { name: "Generated Genius AI" })).toHaveAttribute("aria-current", "page");
+    renderSidebar("/c/acme/f/example-channel/plan");
+    expect(await within(nav()).findByRole("link", { name: "Example channel" })).toHaveAttribute("aria-current", "page");
   });
 
   it("lists every function of the team under it", async () => {
@@ -386,7 +386,7 @@ describe("Sidebar, the rows under a team", () => {
       { company: company() },
     );
     expect(await within(nav()).findByRole("link", { name: "Keep the site up" })).toHaveAttribute("aria-current", "page");
-    expect(within(nav()).getByRole("link", { name: "Generated Genius AI" })).toHaveAttribute("href", "/c/acme/f/generated-genius-ai");
+    expect(within(nav()).getByRole("link", { name: "Example channel" })).toHaveAttribute("href", "/c/acme/f/example-channel");
   });
 
   /** Spec section 3: a function that was never going to fill a gallery gets no row for one. */
@@ -418,7 +418,7 @@ describe("Sidebar, the rows under a team", () => {
       </ShellProvider>,
       { company: company() },
     );
-    expect(await within(nav()).findByRole("link", { name: "Generated Genius AI" })).toBeInTheDocument();
+    expect(await within(nav()).findByRole("link", { name: "Example channel" })).toBeInTheDocument();
     expect(within(nav()).queryByRole("link", { name: /Published work/ })).toBeNull();
     // The type still leaves the organization, so the trait is the only reason the row is gone.
     expect(reviewsNothing.deliverableTypes.some((type) => type.isDeliverable)).toBe(true);
@@ -433,9 +433,9 @@ describe("Sidebar, the rows under a team", () => {
       </ShellProvider>,
       { company: company() },
     );
-    const row = await within(nav()).findByRole("link", { name: /Generated Genius AI/ });
+    const row = await within(nav()).findByRole("link", { name: /Example channel/ });
     expect(row).toHaveTextContent("paused");
-    expect(row).toHaveAccessibleName(/^Generated Genius AI\s*, paused$/);
+    expect(row).toHaveAccessibleName(/^Example channel\s*, paused$/);
   });
 
   /** D14: "Video Production" over "Video Production Shorts" read the team's name twice. The row keeps the rest. */
@@ -448,7 +448,7 @@ describe("Sidebar, the rows under a team", () => {
       </ShellProvider>,
       { company: company() },
     );
-    expect(await within(nav()).findByRole("link", { name: "Shorts" })).toHaveAttribute("href", "/c/acme/f/generated-genius-ai");
+    expect(await within(nav()).findByRole("link", { name: "Shorts" })).toHaveAttribute("href", "/c/acme/f/example-channel");
     expect(within(nav()).queryByRole("link", { name: "Video Production Shorts" })).toBeNull();
     expect(within(nav()).getByRole("link", { name: "Keep the site up" })).toBeInTheDocument();
   });

@@ -93,7 +93,7 @@ beforeEach(async () => {
   chromium.state.url = "about:blank";
   companyId = (await createCompany(ctx)).id;
   const team = await createTeam(ctx, companyId);
-  const fn = await createBusinessFunction(ctx, companyId, { teamId: team.id, name: "Generated Genius AI", slug: "generated-genius-ai" });
+  const fn = await createBusinessFunction(ctx, companyId, { teamId: team.id, name: "Example channel", slug: "example-channel" });
   const measure = await ctx.services.facts.define(
     companyId,
     fn.id,
@@ -110,7 +110,7 @@ beforeEach(async () => {
   await ctx.request("PATCH", `/api/v1/companies/${companyId}/agents/${agent.id}/trust`, { extraClaims: ["tools:read", "tools:use"] });
   await aProfile(ctx, companyId, { key: "browsing", name: "Browsing", defaultAction: "allow" }, { bindTo: agent.id });
   await ctx.request("POST", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/grants`, { kind: "organization" });
-  const project = (await createProject(ctx, companyId, { key: "GG", name: "Channel" })) as { id: string };
+  const project = (await createProject(ctx, companyId, { key: "EX", name: "Channel" })) as { id: string };
   const task = (await createTask(ctx, companyId, { title: "Read the three numbers", projectId: project.id, assignee: { kind: "agent", id: agent.id } })) as { id: string };
   const run = await startRun(ctx, companyId, agent.id, task.id);
   key = boundAgent(agent.apiKey.token, run.id);

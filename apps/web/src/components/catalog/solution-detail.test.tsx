@@ -14,7 +14,7 @@ const made = {
   // The response carries the slugs, so the screen routes without refetching a list.
   organizationSlug: "acme",
   teamSlug: "video-production",
-  businessFunctionSlug: "generated-genius-ai",
+  businessFunctionSlug: "example-channel",
   pipelineId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3eac03",
   agentIds: [],
   skillIds: [],
@@ -399,7 +399,7 @@ describe("SolutionDetail", () => {
     render("publish-a-daily-video", { functions: [runningFunction()] });
     expect(await screen.findByText("You already run one of these")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Build this team" })).toBeEnabled();
-    expect(screen.getByRole("link", { name: "Go to the team you already built" })).toHaveAttribute("href", "/c/acme/f/generated-genius-ai");
+    expect(screen.getByRole("link", { name: "Go to the team you already built" })).toHaveAttribute("href", "/c/acme/f/example-channel");
   });
 
   describe("what the team connects", () => {

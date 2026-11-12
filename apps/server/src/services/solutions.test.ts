@@ -51,7 +51,7 @@ async function counts() {
 
 describe("reading a solution before anything is written", () => {
   it("names every agent the plan suggests, the lead first, one per role", () => {
-    const hires = hiresOf(RUN_A_YOUTUBE_CHANNEL, { function_name: "GG" });
+    const hires = hiresOf(RUN_A_YOUTUBE_CHANNEL, { function_name: "Example channel" });
     expect(hires.map((hire) => hire.name)).toEqual(["Producer", "Researcher", "Editor", "Reviewer", "Publisher"]);
     expect(hires[0]?.role.lead).toBe(true);
     expect(hires.map((hire) => hire.model)).toEqual(["opus", "sonnet", "opus", "sonnet", "sonnet"]);
@@ -85,8 +85,11 @@ describe("reading a solution before anything is written", () => {
     // The entry promises nothing, so the zone is the one the install gives, and UTC when it gives none.
     for (const measure of measures) expect(measure.timezone).toBe("UTC");
     for (const measure of measuresOf(RUN_A_YOUTUBE_CHANNEL, "Europe/Lisbon")) expect(measure.timezone).toBe("Europe/Lisbon");
-    // An entry that promises a zone keeps it.
-    for (const measure of measuresOf(findSolution("answer-support-tickets")!, "Europe/Lisbon")) expect(measure.timezone).toBe("America/Chicago");
+    // An entry that promises a zone keeps it. No entry in the catalog names one, so this test makes one.
+    const support = findSolution("answer-support-tickets")!;
+    for (const measure of measuresOf(support, "Europe/Lisbon")) expect(measure.timezone).toBe("Europe/Lisbon");
+    const zoned = { ...support, promises: { ...support.promises!, timezone: "Asia/Tokyo" } };
+    for (const measure of measuresOf(zoned, "Europe/Lisbon")) expect(measure.timezone).toBe("Asia/Tokyo");
   });
 
   it("derives a slug from the name, and leaves room for the team's suffix", () => {
@@ -271,7 +274,7 @@ describe("picking a solution", () => {
     const haiku = await ctx.services.solutions.instantiate(
       companyId,
       "run-a-youtube-channel",
-      { name: "GG", variables: { team_name: "Media Network" }, harness: { kind: "fake", model: "haiku" } },
+      { name: "Example channel", variables: { team_name: "Media Network" }, harness: { kind: "fake", model: "haiku" } },
       { kind: "user", id: operatorId },
     );
     // The lead hires the rest on the lead's harness, and the model the person chose for the whole team.
@@ -293,7 +296,7 @@ describe("picking a solution", () => {
     await ctx.services.solutions.instantiate(
       companyId,
       "run-a-youtube-channel",
-      { name: "GG", variables: { team_name: "Media Network" }, harness: { kind: "codex_local", model: null } },
+      { name: "Example channel", variables: { team_name: "Media Network" }, harness: { kind: "codex_local", model: null } },
       { kind: "user", id: operatorId },
     );
     const rows = await ctx.db.select().from(agents).where(eq(agents.companyId, companyId));
@@ -491,6 +494,23 @@ describe("the timezone a pick uses", () => {
     await ctx.db.update(users).set({ timezone: "Not/AZone" }).where(eq(users.id, operatorId));
     await pick();
     for (const routine of await ctx.services.routines.list(companyId)) expect(zoneOf(routine), routine.name).toBe("UTC");
+  });
+
+  /** An entry keeps its times and its cap. Only the zone of the promise comes from the person who installs. */
+  it("gives a clock slot promise the timezone of the person who installs, and keeps its times", async () => {
+    await ctx.db.update(users).set({ timezone: "Asia/Tokyo" }).where(eq(users.id, operatorId));
+    const entry = findSolution("run-social-media")!;
+    const made = await ctx.services.solutions.instantiate(companyId, entry.key, { name: "", variables: {} }, { kind: "user", id: operatorId });
+    const built = await ctx.services.businessFunctions.get(companyId, made.businessFunctionId);
+    expect(built.commitment).toMatchObject({ kind: "clock_slot", times: entry.promises!.times, wipCap: entry.promises!.wipCap, timezone: "Asia/Tokyo" });
+    for (const routine of await ctx.services.routines.list(companyId)) expect(zoneOf(routine), routine.name).toBe("Asia/Tokyo");
+  });
+
+  it("gives a promise UTC when the person who installs has no timezone", async () => {
+    const entry = findSolution("answer-support-tickets")!;
+    const made = await ctx.services.solutions.instantiate(companyId, entry.key, { name: "", variables: {} }, { kind: "user", id: operatorId });
+    const built = await ctx.services.businessFunctions.get(companyId, made.businessFunctionId);
+    expect(built.commitment).toMatchObject({ kind: "response_window", withinMinutes: entry.promises!.withinMinutes, timezone: "UTC" });
   });
 });
 
@@ -1239,6 +1259,8 @@ describe("only what is required holds a function in setup", () => {
     // The same entry with only the ask that does not block. It keeps its key, because its skills are found by the key.
     SOLUTIONS[WATCH_COMPETITORS.key] = Solution.parse({ ...WATCH_COMPETITORS, startingWork: { ...WATCH_COMPETITORS.startingWork, asks: WATCH_COMPETITORS.startingWork.asks.filter((ask) => !ask.blocks) } });
     // Monday 2026-11-02 at 12:00 in Chicago. The Monday 06:00 and 09:00 routines fired since this time yesterday.
+    // The person who installs is in Chicago, so the routines run on Chicago time.
+    await ctx.db.update(users).set({ timezone: "America/Chicago" }).where(eq(users.id, operatorId));
     const clock = instantOf({ year: 2026, month: 11, day: 2, hour: 12, minute: 0 }, "America/Chicago");
     vi.useFakeTimers({ toFake: ["Date"], now: clock });
     try {

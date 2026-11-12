@@ -255,7 +255,7 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
              * A way to what exists already, under the button rather than in place of it.
              *
              * The link names the act. A team's name is whatever the pick was given, so a control reading "Go to
-             * Generated Genius AI" tells a person nothing about where it goes.
+             * Example channel" tells a person nothing about where it goes.
              */}
             {running.length > 0 ? (
               <Link href={functionHref(organization?.slug ?? "", running[0]!.slug)} className="inline-flex min-h-11 items-center text-sm text-info-text underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring md:justify-end sm:min-h-0">

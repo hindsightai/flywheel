@@ -18,7 +18,7 @@ beforeEach(async () => {
   await ctx.reset();
   companyId = (await createCompany(ctx)).id;
   const teamId = (await createTeam(ctx, companyId)).id;
-  functionId = (await createBusinessFunction(ctx, companyId, { teamId, name: "Generated Genius AI", slug: "generated-genius-ai" })).id;
+  functionId = (await createBusinessFunction(ctx, companyId, { teamId, name: "Example channel", slug: "example-channel" })).id;
 });
 afterAll(() => ctx.close());
 

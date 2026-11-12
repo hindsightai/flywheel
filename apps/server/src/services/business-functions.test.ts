@@ -16,8 +16,8 @@ beforeEach(async () => {
   functionId = (
     await createBusinessFunction(ctx, companyId, {
       teamId: team.id,
-      name: "Generated Genius AI",
-      slug: "generated-genius-ai",
+      name: "Example channel",
+      slug: "example-channel",
       commitment: { kind: "clock_slot", times: ["08:00", "18:00"], timezone: "America/Chicago" },
     })
   ).id;
@@ -46,7 +46,7 @@ describe("the record of a clock slot", () => {
   const record = (over: Partial<CommitmentSlotRecord>) =>
     ctx.services.businessFunctions.recordSlot(companyId, functionId, { slotAt: "2026-10-28T18:00:00.000Z", status: "filled", taskId: null, reason: "", ...over });
   const fileTask = async (company = companyId): Promise<string> =>
-    (await (await ctx.request("POST", `/api/v1/companies/${company}/tasks`, { title: "Madam C.J. Walker" })).json()).id;
+    (await (await ctx.request("POST", `/api/v1/companies/${company}/tasks`, { title: "First video" })).json()).id;
 
   it("writes a filled slot and a skipped slot with its reason", async () => {
     const taskId = await fileTask();

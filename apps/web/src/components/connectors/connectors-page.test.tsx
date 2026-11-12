@@ -34,7 +34,7 @@ describe("the Connectors page", () => {
     expect(within(asked).getByRole("heading", { name: "What your teams asked for" })).toBeInTheDocument();
     const row = await within(asked).findByTestId("requested-youtube");
     expect(row).toHaveTextContent("YouTube");
-    expect(row).toHaveTextContent("Generated Genius AI");
+    expect(row).toHaveTextContent("Example channel");
     expect(row).toHaveTextContent("Upload, schedule, comments");
     expect(row).toHaveTextContent("Not connected");
     expect(within(row).getByRole("link", { name: "Connect YouTube" })).toHaveAttribute("href", "/c/acme/connectors?section=browse&q=YouTube");

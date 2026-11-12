@@ -22,7 +22,7 @@ export const workProductItem = (overrides: Partial<WorkProductListItem> = {}): W
   companyId: ids.company,
   title: "Ford Model T in 60 seconds",
   fields: {},
-  function: { id: functionIds.shorts, name: "Generated Genius AI", slug: "generated-genius-ai" },
+  function: { id: functionIds.shorts, name: "Example channel", slug: "example-channel" },
   type: { id: typeIds.shortVideo, key: "short-video", label: "Short video", isDeliverable: true },
   stage: stageRef("working"),
   enteredStageAt: at,

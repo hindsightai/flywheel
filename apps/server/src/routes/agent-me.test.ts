@@ -229,7 +229,7 @@ describe("an agent changes the plan with a reason", () => {
   const PLAN = ["# Plan", "", ...PLAN_HEADINGS.flatMap((heading) => [`## ${heading}`, "", "Post twice a day.", ""])].join("\n");
   /** The function's team lead, with a key and a run, and an agent that is not the lead. */
   async function theFunction() {
-    const made = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "GG", variables: {}, harness: { kind: "fake", model: null } }, { kind: "user", id: ctx.operator.id });
+    const made = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "Example channel", variables: {}, harness: { kind: "fake", model: null } }, { kind: "user", id: ctx.operator.id });
     const [team] = await ctx.db.select({ leadAgentId: teams.leadAgentId }).from(teams).where(eq(teams.companyId, companyId));
     const lead = team!.leadAgentId!;
     const generated = generateAgentKey();
@@ -301,7 +301,7 @@ describe("an agent changes the plan with a reason", () => {
  */
 describe("a team lead changes the organization's mission with a reason", () => {
   async function theOrganization() {
-    await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "GG", variables: {}, harness: { kind: "fake", model: null } }, { kind: "user", id: ctx.operator.id });
+    await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "Example channel", variables: {}, harness: { kind: "fake", model: null } }, { kind: "user", id: ctx.operator.id });
     const [team] = await ctx.db.select({ leadAgentId: teams.leadAgentId }).from(teams).where(eq(teams.companyId, companyId));
     const lead = team!.leadAgentId!;
     const generated = generateAgentKey();
@@ -422,7 +422,7 @@ describe("an agent changes its own charter with a reason", () => {
  */
 describe("a team lead asks for access, and an agent cancels a connect task it made", () => {
   async function theTeam() {
-    await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "GG", variables: {}, harness: { kind: "fake", model: null } }, { kind: "user", id: ctx.operator.id });
+    await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "Example channel", variables: {}, harness: { kind: "fake", model: null } }, { kind: "user", id: ctx.operator.id });
     const [team] = await ctx.db.select({ leadAgentId: teams.leadAgentId }).from(teams).where(eq(teams.companyId, companyId));
     const lead = team!.leadAgentId!;
     const generated = generateAgentKey();

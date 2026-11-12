@@ -59,7 +59,7 @@ const definition: SolutionInput = {
     { key: "scheduled", name: "Scheduled", ownerRole: "publisher", description: "In the account and waiting for its slot.", next: [] },
   ],
   /** Three slots a day, and no more than six finished posts waiting. */
-  promises: { kind: "clock_slot", times: ["09:00", "13:00", "17:00"], timezone: "America/Chicago", wipCap: 6 },
+  promises: { kind: "clock_slot", times: ["09:00", "13:00", "17:00"], wipCap: 6 },
   /**
    * Three numbers, every one counted from our own rows.
    *
@@ -248,7 +248,6 @@ const definition: SolutionInput = {
       key: "daily-slots-start",
       name: "Daily slots start",
       cron: "0 8 * * *",
-      timezone: "America/Chicago",
       ownerRole: "planner",
       instruction: "Plan today's three slots. Post the plan, then start today's posts inside the work in progress cap. Say which slot each post is for.",
     },
@@ -256,7 +255,6 @@ const definition: SolutionInput = {
       key: "weekly-plan",
       name: "Weekly plan",
       cron: "30 8 * * 1",
-      timezone: "America/Chicago",
       ownerRole: "planner",
       instruction: "Plan the week: the subjects, the networks and the slots. Say what you are repeating because it worked and what you are testing.",
     },
@@ -264,7 +262,6 @@ const definition: SolutionInput = {
       key: "weekly-review",
       name: "Weekly review",
       cron: "0 15 * * 5",
-      timezone: "America/Chicago",
       ownerRole: "planner",
       instruction: "Read the three numbers in your prompt, and write none of them into a document. In the post record, name the slots we skipped and why. Say what you are changing next week.",
     },
@@ -272,7 +269,6 @@ const definition: SolutionInput = {
       key: "comment-sweep",
       name: "Comment sweep",
       cron: "0 16 * * 1-5",
-      timezone: "America/Chicago",
       ownerRole: "publisher",
       instruction: "Read the new comments on our posts. Draft a reply to each one that deserves one and send it for approval. Pass anything that needs a decision to the Planner instead of answering it.",
     },

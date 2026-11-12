@@ -428,7 +428,7 @@ describe("0001 teams, business functions, their types and their promises", () =>
     const functionId = newId();
     await t.sql`
       insert into hindsight_os.business_functions (id, company_id, team_id, name, slug)
-      values (${functionId}, ${c.id}, ${teamId}, 'Generated Genius AI', 'generated-genius-ai')`;
+      values (${functionId}, ${c.id}, ${teamId}, 'Example channel', 'example-channel')`;
     const slot = "2026-10-28T18:00:00.000Z";
     await expect(t.sql`
       insert into hindsight_os.commitment_slots (id, company_id, business_function_id, slot_at, status)
@@ -460,7 +460,7 @@ describe("0003 the fact store and the KPIs", () => {
     const functionId = newId();
     await t.sql`
       insert into hindsight_os.business_functions (id, company_id, team_id, name, slug)
-      values (${functionId}, ${c.id}, ${teamId}, 'Generated Genius AI', 'generated-genius-ai')`;
+      values (${functionId}, ${c.id}, ${teamId}, 'Example channel', 'example-channel')`;
     const measureId = newId();
     await t.sql`
       insert into hindsight_os.measures (id, company_id, business_function_id, key, name, source, from_name, origin, read_at_clock)

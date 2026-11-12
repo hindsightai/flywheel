@@ -89,7 +89,7 @@ describe("WaitingPage", () => {
     expect(within(answer).getByText(/^Waiting /)).toBeInTheDocument();
     expect(within(approve).getByTestId("waiting-verb")).toHaveTextContent("Approve");
     expect(within(approve).getByRole("link", { name: fordRequestTitle })).toBeInTheDocument();
-    expect(within(approve).getByText(/Generated Genius AI/)).toBeInTheDocument();
+    expect(within(approve).getByText(/Example channel/)).toBeInTheDocument();
   });
 
   /** The mock puts the requests to answer first, then the requests to approve. */

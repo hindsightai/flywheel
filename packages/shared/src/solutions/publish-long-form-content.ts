@@ -67,7 +67,7 @@ const definition: SolutionInput = {
     { key: "published", name: "Published", ownerRole: "content-lead", description: "Live on the site, or handed over to paste. In the publish record either way.", next: [] },
   ],
   /** Three pieces a month, and no more than two finished pieces waiting. */
-  promises: { kind: "rate", count: 3, periodMinutes: 43_200, timezone: "America/Chicago", wipCap: 2 },
+  promises: { kind: "rate", count: 3, periodMinutes: 43_200, wipCap: 2 },
   /**
    * Two numbers, and they come from two places.
    *
@@ -255,7 +255,6 @@ const definition: SolutionInput = {
       key: "weekly-plan",
       name: "Weekly plan",
       cron: "30 8 * * 1",
-      timezone: "America/Chicago",
       ownerRole: "content-lead",
       instruction: "Read the topic list. Pick the next piece and its format. File its Long-form piece task, write its outline and post the plan. Say which topics you passed over and why.",
     },
@@ -263,7 +262,6 @@ const definition: SolutionInput = {
       key: "topic-research",
       name: "Topic research",
       cron: "0 9 1 * *",
-      timezone: "America/Chicago",
       ownerRole: "content-lead",
       instruction: "Research again what buyers search for. Add each new topic that buyers search for, with its buyer question, its evidence and its format. Drop each topic the research no longer supports.",
     },
@@ -271,7 +269,6 @@ const definition: SolutionInput = {
       key: "analytics-reading",
       name: "Google Analytics reading",
       cron: "0 7 * * 1",
-      timezone: "America/Chicago",
       ownerRole: "content-lead",
       instruction: "Open Google Analytics in the hosted browser. Read the visits to each long-form page. Record the total with record_reading while Google Analytics is open. Name the pieces that gained and the pieces that lost since last week.",
       /** The number read on a page. The server records `browser` only while the agent is on that origin. */
@@ -281,7 +278,6 @@ const definition: SolutionInput = {
       key: "weekly-review",
       name: "Weekly review",
       cron: "0 15 * * 5",
-      timezone: "America/Chicago",
       ownerRole: "content-lead",
       instruction: "Take the counts from your prompt. Score the week against the two numbers. Update the topic list with what you learned. Name the pieces to update and the topics to stop.",
     },

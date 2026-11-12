@@ -162,7 +162,7 @@ describe("deliverable uploads", () => {
       const teamId = (await createTeam(ctx, companyId)).id;
       const fn = await createBusinessFunction(ctx, companyId, {
         teamId,
-        name: "Generated Genius AI",
+        name: "Example channel",
         slug: `channel-${maxBytes ?? "none"}`,
         traits: { reviewableOutput: true },
         deliverableTypes: [{ key: "short-video", label: "Short video", completedBy: "publish", maxBytes }],

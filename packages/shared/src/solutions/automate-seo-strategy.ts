@@ -63,7 +63,7 @@ const definition: SolutionInput = {
     { key: "published", name: "Published", ownerRole: "editor", description: "Live on the site, or handed over to paste. In the publish record either way.", next: [] },
   ],
   /** Three a week, and no more than four finished pages waiting. */
-  promises: { kind: "rate", count: 3, periodMinutes: 10_080, timezone: "America/Chicago", wipCap: 4 },
+  promises: { kind: "rate", count: 3, periodMinutes: 10_080, wipCap: 4 },
   /**
    * Four numbers, and they come from two places.
    *
@@ -292,7 +292,6 @@ const definition: SolutionInput = {
       key: "weekly-plan",
       name: "Weekly plan",
       cron: "30 8 * * 1",
-      timezone: "America/Chicago",
       ownerRole: "editor",
       instruction: "Pick this week's three pages from the tiers and the calendar in the content strategy. Write the outline for each one and post the plan. Say which terms you passed over and why.",
     },
@@ -300,7 +299,6 @@ const definition: SolutionInput = {
       key: "term-ranking",
       name: "Term ranking",
       cron: "0 6 * * 1,4",
-      timezone: "America/Chicago",
       ownerRole: "researcher",
       instruction: "Write the ranked list of search terms. Each term carries the evidence that people search it and what already ranks for it. Say which terms the evidence does not support.",
     },
@@ -308,7 +306,6 @@ const definition: SolutionInput = {
       key: "search-console-reading",
       name: "Search Console reading",
       cron: "0 7 * * *",
-      timezone: "America/Chicago",
       ownerRole: "editor",
       instruction: "Read the three search numbers and record each one with record_reading. During a test, also read each test page's number and record it on that article's work product. Name the pages that gained and the pages that lost since yesterday.",
       /** The three numbers read on a page. The server records `browser` only while the agent is on that origin. */
@@ -323,7 +320,6 @@ const definition: SolutionInput = {
       key: "results-review",
       name: "Results review",
       cron: "0 13 * * 5",
-      timezone: "America/Chicago",
       ownerRole: "editor",
       instruction:
         "Follow the learning-from-results skill. Read the numbers of each article that settled since the last review and has a reading on its work product. An article settles 28 days after it goes out, because search ranks a new page over weeks. Find the median of each number over the settled articles, and how much it moves from article to article. Take apart each article far above or far below the median: the search term, the page kind, the title, the opening and the headings. Record a look-back on each one with record_lookback. Search the team's memory with recall. Then change the skill, the routine or the plan that the findings support, with the reason and the figures. When you judge a finding is noise, change nothing and say why.",
@@ -332,7 +328,6 @@ const definition: SolutionInput = {
       key: "weekly-review",
       name: "Weekly review",
       cron: "0 15 * * 5",
-      timezone: "America/Chicago",
       ownerRole: "editor",
       instruction: "Score the week against the three numbers. Update the content plan with what you learned. Name the pages the content strategy says to change, and the terms to stop writing for.",
     },

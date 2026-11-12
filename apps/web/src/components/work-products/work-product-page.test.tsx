@@ -25,7 +25,7 @@ const render = (detail: WorkProductDetail = workProductDetail(), extra: Paramete
 describe("WorkProductPage", () => {
   it("names the type and the function, and marks the stages in the stage bar", async () => {
     render();
-    expect(await screen.findByText("Short video · Generated Genius AI")).toBeInTheDocument();
+    expect(await screen.findByText("Short video · Example channel")).toBeInTheDocument();
     const bar = screen.getByTestId("stage-bar");
     expect([...bar.querySelectorAll("[data-step]")].map((step) => step.getAttribute("data-step"))).toEqual(["done", "current", "later"]);
   });

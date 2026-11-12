@@ -59,7 +59,7 @@ const definition: SolutionInput = {
     { key: "published", name: "Published", ownerRole: "writer", description: "Live on the documentation site, and in the page record.", next: [] },
   ],
   /** Five days from a flag to a published page, and no more than five rewrites waiting. */
-  promises: { kind: "response_window", withinMinutes: 7200, timezone: "America/Chicago", wipCap: 5 },
+  promises: { kind: "response_window", withinMinutes: 7200, wipCap: 5 },
   /**
    * Three numbers, and they come from two places.
    *
@@ -231,7 +231,6 @@ const definition: SolutionInput = {
       key: "watch-the-releases",
       name: "Watch the releases",
       cron: "0 7 * * 1-5",
-      timezone: "America/Chicago",
       ownerRole: "watcher",
       instruction: "Read the changes merged since your last run. For each page the change made wrong, create one work product with create_work_product, with a link to the change. Say which changes no page covers.",
     },
@@ -239,7 +238,6 @@ const definition: SolutionInput = {
       key: "issue-sweep",
       name: "Issue sweep",
       cron: "30 7 * * 1",
-      timezone: "America/Chicago",
       ownerRole: "lead",
       instruction: "Read how many documentation issues are open and record it with record_reading. Name the ones a reader reported twice.",
       /** The one number a connector serves. The other two are counts the server takes from our own rows. */
@@ -249,7 +247,6 @@ const definition: SolutionInput = {
       key: "weekly-order",
       name: "Weekly order",
       cron: "0 9 * * 1",
-      timezone: "America/Chicago",
       ownerRole: "lead",
       instruction: "Order this week's rewrites, pages a new reader meets first. Post the order and say which flags are close to the five day limit.",
     },
@@ -257,7 +254,6 @@ const definition: SolutionInput = {
       key: "stale-page-sweep",
       name: "Stale page sweep",
       cron: "0 9 1 * *",
-      timezone: "America/Chicago",
       ownerRole: "lead",
       instruction: "Read the page map and name every page nobody has checked for 90 days. File the ones that cover a part of the product that changed since.",
     },

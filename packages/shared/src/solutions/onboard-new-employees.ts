@@ -63,7 +63,7 @@ const definition: SolutionInput = {
     { key: "first-week-done", name: "First week done", ownerRole: "lead", description: "The new person says what was missing, and the checklist is changed.", next: [] },
   ],
   /** Seven days from the accepted offer to everything being ready. No cap: several hires run at once. */
-  promises: { kind: "response_window", withinMinutes: 10_080, timezone: "America/Chicago", wipCap: null },
+  promises: { kind: "response_window", withinMinutes: 10_080, wipCap: null },
   /**
    * Three numbers, every one counted from our own rows.
    *
@@ -209,7 +209,6 @@ const definition: SolutionInput = {
       key: "daily-checklist-run",
       name: "Daily checklist run",
       cron: "0 8 * * 1-5",
-      timezone: "America/Chicago",
       ownerRole: "coordinator",
       instruction: "Work every hire that is not ready. Name each item still open, who has to do it, and the date it is needed by. Raise the accounts that need a person to grant them.",
     },
@@ -217,7 +216,6 @@ const definition: SolutionInput = {
       key: "seven-day-check",
       name: "Seven day check",
       cron: "30 8 * * 1-5",
-      timezone: "America/Chicago",
       ownerRole: "lead",
       instruction: "Read every hire starting inside the next seven days. Name what is missing for each one, by name. Say which hires will not be ready and what has to happen today.",
     },
@@ -225,7 +223,6 @@ const definition: SolutionInput = {
       key: "first-week-ask",
       name: "First week ask",
       cron: "0 14 * * 5",
-      timezone: "America/Chicago",
       ownerRole: "lead",
       instruction: "Ask every person who finished their first week what was missing. Write the answers into the checklist the same day, and say what you changed.",
     },
@@ -233,7 +230,6 @@ const definition: SolutionInput = {
       key: "weekly-review",
       name: "Weekly review",
       cron: "0 15 * * 5",
-      timezone: "America/Chicago",
       ownerRole: "lead",
       instruction: "Take the three counts from your prompt. Do not count by hand, and write no count into a document. Name the items that were late twice, and say what the team changes next.",
     },

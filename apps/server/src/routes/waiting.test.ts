@@ -149,7 +149,7 @@ describe("waiting on you", () => {
 
   /** Task 2.5: the lead proposes a rule from the setup answers. Only the person makes it a rule, so it waits on them. */
   it("lists a proposed rule as its own kind, with its text and the agent's reason, until a person accepts or drops it", async () => {
-    const channel = await makeFunction("Generated Genius AI", "generated-genius-ai");
+    const channel = await makeFunction("Example channel", "example-channel");
     const agent = (await hireAgent(ctx, companyId, { name: "Analyst", title: "Analyst" })) as { id: string; name: string; apiKey: { token: string } };
     const propose = async (text: string) => {
       const res = await ctx.request("POST", "/api/v1/agents/me/rules", { businessFunctionId: channel.id, text, reason: "The person said it in their answer." }, asAgent(agent.apiKey.token));
@@ -171,7 +171,7 @@ describe("waiting on you", () => {
   });
 
   it("is empty for a company that owes nobody anything, and not found for a company that does not exist", async () => {
-    await makeFunction("Generated Genius AI", "generated-genius-ai");
+    await makeFunction("Example channel", "example-channel");
     expect(await queue()).toEqual({ groups: [], changeRequestedTaskIds: [] });
     expect((await ctx.request("GET", `/api/v1/companies/019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50/waiting`)).status).toBe(404);
   });

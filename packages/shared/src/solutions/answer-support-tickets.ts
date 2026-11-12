@@ -63,7 +63,7 @@ const definition: SolutionInput = {
     { key: "resolved", name: "Resolved", ownerRole: "responder", description: "The customer has what they needed, and the record says what it was.", next: [] },
   ],
   /** Four hours to a first reply. No cap: hundreds of tickets run at once. */
-  promises: { kind: "response_window", withinMinutes: 240, timezone: "America/Chicago", wipCap: null },
+  promises: { kind: "response_window", withinMinutes: 240, wipCap: null },
   /**
    * Four numbers, and they come from two places.
    *
@@ -222,7 +222,6 @@ const definition: SolutionInput = {
       key: "watch-the-help-desk",
       name: "Watch the help desk",
       cron: "*/20 * * * *",
-      timezone: "America/Chicago",
       ownerRole: "triager",
       instruction: "Read the help desk for tickets opened since your last run. Make one piece of work per ticket with its topic. Say how many you filed and which ones name money, a legal threat or an outage.",
     },
@@ -230,7 +229,6 @@ const definition: SolutionInput = {
       key: "answer-run",
       name: "Answer run",
       cron: "0 8,11,14,17 * * 1-5",
-      timezone: "America/Chicago",
       ownerRole: "responder",
       instruction: "Answer every ticket with no reply yet, oldest first. Send each first message for approval. Say which tickets are close to the window and which you had to raise.",
     },
@@ -238,7 +236,6 @@ const definition: SolutionInput = {
       key: "help-desk-reading",
       name: "Help desk reading",
       cron: "0 7 * * *",
-      timezone: "America/Chicago",
       ownerRole: "lead",
       instruction: "Read how many tickets the help desk opened and record it with record_reading. Name the busiest topic since yesterday.",
       /** The one number a connector serves. The other three are counts the server takes from our own rows. */
@@ -248,7 +245,6 @@ const definition: SolutionInput = {
       key: "weekly-topics",
       name: "Weekly topics",
       cron: "0 15 * * 5",
-      timezone: "America/Chicago",
       ownerRole: "lead",
       instruction: "Read the four numbers in your prompt, and write none of them into a document. In the topic record, name the topics that came back and the product change that would stop them. Name the answers to add to the answer book.",
     },

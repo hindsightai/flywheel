@@ -79,12 +79,12 @@ describe("TeamSettings", () => {
       ...teamRoutes(),
     ]);
     renderWithProviders(<TeamSettings teamSlug="video-production" section="functions" />, { company: company() });
-    await userEvent.click(await screen.findByRole("button", { name: "Pause Generated Genius AI" }));
-    const ask = screen.getByRole("group", { name: "Pause Generated Genius AI? It starts no new work. Work in progress stops at its next step." });
+    await userEvent.click(await screen.findByRole("button", { name: "Pause Example channel" }));
+    const ask = screen.getByRole("group", { name: "Pause Example channel? It starts no new work. Work in progress stops at its next step." });
     expect(calls.some((call) => call.method === "PATCH")).toBe(false);
     await userEvent.click(within(ask).getByRole("button", { name: "Keep it running" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Pause Generated Genius AI" })).toHaveFocus());
-    await userEvent.click(screen.getByRole("button", { name: "Pause Generated Genius AI" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Pause Example channel" })).toHaveFocus());
+    await userEvent.click(screen.getByRole("button", { name: "Pause Example channel" }));
     await userEvent.click(within(screen.getByRole("group")).getByRole("button", { name: "Pause" }));
     await waitFor(() => expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ status: "paused" }));
   });
@@ -98,11 +98,11 @@ describe("TeamSettings", () => {
       ...teamRoutes(),
     ]);
     renderWithProviders(<TeamSettings teamSlug="video-production" section="functions" />, { company: company() });
-    const toggle = await screen.findByRole("switch", { name: "Testing for Generated Genius AI" });
+    const toggle = await screen.findByRole("switch", { name: "Testing for Example channel" });
     expect(toggle).not.toBeChecked();
     await userEvent.click(toggle);
     await waitFor(() => expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ traits: { ...businessFunction().traits, hasArms: true } }));
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Generated Genius AI now tests what it tries."));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Example channel now tests what it tries."));
   });
 
   it("says how many of the team's routines missed their time, and links each routine to its page", async () => {

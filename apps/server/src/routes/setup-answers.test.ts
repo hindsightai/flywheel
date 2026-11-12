@@ -26,8 +26,8 @@ beforeEach(async () => {
   functionId = (
     await createBusinessFunction(ctx, companyId, {
       teamId,
-      name: "Generated Genius AI",
-      slug: "generated-genius-ai",
+      name: "Example channel",
+      slug: "example-channel",
       status: "setting_up",
       traits: { reviewableOutput: true, hasStages: true, owedToAPerson: true },
     })

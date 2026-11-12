@@ -27,8 +27,8 @@ const post = async (body: Record<string, unknown>, company = companyId) => {
 /** The channel the catalog's first entry describes: the artifact preset, four slots a day, one deliverable type. */
 const theChannel = (over: Record<string, unknown> = {}) => ({
   teamId,
-  name: "Generated Genius AI",
-  slug: "generated-genius-ai",
+  name: "Example channel",
+  slug: "example-channel",
   solutionKey: "run-a-youtube-channel",
   traits: { reviewableOutput: true, hasStages: true, owedToAPerson: true },
   deliverableTypes: [
@@ -43,7 +43,7 @@ const theChannel = (over: Record<string, unknown> = {}) => ({
       maxBytes: 262_144_000,
     },
   ],
-  commitment: { kind: "clock_slot", times: ["08:00", "11:00", "14:00", "18:00"], timezone: "America/Chicago", wipCap: 8 },
+  commitment: { kind: "clock_slot", times: ["09:00", "12:00", "15:00", "20:00"], timezone: "America/Chicago", wipCap: 8 },
   ...over,
 });
 
@@ -54,7 +54,7 @@ describe("POST .../business-functions", () => {
     expect(body).toMatchObject({
       companyId,
       teamId,
-      slug: "generated-genius-ai",
+      slug: "example-channel",
       solutionKey: "run-a-youtube-channel",
       status: "setting_up",
       pipelineId: null,
@@ -63,7 +63,7 @@ describe("POST .../business-functions", () => {
     });
     expect(body.deliverableTypes).toHaveLength(1);
     expect(body.deliverableTypes[0]).toMatchObject({ key: "short-video", completedBy: "publish", maxBytes: 262_144_000, isDeliverable: true });
-    expect(body.commitment).toMatchObject({ kind: "clock_slot", times: ["08:00", "11:00", "14:00", "18:00"], timezone: "America/Chicago", wipCap: 8, count: null, periodMinutes: null, withinMinutes: null });
+    expect(body.commitment).toMatchObject({ kind: "clock_slot", times: ["09:00", "12:00", "15:00", "20:00"], timezone: "America/Chicago", wipCap: 8, count: null, periodMinutes: null, withinMinutes: null });
   });
 
   it("starts with no traits, no type and no promise when the caller names none", async () => {
@@ -112,7 +112,7 @@ describe("GET and PATCH .../business-functions", () => {
   it("lists, gets, and scopes both to the company", async () => {
     const made = await createBusinessFunction(ctx, companyId, theChannel());
     const list = await (await ctx.request("GET", base())).json();
-    expect(list.items.map((item: { slug: string }) => item.slug)).toEqual(["generated-genius-ai"]);
+    expect(list.items.map((item: { slug: string }) => item.slug)).toEqual(["example-channel"]);
     expect((await ctx.request("GET", `${base()}/${made.id}`)).status).toBe(200);
     const other = await createCompany(ctx, { name: "Other", slug: "other" });
     expect((await ctx.request("GET", `/api/v1/companies/${other.id}/business-functions/${made.id}`)).status).toBe(404);
@@ -141,22 +141,22 @@ describe("GET and PATCH .../business-functions", () => {
   /** steady-state.html#bf: the day's four slots in the function's own timezone, and the record since the first one. */
   it("lists the slots of one day in the commitment's timezone, with the totals since the first slot", async () => {
     const made = await createBusinessFunction(ctx, companyId, theChannel());
-    const filled = await (await ctx.request("POST", `/api/v1/companies/${companyId}/tasks`, { title: "Madam C.J. Walker", businessFunctionId: made.id })).json();
+    const filled = await (await ctx.request("POST", `/api/v1/companies/${companyId}/tasks`, { title: "First video", businessFunctionId: made.id })).json();
     const record = (slotAt: string, over: Partial<CommitmentSlotRecord> = {}) =>
       ctx.services.businessFunctions.recordSlot(companyId, made.id, { slotAt, status: "skipped", taskId: null, reason: "Nothing approved", ...over });
-    // 19 October: one skipped slot. 28 October, Chicago: 08:00 skipped, 14:00 filled. 29 October 00:00 Chicago is 05:00 UTC, not the 28th.
-    await record("2026-10-19T13:00:00.000Z");
-    await record("2026-10-28T13:00:00.000Z");
-    await record("2026-10-28T19:00:00.000Z", { status: "filled", taskId: filled.id, reason: "" });
+    // 19 October: one skipped slot. 28 October, Chicago: 09:00 skipped, 15:00 filled. 29 October 00:00 Chicago is 05:00 UTC, not the 28th.
+    await record("2026-10-19T14:00:00.000Z");
+    await record("2026-10-28T14:00:00.000Z");
+    await record("2026-10-28T20:00:00.000Z", { status: "filled", taskId: filled.id, reason: "" });
     await record("2026-10-29T05:00:00.000Z");
 
     const res = await ctx.request("GET", `${base()}/${made.id}/slots?day=2026-10-28`);
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body).toMatchObject({ day: "2026-10-28", timezone: "America/Chicago", since: "2026-10-19T13:00:00.000Z", totals: { skipped: 3, filled: 1 } });
+    expect(body).toMatchObject({ day: "2026-10-28", timezone: "America/Chicago", since: "2026-10-19T14:00:00.000Z", totals: { skipped: 3, filled: 1 } });
     expect(body.slots.map((slot: { slotAt: string; status: string; taskTitle: string | null; reason: string }) => [slot.slotAt, slot.status, slot.taskTitle, slot.reason])).toEqual([
-      ["2026-10-28T13:00:00.000Z", "skipped", null, "Nothing approved"],
-      ["2026-10-28T19:00:00.000Z", "filled", "Madam C.J. Walker", ""],
+      ["2026-10-28T14:00:00.000Z", "skipped", null, "Nothing approved"],
+      ["2026-10-28T20:00:00.000Z", "filled", "First video", ""],
     ]);
 
     expect((await ctx.request("GET", `${base()}/${made.id}/slots?day=28-10-2026`)).status).toBe(400);
@@ -352,7 +352,7 @@ describe("the delete of a business function", () => {
     ctx.hindsight.addDocument([...ctx.hindsight.banks.keys()][0]!, [`fn:${made.slug}`]);
     const preview = await ctx.request("GET", `${base()}/${made.id}/removal`);
     expect(preview.status).toBe(200);
-    expect(await preview.json()).toMatchObject({ name: "Generated Genius AI", agents: 0, openTasks: 0, memoryDocuments: 1, toolsToOrganization: [] });
+    expect(await preview.json()).toMatchObject({ name: "Example channel", agents: 0, openTasks: 0, memoryDocuments: 1, toolsToOrganization: [] });
     expect((await ctx.request("DELETE", `${base()}/${made.id}`)).status).toBe(204);
     expect((await ctx.request("GET", `${base()}/${made.id}`)).status).toBe(404);
     expect((await ctx.request("DELETE", `${base()}/${made.id}`)).status).toBe(404);

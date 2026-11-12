@@ -101,7 +101,7 @@ describe("what a routine does with the times it missed", () => {
 });
 
 describe("what a routine does on a quiet day", () => {
-  const pick = () => ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "GG", variables: {} }, operator());
+  const pick = () => ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "Example channel", variables: {} }, operator());
 
   it("skips when no task of the function changed since the last run, and says so", async () => {
     const made = await pick();

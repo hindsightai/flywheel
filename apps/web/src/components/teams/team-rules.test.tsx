@@ -170,7 +170,7 @@ describe("TeamRules", () => {
   it("gives each function its own list when the team has several, then the rules for every team", async () => {
     const sreRule = rule({ id: ruleIds.earlier, businessFunctionId: functionIds.sre, text: "Page me for every outage.", act: null });
     renderRules([fromPerson, sreRule, guardrail], [businessFunction(), sreFunction()]);
-    expect(await screen.findByRole("heading", { name: "Generated Genius AI" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Example channel" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Keep the site up" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Every team" })).toBeNull();
     // Both function lists carry the rule for every team. It shows once, read-only, as the organization's.

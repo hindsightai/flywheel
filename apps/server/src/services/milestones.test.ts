@@ -83,8 +83,8 @@ describe("the milestones of a function", () => {
     const teamId = (await createTeam(ctx, companyId)).id;
     const fn = await createBusinessFunction(ctx, companyId, {
       teamId,
-      name: "Generated Genius AI",
-      slug: "generated-genius-ai",
+      name: "Example channel",
+      slug: "example-channel",
       traits: { reviewableOutput: true, hasStages: false, owedToAPerson: true },
       deliverableTypes: [{ key: "short-video", label: "Short video", completedBy: "publish", isDeliverable: true, fields: [] }],
     });

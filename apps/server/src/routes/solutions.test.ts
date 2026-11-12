@@ -57,7 +57,7 @@ describe("GET /api/v1/solutions", () => {
 
 describe("POST .../solutions/{key}/instantiate", () => {
   it("answers 201 with the ids of everything it made", async () => {
-    const { res, body } = await instantiate({ name: "Generated Genius AI" });
+    const { res, body } = await instantiate({ name: "Example channel" });
     expect(res.status).toBe(201);
     // Task 9.4: only the lead. The lead hires the rest after the person accepts the plan.
     expect(body.agentIds).toHaveLength(1);
@@ -74,13 +74,13 @@ describe("POST .../solutions/{key}/instantiate", () => {
   });
 
   it("puts the function on the list, with its team and its traits", async () => {
-    const { body } = await instantiate({ name: "Generated Genius AI" });
+    const { body } = await instantiate({ name: "Example channel" });
     const functions = await (await ctx.request("GET", `/api/v1/companies/${companyId}/business-functions`)).json();
     expect(functions.items).toHaveLength(1);
     expect(functions.items[0]).toMatchObject({
       id: body.businessFunctionId,
       teamId: body.teamId,
-      slug: "generated-genius-ai",
+      slug: "example-channel",
       solutionKey: "run-a-youtube-channel",
       status: "setting_up",
       traits: { reviewableOutput: true, owedToAPerson: true, hasStages: true, waitsOutside: false, hasWindow: false, hasArms: true, manyInstances: false },
@@ -121,11 +121,11 @@ describe("POST .../solutions/{key}/instantiate", () => {
 
   /** A solution is a template: a second pick builds a second team under the next free slug. */
   it("answers 201 on a second pick under the same name, and builds a second team", async () => {
-    await instantiate({ name: "Generated Genius AI" });
+    await instantiate({ name: "Example channel" });
     // With no team choice, a second marketing pick joins Marketing team. A second channel asks for its own team.
-    const { res, body } = await instantiate({ name: "Generated Genius AI", team: { kind: "new", name: "Second channel" } });
+    const { res, body } = await instantiate({ name: "Example channel", team: { kind: "new", name: "Second channel" } });
     expect(res.status).toBe(201);
-    expect(body.businessFunctionSlug).toBe("generated-genius-ai-2");
+    expect(body.businessFunctionSlug).toBe("example-channel-2");
     const agents = await (await ctx.request("GET", `/api/v1/companies/${companyId}/agents`)).json();
     expect(agents.items).toHaveLength(2);
   });

@@ -123,8 +123,17 @@ describe("the twelve solutions", () => {
       const roleKeys = new Set(solution.roles.map((role) => role.key));
       for (const routine of solution.routines) {
         expect(roleKeys.has(routine.ownerRole), `${solution.key}/${routine.key}`).toBe(true);
-        expect(routine.timezone, `${solution.key}/${routine.key}`).toBe("America/Chicago");
+        // The install gives the routine the zone of the person who installs.
+        expect(routine.timezone, `${solution.key}/${routine.key}`).toBeNull();
       }
+    }
+  });
+
+  /** The Boss's rule of 2026-11-12: an entry holds no choice a person made for one setup. A timezone is one. */
+  it("leave every timezone to the install, in every entry of the catalog", () => {
+    for (const solution of Object.values(SOLUTIONS)) {
+      for (const routine of solution.routines) expect(routine.timezone, `${solution.key}/${routine.key}`).toBeNull();
+      expect(solution.promises?.timezone ?? null, solution.key).toBeNull();
     }
   });
 

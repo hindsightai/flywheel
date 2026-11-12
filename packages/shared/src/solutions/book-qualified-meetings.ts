@@ -66,7 +66,7 @@ const definition: SolutionInput = {
     { key: "dropped", name: "Dropped", ownerRole: "representative", description: "They said no, or they do not match. The reason is on the record.", next: [] },
   ],
   /** One business day to answer a reply. No cap: hundreds of leads run at once. */
-  promises: { kind: "response_window", withinMinutes: 1440, timezone: "America/Chicago", wipCap: null },
+  promises: { kind: "response_window", withinMinutes: 1440, wipCap: null },
   /**
    * Three numbers, and they come from two places.
    *
@@ -210,7 +210,6 @@ const definition: SolutionInput = {
       key: "find-leads",
       name: "Find leads",
       cron: "0 6 * * 1-5",
-      timezone: "America/Chicago",
       ownerRole: "researcher",
       instruction: "Find organizations that match who we sell to and file one lead each, with the contact and the reason it matches. Say how many you filed and how many you had already filed.",
     },
@@ -218,7 +217,6 @@ const definition: SolutionInput = {
       key: "first-message-run",
       name: "First message run",
       cron: "30 9 * * 1-5",
-      timezone: "America/Chicago",
       ownerRole: "representative",
       instruction: "Write to every lead nobody has written to yet. Send each message for approval. Name the reason you used for each organization.",
     },
@@ -226,7 +224,6 @@ const definition: SolutionInput = {
       key: "reply-and-chase",
       name: "Reply and chase",
       cron: "0 14 * * 1-5",
-      timezone: "America/Chicago",
       ownerRole: "representative",
       instruction: "Answer every reply, and chase the leads the plan says to chase today. Send each message for approval. Name who holds each lead and how long they have had it.",
     },
@@ -234,7 +231,6 @@ const definition: SolutionInput = {
       key: "calendar-reading",
       name: "Calendar reading",
       cron: "0 7 * * *",
-      timezone: "America/Chicago",
       ownerRole: "representative",
       instruction: "Read how many meetings are booked and record it with record_reading. Name the meetings booked since yesterday and the leads they came from.",
       /** The one number a connector serves. The other two are counts the server takes from our own rows. */
@@ -244,7 +240,6 @@ const definition: SolutionInput = {
       key: "weekly-review",
       name: "Weekly review",
       cron: "0 15 * * 5",
-      timezone: "America/Chicago",
       ownerRole: "representative",
       instruction: "Read the three numbers in your prompt, and write none of them into a document. In the outreach record, name the kinds of organization that replied and the kinds that did not.",
     },

@@ -58,7 +58,7 @@ const definition: SolutionInput = {
     { key: "published", name: "Published", ownerRole: "ai-lead", description: "Live on the site, or handed over to paste. In the publish record either way.", next: [] },
   ],
   /** Two source pages a month, and no more than two finished pages waiting. */
-  promises: { kind: "rate", count: 2, periodMinutes: 43_200, timezone: "America/Chicago", wipCap: 2 },
+  promises: { kind: "rate", count: 2, periodMinutes: 43_200, wipCap: 2 },
   /**
    * Two numbers, and they come from two places.
    *
@@ -233,7 +233,6 @@ const definition: SolutionInput = {
       key: "weekly-plan",
       name: "Weekly plan",
       cron: "30 8 * * 1",
-      timezone: "America/Chicago",
       ownerRole: "ai-lead",
       instruction: "Read the citation record. Pick the next question to win, where no AI tool cites us. File its Source page task and post the plan. Say which questions you passed over and why.",
     },
@@ -241,7 +240,6 @@ const definition: SolutionInput = {
       key: "citation-check",
       name: "Citation check",
       cron: "0 6 * * 1,4",
-      timezone: "America/Chicago",
       ownerRole: "researcher",
       instruction: "Ask each tracked question in each AI tool on the list in the citation record, in a new chat each time. Write every source each answer cites into the citation record, with the date. Name the questions where no answer cites our site.",
     },
@@ -249,7 +247,6 @@ const definition: SolutionInput = {
       key: "citation-reading",
       name: "Citation reading",
       cron: "0 7 * * 5",
-      timezone: "America/Chicago",
       ownerRole: "ai-lead",
       instruction: "Open ChatGPT in the hosted browser. Ask each tracked question in a new chat. Count the answers that cite a page on our site. Record the count with record_reading while ChatGPT is open.",
       /** The number read on a page. The server records `browser` only while the agent is on that origin. */
@@ -259,7 +256,6 @@ const definition: SolutionInput = {
       key: "weekly-review",
       name: "Weekly review",
       cron: "0 15 * * 5",
-      timezone: "America/Chicago",
       ownerRole: "ai-lead",
       instruction: "Take the counts from your prompt. Score the week against the two numbers. Update the tracked questions with what you learned. Name the pages to rewrite and the questions to stop tracking.",
     },

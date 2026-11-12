@@ -139,7 +139,7 @@ describe("TeamDashboard", () => {
     render({ groups: [waitingGroup({ questions: [waitingQuestion({ kind: "approve", reads: "plan", readFirst: true, documentId, title: "Accept the plan of SEO content", taskIdentifier: "MYORGA-3", taskTitle: "Write the plan" })] })] });
     const next = await screen.findByTestId("next-action");
     expect(within(next).getByText("Accept the plan of SEO content")).toBeInTheDocument();
-    expect(next).toHaveTextContent(/Write the plan\. Generated Genius AI\. It has waited/);
+    expect(next).toHaveTextContent(/Write the plan\. Example channel\. It has waited/);
     expect(within(next).getByRole("link", { name: "Read the plan" })).toHaveAttribute("href", `/c/acme/tasks/MYORGA-3?document=${documentId}`);
   });
 
@@ -149,7 +149,7 @@ describe("TeamDashboard", () => {
     render({ groups: [waitingGroup({ questions: [question] })] });
     const next = await screen.findByTestId("next-action");
     expect(within(next).getByText("Editor wants to run code in Composio")).toBeInTheDocument();
-    expect(next).toHaveTextContent(/Compare pages by clicks and read the window with the routine's exact page filter\. Generated Genius AI\. It has waited/);
+    expect(next).toHaveTextContent(/Compare pages by clicks and read the window with the routine's exact page filter\. Example channel\. It has waited/);
     expect(next).not.toHaveTextContent("Approve Composio remote workbench");
   });
 
@@ -190,7 +190,7 @@ describe("TeamDashboard", () => {
     it("counts the four states of setup while a function is still setting up", async () => {
       render({ functions: [stagedFunction({ status: "setting_up" })], tasks: setupItems(), groups: setupQueue() });
       const panel = await screen.findByTestId("setup-progress");
-      expect(panel).toHaveTextContent("Setting up Generated Genius AI");
+      expect(panel).toHaveTextContent("Setting up Example channel");
       expect(panel).toHaveTextContent("1 of 4 settled");
       expect(panel).toHaveTextContent("1 settled");
       expect(panel).toHaveTextContent("1 waits on you");
@@ -254,7 +254,7 @@ describe("TeamDashboard", () => {
     it("says the function is still setting up, and counts what waits on the person", async () => {
       render({ functions: [businessFunction({ status: "setting_up" })], groups: [waitingGroup()] });
       const why = await screen.findByTestId("why-nothing-runs");
-      expect(why).toHaveTextContent("Generated Genius AI is still setting up. 1 thing waits on you before it starts.");
+      expect(why).toHaveTextContent("Example channel is still setting up. 1 thing waits on you before it starts.");
       expect(within(why).getByRole("link", { name: "Open the queue" })).toHaveAttribute("href", "/c/acme/teams/video-production/waiting");
       // The one reason. The bar for work that waits on a person stays out.
       expect(screen.queryByTestId("cause-bar")).toBeNull();
@@ -265,7 +265,7 @@ describe("TeamDashboard", () => {
         functions: [businessFunction({ status: "setting_up" }), businessFunction({ id: functionIds.sre, name: "SEO content", slug: "seo-content" })],
         groups: [waitingGroup({ questions: [ask(1)] }), waitingGroup({ businessFunctionId: functionIds.sre, businessFunctionName: "SEO content", businessFunctionSlug: "seo-content", questions: [ask(2), ask(3)] })],
       });
-      expect(await screen.findByTestId("why-nothing-runs")).toHaveTextContent("Generated Genius AI is still setting up. 1 thing waits on you before it starts.");
+      expect(await screen.findByTestId("why-nothing-runs")).toHaveTextContent("Example channel is still setting up. 1 thing waits on you before it starts.");
     });
 
     it("names how many functions are setting up when there are several", async () => {
@@ -318,8 +318,8 @@ describe("TeamDashboard", () => {
     it("says the function is paused, and links to it", async () => {
       render({ functions: [businessFunction({ status: "paused" })] });
       const why = await screen.findByTestId("why-nothing-runs");
-      expect(why).toHaveTextContent("Generated Genius AI is paused.");
-      expect(within(why).getByRole("link", { name: "Open the function" })).toHaveAttribute("href", "/c/acme/f/generated-genius-ai");
+      expect(why).toHaveTextContent("Example channel is paused.");
+      expect(within(why).getByRole("link", { name: "Open the function" })).toHaveAttribute("href", "/c/acme/f/example-channel");
     });
 
     /**
@@ -505,7 +505,7 @@ describe("TeamDashboard", () => {
     it("names each function in its sentence when the team has several", async () => {
       render({ functions: [businessFunction({ commitment: rate(2) }), sreFunction()], workProducts: [sentFord()] });
       const sentences = await screen.findAllByTestId("week-sentence");
-      await waitFor(() => expect(sentences[0]).toHaveTextContent("Generated Genius AI: 1 short video published this week. Nothing in progress."));
+      await waitFor(() => expect(sentences[0]).toHaveTextContent("Example channel: 1 short video published this week. Nothing in progress."));
       expect(sentences).toHaveLength(2);
     });
   });

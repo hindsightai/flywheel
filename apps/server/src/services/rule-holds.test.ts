@@ -50,8 +50,8 @@ let maker: { id: string };
 async function theChannel() {
   const made = await createBusinessFunction(ctx, companyId, {
     teamId,
-    name: "Generated Genius AI",
-    slug: "generated-genius-ai",
+    name: "Example channel",
+    slug: "example-channel",
     traits: { reviewableOutput: true, hasStages: true, owedToAPerson: true },
     deliverableTypes: [{ key: "short-video", label: "Short video", completedBy: "publish", isDeliverable: true, fields: [] }],
   });
@@ -88,7 +88,7 @@ const pickTheChannel = () =>
   ctx.services.solutions.instantiate(
     companyId,
     "run-a-youtube-channel",
-    { name: "Generated Genius AI", variables: { team_name: "Media Network", handle: "@generatedgeniusai", subject: "how things work", format: "mostly Shorts", goal: "monetization" } },
+    { name: "Example channel", variables: { team_name: "Media Network", handle: "@examplechannel", subject: "how things work", format: "one format", goal: "a steady audience" } },
     person(),
   );
 

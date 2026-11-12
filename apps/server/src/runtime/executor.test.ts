@@ -27,7 +27,7 @@ const me = () => ({ kind: "agent" as const, id: agentId });
  */
 async function anOpenedTeam(words: string) {
   const actor = { kind: "user" as const, id: ctx.operator.id };
-  const made = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "GG", variables: {}, harness: { kind: "fake", model: null } }, actor);
+  const made = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "Example channel", variables: {}, harness: { kind: "fake", model: null } }, actor);
   await openThePlan(ctx, companyId, made, "run-a-youtube-channel", words);
   const [editor] = await ctx.db.select().from(agents).where(and(eq(agents.teamId, made.teamId), eq(agents.solutionRoleKey, "editor")));
   const begun = await ctx.services.tasks.create(companyId, TaskCreate.parse({ title: "Script the next video", businessFunctionId: made.businessFunctionId, assignee: { kind: "agent", id: editor!.id } }), actor);
@@ -417,18 +417,18 @@ describe("result contract", () => {
    * Before this the answer sat on the closed setup item, and the agent asked the person the question again.
    */
   it("the prompt of a function's task names the function and the person's answer, and never a case", async () => {
-    const { made, begun } = await anOpenedTeam("Business history, one minute each.");
+    const { made, begun } = await anOpenedTeam("One subject, one video each.");
     await run();
     const call = ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === begun.id);
     expect(call, "a run on the Editor's task").toBeDefined();
     expect(call!.prompt).toContain("## Your business function");
     expect(call!.prompt).toContain(`ownerId ${made.pipelineId}`);
-    expect(call!.prompt).toContain("Business history, one minute each.");
+    expect(call!.prompt).toContain("One subject, one video each.");
     expect(call!.prompt).not.toMatch(/work item|read_case_context|_case\b/);
   });
   /** Spec 2026-11-03: the prompt lists the stages and says a done task moves the work product on. */
   it("the prompt of a function's task lists its stages in order with their owners", async () => {
-    const { made, begun } = await anOpenedTeam("Business history, one minute each.");
+    const { made, begun } = await anOpenedTeam("One subject, one video each.");
     await run();
     const rows = await ctx.db
       .select({ name: pipelineStages.name, owner: agents.name })
@@ -449,7 +449,7 @@ describe("result contract", () => {
    * It sits right after the rules, as the team's own text, and the Documents section does not repeat it.
    */
   it("the prompt of a function's task carries the plan after the rules, and not again under Documents", async () => {
-    const { made, begun } = await anOpenedTeam("Business history, one minute each.");
+    const { made, begun } = await anOpenedTeam("One subject, one video each.");
     // The lead's prompt before the person's yes: the plan task is still open, so the lead reads that it waits.
     await ctx.db.update(businessFunctions).set({ planAcceptedAt: null }).where(eq(businessFunctions.id, made.businessFunctionId));
     await run();
@@ -503,7 +503,7 @@ describe("result contract", () => {
   });
   it("a check-in of an agent whose team runs one function carries the plan", async () => {
     const actor = { kind: "user" as const, id: ctx.operator.id };
-    const made = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "GG", variables: {}, harness: { kind: "fake", model: null } }, actor);
+    const made = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "Example channel", variables: {}, harness: { kind: "fake", model: null } }, actor);
     const producer = made.agentIds[0]!;
     await run();
     // A wake goes to the agent's open task when it has one. With none, the wake is a check-in.
@@ -519,7 +519,7 @@ describe("result contract", () => {
   /** Part D2: a check-in has no task, so it searches memory by the purpose in the plan of the agent's function. */
   it("a check-in run's prompt has what the team already knows, found by the purpose of the plan", async () => {
     const actor = { kind: "user" as const, id: ctx.operator.id };
-    const made = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "GG", variables: {}, harness: { kind: "fake", model: null } }, actor);
+    const made = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "Example channel", variables: {}, harness: { kind: "fake", model: null } }, actor);
     const producer = made.agentIds[0]!;
     await run();
     const [fn] = await ctx.db.select({ pipelineId: businessFunctions.pipelineId, teamId: businessFunctions.teamId }).from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
@@ -538,7 +538,7 @@ describe("result contract", () => {
   /** Task 2.7: every run in the organization reads the organization's mission, directly before the team's. */
   it("the prompt of a function's task carries the organization's mission after the rules and before the team's plan", async () => {
     const actor = { kind: "user" as const, id: ctx.operator.id };
-    await anOpenedTeam("Business history, one minute each.");
+    await anOpenedTeam("One subject, one video each.");
     const org = (await ctx.services.documents.list(companyId, "company", companyId)).find((doc) => doc.key === "mission")!;
     await ctx.services.documents.revise(companyId, org.id, { body: "# The organization's mission\n\n## What we are trying to achieve\n\nWin the market.", summary: "The person named the market." }, actor);
     await run();
@@ -719,7 +719,7 @@ describe("what the team learned in the run prompt", () => {
   }
 
   it("an installed team's run carries What works after the Plan, named, with its refresh time", async () => {
-    const { made } = await anOpenedTeam("Business history, one minute each.");
+    const { made } = await anOpenedTeam("One subject, one video each.");
     bankId = `hos-acme-${made.teamSlug}`;
     expect(await modelAs(`what-works-${made.businessFunctionId}`)).toBeDefined();
     ctx.hindsight.setMentalModelContent(bankId, `what-works-${made.businessFunctionId}`, "# What works\n\n## Hooks\n\nShort hooks keep viewers. 4 results, last on 2026-10-30.");

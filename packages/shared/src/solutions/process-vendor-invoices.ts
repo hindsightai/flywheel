@@ -73,7 +73,7 @@ const definition: SolutionInput = {
     { key: "paid", name: "Paid", ownerRole: "clerk", description: "The bank or the accounting system says the money left.", next: [] },
   ],
   /** Three days from receiving an invoice to approving it. No cap: hundreds of invoices run at once. */
-  promises: { kind: "response_window", withinMinutes: 4320, timezone: "America/Chicago", wipCap: null },
+  promises: { kind: "response_window", withinMinutes: 4320, wipCap: null },
   /**
    * Four numbers, and one of them cannot be counted yet.
    *
@@ -223,7 +223,6 @@ const definition: SolutionInput = {
       key: "read-new-invoices",
       name: "Read new invoices",
       cron: "0 * * * *",
-      timezone: "America/Chicago",
       ownerRole: "clerk",
       instruction: "Read the invoices that arrived since your last run. File one piece of work per invoice. Say how many you filed, how many you had already filed, and which ones look like a second copy.",
     },
@@ -231,7 +230,6 @@ const definition: SolutionInput = {
       key: "match-run",
       name: "Match run",
       cron: "0 9 * * 1-5",
-      timezone: "America/Chicago",
       ownerRole: "clerk",
       instruction: "Match every invoice that is not matched yet against the order and the delivery. Say the difference in money for each one that does not match.",
     },
@@ -239,7 +237,6 @@ const definition: SolutionInput = {
       key: "approval-run",
       name: "Approval run",
       cron: "0 11 * * 1-5",
-      timezone: "America/Chicago",
       ownerRole: "controller",
       instruction: "Send every matched invoice for approval, with the match and what you recommend. Name the invoices close to the three day limit and the differences you queried with a vendor.",
     },
@@ -247,7 +244,6 @@ const definition: SolutionInput = {
       key: "ledger-reading",
       name: "Ledger reading",
       cron: "0 7 * * 1-5",
-      timezone: "America/Chicago",
       ownerRole: "controller",
       instruction: "Read how many bills are awaiting payment and record it with record_reading. Name the ones due inside seven days.",
       /** The one number a connector serves. Two of the rest are counts, and the fourth has no count yet. */
@@ -257,7 +253,6 @@ const definition: SolutionInput = {
       key: "weekly-payment-run",
       name: "Weekly payment run",
       cron: "0 10 * * 3",
-      timezone: "America/Chicago",
       ownerRole: "clerk",
       instruction: "Schedule every approved invoice for the day the terms name. Send the run for approval. Name the invoices you left out and why.",
     },

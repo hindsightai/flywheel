@@ -91,7 +91,7 @@ const definition: SolutionInput = {
     { key: "passed", name: "Passed", ownerRole: "principal", description: "It does not meet the rules. Which rule, and why, is on the record.", next: [] },
   ],
   /** Two screened a week, and no more than four memos waiting to be read. */
-  promises: { kind: "rate", count: 2, periodMinutes: 10_080, timezone: "America/Chicago", wipCap: 4 },
+  promises: { kind: "rate", count: 2, periodMinutes: 10_080, wipCap: 4 },
   /**
    * Three numbers, and one of them cannot be counted yet.
    *
@@ -260,7 +260,6 @@ const definition: SolutionInput = {
       key: "scouting-run",
       name: "Scouting run",
       cron: "0 6 * * 1-5",
-      timezone: "America/Chicago",
       ownerRole: "scout",
       instruction: "Read each source in the source record for businesses in our sectors. File one opportunity per business, with the sector, the stage and where you heard about it. Say which sources produced nothing.",
     },
@@ -268,7 +267,6 @@ const definition: SolutionInput = {
       key: "screening-run",
       name: "Screening run",
       cron: "0 9 * * 1-5",
-      timezone: "America/Chicago",
       ownerRole: "analyst",
       instruction: "Screen every opportunity nobody has screened yet against the rules, point by point. Say which rules you marked unknown and what you would need to answer them.",
     },
@@ -276,7 +274,6 @@ const definition: SolutionInput = {
       key: "memo-run",
       name: "Memo run",
       cron: "0 10 * * 2,4",
-      timezone: "America/Chicago",
       ownerRole: "analyst",
       instruction: "Write the memo for every opportunity that passed screening and has none. Send each memo for approval. Name what you could not find out.",
     },
@@ -284,7 +281,6 @@ const definition: SolutionInput = {
       key: "weekly-review",
       name: "Weekly review",
       cron: "0 15 * * 5",
-      timezone: "America/Chicago",
       ownerRole: "principal",
       instruction: "Read the numbers in your prompt, and write none of them into a document. In the pass record, write what we passed on and why. Name the sources that keep producing good ones and the ones to stop reading.",
     },

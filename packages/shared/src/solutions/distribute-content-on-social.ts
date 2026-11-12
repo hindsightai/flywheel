@@ -68,7 +68,7 @@ const definition: SolutionInput = {
     { key: "posted", name: "Posted", ownerRole: "distribution-lead", description: "Live on the channel, and in the post record with its link.", next: [] },
   ],
   /** One slot a day, and no more than three finished posts waiting. */
-  promises: { kind: "clock_slot", times: ["09:00"], timezone: "America/Chicago", wipCap: 3 },
+  promises: { kind: "clock_slot", times: ["09:00"], wipCap: 3 },
   /**
    * One number, counted from our own rows.
    *
@@ -238,7 +238,6 @@ const definition: SolutionInput = {
       key: "daily-schedule",
       name: "Daily schedule",
       cron: "0 8 * * *",
-      timezone: "America/Chicago",
       ownerRole: "distribution-lead",
       instruction: "Read the published work the person named. Add each new piece to the schedule. File the Social post task for the next version inside the work in progress cap. Say which piece and which channel it is for.",
     },
@@ -246,7 +245,6 @@ const definition: SolutionInput = {
       key: "weekly-plan",
       name: "Weekly plan",
       cron: "30 8 * * 1",
-      timezone: "America/Chicago",
       ownerRole: "distribution-lead",
       instruction: "Plan the week: which published pieces go to which channels, and the slot of each version. Say which pieces you passed over and why.",
     },
@@ -254,7 +252,6 @@ const definition: SolutionInput = {
       key: "weekly-review",
       name: "Weekly review",
       cron: "0 15 * * 5",
-      timezone: "America/Chicago",
       ownerRole: "distribution-lead",
       instruction: "Take the counts from your prompt. Open each post of the week in the hosted browser and read its engagement. In the post record, name the slots we skipped and why. Say what you change next week.",
     },

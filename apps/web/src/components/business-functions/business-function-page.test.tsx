@@ -32,8 +32,8 @@ const render = (slug: string, extra: Parameters<typeof teamRoutes>[0] = {}) => {
 
 describe("BusinessFunctionPage", () => {
   it("leads with the platform, the name and who approves its work", async () => {
-    render("generated-genius-ai");
-    expect(await screen.findByRole("heading", { name: "Generated Genius AI" })).toBeInTheDocument();
+    render("example-channel");
+    expect(await screen.findByRole("heading", { name: "Example channel" })).toBeInTheDocument();
     expect(await screen.findAllByText("YouTube")).not.toHaveLength(0);
     // The guide of 2026-11-02: the status above the name, and who approves beside it.
     expect(screen.getByText("Function running")).toBeInTheDocument();
@@ -47,7 +47,7 @@ describe("BusinessFunctionPage", () => {
       ...routes(),
       { path: api(`/companies/${ids.company}/pipelines/${pipelineId}`), body: pipeline() },
     ]);
-    renderWithProviders(<BusinessFunctionPage functionSlug="generated-genius-ai" />, { company: company() });
+    renderWithProviders(<BusinessFunctionPage functionSlug="example-channel" />, { company: company() });
     const strip = await screen.findByTestId("agent-team");
     expect(await within(strip).findByText("Battlecard writer")).toBeInTheDocument();
     expect(within(strip).getByText("Researcher")).toBeInTheDocument();
@@ -56,7 +56,7 @@ describe("BusinessFunctionPage", () => {
 
   /** The approver card counts what the person approved, sent back, and still owes. */
   it("counts what the approver approved, sent back and still owes", async () => {
-    render("generated-genius-ai", { tasks: [deliverable()], changing: [], workProducts: [sentOut()] });
+    render("example-channel", { tasks: [deliverable()], changing: [], workProducts: [sentOut()] });
     const card = await screen.findByTestId("final-approver");
     expect(within(card).getByText("Local Operator")).toBeInTheDocument();
     await waitFor(() => expect(within(card).getByTestId("stat-approved")).toHaveTextContent("1"));
@@ -66,7 +66,7 @@ describe("BusinessFunctionPage", () => {
 
   /** Part 1: a tool the team could use is one row of the connections block. It does not change what waits on the person. */
   it("lists a recommended tool once, as not connected, with its Connect task, one line without it and the reason behind Why", async () => {
-    render("generated-genius-ai", { tasks: [deliverable()], changing: [], improvements: [improvement()], solution: { startingWork: { asks: [], connections: [youtubeSlot, searchConsoleSlot], begins: [] } } });
+    render("example-channel", { tasks: [deliverable()], changing: [], improvements: [improvement()], solution: { startingWork: { asks: [], connections: [youtubeSlot, searchConsoleSlot], begins: [] } } });
     const block = await screen.findByTestId("function-tools");
     expect(within(block).getByRole("heading", { name: "Connections" })).toBeInTheDocument();
     const row = await within(block).findByTestId("tool-search-console");
@@ -81,7 +81,7 @@ describe("BusinessFunctionPage", () => {
   });
 
   it("names the connected tool and offers no Connect for it", async () => {
-    render("generated-genius-ai", { kindTools: { "video-hosting": { kind: "video-hosting", label: "Video hosting", tools: [{ identity: "youtube", name: "YouTube", logo: null, connected: true, ways: [] }] } } });
+    render("example-channel", { kindTools: { "video-hosting": { kind: "video-hosting", label: "Video hosting", tools: [{ identity: "youtube", name: "YouTube", logo: null, connected: true, ways: [] }] } } });
     const row = await screen.findByTestId("tool-youtube");
     await waitFor(() => expect(within(row).getByTestId("tool-state")).toHaveTextContent("Connected: YouTube"));
     expect(within(row).queryByRole("link", { name: "Connect" })).toBeNull();
@@ -89,7 +89,7 @@ describe("BusinessFunctionPage", () => {
   });
 
   it("says a required tool is not connected when no tool of its kind is", async () => {
-    render("generated-genius-ai");
+    render("example-channel");
     const row = await screen.findByTestId("tool-youtube");
     expect(within(row).getByTestId("tool-state")).toHaveTextContent("Not connected");
     expect(row).toHaveTextContent("The team cannot start without it.");
@@ -100,7 +100,7 @@ describe("BusinessFunctionPage", () => {
   it("gives a raised kind its own row and never prints the same sentence twice", async () => {
     const reason = "A connection to the site lets the Editor publish the approved page.";
     const raised = improvement({ taskId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7fa3", identifier: "MEDA-412", label: "Website and CMS", connectorKind: "website", unlocks: reason, why: `${reason}  `, fallback: "The team goes on without it.", cost: "Each approved page needs one manual publish." });
-    render("generated-genius-ai", { improvements: [raised] });
+    render("example-channel", { improvements: [raised] });
     const row = await screen.findByTestId("tool-raised-website");
     expect(row).toHaveTextContent("Without it: Each approved page needs one manual publish.");
     expect(within(row).getAllByText(reason)).toHaveLength(1);
@@ -110,14 +110,14 @@ describe("BusinessFunctionPage", () => {
 
   it("lists an open question that holds nothing under Ways to do better", async () => {
     const ask = improvement({ kind: "ask", connectorKind: null, label: "Which cars come first?", unlocks: "The order of the first ten videos.", fallback: "" });
-    render("generated-genius-ai", { improvements: [ask, improvement()] });
+    render("example-channel", { improvements: [ask, improvement()] });
     const block = await screen.findByTestId("ways-to-do-better");
     expect(within(block).getAllByRole("link")).toHaveLength(1);
     expect(within(block).getByRole("link", { name: /Which cars come first/ })).toBeInTheDocument();
   });
 
   it("draws no ways to do better when there are none", async () => {
-    render("generated-genius-ai");
+    render("example-channel");
     expect(await screen.findByTestId("final-approver")).toBeInTheDocument();
     expect(screen.queryByTestId("ways-to-do-better")).toBeNull();
   });
@@ -126,7 +126,7 @@ describe("BusinessFunctionPage", () => {
   it("shows only the numbers something read", async () => {
     const [views, watched, engaged] = youtubeReadings();
     const read = { ...views!, reading: { value: 22_140, readAt: "2026-10-28T11:45:00.000Z", source: "browser" as const, verified: true, factCount: 1 } };
-    render("generated-genius-ai", { readings: { [functionIds.shorts]: [read, watched!, engaged!] } });
+    render("example-channel", { readings: { [functionIds.shorts]: [read, watched!, engaged!] } });
     const tiles = await screen.findAllByTestId("kpi-tile");
     expect(tiles).toHaveLength(1);
     expect(within(tiles[0]!).getByText("Video views")).toBeInTheDocument();
@@ -136,16 +136,16 @@ describe("BusinessFunctionPage", () => {
   });
 
   it("draws no tiles for a function whose numbers nothing has read", async () => {
-    render("generated-genius-ai");
-    expect(await screen.findByRole("heading", { name: "Generated Genius AI" })).toBeInTheDocument();
+    render("example-channel");
+    expect(await screen.findByRole("heading", { name: "Example channel" })).toBeInTheDocument();
     expect(await screen.findByTestId("team-learned")).toBeInTheDocument();
     expect(screen.queryByTestId("kpi-tiles")).toBeNull();
   });
 
   /** Task 11: a function with no stages shows no stage block. */
   it("shows no stage block for a function that has no stages", async () => {
-    render("generated-genius-ai");
-    expect(await screen.findByRole("heading", { name: "Generated Genius AI" })).toBeInTheDocument();
+    render("example-channel");
+    expect(await screen.findByRole("heading", { name: "Example channel" })).toBeInTheDocument();
     expect(await screen.findByTestId("team-learned")).toBeInTheDocument();
     expect(screen.queryByText("Pipeline by stage")).toBeNull();
     expect(screen.queryByText("This function has no stages")).toBeNull();
@@ -162,7 +162,7 @@ describe("BusinessFunctionPage", () => {
   /** UX spec section 5.3, and Task 9: what the team learned is on the function page, above its published work. */
   it("shows what the team learned in the left column, and the published work below both columns", async () => {
     const whatWorks = { id: `what-works-${functionIds.shorts}`, name: "What works", content: "A household name carries a video.", lastRefreshedAt: "2026-10-31T07:12:00.000Z" };
-    render("generated-genius-ai", { learned: { [functionIds.shorts]: [whatWorks] } });
+    render("example-channel", { learned: { [functionIds.shorts]: [whatWorks] } });
     const block = await screen.findByTestId("team-learned");
     expect(await within(block).findByText("What works")).toBeInTheDocument();
     const publishedLabel = screen.getByText("Published work");
@@ -172,7 +172,7 @@ describe("BusinessFunctionPage", () => {
   });
 
   it("names what it promises", async () => {
-    render("generated-genius-ai");
+    render("example-channel");
     expect(await screen.findByText("2 slots a day: 08:00, 18:00")).toBeInTheDocument();
   });
 
@@ -180,7 +180,7 @@ describe("BusinessFunctionPage", () => {
   it("counts the work products per type with stages, and links to the Work page", async () => {
     const waiting = workProductItem({ id: workProductIds.second, flags: { waitingOnYou: true, blocked: false, blockedReason: null } });
     const old = sentOut({ id: workProductIds.third, sentOutAt: "2026-01-01T09:00:00.000Z" });
-    render("generated-genius-ai", { workProducts: [sentOut(), workProductItem(), waiting, old, factSheet("019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a04")] });
+    render("example-channel", { workProducts: [sentOut(), workProductItem(), waiting, old, factSheet("019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a04")] });
     const products = await screen.findByTestId("work-products");
     const row = await within(products).findByTestId(`work-products-${typeIds.shortVideo}`);
     expect(row).toHaveTextContent("Short video");
@@ -193,7 +193,7 @@ describe("BusinessFunctionPage", () => {
   });
 
   it("draws no work products box for a function with no type that has stages", async () => {
-    render("generated-genius-ai", { workProducts: [factSheet(workProductIds.second)] });
+    render("example-channel", { workProducts: [factSheet(workProductIds.second)] });
     expect(await screen.findByTestId("final-approver")).toBeInTheDocument();
     await waitFor(() => expect(screen.getByTestId("function-tools")).toBeInTheDocument());
     expect(screen.queryByTestId("work-products")).toBeNull();
@@ -209,8 +209,8 @@ describe("BusinessFunctionPage", () => {
 
   /** The same function and the same short video type. Only `reviewableOutput` takes the block away. */
   it("leaves the deliverables block out for a function that reviews no output", async () => {
-    render("generated-genius-ai", { functions: [withTrait(businessFunction(), "reviewableOutput", false)] });
-    expect(await screen.findByRole("heading", { name: "Generated Genius AI" })).toBeInTheDocument();
+    render("example-channel", { functions: [withTrait(businessFunction(), "reviewableOutput", false)] });
+    expect(await screen.findByRole("heading", { name: "Example channel" })).toBeInTheDocument();
     expect(screen.queryByText("Published work")).toBeNull();
     expect(screen.queryByTestId("sent-out-card")).toBeNull();
   });
@@ -223,15 +223,15 @@ describe("BusinessFunctionPage", () => {
    */
   it("shows today's publish slots and the record since the first slot, for a function that promises clock slots", async () => {
     const channel = businessFunction();
-    const fourADay = businessFunction({ commitment: { ...channel.commitment!, times: ["08:00", "11:00", "14:00", "18:00"] } });
-    render("generated-genius-ai", {
+    const fourADay = businessFunction({ commitment: { ...channel.commitment!, times: ["09:00", "12:00", "15:00", "20:00"] } });
+    render("example-channel", {
       functions: [fourADay],
       slots: {
         [functionIds.shorts]: commitmentSlotDay({
           slots: [
-            commitmentSlot(),
-            commitmentSlot({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f92", slotAt: "2026-10-28T16:00:00.000Z" }),
-            commitmentSlot({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f93", slotAt: "2026-10-28T19:00:00.000Z", status: "filled", taskId: deliverable().id, taskTitle: "Madam C.J. Walker", reason: "" }),
+            commitmentSlot({ slotAt: "2026-10-28T14:00:00.000Z" }),
+            commitmentSlot({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f92", slotAt: "2026-10-28T17:00:00.000Z" }),
+            commitmentSlot({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f93", slotAt: "2026-10-28T20:00:00.000Z", status: "filled", taskId: deliverable().id, taskTitle: "First video", reason: "" }),
           ],
           since: "2026-10-19T13:00:00.000Z",
           totals: { skipped: 25, filled: 12 },
@@ -240,14 +240,14 @@ describe("BusinessFunctionPage", () => {
     });
     const strips = await screen.findAllByTestId("publish-slot");
     expect(strips).toHaveLength(4);
-    expect(strips[0]).toHaveTextContent("08:00");
+    expect(strips[0]).toHaveTextContent("09:00");
     expect(strips[0]).toHaveTextContent("Skipped");
     expect(strips[0]).toHaveTextContent("Nothing approved");
-    expect(strips[1]).toHaveTextContent("11:00");
-    expect(strips[2]).toHaveTextContent("14:00");
+    expect(strips[1]).toHaveTextContent("12:00");
+    expect(strips[2]).toHaveTextContent("15:00");
     expect(strips[2]).toHaveTextContent("Filled");
-    expect(strips[2]).toHaveTextContent("Madam C.J. Walker");
-    expect(strips[3]).toHaveTextContent("18:00");
+    expect(strips[2]).toHaveTextContent("First video");
+    expect(strips[3]).toHaveTextContent("20:00");
     expect(strips[3]).toHaveTextContent("Open");
     expect(screen.getByRole("heading", { name: "Publish slots: Wednesday 28 October, CT" })).toBeInTheDocument();
     expect(screen.getByText("Since 19 October, 25 of 37 slots were skipped.")).toBeInTheDocument();
@@ -262,7 +262,7 @@ describe("BusinessFunctionPage", () => {
 
   /** Decision 4: hundreds, all alike, are one row each. The item's own page is the same page either way. */
   it("lists the published work as rows for a function with hundreds of alike work items", async () => {
-    render("generated-genius-ai", { functions: [withTrait(businessFunction(), "manyInstances", true)], workProducts: [sentOut()] });
+    render("example-channel", { functions: [withTrait(businessFunction(), "manyInstances", true)], workProducts: [sentOut()] });
     const table = await screen.findByTestId("work-table");
     expect(within(table).getByRole("link", { name: /Ford/ })).toHaveAttribute("href", `/c/acme/work/${workProductIds.first}`);
     expect(screen.queryByTestId("sent-out-card")).toBeNull();
@@ -271,7 +271,7 @@ describe("BusinessFunctionPage", () => {
   /** Task 6.3, B10: the last stage holds nothing open. It counts what reached it this week. The others count open work products. */
   it("counts open work products per stage, and the week's sent-out ones on the last stage", async () => {
     const lastWeek = new Date(Date.now() - 9 * 86_400_000).toISOString();
-    render("generated-genius-ai", {
+    render("example-channel", {
       functions: [stagedFunction()],
       workProducts: [
         sentOut(),
@@ -289,7 +289,7 @@ describe("BusinessFunctionPage", () => {
 
   /** Task 6.3, P7: a strip of three stages has three columns. A fixed five-column grid left grey boxes. */
   it("draws one column per stage and no filler", async () => {
-    render("generated-genius-ai", { functions: [stagedFunction()] });
+    render("example-channel", { functions: [stagedFunction()] });
     const strip = await screen.findByTestId("pipeline-stages");
     expect(within(strip).getAllByTestId("pipeline-stage")).toHaveLength(3);
     expect(strip.children).toHaveLength(3);
@@ -298,7 +298,7 @@ describe("BusinessFunctionPage", () => {
 
   /** The case screens are gone. The function page is the way to the stage settings. */
   it("links the stages to their settings", async () => {
-    render("generated-genius-ai", { functions: [stagedFunction()] });
+    render("example-channel", { functions: [stagedFunction()] });
     expect(await screen.findByRole("link", { name: "Change the stages" })).toHaveAttribute("href", `/c/acme/pipelines/${pipelineId}/settings`);
   });
 
@@ -309,38 +309,38 @@ describe("BusinessFunctionPage", () => {
     [120, "1 every 2 hours"],
   ])("names a rate over %i minutes as %s", async (periodMinutes, line) => {
     const fn = businessFunction();
-    render("generated-genius-ai", { functions: [businessFunction({ commitment: { ...fn.commitment!, kind: "rate", times: [], count: 1, periodMinutes } })] });
+    render("example-channel", { functions: [businessFunction({ commitment: { ...fn.commitment!, kind: "rate", times: [], count: 1, periodMinutes } })] });
     expect(await screen.findByText(line)).toBeInTheDocument();
   });
 
   /** Task 6.3, P13: the breadcrumb names the team, then the function. */
   it("names the team, then the function, in the breadcrumb", async () => {
-    render("generated-genius-ai");
+    render("example-channel");
     const crumbs = await screen.findByRole("navigation", { name: "Breadcrumb" });
     expect(await within(crumbs).findByRole("link", { name: "Video Production" })).toHaveAttribute("href", "/c/acme/teams/video-production");
-    expect(crumbs).toHaveTextContent(/^Video Production\s*Generated Genius AI$/);
+    expect(crumbs).toHaveTextContent(/^Video Production\s*Example channel$/);
   });
 
   /** A team named after its one function names it once. */
   it("names a function once when its team has the same name", async () => {
-    render("generated-genius-ai", { teams: [team({ name: "Generated Genius AI" })] });
+    render("example-channel", { teams: [team({ name: "Example channel" })] });
     const crumbs = await screen.findByRole("navigation", { name: "Breadcrumb" });
-    expect(await within(crumbs).findAllByText("Generated Genius AI")).toHaveLength(1);
+    expect(await within(crumbs).findAllByText("Example channel")).toHaveLength(1);
   });
 
   /** Task 6.4, B11: a connection the person skipped is no platform. The list says it was skipped, and when. */
   it("shows no platform chip and says when for a connection the person skipped", async () => {
     const slot = solution().startingWork.connections[0]!;
     const skipped = workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f36", identifier: "MEDA-392", title: connectionWorkTitle(slot), setupSlotKey: slot.key, status: "done", completedAt: "2026-10-28T09:00:00.000Z", resolution: "Skipped." });
-    render("generated-genius-ai", { tasks: [deliverable(), skipped], workProducts: [sentOut()] });
-    expect(await screen.findByRole("heading", { name: "Generated Genius AI" })).toBeInTheDocument();
+    render("example-channel", { tasks: [deliverable(), skipped], workProducts: [sentOut()] });
+    expect(await screen.findByRole("heading", { name: "Example channel" })).toBeInTheDocument();
     expect(await screen.findByText("Not connected. You skipped it on Oct 28, 2026.")).toBeInTheDocument();
     expect(await screen.findByTestId("sent-out-card")).toBeInTheDocument();
     expect(screen.queryByTestId("platform-chip")).toBeNull();
   });
 
   it("keeps the platform chip for a connection the person did not skip", async () => {
-    render("generated-genius-ai", { workProducts: [sentOut()] });
+    render("example-channel", { workProducts: [sentOut()] });
     // One on the header, one on the published card.
     await waitFor(() => expect(screen.getAllByTestId("platform-chip")).toHaveLength(2));
     const chips = screen.getAllByTestId("platform-chip");
@@ -348,7 +348,7 @@ describe("BusinessFunctionPage", () => {
   });
   /** Task 1.7: one line per rule with its badge, and a link to the block on the team page. */
   it("lists the rules here, each with its badge, and links to the team's rules", async () => {
-    render("generated-genius-ai", {
+    render("example-channel", {
       rules: [
         rule(),
         rule({ id: ruleIds.guardrail, businessFunctionId: null, source: "guardrail", act: "spend", text: "Ask me before you spend money or start a paid plan." }),
@@ -365,28 +365,28 @@ describe("BusinessFunctionPage", () => {
   });
 
   it("says when no rule applies here", async () => {
-    render("generated-genius-ai");
+    render("example-channel");
     expect(await within(await screen.findByTestId("rules-here")).findByText("No rule applies here yet.")).toBeInTheDocument();
   });
 
   /** The delete plan of 2026-11-02, Task 7: the delete sits at the foot, and after it the page goes to the team. */
   it("deletes the function from the foot of the page and goes to its team", async () => {
     const fnPath = api(`/companies/${ids.company}/business-functions/${functionIds.shorts}`);
-    const preview = { name: "Generated Genius AI", agents: 1, openTasks: 0, closedTasks: 2, routines: 0, measures: 0, rules: 0, documents: 0, memoryDocuments: 0, toolsToOrganization: [] };
+    const preview = { name: "Example channel", agents: 1, openTasks: 0, closedTasks: 2, routines: 0, measures: 0, rules: 0, documents: 0, memoryDocuments: 0, toolsToOrganization: [] };
     const calls = mockFetch([
       ...routes(),
       { path: api(`/companies/${ids.company}/pipelines/${pipelineId}`), body: pipeline() },
       { path: `${fnPath}/removal`, body: preview },
       { method: "DELETE", path: fnPath },
     ]);
-    renderWithProviders(<BusinessFunctionPage functionSlug="generated-genius-ai" />, { company: company() });
+    renderWithProviders(<BusinessFunctionPage functionSlug="example-channel" />, { company: company() });
     const section = await screen.findByTestId("delete-section");
     expect(section.parentElement?.lastElementChild).toBe(section);
     await userEvent.click(within(section).getByRole("button", { name: "Delete this function" }));
     expect(await screen.findByText("The function has no memory documents.")).toBeInTheDocument();
     expect(screen.getByText("2 closed tasks and the run history stay.")).toBeInTheDocument();
-    await userEvent.type(screen.getByLabelText("Type Generated Genius AI to confirm"), "Generated Genius AI");
-    await userEvent.click(screen.getByRole("button", { name: "Delete Generated Genius AI" }));
+    await userEvent.type(screen.getByLabelText("Type Example channel to confirm"), "Example channel");
+    await userEvent.click(screen.getByRole("button", { name: "Delete Example channel" }));
     await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith("/c/acme/teams/video-production"));
     expect(calls.filter((call) => call.method === "DELETE").map((call) => call.url)).toEqual([fnPath]);
   });
@@ -409,14 +409,14 @@ describe("BusinessFunctionPage", () => {
         },
       },
     ]);
-    renderWithProviders(<BusinessFunctionPage functionSlug="generated-genius-ai" />, { company: company() });
+    renderWithProviders(<BusinessFunctionPage functionSlug="example-channel" />, { company: company() });
     const list = await screen.findByTestId("experiments");
     expect(within(list).getByText("Does a question in the title bring more clicks?")).toBeInTheDocument();
   });
 
   it("draws no test list for a function that does not test", async () => {
-    render("generated-genius-ai");
-    await screen.findByRole("heading", { name: "Generated Genius AI" });
+    render("example-channel");
+    await screen.findByRole("heading", { name: "Example channel" });
     expect(screen.queryByTestId("experiments")).toBeNull();
   });
 });

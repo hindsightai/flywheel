@@ -63,7 +63,7 @@ const definition: SolutionInput = {
     { key: "declined", name: "Declined", ownerRole: "recruiter", description: "Told no, with the reason on the record.", next: [] },
   ],
   /** Two days from an application to an answer. No cap: hundreds of applications run at once. */
-  promises: { kind: "response_window", withinMinutes: 2880, timezone: "America/Chicago", wipCap: null },
+  promises: { kind: "response_window", withinMinutes: 2880, wipCap: null },
   /**
    * Three numbers, and they come from two places.
    *
@@ -221,7 +221,6 @@ const definition: SolutionInput = {
       key: "read-new-applications",
       name: "Read new applications",
       cron: "0 7,13 * * 1-5",
-      timezone: "America/Chicago",
       ownerRole: "screener",
       instruction: "Read the applications that arrived since your last run. File one piece of work per application. Say how many you filed and how many you had already filed.",
     },
@@ -229,7 +228,6 @@ const definition: SolutionInput = {
       key: "screening-run",
       name: "Screening run",
       cron: "30 8 * * 1-5",
-      timezone: "America/Chicago",
       ownerRole: "screener",
       instruction: "Screen every application nobody has screened yet, oldest first, against the bar for its role. Say which ones you marked unclear and why.",
     },
@@ -237,7 +235,6 @@ const definition: SolutionInput = {
       key: "scheduling-run",
       name: "Scheduling run",
       cron: "0 10 * * 1-5",
-      timezone: "America/Chicago",
       ownerRole: "coordinator",
       instruction: "Offer times to every applicant the Recruiter passed, and book the ones who have picked one. Name the applicants who have held an offer for more than three days.",
     },
@@ -245,7 +242,6 @@ const definition: SolutionInput = {
       key: "calendar-reading",
       name: "Calendar reading",
       cron: "0 7 * * 1-5",
-      timezone: "America/Chicago",
       ownerRole: "coordinator",
       instruction: "Read how many interviews are on the calendar and record it with record_reading. Name the interviews in the next two days and whether the panel has confirmed each one.",
       /** The one number a connector serves. The other two are counts the server takes from our own rows. */
@@ -255,7 +251,6 @@ const definition: SolutionInput = {
       key: "weekly-bar-review",
       name: "Weekly bar review",
       cron: "0 15 * * 5",
-      timezone: "America/Chicago",
       ownerRole: "recruiter",
       instruction: "Read the week's screenings and the three numbers. Name the bar points that were read wrongly twice, and rewrite them. Say how many applicants we answered inside two days.",
     },

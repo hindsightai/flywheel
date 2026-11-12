@@ -18,7 +18,7 @@ beforeEach(async () => {
 });
 afterAll(() => ctx.close());
 
-const pick = () => ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "GG", variables: {} }, { kind: "user", id: ctx.operator.id });
+const pick = () => ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "Example channel", variables: {} }, { kind: "user", id: ctx.operator.id });
 
 describe("the function a task works for", () => {
   /** Part 3, Task 3.5: a task's function is its own `businessFunctionId`. */

@@ -131,7 +131,7 @@ describe("planSections and planSummary", () => {
 describe("The plan on the business function page", () => {
   const renderPage = (routes: MockRoute[]) => {
     mockFetch(withTeam(routes));
-    renderWithProviders(<BusinessFunctionPage functionSlug="generated-genius-ai" />, { company: company() });
+    renderWithProviders(<BusinessFunctionPage functionSlug="example-channel" />, { company: company() });
   };
 
   it("says the team lead is writing the plan before the first revision", async () => {
@@ -145,12 +145,12 @@ describe("The plan on the business function page", () => {
     // Task 11: a tile shows only a number something read. So the page needs one reading to draw a tile.
     const read = kpiReading({ reading: { value: 22_140, readAt: "2026-10-28T11:45:00.000Z", source: "browser", verified: true, factCount: 1 } });
     mockFetch(withTeam(planRoutes().routes, { readings: { [functionIds.shorts]: [read] } }));
-    renderWithProviders(<BusinessFunctionPage functionSlug="generated-genius-ai" />, { company: company() });
+    renderWithProviders(<BusinessFunctionPage functionSlug="example-channel" />, { company: company() });
     const block = await screen.findByTestId("plan-block");
     expect(await within(block).findByTestId("plan-summary")).toHaveTextContent("Grow the channel to 100,000 views a day.");
     expect(within(block).getByTestId("plan-state")).toHaveTextContent("Accepted on Oct 23, 2026.");
     await waitFor(() => expect(within(block).getByTestId("plan-last-revision")).toHaveTextContent(/^Last change Oct 23, 2026.*, by Casey Morgan\. Reason: Answer the hook by 8 seconds\.$/));
-    expect(within(block).getByRole("link", { name: "Read the plan" })).toHaveAttribute("href", "/c/acme/f/generated-genius-ai/plan");
+    expect(within(block).getByRole("link", { name: "Read the plan" })).toHaveAttribute("href", "/c/acme/f/example-channel/plan");
     // The guide of 2026-11-02: the reason sits in its own box, and the revision number marks the plan.
     expect(within(block).getByTestId("plan-why")).toHaveTextContent("Why the plan changed");
     expect(within(block).getByTestId("plan-why")).toHaveTextContent("Answer the hook by 8 seconds.");
@@ -174,7 +174,7 @@ describe("The plan on the business function page", () => {
     expect(state).toHaveTextContent("Changed 1 time since you accepted it on Oct 23, 2026.");
     // The team works to a plan the person has not read, so the line is a warning with the way to the changes.
     expect(state).toHaveAttribute("data-state", "changed");
-    expect(within(state).getByRole("link", { name: "See what changed" })).toHaveAttribute("href", "/c/acme/f/generated-genius-ai/plan?changes=accepted");
+    expect(within(state).getByRole("link", { name: "See what changed" })).toHaveAttribute("href", "/c/acme/f/example-channel/plan?changes=accepted");
   });
 
   it("shows the first sentence of the reason on the block, and the whole reason in the history", async () => {
@@ -191,9 +191,9 @@ describe("The plan on the business function page", () => {
 describe("PlanPage", () => {
   const renderPlan = (options: Parameters<typeof planRoutes>[0] & { lead?: boolean } = {}) => {
     const { routes } = planRoutes(options);
-    const sent: MockRoute = { method: "POST", path: api(`/companies/${ids.company}/tasks`), status: 201, body: task({ identifier: "VID-12", title: "Change the plan of Generated Genius AI" }) };
+    const sent: MockRoute = { method: "POST", path: api(`/companies/${ids.company}/tasks`), status: 201, body: task({ identifier: "VID-12", title: "Change the plan of Example channel" }) };
     const calls = mockFetch(withTeam([sent, ...routes], options.lead ? { teams: [team({ leadAgentId: ids.cmo, leadAgentName: "Casey Morgan" })] } : {}));
-    renderWithProviders(<PlanPage functionSlug="generated-genius-ai" />, { company: company() });
+    renderWithProviders(<PlanPage functionSlug="example-channel" />, { company: company() });
     return calls;
   };
   const historyRow = async (n: number) => (await within(await screen.findByTestId("plan-history")).findByText(`Revision ${n}`)).closest("li") as HTMLElement;
@@ -221,7 +221,7 @@ describe("PlanPage", () => {
     expect(sections[2]).toHaveTextContent("Process 3.");
     expect(sections[3]).toHaveTextContent("Nothing here yet.");
     expect(screen.getByTestId("plan-state")).toHaveTextContent("Accepted on Oct 23, 2026.");
-    expect(screen.getByRole("heading", { name: "The plan of Generated Genius AI" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "The plan of Example channel" })).toBeInTheDocument();
   });
 
   it("names the fixed headings a plan has not written yet", async () => {
@@ -281,7 +281,7 @@ describe("PlanPage", () => {
     fireEvent.click(send);
     await waitFor(() =>
       expect(calls.find((call) => call.method === "POST" && call.url === api(`/companies/${ids.company}/tasks`))?.body).toEqual({
-        title: "Change the plan of Generated Genius AI",
+        title: "Change the plan of Example channel",
         description: "Publish the articles on the live site, not on docs.vectorize.io.",
         assignee: { kind: "agent", id: ids.cmo },
         businessFunctionId: functionIds.shorts,
@@ -306,7 +306,7 @@ describe("PlanPage", () => {
 
   it("says the lead is writing the plan when there is none", async () => {
     mockFetch(withTeam([{ path: api("/me"), body: me() }]));
-    renderWithProviders(<PlanPage functionSlug="generated-genius-ai" />, { company: company() });
+    renderWithProviders(<PlanPage functionSlug="example-channel" />, { company: company() });
     expect(await screen.findByText("The team lead is writing the plan.")).toBeInTheDocument();
     expect(screen.queryByTestId("plan-history")).toBeNull();
   });
@@ -390,7 +390,7 @@ describe("The plan on the team pages", () => {
     mockFetch(withTeam(planRoutes().routes));
     renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
     const heading = await screen.findByTestId("function-heading");
-    expect(await within(heading).findByRole("link", { name: "Read the plan" })).toHaveAttribute("href", "/c/acme/f/generated-genius-ai/plan");
+    expect(await within(heading).findByRole("link", { name: "Read the plan" })).toHaveAttribute("href", "/c/acme/f/example-channel/plan");
     expect(screen.queryByText("Grow the channel to 100,000 views a day. Measured by the views of the last 7 days.")).toBeNull();
   });
 
@@ -405,7 +405,7 @@ describe("The plan on the team pages", () => {
   it("opens the task on the plan from the function page while the plan request waits", async () => {
     const waiting = { request: planRequest({ status: "pending" }), acceptedAt: null, acceptedRevisionNumber: null };
     mockFetch(withTeam(planRoutes({ plan: waiting }).routes));
-    renderWithProviders(<BusinessFunctionPage functionSlug="generated-genius-ai" />, { company: company() });
+    renderWithProviders(<BusinessFunctionPage functionSlug="example-channel" />, { company: company() });
     const block = await screen.findByTestId("plan-block");
     await waitFor(() => expect(within(block).getByRole("link", { name: "Read the plan" })).toHaveAttribute("href", `/c/acme/tasks/ACME-1?document=${planId}`));
     expect(within(block).getByRole("link", { name: "Open the request" })).toHaveAttribute("href", `/c/acme/tasks/ACME-1?document=${planId}`);
@@ -416,7 +416,7 @@ describe("The plan on the team pages", () => {
     renderWithProviders(<TeamSettings teamSlug="video-production" section="plans" />, { company: company() });
     const block = await screen.findByTestId("team-plans");
     expect(within(block).getByText("The plan")).toBeInTheDocument();
-    expect(await within(block).findByRole("link", { name: "Read the plan" })).toHaveAttribute("href", "/c/acme/f/generated-genius-ai/plan");
+    expect(await within(block).findByRole("link", { name: "Read the plan" })).toHaveAttribute("href", "/c/acme/f/example-channel/plan");
     expect(within(block).queryByTestId("plan-section")).toBeNull();
     expect(within(block).queryByTestId("plan-history")).toBeNull();
     expect(screen.queryByText("Mission")).toBeNull();

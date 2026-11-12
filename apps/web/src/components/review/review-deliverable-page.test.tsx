@@ -154,7 +154,7 @@ describe("ReviewDeliverablePage", () => {
 
   it("says what it is, what changed, which slot it takes and the numbers it moves", async () => {
     render();
-    expect(await screen.findByText("Short video, made by the Generated Genius AI function.")).toBeInTheDocument();
+    expect(await screen.findByText("Short video, made by the Example channel function.")).toBeInTheDocument();
     expect(screen.getByText("Nobody has signed it off yet.")).toBeInTheDocument();
     expect(await screen.findByText("Local Operator wrote: The closing line names 1913 on screen.")).toBeInTheDocument();
     expect(screen.getByText("2 slots a day: 08:00, 18:00")).toBeInTheDocument();
@@ -342,7 +342,7 @@ describe("ReviewDeliverablePage", () => {
   /** Friction item 6: "It promises nothing yet." and "The function reports no number yet." say nothing to the person. */
   it("leaves out the slot and number lines when the function promises nothing and reports no number", async () => {
     render({ functions: [businessFunction({ commitment: null })], solution: { reports: [] } });
-    expect(await screen.findByText("Short video, made by the Generated Genius AI function.")).toBeInTheDocument();
+    expect(await screen.findByText("Short video, made by the Example channel function.")).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByText("Which slot it takes")).toBeNull());
     expect(screen.queryByText("The numbers it moves")).toBeNull();
     expect(screen.queryByText(/promises nothing/)).toBeNull();

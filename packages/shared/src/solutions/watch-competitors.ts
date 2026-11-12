@@ -58,7 +58,7 @@ const definition: SolutionInput = {
     { key: "published", name: "Published", ownerRole: "writer", description: "Out to the people who sell, and in the card record.", next: [] },
   ],
   /** One card refreshed a week, and no more than three rewrites waiting. */
-  promises: { kind: "rate", count: 1, periodMinutes: 10_080, timezone: "America/Chicago", wipCap: 3 },
+  promises: { kind: "rate", count: 1, periodMinutes: 10_080, wipCap: 3 },
   /**
    * One number, counted from our own rows: the cards it published. The work has no business outcome the
    * product can read, so the count of published cards is the number. `COUNTS` in `apps/server/src/repos/facts.ts`
@@ -215,7 +215,6 @@ const definition: SolutionInput = {
       key: "watch-the-competitors",
       name: "Watch the competitors",
       cron: "0 6 * * 1,4",
-      timezone: "America/Chicago",
       ownerRole: "watcher",
       instruction: "Read what a seller may claim first. For each competitor with a card, read its documentation, changelog and release notes for what changed since the card's last check. For each change, create one work product for the competitor's card with create_work_product, with the page and the date you read it. Say which competitors changed nothing.",
     },
@@ -223,7 +222,6 @@ const definition: SolutionInput = {
       key: "weekly-order",
       name: "Weekly order",
       cron: "0 9 * * 1",
-      timezone: "America/Chicago",
       ownerRole: "analyst",
       instruction: "Order this week's rewrites. Post the order and say which changes you decided need no card.",
     },
@@ -231,7 +229,6 @@ const definition: SolutionInput = {
       key: "stale-card-sweep",
       name: "Stale card sweep",
       cron: "0 9 1 * *",
-      timezone: "America/Chicago",
       ownerRole: "analyst",
       instruction: "Name every card nobody has checked for 90 days. File a rewrite for the competitors that have changed since.",
     },
@@ -239,7 +236,6 @@ const definition: SolutionInput = {
       key: "weekly-review",
       name: "Weekly review",
       cron: "0 15 * * 5",
-      timezone: "America/Chicago",
       ownerRole: "analyst",
       instruction: "Take the counts from your prompt. Do not count by hand, and write no count into a document. Say what the week shows and what the team changes next.",
     },
