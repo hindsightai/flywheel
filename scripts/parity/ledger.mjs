@@ -53,7 +53,8 @@ export function sectionOf(lines, heading) {
   return found ? { ...found, end: lines.length } : null;
 }
 
-function parseLines(hint) {
+/** Parses "a-b" or "a" into a 0-based [a, b]. Returns null when the text is not a range. */
+export function parseLines(hint) {
   const m = String(hint ?? "").match(/^(\d+)(?:-(\d+))?$/);
   if (!m) return null;
   const a = Number(m[1]);
@@ -79,19 +80,16 @@ function findRange(lines, hash, from, to, maxLen, hint) {
   return null;
 }
 
-function checkSource(row, snapshotDir, manifestPaths, errors) {
-  const where = `row ${row.id}`;
-  if (!row.source) return errors.push(`${where}: has no source`);
-  if (!manifestPaths.has(row.source)) return errors.push(`${where}: source ${row.source} is not in manifest.json`);
-  const file = join(snapshotDir, row.source);
-  if (!existsSync(file)) return errors.push(`${where}: source ${row.source} is in manifest.json but not on disk`);
-  if (!row.hash) return errors.push(`${where}: has no hash`);
-  const lines = readFileSync(file, "utf8").split("\n");
+/**
+ * Finds the range of a row in the lines of its source, by hash, with `lines` as a hint.
+ * Returns { range: [a, b] (0-based) or null, textLines, shortSection, missingHeading }.
+ */
+export function locateRow(lines, row) {
   let from = 0;
   let to = lines.length;
   if (row.heading) {
     const s = sectionOf(lines, row.heading);
-    if (!s) return errors.push(`${where}: heading "${row.heading}" is not a heading in ${row.source}`);
+    if (!s) return { range: null, missingHeading: true };
     from = s.start;
     to = s.end;
   }
@@ -100,6 +98,19 @@ function checkSource(row, snapshotDir, manifestPaths, errors) {
   const textLines = lines.slice(bodyStart, to).filter((l) => l.trim() !== "").length;
   const shortSection = textLines <= MAX_RANGE_LINES;
   const range = findRange(lines, row.hash, from, to, shortSection ? to - from : MAX_RANGE_LINES, row.lines);
+  return { range, textLines, shortSection, missingHeading: false };
+}
+
+function checkSource(row, snapshotDir, manifestPaths, errors) {
+  const where = `row ${row.id}`;
+  if (!row.source) return errors.push(`${where}: has no source`);
+  if (!manifestPaths.has(row.source)) return errors.push(`${where}: source ${row.source} is not in manifest.json`);
+  const file = join(snapshotDir, row.source);
+  if (!existsSync(file)) return errors.push(`${where}: source ${row.source} is in manifest.json but not on disk`);
+  if (!row.hash) return errors.push(`${where}: has no hash`);
+  const lines = readFileSync(file, "utf8").split("\n");
+  const { range, textLines, shortSection, missingHeading } = locateRow(lines, row);
+  if (missingHeading) return errors.push(`${where}: heading "${row.heading}" is not a heading in ${row.source}`);
   if (!range) {
     const scope = row.heading ? `the section "${row.heading}" of ${row.source}` : row.source;
     return errors.push(`${where}: no text in ${scope} has the hash ${String(row.hash).slice(0, 12)}`);

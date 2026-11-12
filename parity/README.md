@@ -80,13 +80,46 @@ In CI the snapshot is absent. Then `parity:test` skips the source and hash check
 
 To get the hash of a range, run `node scripts/parity/ledger.mjs hash <source> <a-b>`.
 
+## Coverage
+
+`pnpm parity:coverage` reads the snapshot of the media network only. That is the organization with the prefix `MEDA`.
+The scope is the instructions of its agents, `text/skills/` without `orgs/`, `text/tools/`, `text/host/`,
+`text/starter/` and `api/*.MEDA.json`. The script applies three rules.
+
+1. **Text files.** A row or an `uncited.yaml` entry covers each line that holds text. A row covers the lines that its
+   hash finds. The hash also covers the same lines in every other file of the scope, so one row covers each copy.
+2. **Code files.** Each entry point needs a row of kind `tool` whose `source` is the file. An entry point is an
+   argparse subcommand, a `__main__` block, a `.command()` call, a file in `bin/`, a `#!` file, or a `package.json`
+   `bin` or `scripts` entry. When a file has more than one, the row's `id`, `heading` or `note` names it. A
+   module-level constant that a README of the tool names is a threshold. It needs a row with its value in `numbers`.
+   The script counts no other code lines.
+3. **API files.** The unit is a key path, with array indexes removed. A row or an `uncited.yaml` entry covers it when
+   its range holds a line with that key. In `api/documents.MEDA.json` the unit is the document key without its topic
+   or revision suffix. A row of that file names the unit in its `id` or `note`.
+
+An `uncited.yaml` entry:
+
+```yaml
+- source: text/skills/script-craft/SKILL.md
+  lines: 1-3
+  reason: front-matter   # heading | blank | front-matter | issue-number | secret-name | identity
+```
+
+An entry spans 5 lines or fewer. The script checks that its reason fits each line. A `heading` line starts with `#`.
+A `blank` line is empty. A `front-matter` line is in the leading `---` block. A `secret-name` line holds `<secret>`.
+An `issue-number` line holds an identifier such as `MEDA-123`. The reason `identity` is valid only in `api/` files.
+
+The script prints the gaps of each file, up to 20, and the count of the rest. It exits 1 on any gap or bad entry.
+`--ledger` and `--uncited` can each be given more than once. `--snapshot` sets the snapshot folder. `--json` prints
+the result as JSON. Without the snapshot, the script prints a note and exits 0.
+
 ## The commands
 
 | Command | What it does |
 |---|---|
 | `pnpm parity:snapshot` | Pulls the live setup into the local snapshot. |
 | `pnpm parity:test` | Validates the ledger and runs the check of each `shipped` row. |
-| `pnpm parity:coverage` | Fails on a line of the media network that no row and no `uncited.yaml` entry covers. Task A3 builds it. |
+| `pnpm parity:coverage` | Fails on a line, key path, entry point or threshold of the media network that no row and no `uncited.yaml` entry covers. |
 | `pnpm parity:drift` | Takes a new snapshot and fails on a live change that no row cites. Task A4 builds it. |
 
 ## Before you report a part of the plan done

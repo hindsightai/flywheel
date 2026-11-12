@@ -27,7 +27,7 @@
     "lint:words": "node scripts/check-words.mjs",
     "parity:snapshot": "node scripts/parity/snapshot.mjs",
     "parity:test": "node scripts/parity/ledger.mjs",
-    "parity:coverage": "node -e \"console.error('parity:coverage is not built yet (Task A3)'); process.exit(1)\"",
+    "parity:coverage": "node scripts/parity/coverage.mjs",
     "parity:drift": "node -e \"console.error('parity:drift is not built yet (Task A4)'); process.exit(1)\"",
     "test": "pnpm -r --if-present test",
     "test:scripts": "node --test \"scripts/**/*.test.mjs\" \"docker/**/*.test.mjs\"",
