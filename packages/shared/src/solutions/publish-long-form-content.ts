@@ -13,7 +13,7 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * Two layers, and only the first is here. The solution ships the template; the organization adds its own
  * overrides and the override wins. So the buyers, the topics, the site and the house style are not in this file.
  */
-/** The three skills every role gets. All three are in the general catalog. This entry ships no skill of its own. */
+/** The four skills every role gets. All four are in the general catalog. The entry ships one skill of its own, writing-an-article. */
 const SHARED_SKILLS = ["operating-principles", "working-a-deliverable", "memory-protocol", "learning-from-results"] as const;
 
 /** The two only the lead gets. The lead is the only role that gives work out and records the numbers. */
@@ -117,7 +117,7 @@ const definition: SolutionInput = {
         measure: "Long-form pieces published",
         delivers: "Two articles a month, each from an outline the lead approved.",
         ownerRole: "writer",
-        how: "Answer the buyer question in the first paragraph. Follow the outline and the style guide. Put the search term in the title and in one heading.",
+        how: "Write the article with the writing-an-article skill, in the voice of the style guide and its examples. Follow the outline. Put the search term in the title and in one heading.",
         often: "Two articles a month.",
       },
       {
@@ -141,7 +141,7 @@ const definition: SolutionInput = {
         role: "writer",
         reason: "Writes the articles, so the cadence holds.",
         charter:
-          "You are the Staff writer of the {{team_name}} team. You write each article against the approved outline and the style guide. Answer the buyer question in the first paragraph. Then give the reader each step and each fact the topic needs. Follow the style guide on claims and sources. Put the search term in the title and in one heading. Do not change the outline. When a part cannot be written as approved, name the part and the reason. Hand it back to the lead.",
+          "You are the Staff writer of the {{team_name}} team. You write each article against the approved outline and the style guide, with the writing-an-article skill. Write in the voice of the style guide and of the pieces it names. Open with a hook. Answer the buyer question by the end of the opening. Follow the style guide on claims and sources. Put the search term in the title and in one heading. Do not change the outline. When a part cannot be written as approved, name the part and the reason. Hand it back to the lead.",
       },
       {
         role: "video-producer",
@@ -189,10 +189,14 @@ const definition: SolutionInput = {
         "You pick the next piece. File one Long-form piece task for it.",
         "Put \"article\" or \"video\" in the format field, and the topic in the topic field.",
         "Write the outline at Outline before anybody writes or builds.",
+        "For an article, plan in the outline the hook, each short story and each call to action.",
+        "The writing-an-article skill says how.",
         "The Staff writer writes an article at Draft. The Video producer builds a video at Video cut.",
         "",
         "You read every article and watch every video before it goes out.",
         "Check the piece against the outline and the style guide.",
+        "Score an article with the writing-an-article skill.",
+        "Send back an article that does not sound like the examples in the style guide.",
         "Send back a piece that does not answer its buyer question in the first paragraph or the first minute.",
         "After the person approves the piece, publish it and add it to the publish record.",
         "When the organization connects no tool for the site, hand over the finished piece with hand_over.",
@@ -232,7 +236,7 @@ const definition: SolutionInput = {
       toolsDenied: DENIED_TO_WORKERS,
     },
   ],
-  /** Nine lines, one per skill. A slug named twice would install the same skill twice. */
+  /** Ten lines, one per skill. A slug named twice would install the same skill twice. */
   skills: [
     // Part 9, Task 9.2: the lead writes the plan from the answers and proposes rules.
     { slug: "writing-a-plan", roles: ["content-lead"] },
@@ -242,6 +246,9 @@ const definition: SolutionInput = {
     { slug: "hosted-browser", roles: ["content-lead"] },
     // The lead signs off every piece, so it needs the review method.
     { slug: "review-protocol", roles: ["content-lead"] },
+    // The lead plans the hook, the stories and the calls to action in the outline and scores the article with it.
+    // The Staff writer writes the article with it.
+    { slug: "writing-an-article", roles: ["content-lead", "writer"] },
   ],
   routines: [
     {
@@ -292,7 +299,40 @@ const definition: SolutionInput = {
       title: "Style guide",
       writtenByRoles: ["content-lead"],
       writtenByThePerson: true,
-      template: ["# Style guide", "", "## Who reads and watches", "", "## How we sound", "", "## Article shape", "", "## Video shape", "", "## Words we do not use", "", "## Claims and sources", ""].join("\n"),
+      template: [
+        "# Style guide",
+        "",
+        "The Content lead fills this in from the site's own published pieces and product pages. Every rule here comes from what the site already publishes.",
+        "",
+        "## Who reads and watches",
+        "",
+        "## Voice",
+        "",
+        "Three or four voice traits. Under each one, two lines from our published pieces that show it, and two kinds of line to avoid.",
+        "",
+        "## Tone by format",
+        "",
+        "The tone of articles and of explainer videos. Name the narrator and whether they speak in the first person.",
+        "",
+        "## Key messages",
+        "",
+        "## Calls to action",
+        "",
+        "The target of each call to action in an article, in the order the reader meets them.",
+        "",
+        "## Examples from our published pieces",
+        "",
+        "Three passages from our published pieces, each with its address and why it works.",
+        "",
+        "## Article shape",
+        "",
+        "## Video shape",
+        "",
+        "## Words we do not use",
+        "",
+        "## Claims and sources",
+        "",
+      ].join("\n"),
     },
     {
       key: "publish-record",

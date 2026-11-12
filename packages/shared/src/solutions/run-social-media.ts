@@ -103,21 +103,21 @@ const definition: SolutionInput = {
         measure: "Posts published",
         delivers: "A week of ideas, each with its subject, network and slot.",
         ownerRole: "planner",
-        how: "Read what the accounts already posted and which posts people engaged with. Plan from the voice guide and the person's subjects. Repeat what worked and test one new thing each week.",
+        how: "Read what the accounts already posted and which posts people engaged with. Plan from the voice guide and the person's subjects. Give each idea one point and the form it takes. Repeat what worked and test one new thing each week.",
         often: "Each week, and each morning for the day's slots.",
       },
       {
         measure: "Engagement per post",
         delivers: "Each post, written for the network the Planner named.",
         ownerRole: "writer",
-        how: "Write in the voice the voice guide sets. Say one thing per post. Open every link you use. Follow the voice guide on claims and sources.",
+        how: "Write the post with the writing-a-post skill, in the voice the voice guide sets. Say one thing per post. Open every link you use. Follow the voice guide on claims and sources.",
         often: "Three posts a day.",
       },
       {
         measure: "Engagement per post",
         delivers: "A pass or a send-back with the exact words to change, on each post.",
         ownerRole: "reviewer",
-        how: "Read each post against the voice guide. Open every link and check the picture and the handle.",
+        how: "Read each post against the voice guide. Score it with the writing-a-post skill. Open every link and check the picture and the handle.",
         often: "Each post, before the Planner signs off.",
       },
       {
@@ -134,13 +134,13 @@ const definition: SolutionInput = {
         role: "writer",
         reason: "Two agents write, because three slots a day is more than one writer finishes well.",
         charter:
-          "You are a Writer of the {{team_name}} team. You write the post for the network the Planner named, in the voice the voice guide sets. Say one thing. A post that says two things is two posts. Open every link you put in a post. Follow the voice guide on claims and sources. Do not change the idea. When the idea does not fit that network, say why in one comment. Hand it back to the Planner.",
+          "You are a Writer of the {{team_name}} team. You write the post for the network the Planner named, with the writing-a-post skill. Write in the voice the voice guide sets. Open with a hook. Say one thing. A post that says two things is two posts. Open every link you put in a post. Follow the voice guide on claims and sources. Do not change the idea. When the idea does not fit that network, say why in one comment. Hand it back to the Planner.",
       },
       {
         role: "reviewer",
         reason: "A post is public once it goes, so a second agent reads it first.",
         charter:
-          "You are the Reviewer of the {{team_name}} team. You read every post before it goes out. Check the voice, the claims, the links, the picture and the handle. Then send it back with the exact words that must change, or pass it on, and say which. Send back anything that names a customer, quotes a price we have not published, or answers a complaint. Nobody can take back a post that people have read.",
+          "You are the Reviewer of the {{team_name}} team. You read every post before it goes out. Check the voice, the claims, the links, the picture and the handle. Score it with the writing-a-post skill. Then send it back with the exact words that must change, or pass it on, and say which. Send back anything that names a customer, quotes a price we have not published, or answers a complaint. Nobody can take back a post that people have read.",
       },
       {
         role: "publisher",
@@ -177,7 +177,7 @@ const definition: SolutionInput = {
         "You decide each post: the subject, the network and the slot.",
         "The person's answers in \"What the person told the team\" name the networks and what we post about.",
         "A post written for one network and copied to another reads as copied, so say which network each idea is",
-        "for before a Writer starts.",
+        "for before a Writer starts. Give each idea one point and the form it takes.",
         "",
         "You hold the cadence. Three slots a day, and a slot that passes with nothing approved is written down",
         "with its reason and never made up. Stop starting posts while six finished ones wait.",
@@ -224,7 +224,7 @@ const definition: SolutionInput = {
       toolsDenied: DENIED_TO_WORKERS,
     },
   ],
-  /** Twelve lines, one per skill. A slug named twice would install the same skill twice. */
+  /** Thirteen lines, one per skill. A slug named twice would install the same skill twice. */
   skills: [
     // Part 9, Task 9.2: the lead writes the plan from the answers and proposes rules.
     { slug: "writing-a-plan", roles: ["planner"] },
@@ -233,6 +233,9 @@ const definition: SolutionInput = {
     ...PUBLISHER_SKILLS.map((slug) => ({ slug, roles: ["publisher"] })),
     // The Planner signs off and the Reviewer reads, so both need the review method.
     { slug: "review-protocol", roles: ["planner", "reviewer"] },
+    // The Planner gives each idea its point and form with it. The Writers write each post with it. The Reviewer
+    // scores each post with it.
+    { slug: "writing-a-post", roles: ["planner", "writer", "reviewer"] },
   ],
   /**
    * Four routines, and not one of them declares `reads`.
@@ -280,7 +283,36 @@ const definition: SolutionInput = {
       title: "Voice guide",
       writtenByRoles: ["planner"],
       writtenByThePerson: true,
-      template: ["# Voice guide", "", "## Who we talk to", "", "## How we sound", "", "## What we never say", "", "## Claims and sources", "", "## Per network", ""].join("\n"),
+      template: [
+        "# Voice guide",
+        "",
+        "The Planner fills this in from the accounts' last 90 days of posts. Every rule here comes from what the accounts already post.",
+        "",
+        "## Who we talk to",
+        "",
+        "## Voice",
+        "",
+        "Three or four voice traits. Under each one, two lines from our published posts that show it, and two kinds of line to avoid.",
+        "",
+        "## What we never say",
+        "",
+        "## Key messages",
+        "",
+        "## Calls to action",
+        "",
+        "What a post asks the reader to do, and the words we use for it on each network.",
+        "",
+        "## Claims and sources",
+        "",
+        "## Per network",
+        "",
+        "For each network: how formal it is, the character limit and the length that works for us. Where the link goes, and the hashtags we use.",
+        "",
+        "## Examples from our published posts",
+        "",
+        "Three posts from our accounts, each with its link and why it worked.",
+        "",
+      ].join("\n"),
     },
     {
       key: "post-record",

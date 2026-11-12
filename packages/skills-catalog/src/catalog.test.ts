@@ -491,16 +491,25 @@ describe("a solution's own skills", () => {
     expect(solutionSkills("../../skills")).toEqual([]);
   });
 
-  /** P6.1: the five solutions that ship a skill of their own, and the slugs each root holds. */
-  it("are the eleven the five solutions ship, each under its own solution", () => {
+  /**
+   * P6.1: the solutions that ship a skill of their own, and the slugs each root holds. On 2026-11-11 the five entries
+   * with a Writer and no craft skill got one each.
+   */
+  it("are the seventeen the ten solutions ship, each under its own solution", () => {
     const owned = (key: string) => solutionSkills(key).map((skill) => skill.slug);
     expect(owned("run-a-youtube-channel")).toEqual(["motion-design", "script-craft", "visual-review", "youtube-channel-playbook"]);
     expect(owned("automate-seo-strategy")).toEqual(["competitor-pages", "content-strategy", "page-checks", "search-demand-research", "writing-a-page"]);
     expect(owned("turn-visitors-into-customers")).toEqual(["running-an-experiment"]);
     expect(owned("watch-competitors")).toEqual(["battlecard-craft"]);
     expect(owned("look-for-investment-opportunities")).toEqual(["diligence-notes"]);
+    expect(owned("publish-long-form-content")).toEqual(["writing-an-article"]);
+    expect(owned("write-and-send-the-newsletter")).toEqual(["writing-an-issue"]);
+    expect(owned("distribute-content-on-social")).toEqual(["writing-a-channel-version"]);
+    expect(owned("run-social-media")).toEqual(["writing-a-post"]);
+    expect(owned("get-recommended-in-ai-tools")).toEqual(["writing-a-source-page"]);
     const general = new Set(shippedSkills().map((skill) => skill.slug));
-    for (const key of ["automate-seo-strategy", "turn-visitors-into-customers", "watch-competitors", "look-for-investment-opportunities"]) {
+    const keys = ["automate-seo-strategy", "turn-visitors-into-customers", "watch-competitors", "look-for-investment-opportunities", "publish-long-form-content", "write-and-send-the-newsletter", "distribute-content-on-social", "run-social-media", "get-recommended-in-ai-tools"];
+    for (const key of keys) {
       for (const skill of solutionSkills(key)) {
         expect(general.has(skill.slug), skill.slug).toBe(false);
         expect(skill.frontmatter.requires, skill.slug).toEqual([]);
@@ -636,6 +645,157 @@ describe("writing-a-page", () => {
 
   it("gives no sample output", () => {
     expect(skill().files[0]!.body).not.toMatch(/```|^\s*\|.*\|\s*$|for instance|e\.g\./im);
+  });
+});
+
+/** The method of a craft skill: a heading per section, a rule per key fault, and no sample output an agent could copy. */
+function craftSkill(key: string, slug: string) {
+  return () => solutionSkills(key).find((entry) => entry.slug === slug)!;
+}
+
+/**
+ * 2026-11-11: the long-form Writer had one sentence of method, as the SEO Writer did. The SEO and long-form entries can
+ * share one team, and a team holds one skill per slug. So the long-form entry ships the writing-a-page method under its
+ * own slug, with the documents of its own entry.
+ */
+describe("writing-an-article", () => {
+  const skill = craftSkill("publish-long-form-content", "writing-an-article");
+
+  it("is version 1 and has a section for each step of the method", () => {
+    expect(skill().frontmatter.version).toBe("1");
+    const body = skill().files[0]!.body;
+    for (const heading of ["Read before you write", "The voice", "The opening", "The sections", "Short stories", "Calls to action", "Sources", "Questions and the close", "Write one section at a time", "Score the article before review"]) {
+      expect(body, heading).toContain(`## ${heading}`);
+    }
+  });
+
+  it("bans the generic openings and asks for a hook, the three moves, stories and calls to action", () => {
+    const body = skill().files[0]!.body;
+    for (const rule of ["Never open with the product or category name followed by \"is\"", "Agree.", "Promise.", "Preview.", "two or three short stories", "Put the first one within\nthe first 500 words"]) {
+      expect(body, rule).toContain(rule);
+    }
+  });
+
+  it("reads the topic list and names no document the entry does not have", () => {
+    const body = skill().files[0]!.body;
+    expect(body).toContain("The entry for this topic in the topic list");
+    expect(body).not.toMatch(/link map|fact sheet of|page checks|content strategy/i);
+  });
+
+  it("gives no sample output", () => {
+    expect(skill().files[0]!.body).not.toMatch(/```|^\s*\|.*\|\s*$|for instance|e\.g\.|\u2014/im);
+  });
+});
+
+/** 2026-11-11: the newsletter Writer had a subject line rule and nothing else. */
+describe("writing-an-issue", () => {
+  const skill = craftSkill("write-and-send-the-newsletter", "writing-an-issue");
+
+  it("is version 1 and has a section for each step of the method", () => {
+    expect(skill().frontmatter.version).toBe("1");
+    const body = skill().files[0]!.body;
+    for (const heading of ["Read before you write", "The voice", "The subject line and the preview text", "The opening", "The sections", "Specifics", "The call to action", "Links and sources", "Write and edit", "Score the issue before review"]) {
+      expect(body, heading).toContain(`## ${heading}`);
+    }
+  });
+
+  it("writes the subject line last, carries one idea and asks for one act", () => {
+    const body = skill().files[0]!.body;
+    for (const rule of ["Write the subject line and the preview text last", "One issue carries one main idea.", "Give the issue one main call to action", "Never open with an apology"]) {
+      expect(body, rule).toContain(rule);
+    }
+  });
+
+  it("leaves the list to the Editor", () => {
+    expect(skill().files[0]!.body).toContain("Do not add or remove anybody from the list.");
+  });
+
+  it("gives no sample output", () => {
+    expect(skill().files[0]!.body).not.toMatch(/```|^\s*\|.*\|\s*$|for instance|e\.g\.|\u2014/im);
+  });
+});
+
+/** 2026-11-11: the distribution Writer had one sentence of method for each version. */
+describe("writing-a-channel-version", () => {
+  const skill = craftSkill("distribute-content-on-social", "writing-a-channel-version");
+
+  it("is version 1 and has a section for each step of the method", () => {
+    expect(skill().frontmatter.version).toBe("1");
+    const body = skill().files[0]!.body;
+    for (const heading of ["Read before you write", "Choose the point", "The voice", "The hook", "Give value in the post", "The link and the call to action", "Specifics and sources", "Write and edit", "Score the version before review"]) {
+      expect(body, heading).toContain(`## ${heading}`);
+    }
+  });
+
+  it("takes one point from the piece and adds no claim the piece does not make", () => {
+    const body = skill().files[0]!.body;
+    for (const rule of ["Take one point from the piece.", "Do not add a claim, a figure or a promise that the piece does not make.", "Never open with \"New post\""]) {
+      expect(body, rule).toContain(rule);
+    }
+  });
+
+  it("gives the point in the post before the link", () => {
+    expect(skill().files[0]!.body).toContain("The version gives the reader something before the link.");
+  });
+
+  it("gives no sample output", () => {
+    expect(skill().files[0]!.body).not.toMatch(/```|^\s*\|.*\|\s*$|for instance|e\.g\.|\u2014/im);
+  });
+});
+
+/** 2026-11-11: the social Writers had one rule: say one thing. */
+describe("writing-a-post", () => {
+  const skill = craftSkill("run-social-media", "writing-a-post");
+
+  it("is version 1 and has a section for each step of the method", () => {
+    expect(skill().frontmatter.version).toBe("1");
+    const body = skill().files[0]!.body;
+    for (const heading of ["Read before you write", "The voice", "The hook", "One idea, in the form the network uses", "Specifics", "The call to action", "The picture", "Links and sources", "Write and edit", "Score the post before review"]) {
+      expect(body, heading).toContain(`## ${heading}`);
+    }
+  });
+
+  it("writes the hook to stand alone, says one thing and takes the limits from the voice guide", () => {
+    const body = skill().files[0]!.body;
+    for (const rule of ["Write\nthe first line so it stands alone.", "Say one thing per post.", "Never open with \"Excited to announce\"", "Read the section for this network in the voice guide for the\ncharacter limit"]) {
+      expect(body, rule).toContain(rule);
+    }
+  });
+
+  it("sends a customer, an unpublished price or a complaint to the Planner", () => {
+    expect(skill().files[0]!.body).toContain("Do not name a customer, quote a price we have not published or answer a complaint.");
+  });
+
+  it("gives no sample output", () => {
+    expect(skill().files[0]!.body).not.toMatch(/```|^\s*\|.*\|\s*$|for instance|e\.g\.|\u2014/im);
+  });
+});
+
+/** 2026-11-11: the source page Writer had four sentences of method, and the Researcher none for the notes. */
+describe("writing-a-source-page", () => {
+  const skill = craftSkill("get-recommended-in-ai-tools", "writing-a-source-page");
+
+  it("is version 1 and has a section for each step of the method", () => {
+    expect(skill().frontmatter.version).toBe("1");
+    const body = skill().files[0]!.body;
+    for (const heading of ["Read before you write", "What the Researcher's notes give", "The voice", "The direct answer", "Sections that stand alone", "Facts the cited sources leave out", "Sources and the date", "The call to action", "Write and edit", "Score the page before review"]) {
+      expect(body, heading).toContain(`## ${heading}`);
+    }
+  });
+
+  it("answers first, makes each section stand alone and adds what the cited sources leave out", () => {
+    const body = skill().files[0]!.body;
+    for (const rule of ["Answer it in the first two\nsentences.", "Write each section so it makes sense on its own.", "Add at least one thing they do not have", "Do not invent a figure, a test or a customer."]) {
+      expect(body, rule).toContain(rule);
+    }
+  });
+
+  it("reports only what an answer showed", () => {
+    expect(skill().files[0]!.body).toContain("Do not guess why a tool cites a source.");
+  });
+
+  it("gives no sample output", () => {
+    expect(skill().files[0]!.body).not.toMatch(/```|^\s*\|.*\|\s*$|for instance|e\.g\.|\u2014/im);
   });
 });
 

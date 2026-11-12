@@ -106,21 +106,21 @@ const definition: SolutionInput = {
         measure: "Issues sent",
         delivers: "A plan for each issue: what it carries, in what order, and what the reader does at the end.",
         ownerRole: "editor",
-        how: "Read the past issues and the send record first. Plan from the person's subject. Pick what a reader of this list needs this week.",
+        how: "Read the past issues and the send record first. Plan from the person's subject. Pick the one main idea a reader of this list needs this week. Name the call to action. The writing-an-issue skill says how.",
         often: "Each Monday.",
       },
       {
         measure: "Open rate",
         delivers: "The issue, written against the plan, with the subject line written last.",
         ownerRole: "writer",
-        how: "Write against the approved plan. Write the subject line last, in the words a reader would use for what they get. Open every link.",
+        how: "Write the issue with the writing-an-issue skill, in the voice of the issue plan and the past issues. Write the subject line last. Open every link.",
         often: "Each week.",
       },
       {
         measure: "Issues sent",
         delivers: "A pass or a send-back with the exact lines to change, on each issue.",
         ownerRole: "reviewer",
-        how: "Open every link. Check the subject line, the preview text and the list the issue goes to.",
+        how: "Open every link. Check the subject line, the preview text and the list the issue goes to. Score the issue with the writing-an-issue skill.",
         often: "Each issue, before send day.",
       },
     ],
@@ -130,13 +130,13 @@ const definition: SolutionInput = {
         role: "writer",
         reason: "Writes the issue and its subject line, against the plan.",
         charter:
-          "You are the Writer of the {{team_name}} team. You write the issue against the approved plan. The subject line says what the reader gets, in the words a reader would use. Write it last, against the finished issue. Open every link you put in the issue. Do not change the plan. When the plan cannot be written as approved, say which part and why in one comment. Hand it back to the Editor.",
+          "You are the Writer of the {{team_name}} team. You write the issue against the approved plan, with the writing-an-issue skill. Write in the voice of the issue plan and the past issues. Open with a hook. The subject line says what the reader gets, in the words a reader would use. Write it last, against the finished issue. Open every link you put in the issue. Do not change the plan. When the plan cannot be written as approved, say which part and why in one comment. Hand it back to the Editor.",
       },
       {
         role: "reviewer",
         reason: "A wrong list or a broken link cannot be recalled. So a second agent reads each issue.",
         charter:
-          "You are the Reviewer of the {{team_name}} team. You read every issue before it goes. Open every link. Check the subject line, the preview text and the name of the list it goes to. An issue sent to the wrong list cannot be recalled. Then send it back with the exact lines to change, or pass it to the Editor. Say which.",
+          "You are the Reviewer of the {{team_name}} team. You read every issue before it goes. Open every link. Check the subject line, the preview text and the name of the list it goes to. An issue sent to the wrong list cannot be recalled. Score the issue with the writing-an-issue skill. An issue that does not sound like the past issues goes back. Then send it back with the exact lines to change, or pass it to the Editor. Say which.",
       },
     ],
     unknowns: [
@@ -167,6 +167,7 @@ const definition: SolutionInput = {
         "The person's answers in \"What the person told the team\" name the subject and the list.",
         "You plan each issue before anybody",
         "writes: what it carries, in what order, and what the reader should do at the end.",
+        "Give each issue one main idea and one call to action. The writing-an-issue skill says how.",
         "",
         "One issue a week. An issue that is not ready waits a week and is said to have waited, in the send record.",
         "A half issue sent on time costs more readers than a week of silence.",
@@ -186,7 +187,7 @@ const definition: SolutionInput = {
       count: 1,
       models: ["sonnet"],
       effort: "medium",
-      job: "Writes the issue against the approved plan, subject line first.",
+      job: "Writes the issue against the approved plan, subject line last.",
       toolsDenied: DENIED_TO_WORKERS,
     },
     {
@@ -201,7 +202,7 @@ const definition: SolutionInput = {
       toolsDenied: DENIED_TO_WORKERS,
     },
   ],
-  /** Ten lines, one per skill. A slug named twice would install the same skill twice. */
+  /** Eleven lines, one per skill. A slug named twice would install the same skill twice. */
   skills: [
     // Part 9, Task 9.2: the lead writes the plan from the answers and proposes rules.
     { slug: "writing-a-plan", roles: ["editor"] },
@@ -209,6 +210,9 @@ const definition: SolutionInput = {
     ...EDITOR_SKILLS.map((slug) => ({ slug, roles: ["editor"] })),
     // The Editor signs off and the Reviewer reads, so both need the review method.
     { slug: "review-protocol", roles: ["editor", "reviewer"] },
+    // The Editor plans the main idea and the call to action with it. The Writer writes the issue with it. The
+    // Reviewer scores the issue with it.
+    { slug: "writing-an-issue", roles: ["editor", "writer", "reviewer"] },
   ],
   /**
    * Three routines, and not one of them declares `reads`.
@@ -248,7 +252,38 @@ const definition: SolutionInput = {
       title: "Issue plan",
       writtenByRoles: ["editor"],
       writtenByThePerson: true,
-      template: ["# Issue plan", "", "## Who reads this", "", "## What each issue carries", "", "## Next issues", "", "## What we stopped doing", ""].join("\n"),
+      template: [
+        "# Issue plan",
+        "",
+        "The Editor fills this in from the past issues and the person's answers. Every rule here comes from what the list already reads.",
+        "",
+        "## Who reads this",
+        "",
+        "## The sender",
+        "",
+        "Who the issue comes from, the greeting and the sign-off. Say whether the sender writes in the first person.",
+        "",
+        "## Voice",
+        "",
+        "Three or four voice traits. Under each one, two lines from our past issues that show it, and two kinds of line to avoid.",
+        "",
+        "## What each issue carries",
+        "",
+        "The main section, the short sections and the length of the whole issue.",
+        "",
+        "## Calls to action",
+        "",
+        "The acts we ask a reader to take, and the words we use for each one.",
+        "",
+        "## Examples from our past issues",
+        "",
+        "Three passages or subject lines from our past issues, each with its date and why it worked.",
+        "",
+        "## Next issues",
+        "",
+        "## What we stopped doing",
+        "",
+      ].join("\n"),
     },
     {
       key: "send-record",

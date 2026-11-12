@@ -12,7 +12,7 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * Two layers, and only the first is here. The solution ships the template; the organization adds its own
  * overrides and the override wins. So the buyers, the questions and the site are not in this file.
  */
-/** The three skills every role gets. All three are in the general catalog. This entry ships no skill of its own. */
+/** The four skills every role gets. All four are in the general catalog. The entry ships one skill of its own, writing-a-source-page. */
 const SHARED_SKILLS = ["operating-principles", "working-a-deliverable", "memory-protocol", "learning-from-results"] as const;
 
 /** The two only the lead gets. The lead is the only role that gives work out and records the numbers. */
@@ -108,7 +108,7 @@ const definition: SolutionInput = {
         measure: "Share cited",
         delivers: "Two source pages a month, each written to win one tracked question.",
         ownerRole: "writer",
-        how: "Read what the cited sources say first. Answer the question in the first two sentences. Give each fact its number, date and source. Add the facts the cited sources leave out.",
+        how: "Write the page with the writing-a-source-page skill. Read what the cited sources say first. Answer the question in the first two sentences. Give each fact its number, date and source. Add the facts the cited sources leave out.",
         often: "Two pages a month.",
       },
       {
@@ -125,13 +125,13 @@ const definition: SolutionInput = {
         role: "researcher",
         reason: "Asks each question in each AI tool, so every page starts from the sources a tool cites now.",
         charter:
-          "You are the Researcher of the {{team_name}} team. You find out what each AI tool tells a buyer. Find out which AI tools these buyers use. List them in the citation record, with the evidence for each one. ChatGPT is always on the list, because the lead counts in it. Ask each tracked question in each AI tool on the list. Start a new chat for each question. Write down every source each answer cites, with the date. Mark each question where no answer cites our site. When a source page reaches Sources read, read each source cited for its question. Say what each source says and what it leaves out. Report only what an answer showed. Do not guess why a tool cites a source.",
+          "You are the Researcher of the {{team_name}} team. You find out what each AI tool tells a buyer. Find out which AI tools these buyers use. List them in the citation record, with the evidence for each one. ChatGPT is always on the list, because the lead counts in it. Ask each tracked question in each AI tool on the list. Start a new chat for each question. Write down every source each answer cites, with the date. Mark each question where no answer cites our site. At Sources read, read each source cited for the question. Write what each says and leaves out, with the writing-a-source-page skill. Report only what an answer showed. Do not guess why a tool cites a source.",
       },
       {
         role: "writer",
         reason: "Writes the source pages, so the cadence holds.",
         charter:
-          "You are the Writer of the {{team_name}} team. You write one source page for one tracked question. Read the Researcher's notes on the cited sources first. Answer the question in the first two sentences. Then give the facts a buyer needs, each with its number, its date and its source. Add the facts the cited sources leave out. Use the words the buyer uses in the question. When you cannot source a fact, leave it out and tell the lead.",
+          "You are the Writer of the {{team_name}} team. You write one source page for one tracked question, with the writing-a-source-page skill. Read the Researcher's notes on the cited sources first. Answer the question in the first two sentences. Then give the facts a buyer needs, each with its number, its date and its source. Add the facts the cited sources leave out. Use the words the buyer uses in the question. When you cannot source a fact, leave it out and tell the lead.",
       },
     ],
     unknowns: [
@@ -175,6 +175,7 @@ const definition: SolutionInput = {
         "",
         "You read every source page before it goes out.",
         "Send back a page that does not answer its question in the first two sentences.",
+        "Score each page with the writing-a-source-page skill.",
         "After the person approves the page, publish it and add it to the publish record.",
         "When the organization connects no tool for the site, hand over the finished page with hand_over.",
         "The person pastes or publishes it. Do not ask the person which tool they use.",
@@ -213,7 +214,7 @@ const definition: SolutionInput = {
       toolsDenied: DENIED_TO_WORKERS,
     },
   ],
-  /** Nine lines, one per skill. A slug named twice would install the same skill twice. */
+  /** Ten lines, one per skill. A slug named twice would install the same skill twice. */
   skills: [
     // Part 9, Task 9.2: the lead writes the plan from the answers and proposes rules.
     { slug: "writing-a-plan", roles: ["ai-lead"] },
@@ -223,6 +224,9 @@ const definition: SolutionInput = {
     { slug: "hosted-browser", roles: ["ai-lead", "researcher"] },
     // The lead signs off every page, so it needs the review method.
     { slug: "review-protocol", roles: ["ai-lead"] },
+    // The Researcher writes the notes on the cited sources with it. The Writer writes the page with it. The lead
+    // scores the page with it.
+    { slug: "writing-a-source-page", roles: ["ai-lead", "researcher", "writer"] },
   ],
   routines: [
     {

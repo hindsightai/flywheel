@@ -119,7 +119,7 @@ const definition: SolutionInput = {
         measure: "Engagement per post",
         delivers: "One version of the piece for the channel the lead named.",
         ownerRole: "writer",
-        how: "Read the whole piece first. Take one point from it. Write that point in the form the channel uses and the voice the voice guide sets. Link to the piece. Add no claim that the piece does not make.",
+        how: "Write the version with the writing-a-channel-version skill. Read the whole piece first. Take one point from it. Write it in the voice the voice guide sets. Link to the piece. Add no claim the piece does not make.",
         often: "One version a day.",
       },
       {
@@ -143,7 +143,7 @@ const definition: SolutionInput = {
         role: "writer",
         reason: "Writes the channel versions, so each piece gets a version for each channel.",
         charter:
-          "You are the Writer of the {{team_name}} team. You write one version of a published piece for the channel the lead named. Read the whole piece first. Take one point from it. Write that point in the form the channel uses and in the voice the voice guide sets. Link to the piece. Add no claim that the piece does not make. Do not change the piece or the channel. When the piece has no point that fits the channel, say why in one comment. Hand it back to the lead.",
+          "You are the Writer of the {{team_name}} team. You write one version of a published piece for the channel the lead named, with the writing-a-channel-version skill. Read the whole piece first. Take one point from it. Open with a hook. Write in the voice the voice guide sets. Link to the piece. Add no claim that the piece does not make. Do not change the piece or the channel. When the piece has no point that fits the channel, say why in one comment. Hand it back to the lead.",
       },
     ],
     unknowns: [
@@ -188,6 +188,7 @@ const definition: SolutionInput = {
         "",
         "You read every version before it goes out.",
         "Check each claim against the piece, and open the link.",
+        "Score the version with the writing-a-channel-version skill.",
         "Send back a version that says something the piece does not say.",
         "After the person approves the version, sign in to the account in the hosted browser.",
         "Post the approved text word for word at its slot. Put the link of the post in the post record.",
@@ -214,7 +215,7 @@ const definition: SolutionInput = {
       toolsDenied: DENIED_TO_WORKERS,
     },
   ],
-  /** Eleven lines, one per skill. A slug named twice would install the same skill twice. */
+  /** Twelve lines, one per skill. A slug named twice would install the same skill twice. */
   skills: [
     // Part 9, Task 9.2: the lead writes the plan from the answers and proposes rules.
     { slug: "writing-a-plan", roles: ["distribution-lead"] },
@@ -224,6 +225,8 @@ const definition: SolutionInput = {
     ...POSTING_SKILLS.map((slug) => ({ slug, roles: ["distribution-lead"] })),
     // The lead signs off every version, so it needs the review method.
     { slug: "review-protocol", roles: ["distribution-lead"] },
+    // The Writer writes each version with it. The lead scores each version with it.
+    { slug: "writing-a-channel-version", roles: ["distribution-lead", "writer"] },
   ],
   /**
    * Three routines, and not one of them declares `reads`.
@@ -268,7 +271,32 @@ const definition: SolutionInput = {
       title: "Voice guide",
       writtenByRoles: ["distribution-lead"],
       writtenByThePerson: true,
-      template: ["# Voice guide", "", "## Who we talk to", "", "## How we sound", "", "## What we never say", "", "## Per channel", ""].join("\n"),
+      template: [
+        "# Voice guide",
+        "",
+        "The lead fills this in from the organization's published work and its past posts. Every rule here comes from what it already publishes.",
+        "",
+        "## Who we talk to",
+        "",
+        "## Voice",
+        "",
+        "Three or four voice traits. Under each one, two lines from our published posts that show it, and two kinds of line to avoid.",
+        "",
+        "## What we never say",
+        "",
+        "## Calls to action",
+        "",
+        "What a version asks the reader to do, and the words we use for it on each channel.",
+        "",
+        "## Per channel",
+        "",
+        "For each channel: how formal it is, the character limit and the length that works for us. Where the link goes, and the hashtags we use.",
+        "",
+        "## Examples from our published posts",
+        "",
+        "Three posts from our channels, each with its link and why it worked.",
+        "",
+      ].join("\n"),
     },
     {
       key: "post-record",
