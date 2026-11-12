@@ -131,7 +131,7 @@ function Stages({ pipeline }: { pipeline: Pipeline }) {
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value={NOBODY}>{t("nobody")}</SelectItem>
-                      {(agents.data ?? []).map((agent) => (
+                      {(agents.data ?? []).filter((agent) => agent.status !== "retired").map((agent) => (
                         <SelectItem key={agent.id} value={agent.id}>
                           {agent.name}
                         </SelectItem>

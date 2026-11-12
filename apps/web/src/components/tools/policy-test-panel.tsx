@@ -39,7 +39,7 @@ export function PolicyTestPanel({ companyId, agents, policies, profiles, onClose
             <SelectValue placeholder={t("agentPlaceholder")} />
           </SelectTrigger>
           <SelectContent>
-            {agents.map((agent) => (
+            {agents.filter((agent) => agent.status !== "retired").map((agent) => (
               <SelectItem key={agent.id} value={agent.id}>
                 {agent.name}
               </SelectItem>

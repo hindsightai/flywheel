@@ -55,9 +55,15 @@ describe("buildOrgChart", () => {
 
 describe("uniqueAgentName", () => {
   it("keeps a free name, numbers a taken one from 2, skips numbers that are taken too, and leaves an unslugifiable name for the caller to reject", () => {
-    expect(uniqueAgentName("CEO", new Set())).toEqual({ name: "CEO", slug: "ceo" });
-    expect(uniqueAgentName("CEO", new Set(["ceo"]))).toEqual({ name: "CEO 2", slug: "ceo-2" });
-    expect(uniqueAgentName(" Wren Ito ", new Set(["wren-ito", "wren-ito-2"]))).toEqual({ name: "Wren Ito 3", slug: "wren-ito-3" });
-    expect(uniqueAgentName("!!!", new Set())).toEqual({ name: "!!!", slug: "" });
+    expect(uniqueAgentName("CEO", new Set(), new Set())).toEqual({ name: "CEO", slug: "ceo" });
+    expect(uniqueAgentName("CEO", new Set(["ceo"]), new Set(["ceo"]))).toEqual({ name: "CEO 2", slug: "ceo-2" });
+    expect(uniqueAgentName(" Wren Ito ", new Set(["wren-ito", "wren-ito-2"]), new Set(["wren-ito", "wren-ito-2"]))).toEqual({ name: "Wren Ito 3", slug: "wren-ito-3" });
+    expect(uniqueAgentName("!!!", new Set(), new Set())).toEqual({ name: "!!!", slug: "" });
+  });
+
+  it("gives a name back when only retired agents held it, and numbers the slug past theirs", () => {
+    const retired = new Set(["editor", "editor-2", "editor-3", "editor-4", "editor-5"]);
+    expect(uniqueAgentName("Editor", new Set(), retired)).toEqual({ name: "Editor", slug: "editor-6" });
+    expect(uniqueAgentName("Editor", new Set(["editor"]), new Set(["editor", "editor-2"]))).toEqual({ name: "Editor 2", slug: "editor-3" });
   });
 });

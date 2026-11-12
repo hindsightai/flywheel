@@ -147,7 +147,7 @@ export function CommandPalette({ slug, trigger = true }: { slug?: string | undef
           ) : null}
           {slug && agents.data && agents.data.length > 0 ? (
             <CommandGroup heading={t("agents")}>
-              {agents.data.map((agent) => (
+              {agents.data.filter((agent) => agent.status !== "retired").map((agent) => (
                 <CommandItem key={agent.id} value={`agent ${agent.name} ${agent.title}`} onSelect={() => go(`/c/${slug}/agents/${agent.id}`)}>
                   <Bot />
                   <span>{agent.name}</span>

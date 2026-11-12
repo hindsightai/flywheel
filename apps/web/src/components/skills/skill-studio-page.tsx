@@ -150,7 +150,7 @@ function Agents({ skill }: { skill: SkillDetail }) {
       <CardContent className="flex flex-col gap-3 p-[21px]">
         <h2 className="text-[15px] font-medium text-foreground">{t("agents")}</h2>
         <ul className="flex flex-wrap gap-3">
-          {(agents.data ?? []).map((agent) => (
+          {(agents.data ?? []).filter((agent) => agent.status !== "retired").map((agent) => (
             <li key={agent.id}>
               <label className="flex items-center gap-1.5 text-[13px] text-foreground">
                 <Checkbox checked={current.includes(agent.id)} aria-label={agent.name} onCheckedChange={(checked) => setPicked(checked === true ? [...current, agent.id] : current.filter((id) => id !== agent.id))} />
@@ -234,7 +234,7 @@ function TryIt({ skill }: { skill: SkillDetail }) {
               <SelectValue placeholder={t("runWith")} />
             </SelectTrigger>
             <SelectContent>
-              {(agents.data ?? []).map((agent) => (
+              {(agents.data ?? []).filter((agent) => agent.status !== "retired").map((agent) => (
                 <SelectItem key={agent.id} value={agent.id}>
                   {agent.name}
                 </SelectItem>

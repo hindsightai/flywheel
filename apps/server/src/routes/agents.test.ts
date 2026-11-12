@@ -75,6 +75,13 @@ describe("POST .../agents (hire)", () => {
     expect((await hire({ name: "Writer", title: "W" }, other)).body.slug).toBe("writer");
   });
 
+  it("gives the name of a retired agent to the next hire, with a slug of its own", async () => {
+    const first = (await hire({ name: "Editor", title: "E" })).body;
+    await ctx.request("POST", `${base(companyId)}/${first.id}/retire`);
+    expect((await hire({ name: "Editor", title: "E" })).body).toMatchObject({ name: "Editor", slug: "editor-2" });
+    expect((await hire({ name: "Editor", title: "E" })).body).toMatchObject({ name: "Editor 2", slug: "editor-3" });
+  });
+
   it("defaults the manager to the company's CEO, to nobody for a CEO or when there is none, and honours an explicit null", async () => {
     expect((await hire({ role: "engineer" })).body.reportsToAgentId).toBeNull();
     const ceo = (await hire({ role: "ceo" })).body;

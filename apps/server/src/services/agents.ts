@@ -120,15 +120,19 @@ export function wouldCreateCycle(agentId: string, managerId: string, rows: reado
   return false;
 }
 
-/** The name as typed (or the role's name), numbered " 2", " 3", … until its slug is free in the company. Pure; the caller holds the company lock. An unslugifiable name comes back with slug "" for the caller to reject. */
-export function uniqueAgentName(base: string, takenSlugs: ReadonlySet<string>): { name: string; slug: string } {
+/**
+ * The name as typed (or the role's name), numbered " 2", " 3", … until no working agent of the company has it. A
+ * retired agent gives its name up, so a new team's Editor is "Editor" again. The slug stays unique over every agent,
+ * retired ones too, so it takes the next free number: "editor-6". Pure; the caller holds the company lock. An
+ * unslugifiable name comes back with slug "" for the caller to reject.
+ */
+export function uniqueAgentName(base: string, takenNames: ReadonlySet<string>, takenSlugs: ReadonlySet<string>): { name: string; slug: string } {
   const trimmed = base.trim();
   let name = trimmed;
+  for (let n = 2; slugify(name) !== "" && takenNames.has(slugify(name)); n++) name = `${trimmed} ${n}`;
+  const root = slugify(trimmed);
   let slug = slugify(name);
-  for (let n = 2; slug !== "" && takenSlugs.has(slug); n++) {
-    name = `${trimmed} ${n}`;
-    slug = slugify(name);
-  }
+  for (let n = 2; slug !== "" && takenSlugs.has(slug); n++) slug = `${root}-${n}`;
   return { name, slug };
 }
 
@@ -275,10 +279,10 @@ export function createAgentService(deps: AgentServiceDeps) {
     const existing = await repo.listAgents(tx, companyId);
     const taken = new Set(existing.map((agent) => agent.slug));
     const base = input.name ?? AGENT_ROLE_NAMES[input.role];
-    // A renamed agent keeps its old slug, so a name is taken when its slug or its name is. Two agents of one
-    // organization never share a name.
-    const namesTaken = new Set([...taken, ...existing.map((agent) => slugify(agent.name))]);
-    const identity = input.slug ? { name: base, slug: input.slug } : uniqueAgentName(base, namesTaken);
+    // Two working agents of one organization never share a name. A retired agent holds no name. A renamed agent
+    // keeps its old slug, and the slug takes its own number, so only the names count here.
+    const namesTaken = new Set(existing.filter((agent) => agent.status !== "retired").map((agent) => slugify(agent.name)));
+    const identity = input.slug ? { name: base, slug: input.slug } : uniqueAgentName(base, namesTaken, taken);
     if (!Slug.safeParse(identity.slug).success) {
       throw new ValidationError("Request validation failed", {
         fields: [{ path: "name", message: "Provide a name with at least two letters or digits" }],
