@@ -1,8 +1,10 @@
-import { eq } from "drizzle-orm";
-import { agents, newId, rules, taskInteractions, tasks, toolActionRequests, toolAuditEvents, toolCatalogEntries, toolInvocations } from "@hindsight-os/db";
+import { eq, sql } from "drizzle-orm";
+import { agents, connectionGrants, newId, rules, taskInteractions, tasks, toolActionRequests, toolAuditEvents, toolCatalogEntries, toolConnections, toolInvocations } from "@hindsight-os/db";
+import { vi } from "vitest";
 import * as rulesRepo from "../repos/rules";
 import { STANDARD_GUARDRAILS, isNeedsYou, type BlockedReason } from "@hindsight-os/shared";
 import { RUN_RESOLVED_CODES } from "../services/governance-blockers";
+import { NO_TOOL_CALL, TOOLS_NOT_READABLE } from "../services/tool-action-requests";
 import { aGrantedCatalog, aPolicy, aProfile, boundAgent, createBusinessFunction, createTask, createTeam, onlyActionRequest, onlyInvocation, startRun, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -458,15 +460,19 @@ describe("a rule holds an outside act", () => {
   /** Part B, Task B5: a Composio connection on a team with the six guardrails. */
   const EXECUTE = "COMPOSIO_MULTI_EXECUTE_TOOL";
   const WORKBENCH = "COMPOSIO_REMOTE_WORKBENCH";
-  async function aComposioTeam() {
+  async function aComposioTeam(functions = 1) {
     const built = await aGrantedCatalog(ctx, [EXECUTE, WORKBENCH], { applicationKey: "composio", connectionName: "Composio (team)", defaultAction: "allow", withRun: true });
     const team = await createTeam(ctx, built.company.id);
-    const fn = await aFunction(built.company.id, team.id);
+    const functionIds: string[] = [];
+    for (let n = 0; n < functions; n += 1) {
+      const fn = await aFunction(built.company.id, team.id, `docs-${n}`);
+      await writeGuardrails(built.company.id, fn.id);
+      functionIds.push(fn.id);
+    }
     await ctx.db.update(agents).set({ teamId: team.id }).where(eq(agents.id, built.agent.id));
-    await writeGuardrails(built.company.id, fn.id);
-    // The workbench runs any code, so the catalog row says it destroys.
-    await ctx.db.update(toolCatalogEntries).set({ riskLevel: "destructive" }).where(eq(toolCatalogEntries.id, built.entries[WORKBENCH]!.id));
-    return { ...built, functionId: fn.id };
+    // Each catalog row says it destroys: the workbench runs any code, and the execute meta-tool runs any tool.
+    await ctx.db.update(toolCatalogEntries).set({ riskLevel: "destructive" }).where(eq(toolCatalogEntries.connectionId, built.connection.id));
+    return { ...built, functionId: functionIds[0]!, functionIds };
   }
   const composio = (key: Record<string, string>, name: string, args: Record<string, unknown>) =>
     ctx.request("POST", `/api/v1/agents/me/tools/composio__${name}/call`, { arguments: args }, key);
@@ -568,5 +574,87 @@ describe("a rule holds an outside act", () => {
     const res = await ctx.request("POST", `/api/v1/companies/${company.id}/interactions/${request.id}/accept`, { allowTool: true });
     expect(res.status).toBe(400);
     expect((await res.json()).error.message).toBe("Only a held tool call can allow its tool.");
+  });
+
+  it("on a team with two functions, writes one allow rule for each function and none for the organization", async () => {
+    const { company, key, functionIds } = await aComposioTeam(2);
+    ctx.fakeMcp.answer(EXECUTE, { ok: true });
+    await composio(key, EXECUTE, deleteMail);
+    const { request: held } = await theHeldRequest(company.id);
+    expect(held.payload).toMatchObject({ call: { scopeKey: expect.stringMatching(/^team:/), scopeFunctionIds: [...functionIds].sort() } });
+    expect((await acceptHeld(company.id, { allowTool: true })).status).toBe(200);
+    const written = await allowRules(company.id);
+    expect(written.map((row) => row.businessFunctionId).sort()).toEqual([...functionIds].sort());
+    expect(written.every((row) => (row.tool as { toolName: string }).toolName === "GMAIL_DELETE_MESSAGE")).toBe(true);
+  });
+
+  it("an execute call that names two tools writes two allow rules", async () => {
+    const { company, key } = await aComposioTeam();
+    ctx.fakeMcp.answer(EXECUTE, { ok: true });
+    await composio(key, EXECUTE, { tools: [{ tool_slug: "GMAIL_DELETE_MESSAGE" }, { tool_slug: "SLACK_DELETE_MESSAGE" }] });
+    expect((await acceptHeld(company.id, { allowTool: true })).status).toBe(200);
+    expect((await allowRules(company.id)).map((row) => (row.tool as { toolName: string }).toolName).sort()).toEqual(["GMAIL_DELETE_MESSAGE", "SLACK_DELETE_MESSAGE"]);
+  });
+
+  it("does not write a second rule for a tool that an identical allow rule already lets through", async () => {
+    const { company, key, connection, functionId } = await aComposioTeam();
+    await rulesRepo.insertRule(ctx.db, { id: newId(), companyId: company.id, businessFunctionId: functionId, text: "The team may delete mail.", reason: null, act: null, effect: "allow", tool: { applicationKey: "composio", connectionId: connection.id, toolName: "GMAIL_DELETE_MESSAGE" }, setting: null, source: "person", status: "active", createdByKind: "user", createdById: ctx.operator.id });
+    ctx.fakeMcp.answer(EXECUTE, { ok: true });
+    await composio(key, EXECUTE, { tools: [{ tool_slug: "GMAIL_DELETE_MESSAGE" }, { tool_slug: "SLACK_DELETE_MESSAGE" }] });
+    expect((await acceptHeld(company.id, { allowTool: true })).status).toBe(200);
+    expect((await allowRules(company.id)).map((row) => (row.tool as { toolName: string }).toolName).sort()).toEqual(["GMAIL_DELETE_MESSAGE", "SLACK_DELETE_MESSAGE"]);
+  });
+
+  it("the same tool on another connection still waits after an allow", async () => {
+    const { company, key } = await aComposioTeam();
+    ctx.fakeMcp.answer(EXECUTE, { ok: true });
+    await composio(key, EXECUTE, deleteMail);
+    expect((await acceptHeld(company.id, { allowTool: true })).status).toBe(200);
+    // Another connection of the same application now serves the tool.
+    const [first] = await ctx.db.select().from(toolConnections).where(eq(toolConnections.companyId, company.id));
+    const otherId = newId();
+    await ctx.db.insert(toolConnections).values({ ...first!, id: otherId, name: "Composio (other)" });
+    await ctx.db.insert(connectionGrants).values({ id: newId(), companyId: company.id, connectionId: otherId, kind: "organization", agentId: null, status: "active" });
+    await ctx.db.update(toolCatalogEntries).set({ connectionId: otherId }).where(eq(toolCatalogEntries.connectionId, first!.id));
+    expect(await (await composio(key, EXECUTE, deleteMail)).json()).toMatchObject({ status: "awaiting_approval" });
+    expect(ctx.fakeMcp.calls).toHaveLength(1);
+  });
+
+  it("refuses allow on an execute call whose tools the server cannot read, and runs nothing", async () => {
+    const { company, key } = await aComposioTeam();
+    expect(await (await composio(key, EXECUTE, { tools: [{ tool_slug: 5 }] })).json()).toMatchObject({ status: "awaiting_approval" });
+    const res = await acceptHeld(company.id, { allowTool: true });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.message).toBe(TOOLS_NOT_READABLE);
+    expect(ctx.fakeMcp.calls).toHaveLength(0);
+    expect(await allowRules(company.id)).toHaveLength(0);
+  });
+
+  it("refuses allow on a request whose payload records no tool call", async () => {
+    const { company, key } = await aComposioTeam();
+    await composio(key, EXECUTE, deleteMail);
+    const { request } = await theHeldRequest(company.id);
+    await ctx.db.update(taskInteractions).set({ payload: sql`${taskInteractions.payload} - 'call'` }).where(eq(taskInteractions.id, request.id));
+    const res = await approveOnly(company.id, { allowTool: true });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.message).toBe(NO_TOOL_CALL);
+    expect(ctx.fakeMcp.calls).toHaveLength(0);
+  });
+
+  it("keeps the yes when the allow rules fail to write, and audits no rule", async () => {
+    const { company, key } = await aComposioTeam();
+    ctx.fakeMcp.answer(EXECUTE, { ok: true });
+    await composio(key, EXECUTE, deleteMail);
+    const spy = vi.spyOn(ctx.services.rules, "createWithin").mockRejectedValueOnce(new Error("store down"));
+    try {
+      expect((await acceptHeld(company.id, { allowTool: true })).status).toBe(200);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(ctx.fakeMcp.calls).toHaveLength(1);
+    expect(await onlyInvocation(ctx, company.id)).toMatchObject({ status: "succeeded" });
+    expect(await allowRules(company.id)).toHaveLength(0);
+    const events = await ctx.db.select().from(toolAuditEvents).where(eq(toolAuditEvents.companyId, company.id));
+    expect(events.some((event) => event.type === "allow_rule_created")).toBe(false);
   });
 });

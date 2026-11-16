@@ -113,12 +113,13 @@ export async function listHoldingRules(db: Executor, companyId: string, business
  *
  * A rule matches when it names the application, and its connection and tool name are null or equal to the call's.
  * A Composio tool name matches in any case, because Composio slugs reach the server in more than one case.
+ * With a null tool name, only a rule for every tool of the application or the connection matches.
  */
 export async function listAllowingRules(
   db: Executor,
   companyId: string,
   businessFunctionIds: readonly string[],
-  tool: { applicationKey: string; connectionId: string; toolName: string },
+  tool: { applicationKey: string; connectionId: string; toolName: string | null },
 ): Promise<RuleRow[]> {
   return db
     .select()
@@ -131,9 +132,11 @@ export async function listAllowingRules(
         eq(rules.effect, "allow"),
         sql`${rules.tool}->>'applicationKey' = ${tool.applicationKey}`,
         sql`(${rules.tool}->>'connectionId' IS NULL OR ${rules.tool}->>'connectionId' = ${tool.connectionId})`,
-        tool.applicationKey === "composio"
-          ? sql`(${rules.tool}->>'toolName' IS NULL OR upper(${rules.tool}->>'toolName') = upper(${tool.toolName}))`
-          : sql`(${rules.tool}->>'toolName' IS NULL OR ${rules.tool}->>'toolName' = ${tool.toolName})`,
+        tool.toolName === null
+          ? sql`${rules.tool}->>'toolName' IS NULL`
+          : tool.applicationKey === "composio"
+            ? sql`(${rules.tool}->>'toolName' IS NULL OR upper(${rules.tool}->>'toolName') = upper(${tool.toolName}))`
+            : sql`(${rules.tool}->>'toolName' IS NULL OR ${rules.tool}->>'toolName' = ${tool.toolName})`,
         businessFunctionIds.length === 0 ? isNull(rules.businessFunctionId) : or(isNull(rules.businessFunctionId), inArray(rules.businessFunctionId, [...businessFunctionIds])),
       ),
     )
@@ -192,4 +195,33 @@ export async function countOpenProposals(db: Executor, companyId: string, agentI
     .from(rules)
     .where(and(eq(rules.companyId, companyId), eq(rules.status, "proposed"), isNull(rules.retiredAt), eq(rules.createdByKind, "agent"), eq(rules.createdById, agentId)));
   return row?.n ?? 0;
+}
+
+/**
+ * The current, active allow rule with exactly this function and this tool, or null. A null function means the rule
+ * for every team. A Composio tool name matches in any case.
+ */
+export async function findSameAllowRule(
+  db: Executor,
+  companyId: string,
+  businessFunctionId: string | null,
+  tool: { applicationKey: string; connectionId: string; toolName: string },
+): Promise<RuleRow | null> {
+  const [row] = await db
+    .select()
+    .from(rules)
+    .where(
+      and(
+        eq(rules.companyId, companyId),
+        isNull(rules.retiredAt),
+        eq(rules.status, "active"),
+        eq(rules.effect, "allow"),
+        businessFunctionId === null ? isNull(rules.businessFunctionId) : eq(rules.businessFunctionId, businessFunctionId),
+        sql`${rules.tool}->>'applicationKey' = ${tool.applicationKey}`,
+        sql`${rules.tool}->>'connectionId' = ${tool.connectionId}`,
+        tool.applicationKey === "composio" ? sql`upper(${rules.tool}->>'toolName') = upper(${tool.toolName})` : sql`${rules.tool}->>'toolName' = ${tool.toolName}`,
+      ),
+    )
+    .limit(1);
+  return row ?? null;
 }

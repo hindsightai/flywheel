@@ -81,6 +81,8 @@ export interface ToolCallHold {
   businessFunctionId: string | null;
   /** The key the "done once" record is filed under. See `CallScope`. */
   scopeKey: string;
+  /** The functions of the scope. An allow rule that a yes writes goes on each of them. */
+  functionIds: string[];
 }
 
 /**
@@ -130,8 +132,13 @@ export async function holdsToolCall(
       }
     }
     if (everyNameAllowed) return null;
+  } else {
+    // The server cannot read which tools a Composio execute call runs. Only a rule for every tool of the
+    // connection passes it. A rule that names a tool never does.
+    const [everyTool] = await repo.listAllowingRules(db, companyId, scope.functionIds, { applicationKey: tool.applicationKey, connectionId: tool.connectionId, toolName: null });
+    if (everyTool) return null;
   }
-  const holdOf = (row: repo.RuleRow, act: ToolCallHold["act"]): ToolCallHold => ({ ruleId: row.id, act, text: row.text, businessFunctionId: scope.businessFunctionId, scopeKey: scope.key });
+  const holdOf = (row: repo.RuleRow, act: ToolCallHold["act"]): ToolCallHold => ({ ruleId: row.id, act, text: row.text, businessFunctionId: scope.businessFunctionId, scopeKey: scope.key, functionIds: scope.functionIds });
   if (tool.riskLevel === "destructive") {
     const [deleting] = await repo.listHoldingRules(db, companyId, scope.functionIds, "delete_outside");
     if (deleting) return holdOf(deleting, "delete_outside");

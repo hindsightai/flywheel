@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { newId, type Database, type Executor } from "@hindsight-os/db";
+import { and, asc, eq } from "drizzle-orm";
+import { businessFunctions, newId, type Database, type Executor } from "@hindsight-os/db";
 import { ARGUMENT_PREVIEW_CHARS, heldRequestFacts, heldRequestTitle, toolDisplayName, type Actor, type ApprovePayload, type ToolActionApprove, type ToolActionRequest, type ToolSelector } from "@hindsight-os/shared";
 import { createSecretBox, type SecretBox } from "../crypto/secret-box";
 import { canonicalArgumentsHash } from "../crypto/tool-hashes";
@@ -8,6 +9,7 @@ import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
 import { scopeOfCall } from "../repos/function-of-task";
 import { findRequestOfToolAction } from "../repos/interactions";
+import { findSameAllowRule } from "../repos/rules";
 import { insertActivity } from "../repos/task-activity";
 import { findTask } from "../repos/tasks";
 import * as repo from "../repos/tool-action-requests";
@@ -44,17 +46,20 @@ export interface ToolActionRequestDeps {
   /** Steps 4–6 of the call, the same ones an allowed call runs through. */
   toolInvocations: Pick<ToolInvocationsService, "executeApproved">;
   /** Where "approve and stop asking for this tool" writes the person's allow rule. */
-  rules: Pick<RuleService, "create">;
+  rules: Pick<RuleService, "createWithin">;
 }
 
 /** The answer to `allowTool` on a call that a tool setting asks about. An allow rule cannot pass that call. */
 export const TOOL_SETTING_ASKS = "A tool setting asks first. Change it in Tools.";
+/** The answer to `allowTool` on a request whose payload records no tool call. */
+export const NO_TOOL_CALL = "This request holds no tool call, so it cannot allow a tool.";
 /** The answer to `allowTool` on a Composio call whose tools the server cannot read. No allow rule can pass it. */
 export const TOOLS_NOT_READABLE = "The server cannot read which tools this call runs, so it cannot allow them.";
 
 /** The allow rules a yes with `allowTool` writes: one for each tool name the next call must match. */
 interface AllowPlan {
-  businessFunctionId: string | null;
+  /** One rule for each function of the call's scope. Null alone when the server knows no function. */
+  businessFunctionIds: Array<string | null>;
   rules: Array<{ text: string; tool: { applicationKey: string; connectionId: string; toolName: string } }>;
 }
 
@@ -242,6 +247,7 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
             agentId: input.agentId,
             ruleAct: input.rule?.act ?? null,
             scopeKey: input.rule?.scopeKey ?? null,
+            ...(input.rule ? { scopeFunctionIds: input.rule.functionIds } : {}),
             ruleChangedDecision: input.rule?.changedDecision ?? false,
           },
         };
@@ -302,10 +308,27 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
 
       // "Approve and stop asking for this tool": the person's allow rule for the team. It is written even when the
       // call failed upstream, because the person said yes to the tool. It wins over a remembered permission.
+      // All the rules go in one transaction. The call already ran, so a failure here is logged and the yes stands.
       if (prepared.allow) {
-        for (const allowed of prepared.allow.rules) {
-          const rule = await deps.rules.create(companyId, { businessFunctionId: prepared.allow.businessFunctionId, text: allowed.text, effect: "allow", tool: allowed.tool, act: null, setting: null }, by);
-          await audit({ companyId, type: "allow_rule_created", outcome: "success", by, connectionId: allowed.tool.connectionId, toolName: allowed.tool.toolName, invocationId: prepared.row.invocationId, details: { ruleId: rule.id, toolActionRequestId: id } });
+        const plan = prepared.allow;
+        try {
+          const written = await db.transaction(async (tx) => {
+            const made: Array<{ ruleId: string; connectionId: string; toolName: string }> = [];
+            for (const businessFunctionId of plan.businessFunctionIds) {
+              for (const allowed of plan.rules) {
+                // An identical rule already lets the tool through, so a second one adds nothing.
+                if (await findSameAllowRule(tx, companyId, businessFunctionId, allowed.tool)) continue;
+                const rule = await deps.rules.createWithin(tx, companyId, { businessFunctionId, text: allowed.text, reason: null, effect: "allow", tool: allowed.tool, act: null, setting: null, source: "person", status: "active" }, by);
+                made.push({ ruleId: rule.id, connectionId: allowed.tool.connectionId, toolName: allowed.tool.toolName });
+              }
+            }
+            return made;
+          });
+          for (const made of written) {
+            await audit({ companyId, type: "allow_rule_created", outcome: "success", by, connectionId: made.connectionId, toolName: made.toolName, invocationId: prepared.row.invocationId, details: { ruleId: made.ruleId, toolActionRequestId: id } });
+          }
+        } catch (err) {
+          deps.log.error("the allow rules of an approved call were not written", { companyId, toolActionRequestId: id, error: err instanceof Error ? err.message : String(err) });
         }
         return view((await repo.findActionRequest(db, companyId, id))!);
       }
@@ -393,7 +416,8 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
     const payload = request?.payload as unknown as ApprovePayload | undefined;
     const call = payload?.call;
     // Only a call that a rule alone held can pass on an allow rule. A tool setting that asks keeps asking.
-    if (!call || call.ruleChangedDecision !== true) throw new ValidationError(TOOL_SETTING_ASKS, { toolActionRequestId: actionRequestId });
+    if (!call) throw new ValidationError(NO_TOOL_CALL, { toolActionRequestId: actionRequestId });
+    if (call.ruleChangedDecision !== true) throw new ValidationError(TOOL_SETTING_ASKS, { toolActionRequestId: actionRequestId });
     const entry = await findEntryWithApplication(tx, companyId, call.catalogEntryId);
     if (!entry) throw new ConflictError("The tool of this call is gone from the catalog, so it cannot be allowed.", { toolActionRequestId: actionRequestId });
     const applicationKey = call.applicationKey ?? entry.applicationKey;
@@ -403,14 +427,27 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
     const connectionName = facts?.kind === "tool_call" ? facts.connectionName : (payload?.subject?.kind === "tool_call" ? payload.subject.connectionName : "this connection");
     const runsCode = facts?.kind === "tool_call" && facts.runsCode;
     const labelOf = (name: string) => (name === entry.row.toolName ? toolDisplayName(name) : (composioToolLabel(name) ?? toolDisplayName(name)));
-    const businessFunctionId = call.scopeKey?.startsWith("function:") ? call.scopeKey.slice("function:".length) : null;
     return {
-      businessFunctionId,
+      businessFunctionIds: await functionsOfScope(tx, companyId, call.scopeKey, call.scopeFunctionIds),
       rules: names.map((toolName) => ({
         text: runsCode ? `The team may run code in ${connectionName} without asking.` : `The team may use ${labelOf(toolName)} in ${connectionName} without asking.`,
         tool: { applicationKey, connectionId: call.connectionId, toolName },
       })),
     };
+  }
+
+  /**
+   * The functions an allow rule goes on. A function scope gives its function. A team scope gives each function of
+   * the team, so the rule never reaches another team. An old payload with no list reads the team's functions now.
+   * The organization scope gives null: the server knows no function, so the rule is for every team.
+   */
+  async function functionsOfScope(tx: Executor, companyId: string, scopeKey: string | null, recorded: string[] | undefined): Promise<Array<string | null>> {
+    if (scopeKey?.startsWith("function:")) return [scopeKey.slice("function:".length)];
+    if (!scopeKey?.startsWith("team:")) return [null];
+    if (recorded && recorded.length > 0) return recorded;
+    const teamId = scopeKey.slice("team:".length);
+    const rows = await tx.select({ id: businessFunctions.id }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, teamId))).orderBy(asc(businessFunctions.id));
+    return rows.length > 0 ? rows.map((row) => row.id) : [null];
   }
 
   /** What `open` above recorded about the call, on the request it waits on. */

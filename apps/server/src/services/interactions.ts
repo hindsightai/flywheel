@@ -89,10 +89,10 @@ const CODE_FOR_KIND = {
   approve: "approval_pending",
 } as const;
 
-/** Every code an open request can put on a task. Answering one releases these. */
 /** The answer to `allowTool` on a request that holds no tool call. */
 export const ONLY_A_HELD_CALL_ALLOWS = "Only a held tool call can allow its tool.";
 
+/** Every code an open request can put on a task. Answering one releases these. */
 const REQUEST_CODES = ["question_pending", "confirmation_pending", "approval_pending"] as const;
 
 /** The act in words, from the subject the request carries. The resolution of a sent-out task starts with it. */

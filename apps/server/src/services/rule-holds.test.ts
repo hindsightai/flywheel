@@ -886,16 +886,29 @@ describe("holdsToolCall with an allow rule", () => {
     expect(await check(functionId, { applicationKey: "composio", connectionId: connA, toolName: "slack_delete_message", riskLevel: "destructive" })).toBeNull();
   });
 
-  it("does not pass a Composio execute call on a rule that names the meta-tool, or on arguments it cannot read", async () => {
+  it("does not pass a Composio execute call on a rule that names the meta-tool, or a tool, when it cannot read the arguments", async () => {
     const { functionId } = await theChannel();
     await guardrail(functionId, "delete_outside");
     await allow(functionId, { applicationKey: "composio", connectionId: connA, toolName: EXECUTE });
+    await allow(functionId, { applicationKey: "composio", connectionId: connA, toolName: "GMAIL_DELETE_MESSAGE" });
     const meta = { applicationKey: "composio", connectionId: connA, toolName: EXECUTE, riskLevel: "destructive" as const };
-    expect(await check(functionId, meta, { tools: [{ tool_slug: "GMAIL_DELETE_MESSAGE" }] })).toMatchObject({ act: "delete_outside" });
-    // A rule for every tool of the connection names each inner tool. It still needs a tool name to read.
-    await allow(functionId, { applicationKey: "composio", connectionId: connA, toolName: null });
-    expect(await check(functionId, meta, { tools: [{ tool_slug: "GMAIL_DELETE_MESSAGE" }] })).toBeNull();
+    expect(await check(functionId, meta, { tools: [{ tool_slug: "SLACK_DELETE_MESSAGE" }] })).toMatchObject({ act: "delete_outside" });
     expect(await check(functionId, meta, {})).toMatchObject({ act: "delete_outside" });
     expect(await check(functionId, meta, { tools: "{not json" })).toMatchObject({ act: "delete_outside" });
+    expect(await check(functionId, meta, { tools: [{ tool_slug: 5 }] })).toMatchObject({ act: "delete_outside" });
+  });
+
+  it("passes a Composio execute call it cannot read only on a rule for every tool of the connection", async () => {
+    const { functionId } = await theChannel();
+    await guardrail(functionId, "delete_outside");
+    const meta = { applicationKey: "composio", connectionId: connA, toolName: EXECUTE, riskLevel: "destructive" as const };
+    // A rule for every tool of another connection does not pass it.
+    await allow(functionId, { applicationKey: "composio", connectionId: connB, toolName: null });
+    expect(await check(functionId, meta, { tools: "{not json" })).toMatchObject({ act: "delete_outside" });
+    await allow(functionId, { applicationKey: "composio", connectionId: connA, toolName: null });
+    expect(await check(functionId, meta, { tools: [{ tool_slug: "GMAIL_DELETE_MESSAGE" }] })).toBeNull();
+    expect(await check(functionId, meta, {})).toBeNull();
+    expect(await check(functionId, meta, { tools: "{not json" })).toBeNull();
+    expect(await check(functionId, meta, { tools: [{ tool_slug: 5 }] })).toBeNull();
   });
 });

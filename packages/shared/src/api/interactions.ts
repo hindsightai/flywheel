@@ -122,6 +122,8 @@ export const HeldCall = z.object({
   agentId: Id,
   ruleAct: z.enum(["delete_outside", "new_kind_of_act"]).nullable(),
   scopeKey: z.string().nullable(),
+  /** The functions of the scope. Old payloads do not have them. */
+  scopeFunctionIds: z.array(Id).optional(),
   /** True when only the rule asked. Then a yes to guardrail 6 remembers the tool. */
   ruleChangedDecision: z.boolean(),
 });
