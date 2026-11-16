@@ -1,10 +1,10 @@
 import { eq, sql } from "drizzle-orm";
-import { agents, connectionGrants, newId, rules, taskInteractions, tasks, toolActionRequests, toolAuditEvents, toolCatalogEntries, toolConnections, toolInvocations } from "@hindsight-os/db";
+import { agents, businessFunctions, connectionGrants, newId, rules, taskInteractions, tasks, toolActionRequests, toolAuditEvents, toolCatalogEntries, toolConnections, toolInvocations } from "@hindsight-os/db";
 import { vi } from "vitest";
 import * as rulesRepo from "../repos/rules";
 import { STANDARD_GUARDRAILS, isNeedsYou, type BlockedReason } from "@hindsight-os/shared";
 import { RUN_RESOLVED_CODES } from "../services/governance-blockers";
-import { NO_TOOL_CALL, TOOLS_NOT_READABLE } from "../services/tool-action-requests";
+import { NO_TOOL_CALL, TEAM_HAS_NO_FUNCTION, TOOLS_NOT_READABLE } from "../services/tool-action-requests";
 import { aGrantedCatalog, aPolicy, aProfile, boundAgent, createBusinessFunction, createTask, createTeam, onlyActionRequest, onlyInvocation, startRun, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -603,6 +603,32 @@ describe("a rule holds an outside act", () => {
     await composio(key, EXECUTE, { tools: [{ tool_slug: "GMAIL_DELETE_MESSAGE" }, { tool_slug: "SLACK_DELETE_MESSAGE" }] });
     expect((await acceptHeld(company.id, { allowTool: true })).status).toBe(200);
     expect((await allowRules(company.id)).map((row) => (row.tool as { toolName: string }).toolName).sort()).toEqual(["GMAIL_DELETE_MESSAGE", "SLACK_DELETE_MESSAGE"]);
+  });
+
+  it("writes no rule when a wider allow rule already lets the tool through on the function", async () => {
+    const { company, key, connection, functionId } = await aComposioTeam();
+    ctx.fakeMcp.answer(EXECUTE, { ok: true });
+    await composio(key, EXECUTE, deleteMail);
+    // The person writes a rule for every tool of the connection while the call waits.
+    await rulesRepo.insertRule(ctx.db, { id: newId(), companyId: company.id, businessFunctionId: functionId, text: "The team may use every tool in Composio.", reason: null, act: null, effect: "allow", tool: { applicationKey: "composio", connectionId: connection.id, toolName: null }, setting: null, source: "person", status: "active", createdByKind: "user", createdById: ctx.operator.id });
+    expect((await acceptHeld(company.id, { allowTool: true })).status).toBe(200);
+    expect(ctx.fakeMcp.calls).toHaveLength(1);
+    expect((await allowRules(company.id)).map((row) => (row.tool as { toolName: string | null }).toolName)).toEqual([null]);
+  });
+
+  it("refuses allow for a team that has no function now, writes no rule for the organization, and runs nothing", async () => {
+    const { company, key, functionIds } = await aComposioTeam(2);
+    await composio(key, EXECUTE, deleteMail);
+    const { request } = await theHeldRequest(company.id);
+    // An old payload has no list of functions. The functions moved to another team since the call was held.
+    await ctx.db.update(taskInteractions).set({ payload: sql`${taskInteractions.payload} #- '{call,scopeFunctionIds}'` }).where(eq(taskInteractions.id, request.id));
+    const other = await createTeam(ctx, company.id, { name: "Other", slug: "other" });
+    for (const id of functionIds) await ctx.db.update(businessFunctions).set({ teamId: other.id }).where(eq(businessFunctions.id, id));
+    const res = await approveOnly(company.id, { allowTool: true });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.message).toBe(TEAM_HAS_NO_FUNCTION);
+    expect(ctx.fakeMcp.calls).toHaveLength(0);
+    expect(await allowRules(company.id)).toHaveLength(0);
   });
 
   it("the same tool on another connection still waits after an allow", async () => {

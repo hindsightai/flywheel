@@ -9,7 +9,7 @@ import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
 import { scopeOfCall } from "../repos/function-of-task";
 import { findRequestOfToolAction } from "../repos/interactions";
-import { findSameAllowRule } from "../repos/rules";
+import { listAllowingRules } from "../repos/rules";
 import { insertActivity } from "../repos/task-activity";
 import { findTask } from "../repos/tasks";
 import * as repo from "../repos/tool-action-requests";
@@ -55,6 +55,8 @@ export const TOOL_SETTING_ASKS = "A tool setting asks first. Change it in Tools.
 export const NO_TOOL_CALL = "This request holds no tool call, so it cannot allow a tool.";
 /** The answer to `allowTool` on a Composio call whose tools the server cannot read. No allow rule can pass it. */
 export const TOOLS_NOT_READABLE = "The server cannot read which tools this call runs, so it cannot allow them.";
+/** The 400 for an allow on a team that has no function now. A rule for every team would reach other teams. */
+export const TEAM_HAS_NO_FUNCTION = "This team has no business function, so the tool cannot be allowed for it.";
 
 /** The allow rules a yes with `allowTool` writes: one for each tool name the next call must match. */
 interface AllowPlan {
@@ -316,8 +318,9 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
             const made: Array<{ ruleId: string; connectionId: string; toolName: string }> = [];
             for (const businessFunctionId of plan.businessFunctionIds) {
               for (const allowed of plan.rules) {
-                // An identical rule already lets the tool through, so a second one adds nothing.
-                if (await findSameAllowRule(tx, companyId, businessFunctionId, allowed.tool)) continue;
+                // An active rule already lets the tool through on this function, so a second one adds nothing.
+                // It may be wider: a rule for every connection or every tool of the application matches too.
+                if ((await listAllowingRules(tx, companyId, businessFunctionId === null ? [] : [businessFunctionId], allowed.tool)).length > 0) continue;
                 const rule = await deps.rules.createWithin(tx, companyId, { businessFunctionId, text: allowed.text, reason: null, effect: "allow", tool: allowed.tool, act: null, setting: null, source: "person", status: "active" }, by);
                 made.push({ ruleId: rule.id, connectionId: allowed.tool.connectionId, toolName: allowed.tool.toolName });
               }
@@ -439,7 +442,8 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
   /**
    * The functions an allow rule goes on. A function scope gives its function. A team scope gives each function of
    * the team, so the rule never reaches another team. An old payload with no list reads the team's functions now.
-   * The organization scope gives null: the server knows no function, so the rule is for every team.
+   * A team with no function now gets no rule, and the allow is refused. The organization scope gives null: the
+   * server knows no function, so the rule is for every team.
    */
   async function functionsOfScope(tx: Executor, companyId: string, scopeKey: string | null, recorded: string[] | undefined): Promise<Array<string | null>> {
     if (scopeKey?.startsWith("function:")) return [scopeKey.slice("function:".length)];
@@ -447,7 +451,8 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
     if (recorded && recorded.length > 0) return recorded;
     const teamId = scopeKey.slice("team:".length);
     const rows = await tx.select({ id: businessFunctions.id }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, teamId))).orderBy(asc(businessFunctions.id));
-    return rows.length > 0 ? rows.map((row) => row.id) : [null];
+    if (rows.length === 0) throw new ValidationError(TEAM_HAS_NO_FUNCTION, { teamId });
+    return rows.map((row) => row.id);
   }
 
   /** What `open` above recorded about the call, on the request it waits on. */

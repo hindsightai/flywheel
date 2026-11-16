@@ -197,31 +197,3 @@ export async function countOpenProposals(db: Executor, companyId: string, agentI
   return row?.n ?? 0;
 }
 
-/**
- * The current, active allow rule with exactly this function and this tool, or null. A null function means the rule
- * for every team. A Composio tool name matches in any case.
- */
-export async function findSameAllowRule(
-  db: Executor,
-  companyId: string,
-  businessFunctionId: string | null,
-  tool: { applicationKey: string; connectionId: string; toolName: string },
-): Promise<RuleRow | null> {
-  const [row] = await db
-    .select()
-    .from(rules)
-    .where(
-      and(
-        eq(rules.companyId, companyId),
-        isNull(rules.retiredAt),
-        eq(rules.status, "active"),
-        eq(rules.effect, "allow"),
-        businessFunctionId === null ? isNull(rules.businessFunctionId) : eq(rules.businessFunctionId, businessFunctionId),
-        sql`${rules.tool}->>'applicationKey' = ${tool.applicationKey}`,
-        sql`${rules.tool}->>'connectionId' = ${tool.connectionId}`,
-        tool.applicationKey === "composio" ? sql`upper(${rules.tool}->>'toolName') = upper(${tool.toolName})` : sql`${rules.tool}->>'toolName' = ${tool.toolName}`,
-      ),
-    )
-    .limit(1);
-  return row ?? null;
-}
