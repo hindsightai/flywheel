@@ -100,7 +100,7 @@ describe("a person changes a rule", () => {
 
   it("refuses a change that changes nothing on a proposal, and the proposal stays proposed", async () => {
     const token = await anAgentKey();
-    const proposal = (await (await ctx.request("POST", "/api/v1/agents/me/rules", { text: "Post twice a day.", reason: "The channel grows faster with two posts." }, asAgent(token))).json()) as RuleBody;
+    const proposal = (await (await ctx.request("POST", "/api/v1/agents/me/rules", { effect: "hold", text: "Post twice a day.", reason: "The channel grows faster with two posts." }, asAgent(token))).json()) as RuleBody;
     for (const change of [{}, { text: "Post twice a day." }]) {
       const res = await ctx.request("PATCH", `${base()}/${proposal.id}`, change);
       expect(res.status).toBe(400);
@@ -142,7 +142,7 @@ describe("a person drops a rule", () => {
 describe("an agent proposes a rule", () => {
   it("lists it as proposed, and a person accepts it", async () => {
     const token = await anAgentKey();
-    const res = await ctx.request("POST", "/api/v1/agents/me/rules", { businessFunctionId: functionId, text: "When two functions want the same slot, my own function keeps it.", reason: "DevRel missed two slots while its requests waited." }, asAgent(token));
+    const res = await ctx.request("POST", "/api/v1/agents/me/rules", { effect: "hold", businessFunctionId: functionId, text: "When two functions want the same slot, my own function keeps it.", reason: "DevRel missed two slots while its requests waited." }, asAgent(token));
     expect(res.status, await res.clone().text()).toBe(201);
     const proposal = (await res.json()) as RuleBody;
     expect(proposal).toMatchObject({ status: "proposed", source: "proposed", businessFunctionId: functionId });
@@ -157,7 +157,7 @@ describe("an agent proposes a rule", () => {
 
   it("lets a person drop a proposal", async () => {
     const token = await anAgentKey();
-    const proposal = (await (await ctx.request("POST", "/api/v1/agents/me/rules", { text: "Post twice a day.", reason: "The channel grows faster with two posts." }, asAgent(token))).json()) as RuleBody;
+    const proposal = (await (await ctx.request("POST", "/api/v1/agents/me/rules", { effect: "hold", text: "Post twice a day.", reason: "The channel grows faster with two posts." }, asAgent(token))).json()) as RuleBody;
     const res = await ctx.request("POST", `${base()}/${proposal.id}/drop`);
     expect(res.status).toBe(200);
     expect(await listed()).toEqual([]);
@@ -171,7 +171,7 @@ describe("an agent proposes a rule", () => {
   it("refuses a proposal with no reason", async () => {
     const token = await anAgentKey();
     for (const reason of [undefined, "", "   "]) {
-      const res = await ctx.request("POST", "/api/v1/agents/me/rules", { text: "Post twice a day.", ...(reason === undefined ? {} : { reason }) }, asAgent(token));
+      const res = await ctx.request("POST", "/api/v1/agents/me/rules", { effect: "hold", text: "Post twice a day.", ...(reason === undefined ? {} : { reason }) }, asAgent(token));
       expect(res.status).toBe(400);
       expect((await res.json()).error.message).toBe("Say why you propose this rule.");
     }
@@ -181,7 +181,7 @@ describe("an agent proposes a rule", () => {
   /** M12: an agent that reads outside text could be steered into filling Waiting with proposals. */
   it("refuses a sixth open proposal from one agent, and takes one again after the person answers", async () => {
     const token = await anAgentKey();
-    const propose = (n: number, key = token) => ctx.request("POST", "/api/v1/agents/me/rules", { text: `Rule ${n}.`, reason: `Reason ${n}.` }, asAgent(key));
+    const propose = (n: number, key = token) => ctx.request("POST", "/api/v1/agents/me/rules", { effect: "hold", text: `Rule ${n}.`, reason: `Reason ${n}.` }, asAgent(key));
     const first: RuleBody[] = [];
     for (let n = 1; n <= 5; n++) {
       const res = await propose(n);
@@ -201,14 +201,14 @@ describe("an agent proposes a rule", () => {
   });
 
   it("refuses a proposal from a person", async () => {
-    expect((await ctx.request("POST", "/api/v1/agents/me/rules", { text: "Post twice a day." })).status).toBe(401);
+    expect((await ctx.request("POST", "/api/v1/agents/me/rules", { effect: "hold", text: "Post twice a day." })).status).toBe(401);
   });
 });
 
 describe("the reason for each row", () => {
   it("is in the history, row by row", async () => {
     const token = await anAgentKey();
-    const proposal = (await (await ctx.request("POST", "/api/v1/agents/me/rules", { text: "Post twice a day.", reason: "The channel grows faster with two posts." }, asAgent(token))).json()) as RuleBody;
+    const proposal = (await (await ctx.request("POST", "/api/v1/agents/me/rules", { effect: "hold", text: "Post twice a day.", reason: "The channel grows faster with two posts." }, asAgent(token))).json()) as RuleBody;
     expect(proposal.reason).toBe("The channel grows faster with two posts.");
     const accepted = (await (await ctx.request("POST", `${base()}/${proposal.id}/accept`)).json()) as RuleBody;
     const changed = await ctx.request("PATCH", `${base()}/${accepted.id}`, { text: "Post three times a day.", reason: "Two posts a day did not fill the slots." });

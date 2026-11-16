@@ -152,7 +152,7 @@ describe("waiting on you", () => {
     const channel = await makeFunction("Example channel", "example-channel");
     const agent = (await hireAgent(ctx, companyId, { name: "Analyst", title: "Analyst" })) as { id: string; name: string; apiKey: { token: string } };
     const propose = async (text: string) => {
-      const res = await ctx.request("POST", "/api/v1/agents/me/rules", { businessFunctionId: channel.id, text, reason: "The person said it in their answer." }, asAgent(agent.apiKey.token));
+      const res = await ctx.request("POST", "/api/v1/agents/me/rules", { effect: "hold", businessFunctionId: channel.id, text, reason: "The person said it in their answer." }, asAgent(agent.apiKey.token));
       expect(res.status, await res.clone().text()).toBe(201);
       return (await res.json()) as { id: string };
     };
