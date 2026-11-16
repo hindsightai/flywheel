@@ -181,24 +181,35 @@ describe("tool catalog", () => {
   });
 
   /** Task 2.5: the lead proposes rules from the setup answers. Only the person makes a proposal a rule. */
-  it("propose_rule proposes a rule with a reason, and says only the person makes it a rule", async () => {
+  it("propose_rule proposes a rule with a reason and an effect, and says only the person makes it a rule", async () => {
     const propose = CATALOG.find((t) => t.name === "propose_rule")!;
     expect(propose.sideEffect).toBe("write");
     expect(propose.description).toContain("Only the person makes it a rule.");
-    expect(propose.description).toMatch(/limit the person stated/);
+    expect(propose.description).toMatch(/limit or a permission the person stated/);
     expect(propose.description).toMatch(/guardrail/);
+    expect(propose.description).toContain("Use effect allow when the rule lets the team do something without asking.");
+    expect(propose.description).toContain("The server cannot read code, so a condition in the sentence is yours to obey.");
     const shape = z.object(propose.input);
-    // The reason is required, and the act is one of the act kinds the server holds.
+    // The reason and the effect are required, and the act is one of the act kinds the server holds.
     expect(shape.safeParse({ text: "Send nothing before 09:00." }).success).toBe(false);
-    expect(shape.safeParse({ text: "Send nothing before 09:00.", reason: "The person said so.", act: "not_an_act" }).success).toBe(false);
+    expect(shape.safeParse({ text: "Send nothing before 09:00.", reason: "The person said so." }).success).toBe(false);
+    expect(shape.safeParse({ text: "Send nothing before 09:00.", reason: "The person said so.", effect: "maybe" }).success).toBe(false);
+    expect(shape.safeParse({ text: "Send nothing before 09:00.", reason: "The person said so.", effect: "hold", act: "not_an_act" }).success).toBe(false);
     const calls: { method: string; path: string; body: unknown }[] = [];
     const api = (async (method: string, path: string, body?: unknown) => {
       calls.push({ method, path, body });
       return {};
     }) as Parameters<typeof propose.call>[1];
     const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
-    await propose.call(shape.parse({ text: "Send nothing before 09:00.", reason: "The person said so.", act: "send_out_deliverable", businessFunctionId: "f1" }), api, env);
-    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/rules", body: { text: "Send nothing before 09:00.", reason: "The person said so.", act: "send_out_deliverable", businessFunctionId: "f1" } }]);
+    await propose.call(shape.parse({ text: "Send nothing before 09:00.", reason: "The person said so.", effect: "hold", act: "send_out_deliverable", businessFunctionId: "f1" }), api, env);
+    // An allow rule names its tool. A null connection or tool name widens the rule.
+    const tool = { applicationKey: "composio", connectionId: null, toolName: "run_code" };
+    await propose.call(shape.parse({ text: "The team may run code that only reads data.", reason: "The person said so.", effect: "allow", tool }), api, env);
+    expect(shape.safeParse({ text: "x", reason: "y", effect: "allow", tool: { applicationKey: "composio" } }).success).toBe(false);
+    expect(calls).toEqual([
+      { method: "POST", path: "/api/v1/agents/me/rules", body: { text: "Send nothing before 09:00.", reason: "The person said so.", effect: "hold", act: "send_out_deliverable", businessFunctionId: "f1" } },
+      { method: "POST", path: "/api/v1/agents/me/rules", body: { text: "The team may run code that only reads data.", reason: "The person said so.", effect: "allow", tool } },
+    ]);
   });
 
   it("keeps the generic request last", () => {

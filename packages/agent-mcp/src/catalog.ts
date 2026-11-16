@@ -1,4 +1,4 @@
-import { ACT_KINDS, AGENT_ROLES, CLAIMS, ClockTime, COMMITMENT_KINDS, CONNECTOR_KIND_KEYS, FIELD_KINDS, MEASURE_UNITS, PLAN_HEADINGS, type Claim } from "@hindsight-os/shared";
+import { ACT_KINDS, AGENT_ROLES, CLAIMS, ClockTime, COMMITMENT_KINDS, CONNECTOR_KIND_KEYS, FIELD_KINDS, MEASURE_UNITS, PLAN_HEADINGS, RULE_EFFECTS, RuleTool, type Claim } from "@hindsight-os/shared";
 import { z } from "zod";
 import { ApiCallError, type ApiCall } from "./client";
 import type { AgentMcpEnv } from "./env";
@@ -233,8 +233,15 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "propose_rule",
     title: "Propose a rule",
     description:
-      "Propose one rule for your team. Only the person makes it a rule. It waits on the person until they accept it or remove it. Propose only a limit the person stated in words, or a check the work needs that no rule or guardrail covers. Never restate a guardrail or a rule the team already has. Write the rule as one sentence. Give the reason: what the person said, or what the work needs. Give act only when the rule holds one kind of act. Give businessFunctionId for your team's function. Leave it out for a rule for every team.",
-    input: { text: z.string().min(1).max(500), reason: z.string().min(1).max(1000), act: z.enum(ACT_KINDS).optional(), businessFunctionId: Id.optional() },
+      "Propose one rule for your team. Only the person makes it a rule. It waits on the person until they accept it or remove it. Propose only a limit or a permission the person stated in words. Or propose a check the work needs that no rule or guardrail covers. Never restate a guardrail or a rule the team already has. Write the rule as one sentence. Give the reason: what the person said, or what the work needs. Set effect. Use effect allow when the rule lets the team do something without asking. Then name the tool with tool.applicationKey, tool.connectionId and tool.toolName. Name one tool. Leave a field null only when the person allowed every tool or every connection in words. Give no act. Use effect hold when the rule makes the team ask first. Give act only when the rule holds one kind of act. The server cannot read code, so a condition in the sentence is yours to obey. Give businessFunctionId for your team's function. Leave it out for a rule for every team.",
+    input: {
+      text: z.string().min(1).max(500),
+      reason: z.string().min(1).max(1000),
+      effect: z.enum(RULE_EFFECTS),
+      tool: RuleTool.optional(),
+      act: z.enum(ACT_KINDS).optional(),
+      businessFunctionId: Id.optional(),
+    },
     claims: ["governance:approvals:request"],
     sideEffect: "write",
     call: (a, api) => api("POST", "/api/v1/agents/me/rules", a),
