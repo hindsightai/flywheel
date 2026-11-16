@@ -578,6 +578,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // A call the rulebook will not make on its own: it stops, the operator reads the call itself, and approving it
   // runs exactly what they read — verified by a signature over the arguments, which is why the request seals them.
   // Built here, between the invocation path and the inbox, because it needs the first and is read by the second.
+  const rules = createRuleService({ db: deps.db, log: deps.log });
   const toolActionRequests = createToolActionRequestService({
     db: deps.db,
     log: deps.log,
@@ -587,6 +588,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     requests: interactions,
     toolPolicies,
     toolInvocations,
+    rules,
   });
   heldCallsRef.decide = toolActionRequests.decide;
   // P5b: the outbound door. It owns a token, a session and a refusal, and not one access rule — every call it
@@ -652,7 +654,6 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   /** Part F: the tests a team runs. The medians come from the progress service. */
   const experiments = createExperimentService({ db: deps.db, log: deps.log, progress, tasks, memory });
   /** Rules: one sentence from the person that every agent obeys. Picking a solution writes them. */
-  const rules = createRuleService({ db: deps.db, log: deps.log });
   /** The hold a rule puts on a deliverable task. A held act waits on an `approve` request that carries it. */
   const ruleHolds = createRuleHoldService({ db: deps.db, log: deps.log, requests: interactions, workProducts });
   holdsRef.guardTaskWithin = ruleHolds.guardTaskWithin;

@@ -15,7 +15,7 @@ import type {
   TaskInteractionList,
 } from "@hindsight-os/shared";
 import { SYSTEM_ACTOR } from "@hindsight-os/shared";
-import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
 import * as repo from "../repos/interactions";
@@ -65,7 +65,7 @@ export interface InteractionServiceDeps {
 
 /** Where a decision on a held tool call goes. The tool layer marks the request when it has made or refused the call. */
 export interface HeldCallSeam {
-  decide(companyId: string, toolActionRequestId: string, next: "approved" | "rejected", by: Actor, body: { rememberForThisTool: boolean }): Promise<void>;
+  decide(companyId: string, toolActionRequestId: string, next: "approved" | "rejected", by: Actor, body: { rememberForThisTool: boolean; allowTool: boolean }): Promise<void>;
 }
 
 /** What the server writes to open an `approve` request. */
@@ -90,6 +90,9 @@ const CODE_FOR_KIND = {
 } as const;
 
 /** Every code an open request can put on a task. Answering one releases these. */
+/** The answer to `allowTool` on a request that holds no tool call. */
+export const ONLY_A_HELD_CALL_ALLOWS = "Only a held tool call can allow its tool.";
+
 const REQUEST_CODES = ["question_pending", "confirmation_pending", "approval_pending"] as const;
 
 /** The act in words, from the subject the request carries. The resolution of a sent-out task starts with it. */
@@ -435,11 +438,12 @@ export function createInteractionService(deps: InteractionServiceDeps) {
    *
    * A held tool call goes to the tool layer whole, which checks the signature and makes the call.
    */
-  async function decideApprove(companyId: string, id: string, next: ApprovalDecision, note: string, by: Actor, options: { onlyIfPending?: boolean; rememberForThisTool?: boolean; shownCommit?: string | undefined } = {}): Promise<TaskInteraction | null> {
+  async function decideApprove(companyId: string, id: string, next: ApprovalDecision, note: string, by: Actor, options: { onlyIfPending?: boolean; rememberForThisTool?: boolean; allowTool?: boolean; shownCommit?: string | undefined } = {}): Promise<TaskInteraction | null> {
     const found = await repo.findInteraction(db, companyId, id);
     if (!found) throw new NotFoundError("Interaction not found", { interactionId: id });
     if (found.kind !== "approve") throw new ConflictError("Only a request to approve takes this answer.", { code: "not_an_approve_request" });
     const held = (found.payload as unknown as ApprovePayload).effect;
+    if (options.allowTool === true && held?.kind !== "run_tool_call") throw new ValidationError(ONLY_A_HELD_CALL_ALLOWS);
     // GitHub holds the truth about the page. A slow call holds no lock here, and the check against the request comes under the lock below.
     const previewOf = (found.payload as unknown as ApprovePayload).previewWorkProductId;
     let liveHead: { headSha: string; open: boolean } | null = null;
@@ -456,7 +460,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     if (held?.kind === "run_tool_call") {
       if (!deps.toolCalls) throw new ConflictError("Tool calls cannot be approved on this server.", { code: "no_tool_layer" });
       if (found.status !== "pending") throw new ConflictError(`This was already ${found.status}`, { status: found.status });
-      await deps.toolCalls.decide(companyId, held.toolActionRequestId, next === "approved" ? "approved" : "rejected", by, { rememberForThisTool: options.rememberForThisTool === true });
+      await deps.toolCalls.decide(companyId, held.toolActionRequestId, next === "approved" ? "approved" : "rejected", by, { rememberForThisTool: options.rememberForThisTool === true, allowTool: options.allowTool === true });
       const after = await repo.findInteraction(db, companyId, id);
       if (!after) throw new NotFoundError("Interaction not found", { interactionId: id });
       return repo.toTaskInteraction(after);
@@ -695,7 +699,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       return resolve(companyId, id, "rejected", { reason: input.reason }, by);
     },
     async accept(companyId: string, id: string, input: InteractionAccept, by: Actor): Promise<TaskInteraction> {
-      if ((await repo.findInteraction(db, companyId, id))?.kind === "approve") return (await decideApprove(companyId, id, "approved", input.note ?? "", by, { rememberForThisTool: input.rememberForThisTool === true, shownCommit: input.previewCommit }))!;
+      if ((await repo.findInteraction(db, companyId, id))?.kind === "approve") return (await decideApprove(companyId, id, "approved", input.note ?? "", by, { rememberForThisTool: input.rememberForThisTool === true, allowTool: input.allowTool === true, shownCommit: input.previewCommit }))!;
       return resolve(
         companyId,
         id,

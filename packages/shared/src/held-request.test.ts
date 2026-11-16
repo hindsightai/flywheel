@@ -39,6 +39,12 @@ describe("held request facts", () => {
     expect(heldRequestTitle(facts!, "Editor")).toBe("Editor wants to run code in Composio");
   });
 
+  it("reads the application of a new payload, and an old payload has none", () => {
+    expect(heldRequestFacts(WORKPR_46)).not.toHaveProperty("applicationKey");
+    const payload = { ...WORKPR_46, call: { ...WORKPR_46.call, applicationKey: "composio" } };
+    expect(heldRequestFacts(payload)).toMatchObject({ kind: "tool_call", applicationKey: "composio" });
+  });
+
   it("names the act of a labelled tool call in the title", () => {
     const payload = { ...WORKPR_46, subject: { ...WORKPR_46.subject, toolName: "composio__GOOGLE_SEARCH_CONSOLE_LIST_SITES", label: "Google Search Console: list sites", argumentsPreview: [] } };
     expect(heldRequestTitle(heldRequestFacts(payload)!, "Editor")).toBe("Editor wants to list sites in Google Search Console");

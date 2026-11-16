@@ -116,6 +116,8 @@ export const HeldCall = z.object({
   catalogEntryId: Id,
   versionHash: z.string(),
   connectionId: Id,
+  /** The application of the tool, such as `composio`. Old payloads do not have it. */
+  applicationKey: z.string().optional(),
   invocationId: Id,
   agentId: Id,
   ruleAct: z.enum(["delete_outside", "new_kind_of_act"]).nullable(),
@@ -182,10 +184,11 @@ export type InteractionRespond = z.infer<typeof InteractionRespond>;
  * `note` is the person's own words beside a yes. A setup confirmation keeps them as its answer.
  *
  * `rememberForThisTool` is read only on a held tool call: the person stops being asked about this one tool.
+ * `allowTool` is read only on a held tool call: the server writes a person's allow rule for the tool.
  */
 /** `previewCommit` is the commit of the page the person saw. The server refuses an approval of any other commit. */
 export const InteractionAccept = z
-  .object({ selectedOptionIds: z.array(Key).optional(), selectedClientKeys: z.array(Key).optional(), note: z.string().trim().max(4000).optional(), rememberForThisTool: z.boolean().optional(), previewCommit: z.string().max(100).optional() })
+  .object({ selectedOptionIds: z.array(Key).optional(), selectedClientKeys: z.array(Key).optional(), note: z.string().trim().max(4000).optional(), rememberForThisTool: z.boolean().optional(), allowTool: z.boolean().optional(), previewCommit: z.string().max(100).optional() })
   .meta({ id: "InteractionAccept" });
 export type InteractionAccept = z.infer<typeof InteractionAccept>;
 

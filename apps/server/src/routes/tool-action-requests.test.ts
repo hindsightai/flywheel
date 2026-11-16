@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { agents, newId, taskInteractions, tasks, toolActionRequests, toolInvocations } from "@hindsight-os/db";
+import { agents, newId, rules, taskInteractions, tasks, toolActionRequests, toolAuditEvents, toolCatalogEntries, toolInvocations } from "@hindsight-os/db";
 import * as rulesRepo from "../repos/rules";
 import { STANDARD_GUARDRAILS, isNeedsYou, type BlockedReason } from "@hindsight-os/shared";
 import { RUN_RESOLVED_CODES } from "../services/governance-blockers";
@@ -453,5 +453,120 @@ describe("a rule holds an outside act", () => {
     await aPolicy(ctx, company.id, { name: "Pages are fine", policyType: "allow", selector: { toolName: "create_page" } });
     ctx.fakeMcp.answer("create_page", { ok: true });
     expect(await (await tool(key, "create_page")).json()).toMatchObject({ status: "ok" });
+  });
+
+  /** Part B, Task B5: a Composio connection on a team with the six guardrails. */
+  const EXECUTE = "COMPOSIO_MULTI_EXECUTE_TOOL";
+  const WORKBENCH = "COMPOSIO_REMOTE_WORKBENCH";
+  async function aComposioTeam() {
+    const built = await aGrantedCatalog(ctx, [EXECUTE, WORKBENCH], { applicationKey: "composio", connectionName: "Composio (team)", defaultAction: "allow", withRun: true });
+    const team = await createTeam(ctx, built.company.id);
+    const fn = await aFunction(built.company.id, team.id);
+    await ctx.db.update(agents).set({ teamId: team.id }).where(eq(agents.id, built.agent.id));
+    await writeGuardrails(built.company.id, fn.id);
+    // The workbench runs any code, so the catalog row says it destroys.
+    await ctx.db.update(toolCatalogEntries).set({ riskLevel: "destructive" }).where(eq(toolCatalogEntries.id, built.entries[WORKBENCH]!.id));
+    return { ...built, functionId: fn.id };
+  }
+  const composio = (key: Record<string, string>, name: string, args: Record<string, unknown>) =>
+    ctx.request("POST", `/api/v1/agents/me/tools/composio__${name}/call`, { arguments: args }, key);
+  const deleteMail = { tools: [{ tool_slug: "GMAIL_DELETE_MESSAGE", arguments: { id: "m-1" } }] };
+  const allowRules = async (companyId: string) => (await ctx.db.select().from(rules).where(eq(rules.companyId, companyId))).filter((row) => row.effect === "allow");
+  const acceptHeld = async (companyId: string, body: Record<string, unknown>) => {
+    const { request } = await theHeldRequest(companyId);
+    return ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${request.id}/accept`, body);
+  };
+
+  it("approve and allow on a held execute call writes one allow rule for the tool it runs, and the next call runs at once", async () => {
+    const { company, key, connection, functionId } = await aComposioTeam();
+    ctx.fakeMcp.answer(EXECUTE, { ok: true });
+    expect(await (await composio(key, EXECUTE, deleteMail)).json()).toMatchObject({ status: "awaiting_approval" });
+    const { request: held } = await theHeldRequest(company.id);
+    expect(held.payload).toMatchObject({ call: { ruleAct: "delete_outside", applicationKey: "composio" } });
+
+    const res = await acceptHeld(company.id, { allowTool: true });
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(ctx.fakeMcp.calls).toHaveLength(1);
+    const written = await allowRules(company.id);
+    expect(written).toHaveLength(1);
+    expect(written[0]).toMatchObject({
+      source: "person",
+      status: "active",
+      effect: "allow",
+      act: null,
+      businessFunctionId: functionId,
+      tool: { applicationKey: "composio", connectionId: connection.id, toolName: "GMAIL_DELETE_MESSAGE" },
+      text: "The team may use Gmail: delete message in Composio (team) without asking.",
+      createdByKind: "user",
+      createdById: ctx.operator.id,
+    });
+    expect((await trustRules(company.id)).items).toHaveLength(0);
+    const events = await ctx.db.select().from(toolAuditEvents).where(eq(toolAuditEvents.companyId, company.id));
+    expect(events.find((event) => event.type === "allow_rule_created")?.details).toMatchObject({ ruleId: written[0]!.id });
+
+    // The same tool on the same connection runs at once.
+    expect(await (await composio(key, EXECUTE, { tools: [{ tool_slug: "GMAIL_DELETE_MESSAGE", arguments: { id: "m-2" } }] })).json()).toMatchObject({ status: "ok" });
+    expect(ctx.fakeMcp.calls).toHaveLength(2);
+    // Another Composio tool still waits.
+    expect(await (await composio(key, EXECUTE, { tools: [{ tool_slug: "SLACK_DELETE_MESSAGE", arguments: { id: "s-1" } }] })).json()).toMatchObject({ status: "awaiting_approval" });
+    expect(ctx.fakeMcp.calls).toHaveLength(2);
+  });
+
+  it("approve and allow on a held code call names the code tool, and the next code call runs at once", async () => {
+    const { company, key, connection, functionId } = await aComposioTeam();
+    ctx.fakeMcp.answer(WORKBENCH, { ok: true });
+    expect(await (await composio(key, WORKBENCH, { code_to_execute: "print(1)" })).json()).toMatchObject({ status: "awaiting_approval" });
+    const res = await ctx.request("POST", `/api/v1/companies/${company.id}/tool-action-requests/${(await onlyActionRequest(ctx, company.id)).id}/approve`, { allowTool: true });
+    expect(res.status, await res.clone().text()).toBe(200);
+    const written = await allowRules(company.id);
+    expect(written).toHaveLength(1);
+    expect(written[0]).toMatchObject({
+      businessFunctionId: functionId,
+      tool: { applicationKey: "composio", connectionId: connection.id, toolName: WORKBENCH },
+      text: "The team may run code in Composio (team) without asking.",
+    });
+    expect(await (await composio(key, WORKBENCH, { code_to_execute: "print(2)" })).json()).toMatchObject({ status: "ok" });
+    expect(ctx.fakeMcp.calls).toHaveLength(2);
+    // The execute meta-tool is another tool, and it still waits.
+    expect(await (await composio(key, EXECUTE, deleteMail)).json()).toMatchObject({ status: "awaiting_approval" });
+  });
+
+  it("writes the allow rule even when the call fails upstream", async () => {
+    const { company, key } = await aComposioTeam();
+    ctx.fakeMcp.fail(EXECUTE, new Error("upstream down"));
+    await composio(key, EXECUTE, deleteMail);
+    expect((await acceptHeld(company.id, { allowTool: true })).status).toBe(200);
+    expect(await onlyInvocation(ctx, company.id)).toMatchObject({ status: "failed" });
+    expect(await allowRules(company.id)).toHaveLength(1);
+  });
+
+  it("with allow and remember both set, writes one allow rule and no trust policy", async () => {
+    const { company, key } = await aTeamWithGuardrails();
+    ctx.fakeMcp.answer("create_page", { ok: true });
+    await tool(key, "create_page", { title: "one" });
+    expect((await approveOnly(company.id, { allowTool: true, rememberForThisTool: true })).status).toBe(200);
+    expect(await allowRules(company.id)).toHaveLength(1);
+    expect((await allowRules(company.id))[0]).toMatchObject({ tool: { applicationKey: "notion", toolName: "create_page" }, text: "The team may use Create page in Notion (team) without asking." });
+    expect((await trustRules(company.id)).items).toHaveLength(0);
+  });
+
+  it("refuses allow on a call that a tool setting asks about, and runs nothing", async () => {
+    const { company, key } = await aTeamWithGuardrails();
+    await aPolicy(ctx, company.id, { name: "Always ask", policyType: "require_approval", selector: { toolName: "create_page" } });
+    await tool(key, "create_page", { title: "one" });
+    const res = await approveOnly(company.id, { allowTool: true });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.message).toBe("A tool setting asks first. Change it in Tools.");
+    expect(ctx.fakeMcp.calls).toHaveLength(0);
+    expect(await allowRules(company.id)).toHaveLength(0);
+    expect((await onlyActionRequest(ctx, company.id)).status).toBe("pending");
+  });
+
+  it("refuses allow on a request that is not a held tool call", async () => {
+    const { company, agent, task } = await aGrantedCatalog(ctx, ["create_page"], { withRun: true });
+    const request = await ctx.db.transaction((tx) => ctx.services.interactions.requestApprovalWithin(tx, company.id, task!.id, { title: "Post the launch note", detail: "It is ready." }, { kind: "agent", id: agent.id }));
+    const res = await ctx.request("POST", `/api/v1/companies/${company.id}/interactions/${request.id}/accept`, { allowTool: true });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.message).toBe("Only a held tool call can allow its tool.");
   });
 });

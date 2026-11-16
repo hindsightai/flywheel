@@ -171,7 +171,7 @@ export type ToolInvocationDetail = z.infer<typeof ToolInvocationDetail>;
  */
 export const ToolAuditEventType = z.enum([
   "catalog_refreshed", "policy_decision", "call_started", "call_completed", "call_failed", "call_denied",
-  "approval_requested", "approval_resolved", "trust_rule_created", "trust_rule_revoked", "rate_limited",
+  "approval_requested", "approval_resolved", "trust_rule_created", "allow_rule_created", "trust_rule_revoked", "rate_limited",
   "runtime_started", "runtime_stopped", "connection_changed", "grant_changed",
   "gateway_changed", "gateway_auth_failed", "gateway_session_opened",
   "public_mcp_consent", "public_mcp_auth_failed", "public_mcp_tool_called", "public_mcp_grant_revoked",
@@ -183,8 +183,11 @@ export const ToolAuditEventList = z.object({ items: z.array(ToolAuditEvent) }).m
 export const ToolActionRequest = z.object({ id: Id, companyId: Id, invocationId: Id, requestId: Id.nullable(), taskId: Id.nullable(), status: z.enum(["pending", "approved", "rejected", "expired", "executed", "failed"]), toolName: z.string(), connectionName: z.string(), argumentsPreview: z.array(z.object({ key: z.string(), value: z.string() })), riskLevel: ToolRiskLevelSchema, expiresAt: z.iso.datetime(), decidedAt: z.iso.datetime().nullable(), createdAt: z.iso.datetime() }).meta({ id: "ToolActionRequest" });
 export type ToolActionRequest = z.infer<typeof ToolActionRequest>;
 export const ToolActionRequestList = z.object({ items: z.array(ToolActionRequest) }).meta({ id: "ToolActionRequestList" });
-/** The one checkbox on the approve button: a remembered permission that removes the next ask. */
-export const ToolActionApprove = z.object({ rememberForThisTool: z.boolean().default(false), decisionNote: z.string().trim().max(2000).default("") }).meta({ id: "ToolActionApprove" });
+/**
+ * `rememberForThisTool` writes a trust policy for one agent. `allowTool` writes a person's allow rule for the team.
+ * When both are set, the server writes the allow rule and no trust policy.
+ */
+export const ToolActionApprove = z.object({ rememberForThisTool: z.boolean().default(false), allowTool: z.boolean().default(false), decisionNote: z.string().trim().max(2000).default("") }).meta({ id: "ToolActionApprove" });
 export type ToolActionApprove = z.infer<typeof ToolActionApprove>;
 
 export const ToolRuntimeSlot = z.object({ id: Id, companyId: Id, connectionId: Id, connectionName: z.string(), slotKey: z.string(), status: z.enum(["starting", "running", "idle", "stopped", "failed"]), health: ToolConnectionHealth, healthMessage: z.string().nullable(), startedAt: z.iso.datetime().nullable(), lastUsedAt: z.iso.datetime().nullable(), idleExpiresAt: z.iso.datetime().nullable(), workspaceId: Id.nullable(), createdAt: z.iso.datetime() }).meta({ id: "ToolRuntimeSlot" });

@@ -198,6 +198,12 @@ function slugParts(slug: string): { toolkit: string; words: string[] } | null {
   return words.length === 0 ? null : { toolkit: BY_IDENTITY.get(toolkit.identity)?.name ?? toolkit.identity, words };
 }
 
+/** One Composio tool slug in a person's words: "Gmail: delete message". Null for a slug of no known toolkit. */
+export function composioToolLabel(slug: string): string | null {
+  const parts = slugParts(slug);
+  return parts ? `${parts.toolkit}: ${parts.words.join(" ").toLowerCase()}` : null;
+}
+
 /**
  * The risk of one call of a Composio execute meta-tool, from the tools its arguments name.
  *

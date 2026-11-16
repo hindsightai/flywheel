@@ -45,6 +45,8 @@ export const HeldToolCallFacts = z.object({
   /** The agent that made the call. Null when the payload does not name it. */
   agentId: z.string().nullable(),
   connectionName: z.string(),
+  /** The application of the tool, such as `composio`. Old payloads do not have it. */
+  applicationKey: z.string().optional(),
   /** The tool as a person reads it: "Composio remote workbench", "Google Search Console: list sites". */
   tool: z.string(),
   riskLevel: z.enum(["read", "write", "destructive"]),
@@ -85,6 +87,7 @@ export function heldRequestFacts(rawPayload: unknown): HeldRequestFacts | null {
       kind: "tool_call",
       agentId: call?.agentId ?? null,
       connectionName: subject.connectionName,
+      ...(call?.applicationKey ? { applicationKey: call.applicationKey } : {}),
       tool: subject.label ?? toolDisplayName(subject.toolName),
       riskLevel: subject.riskLevel,
       runsCode: subject.argumentsPreview.some((argument) => isCodeArgument(argument.key)),

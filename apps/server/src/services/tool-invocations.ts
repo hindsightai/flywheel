@@ -34,6 +34,8 @@ export interface OpenApprovalInput {
   name: string;
   connectionId: string;
   connectionName: string;
+  /** The application of the tool, such as `composio`. An allow rule names it. */
+  applicationKey: string;
   catalogEntryId: string;
   /** What a remembered permission would pin, so the rule stops applying when the tool changes shape. */
   versionHash: string;
@@ -456,6 +458,7 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
           name: input.name,
           connectionId: found.row.connectionId,
           connectionName: found.connectionName,
+          applicationKey: found.applicationKey,
           catalogEntryId: found.row.id,
           versionHash: found.row.versionHash,
           upstreamToolName: found.row.toolName,

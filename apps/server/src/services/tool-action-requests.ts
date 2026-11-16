@@ -3,7 +3,7 @@ import { newId, type Database, type Executor } from "@hindsight-os/db";
 import { ARGUMENT_PREVIEW_CHARS, heldRequestFacts, heldRequestTitle, toolDisplayName, type Actor, type ApprovePayload, type ToolActionApprove, type ToolActionRequest, type ToolSelector } from "@hindsight-os/shared";
 import { createSecretBox, type SecretBox } from "../crypto/secret-box";
 import { canonicalArgumentsHash } from "../crypto/tool-hashes";
-import { ConflictError, DomainError, NotFoundError } from "../errors";
+import { ConflictError, DomainError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
 import { scopeOfCall } from "../repos/function-of-task";
@@ -12,9 +12,12 @@ import { insertActivity } from "../repos/task-activity";
 import { findTask } from "../repos/tasks";
 import * as repo from "../repos/tool-action-requests";
 import { insertAuditEvent } from "../repos/tool-audit-events";
+import { findEntryWithApplication } from "../repos/tool-catalog-entries";
 import { findInvocation, updateInvocation } from "../repos/tool-invocations";
+import { composioToolLabel, toolNamesAnAllowMustMatch } from "./connection-reach";
 import type { GovernanceBlockers } from "./governance-blockers";
 import type { InteractionService } from "./interactions";
+import type { RuleService } from "./rules";
 import { sentences } from "./sentences";
 import type { OpenApprovalInput, ToolInvocationsService } from "./tool-invocations";
 import type { ToolPoliciesService } from "./tool-policies";
@@ -40,6 +43,19 @@ export interface ToolActionRequestDeps {
   toolPolicies: Pick<ToolPoliciesService, "remember">;
   /** Steps 4–6 of the call, the same ones an allowed call runs through. */
   toolInvocations: Pick<ToolInvocationsService, "executeApproved">;
+  /** Where "approve and stop asking for this tool" writes the person's allow rule. */
+  rules: Pick<RuleService, "create">;
+}
+
+/** The answer to `allowTool` on a call that a tool setting asks about. An allow rule cannot pass that call. */
+export const TOOL_SETTING_ASKS = "A tool setting asks first. Change it in Tools.";
+/** The answer to `allowTool` on a Composio call whose tools the server cannot read. No allow rule can pass it. */
+export const TOOLS_NOT_READABLE = "The server cannot read which tools this call runs, so it cannot allow them.";
+
+/** The allow rules a yes with `allowTool` writes: one for each tool name the next call must match. */
+interface AllowPlan {
+  businessFunctionId: string | null;
+  rules: Array<{ text: string; tool: { applicationKey: string; connectionId: string; toolName: string } }>;
 }
 
 /** A question with a deadline. A day, because a call the agent wanted yesterday is not worth making tomorrow. */
@@ -107,7 +123,7 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
   const view = (v: repo.ToolActionRequestView): ToolActionRequest => repo.toToolActionRequest(v);
 
   /** One audit row for a decision about a call, with the operator as the actor. */
-  const audit = (input: { companyId: string; type: "approval_resolved" | "trust_rule_created"; outcome: "success" | "denied"; by: Actor; connectionId: string | null; toolName: string; invocationId: string | null; details: Record<string, unknown> }) =>
+  const audit = (input: { companyId: string; type: "approval_resolved" | "trust_rule_created" | "allow_rule_created"; outcome: "success" | "denied"; by: Actor; connectionId: string | null; toolName: string; invocationId: string | null; details: Record<string, unknown> }) =>
     insertAuditEvent(db, {
       id: newId(),
       companyId: input.companyId,
@@ -221,6 +237,7 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
             catalogEntryId: input.catalogEntryId,
             versionHash: input.versionHash,
             connectionId: input.connectionId,
+            applicationKey: input.applicationKey,
             invocationId: input.invocationId,
             agentId: input.agentId,
             ruleAct: input.rule?.act ?? null,
@@ -272,14 +289,26 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
         if (hash !== row.canonicalArgumentsHash || hash !== invocation.row.argumentsHash || !verify(instanceKey, hash, signature)) {
           throw new DomainError("arguments_changed", 409, sentences.argumentsChanged(), { toolActionRequestId: id });
         }
+        // The allow rules are read before the call runs, so a refusal sends nothing.
+        const allow = body.allowTool ? await allowPlanOf(tx, companyId, row.id, args) : null;
         await repo.updateActionRequest(tx, row.id, { status: "approved", signature, decidedAt: new Date() });
-        return { row, args, signature };
+        return { row, args, signature, allow };
       });
 
       const v = (await repo.findActionRequest(db, companyId, id))!;
       const result = await deps.toolInvocations.executeApproved(companyId, prepared.row.invocationId, prepared.args);
       await settle(companyId, prepared.row, v, result.status === "ok" ? "executed" : "failed", by, result.status === "ok" ? null : result.message);
       await audit({ companyId, type: "approval_resolved", outcome: "success", by, connectionId: v.connectionId, toolName: v.toolName, invocationId: prepared.row.invocationId, details: { toolActionRequestId: id, result: result.status } });
+
+      // "Approve and stop asking for this tool": the person's allow rule for the team. It is written even when the
+      // call failed upstream, because the person said yes to the tool. It wins over a remembered permission.
+      if (prepared.allow) {
+        for (const allowed of prepared.allow.rules) {
+          const rule = await deps.rules.create(companyId, { businessFunctionId: prepared.allow.businessFunctionId, text: allowed.text, effect: "allow", tool: allowed.tool, act: null, setting: null }, by);
+          await audit({ companyId, type: "allow_rule_created", outcome: "success", by, connectionId: allowed.tool.connectionId, toolName: allowed.tool.toolName, invocationId: prepared.row.invocationId, details: { ruleId: rule.id, toolActionRequestId: id } });
+        }
+        return view((await repo.findActionRequest(db, companyId, id))!);
+      }
 
       // "Don't ask me again" is a rule, not an exception: it is this agent, this connection and this tool name,
       // pinned to the shape the tool has now. Anything wider would widen what the agent may do without asking.
@@ -354,6 +383,35 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
       return due.length;
     },
   };
+
+  /**
+   * The allow rules that make the same call pass `holdsToolCall` next time. A direct tool gets one rule for its own
+   * name. A Composio execute call gets one rule for each tool its arguments name. The connection is the call's.
+   */
+  async function allowPlanOf(tx: Executor, companyId: string, actionRequestId: string, args: Record<string, unknown>): Promise<AllowPlan> {
+    const request = await findRequestOfToolAction(tx, companyId, actionRequestId);
+    const payload = request?.payload as unknown as ApprovePayload | undefined;
+    const call = payload?.call;
+    // Only a call that a rule alone held can pass on an allow rule. A tool setting that asks keeps asking.
+    if (!call || call.ruleChangedDecision !== true) throw new ValidationError(TOOL_SETTING_ASKS, { toolActionRequestId: actionRequestId });
+    const entry = await findEntryWithApplication(tx, companyId, call.catalogEntryId);
+    if (!entry) throw new ConflictError("The tool of this call is gone from the catalog, so it cannot be allowed.", { toolActionRequestId: actionRequestId });
+    const applicationKey = call.applicationKey ?? entry.applicationKey;
+    const names = toolNamesAnAllowMustMatch(applicationKey, entry.row.toolName, args);
+    if (names.length === 0) throw new ValidationError(TOOLS_NOT_READABLE, { toolActionRequestId: actionRequestId });
+    const facts = heldRequestFacts(payload);
+    const connectionName = facts?.kind === "tool_call" ? facts.connectionName : (payload?.subject?.kind === "tool_call" ? payload.subject.connectionName : "this connection");
+    const runsCode = facts?.kind === "tool_call" && facts.runsCode;
+    const labelOf = (name: string) => (name === entry.row.toolName ? toolDisplayName(name) : (composioToolLabel(name) ?? toolDisplayName(name)));
+    const businessFunctionId = call.scopeKey?.startsWith("function:") ? call.scopeKey.slice("function:".length) : null;
+    return {
+      businessFunctionId,
+      rules: names.map((toolName) => ({
+        text: runsCode ? `The team may run code in ${connectionName} without asking.` : `The team may use ${labelOf(toolName)} in ${connectionName} without asking.`,
+        tool: { applicationKey, connectionId: call.connectionId, toolName },
+      })),
+    };
+  }
 
   /** What `open` above recorded about the call, on the request it waits on. */
   async function recordOf(companyId: string, v: repo.ToolActionRequestView): Promise<Record<string, unknown> | null> {
