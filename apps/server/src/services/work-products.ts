@@ -31,7 +31,7 @@ export interface WorkProductServiceDeps {
   db: Database;
   log: Logger;
   /** The task create path, so a stage task gets its identifier, its `created` activity and its wake. */
-  tasks: Pick<TaskService, "createWithin" | "cancelWithin" | "doneByServerWithin" | "lookBackWithin">;
+  tasks: Pick<TaskService, "createWithin" | "cancelWithin" | "doneWithin" | "doneByServerWithin" | "lookBackWithin">;
   /** Part 5: the model of an identity value, and the send-out. Neither can fail the write. */
   memory?: Pick<MemoryService, "createEntityModel" | "retainPublished"> | undefined;
   /** Where the clones are. A Preview done reads the clone's HEAD. */
@@ -598,7 +598,18 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
         }
       }
       const note = input.note?.trim() ? input.note.trim() : null;
-      return moveTo(tx, workProduct, type, graph, to, backward, input.by, note, input.taskId ?? null);
+      const outcome = await moveTo(tx, workProduct, type, graph, to, backward, input.by, note, input.taskId ?? null);
+      /*
+       * A move into a stage that a merge leaves finishes the stage before it, as its done would. An open task there would
+       * stay open after the merge. Its parent would never hear that its children are done, and its dependents stay blocked.
+       */
+      if (!backward && from && to.advancedByServer) {
+        const by = input.by ? { kind: input.by.kind, id: input.by.id } : SYSTEM_ACTOR;
+        for (const task of await repo.openTasksOf(tx, input.companyId, workProduct.id)) {
+          if (task.workProductStageId === from.id) await deps.tasks.doneWithin(tx, input.companyId, task.id, `The work moved on to ${to.name}.`, by);
+        }
+      }
+      return outcome;
     },
 
     /**

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { eq } from "drizzle-orm";
 import { agentWakeupRequests, deliverableTypes, newId, pipelineStages, pullRequests, rules, taskActivity, taskInteractions, tasks, workProductActivity, workProducts } from "@hindsight-os/db";
 import { aClone, aCodeRepository, commitIn, type CodeRepository } from "../test/code-repository";
-import { asAgent, aWorkProduct, boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../test/fixtures";
+import { asAgent, aWorkProduct, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun } from "../test/fixtures";
 import type { FakePull } from "../test/fake-github";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -612,6 +612,29 @@ describe("a move into the stage a merge leaves", () => {
     const res = await move(workProductId, "in-pull-request", engineer, previewTask.id);
     expect(res.status, await res.clone().text()).toBe(200);
     expect((await workProductRow(workProductId)).stageId).toBe(stages.get("in-pull-request"));
+  });
+
+  /** The Preview task sits under a parent task of the writer, so the test can read the parent's wake. */
+  const underAParent = async (previewTaskId: string) => {
+    const parent = (await createTask(ctx, companyId, { title: "Ship the page", assignee: { kind: "agent", id: writer.id } })) as { id: string };
+    await ctx.db.update(tasks).set({ parentTaskId: parent.id }).where(eq(tasks.id, previewTaskId));
+    return parent.id;
+  };
+  const childrenDoneWakes = async (parentId: string) => (await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, parentId))).filter((wake) => wake.reason === "children_completed");
+
+  it.each(["agent", "person"] as const)("by a %s closes the Preview task as done, the parent hears it, and the task stays done after the merge", async (who) => {
+    if (who === "agent") await dropPreviewRule();
+    const { workProductId, previewTask } = await inPreview();
+    const parentId = await underAParent(previewTask.id);
+    await aPullRequest(workProductId, "ready");
+    const res = await move(workProductId, "in-pull-request", who === "agent" ? engineer : "person", previewTask.id);
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect((await taskRow(previewTask.id)).status).toBe("done");
+    expect(await childrenDoneWakes(parentId)).toHaveLength(1);
+    await ctx.services.workProducts.moveByServer(companyId, workProductId, { resolution: "The pull request merged." });
+    expect((await taskRow(previewTask.id)).status).toBe("done");
+    const open = (await ctx.db.select().from(tasks).where(eq(tasks.workProductId, workProductId))).filter((row) => row.status !== "done" && row.status !== "cancelled");
+    expect(open).toHaveLength(0);
   });
 
   it("by an agent with no rule is refused while the preview builds", async () => {
