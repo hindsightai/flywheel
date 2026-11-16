@@ -80,6 +80,7 @@ export * from "./api/supervisor";
 export * from "./domain/priority";
 export * from "./domain/windows";
 export * from "./domain/guardrails";
+export * from "./domain/rule-words";
 export * from "./pricing/rate-card";
 export * from "./pricing/price";
 export * from "./tool-labels";
