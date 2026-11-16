@@ -82,7 +82,7 @@ const definition: SolutionInput = {
     { name: "Days to resolve a ticket", does: "Agents will answer a ticket the hour it opens and close it the same day.", source: "count", from: "ticket rows", unit: "count", better: "lower" },
   ],
   /**
-   * The rules this entry starts with. Every team also gets the six standard guardrails.
+   * The rules this entry starts with. Every team also gets the standard guardrails.
    *
    * The function sends out no deliverable, so each rule is in the prompt only. The Responder's charter carries the
    * refund rule in words.

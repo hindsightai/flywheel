@@ -81,7 +81,7 @@ const definition: SolutionInput = {
     { name: "Articles published", does: "Agents will pick a term, write the page and publish it every week.", source: "count", from: "article rows", unit: "count" },
   ],
   /**
-   * The rules this entry starts with. Every team also gets the six standard guardrails.
+   * The rules this entry starts with. Every team also gets the standard guardrails.
    *
    * The first rule holds each article at the server. The second has no act: the agents check it. The content plan
    * belongs to the agents, so no rule holds a change to it.

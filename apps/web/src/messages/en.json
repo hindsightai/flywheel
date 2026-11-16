@@ -3938,7 +3938,16 @@
       "accept_terms": "Terms or an agreement",
       "new_kind_of_act": "The first outside act of a kind",
       "hire_agent": "A hire by an agent",
-      "change_skill": "A change to a skill by an agent"
+      "change_skill": "A change to a skill by an agent",
+      "approve_preview": "The approval of a preview",
+      "merge_pull_request": "A merge of a pull request",
+      "accept_plan": "The first plan of a function",
+      "cancel_task": "A cancel of a task by an agent",
+      "change_testing": "A change to testing",
+      "choose_repository": "The choice of a repository",
+      "create_function": "A new team or function by an agent",
+      "retire_agent": "A retirement of an agent",
+      "close_pull_request": "A close of a pull request with no merge"
     },
     "fromOrganization": "{count, plural, one {1 rule from the organization also holds here} other {# rules from the organization also hold here}}",
     "changeInOrganization": "Change in organization settings",

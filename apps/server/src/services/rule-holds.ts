@@ -1,5 +1,5 @@
 import { and, eq, exists, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
-import { deliverableTypes, taskInteractions, tasks, workProducts, type Database, type Executor } from "@hindsight-os/db";
+import { deliverableTypes, pipelineStages, taskInteractions, tasks, workProductActivity, workProducts, type Database, type Executor } from "@hindsight-os/db";
 import { heldRequestTitle, SYSTEM_ACTOR, type HoldDecision, type Rule, type RuleSetting, type ToolRiskLevel } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { ConflictError, NotFoundError } from "../errors";
@@ -67,8 +67,7 @@ export function offerFor(rule: repo.RuleRecord, now: Date = new Date()): RuleSet
 /** A deliverable task held at done: the sentence the agent reads, the rule, and the request the person decides. */
 export interface TaskHold {
   refusal: string;
-  /** Null on a preview: that hold comes from no rule. */
-  ruleId: string | null;
+  ruleId: string;
   requestId: string;
 }
 
@@ -252,6 +251,41 @@ export async function positionOf(tx: Executor, companyId: string, task: { id: st
 }
 
 /**
+ * Where a task's work product sits among the previews of its type and function.
+ *
+ * The count is the other work products of the same type and function that passed a preview or had one held, then this
+ * one. A preview passes when its work product enters a stage with `advancedByServer`. A work product goes out only
+ * after the merge, so the count of `positionOf` would miss the previews a sample let through.
+ */
+export async function previewPositionOf(tx: Executor, companyId: string, task: { id: string; businessFunctionId: string | null; workProductId: string | null }): Promise<number | null> {
+  if (!task.businessFunctionId || !task.workProductId) return null;
+  const [own] = await tx.select({ typeId: workProducts.typeId }).from(workProducts).where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, task.workProductId))).limit(1);
+  if (!own) return null;
+  const passed = tx
+    .select({ id: workProductActivity.id })
+    .from(workProductActivity)
+    .innerJoin(pipelineStages, eq(pipelineStages.id, workProductActivity.toStageId))
+    .where(and(eq(workProductActivity.workProductId, workProducts.id), eq(workProductActivity.kind, "moved"), eq(pipelineStages.advancedByServer, true)));
+  const held = tx
+    .select({ id: taskInteractions.id })
+    .from(taskInteractions)
+    .where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.kind, "approve"), sql`${taskInteractions.payload}->>'previewWorkProductId' = ${workProducts.id}::text`));
+  const [row] = await tx
+    .select({ count: sql<number>`count(*)::int` })
+    .from(workProducts)
+    .where(
+      and(
+        eq(workProducts.companyId, companyId),
+        eq(workProducts.businessFunctionId, task.businessFunctionId),
+        eq(workProducts.typeId, own.typeId),
+        ne(workProducts.id, task.workProductId),
+        or(exists(passed), exists(held)),
+      ),
+    );
+  return (row?.count ?? 0) + 1;
+}
+
+/**
  * Of the rules that hold one act, the one that holds the most.
  *
  * A rule with no sample holds every one, so it wins. Between two samples, the smaller one holds more.
@@ -267,7 +301,7 @@ const actWords = (label: string | null) => (label ? `Send out the ${label.toLowe
 /** What the agent reads when a person must answer. It names no request id: an agent copied the id into its task, and a person cannot use one. */
 const refusalOf = (sentence: string) => `${sentence} The task stays in review and shows the person this request. You are woken when they approve. Do not block the task for it. Go on with your other work.`;
 
-/** The words for the approval on a preview. The work does not go out yet, because a person must still merge it. */
+/** The words for the approval on a preview. The work does not go out yet, because the pull request must still merge. */
 const approveWords = (label: string | null) => (label ? `Approve the ${label.toLowerCase()} on its preview` : "Approve the work on its preview");
 
 /**
@@ -303,12 +337,12 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
     return decideFor(tx, companyId, rule, task ?? null);
   }
 
-  /** What one rule answers for this task. */
-  async function decideFor(tx: Executor, companyId: string, rule: repo.RuleRow | null, task: { id: string; businessFunctionId: string | null; workProductId: string | null } | null): Promise<HoldDecision> {
+  /** What one rule answers for this task. `place` says where the task sits in the sequence a sample counts. */
+  async function decideFor(tx: Executor, companyId: string, rule: repo.RuleRow | null, task: { id: string; businessFunctionId: string | null; workProductId: string | null } | null, place: typeof positionOf = positionOf): Promise<HoldDecision> {
     if (!rule) return "allow";
     const sampleOneIn = rule.setting?.sampleOneIn;
     if (sampleOneIn === undefined) return "wait";
-    const position = task === null ? null : await positionOf(tx, companyId, task);
+    const position = task === null ? null : await place(tx, companyId, task);
     // A sample that cannot say which one in five this is has to ask. The alternative lets every act through.
     if (position === null) return "wait";
     return position % sampleOneIn === 0 ? "wait" : "sample_allow";
@@ -346,8 +380,9 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
    * Part 3, Task 3.3: the hold on done for a deliverable task, on the caller's transaction.
    *
    * The done of the last task before a terminal stage sends its work product out (spec 2026-11-03, rule 7). An
-   * active `send_out_deliverable` rule of its function holds that. A
-   * person's act is never held, because the person is already here. Null when nothing holds the task.
+   * active `send_out_deliverable` rule of its function holds that. The done before a stage with `advancedByServer`
+   * moves the work to review on its pull request. An active `approve_preview` rule holds that. A person's act is
+   * never held, because the person is already here. Null when nothing holds the task.
    *
    * Task 3.14: on a hold it opens an `approve` request on the task, carrying the act, or it uses the one already
    * open. A try after a change was asked sends the same request back to the person. The caller keeps the task open
@@ -364,7 +399,14 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
       .where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, task.workProductId)))
       .limit(1);
     const label = type?.label ?? null;
-    if (!(await deps.workProducts.wouldSendOut(tx, task))) return holdOnPreview(tx, companyId, task, label, actor);
+    if (!(await deps.workProducts.wouldSendOut(tx, task))) {
+      const rule = strictestOf(await repo.listHoldingRules(tx, companyId, task.businessFunctionId, "approve_preview"));
+      if (!rule) return null;
+      // A second try goes back to the request the first opened. It is read before the sample, as for a deliverable.
+      const open = await findOpenApproveForTaskEffect(tx, companyId, "send_out", task.id);
+      if (!open && (await decideFor(tx, companyId, rule, task, previewPositionOf)) !== "wait") return null;
+      return holdOnPreview(tx, companyId, task, label, actor, rule, open);
+    }
     if (!task.businessFunctionId) return null;
     const rule = await holdOf(tx, companyId, task.businessFunctionId);
     if (!rule) return null;
@@ -400,18 +442,17 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
   }
 
   /**
-   * The approval on a preview. A person approves the finished work, and a person then merges it. Decision 6 of the coding
-   * spec keeps both reviews, so no rule makes this hold and no rule removes it. The request names no rule: the overdue
-   * sweep reads only requests with a rule, and a decision here counts on no rule, so it can never earn an offer of a sample.
+   * The approval on a preview, held by a rule with the act `approve_preview`. The request names the rule. The overdue
+   * sweep never approves it, because that rule has no time limit.
    *
    * The request holds the commit. Each later try writes the current commit and link, so a person approves the page the
    * request now names.
    */
-  async function holdOnPreview(tx: Executor, companyId: string, task: TaskRow, label: string | null, actor: RequestActor): Promise<TaskHold> {
+  async function holdOnPreview(tx: Executor, companyId: string, task: TaskRow, label: string | null, actor: RequestActor, rule: repo.RuleRow, open: Awaited<ReturnType<typeof findOpenApproveForTaskEffect>>): Promise<TaskHold> {
     const act = approveWords(label);
     const link = await deps.workProducts.previewSentence(tx, task);
     const previewCommit = await deps.workProducts.previewCommit(tx, task);
-    const sentence = `${act} waits for a person. A person approves the finished work, and a person then merges the pull request.${link ? ` ${link}` : ""}`;
+    const sentence = `${act} waits for a person. The rule says: ${rule.text} After the approval, the pull request waits for a merge.${link ? ` ${link}` : ""}`;
     const refusal = refusalOf(sentence);
     const payload = {
       title: `${act}: ${task.identifier}`,
@@ -419,17 +460,17 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
       effect: { kind: "send_out" as const, taskId: task.id },
       ...(previewCommit ? { previewCommit } : {}),
       previewWorkProductId: task.workProductId!,
+      ruleId: rule.id,
       subject: { kind: "task_action" as const, action: act, taskIdentifier: task.identifier, taskTitle: task.title, taskId: task.id },
     };
-    const open = await findOpenApproveForTaskEffect(tx, companyId, "send_out", task.id);
     if (open) {
       if (open.status === "change_requested") await deps.requests.reopenWithin(tx, companyId, open.id, { payload });
       else await deps.requests.refreshApprovalWithin(tx, companyId, open.id, payload);
-      return { refusal, ruleId: null, requestId: open.id };
+      return { refusal, ruleId: rule.id, requestId: open.id };
     }
     const opened = await deps.requests.requestApprovalWithin(tx, companyId, task.id, payload, { kind: "agent", id: actor.id }, actor.runId ?? null);
-    log.info("a preview waits for a person's approval", { companyId, taskId: task.id, requestId: opened.id });
-    return { refusal, ruleId: null, requestId: opened.id };
+    log.info("a rule held a preview", { companyId, taskId: task.id, ruleId: rule.id, requestId: opened.id });
+    return { refusal, ruleId: rule.id, requestId: opened.id };
   }
 
   /**

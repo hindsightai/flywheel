@@ -68,7 +68,7 @@ const definition: SolutionInput = {
     { name: "Battlecards published", does: "Agents will keep one current card per competitor and publish each change.", source: "count", from: "battlecard rows", unit: "count" },
   ],
   /**
-   * The rules this entry starts with. Every team also gets the six standard guardrails.
+   * The rules this entry starts with. Every team also gets the standard guardrails.
    *
    * The rule holds each card at the server. The entry declares no rule on an act that no code performs.
    */

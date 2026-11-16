@@ -133,7 +133,7 @@ const definition: SolutionInput = {
     { name: "Video engagement", does: "Agents will optimize videos for likes and comments.", source: "browser", from: "YouTube Studio", origin: "https://studio.youtube.com", unit: "count" },
   ],
   /**
-   * The rules this entry starts with. Every team also gets the six standard guardrails.
+   * The rules this entry starts with. Every team also gets the standard guardrails.
    *
    * The rule holds each video at the server. The plan belongs to the lead, so no rule holds a change of
    * strategy. An agent may reply to a comment.

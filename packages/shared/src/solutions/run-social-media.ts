@@ -75,7 +75,7 @@ const definition: SolutionInput = {
     { name: "Days from idea to published post", does: "Agents will publish each idea as a post the same week.", source: "count", from: "post rows", unit: "count", better: "lower" },
   ],
   /**
-   * The rules this entry starts with. Every team also gets the six standard guardrails.
+   * The rules this entry starts with. Every team also gets the standard guardrails.
    *
    * The first rule holds each post at the server. The second is in the prompt only. The voice guide belongs
    * to the agents, so no rule holds a change to it.

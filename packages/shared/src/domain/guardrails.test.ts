@@ -3,8 +3,12 @@ import { ACT_KINDS, ActKind, RuleSetting, STANDARD_GUARDRAILS } from "./guardrai
 const BANNED = ["objective", "key result", "assumption", "org proposal", "workstream", "chief of staff", "company"];
 
 describe("standard guardrails", () => {
-  it("has six entries", () => {
-    expect(STANDARD_GUARDRAILS).toHaveLength(6);
+  it("has seven entries", () => {
+    expect(STANDARD_GUARDRAILS).toHaveLength(7);
+  });
+
+  it("holds the approval of a preview", () => {
+    expect(STANDARD_GUARDRAILS.find((g) => g.act === "approve_preview")).toMatchObject({ key: "approve-preview", text: "Ask me to approve the preview of a pull request before it can be merged." });
   });
 
   it("uses a valid act kind in each entry", () => {
@@ -32,10 +36,12 @@ describe("standard guardrails", () => {
     expect(new Set(keys).size).toBe(keys.length);
   });
 
-  it("lists ten act kinds", () => {
+  it("lists nineteen act kinds", () => {
     expect([...ACT_KINDS]).toEqual([
       "send_out_deliverable", "outside_tool_write", "message_many", "spend", "delete_outside",
       "account_change", "accept_terms", "new_kind_of_act", "hire_agent", "change_skill",
+      "approve_preview", "merge_pull_request", "accept_plan", "cancel_task", "change_testing",
+      "choose_repository", "create_function", "retire_agent", "close_pull_request",
     ]);
   });
 

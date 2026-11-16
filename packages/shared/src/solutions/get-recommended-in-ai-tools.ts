@@ -74,7 +74,7 @@ const definition: SolutionInput = {
     { name: "Source pages published", does: "Agents will pick a question, write the page and publish two pages a month.", source: "count", from: "source page rows", unit: "count" },
   ],
   /**
-   * The rules this entry starts with. Every team also gets the six standard guardrails.
+   * The rules this entry starts with. Every team also gets the standard guardrails.
    *
    * The rule holds each source page at the server. The tracked questions belong to the agents, so no rule holds a change to them.
    */

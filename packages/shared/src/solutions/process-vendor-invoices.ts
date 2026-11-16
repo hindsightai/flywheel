@@ -93,7 +93,7 @@ const definition: SolutionInput = {
     { name: "Amount approved this month", does: "Agents will approve what matches an order and flag what does not.", source: "count", from: "invoice rows", unit: "money_cents" },
   ],
   /**
-   * The rules this entry starts with. Every team also gets the six standard guardrails.
+   * The rules this entry starts with. Every team also gets the standard guardrails.
    *
    * The function sends out no deliverable, so each rule is in the prompt only. The spend guardrail holds a
    * scheduled payment.

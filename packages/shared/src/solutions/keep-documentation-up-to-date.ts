@@ -75,7 +75,7 @@ const definition: SolutionInput = {
     { name: "Days from flag to published page", does: "Agents will fix a flagged page the week it is flagged.", source: "count", from: "page rows", unit: "count", better: "lower" },
   ],
   /**
-   * The rules this entry starts with. Every team also gets the six standard guardrails.
+   * The rules this entry starts with. Every team also gets the standard guardrails.
    *
    * The rule holds each page at the server. The delete-outside guardrail holds a deleted page.
    */

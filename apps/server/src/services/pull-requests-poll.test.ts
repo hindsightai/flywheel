@@ -54,6 +54,8 @@ beforeEach(async () => {
     { key: "published", name: "Published" },
   ]);
   await ctx.db.update(pipelineStages).set({ advancedByServer: true }).where(eq(pipelineStages.id, stages.get("in-pull-request")!));
+  // The guardrail an install writes. A person approves each preview while it holds.
+  await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Ask me to approve the preview of a pull request before it can be merged.", act: "approve_preview", setting: null }, { kind: "user", id: ctx.operator.id });
   repository = await aCodeRepository(ctx, companyId, engineer.id);
   await ctx.db.insert(functionDeliveries).values({ id: newId(), companyId, businessFunctionId: functionId, deliveryKey: "site", kind: "code", repositoryId: repository.id });
 });
@@ -583,6 +585,18 @@ describe("checks", () => {
 });
 
 describe("marking the pull request ready", () => {
+  it("follows a done that no rule holds, on the next poll", async () => {
+    const rule = (await ctx.services.rules.list(companyId, functionId)).find((row) => row.act === "approve_preview")!;
+    await ctx.services.rules.drop(companyId, rule.id, { kind: "user", id: ctx.operator.id });
+    const { workProductId, previewTask, pull } = await aWorkProductInPreview();
+    await set(workProductId, { previewState: "ready", previewUrl: PREVIEW });
+    expect((await done(previewTask.id, asAgent(engineer.apiKey.token))).status).toBe(200);
+    expect(await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.taskId, previewTask.id))).toHaveLength(0);
+    await poll(1);
+    expect(pull.draft).toBe(false);
+    expect((await rowOf(workProductId)).state).toBe("ready");
+  });
+
   it("follows the approval on the next poll, and a failed call tries again", async () => {
     const { workProductId, pull } = await aWorkProductInPullRequest();
     ctx.fakeGithub.failMarkReady(502);

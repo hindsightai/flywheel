@@ -10,6 +10,7 @@ import { findDocumentByOwnerKey, findRevisionById, listRevisions } from "../repo
 import type { TaskRow } from "../repos/tasks";
 import * as reads from "../repos/work-product-reads";
 import * as repo from "../repos/work-products";
+import { listHoldingRules } from "../repos/rules";
 import { readyClone } from "./code-workspaces";
 import { validateTaskFields } from "./deliverable-fields";
 import { recountFunctionWithin } from "./facts";
@@ -86,13 +87,13 @@ const MERGE_MOVES_THIS = "A merge moves this forward. Nothing else can.";
 const NO_PULL_REQUEST = "This work has no pull request. Commit your change and call open_pull_request first.";
 const NO_PULL_REQUEST_FOR_PERSON = "This work has no pull request yet. The engineer opens it, and then this stage can move on.";
 const PUSH_RUNS = "The push is still running. Read the result with get_pull_request, then try again.";
-const PREVIEW_BUILDS = "The preview is still building. A person must see the finished work. End your run. The server wakes you when the preview is ready.";
+const PREVIEW_BUILDS = "The preview is still building. The work moves on only with its finished page. End your run. The server wakes you when the preview is ready.";
 const NOT_PUSHED = "Your clone holds a commit that the pull request does not hold. Call open_pull_request to push it, then end your run. The server wakes you when the preview is ready.";
 const APPROVE_BUILDS = "The preview is still building, so the page you see may be an older one. Approve when the new preview is ready.";
 const APPROVE_PUSHING = "A new commit is on its way to the pull request, so the page you see may be an older one. Approve when the new preview is ready.";
 const APPROVE_CHANGED = "The work changed after this request was made. The engineer asks you again when the new preview is ready.";
 const APPROVE_NO_PULL_REQUEST = "This work has no open pull request now. Send it back to the engineer, or read the pull request on GitHub.";
-const PERSON_APPROVES = "A person approves this work on its preview before it moves on. Mark your task done to ask the person.";
+const RULE_HOLDS_PREVIEW = "A rule holds this work on its preview. Mark your task done, and the server asks the person when the rule says so.";
 
 /** A pull request that a person can review now. */
 const canReview = (pull: repo.PullRequestRow | null): boolean => pull !== null && pull.number !== null && (pull.state === "draft" || pull.state === "ready");
@@ -150,6 +151,19 @@ function stageTaskDescription(stage: repo.StageRow, note: string | null): string
 export function createWorkProductService(deps: WorkProductServiceDeps) {
   const { log } = deps;
   const now = deps.now ?? (() => new Date());
+
+  /**
+   * Why work cannot move into review on this pull request now, or null. A person may not have a preview to read, and the
+   * person is already here. An agent must wait for the push and the preview.
+   */
+  async function pullRefusal(tx: Executor, pull: repo.PullRequestRow | null, by: RequestActor): Promise<string | null> {
+    // A row in `pushing` with a failure holds a push that ended, so nothing runs.
+    if (pull?.state === "pushing" && !pull.lastFailure) return PUSH_RUNS;
+    if (!canReview(pull)) return by.kind === "agent" ? NO_PULL_REQUEST : NO_PULL_REQUEST_FOR_PERSON;
+    if (by.kind !== "agent") return null;
+    if (pull!.previewState === "building") return PREVIEW_BUILDS;
+    return (await cloneHoldsMore(tx, pull!)) ? NOT_PUSHED : null;
+  }
 
   /**
    * True when the clone's HEAD is not the commit the server last pushed, so the preview does not show the agent's work.
@@ -559,8 +573,13 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       }
       if (!backward && from?.advancedByServer) throw new ConflictError(MERGE_MOVES_THIS, { workProductId: workProduct.id });
       if (!backward && to.advancedByServer) {
-        if (input.by?.kind === "agent") throw new ConflictError(PERSON_APPROVES, { workProductId: workProduct.id });
-        if (!canReview(await repo.pullRequestOfWorkProduct(tx, input.companyId, workProduct.id))) throw new ConflictError(NO_PULL_REQUEST_FOR_PERSON, { workProductId: workProduct.id });
+        if (input.by?.kind === "agent") {
+          // A rule with the act `approve_preview` holds the done. A move must not skip it.
+          const [rule] = await listHoldingRules(tx, input.companyId, workProduct.businessFunctionId, "approve_preview");
+          if (rule) throw new ConflictError(`${RULE_HOLDS_PREVIEW} The rule says: ${rule.text}`, { code: "held_by_rule", workProductId: workProduct.id, ruleId: rule.id });
+          const refusal = await pullRefusal(tx, await repo.pullRequestOfWorkProduct(tx, input.companyId, workProduct.id), input.by);
+          if (refusal) throw new ConflictError(refusal, { code: "preview_not_ready", workProductId: workProduct.id });
+        } else if (!canReview(await repo.pullRequestOfWorkProduct(tx, input.companyId, workProduct.id))) throw new ConflictError(NO_PULL_REQUEST_FOR_PERSON, { workProductId: workProduct.id });
       }
       /*
        * A move back out of a stage that a pull request serves ends that stage's task. An agent cannot close a task in a
@@ -666,13 +685,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
     async previewRefusal(tx: Executor, task: Pick<TaskRow, "id" | "companyId" | "workProductId">, by: RequestActor): Promise<string | null> {
       const step = await nextAfterDone(tx, task);
       if (!step?.next.advancedByServer) return null;
-      const pull = await repo.pullRequestOfWorkProduct(tx, task.companyId, step.workProduct.id);
-      // A row in `pushing` with a failure holds a push that ended, so nothing runs.
-      if (pull?.state === "pushing" && !pull.lastFailure) return PUSH_RUNS;
-      if (!canReview(pull)) return by.kind === "agent" ? NO_PULL_REQUEST : NO_PULL_REQUEST_FOR_PERSON;
-      if (by.kind !== "agent") return null;
-      if (pull!.previewState === "building") return PREVIEW_BUILDS;
-      return (await cloneHoldsMore(tx, pull!)) ? NOT_PUSHED : null;
+      return pullRefusal(tx, await repo.pullRequestOfWorkProduct(tx, task.companyId, step.workProduct.id), by);
     },
 
     /** The commit the approval on this task names. Null when the next stage does not need one. */

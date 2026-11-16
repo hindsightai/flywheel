@@ -77,7 +77,7 @@ const definition: SolutionInput = {
     { name: "Steps approved with no change", does: "Agents will do each step so that you approve it with no change asked.", source: "count", from: "new hire rows", unit: "percent" },
   ],
   /**
-   * The rules this entry starts with. Every team also gets the six standard guardrails.
+   * The rules this entry starts with. Every team also gets the standard guardrails.
    *
    * The function sends out no deliverable, so each rule is in the prompt only. The account-change guardrail
    * holds a new account or new access.

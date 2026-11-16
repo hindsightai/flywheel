@@ -66,8 +66,8 @@ describe("POST .../solutions/{key}/instantiate", () => {
     // Five the person owes: four questions and one sign-in. No work starts before the plan.
     expect(body.taskIds).toHaveLength(5);
     expect(body.caseIds).toBeUndefined();
-    // The six standard guardrails and the one rule the entry declares.
-    expect(body.ruleIds).toHaveLength(7);
+    // The standard guardrails and the one rule the entry declares.
+    expect(body.ruleIds).toHaveLength(STANDARD_GUARDRAILS.length + 1);
     expect(typeof body.teamId).toBe("string");
     expect(typeof body.businessFunctionId).toBe("string");
     expect(typeof body.pipelineId).toBe("string");
@@ -396,13 +396,13 @@ describe("every installed text is filled", () => {
 /**
  * Part 6, Task 6.1: start from nothing.
  *
- * One agent, an empty plan, the six guardrails and the hold on each deliverable. The one answer the person gives
+ * One agent, an empty plan, the standard guardrails and the hold on each deliverable. The one answer the person gives
  * becomes the lead's first task, and the task carries the answer.
  */
 describe("start from nothing", () => {
   const FIRST_TASK = "Read every page of our help center and list the pages that contradict each other. Spend no money.";
 
-  it("installs one lead, the empty plan, the six guardrails, the hold on each deliverable and one question, and nothing else", async () => {
+  it("installs one lead, the empty plan, the standard guardrails, the hold on each deliverable and one question, and nothing else", async () => {
     const { res, body } = await instantiate({ name: "From nothing" }, companyId, "start-from-nothing");
     expect(res.status).toBe(201);
     expect(body.agentIds).toHaveLength(1);

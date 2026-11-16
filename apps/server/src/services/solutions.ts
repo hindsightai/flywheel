@@ -99,7 +99,7 @@ export interface SolutionServiceDeps {
   kpis: Pick<KpiService, "defineWithin">;
   /** P4.1: the SKILLS lines. `entryFor` reads the general catalog and then the solution's own skills. */
   skills: Pick<SkillService, "installForAgentsWithin" | "entryFor">;
-  /** The rules a team starts with: the six standard guardrails, then the entry's own rules. */
+  /** The rules a team starts with: the standard guardrails, then the entry's own rules. */
   rules: Pick<RuleService, "createWithin">;
   /** The harness a hire gets. The solution's model and effort ride on its config. */
   defaultHarness: () => AgentHarness | Promise<AgentHarness>;
@@ -347,7 +347,7 @@ export function teamSlugFor(functionSlug: string): string {
  *    has no owner until the lead hires that role.
  * 5. The business function, its traits expanded from the preset, its types and its promise.
  * 6. The pipeline's own link back to the function.
- * 7. The six standard guardrails and the entry's own rules.
+ * 7. The standard guardrails and the entry's own rules.
  * 8. One measure per REPORTS line, and one KPI that reads each measure. No facts: something has to read one.
  * 9. The routines, one per repeating piece of work. The lead owns its own. A routine of another role has no
  *    owner until the lead hires that role, and no routine runs before the person accepts the plan. A routine that
@@ -656,7 +656,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     const lifecycleKey = lifecycleTypeKeyOf(solution);
     if (lifecycleKey) await tx.update(typeRows).set({ pipelineId: pipeline.id }).where(and(eq(typeRows.companyId, companyId), eq(typeRows.businessFunctionId, businessFunctionId), eq(typeRows.key, lifecycleKey)));
 
-    // The rules the team starts with. The six standard guardrails come first, then the entry's own rules.
+    // The rules the team starts with. The standard guardrails come first, then the entry's own rules.
     const ruleIds: string[] = [];
     for (const guardrail of STANDARD_GUARDRAILS) {
       const rule = await deps.rules.createWithin(tx, companyId, { businessFunctionId, text: guardrail.text, reason: null, act: guardrail.act, setting: guardrail.setting ?? null, effect: "hold", tool: null, source: "guardrail", status: "active" }, actor);

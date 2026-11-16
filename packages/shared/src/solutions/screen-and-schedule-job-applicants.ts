@@ -81,7 +81,7 @@ const definition: SolutionInput = {
     { name: "Days from application to a scheduled interview", does: "Agents will book each interview within a week of the application.", source: "count", from: "applicant rows", unit: "count", better: "lower" },
   ],
   /**
-   * The rules this entry starts with. Every team also gets the six standard guardrails.
+   * The rules this entry starts with. Every team also gets the standard guardrails.
    *
    * The function sends out no deliverable, so each rule is in the prompt only.
    */

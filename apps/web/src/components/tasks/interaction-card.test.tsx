@@ -280,7 +280,7 @@ describe("stop asking on a held deliverable", () => {
     expect(await screen.findByText("The team will publish without asking.")).toBeInTheDocument();
     expect(calls.some((c) => c.url === verb("accept"))).toBe(false);
     await userEvent.click(screen.getByRole("button", { name: "Undo" }));
-    await waitFor(() => expect(calls.find((c) => c.method === "POST" && c.url === `${base}/rules`)?.body).toEqual({ businessFunctionId: FUNCTION_ID, text: dropped.text, act: "send_out_deliverable", setting: { publishAfterHours: 48 } }));
+    await waitFor(() => expect(calls.find((c) => c.method === "POST" && c.url === `${base}/rules`)?.body).toEqual({ businessFunctionId: FUNCTION_ID, text: dropped.text, act: "send_out_deliverable", setting: { publishAfterHours: 48 }, effect: "hold", tool: null }));
     expect(await screen.findByRole("button", { name: "Stop asking me for this" })).toBeInTheDocument();
   });
 
@@ -290,6 +290,13 @@ describe("stop asking on a held deliverable", () => {
     expect(screen.queryByRole("button", { name: "Stop asking me for this" })).toBeNull();
     unmount();
     renderWithProviders(<InteractionCard interaction={interaction({ kind: "approve", title: "Approve the hire", payload: { title: "Approve the hire", ruleId: RULE_ID } })} companyId={ids.company} />, { company: company() });
+    expect(screen.queryByRole("button", { name: "Stop asking me for this" })).toBeNull();
+  });
+
+  it("offers no stop that says the team publishes on an approval of a preview", () => {
+    mockFetch([]);
+    const preview = interaction({ kind: "approve", title: "Approve the page on its preview: ACME-9", payload: { title: "Approve the page on its preview: ACME-9", effect: { kind: "send_out", taskId: ids.task1 }, ruleId: RULE_ID, previewCommit: "abc", previewWorkProductId: FUNCTION_ID } });
+    renderWithProviders(<InteractionCard interaction={preview} companyId={ids.company} />, { company: company() });
     expect(screen.queryByRole("button", { name: "Stop asking me for this" })).toBeNull();
   });
 });

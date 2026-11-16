@@ -108,7 +108,7 @@ const definition: SolutionInput = {
     { name: "Amount committed", does: "Agents will find the deals worth the money and bring each one to you.", source: "count", from: "opportunity rows", unit: "money_cents" },
   ],
   /**
-   * The rules this entry starts with. Every team also gets the six standard guardrails.
+   * The rules this entry starts with. Every team also gets the standard guardrails.
    *
    * The first rule holds each memo at the server. The second is in the prompt only, and the Principal's charter
    * carries it in words. The spend guardrail holds a commitment of money.

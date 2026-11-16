@@ -3,7 +3,7 @@ import { Id } from "./slug";
 
 /**
  * The kinds of act the server can hold for a rule.
- * Guardrails 1 to 6 each hold one kind. Only a rule from the person holds `hire_agent` and `change_skill`.
+ * Guardrails 1 to 7 each hold one kind. Only a rule from the person holds `hire_agent` and `change_skill`.
  */
 export const ACT_KINDS = [
   "send_out_deliverable", // The resolve of a deliverable task.
@@ -16,6 +16,15 @@ export const ACT_KINDS = [
   "new_kind_of_act", // The first call of each connector write tool by a team. Guardrail 6.
   "hire_agent", // A hire by an agent. No guardrail holds it.
   "change_skill", // A new skill or a new version of a skill, by an agent. No guardrail and no catalog entry holds it.
+  "approve_preview", // The done that moves a pull request deliverable from its preview into review. Guardrail 7.
+  "merge_pull_request", // A merge of a pull request by an agent.
+  "accept_plan", // The first plan of a function, before the team hires or runs its routines.
+  "cancel_task", // A cancel by an agent of a task it did not create.
+  "change_testing", // The lead turns testing of its function on or off.
+  "choose_repository", // The lead picks or changes the repository of its function.
+  "create_function", // An agent creates a team or a function, or installs a catalog entry.
+  "retire_agent", // An agent retires another agent.
+  "close_pull_request", // An agent closes a pull request with no merge.
 ] as const;
 export const ActKind = z.enum(ACT_KINDS);
 export type ActKind = z.infer<typeof ActKind>;
@@ -45,7 +54,7 @@ export const RuleSetting = z
   .strict();
 export type RuleSetting = z.infer<typeof RuleSetting>;
 
-/** One guardrail. Every team starts with the six, beside its catalog entry's own rules. */
+/** One guardrail. Every team starts with the standard guardrails, beside its catalog entry's own rules. */
 export interface StandardGuardrail {
   readonly key: string;
   readonly text: string;
@@ -53,7 +62,7 @@ export interface StandardGuardrail {
   readonly setting?: RuleSetting;
 }
 
-/** The six guardrails every team starts with. The person can remove any of them. */
+/** The guardrails every team starts with. The person can remove any of them. */
 export const STANDARD_GUARDRAILS: readonly StandardGuardrail[] = [
   {
     key: "message-many",
@@ -66,4 +75,5 @@ export const STANDARD_GUARDRAILS: readonly StandardGuardrail[] = [
   { key: "account-change", text: "Ask me before you change an account's settings, access or sign-in.", act: "account_change" },
   { key: "accept-terms", text: "Ask me before you accept terms or sign an agreement.", act: "accept_terms" },
   { key: "new-kind-of-act", text: "Ask me the first time the team does a new kind of outside act.", act: "new_kind_of_act" },
+  { key: "approve-preview", text: "Ask me to approve the preview of a pull request before it can be merged.", act: "approve_preview" },
 ] as const;

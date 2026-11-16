@@ -195,7 +195,7 @@ describe("the twelve solutions", () => {
   });
 
   /**
-   * The rules an entry declares. Every team also starts with the six standard guardrails, which the install adds.
+   * The rules an entry declares. Every team also starts with the standard guardrails, which the install adds.
    *
    * A rule is one sentence a person would write. A rule with an act is one the server holds. A rule with no act
    * is in the prompt only.
@@ -571,7 +571,7 @@ describe("what each team's memory learns", () => {
 /**
  * Part 6, Task 6.1: start from nothing.
  *
- * One agent, an empty mission and the six guardrails. The person's first answer is the lead's first task.
+ * One agent, an empty mission and the standard guardrails. The person's first answer is the lead's first task.
  * The entry declares no type, no routine, no number and no rule. The lead adds each one when the work needs it.
  */
 describe("the entry that starts from nothing", () => {

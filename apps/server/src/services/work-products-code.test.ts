@@ -11,11 +11,13 @@ import { createTestContext, type TestContext } from "../test/harness";
 /**
  * A function with a repository has the stages Draft, Review, Preview, In pull request and Published.
  *
- * The person approves on Preview. Only a merge leaves In pull request. A function with neither stage keeps the old rules,
- * and the suites of the work products, the holds, the tasks and the requests prove that.
+ * The person approves on Preview while a rule with the act `approve_preview` holds it. Only a merge leaves In pull request.
+ * A function with neither stage keeps the old rules, and the suites of the work products, the holds, the tasks and the
+ * requests prove that.
  */
 
 const MERGE = "A merge moves this forward. Nothing else can.";
+const PREVIEW_RULE = "Ask me to approve the preview of a pull request before it can be merged.";
 const PREVIEW_URL = "https://site-abc.example.test";
 
 let ctx: TestContext;
@@ -55,6 +57,7 @@ beforeEach(async () => {
   ]);
   await ctx.db.update(pipelineStages).set({ advancedByServer: true }).where(eq(pipelineStages.id, stages.get("in-pull-request")!));
   await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "A person approves each page.", act: "send_out_deliverable", setting: null }, { kind: "user", id: ctx.operator.id });
+  await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: PREVIEW_RULE, act: "approve_preview", setting: null }, { kind: "user", id: ctx.operator.id });
   repository = await aCodeRepository(ctx, companyId, engineer.id);
 });
 afterEach(() => repository.remove());
@@ -258,23 +261,49 @@ describe("the person's answer on Preview", () => {
   });
 });
 
-describe("the approval on Preview does not depend on a rule", () => {
+describe("the approval on Preview follows the approve_preview rule", () => {
+  const previewRule = async () => (await ctx.services.rules.list(companyId, functionId)).find((row) => row.act === "approve_preview")!;
+  const removePreviewRule = async () => ctx.services.rules.drop(companyId, (await previewRule()).id, person());
   const heldOnPreview = async () => {
     const { workProductId, previewTask } = await inPreview();
     await aPullRequest(workProductId, "ready");
     const res = await done(previewTask.id, asEngineer());
     expect(res.status).toBe(409);
-    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("held");
+    const body = (await res.json()) as { error: { code: string; message: string } };
+    expect(body.error.code).toBe("held");
     const [request] = await requests();
     expect(request).toMatchObject({ kind: "approve", status: "pending", taskId: previewTask.id });
     expect((await workProductRow(workProductId)).stageId).toBe(stages.get("preview"));
-    return request!;
+    return { request: request!, message: body.error.message };
+  };
+  /** The done of the Preview task passes at once, and the work moves as a person's accept moves it. */
+  const passesOnPreview = async () => {
+    const { workProductId, previewTask } = await inPreview();
+    await aPullRequest(workProductId, "ready");
+    const res = await done(previewTask.id, asEngineer());
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await requests()).toHaveLength(0);
+    expect((await taskRow(previewTask.id)).status).toBe("done");
+    expect(await workProductRow(workProductId)).toMatchObject({ stageId: stages.get("in-pull-request"), sentOutAt: null });
+    expect(await openTaskOf(workProductId, "in-pull-request")).toMatchObject({ assigneeId: engineer.id, status: "todo", waitingOn: "The pull request on GitHub" });
+    const activity = await ctx.db.select().from(taskActivity).where(eq(taskActivity.taskId, previewTask.id));
+    expect(activity.filter((row) => (row.data as { sentOut?: boolean }).sentOut === true)).toHaveLength(0);
+    // No person approved a commit, so the pull request names none.
+    expect((await ctx.db.select().from(pullRequests).where(eq(pullRequests.workProductId, workProductId)))[0]!.approvedSha).toBeNull();
+    return { workProductId };
   };
 
-  it("holds when the function has no rule", async () => {
-    await ctx.db.delete(rules).where(eq(rules.companyId, companyId));
-    const request = await heldOnPreview();
-    expect((request.payload as { ruleId?: string }).ruleId).toBeUndefined();
+  it("holds while the rule is active, and the request names the rule", async () => {
+    const { request } = await heldOnPreview();
+    expect((request.payload as { ruleId?: string }).ruleId).toBe((await previewRule()).id);
+  });
+
+  it("quotes the rule in the refusal and on the request, and says that the merge is still to come", async () => {
+    const { request, message: refusal } = await heldOnPreview();
+    expect(refusal).toContain(`The rule says: ${PREVIEW_RULE}`);
+    const detail = (request.payload as { detail: string }).detail;
+    expect(detail).toContain(`The rule says: ${PREVIEW_RULE}`);
+    expect(detail).toContain("merge");
   });
 
   it("holds a type that does not go out, because the hold follows the stage", async () => {
@@ -282,30 +311,37 @@ describe("the approval on Preview does not depend on a rule", () => {
     await heldOnPreview();
   });
 
-  it("holds when the rule is dropped", async () => {
-    await ctx.db.update(rules).set({ status: "dropped" }).where(eq(rules.companyId, companyId));
+  it("holds when a rule for every team holds the preview", async () => {
+    await removePreviewRule();
+    await ctx.services.rules.create(companyId, { businessFunctionId: null, text: PREVIEW_RULE, act: "approve_preview", setting: null }, person());
     await heldOnPreview();
   });
 
-  it("holds each one when the rule holds a sample", async () => {
+  it("with no rule opens no request, and the done moves the work on at once", async () => {
+    await removePreviewRule();
+    await passesOnPreview();
+  });
+
+  it("does not hold on the deliverable rule alone", async () => {
+    await removePreviewRule();
     const rule = (await ctx.services.rules.list(companyId, functionId)).find((row) => row.act === "send_out_deliverable")!;
-    await ctx.services.rules.change(companyId, rule.id, { setting: { sampleOneIn: 1000 } }, person());
-    await heldOnPreview();
+    expect(rule.status).toBe("active");
+    await passesOnPreview();
   });
 
-  it("does not count on the rule, because no rule made this hold", async () => {
+  it("on a sample of one in 5 holds the fifth preview and lets four go", async () => {
+    await ctx.services.rules.change(companyId, (await previewRule()).id, { setting: { sampleOneIn: 5 } }, person());
+    for (let n = 1; n <= 4; n += 1) await passesOnPreview();
+    await heldOnPreview();
+    expect(await requests()).toHaveLength(1);
+  });
+
+  it("a decision on Preview does not count on the deliverable rule", async () => {
     const before = (await ctx.services.rules.list(companyId, functionId)).find((row) => row.act === "send_out_deliverable")!;
-    const request = await heldOnPreview();
+    const { request } = await heldOnPreview();
     expect((await decide(request.id, "accept")).status).toBe(200);
     const after = (await ctx.services.rules.list(companyId, functionId)).find((row) => row.act === "send_out_deliverable")!;
     expect(after.cleanInARow).toBe(before.cleanInARow);
-  });
-
-  it("says that the merge is still to come, and names no rule", async () => {
-    const request = await heldOnPreview();
-    const detail = (request.payload as { detail: string }).detail;
-    expect(detail).toContain("A person approves");
-    expect(detail).not.toContain("The rule says");
   });
 });
 
@@ -558,12 +594,33 @@ describe("the stage a merge leaves", () => {
 });
 
 describe("a move into the stage a merge leaves", () => {
-  it("by an agent is refused, because that would skip the approval", async () => {
+  const dropPreviewRule = async () => ctx.services.rules.drop(companyId, (await ctx.services.rules.list(companyId, functionId)).find((row) => row.act === "approve_preview")!.id, person());
+
+  it("by an agent is refused while a rule holds the preview, and the sentence quotes the rule", async () => {
     const { workProductId, previewTask } = await inPreview();
     await aPullRequest(workProductId, "ready");
     const res = await move(workProductId, "in-pull-request", engineer, previewTask.id);
     expect(res.status).toBe(409);
-    expect(await message(res)).toContain("approves");
+    expect(await message(res)).toContain(`The rule says: ${PREVIEW_RULE}`);
+    expect((await workProductRow(workProductId)).stageId).toBe(stages.get("preview"));
+  });
+
+  it("by an agent with no rule moves the work product", async () => {
+    await dropPreviewRule();
+    const { workProductId, previewTask } = await inPreview();
+    await aPullRequest(workProductId, "ready");
+    const res = await move(workProductId, "in-pull-request", engineer, previewTask.id);
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect((await workProductRow(workProductId)).stageId).toBe(stages.get("in-pull-request"));
+  });
+
+  it("by an agent with no rule is refused while the preview builds", async () => {
+    await dropPreviewRule();
+    const { workProductId, previewTask } = await inPreview();
+    await aPullRequest(workProductId, "building");
+    const res = await move(workProductId, "in-pull-request", engineer, previewTask.id);
+    expect(res.status).toBe(409);
+    expect(await message(res)).toContain("The preview is still building");
     expect((await workProductRow(workProductId)).stageId).toBe(stages.get("preview"));
   });
 

@@ -133,7 +133,8 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
           {errorMessage(accept.error)}
         </p>
       ) : null}
-      {sendsOut && payload?.ruleId ? <StopAsking companyId={companyId} ruleId={payload.ruleId} /> : null}
+      {/* This button says that the team publishes without asking. An approval on a preview publishes nothing, so it gets no button. */}
+      {sendsOut && payload?.ruleId && !payload.previewWorkProductId ? <StopAsking companyId={companyId} ruleId={payload.ruleId} /> : null}
       {note === null ? null : (
         <div className="flex flex-col gap-1.5">
           <Label htmlFor={`interaction-${interaction.id}-note`}>{t("changeNote")}</Label>

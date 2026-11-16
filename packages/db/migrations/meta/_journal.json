@@ -463,6 +463,13 @@
       "when": 1794865692118,
       "tag": "0065_rule_effect",
       "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1794869200968,
+      "tag": "0066_act_kinds",
+      "breakpoints": true
     }
   ]
 }

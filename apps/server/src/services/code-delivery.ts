@@ -158,7 +158,7 @@ export function createCodeDeliveryService(deps: CodeDeliveryDeps) {
     const preview = await deps.pipelines.addStageWithin(tx, companyId, pipelineId, {
       key: PREVIEW_KEY,
       name: "Preview",
-      description: "A draft pull request holds the change. Its preview is ready, or the repository has no preview. A person approves the finished work.",
+      description: "A draft pull request holds the change. Its preview is ready, or the repository has no preview. The rules decide whether a person approves the finished work first.",
       position: end.position,
       ownerAgentId: engineerId,
       isTerminal: false,
@@ -167,7 +167,7 @@ export function createCodeDeliveryService(deps: CodeDeliveryDeps) {
     const inPullRequest = await deps.pipelines.addStageWithin(tx, companyId, pipelineId, {
       key: IN_PULL_REQUEST_KEY,
       name: "In pull request",
-      description: "A person approved the finished work. The pull request waits for a merge. Answer each review comment and failed check with a new commit. A merge ends this stage.",
+      description: "The finished work passed its preview. The pull request waits for a merge. Answer each review comment and failed check with a new commit. A merge ends this stage.",
       position: end.position + 1,
       ownerAgentId: engineerId,
       isTerminal: false,

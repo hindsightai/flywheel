@@ -320,7 +320,7 @@ export function betterOf(solution: Pick<Solution, "reports"> | null | undefined,
  * One rule an entry declares. The install writes it as an active rule, with the source `entry`.
  *
  * The text is the sentence the person would write. A rule with an act is one the server holds. A rule with no act
- * is in the prompt only. Every team also gets the six standard guardrails, so an entry never declares them.
+ * is in the prompt only. Every team also gets the standard guardrails, so an entry never declares them.
  */
 export const SolutionRule = z
   .object({
@@ -959,7 +959,7 @@ export const SolutionInstantiated = z
     /** One per REPORTS line, and the KPI that reads each one. Neither has a fact yet. */
     measureIds: z.array(z.uuid()),
     kpiIds: z.array(z.uuid()),
-    /** The rules the install wrote: the six standard guardrails, then the entry's own rules. */
+    /** The rules the install wrote: the standard guardrails, then the entry's own rules. */
     ruleIds: z.array(z.uuid()),
   })
   .meta({ id: "SolutionInstantiated" });

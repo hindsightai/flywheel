@@ -230,6 +230,15 @@ export const actKind = hos.enum("act_kind", [
   "new_kind_of_act",
   "hire_agent",
   "change_skill",
+  "approve_preview",
+  "merge_pull_request",
+  "accept_plan",
+  "cancel_task",
+  "change_testing",
+  "choose_repository",
+  "create_function",
+  "retire_agent",
+  "close_pull_request",
 ]);
 /** Kept in step with RULE_EFFECTS in packages/shared/src/domain/guardrails.ts. The migrate test checks it. */
 export const ruleEffect = hos.enum("rule_effect", ["hold", "allow"]);

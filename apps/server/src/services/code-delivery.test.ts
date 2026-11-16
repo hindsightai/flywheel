@@ -227,6 +227,7 @@ describe("the routes", () => {
 describe("the flow on the fake harness", () => {
   it("runs from Review to Published: the clone, the push, the preview, the approval, the merge", async () => {
     await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "A person approves each page.", act: "send_out_deliverable", setting: null }, person());
+    await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Ask me to approve the preview of a pull request before it can be merged.", act: "approve_preview", setting: null }, person());
     await ctx.db.update(agents).set({ harness: { kind: "fake", config: {} } }).where(eq(agents.id, lead.id));
     const answer = await deliveryWith(["fake"]).deliverToRepository(companyId, functionId, "site", { endpointId: repository.endpointId, owner: repository.owner, name: repository.name }, person());
     const engineerId = answer.engineerAgentId!;

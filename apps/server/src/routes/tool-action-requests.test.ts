@@ -260,7 +260,7 @@ describe("a stall sentence is a promise", () => {
  * Task 1.5: a rule holds an outside act.
  *
  * Guardrail 6 holds the first write call of each tool for a team. Guardrail 3 holds every call of a destructive tool.
- * The agent sits on a team, and the team owns one business function. The function has the six guardrails.
+ * The agent sits on a team, and the team owns one business function. The function has the standard guardrails.
  */
 describe("a rule holds an outside act", () => {
   const NEW_KIND = STANDARD_GUARDRAILS.find((g) => g.act === "new_kind_of_act")!;
@@ -270,7 +270,7 @@ describe("a rule holds an outside act", () => {
   const aFunction = (companyId: string, teamId: string, slug = "docs") =>
     createBusinessFunction(ctx, companyId, { teamId, name: slug, slug, traits: { reviewableOutput: true, hasStages: false, owedToAPerson: false }, deliverableTypes: [] });
 
-  /** The six guardrails, written for one function as an install writes them. */
+  /** The standard guardrails, written for one function as an install writes them. */
   const writeGuardrails = (companyId: string, functionId: string) =>
     ctx.db.transaction(async (tx) => {
       const written = [];
@@ -457,7 +457,7 @@ describe("a rule holds an outside act", () => {
     expect(await (await tool(key, "create_page")).json()).toMatchObject({ status: "ok" });
   });
 
-  /** Part B, Task B5: a Composio connection on a team with the six guardrails. */
+  /** Part B, Task B5: a Composio connection on a team with the standard guardrails. */
   const EXECUTE = "COMPOSIO_MULTI_EXECUTE_TOOL";
   const WORKBENCH = "COMPOSIO_REMOTE_WORKBENCH";
   async function aComposioTeam(functions = 1) {

@@ -84,10 +84,15 @@ export const effectFits = (v: { effect: RuleEffect; act?: ActKind | null | undef
   v.effect === "allow" ? !!v.tool && !v.act && !v.setting : !v.tool;
 export const EFFECT_MESSAGE = "An allow rule names one tool and holds no act. A hold rule names no tool.";
 
+/** Whether the setting fits the act. A preview waits for a person, so a rule never approves one when time runs out. */
+export const settingFits = (v: { act?: ActKind | null | undefined; setting?: RuleSetting | null | undefined }) => !(v.act === "approve_preview" && v.setting?.publishAfterHours !== undefined);
+export const PREVIEW_HAS_NO_TIME_LIMIT = "A preview waits for a person. It has no time limit.";
+
 /** A person writes a rule. The server sets the source and the status. A rule with no effect is a hold. */
 export const RuleCreate = z
   .object(ruleFields)
   .refine(effectFits, { message: EFFECT_MESSAGE })
+  .refine(settingFits, { message: PREVIEW_HAS_NO_TIME_LIMIT })
   .meta({ id: "RuleCreate" });
 export type RuleCreate = z.infer<typeof RuleCreate>;
 /** What a client sends. The effect may be left out, and the server reads it as a hold. */
@@ -116,6 +121,7 @@ export type RuleChange = z.infer<typeof RuleChange>;
 export const RuleProposal = z
   .object({ ...ruleFields, effect: z.enum(RULE_EFFECTS, { error: "Say what the rule does: effect hold or effect allow." }) })
   .refine(effectFits, { message: EFFECT_MESSAGE })
+  .refine(settingFits, { message: PREVIEW_HAS_NO_TIME_LIMIT })
   .meta({
     id: "RuleProposal",
     description:

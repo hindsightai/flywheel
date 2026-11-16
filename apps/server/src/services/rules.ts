@@ -1,5 +1,5 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
-import { EFFECT_MESSAGE, effectFits, readsAsPermission, type ActKind, type Actor, type Rule, type RuleChange, type RuleCreateInput, type RuleEffect, type RuleSetting, type RuleSource, type RuleStatus, type RuleTool } from "@hindsight-os/shared";
+import { EFFECT_MESSAGE, PREVIEW_HAS_NO_TIME_LIMIT, effectFits, readsAsPermission, settingFits, type ActKind, type Actor, type Rule, type RuleChange, type RuleCreateInput, type RuleEffect, type RuleSetting, type RuleSource, type RuleStatus, type RuleTool } from "@hindsight-os/shared";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findFunction } from "../repos/business-functions";
@@ -152,6 +152,7 @@ export function createRuleService(deps: RuleServiceDeps) {
       }
       // The schema checks a new rule. A change sends only some fields, so the service checks the merged row.
       if (!effectFits({ effect, act, tool, setting })) throw new ValidationError(EFFECT_MESSAGE, { field: "effect" });
+      if (!settingFits({ act, setting })) throw new ValidationError(PREVIEW_HAS_NO_TIME_LIMIT, { field: "setting" });
       // The person wrote this sentence now, so the rule is theirs. The history keeps where it came from.
       return { text, reason: reasonOf(change.reason), act, setting, effect, tool, source: "person", status: "active" };
     });

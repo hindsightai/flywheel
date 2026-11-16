@@ -79,7 +79,7 @@ const definition: SolutionInput = {
     { name: "Open rate", does: "Agents will write subject lines readers open and test each one.", source: "count", from: "issue rows", unit: "percent" },
   ],
   /**
-   * The rules this entry starts with. Every team also gets the six standard guardrails.
+   * The rules this entry starts with. Every team also gets the standard guardrails.
    *
    * The first rule holds each issue at the server. The second is in the prompt only.
    */

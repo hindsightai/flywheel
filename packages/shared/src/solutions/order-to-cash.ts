@@ -94,7 +94,7 @@ const definition: SolutionInput = {
     { name: "Amount outstanding", does: "Agents will chase every unpaid invoice until it is paid.", source: "count", from: "deal rows", unit: "money_cents", better: "lower" },
   ],
   /**
-   * The rules this entry starts with. Every team also gets the six standard guardrails.
+   * The rules this entry starts with. Every team also gets the standard guardrails.
    *
    * Each rule is at an act that reaches a customer or cannot be undone. The function sends out no deliverable, so
    * each rule is in the prompt only.
