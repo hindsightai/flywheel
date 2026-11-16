@@ -1,5 +1,5 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
-import type { ActKind, Actor, Rule, RuleChange, RuleCreateInput, RuleEffect, RuleSetting, RuleSource, RuleStatus, RuleTool } from "@hindsight-os/shared";
+import { EFFECT_MESSAGE, effectFits, readsAsPermission, type ActKind, type Actor, type Rule, type RuleChange, type RuleCreateInput, type RuleEffect, type RuleSetting, type RuleSource, type RuleStatus, type RuleTool } from "@hindsight-os/shared";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findFunction } from "../repos/business-functions";
@@ -32,6 +32,16 @@ function sameSetting(a: RuleSetting | null, b: RuleSetting | null): boolean {
   const keys = new Set([...Object.keys(a ?? {}), ...Object.keys(b ?? {})]) as Set<keyof RuleSetting>;
   return [...keys].every((key) => a?.[key] === b?.[key]);
 }
+
+/** Two tools are the same when each of their keys holds the same value. No tool on either side is the same. */
+function sameTool(a: RuleTool | null, b: RuleTool | null): boolean {
+  if (!a || !b) return !a && !b;
+  return a.applicationKey === b.applicationKey && a.connectionId === b.connectionId && a.toolName === b.toolName;
+}
+
+/** The 400 an agent gets when its sentence lets the team act without asking, but the proposal holds the act. */
+export const PERMISSION_AS_HOLD =
+  "This rule lets the team act without asking, but it holds the act. Propose it with effect allow and name the tool. Use effect hold only for a limit.";
 
 /** The row as the API shape, with the offer to hold a sample worked out. */
 const toRule = (row: repo.RuleRow): Rule => withOffer(repo.toRule(row));
@@ -93,7 +103,8 @@ export function createRuleService(deps: RuleServiceDeps) {
    * Replace the current row of a rule with a new row, on the caller's transaction.
    *
    * A row that a later row replaced is refused with 409, and so is a dropped rule. The trust count moves to the
-   * new row when the act stays the same. A new act starts its count at zero, and so does a drop.
+   * new row when the act and the effect stay the same. A new act or a new effect starts its count at zero, and so
+   * does a drop.
    */
   async function replaceWithin(
     tx: Executor,
@@ -112,7 +123,7 @@ export function createRuleService(deps: RuleServiceDeps) {
     const retired = await repo.retireRule(tx, companyId, old.id, now);
     if (!retired) throw new ConflictError("A later change replaced this rule. Change the current rule.", { ruleId: id });
     // The counts come from the row the retire returned. A decision counted after the first read is not lost.
-    const carry = trust === "carry" && values.act === retired.act;
+    const carry = trust === "carry" && values.act === retired.act && values.effect === retired.effect;
     const row = await repo.insertRule(tx, {
       id: newId(),
       companyId,
@@ -133,10 +144,16 @@ export function createRuleService(deps: RuleServiceDeps) {
       const text = change.text ?? old.text;
       const act = change.act === undefined ? old.act : change.act;
       const setting = change.setting === undefined ? old.setting : change.setting;
+      const effect = change.effect ?? old.effect;
+      const tool = change.tool === undefined ? old.tool : change.tool;
       // A change that changes nothing would write a row, and on a proposal it would accept it without a word.
-      if (text === old.text && act === old.act && sameSetting(setting, old.setting)) throw new ValidationError("Change at least one part of the rule.", { ruleId: id });
+      if (text === old.text && act === old.act && sameSetting(setting, old.setting) && effect === old.effect && sameTool(tool, old.tool)) {
+        throw new ValidationError("Change at least one part of the rule.", { ruleId: id });
+      }
+      // The schema checks a new rule. A change sends only some fields, so the service checks the merged row.
+      if (!effectFits({ effect, act, tool, setting })) throw new ValidationError(EFFECT_MESSAGE, { field: "effect" });
       // The person wrote this sentence now, so the rule is theirs. The history keeps where it came from.
-      return { text, reason: reasonOf(change.reason), act, setting, effect: old.effect, tool: old.tool, source: "person", status: "active" };
+      return { text, reason: reasonOf(change.reason), act, setting, effect, tool, source: "person", status: "active" };
     });
   }
 
@@ -199,6 +216,8 @@ export function createRuleService(deps: RuleServiceDeps) {
     propose(companyId: string, body: RuleCreateInput, actor: Actor): Promise<Rule> {
       const reason = reasonOf(body.reason);
       if (!reason) throw new ValidationError("Say why you propose this rule.", { field: "reason" });
+      // An agent once proposed a permission with a destructive act, and the rule held every call it meant to allow.
+      if (body.effect === "hold" && body.act && readsAsPermission(body.text)) throw new ValidationError(PERMISSION_AS_HOLD, { field: "effect" });
       return db.transaction(async (tx) => {
         // The company lock makes two proposals at once count one after the other.
         if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });

@@ -127,7 +127,7 @@ const proposeRoute = createRoute({
   tags: ["Agent (rules)"],
   summary: "propose_rule: an agent proposes a rule; it waits for a person to accept it",
   request: body(RuleProposal),
-  responses: { 201: json("The proposal", Rule), 400: errorResponse("Validation failed, or the proposal has no reason"), 401: errorResponse("No agent key"), 404: errorResponse("The business function is not this organization's") },
+  responses: { 201: json("The proposal", Rule), 400: errorResponse("Validation failed, the proposal has no reason, or it holds an act its sentence allows"), 401: errorResponse("No agent key"), 404: errorResponse("The business function is not this organization's") },
 });
 
 export function ruleRoutes(deps: RuleRouteDeps) {

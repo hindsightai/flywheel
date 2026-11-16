@@ -1,3 +1,7 @@
+import { eq } from "drizzle-orm";
+import { rules } from "@hindsight-os/db";
+import { EFFECT_MESSAGE } from "@hindsight-os/shared";
+import { PERMISSION_AS_HOLD } from "../services/rules";
 import { asAgent, createBusinessFunction, createCompany, createTeam, hireAgent, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -24,7 +28,7 @@ afterAll(() => ctx.close());
 
 const base = () => `/api/v1/companies/${companyId}/rules`;
 
-type RuleBody = { id: string; text: string; reason: string | null; status: string; source: string; businessFunctionId: string | null; replacesRuleId: string | null; retiredAt: string | null; act: string | null };
+type RuleBody = { id: string; text: string; reason: string | null; status: string; source: string; businessFunctionId: string | null; replacesRuleId: string | null; retiredAt: string | null; act: string | null; effect: string; tool: unknown; cleanInARow: number };
 
 async function created(body: Record<string, unknown>): Promise<RuleBody> {
   const res = await ctx.request("POST", base(), body);
@@ -252,5 +256,91 @@ describe("another organization's rule", () => {
     expect((await ctx.request("POST", `${elsewhere}/drop`)).status).toBe(404);
     expect((await ctx.request("POST", `${elsewhere}/accept`)).status).toBe(404);
     expect((await (await ctx.request("GET", `/api/v1/companies/${other}/rules`)).json()).items).toEqual([]);
+  });
+});
+
+describe("the effect and the tool of a rule", () => {
+  const runCode = { applicationKey: "composio", connectionId: UNKNOWN_ID, toolName: "run_code" };
+  const propose = (token: string, body: Record<string, unknown>) => ctx.request("POST", "/api/v1/agents/me/rules", body, asAgent(token));
+
+  it("stores an allow rule from a person, with its tool", async () => {
+    const rule = await created({ text: "The team may run code in Composio that is read-only.", effect: "allow", tool: runCode });
+    expect(rule).toMatchObject({ effect: "allow", tool: runCode, act: null });
+  });
+
+  it("refuses an agent's proposal with no effect", async () => {
+    const res = await propose(await anAgentKey(), { text: "Post twice a day.", reason: "The channel grows faster with two posts." });
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body.error.message).toBe("Request validation failed");
+    expect(body.error.details.fields.map((field: { message: string }) => field.message)).toContain("Say what the rule does: effect hold or effect allow.");
+    expect(await listed()).toEqual([]);
+  });
+
+  it("refuses an agent's permission saved as a hold", async () => {
+    const res = await propose(await anAgentKey(), { text: "The team may run code in Composio without asking first.", effect: "hold", act: "delete_outside", reason: "The writer runs code every day." });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.message).toBe(PERMISSION_AS_HOLD);
+    expect(await listed()).toEqual([]);
+  });
+
+  it("takes an agent's limit saved as a hold", async () => {
+    const res = await propose(await anAgentKey(), { text: "Never merge into main without asking me.", effect: "hold", act: "outside_tool_write", reason: "The person said so in the chat." });
+    expect(res.status, await res.clone().text()).toBe(201);
+    expect(await res.json()).toMatchObject({ effect: "hold", act: "outside_tool_write", status: "proposed" });
+  });
+
+  it("refuses a change that leaves an allow rule with no tool", async () => {
+    const rule = await created({ text: "Never post on a Sunday." });
+    const res = await ctx.request("PATCH", `${base()}/${rule.id}`, { effect: "allow" });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.message).toBe(EFFECT_MESSAGE);
+    expect(await history(rule.id)).toHaveLength(1);
+  });
+
+  it("takes a change of the effect or the tool alone", async () => {
+    const rule = await created({ text: "The team may run code in Composio that is read-only." });
+    const toAllow = await ctx.request("PATCH", `${base()}/${rule.id}`, { effect: "allow", tool: runCode });
+    expect(toAllow.status, await toAllow.clone().text()).toBe(200);
+    const allowed = (await toAllow.json()) as RuleBody;
+    expect(allowed).toMatchObject({ effect: "allow", tool: runCode, text: rule.text });
+
+    const wider = { ...runCode, connectionId: null };
+    const toWider = await ctx.request("PATCH", `${base()}/${allowed.id}`, { tool: wider });
+    expect(toWider.status, await toWider.clone().text()).toBe(200);
+    const widened = (await toWider.json()) as RuleBody;
+    expect(widened).toMatchObject({ effect: "allow", tool: wider });
+
+    // The same tool, with its keys in another order, changes nothing.
+    const same = await ctx.request("PATCH", `${base()}/${widened.id}`, { tool: { toolName: "run_code", connectionId: null, applicationKey: "composio" } });
+    expect(same.status).toBe(400);
+    expect((await same.json()).error.message).toBe("Change at least one part of the rule.");
+  });
+
+  it("starts the trust count again when the effect changes", async () => {
+    const rule = await created({ text: "The team may run code in Composio that is read-only." });
+    await ctx.db.update(rules).set({ cleanInARow: 3 }).where(eq(rules.id, rule.id));
+    const res = await ctx.request("PATCH", `${base()}/${rule.id}`, { effect: "allow", tool: runCode });
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(((await res.json()) as RuleBody).cleanInARow).toBe(0);
+  });
+
+  it("keeps the trust count when only the text changes", async () => {
+    const rule = await created({ text: "Hold every video for my approval.", act: "send_out_deliverable" });
+    await ctx.db.update(rules).set({ cleanInARow: 3 }).where(eq(rules.id, rule.id));
+    const res = await ctx.request("PATCH", `${base()}/${rule.id}`, { text: "Hold every video for my approval before it goes out." });
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(((await res.json()) as RuleBody).cleanInARow).toBe(3);
+  });
+
+  it("a drop and an accept keep the effect and the tool", async () => {
+    const token = await anAgentKey();
+    const res = await propose(token, { text: "The team may run code in Composio that is read-only.", effect: "allow", tool: runCode, reason: "The person said so in the chat." });
+    expect(res.status, await res.clone().text()).toBe(201);
+    const proposal = (await res.json()) as RuleBody;
+    const accepted = (await (await ctx.request("POST", `${base()}/${proposal.id}/accept`)).json()) as RuleBody;
+    expect(accepted).toMatchObject({ status: "active", effect: "allow", tool: runCode });
+    const dropped = (await (await ctx.request("POST", `${base()}/${accepted.id}/drop`)).json()) as RuleBody;
+    expect(dropped).toMatchObject({ status: "dropped", effect: "allow", tool: runCode });
   });
 });
