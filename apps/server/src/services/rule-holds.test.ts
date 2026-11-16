@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import { newId } from "@hindsight-os/db";
 import { agentWakeupRequests, deliverableTypes, taskInteractions } from "@hindsight-os/db";
 import type { Rule, RuleSetting, Task } from "@hindsight-os/shared";
 import { aWorkProduct, asAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType } from "../test/fixtures";
@@ -722,5 +723,69 @@ describe("stop holding", () => {
     const rule = await writeHold(functionId);
     await ctx.services.rules.change(companyId, rule.id, { text: "Hold every short video for my approval." }, person());
     expect((await ctx.request("POST", `${base()}/rules/${rule.id}/stop-holding`)).status).toBe(409);
+  });
+});
+
+/** Part B, Task B1: a rule with effect `allow` names a tool. It never holds, and the server finds it for its tool. */
+describe("allow rules", () => {
+  const connA = newId();
+  const connB = newId();
+
+  /** One rule row, written straight to the store. The default is an active allow rule from the person. */
+  const anAllowRow = (over: Partial<rulesRepo.NewRuleRow> & Pick<rulesRepo.NewRuleRow, "tool">) =>
+    rulesRepo.insertRule(ctx.db, {
+      id: newId(),
+      companyId,
+      businessFunctionId: null,
+      text: "The team may use this tool without asking first.",
+      reason: null,
+      act: null,
+      effect: "allow",
+      setting: null,
+      source: "person",
+      status: "active",
+      createdByKind: "user",
+      createdById: operatorId,
+      ...over,
+    });
+
+  it("a rule with effect allow never holds, even with an act on an old row", async () => {
+    const { functionId } = await theChannel();
+    await anAllowRow({ businessFunctionId: functionId, act: "delete_outside", tool: { applicationKey: "composio", connectionId: null, toolName: "run_code" } });
+    expect(await rulesRepo.listHoldingRules(ctx.db, companyId, functionId, "delete_outside")).toEqual([]);
+  });
+
+  it("finds an allow rule for one tool, for one connection, and for every team", async () => {
+    const { functionId } = await theChannel();
+    const oneTool = await anAllowRow({ businessFunctionId: functionId, tool: { applicationKey: "composio", connectionId: connA, toolName: "run_code" } });
+    const anyConnection = await anAllowRow({ businessFunctionId: functionId, tool: { applicationKey: "github", connectionId: null, toolName: "merge_pr" } });
+    const everyTool = await anAllowRow({ businessFunctionId: null, tool: { applicationKey: "slack", connectionId: null, toolName: null } });
+    const find = async (tool: { applicationKey: string; connectionId: string; toolName: string }) =>
+      (await rulesRepo.listAllowingRules(ctx.db, companyId, [functionId], tool)).map((row) => row.id);
+
+    expect(await find({ applicationKey: "composio", connectionId: connA, toolName: "run_code" })).toEqual([oneTool.id]);
+    expect(await find({ applicationKey: "composio", connectionId: connB, toolName: "run_code" })).toEqual([]);
+    expect(await find({ applicationKey: "composio", connectionId: connA, toolName: "delete_file" })).toEqual([]);
+    expect(await find({ applicationKey: "github", connectionId: connA, toolName: "merge_pr" })).toEqual([anyConnection.id]);
+    expect(await find({ applicationKey: "github", connectionId: connB, toolName: "merge_pr" })).toEqual([anyConnection.id]);
+    expect(await find({ applicationKey: "github", connectionId: connA, toolName: "delete_repo" })).toEqual([]);
+    expect(await find({ applicationKey: "slack", connectionId: connB, toolName: "post" })).toEqual([everyTool.id]);
+  });
+
+  it("does not find an allow rule of another function, or a hold that names the tool", async () => {
+    const { functionId } = await theChannel();
+    const other = await createBusinessFunction(ctx, companyId, { teamId, name: "Other team", slug: "other-team" });
+    const tool = { applicationKey: "composio", connectionId: connA, toolName: "run_code" };
+    await anAllowRow({ businessFunctionId: other.id, tool });
+    await anAllowRow({ businessFunctionId: functionId, effect: "hold", act: "delete_outside", tool });
+    expect(await rulesRepo.listAllowingRules(ctx.db, companyId, [functionId], tool)).toEqual([]);
+  });
+
+  it("does not find a proposed or dropped allow rule", async () => {
+    const { functionId } = await theChannel();
+    const tool = { applicationKey: "composio", connectionId: connA, toolName: "run_code" };
+    await anAllowRow({ businessFunctionId: functionId, status: "proposed", tool });
+    await anAllowRow({ businessFunctionId: functionId, status: "dropped", tool });
+    expect(await rulesRepo.listAllowingRules(ctx.db, companyId, [functionId], tool)).toEqual([]);
   });
 });

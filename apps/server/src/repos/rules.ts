@@ -85,6 +85,7 @@ export async function retireRule(db: Executor, companyId: string, id: string, at
 
 /**
  * The current, active rules that hold one act for one function: the function's own rules and the rules for every team.
+ * Only rules with effect `hold` hold. An allow rule never holds, even when an old row names an act.
  * A list of functions gives the rules of each of them, so a caller can hold an act when any of them holds it.
  * With no function, only the rules for every team.
  */
@@ -98,8 +99,39 @@ export async function listHoldingRules(db: Executor, companyId: string, business
         eq(rules.companyId, companyId),
         isNull(rules.retiredAt),
         eq(rules.status, "active"),
+        eq(rules.effect, "hold"),
         eq(rules.act, act),
         ids.length === 0 ? isNull(rules.businessFunctionId) : or(isNull(rules.businessFunctionId), inArray(rules.businessFunctionId, ids)),
+      ),
+    )
+    .orderBy(asc(rules.createdAt), asc(rules.id));
+}
+
+/**
+ * The current, active allow rules that let this tool through: the rules of each function in the list and the rules for
+ * every team. With an empty list, only the rules for every team. Oldest first.
+ *
+ * A rule matches when it names the application, and its connection and tool name are null or equal to the call's.
+ */
+export async function listAllowingRules(
+  db: Executor,
+  companyId: string,
+  businessFunctionIds: readonly string[],
+  tool: { applicationKey: string; connectionId: string; toolName: string },
+): Promise<RuleRow[]> {
+  return db
+    .select()
+    .from(rules)
+    .where(
+      and(
+        eq(rules.companyId, companyId),
+        isNull(rules.retiredAt),
+        eq(rules.status, "active"),
+        eq(rules.effect, "allow"),
+        sql`${rules.tool}->>'applicationKey' = ${tool.applicationKey}`,
+        sql`(${rules.tool}->>'connectionId' IS NULL OR ${rules.tool}->>'connectionId' = ${tool.connectionId})`,
+        sql`(${rules.tool}->>'toolName' IS NULL OR ${rules.tool}->>'toolName' = ${tool.toolName})`,
+        businessFunctionIds.length === 0 ? isNull(rules.businessFunctionId) : or(isNull(rules.businessFunctionId), inArray(rules.businessFunctionId, [...businessFunctionIds])),
       ),
     )
     .orderBy(asc(rules.createdAt), asc(rules.id));
