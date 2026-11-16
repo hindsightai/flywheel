@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { Id } from "../domain/slug";
+import { TaskInteraction } from "./interactions";
 
 export const PullRequestState = z.enum(["pushing", "draft", "ready", "merged", "closed"]);
 export type PullRequestState = z.infer<typeof PullRequestState>;
@@ -95,3 +96,23 @@ export const AgentPullRequest = PullRequestSummary.extend({
   comments: z.array(PullRequestComment),
 }).meta({ id: "AgentPullRequest" });
 export type AgentPullRequest = z.infer<typeof AgentPullRequest>;
+
+/** How GitHub merges. A repository can turn off a method. Then GitHub refuses it, and the agent reads GitHub's words. */
+export const PullRequestMergeMethod = z.enum(["merge", "squash", "rebase"]);
+export type PullRequestMergeMethod = z.infer<typeof PullRequestMergeMethod>;
+
+/** What merge_pull_request takes. */
+export const PullRequestMerge = z
+  .object({ method: PullRequestMergeMethod.default("merge") })
+  .strict()
+  .meta({ id: "PullRequestMerge" });
+export type PullRequestMerge = z.infer<typeof PullRequestMerge>;
+
+/**
+ * What merge_pull_request and close_pull_request answer. With no rule, the server did the act, and `request` is null.
+ * When a rule holds the act, `request` is the approval the person decides. `message` says what the agent does next.
+ */
+export const PullRequestActResult = z
+  .object({ held: z.boolean(), pullRequest: PullRequestSummary, request: TaskInteraction.nullable(), message: z.string() })
+  .meta({ id: "PullRequestActResult" });
+export type PullRequestActResult = z.infer<typeof PullRequestActResult>;

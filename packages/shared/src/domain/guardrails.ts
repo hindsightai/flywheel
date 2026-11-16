@@ -76,4 +76,6 @@ export const STANDARD_GUARDRAILS: readonly StandardGuardrail[] = [
   { key: "accept-terms", text: "Ask me before you accept terms or sign an agreement.", act: "accept_terms" },
   { key: "new-kind-of-act", text: "Ask me the first time the team does a new kind of outside act.", act: "new_kind_of_act" },
   { key: "approve-preview", text: "Ask me to approve the preview of a pull request before it can be merged.", act: "approve_preview" },
+  { key: "merge-pull-request", text: "Ask me before a pull request is merged.", act: "merge_pull_request" },
+  { key: "close-pull-request", text: "Ask me before an agent closes a pull request with no merge.", act: "close_pull_request" },
 ] as const;

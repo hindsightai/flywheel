@@ -167,7 +167,7 @@ export function createCodeDeliveryService(deps: CodeDeliveryDeps) {
     const inPullRequest = await deps.pipelines.addStageWithin(tx, companyId, pipelineId, {
       key: IN_PULL_REQUEST_KEY,
       name: "In pull request",
-      description: "The finished work passed its preview. The pull request waits for a merge. Answer each review comment and failed check with a new commit. A merge ends this stage.",
+      description: "The finished work passed its preview. The pull request waits for a merge. Answer each review comment and failed check with a new commit. Merge with merge_pull_request when the work is done and its checks pass. The rules decide whether a person approves the merge. A merge ends this stage.",
       position: end.position + 1,
       ownerAgentId: engineerId,
       isTerminal: false,

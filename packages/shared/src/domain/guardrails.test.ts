@@ -3,8 +3,13 @@ import { ACT_KINDS, ActKind, RuleSetting, STANDARD_GUARDRAILS } from "./guardrai
 const BANNED = ["objective", "key result", "assumption", "org proposal", "workstream", "chief of staff", "company"];
 
 describe("standard guardrails", () => {
-  it("has seven entries", () => {
-    expect(STANDARD_GUARDRAILS).toHaveLength(7);
+  it("has nine entries", () => {
+    expect(STANDARD_GUARDRAILS).toHaveLength(9);
+  });
+
+  it("holds a merge and a close of a pull request", () => {
+    expect(STANDARD_GUARDRAILS.find((g) => g.act === "merge_pull_request")).toMatchObject({ key: "merge-pull-request", text: "Ask me before a pull request is merged." });
+    expect(STANDARD_GUARDRAILS.find((g) => g.act === "close_pull_request")).toMatchObject({ key: "close-pull-request", text: "Ask me before an agent closes a pull request with no merge." });
   });
 
   it("holds the approval of a preview", () => {

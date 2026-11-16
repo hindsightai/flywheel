@@ -61,6 +61,10 @@ export function createFakeGithub() {
   let createFailure: number | null = null;
   let updateFailure: number | null = null;
   let readFailure: number | null = null;
+  /** A merge refusal: the status and GitHub's message, as branch protection answers. */
+  let mergeFailure: { status: number; message: string } | null = null;
+  /** Each merge the server asked for. */
+  const merges: Array<{ pullNumber: number; method: string; sha: string | undefined }> = [];
   /** A create waits for this promise. A test holds it to make a slow call. */
   let createGate: Promise<void> | null = null;
   let nextPull = 1;
@@ -119,6 +123,17 @@ export function createFakeGithub() {
       if (body !== undefined) pull.body = body;
       if (state !== undefined) pull.state = state;
       return pull;
+    },
+    async mergePullRequest({ pullNumber, method, sha }) {
+      merges.push({ pullNumber, method, sha });
+      if (mergeFailure) throw new GithubApiError(mergeFailure.status, `http_${mergeFailure.status}`, null, mergeFailure.message);
+      const pull = stored(pullNumber);
+      if (pull.merged || pull.state === "closed") throw new GithubApiError(405, "http_405", null, "Pull Request is not mergeable");
+      if (pull.draft) throw new GithubApiError(405, "http_405", null, "Pull Request is still a draft");
+      if (sha && sha !== pull.headSha) throw new GithubApiError(409, "http_409", null, "Head branch was modified. Review and try the merge again.");
+      pull.merged = true;
+      pull.state = "closed";
+      return { sha: `merge-of-${pull.headSha}` };
     },
     async findOpenPullRequest({ head }) {
       return pulls.find((pull) => pull.head === head && pull.state === "open") ?? null;
@@ -182,6 +197,11 @@ export function createFakeGithub() {
     deployments,
     deploymentReads,
     markedReady,
+    merges,
+    /** Make each merge fail with a status and GitHub's message. Null lets merges through. */
+    failMerges(next: { status: number; message: string } | null) {
+      mergeFailure = next;
+    },
     /** A deployment of this commit with a status of `state`, as a host records it. */
     deployed(sha: string, state: string | null, url: string | null = null) {
       deployments.set(sha, { id: `deployment-${sha}`, environment: "Preview", state, url });
@@ -246,6 +266,8 @@ export function createFakeGithub() {
     },
     reset() {
       protectedRepositories.clear();
+      merges.length = 0;
+      mergeFailure = null;
       replies.length = 0;
       conversions.length = 0;
       pulls.length = 0;

@@ -62,6 +62,28 @@ describe("the GitHub client, code calls", () => {
     expect(await createGithubClient({ fetch }).findOpenPullRequest({ ...base, head: "hos/wp-1" })).toBeNull();
   });
 
+  it("mergePullRequest merges with the method and the commit it is given", async () => {
+    const { fetch, seen } = fakeFetch([["/pulls/5/merge", { merged: true, sha: "def" }]]);
+    const result = await createGithubClient({ fetch }).mergePullRequest({ ...base, pullNumber: 5, method: "squash", sha: "abc" });
+    expect(result).toEqual({ sha: "def" });
+    const sent = seen.find((r) => r.url.endsWith("/repos/acme/site/pulls/5/merge"))!;
+    expect(sent.method).toBe("PUT");
+    expect(sent.body).toEqual({ merge_method: "squash", sha: "abc" });
+  });
+
+  it("a refused merge carries GitHub's message, with no control characters", async () => {
+    const fetch = (async (input: string | URL | Request) => {
+      if (String(input).endsWith("/access_tokens")) return Response.json({ token: "tok-1" });
+      return Response.json({ message: "Required status check \"ci\" is expected.\u0000" }, { status: 405 });
+    }) as typeof globalThis.fetch;
+    const refused = await createGithubClient({ fetch })
+      .mergePullRequest({ ...base, pullNumber: 5, method: "merge" })
+      .catch((err: unknown) => err);
+    expect(refused).toBeInstanceOf(GithubApiError);
+    expect((refused as GithubApiError).status).toBe(405);
+    expect((refused as GithubApiError).githubMessage).toBe('Required status check "ci" is expected.');
+  });
+
   it("updatePullRequest sends only the fields it is given", async () => {
     const { fetch, seen } = fakeFetch([["/pulls/5", pull]]);
     await createGithubClient({ fetch }).updatePullRequest({ ...base, pullNumber: 5, title: "New" });

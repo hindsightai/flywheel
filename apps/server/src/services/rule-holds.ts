@@ -290,7 +290,7 @@ export async function previewPositionOf(tx: Executor, companyId: string, task: {
  *
  * A rule with no sample holds every one, so it wins. Between two samples, the smaller one holds more.
  */
-function strictestOf(rows: repo.RuleRow[]): repo.RuleRow | null {
+export function strictestOf(rows: repo.RuleRow[]): repo.RuleRow | null {
   const sampleOf = (row: repo.RuleRow) => row.setting?.sampleOneIn ?? 1;
   return rows.reduce<repo.RuleRow | null>((best, row) => (best === null || sampleOf(row) < sampleOf(best) ? row : best), null);
 }
@@ -452,7 +452,7 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
     const act = approveWords(label);
     const link = await deps.workProducts.previewSentence(tx, task);
     const previewCommit = await deps.workProducts.previewCommit(tx, task);
-    const sentence = `${act} waits for a person. The rule says: ${rule.text} After the approval, the pull request waits for a merge.${link ? ` ${link}` : ""}`;
+    const sentence = `${act} waits for a person. The rule says: ${rule.text} After the approval, merge the pull request with merge_pull_request. The rules decide whether a person approves the merge.${link ? ` ${link}` : ""}`;
     const refusal = refusalOf(sentence);
     const payload = {
       title: `${act}: ${task.identifier}`,

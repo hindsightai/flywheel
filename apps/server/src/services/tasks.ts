@@ -964,7 +964,7 @@ export function createTaskService(deps: TaskServiceDeps) {
         }
         // A merge leaves a stage with `advancedByServer`, and a Preview done needs its pull request. These come before any hold.
         if (patch.status === "done" && asked.status !== "done" && deps.workProducts) {
-          if (await deps.workProducts.serverMovesOut(tx, asked)) throw new ConflictError("A merge moves this forward. Nothing else can.", { code: "merge_moves_this", taskId: id });
+          if (await deps.workProducts.serverMovesOut(tx, asked)) throw new ConflictError("A merge moves this forward. The engineer merges with merge_pull_request. The rules decide whether a person approves the merge.", { code: "merge_moves_this", taskId: id });
           const refusal = await deps.workProducts.previewRefusal(tx, asked, actor);
           if (refusal) throw new ConflictError(refusal, { code: "preview_not_ready", taskId: id });
         }

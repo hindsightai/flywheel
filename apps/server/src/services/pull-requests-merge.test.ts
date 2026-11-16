@@ -1,0 +1,186 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { eq } from "drizzle-orm";
+import { functionDeliveries, newId, pipelineStages, pullRequests, taskInteractions, tasks, workProducts } from "@hindsight-os/db";
+import { aCodeRepository, giveCodeAccess, type CodeRepository } from "../test/code-repository";
+import { asAgent, aWorkProduct, boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../test/fixtures";
+import type { FakePull } from "../test/fake-github";
+import { createTestContext, type TestContext } from "../test/harness";
+import { branchOf } from "./code-workspaces";
+
+/** Part C3: an agent merges its work product's pull request. The stages are Draft, Preview, In pull request and Published. */
+
+const MINUTE = 60_000;
+const PREVIEW = "https://site-abc.example.test";
+const HEAD = "a".repeat(40);
+const PREVIEW_RULE = "Ask me to approve the preview of a pull request before it can be merged.";
+const MERGE_RULE = "Ask me before a pull request is merged.";
+
+let ctx: TestContext;
+let instanceDir: string;
+let companyId: string;
+let functionId: string;
+let typeId: string;
+let writer: { id: string; apiKey: { token: string } };
+let engineer: { id: string; apiKey: { token: string } };
+let stages: Map<string, string>;
+let repository: CodeRepository;
+let clock: number;
+
+beforeAll(async () => {
+  instanceDir = mkdtempSync(join(tmpdir(), "hos-merge-instance-"));
+  ctx = await createTestContext({ instanceDir }, { runtime: "manual" });
+}, 120_000);
+beforeEach(async () => {
+  await ctx.reset();
+  clock = Date.UTC(2026, 10, 16, 12);
+  companyId = ((await createCompany(ctx)) as { id: string }).id;
+  const hire = async (name: string) => (await hireAgent(ctx, companyId, { name, title: name, harness: { kind: "fake", config: {} } })) as { id: string; apiKey: { token: string } };
+  [writer, engineer] = [await hire("Writer"), await hire("Engineer")];
+  await giveCodeAccess(ctx, engineer.id);
+  const team = await createTeam(ctx, companyId, { name: "Site", slug: "site-team", agentIds: [writer.id, engineer.id] });
+  const made = await createBusinessFunction(ctx, companyId, { teamId: team.id, name: "Site", slug: "site", deliverableTypes: [{ key: "page", label: "Page", isDeliverable: true, fields: [] }] });
+  functionId = made.id;
+  typeId = made.deliverableTypes[0]!.id;
+  stages = await stagesForType(ctx, companyId, typeId, [
+    { key: "draft", name: "Draft", ownerAgentId: writer.id },
+    { key: "preview", name: "Preview", ownerAgentId: engineer.id },
+    { key: "in-pull-request", name: "In pull request", ownerAgentId: engineer.id },
+    { key: "published", name: "Published" },
+  ]);
+  await ctx.db.update(pipelineStages).set({ advancedByServer: true }).where(eq(pipelineStages.id, stages.get("in-pull-request")!));
+  repository = await aCodeRepository(ctx, companyId, engineer.id);
+  await ctx.db.insert(functionDeliveries).values({ id: newId(), companyId, businessFunctionId: functionId, deliveryKey: "site", kind: "code", repositoryId: repository.id });
+});
+afterEach(() => repository.remove());
+afterAll(async () => {
+  await ctx.close();
+  rmSync(instanceDir, { recursive: true, force: true });
+});
+
+const base = () => `/api/v1/companies/${companyId}`;
+const person = () => ({ kind: "user" as const, id: ctx.operator.id });
+const rule = (text: string, act: "approve_preview" | "merge_pull_request") => ctx.services.rules.create(companyId, { businessFunctionId: functionId, text, act, setting: null }, person());
+const openTaskOf = async (workProductId: string, stageKey: string) => {
+  const rows = await ctx.db.select().from(tasks).where(eq(tasks.workProductId, workProductId));
+  return rows.find((row) => row.workProductStageId === stages.get(stageKey) && row.status !== "done" && row.status !== "cancelled")!;
+};
+const workProductRow = async (id: string) => (await ctx.db.select().from(workProducts).where(eq(workProducts.id, id)))[0]!;
+const rowOf = async (id: string) => (await ctx.db.select().from(pullRequests).where(eq(pullRequests.workProductId, id)))[0]!;
+const requestsOf = (taskId: string) => ctx.db.select().from(taskInteractions).where(eq(taskInteractions.taskId, taskId));
+const poll = async () => {
+  clock += 6 * MINUTE;
+  return ctx.services.pullRequests.poll(new Date(clock));
+};
+
+/** A work product in Preview, with a draft pull request on GitHub and a ready preview. */
+const inPreview = async () => {
+  const { workProduct, task } = await aWorkProduct(ctx, companyId, { functionId, typeId, title: "A page" });
+  expect((await ctx.request("PATCH", `${base()}/tasks/${task!.id}`, { status: "done" }, asAgent(writer.apiKey.token))).status).toBe(200);
+  const previewTask = await openTaskOf(workProduct.id, "preview");
+  const pull = (await ctx.fakeGithub.client.createPullRequest({ app: { appId: "1", privateKey: "k" }, installationId: "99001", owner: repository.owner, repo: repository.name, head: branchOf(workProduct.id), base: "main", title: "A page", body: "b" })) as FakePull;
+  pull.headSha = HEAD;
+  await ctx.db.insert(pullRequests).values({ id: newId(), companyId, repositoryId: repository.id, workProductId: workProduct.id, number: pull.number, url: pull.url, state: "draft", lastPushedSha: HEAD, headSha: HEAD, previewState: "ready", previewUrl: PREVIEW, previewPath: "/pages/new", previewBuildingSince: new Date(clock) });
+  return { workProductId: workProduct.id, previewTask, pull };
+};
+
+/** A work product whose preview needs no person, so the engineer's done moves it to In pull request. */
+const inPullRequest = async () => {
+  const made = await inPreview();
+  expect((await ctx.request("PATCH", `${base()}/tasks/${made.previewTask.id}`, { status: "done" }, asAgent(engineer.apiKey.token))).status).toBe(200);
+  const serverTask = await openTaskOf(made.workProductId, "in-pull-request");
+  made.pull.draft = false;
+  return { ...made, serverTask };
+};
+
+/** The engineer, on a run on this task. */
+const engineerOn = async (taskId: string, agent = engineer) => boundAgent(agent.apiKey.token, (await startRun(ctx, companyId, agent.id, taskId)).id);
+const merge = async (taskId: string, body: Record<string, unknown> = {}, agent = engineer) => ctx.request("POST", `/api/v1/agents/me/pull-requests/${taskId}/merge`, body, await engineerOn(taskId, agent));
+const errorOf = async (res: Response) => ((await res.json()) as { error: { message: string } }).error.message;
+const accept = (requestId: string) => ctx.request("POST", `${base()}/interactions/${requestId}/accept`, {});
+
+describe("merge_pull_request", () => {
+  it("with no rule merges at once, and the poll moves the work product to Published", async () => {
+    const { workProductId, serverTask, pull } = await inPullRequest();
+    const res = await merge(serverTask.id, { method: "squash" });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ held: false, request: null });
+    expect(ctx.fakeGithub.merges).toEqual([{ pullNumber: pull.number, method: "squash", sha: undefined }]);
+    await poll();
+    expect(await workProductRow(workProductId)).toMatchObject({ stageId: stages.get("published") });
+    expect((await workProductRow(workProductId)).sentOutAt).not.toBeNull();
+    expect((await rowOf(workProductId)).state).toBe("merged");
+  });
+
+  it("with the guardrail opens an approval with the rule id, merges nothing, and merges when a person accepts", async () => {
+    const guardrail = await rule(MERGE_RULE, "merge_pull_request");
+    const { workProductId, serverTask, pull } = await inPullRequest();
+    const res = await merge(serverTask.id);
+    expect(res.status).toBe(202);
+    const body = (await res.json()) as { held: boolean; message: string; request: { id: string } };
+    expect(body.held).toBe(true);
+    expect(body.message).toContain(MERGE_RULE);
+    expect(ctx.fakeGithub.merges).toEqual([]);
+    const [request] = await requestsOf(serverTask.id);
+    expect(request!.payload).toMatchObject({ ruleId: guardrail.id, effect: { kind: "merge_pull_request", taskId: serverTask.id, workProductId } });
+    expect(request!.id).toBe(body.request.id);
+    // A second call waits for the same request.
+    expect((await merge(serverTask.id)).status).toBe(202);
+    expect(await requestsOf(serverTask.id)).toHaveLength(1);
+    expect((await accept(request!.id)).status).toBe(200);
+    expect(pull.merged).toBe(true);
+    await poll();
+    expect(await workProductRow(workProductId)).toMatchObject({ stageId: stages.get("published") });
+  });
+
+  it("returns GitHub's message when GitHub refuses, and leaves the work product where it is", async () => {
+    const { workProductId, serverTask } = await inPullRequest();
+    ctx.fakeGithub.failMerges({ status: 405, message: 'Required status check "ci" is expected.' });
+    const res = await merge(serverTask.id);
+    expect(res.status).toBe(422);
+    expect(await errorOf(res)).toContain('Required status check "ci" is expected.');
+    await poll();
+    expect((await workProductRow(workProductId)).stageId).toBe(stages.get("in-pull-request"));
+    expect((await rowOf(workProductId)).state).not.toBe("merged");
+  });
+
+  it("held and accepted, a refusal by GitHub goes on the request as its error", async () => {
+    await rule(MERGE_RULE, "merge_pull_request");
+    const { serverTask } = await inPullRequest();
+    await merge(serverTask.id);
+    const [request] = await requestsOf(serverTask.id);
+    ctx.fakeGithub.failMerges({ status: 405, message: "At least 1 approving review is required." });
+    expect((await accept(request!.id)).status).toBe(200);
+    const [after] = await requestsOf(serverTask.id);
+    expect(after!.result).toMatchObject({ effectState: "failed" });
+    expect(JSON.stringify(after!.result)).toContain("At least 1 approving review is required.");
+  });
+
+  it("waits for the preview approval while an approve_preview rule is active", async () => {
+    await rule(PREVIEW_RULE, "approve_preview");
+    const { workProductId, previewTask } = await inPreview();
+    const res = await merge(previewTask.id);
+    expect(res.status).toBe(409);
+    expect(await errorOf(res)).toContain(PREVIEW_RULE);
+    expect(ctx.fakeGithub.merges).toEqual([]);
+    expect((await workProductRow(workProductId)).stageId).toBe(stages.get("preview"));
+  });
+
+  it("with no approve_preview rule merges from the preview, and takes the draft out of draft first", async () => {
+    const { workProductId, previewTask, pull } = await inPreview();
+    expect((await merge(previewTask.id)).status).toBe(200);
+    expect(ctx.fakeGithub.markedReady).toEqual([pull.number]);
+    expect(pull.merged).toBe(true);
+    await poll();
+    expect(await workProductRow(workProductId)).toMatchObject({ stageId: stages.get("published") });
+  });
+
+  it("is refused to an agent that does not hold the task", async () => {
+    const { serverTask } = await inPullRequest();
+    await giveCodeAccess(ctx, writer.id);
+    expect((await merge(serverTask.id, {}, writer)).status).toBe(403);
+    expect(ctx.fakeGithub.merges).toEqual([]);
+  });
+});
+

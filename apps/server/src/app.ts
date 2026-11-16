@@ -612,7 +612,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // An agent's pushes and pull requests. Only the server holds a token.
   // The skill service is built later. A person's pick calls this only after the server is up.
   const engineerSkillRef: Parameters<typeof createCodeDeliveryService>[0]["skills"] = { installForAgentsWithin: notBuiltYet };
-  const pullRequests = createPullRequestService({ db: deps.db, log: deps.log, github, secrets, environments, wakes, comments: tasks, workProducts, instanceDir: config.instanceDir, ...(deps.repositoryUrl ? { repositoryUrl: deps.repositoryUrl } : {}) });
+  const pullRequests = createPullRequestService({ db: deps.db, log: deps.log, github, secrets, environments, wakes, comments: tasks, workProducts, requests: interactions, instanceDir: config.instanceDir, ...(deps.repositoryUrl ? { repositoryUrl: deps.repositoryUrl } : {}) });
   pullRequestsRef.closeForFunctions = pullRequests.closeForFunctions;
   previewHeadRef.liveHeadOf = pullRequests.liveHeadOf;
   // A person picks a repository for a delivery. The server hires the engineer and adds the stages.
@@ -682,7 +682,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     memory,
     ...(deps.skillCatalog ? { catalog: deps.skillCatalog } : {}),
   });
-  const approvalEffects = createApprovalEffects({ log: deps.log, ruleHolds, tasks, agents, plans, skills: skillsService });
+  const approvalEffects = createApprovalEffects({ log: deps.log, ruleHolds, tasks, agents, plans, skills: skillsService, pullRequests });
   requestEffectsRef.settleRequestWithin = approvalEffects.settleRequestWithin;
   engineerSkillRef.installForAgentsWithin = skillsService.installForAgentsWithin;
   /**

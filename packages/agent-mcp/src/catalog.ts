@@ -315,6 +315,23 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     sideEffect: "read",
     call: (a, api) => api("GET", `/api/v1/agents/me/pull-requests/${a.taskId}`),
   }),
+  define({
+    name: "merge_pull_request",
+    title: "Merge the pull request",
+    description:
+      "Merge the pull request of your work product. The rules decide whether a person approves first. Merge only when the work is done and its checks pass. When a rule holds the merge, the answer says so, and you are woken when the person decides. When GitHub refuses, the answer gives GitHub's words. After a merge, the server moves the work product on.",
+    input: {
+      taskId: Id,
+      method: z.enum(["merge", "squash", "rebase"]).nullable().optional().describe("How GitHub merges. Leave it out for a merge commit. Use the method the repository's rules ask for."),
+    },
+    claims: [],
+    needsCodeAccess: true,
+    sideEffect: "write",
+    call: (a, api) => {
+      const { taskId: id, ...body } = setOnly(a);
+      return api("POST", `/api/v1/agents/me/pull-requests/${id}/merge`, body);
+    },
+  }),
   /*
    * Part 4: a number goes in as a reading, never as a table in a document. The server copies the work product's
    * choices onto the reading, so a number splits by what the team chose.

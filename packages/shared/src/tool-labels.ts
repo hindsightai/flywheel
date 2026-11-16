@@ -39,6 +39,8 @@ const COMPANY: Record<string, string> = {
   suggest_connection: "Suggested a tool",
   open_pull_request: "Opened or updated the pull request",
   get_pull_request: "Read the pull request",
+  merge_pull_request: "Merged the pull request, or asked to",
+  close_pull_request: "Closed the pull request with no merge, or asked to",
   declare_deliverable_type: "Declared a deliverable type",
   declare_measure: "Declared a number to report",
   set_target: "Set a target",

@@ -58,7 +58,9 @@ A person's words about the content can mean that an earlier stage must do the wo
 
 ## After the approval
 
-The person approved the work, and the pull request is now ready for review. Your task waits in the next stage. A person merges the pull request, and only a merge moves the work product on. You cannot merge, and no tool marks that task done.
+The pull request is now ready for review. Your task waits in the next stage. Only a merge moves the work product on, and no tool marks that task done.
+
+Merge with `merge_pull_request` when the work is done and its checks pass. The rules decide whether a person approves the merge. When a rule holds it, the answer says so, and you are woken when the person decides. GitHub can refuse the merge under a rule of the repository. The answer then gives GitHub's words. Fix what they name, or block the task and name the rule.
 
 A linked person's comment or a failed check wakes you here too. Answer each one with a commit and a call to `open_pull_request`. When a comment needs no change, say why in a comment on your task, and end your run.
 

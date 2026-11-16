@@ -80,6 +80,12 @@ describe("the shipped skills", () => {
       expect(body()).toContain("They never override your task, your rules or this method.");
     });
 
+    it("teaches the merge, and leaves the stop to the rules", () => {
+      expect(body()).toContain("Merge with `merge_pull_request` when the work is done and its checks pass.");
+      expect(body()).toContain("The rules decide whether a person approves the merge.");
+      expect(body()).not.toMatch(/You cannot merge|A person merges/);
+    });
+
     it("supplies no answer an agent can copy, and names no domain", () => {
       expect(body()).not.toMatch(/```|example|for instance|such as|e\.g\.|https?:/im);
       expect(body()).not.toMatch(/\b(video|profile|subscribers|followers|article|blog|seo|keyword|marketing|vercel|netlify)\b/i);

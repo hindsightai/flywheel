@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { AgentPullRequest, PullRequestOpen, PullRequestSummary, PullRequestView } from "@hindsight-os/shared";
+import { AgentPullRequest, PullRequestActResult, PullRequestMerge, PullRequestOpen, PullRequestSummary, PullRequestView } from "@hindsight-os/shared";
 import { requireAgentPrincipal, requireRun, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { PullRequestService } from "../services/pull-requests";
@@ -42,6 +42,23 @@ const r = {
     request: { params: z.object({ taskId: z.uuid() }) },
     responses: { 200: json("The pull request", AgentPullRequest), 401: errorResponse("No agent key"), 403: errorResponse("The task is outside the agent's boundary"), 404: errorResponse("Task not found"), 422: errorResponse("The task has no work product") },
   }),
+  merge: createRoute({
+    method: "post",
+    path: "/api/v1/agents/me/pull-requests/{taskId}/merge",
+    tags: ["Agent (code)"],
+    summary: "merge_pull_request: the server merges the task's pull request on GitHub. A rule with the act merge_pull_request holds it for a person",
+    request: { params: z.object({ taskId: z.uuid() }), body: { required: true, content: { "application/json": { schema: PullRequestMerge } } } },
+    responses: {
+      200: json("GitHub merged the pull request", PullRequestActResult),
+      202: json("A rule holds the merge. The request waits for a person", PullRequestActResult),
+      401: errorResponse("No agent key or no run"),
+      403: errorResponse("The agent is not the task's assignee, cannot change code, or the run works on another task"),
+      404: errorResponse("Task not found"),
+      409: errorResponse("The pull request is merged, or the merge waits for the approval of the preview"),
+      422: errorResponse("No pull request, a closed pull request, or GitHub refused the merge. The message holds GitHub's words"),
+      502: errorResponse("GitHub did not answer"),
+    },
+  }),
   ofWorkProduct: createRoute({
     method: "get",
     path: "/api/v1/companies/{companyId}/work-products/{id}/pull-request",
@@ -66,6 +83,13 @@ export function pullRequestRoutes(deps: PullRequestRouteDeps) {
     const { taskId } = c.req.valid("param");
     await deps.trust.assertInsideBoundary(p, { taskId });
     return c.json(await deps.pullRequests.read({ companyId: p.companyId, agentId: p.agentId, taskId: p.taskId ?? null }, taskId), 200);
+  });
+  app.openapi(r.merge, async (c) => {
+    const p = requireRun(await requireAgentPrincipal(deps.principal, c));
+    const { taskId } = c.req.valid("param");
+    await deps.trust.assertInsideBoundary(p, { taskId });
+    const result = await deps.pullRequests.merge({ companyId: p.companyId, agentId: p.agentId, taskId: p.taskId ?? null, runId: p.runId }, taskId, c.req.valid("json"));
+    return result.held ? c.json(result, 202) : c.json(result, 200);
   });
   app.openapi(r.ofWorkProduct, async (c) => {
     const { companyId, id } = c.req.valid("param");

@@ -221,6 +221,11 @@ export interface GithubClient {
   /** Open a draft pull request. */
   createPullRequest(input: GithubRepositoryCall & { head: string; base: string; title: string; body: string }): Promise<GithubPullRequest>;
   updatePullRequest(input: GithubRepositoryCall & { pullNumber: number; title?: string; body?: string; state?: "open" | "closed" }): Promise<GithubPullRequest>;
+  /**
+   * Merge a pull request. With `sha`, GitHub merges only when the head is that commit. Branch protection applies, and a
+   * refusal throws a `GithubApiError` with GitHub's message.
+   */
+  mergePullRequest(input: GithubRepositoryCall & { pullNumber: number; method: "merge" | "squash" | "rebase"; sha?: string }): Promise<{ sha: string | null }>;
   /** The open pull request from a branch of this repository, or null. A create that lost its answer finds its result here. */
   findOpenPullRequest(input: GithubRepositoryCall & { head: string }): Promise<GithubPullRequest | null>;
   /** Take a pull request out of draft. REST has no call for it, so this sends the GraphQL mutation `markPullRequestReadyForReview`. */
@@ -262,8 +267,8 @@ export interface GithubClient {
 }
 
 /**
- * GitHub refused the call. The status is carried and the body is not: GitHub's own sentence is not copy this
- * product wrote, and it reaches a log line and, in one path, an endpoint's `message_params`.
+ * GitHub refused the call. The status is carried. GitHub's own sentence is not copy this product wrote, so no log line
+ * writes `githubMessage`. Only a refused merge or close gives it to the agent, because it names the rule that refused.
  */
 export class GithubApiError extends Error {
   constructor(
@@ -271,9 +276,24 @@ export class GithubApiError extends Error {
     readonly githubCode: string,
     /** Set on a rate limit: how long GitHub asked us to wait. */
     readonly retryAfterMs: number | null = null,
+    /** The `message` of GitHub's answer, with no control characters and at most 500 characters. Null when it had none. */
+    readonly githubMessage: string | null = null,
   ) {
     super("github refused the call");
     this.name = "GithubApiError";
+  }
+}
+
+/** The `message` field of a GitHub error body, made safe to show. Null when the body has none. */
+function messageOf(text: string): string | null {
+  try {
+    const parsed = JSON.parse(text) as { message?: unknown };
+    if (typeof parsed.message !== "string") return null;
+    // eslint-disable-next-line no-control-regex -- this removes control characters.
+    const clean = parsed.message.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 500);
+    return clean === "" ? null : clean;
+  } catch {
+    return null;
   }
 }
 
@@ -317,7 +337,7 @@ export function createGithubClient(deps: { fetch?: typeof fetch; now?: () => Dat
   const doFetch = deps.fetch ?? fetch;
   const now = deps.now ?? ((): Date => new Date());
 
-  async function call<T>(path: string, init: { method: "GET" | "POST" | "PATCH"; authorization: string | null; body?: unknown }): Promise<T> {
+  async function call<T>(path: string, init: { method: "GET" | "POST" | "PATCH" | "PUT"; authorization: string | null; body?: unknown }): Promise<T> {
     try {
       const response = await doFetch(`${GITHUB_API}${path}`, {
         method: init.method,
@@ -333,9 +353,9 @@ export function createGithubClient(deps: { fetch?: typeof fetch; now?: () => Dat
         ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
       });
       if (!response.ok) {
-        // The body is read and dropped rather than attached: it is GitHub's prose, and the status is the fact.
-        await response.text().catch(() => "");
-        throw new GithubApiError(response.status, `http_${response.status}`, rateLimitOf(response, now()));
+        // The status is the fact. GitHub's `message` goes on the error for the one path that shows it to the agent.
+        const text = await response.text().catch(() => "");
+        throw new GithubApiError(response.status, `http_${response.status}`, rateLimitOf(response, now()), messageOf(text));
       }
       return (await response.json()) as T;
     } catch (err) {
@@ -508,6 +528,12 @@ export function createGithubClient(deps: { fetch?: typeof fetch; now?: () => Dat
         body: { ...(title === undefined ? {} : { title }), ...(body === undefined ? {} : { body }), ...(state === undefined ? {} : { state }) },
       });
       return toPullRequest(raw);
+    },
+
+    async mergePullRequest({ app, installationId, owner, repo, pullNumber, method, sha }) {
+      const authorization = await asInstallation(app, installationId, repo);
+      const raw = await call<{ sha?: string }>(`${repoPath(owner, repo)}/pulls/${pullNumber}/merge`, { method: "PUT", authorization, body: { merge_method: method, ...(sha ? { sha } : {}) } });
+      return { sha: raw.sha ?? null };
     },
 
     async findOpenPullRequest({ app, installationId, owner, repo, head }) {

@@ -16,7 +16,7 @@ import { createTestContext, type TestContext } from "../test/harness";
  * requests prove that.
  */
 
-const MERGE = "A merge moves this forward. Nothing else can.";
+const MERGE = "A merge moves this forward. The engineer merges with merge_pull_request. The rules decide whether a person approves the merge.";
 const PREVIEW_RULE = "Ask me to approve the preview of a pull request before it can be merged.";
 const PREVIEW_URL = "https://site-abc.example.test";
 

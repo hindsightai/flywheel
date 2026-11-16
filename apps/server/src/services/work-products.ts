@@ -83,7 +83,7 @@ const TITLE_MAX = 200;
 /** What a task waits on in a stage with a pull request. The server writes it, because an agent cannot. */
 export const PULL_REQUEST_WAIT = "The pull request on GitHub";
 
-const MERGE_MOVES_THIS = "A merge moves this forward. Nothing else can.";
+const MERGE_MOVES_THIS = "A merge moves this forward. The engineer merges with merge_pull_request. The rules decide whether a person approves the merge.";
 const NO_PULL_REQUEST = "This work has no pull request. Commit your change and call open_pull_request first.";
 const NO_PULL_REQUEST_FOR_PERSON = "This work has no pull request yet. The engineer opens it, and then this stage can move on.";
 const PUSH_RUNS = "The push is still running. Read the result with get_pull_request, then try again.";
