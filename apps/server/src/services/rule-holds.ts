@@ -87,8 +87,9 @@ export interface ToolCallHold {
  * Which rule holds this tool call, or null when no rule holds it.
  *
  * The order, first to last. A read tool is never held. An active allow rule that names the tool lets the call
- * through. It wins over a hold that names a kind of act, because a named tool is more specific. A Composio execute
- * meta-tool passes only when allow rules name every tool its arguments name. Then the hold rules apply. Guardrail 3 (`delete_outside`) holds every call of a destructive tool. It never earns
+ * through. An allow rule that names the tool comes before a hold rule that names a kind of act. A Composio execute
+ * meta-tool passes only when allow rules name every tool its arguments name. Then the hold rules apply.
+ * Guardrail 3 (`delete_outside`) holds every call of a destructive tool. It never earns
  * trust, so an earlier approval does not let the next call through.
  *
  * Guardrail 6 (`new_kind_of_act`) holds the first write call of each tool for a team. A destructive tool is a write
@@ -116,7 +117,8 @@ export async function holdsToolCall(
 ): Promise<ToolCallHold | null> {
   const { companyId, scope, tool } = input;
   if (tool.riskLevel === "read") return null;
-  // A person's allow rule names this tool, so the person has said yes to it. It wins over a hold that names a kind of act.
+  // A person's allow rule names this tool, so the person has said yes to it.
+  // An allow rule that names the tool comes before a hold rule that names a kind of act.
   const names = toolNamesAnAllowMustMatch(tool.applicationKey, tool.toolName, input.args);
   if (names.length > 0) {
     let everyNameAllowed = true;

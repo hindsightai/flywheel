@@ -3,7 +3,7 @@ import type { AgentConnections } from "@hindsight-os/shared";
 import { agents, connectorAgentOff, connectorAppSnapshots, connectorScopeTeams, connectorScopes, newId } from "@hindsight-os/db";
 import { aGrantedCatalog, aPolicy, createCompany, createTeam, onlyActionRequest, onlyInvocation, type AGrantedCatalogOptions } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
-import { composioCallRisk, composioSlugsOf, composioToolkitNamesOf, connectorReach, identityOfTool, toolCallLabel } from "./connection-reach";
+import { composioCallRisk, composioSlugsOf, composioToolkitNamesOf, connectorReach, identityOfTool, toolCallLabel, toolNamesAnAllowMustMatch } from "./connection-reach";
 
 let ctx: TestContext;
 beforeAll(async () => { ctx = await createTestContext({}, { databaseSuffix: "reach" }); }, 120_000);
@@ -395,5 +395,26 @@ describe("list_connections", () => {
     const body = (await (await ctx.request("GET", "/api/v1/agents/me/connections?kind=team-chat", undefined, w.key)).json()) as AgentConnections;
     expect(body.kind?.tools.map((tool) => tool.identity)).toEqual(expect.arrayContaining(["slack", "teams"]));
     expect(body.kind?.tools.every((tool) => tool.connected === false)).toBe(true);
+  });
+});
+
+/** Part B, Task B2: the tool names an allow rule has to match for one call to pass. */
+describe("the tool names an allow rule must match", () => {
+  const EXECUTE = "COMPOSIO_MULTI_EXECUTE_TOOL";
+
+  it("gives a direct tool its own name", () => {
+    expect(toolNamesAnAllowMustMatch("notion", "create_page", { title: "one" })).toEqual(["create_page"]);
+    expect(toolNamesAnAllowMustMatch("composio", "GMAIL_SEND_EMAIL", {})).toEqual(["GMAIL_SEND_EMAIL"]);
+  });
+
+  it("gives an execute meta-tool each tool its arguments name, in upper case, and not its own name", () => {
+    const args = { tools: [{ tool_slug: "gmail_send_email" }, { tool_slug: "SLACK_DELETE_MESSAGE" }] };
+    expect(toolNamesAnAllowMustMatch("composio", EXECUTE, args)).toEqual(["GMAIL_SEND_EMAIL", "SLACK_DELETE_MESSAGE"]);
+  });
+
+  it("gives no name for arguments it cannot read, or for a call that names no tool", () => {
+    expect(toolNamesAnAllowMustMatch("composio", EXECUTE, { tools: "{not json" })).toEqual([]);
+    expect(toolNamesAnAllowMustMatch("composio", EXECUTE, { tools: [] })).toEqual([]);
+    expect(toolNamesAnAllowMustMatch("composio", EXECUTE, {})).toEqual([]);
   });
 });

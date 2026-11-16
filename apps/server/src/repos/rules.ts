@@ -112,6 +112,7 @@ export async function listHoldingRules(db: Executor, companyId: string, business
  * every team. With an empty list, only the rules for every team. Oldest first.
  *
  * A rule matches when it names the application, and its connection and tool name are null or equal to the call's.
+ * A Composio tool name matches in any case, because Composio slugs reach the server in more than one case.
  */
 export async function listAllowingRules(
   db: Executor,
@@ -130,7 +131,9 @@ export async function listAllowingRules(
         eq(rules.effect, "allow"),
         sql`${rules.tool}->>'applicationKey' = ${tool.applicationKey}`,
         sql`(${rules.tool}->>'connectionId' IS NULL OR ${rules.tool}->>'connectionId' = ${tool.connectionId})`,
-        sql`(${rules.tool}->>'toolName' IS NULL OR ${rules.tool}->>'toolName' = ${tool.toolName})`,
+        tool.applicationKey === "composio"
+          ? sql`(${rules.tool}->>'toolName' IS NULL OR upper(${rules.tool}->>'toolName') = upper(${tool.toolName}))`
+          : sql`(${rules.tool}->>'toolName' IS NULL OR ${rules.tool}->>'toolName' = ${tool.toolName})`,
         businessFunctionIds.length === 0 ? isNull(rules.businessFunctionId) : or(isNull(rules.businessFunctionId), inArray(rules.businessFunctionId, [...businessFunctionIds])),
       ),
     )

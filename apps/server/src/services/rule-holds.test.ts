@@ -875,6 +875,17 @@ describe("holdsToolCall with an allow rule", () => {
     expect(await check(functionId, meta, { tools: [{ tool_slug: "GMAIL_DELETE_MESSAGE" }, { tool_slug: "SLACK_DELETE_MESSAGE" }] })).toBeNull();
   });
 
+  it("matches a Composio tool name in any case, on the rule and on the call", async () => {
+    const { functionId } = await theChannel();
+    await guardrail(functionId, "delete_outside");
+    await allow(functionId, { applicationKey: "composio", connectionId: connA, toolName: "gmail_delete_message" });
+    const meta = { applicationKey: "composio", connectionId: connA, toolName: EXECUTE, riskLevel: "destructive" as const };
+    expect(await check(functionId, meta, { tools: [{ tool_slug: "GMAIL_DELETE_MESSAGE" }] })).toBeNull();
+    await allow(functionId, { applicationKey: "composio", connectionId: connA, toolName: "SLACK_DELETE_MESSAGE" });
+    expect(await check(functionId, meta, { tools: [{ tool_slug: "slack_delete_message" }] })).toBeNull();
+    expect(await check(functionId, { applicationKey: "composio", connectionId: connA, toolName: "slack_delete_message", riskLevel: "destructive" })).toBeNull();
+  });
+
   it("does not pass a Composio execute call on a rule that names the meta-tool, or on arguments it cannot read", async () => {
     const { functionId } = await theChannel();
     await guardrail(functionId, "delete_outside");
