@@ -48,8 +48,8 @@ export interface ApprovalEffectsDeps {
   plans: Pick<PlanService, "acceptWithin">;
   /** Part C2: `write_skill` writes the skill change a rule held. */
   skills: Pick<SkillService, "applyHeldWriteWithin">;
-  /** Part C3: `merge_pull_request` merges the pull request a rule held. GitHub's refusal becomes the request's error. */
-  pullRequests: Pick<PullRequestService, "mergeHeld">;
+  /** Part C3: `merge_pull_request` and `close_pull_request` act on GitHub. GitHub's refusal becomes the request's error. */
+  pullRequests: Pick<PullRequestService, "mergeHeld" | "closeHeld">;
 }
 
 /** The effect as a log line reads it. A held skill change carries its files, and the log keeps only the slug. */
@@ -142,6 +142,9 @@ export function createApprovalEffects(deps: ApprovalEffectsDeps) {
           // The merge reaches GitHub. A failed merge throws GitHub's words, and nothing in the transaction changed.
           case "merge_pull_request":
             await deps.pullRequests.mergeHeld(companyId, effect);
+            break;
+          case "close_pull_request":
+            await deps.pullRequests.closeHeld(companyId, effect);
             break;
           // The tool layer makes a held call outside this transaction, because the call goes upstream. The
           // interaction service hands it over before it gets here.

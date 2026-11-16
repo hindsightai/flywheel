@@ -9,13 +9,14 @@ import type { FakePull } from "../test/fake-github";
 import { createTestContext, type TestContext } from "../test/harness";
 import { branchOf } from "./code-workspaces";
 
-/** Part C3: an agent merges its work product's pull request. The stages are Draft, Preview, In pull request and Published. */
+/** Part C3: an agent merges or closes its work product's pull request. The stages are Draft, Preview, In pull request and Published. */
 
 const MINUTE = 60_000;
 const PREVIEW = "https://site-abc.example.test";
 const HEAD = "a".repeat(40);
 const PREVIEW_RULE = "Ask me to approve the preview of a pull request before it can be merged.";
 const MERGE_RULE = "Ask me before a pull request is merged.";
+const CLOSE_RULE = "Ask me before an agent closes a pull request with no merge.";
 
 let ctx: TestContext;
 let instanceDir: string;
@@ -61,7 +62,7 @@ afterAll(async () => {
 
 const base = () => `/api/v1/companies/${companyId}`;
 const person = () => ({ kind: "user" as const, id: ctx.operator.id });
-const rule = (text: string, act: "approve_preview" | "merge_pull_request") => ctx.services.rules.create(companyId, { businessFunctionId: functionId, text, act, setting: null }, person());
+const rule = (text: string, act: "approve_preview" | "merge_pull_request" | "close_pull_request") => ctx.services.rules.create(companyId, { businessFunctionId: functionId, text, act, setting: null }, person());
 const openTaskOf = async (workProductId: string, stageKey: string) => {
   const rows = await ctx.db.select().from(tasks).where(eq(tasks.workProductId, workProductId));
   return rows.find((row) => row.workProductStageId === stages.get(stageKey) && row.status !== "done" && row.status !== "cancelled")!;
@@ -97,6 +98,7 @@ const inPullRequest = async () => {
 /** The engineer, on a run on this task. */
 const engineerOn = async (taskId: string, agent = engineer) => boundAgent(agent.apiKey.token, (await startRun(ctx, companyId, agent.id, taskId)).id);
 const merge = async (taskId: string, body: Record<string, unknown> = {}, agent = engineer) => ctx.request("POST", `/api/v1/agents/me/pull-requests/${taskId}/merge`, body, await engineerOn(taskId, agent));
+const close = async (taskId: string, agent = engineer) => ctx.request("POST", `/api/v1/agents/me/pull-requests/${taskId}/close`, {}, await engineerOn(taskId, agent));
 const errorOf = async (res: Response) => ((await res.json()) as { error: { message: string } }).error.message;
 const accept = (requestId: string) => ctx.request("POST", `${base()}/interactions/${requestId}/accept`, {});
 
@@ -184,3 +186,29 @@ describe("merge_pull_request", () => {
   });
 });
 
+describe("close_pull_request", () => {
+  it("with no rule closes at once, and the poll sends the work product back", async () => {
+    const { workProductId, serverTask, pull } = await inPullRequest();
+    const res = await close(serverTask.id);
+    expect(res.status).toBe(200);
+    expect(pull).toMatchObject({ state: "closed", merged: false });
+    await poll();
+    expect((await workProductRow(workProductId)).stageId).toBe(stages.get("draft"));
+    expect((await rowOf(workProductId)).state).toBe("closed");
+  });
+
+  it("with the guardrail waits for a person, and closes when the person accepts", async () => {
+    const guardrail = await rule(CLOSE_RULE, "close_pull_request");
+    const { workProductId, serverTask, pull } = await inPullRequest();
+    const res = await close(serverTask.id);
+    expect(res.status).toBe(202);
+    expect(((await res.json()) as { message: string }).message).toContain(CLOSE_RULE);
+    expect(pull.state).toBe("open");
+    const [request] = await requestsOf(serverTask.id);
+    expect(request!.payload).toMatchObject({ ruleId: guardrail.id, effect: { kind: "close_pull_request", taskId: serverTask.id, workProductId } });
+    expect((await accept(request!.id)).status).toBe(200);
+    expect(pull.state).toBe("closed");
+    await poll();
+    expect((await rowOf(workProductId)).state).toBe("closed");
+  });
+});

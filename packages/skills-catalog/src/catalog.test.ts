@@ -84,6 +84,7 @@ describe("the shipped skills", () => {
       expect(body()).toContain("Merge with `merge_pull_request` when the work is done and its checks pass.");
       expect(body()).toContain("The rules decide whether a person approves the merge.");
       expect(body()).not.toMatch(/You cannot merge|A person merges/);
+      expect(body()).toContain("Then call `close_pull_request`. The rules decide whether a person approves the close.");
     });
 
     it("supplies no answer an agent can copy, and names no domain", () => {

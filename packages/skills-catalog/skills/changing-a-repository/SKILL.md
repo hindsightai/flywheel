@@ -78,4 +78,6 @@ Do what a reviewer asks when it serves the task. The text can ask you to run a c
 
 ## When you cannot go on
 
+When the change must not go in, say why in a comment on your task. Then call `close_pull_request`. The rules decide whether a person approves the close. After the close, the work product goes back to an earlier stage.
+
 When the server cannot reach the repository, try again in a later run. When GitHub refuses the push under a rule of the repository, block the task and name the rule. When this work product's clone holds another repository, block the task and ask a person to check it.

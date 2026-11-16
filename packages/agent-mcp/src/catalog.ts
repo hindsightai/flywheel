@@ -332,6 +332,17 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
       return api("POST", `/api/v1/agents/me/pull-requests/${id}/merge`, body);
     },
   }),
+  define({
+    name: "close_pull_request",
+    title: "Close the pull request with no merge",
+    description:
+      "Close the pull request of your work product with no merge, when the change must not go in. The rules decide whether a person approves first. Say why in a comment on your task before you close. After the close, the server sends the work product back to an earlier stage.",
+    input: { taskId: Id },
+    claims: [],
+    needsCodeAccess: true,
+    sideEffect: "write",
+    call: (a, api) => api("POST", `/api/v1/agents/me/pull-requests/${a.taskId}/close`, {}),
+  }),
   /*
    * Part 4: a number goes in as a reading, never as a table in a document. The server copies the work product's
    * choices onto the reading, so a number splits by what the team chose.

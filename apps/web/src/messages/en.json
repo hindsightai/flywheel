@@ -2599,6 +2599,14 @@
         "done": "{agent} opened or updated the pull request",
         "tried": "{agent} tried to open or update the pull request"
       },
+      "mergePullRequest": {
+        "done": "{agent} merged the pull request, or asked you to approve the merge",
+        "tried": "{agent} tried to merge the pull request"
+      },
+      "closePullRequest": {
+        "done": "{agent} closed the pull request with no merge, or asked you to approve the close",
+        "tried": "{agent} tried to close the pull request"
+      },
       "handOver": {
         "done": "{agent} handed over a deliverable",
         "tried": "{agent} tried to hand over a deliverable"

@@ -47,6 +47,7 @@ describe("tool catalog", () => {
       "open_pull_request",
       "get_pull_request",
       "merge_pull_request",
+      "close_pull_request",
       "record_reading",
       "record_lookback",
       "recall",
@@ -182,6 +183,22 @@ describe("tool catalog", () => {
       { method: "POST", path: "/api/v1/agents/me/pull-requests/t1/merge", body: { method: "squash" } },
       { method: "POST", path: "/api/v1/agents/me/pull-requests/t1/merge", body: {} },
     ]);
+  });
+
+  it("close_pull_request reaches the agent route, and needs code access", async () => {
+    const calls: Array<{ method: string; path: string; body?: unknown }> = [];
+    const close = CATALOG.find((t) => t.name === "close_pull_request")!;
+    const api = (async (method: string, path: string, body?: unknown) => {
+      calls.push({ method, path, body });
+      return {};
+    }) as Parameters<typeof close.call>[1];
+    expect(close.claims).toEqual([]);
+    expect(close.sideEffect).toBe("write");
+    expect(close.needsCodeAccess).toBe(true);
+    expect(close.description).toContain("The rules decide whether a person approves");
+    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof close.call>[2];
+    await close.call({ taskId: "t1" }, api, env);
+    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/pull-requests/t1/close", body: {} }]);
   });
 
   /** Part 1, Task 6: a tool would make the work better. The agent says so, and goes on without it. */

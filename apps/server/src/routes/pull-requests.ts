@@ -59,6 +59,23 @@ const r = {
       502: errorResponse("GitHub did not answer"),
     },
   }),
+  close: createRoute({
+    method: "post",
+    path: "/api/v1/agents/me/pull-requests/{taskId}/close",
+    tags: ["Agent (code)"],
+    summary: "close_pull_request: the server closes the task's pull request on GitHub with no merge. A rule with the act close_pull_request holds it for a person",
+    request: { params: z.object({ taskId: z.uuid() }) },
+    responses: {
+      200: json("GitHub closed the pull request", PullRequestActResult),
+      202: json("A rule holds the close. The request waits for a person", PullRequestActResult),
+      401: errorResponse("No agent key or no run"),
+      403: errorResponse("The agent is not the task's assignee, cannot change code, or the run works on another task"),
+      404: errorResponse("Task not found"),
+      409: errorResponse("The pull request is merged"),
+      422: errorResponse("No pull request, a closed pull request, or GitHub refused the close. The message holds GitHub's words"),
+      502: errorResponse("GitHub did not answer"),
+    },
+  }),
   ofWorkProduct: createRoute({
     method: "get",
     path: "/api/v1/companies/{companyId}/work-products/{id}/pull-request",
@@ -89,6 +106,13 @@ export function pullRequestRoutes(deps: PullRequestRouteDeps) {
     const { taskId } = c.req.valid("param");
     await deps.trust.assertInsideBoundary(p, { taskId });
     const result = await deps.pullRequests.merge({ companyId: p.companyId, agentId: p.agentId, taskId: p.taskId ?? null, runId: p.runId }, taskId, c.req.valid("json"));
+    return result.held ? c.json(result, 202) : c.json(result, 200);
+  });
+  app.openapi(r.close, async (c) => {
+    const p = requireRun(await requireAgentPrincipal(deps.principal, c));
+    const { taskId } = c.req.valid("param");
+    await deps.trust.assertInsideBoundary(p, { taskId });
+    const result = await deps.pullRequests.close({ companyId: p.companyId, agentId: p.agentId, taskId: p.taskId ?? null, runId: p.runId }, taskId);
     return result.held ? c.json(result, 202) : c.json(result, 200);
   });
   app.openapi(r.ofWorkProduct, async (c) => {

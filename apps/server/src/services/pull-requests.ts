@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, isNotNull, isNull, lt, notInArray, or, sql } from "drizzle-orm";
 import { agents, chatEndpoints, newId, pipelineStages, pullRequests, repositories, taskInteractions, tasks, workProducts, type Database, type Executor } from "@hindsight-os/db";
-import { SYSTEM_ACTOR, type AgentPullRequest, type ApprovePayload, type PullRequestActResult, type PullRequestComment, type PullRequestMerge, type PullRequestOpen, type PullRequestState, type PullRequestSummary, type PullRequestView, type SourceTrust } from "@hindsight-os/shared";
+import { SYSTEM_ACTOR, type AgentPullRequest, type ApprovePayload, type PullRequestActResult, type PullRequestComment, type PullRequestMerge, type PullRequestOpen, type PullRequestState, type PullRequestSummary, type PullRequestView, type SourceTrust, type TaskInteraction } from "@hindsight-os/shared";
 import { DomainError, ConflictError, ForbiddenError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import { mergeMarks } from "../repos/runs";
@@ -30,6 +30,8 @@ type EngineerTask = TaskRow & { assigneeId: string };
 type EndpointFilter = { id: string; companyId: string; botExternalId: string | null };
 /** Part C3: the act a held merge carries on its request. */
 export type HeldMerge = Extract<NonNullable<ApprovePayload["effect"]>, { kind: "merge_pull_request" }>;
+/** Part C3: the act a held close carries on its request. */
+export type HeldClose = Extract<NonNullable<ApprovePayload["effect"]>, { kind: "close_pull_request" }>;
 
 /** How long a tool call waits for a push. After this the tool answers "pushing", and the work goes on. */
 const OPEN_WAIT_MS = 30_000;
@@ -129,6 +131,8 @@ const say = {
   closedAlready: "This pull request is closed. Nothing is left to merge.",
   previewFirst: (rule: string) => `The merge waits for the approval of the preview. The rule says: ${rule} Mark your task done to ask the person. Merge after the approval.`,
   mergeHeld: (rule: string) => `The merge waits for a person. The rule says: ${rule} You are woken when the person decides. Do not block the task for it. Go on with your other work.`,
+  closeHeld: (rule: string) => `The close waits for a person. The rule says: ${rule} You are woken when the person decides. Do not block the task for it. Go on with your other work.`,
+  closedNow: "GitHub closed the pull request with no merge. The server moves the work product back at its next read of GitHub. End your run.",
   mergedNow: "GitHub merged the pull request. The server moves the work product on at its next read of GitHub. End your run.",
   githubRefused: (act: string, words: string | null) => `GitHub refused the ${act}.${words ? ` GitHub says: ${words}` : ""} The work product stays where it is. Fix what GitHub names, or block the task and ask a person.`,
   checksFailed: (names: string) => `A check failed on the newest commit: ${names}. Read the checks with get_pull_request, then commit a fix and call open_pull_request.`,
@@ -574,6 +578,50 @@ export function createPullRequestService(deps: PullRequestServiceDeps) {
     return row;
   }
 
+  /** Closes on GitHub with no merge. The poll then reads the close and runs the same path as a person's close. */
+  async function closeOnGithub(companyId: string, act: HeldClose): Promise<void> {
+    const row = await openRowOf(companyId, act.workProductId);
+    const repository = await repositoryOf(companyId, row.repositoryId);
+    try {
+      await github.updatePullRequest({ ...callOf(repository, await appOf(repository)), pullNumber: row.number, state: "closed" });
+    } catch (err) {
+      log.warn("a close failed", { companyId, workProductId: act.workProductId, ...(err instanceof GithubApiError ? { status: err.status } : {}) });
+      throw refusalFromGithub(err, "close");
+    }
+    await write(row.id, { lastPolledAt: null });
+    liveReads.delete(act.workProductId);
+    log.info("the server closed a pull request with no merge", { companyId, workProductId: act.workProductId, number: row.number });
+  }
+
+  /**
+   * Opens the approval for a held merge or close on the agent's task, or writes the request that already waits. Answers
+   * the request.
+   */
+  async function holdAct(agent: { companyId: string; agentId: string; runId?: string | null }, task: TaskRow, act: HeldMerge | HeldClose, rule: { id: string; text: string }, action: string, detail: string): Promise<TaskInteraction | null> {
+    const requests = deps.requests;
+    // A rule holds the act, so it must not go through when nothing can ask the person.
+    if (!requests) throw new ConflictError("A rule holds this act, and this server cannot ask the person.");
+    const { companyId } = agent;
+    const payload: ApprovePayload = {
+      title: `${action}: ${task.identifier}`,
+      detail: `${detail} The rule says: ${rule.text}`,
+      effect: act,
+      ruleId: rule.id,
+      subject: { kind: "task_action", action, taskIdentifier: task.identifier, taskTitle: task.title, taskId: task.id },
+    };
+    const requestId = await db.transaction(async (tx) => {
+      const open = await findOpenApproveForTaskEffect(tx, companyId, act.kind, task.id);
+      if (open) {
+        await requests.refreshApprovalWithin(tx, companyId, open.id, payload);
+        return open.id;
+      }
+      return (await requests.requestApprovalWithin(tx, companyId, task.id, payload, { kind: "agent", id: agent.agentId }, agent.runId ?? null)).id;
+    });
+    log.info("a rule held an act on a pull request", { companyId, taskId: task.id, act: act.kind, ruleId: rule.id, requestId });
+    const [stored] = await db.select().from(taskInteractions).where(eq(taskInteractions.id, requestId));
+    return stored ? toTaskInteraction(stored) : null;
+  }
+
   /**
    * Merged. A merge into the default branch publishes. The move comes first: a failed move leaves the row open, so the next poll
    * tries again. A merge into another branch publishes nothing, and the sentence shows on the pull request card.
@@ -968,31 +1016,36 @@ export function createPullRequestService(deps: PullRequestServiceDeps) {
       if (waits) throw new ConflictError(say.previewFirst(waits.text));
       await openRowOf(companyId, task.workProductId);
       const rule = strictestOf(await listHoldingRules(db, companyId, task.businessFunctionId, "merge_pull_request"));
-      if (!rule || !deps.requests) {
+      if (!rule) {
         await mergeOnGithub(companyId, task, act);
         return { held: false, pullRequest: summaryOf(task.workProductId, await findRow(companyId, task.workProductId), null), request: null, message: say.mergedNow };
       }
-      const requests = deps.requests;
-      const sentence = say.mergeHeld(rule.text);
-      const action = "Merge the pull request";
-      const payload: ApprovePayload = {
-        title: `${action}: ${task.identifier}`,
-        detail: `The engineer asks to merge the pull request of this work. The rule says: ${rule.text}`,
-        effect: act,
-        ruleId: rule.id,
-        subject: { kind: "task_action", action, taskIdentifier: task.identifier, taskTitle: task.title, taskId: task.id },
-      };
-      const request = await db.transaction(async (tx) => {
-        const open = await findOpenApproveForTaskEffect(tx, companyId, "merge_pull_request", task.id);
-        if (open) {
-          await requests.refreshApprovalWithin(tx, companyId, open.id, payload);
-          return open.id;
-        }
-        return (await requests.requestApprovalWithin(tx, companyId, task.id, payload, { kind: "agent", id: agent.agentId }, agent.runId ?? null)).id;
-      });
-      log.info("a rule held a merge", { companyId, taskId: task.id, ruleId: rule.id, requestId: request });
-      const [stored] = await db.select().from(taskInteractions).where(eq(taskInteractions.id, request));
-      return { held: true, pullRequest: summaryOf(task.workProductId, await findRow(companyId, task.workProductId), null), request: stored ? toTaskInteraction(stored) : null, message: sentence };
+      const request = await holdAct(agent, task, act, rule, "Merge the pull request", "The engineer asks to merge the pull request of this work.");
+      return { held: true, pullRequest: summaryOf(task.workProductId, await findRow(companyId, task.workProductId), null), request, message: say.mergeHeld(rule.text) };
+    },
+
+    /**
+     * Part C3: close_pull_request. The agent that holds the task closes its pull request with no merge. With no rule the
+     * server closes at once. An active rule with the act `close_pull_request` opens an approval, and the yes closes. The
+     * poll then sends the work product back, as for a person's close.
+     */
+    async close(agent: { companyId: string; agentId: string; taskId: string | null; runId?: string | null }, taskId: string): Promise<PullRequestActResult> {
+      const { companyId } = agent;
+      const task = await ownTaskOf(agent, taskId, say.notAssignedToMerge);
+      const act: HeldClose = { kind: "close_pull_request", taskId: task.id, workProductId: task.workProductId };
+      await openRowOf(companyId, task.workProductId);
+      const rule = strictestOf(await listHoldingRules(db, companyId, task.businessFunctionId, "close_pull_request"));
+      if (!rule) {
+        await closeOnGithub(companyId, act);
+        return { held: false, pullRequest: summaryOf(task.workProductId, await findRow(companyId, task.workProductId), null), request: null, message: say.closedNow };
+      }
+      const request = await holdAct(agent, task, act, rule, "Close the pull request with no merge", "The engineer asks to close the pull request of this work with no merge.");
+      return { held: true, pullRequest: summaryOf(task.workProductId, await findRow(companyId, task.workProductId), null), request, message: say.closeHeld(rule.text) };
+    },
+
+    /** Part C3: the yes to a held close closes. A refusal throws GitHub's words, and the request keeps them as its error. */
+    async closeHeld(companyId: string, act: HeldClose): Promise<void> {
+      await closeOnGithub(companyId, act);
     },
 
     /** Part C3: the yes to a held merge merges. A refusal throws GitHub's words, and the request keeps them as its error. */
