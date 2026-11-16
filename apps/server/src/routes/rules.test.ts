@@ -298,6 +298,22 @@ describe("the effect and the tool of a rule", () => {
     expect(await history(rule.id)).toHaveLength(1);
   });
 
+  it("refuses a change of an allow rule to a hold that keeps its tool", async () => {
+    const rule = await created({ text: "The team may run code in Composio that is read-only.", effect: "allow", tool: runCode });
+    const res = await ctx.request("PATCH", `${base()}/${rule.id}`, { effect: "hold" });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.message).toBe(EFFECT_MESSAGE);
+    expect(await history(rule.id)).toHaveLength(1);
+  });
+
+  it("refuses a change that gives an allow rule an act", async () => {
+    const rule = await created({ text: "The team may run code in Composio that is read-only.", effect: "allow", tool: runCode });
+    const res = await ctx.request("PATCH", `${base()}/${rule.id}`, { act: "delete_outside" });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.message).toBe(EFFECT_MESSAGE);
+    expect(await history(rule.id)).toHaveLength(1);
+  });
+
   it("takes a change of the effect or the tool alone", async () => {
     const rule = await created({ text: "The team may run code in Composio that is read-only." });
     const toAllow = await ctx.request("PATCH", `${base()}/${rule.id}`, { effect: "allow", tool: runCode });

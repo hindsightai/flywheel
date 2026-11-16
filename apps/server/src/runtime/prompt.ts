@@ -399,7 +399,6 @@ export function hasText(body: string): boolean {
 /** The heading `HOW_YOU_WORK` opens with; everything from it on is the shared rules, not this agent's own charter. */
 const RULES_HEADING = "## How you work";
 
-/** One rule as one line: all whitespace becomes one space, and a leading heading mark goes. */
 /** One rule as the prompt reads it: the sentence, what it does, and the tool an allow rule lets through. */
 export interface PromptRule {
   text: string;
@@ -414,6 +413,7 @@ function ruleLine(rule: PromptRule, text: string): string {
   return `Allowed without asking (${oneLineRule(where)}): ${text}`;
 }
 
+/** One rule as one line: all whitespace becomes one space, and a leading heading mark goes. */
 function oneLineRule(text: string): string {
   return text.replace(/\s+/g, " ").trim().replace(/^(#+\s*)+/, "").trim();
 }

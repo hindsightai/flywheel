@@ -380,8 +380,8 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
       const policyDecision = refusal ? { decision: "deny" as const, reason: "connection_out_of_scope" as const, policyIds: [], profileIds: [] } : context.decision;
       // 2b. The team's rules. The order, first to last:
       //   1. A policy that blocks or limits the call wins. A rule never opens a call a policy closed.
-      //   2. An allow rule that names the tool lets the call through. An allow rule that names the tool comes before
-      //      a hold rule that names a kind of act.
+      //   2. An allow rule that names the tool lets the call through. It comes before a hold rule that names a kind of
+      //      act.
       //   3. A hold rule holds it. Guardrail 3 holds every call of a destructive tool. An explicit allow policy or a
       //      trust rule is the person's yes, so guardrail 6 does not ask again. Else guardrail 6 holds the first
       //      write call of each tool for the team.
