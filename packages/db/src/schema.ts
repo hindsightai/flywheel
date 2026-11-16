@@ -17,7 +17,7 @@ import {
   uuid,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
-import type { AgentHarness, AgentPermissions, BlockedReasonParams, ChatCapabilities, CompanySettingsInput, DeliverableField, HeartbeatPolicy, RunEffects, RunMarks, RunUsage, RuleSetting, SolutionConnection, SourceTrust } from "@hindsight-os/shared";
+import type { AgentHarness, AgentPermissions, BlockedReasonParams, ChatCapabilities, CompanySettingsInput, DeliverableField, HeartbeatPolicy, RunEffects, RunMarks, RunUsage, RuleSetting, RuleTool, SolutionConnection, SourceTrust } from "@hindsight-os/shared";
 
 export const hos = pgSchema("hindsight_os");
 
@@ -231,6 +231,8 @@ export const actKind = hos.enum("act_kind", [
   "hire_agent",
   "change_skill",
 ]);
+/** Kept in step with RULE_EFFECTS in packages/shared/src/domain/guardrails.ts. The migrate test checks it. */
+export const ruleEffect = hos.enum("rule_effect", ["hold", "allow"]);
 /** Kept in step with RULE_SOURCES in packages/shared/src/api/rules.ts. The migrate test checks it. */
 export const ruleSource = hos.enum("rule_source", ["entry", "guardrail", "person", "proposed"]);
 /** Kept in step with RULE_STATUSES in packages/shared/src/api/rules.ts. The migrate test checks it. */
@@ -4924,6 +4926,10 @@ export const rules = hos.table(
     reason: text("reason"),
     /** The act the server holds. Null means the rule is in the prompt only. */
     act: actKind("act"),
+    /** `hold`: the server stops the act until a person approves. `allow`: the server lets the named tool through. */
+    effect: ruleEffect("effect").notNull().default("hold"),
+    /** The tool an allow rule lets through. Null on a hold. */
+    tool: jsonb("tool").$type<RuleTool>(),
     setting: jsonb("setting").$type<RuleSetting>(),
     source: ruleSource("source").notNull(),
     status: ruleStatus("status").notNull(),

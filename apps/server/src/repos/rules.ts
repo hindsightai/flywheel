@@ -17,6 +17,8 @@ export function toRule(row: RuleRow): RuleRecord {
     reason: row.reason,
     act: row.act,
     setting: row.setting,
+    effect: row.effect,
+    tool: row.tool ?? null,
     source: row.source,
     status: row.status,
     cleanInARow: row.cleanInARow,

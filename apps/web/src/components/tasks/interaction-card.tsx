@@ -183,7 +183,7 @@ function StopAsking({ companyId, ruleId }: { companyId: string; ruleId: string }
   const busy = stop.isPending || restore.isPending;
   if (stopped) {
     const undo = () =>
-      restore.mutate({ businessFunctionId: stopped.businessFunctionId, text: stopped.text, act: stopped.act, setting: stopped.setting }, { onSuccess: () => setStopped(null) });
+      restore.mutate({ businessFunctionId: stopped.businessFunctionId, text: stopped.text, act: stopped.act, setting: stopped.setting, effect: stopped.effect, tool: stopped.tool }, { onSuccess: () => setStopped(null) });
     return (
       <p className="flex flex-wrap items-center gap-2 text-[13px] leading-[19px] text-muted-foreground">
         <span>{t("stoppedAsking")}</span>

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sql as raw } from "drizzle-orm";
-import { AGENT_ROLES, AGGREGATOR_PROVIDERS, CHAT_PROVIDERS, MEASURE_UNITS, PLAN_HEADINGS, REPORT_SOURCES, RULE_SOURCES, RULE_STATUSES, ACT_KINDS, missingPlanHeadings } from "@hindsight-os/shared";
+import { AGENT_ROLES, AGGREGATOR_PROVIDERS, CHAT_PROVIDERS, MEASURE_UNITS, PLAN_HEADINGS, REPORT_SOURCES, RULE_EFFECTS, RULE_SOURCES, RULE_STATUSES, ACT_KINDS, missingPlanHeadings } from "@hindsight-os/shared";
 import { agents, companies, companySecrets, tasks, users } from "./schema";
 import { migrate, MIGRATIONS_DIR, pendingMigrations } from "./migrate";
 import { seed, OPERATOR_DISPLAY_NAME } from "./seed";
@@ -557,7 +557,7 @@ describe("0006 one stop table, and rules in its place", () => {
   });
 
   /** A rule's act, source and status are Postgres types. Each one must hold the same labels as the shared list. */
-  it("carries the act kinds, the rule sources and the rule statuses the code can store", async () => {
+  it("carries the act kinds, the rule effects, the rule sources and the rule statuses the code can store", async () => {
     const labelsOf = async (type: string) =>
       (
         await t.sql<{ enumlabel: string }[]>`
@@ -568,6 +568,7 @@ describe("0006 one stop table, and rules in its place", () => {
         order by e.enumsortorder`
       ).map((row) => row.enumlabel);
     expect(await labelsOf("act_kind")).toEqual([...ACT_KINDS]);
+    expect(await labelsOf("rule_effect")).toEqual([...RULE_EFFECTS]);
     expect(await labelsOf("rule_source")).toEqual([...RULE_SOURCES]);
     expect(await labelsOf("rule_status")).toEqual([...RULE_STATUSES]);
   });

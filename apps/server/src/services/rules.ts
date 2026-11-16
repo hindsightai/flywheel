@@ -1,5 +1,5 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
-import type { ActKind, Actor, Rule, RuleChange, RuleCreate, RuleSetting, RuleSource, RuleStatus } from "@hindsight-os/shared";
+import type { ActKind, Actor, Rule, RuleChange, RuleCreateInput, RuleEffect, RuleSetting, RuleSource, RuleStatus, RuleTool } from "@hindsight-os/shared";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findFunction } from "../repos/business-functions";
@@ -19,6 +19,10 @@ export interface NewRule {
   reason: string | null;
   act: ActKind | null;
   setting: RuleSetting | null;
+  /** Left out, the rule is a hold. */
+  effect?: RuleEffect;
+  /** The tool an allow rule lets through. Left out, the rule names no tool. */
+  tool?: RuleTool | null;
   source: RuleSource;
   status: RuleStatus;
 }
@@ -75,6 +79,8 @@ export function createRuleService(deps: RuleServiceDeps) {
       reason: rule.reason,
       act: rule.act,
       setting: rule.setting,
+      effect: rule.effect ?? "hold",
+      tool: rule.tool ?? null,
       source: rule.source,
       status: rule.status,
       createdByKind: actor.kind,
@@ -94,7 +100,7 @@ export function createRuleService(deps: RuleServiceDeps) {
     companyId: string,
     id: string,
     actor: Actor,
-    next: (old: repo.RuleRow) => Pick<NewRule, "text" | "reason" | "act" | "setting" | "source" | "status">,
+    next: (old: repo.RuleRow) => Pick<NewRule, "text" | "reason" | "act" | "setting" | "effect" | "tool" | "source" | "status">,
     trust: "carry" | "reset" = "carry",
   ): Promise<Rule> {
     const old = ruleOr404(await repo.findRule(tx, companyId, id), id);
@@ -130,18 +136,18 @@ export function createRuleService(deps: RuleServiceDeps) {
       // A change that changes nothing would write a row, and on a proposal it would accept it without a word.
       if (text === old.text && act === old.act && sameSetting(setting, old.setting)) throw new ValidationError("Change at least one part of the rule.", { ruleId: id });
       // The person wrote this sentence now, so the rule is theirs. The history keeps where it came from.
-      return { text, reason: reasonOf(change.reason), act, setting, source: "person", status: "active" };
+      return { text, reason: reasonOf(change.reason), act, setting, effect: old.effect, tool: old.tool, source: "person", status: "active" };
     });
   }
 
   async function dropWithin(tx: Executor, companyId: string, id: string, actor: Actor, reason?: string | null): Promise<Rule> {
-    return replaceWithin(tx, companyId, id, actor, (old) => ({ text: old.text, reason: reasonOf(reason), act: old.act, setting: old.setting, source: old.source, status: "dropped" }), "reset");
+    return replaceWithin(tx, companyId, id, actor, (old) => ({ text: old.text, reason: reasonOf(reason), act: old.act, setting: old.setting, effect: old.effect, tool: old.tool, source: old.source, status: "dropped" }), "reset");
   }
 
   async function acceptWithin(tx: Executor, companyId: string, id: string, actor: Actor, reason?: string | null): Promise<Rule> {
     const old = ruleOr404(await repo.findRule(tx, companyId, id), id);
     if (old.status !== "proposed" || old.retiredAt) throw new ConflictError("This rule is not a proposal, so there is nothing to accept.", { ruleId: id, status: old.status });
-    return replaceWithin(tx, companyId, id, actor, (row) => ({ text: row.text, reason: reasonOf(reason), act: row.act, setting: row.setting, source: row.source, status: "active" }));
+    return replaceWithin(tx, companyId, id, actor, (row) => ({ text: row.text, reason: reasonOf(reason), act: row.act, setting: row.setting, effect: row.effect, tool: row.tool, source: row.source, status: "active" }));
   }
 
   /** Every row of one rule, oldest first. Any row of the chain names the whole chain. */
@@ -174,7 +180,7 @@ export function createRuleService(deps: RuleServiceDeps) {
     },
 
     /** A person writes a rule. It is active at once. */
-    create(companyId: string, body: RuleCreate, actor: Actor): Promise<Rule> {
+    create(companyId: string, body: RuleCreateInput, actor: Actor): Promise<Rule> {
       return db.transaction(async (tx) => {
         // The company lock makes two proposals at once count one after the other.
         if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
@@ -183,14 +189,14 @@ export function createRuleService(deps: RuleServiceDeps) {
           throw new ConflictError(TOO_MANY_PROPOSALS, { agentId: actor.id, limit: MAX_OPEN_PROPOSALS });
         }
         const businessFunctionId = await functionOr404(tx, companyId, body.businessFunctionId);
-        const rule = await createWithin(tx, companyId, { businessFunctionId, text: body.text, reason: reasonOf(body.reason), act: body.act ?? null, setting: body.setting ?? null, source: "person", status: "active" }, actor);
+        const rule = await createWithin(tx, companyId, { businessFunctionId, text: body.text, reason: reasonOf(body.reason), act: body.act ?? null, setting: body.setting ?? null, effect: body.effect ?? "hold", tool: body.tool ?? null, source: "person", status: "active" }, actor);
         log.info("a person wrote a rule", { companyId, ruleId: rule.id, businessFunctionId });
         return rule;
       });
     },
 
     /** An agent proposes a rule. It waits for a person to accept it or drop it. */
-    propose(companyId: string, body: RuleCreate, actor: Actor): Promise<Rule> {
+    propose(companyId: string, body: RuleCreateInput, actor: Actor): Promise<Rule> {
       const reason = reasonOf(body.reason);
       if (!reason) throw new ValidationError("Say why you propose this rule.", { field: "reason" });
       return db.transaction(async (tx) => {
@@ -201,7 +207,7 @@ export function createRuleService(deps: RuleServiceDeps) {
           throw new ConflictError(TOO_MANY_PROPOSALS, { agentId: actor.id, limit: MAX_OPEN_PROPOSALS });
         }
         const businessFunctionId = await functionOr404(tx, companyId, body.businessFunctionId);
-        const rule = await createWithin(tx, companyId, { businessFunctionId, text: body.text, reason, act: body.act ?? null, setting: body.setting ?? null, source: "proposed", status: "proposed" }, actor);
+        const rule = await createWithin(tx, companyId, { businessFunctionId, text: body.text, reason, act: body.act ?? null, setting: body.setting ?? null, effect: body.effect ?? "hold", tool: body.tool ?? null, source: "proposed", status: "proposed" }, actor);
         log.info("an agent proposed a rule", { companyId, ruleId: rule.id, agentId: actor.id, businessFunctionId });
         return rule;
       });

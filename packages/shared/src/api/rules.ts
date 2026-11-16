@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ActKind, RuleSetting } from "../domain/guardrails";
+import { ActKind, RULE_EFFECTS, RuleEffect, RuleSetting, RuleTool } from "../domain/guardrails";
 import { Id } from "../domain/slug";
 import { Actor } from "./actors";
 
@@ -36,6 +36,10 @@ export const Rule = z
     /** The act the server holds for this rule. Null means the rule is in the prompt only. */
     act: ActKind.nullable(),
     setting: RuleSetting.nullable(),
+    /** `hold` stops the act until a person approves. `allow` lets the named tool through without asking. */
+    effect: RuleEffect,
+    /** The tool an allow rule lets through. Null on a hold. */
+    tool: RuleTool.nullable(),
     source: RuleSource,
     status: RuleStatus,
     /** Approvals with no change asked, in a row. A change asked sets it back to zero. */
@@ -64,17 +68,30 @@ export type Rule = z.infer<typeof Rule>;
 export const RuleList = z.object({ items: z.array(Rule) }).meta({ id: "RuleList" });
 export type RuleList = z.infer<typeof RuleList>;
 
-/** A person writes a rule. The server sets the source and the status. */
+/** The fields a person or an agent sends to write a rule. */
+const ruleFields = {
+  businessFunctionId: Id.nullable().optional(),
+  text: RuleText,
+  reason: RuleReasonText.nullable().optional(),
+  act: ActKind.nullable().optional(),
+  setting: RuleSetting.nullable().optional(),
+  effect: RuleEffect.default("hold"),
+  tool: RuleTool.nullable().optional(),
+};
+
+/** Whether the effect fits the other fields. An allow rule names one tool and holds no act. A hold rule names no tool. */
+export const effectFits = (v: { effect: RuleEffect; act?: ActKind | null | undefined; tool?: RuleTool | null | undefined; setting?: RuleSetting | null | undefined }) =>
+  v.effect === "allow" ? !!v.tool && !v.act && !v.setting : !v.tool;
+export const EFFECT_MESSAGE = "An allow rule names one tool and holds no act. A hold rule names no tool.";
+
+/** A person writes a rule. The server sets the source and the status. A rule with no effect is a hold. */
 export const RuleCreate = z
-  .object({
-    businessFunctionId: Id.nullable().optional(),
-    text: RuleText,
-    reason: RuleReasonText.nullable().optional(),
-    act: ActKind.nullable().optional(),
-    setting: RuleSetting.nullable().optional(),
-  })
+  .object(ruleFields)
+  .refine(effectFits, { message: EFFECT_MESSAGE })
   .meta({ id: "RuleCreate" });
 export type RuleCreate = z.infer<typeof RuleCreate>;
+/** What a client sends. The effect may be left out, and the server reads it as a hold. */
+export type RuleCreateInput = z.input<typeof RuleCreate>;
 
 /** A person changes a rule. A field left out keeps its value from the row it replaces. */
 export const RuleChange = z
@@ -84,6 +101,8 @@ export const RuleChange = z
     reason: RuleReasonText.nullable().optional(),
     act: ActKind.nullable().optional(),
     setting: RuleSetting.nullable().optional(),
+    effect: RuleEffect.optional(),
+    tool: RuleTool.nullable().optional(),
   })
   .meta({ id: "RuleChange" });
 export type RuleChange = z.infer<typeof RuleChange>;
@@ -92,11 +111,16 @@ export type RuleChange = z.infer<typeof RuleChange>;
  * An agent proposes a rule. Only the person makes it active.
  *
  * The reason is required. The server checks it, so a missing or blank reason gets one plain sentence back.
+ * The effect is required too. A proposal says whether it holds an act or allows one tool.
  */
-export const RuleProposal = RuleCreate.meta({
-  id: "RuleProposal",
-  description: "An agent proposes a rule. The server requires `reason`: a proposal with no reason, or a blank one, gets 400.",
-});
+export const RuleProposal = z
+  .object({ ...ruleFields, effect: z.enum(RULE_EFFECTS, { error: "Say what the rule does: effect hold or effect allow." }) })
+  .refine(effectFits, { message: EFFECT_MESSAGE })
+  .meta({
+    id: "RuleProposal",
+    description:
+      "An agent proposes a rule. The server requires `reason` and `effect`. A proposal with no reason, a blank reason or no effect gets 400.",
+  });
 
 /** A person drops or accepts a rule, and may say why. */
 export const RuleReason = z.object({ reason: RuleReasonText.nullable().optional() }).meta({ id: "RuleReason" });

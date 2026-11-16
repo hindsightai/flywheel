@@ -595,6 +595,8 @@ export const rule = (overrides: Partial<Rule> = {}): Rule => ({
   reason: null,
   act: "send_out_deliverable",
   setting: null,
+  effect: "hold",
+  tool: null,
   source: "person",
   status: "active",
   cleanInARow: 0,

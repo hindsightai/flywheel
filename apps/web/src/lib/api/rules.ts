@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Rule, RuleList, type RuleChange, type RuleCreate, type RuleSetting } from "@hindsight-os/shared";
+import { Rule, RuleList, type RuleChange, type RuleCreateInput, type RuleSetting } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";
@@ -54,7 +54,7 @@ export function useRuleHistory(companyId: string, ruleId: string, enabled = true
 }
 
 export function useCreateRule(companyId: string) {
-  return useRuleWrite(companyId, (input: RuleCreate) => apiFetch(`/companies/${companyId}/rules`, { method: "POST", body: input, schema: Rule }), { toast: false });
+  return useRuleWrite(companyId, (input: RuleCreateInput) => apiFetch(`/companies/${companyId}/rules`, { method: "POST", body: input, schema: Rule }), { toast: false });
 }
 
 /** The server answers 400 when the change changes nothing. The form shows its sentence. */

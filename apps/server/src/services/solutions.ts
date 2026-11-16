@@ -659,11 +659,11 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     // The rules the team starts with. The six standard guardrails come first, then the entry's own rules.
     const ruleIds: string[] = [];
     for (const guardrail of STANDARD_GUARDRAILS) {
-      const rule = await deps.rules.createWithin(tx, companyId, { businessFunctionId, text: guardrail.text, reason: null, act: guardrail.act, setting: guardrail.setting ?? null, source: "guardrail", status: "active" }, actor);
+      const rule = await deps.rules.createWithin(tx, companyId, { businessFunctionId, text: guardrail.text, reason: null, act: guardrail.act, setting: guardrail.setting ?? null, effect: "hold", tool: null, source: "guardrail", status: "active" }, actor);
       ruleIds.push(rule.id);
     }
     for (const declared of solution.rules) {
-      const rule = await deps.rules.createWithin(tx, companyId, { businessFunctionId, text: declared.text, reason: null, act: declared.act ?? null, setting: declared.setting ?? null, source: "entry", status: "active" }, actor);
+      const rule = await deps.rules.createWithin(tx, companyId, { businessFunctionId, text: declared.text, reason: null, act: declared.act ?? null, setting: declared.setting ?? null, effect: "hold", tool: null, source: "entry", status: "active" }, actor);
       ruleIds.push(rule.id);
     }
     /*
@@ -673,7 +673,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     // An entry that declares no type may declare a deliverable later. An entry whose types all stay inside sends nothing out.
     const sendsOut = typesOf(solution).some((type) => type.isDeliverable) || (solution.tracks === null && solution.produces.length === 0);
     if (sendsOut && !solution.rules.some((declared) => declared.act === "send_out_deliverable")) {
-      const rule = await deps.rules.createWithin(tx, companyId, { businessFunctionId, text: DEFAULT_DELIVERABLE_HOLD, reason: null, act: "send_out_deliverable", setting: null, source: "entry", status: "active" }, actor);
+      const rule = await deps.rules.createWithin(tx, companyId, { businessFunctionId, text: DEFAULT_DELIVERABLE_HOLD, reason: null, act: "send_out_deliverable", setting: null, effect: "hold", tool: null, source: "entry", status: "active" }, actor);
       ruleIds.push(rule.id);
     }
 

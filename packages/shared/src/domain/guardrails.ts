@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { Id } from "./slug";
 
 /**
  * The kinds of act the server can hold for a rule.
@@ -18,6 +19,21 @@ export const ACT_KINDS = [
 ] as const;
 export const ActKind = z.enum(ACT_KINDS);
 export type ActKind = z.infer<typeof ActKind>;
+
+/** What a rule does. `hold` stops an act until a person approves. `allow` lets one tool through without asking. */
+export const RULE_EFFECTS = ["hold", "allow"] as const;
+export const RuleEffect = z.enum(RULE_EFFECTS);
+export type RuleEffect = z.infer<typeof RuleEffect>;
+
+/**
+ * The tool an allow rule lets through. A null connection means every connection of the application. A null tool
+ * name means every tool of the application. Every Composio tool has the application key `composio`, so only the
+ * add form may leave the tool name out, and it says how wide the rule is.
+ */
+export const RuleTool = z
+  .object({ applicationKey: z.string().min(1).max(100), connectionId: Id.nullable(), toolName: z.string().min(1).max(200).nullable() })
+  .strict();
+export type RuleTool = z.infer<typeof RuleTool>;
 
 /** The settings a rule can carry. Each setting tunes how the server holds the act. */
 export const RuleSetting = z

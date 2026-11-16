@@ -199,6 +199,8 @@ describe("the offer to hold a sample", () => {
     reason: null,
     act: "send_out_deliverable",
     setting: null,
+    effect: "hold",
+    tool: null,
     source: "entry",
     status: "active",
     cleanInARow: CLEAN_APPROVALS_BEFORE_AN_OFFER,

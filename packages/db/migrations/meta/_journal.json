@@ -456,6 +456,13 @@
       "when": 1794412092547,
       "tag": "0064_rule_holds_skill_change",
       "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1794865692118,
+      "tag": "0065_rule_effect",
+      "breakpoints": true
     }
   ]
 }
