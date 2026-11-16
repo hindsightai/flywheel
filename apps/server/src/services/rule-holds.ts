@@ -6,6 +6,7 @@ import { ConflictError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import * as repo from "../repos/rules";
 import { scopeOfCall, type CallScope } from "../repos/function-of-task";
+import { toolNamesAnAllowMustMatch } from "./connection-reach";
 import { findTaskOfRun, type TaskRow } from "../repos/tasks";
 import { findAgent } from "../repos/agents";
 import { findOpenApproveForTaskEffect, listOverdueRuleRequests } from "../repos/interactions";
@@ -85,7 +86,9 @@ export interface ToolCallHold {
 /**
  * Which rule holds this tool call, or null when no rule holds it.
  *
- * A read tool is never held. Guardrail 3 (`delete_outside`) holds every call of a destructive tool. It never earns
+ * The order, first to last. A read tool is never held. An active allow rule that names the tool lets the call
+ * through. It wins over a hold that names a kind of act, because a named tool is more specific. A Composio execute
+ * meta-tool passes only when allow rules name every tool its arguments name. Then the hold rules apply. Guardrail 3 (`delete_outside`) holds every call of a destructive tool. It never earns
  * trust, so an earlier approval does not let the next call through.
  *
  * Guardrail 6 (`new_kind_of_act`) holds the first write call of each tool for a team. A destructive tool is a write
@@ -102,10 +105,30 @@ export interface ToolCallHold {
  */
 export async function holdsToolCall(
   db: Executor,
-  input: { companyId: string; scope: CallScope; tool: { catalogEntryId: string; riskLevel: ToolRiskLevel }; personAllowed: boolean },
+  input: {
+    companyId: string;
+    scope: CallScope;
+    tool: { catalogEntryId: string; applicationKey: string; connectionId: string; toolName: string; riskLevel: ToolRiskLevel };
+    /** The arguments of the call. A Composio execute meta-tool names the tools it runs in them. */
+    args: unknown;
+    personAllowed: boolean;
+  },
 ): Promise<ToolCallHold | null> {
   const { companyId, scope, tool } = input;
   if (tool.riskLevel === "read") return null;
+  // A person's allow rule names this tool, so the person has said yes to it. It wins over a hold that names a kind of act.
+  const names = toolNamesAnAllowMustMatch(tool.applicationKey, tool.toolName, input.args);
+  if (names.length > 0) {
+    let everyNameAllowed = true;
+    for (const toolName of names) {
+      const [allowing] = await repo.listAllowingRules(db, companyId, scope.functionIds, { applicationKey: tool.applicationKey, connectionId: tool.connectionId, toolName });
+      if (!allowing) {
+        everyNameAllowed = false;
+        break;
+      }
+    }
+    if (everyNameAllowed) return null;
+  }
   const holdOf = (row: repo.RuleRow, act: ToolCallHold["act"]): ToolCallHold => ({ ruleId: row.id, act, text: row.text, businessFunctionId: scope.businessFunctionId, scopeKey: scope.key });
   if (tool.riskLevel === "destructive") {
     const [deleting] = await repo.listHoldingRules(db, companyId, scope.functionIds, "delete_outside");

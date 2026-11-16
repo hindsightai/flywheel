@@ -380,17 +380,19 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
       const policyDecision = refusal ? { decision: "deny" as const, reason: "connection_out_of_scope" as const, policyIds: [], profileIds: [] } : context.decision;
       // 2b. The team's rules. The order, first to last:
       //   1. A policy that blocks or limits the call wins. A rule never opens a call a policy closed.
-      //   2. Guardrail 3 holds every call of a destructive tool, over every allow. A yes never earns trust.
-      //   3. An explicit allow policy or a trust rule is the person's yes. Guardrail 6 does not ask again.
-      //   4. Guardrail 6 holds the first write call of each tool for the team.
-      //   5. Else the policy decision stands.
-      // A policy that asks first still asks. The rule that also holds the call goes on the same approval.
+      //   2. An allow rule that names the tool lets the call through. A named tool beats a kind of act.
+      //   3. A hold rule holds it. Guardrail 3 holds every call of a destructive tool. An explicit allow policy or a
+      //      trust rule is the person's yes, so guardrail 6 does not ask again. Else guardrail 6 holds the first
+      //      write call of each tool for the team.
+      //   4. Else the policy decision stands.
+      // A policy that asks first still asks, with or without an allow rule. A hold rule goes on the same approval.
       const rule =
         policyDecision.decision === "allow" || policyDecision.decision === "require_approval"
           ? await holdsToolCall(db, {
               companyId: input.companyId,
               scope: riskLevel === "read" ? { functionIds: [], key: "organization", businessFunctionId: null } : await scopeOfCall(db, input.companyId, { agentId: input.agentId, taskId: input.taskId }),
-              tool: { catalogEntryId: found.row.id, riskLevel },
+              tool: { catalogEntryId: found.row.id, applicationKey: found.applicationKey, connectionId: found.row.connectionId, toolName: found.row.toolName, riskLevel },
+              args: input.arguments,
               personAllowed: policyDecision.reason === "policy_allow" || policyDecision.reason === "trust_rule",
             })
           : null;

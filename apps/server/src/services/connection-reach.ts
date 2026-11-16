@@ -226,6 +226,19 @@ export function composioCallRisk(toolName: string, args: unknown, stored: ToolRi
 }
 
 /**
+ * The tool names an allow rule has to match for one call to pass. Empty when no allow rule can pass the call.
+ *
+ * A Composio execute meta-tool runs every tool its arguments name. So the names are those tools, in upper case, and
+ * the meta-tool's own name is not one of them. A call whose tools this cannot read gives no name. Every other tool
+ * gives its own name.
+ */
+export function toolNamesAnAllowMustMatch(applicationKey: string, toolName: string, args: unknown): string[] {
+  if (applicationKey !== "composio" || !COMPOSIO_EXECUTE.has(toolName.toUpperCase())) return [toolName];
+  const { slugs, unparseable } = composioSlugsOf(args);
+  return unparseable ? [] : [...new Set(slugs.map((slug) => slug.toUpperCase()))];
+}
+
+/**
  * What one tool call does, in words a person reads: "Google Search Console: list sites".
  *
  * A Composio execute call names the tools it runs. Each one becomes its toolkit and its words. Any other tool

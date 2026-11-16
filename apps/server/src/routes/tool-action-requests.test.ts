@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
-import { agents, taskInteractions, tasks, toolActionRequests, toolInvocations } from "@hindsight-os/db";
+import { agents, newId, taskInteractions, tasks, toolActionRequests, toolInvocations } from "@hindsight-os/db";
+import * as rulesRepo from "../repos/rules";
 import { STANDARD_GUARDRAILS, isNeedsYou, type BlockedReason } from "@hindsight-os/shared";
 import { RUN_RESOLVED_CODES } from "../services/governance-blockers";
 import { aGrantedCatalog, aPolicy, aProfile, boundAgent, createBusinessFunction, createTask, createTeam, onlyActionRequest, onlyInvocation, startRun, wakesFor } from "../test/fixtures";
@@ -401,6 +402,48 @@ describe("a rule holds an outside act", () => {
     await ctx.services.rules.drop(company.id, ruleOf("new_kind_of_act").id, { kind: "user", id: ctx.operator.id });
     ctx.fakeMcp.answer("create_page", { ok: true });
     expect(await (await tool(key, "create_page")).json()).toMatchObject({ status: "ok" });
+  });
+
+  /** Part B, Task B2: a person's allow rule that names the tool, on the team's function. */
+  const allowRule = (companyId: string, functionId: string, connectionId: string, toolName: string) =>
+    rulesRepo.insertRule(ctx.db, {
+      id: newId(),
+      companyId,
+      businessFunctionId: functionId,
+      text: `The team may call ${toolName} without asking first.`,
+      reason: null,
+      act: null,
+      effect: "allow",
+      tool: { applicationKey: "notion", connectionId, toolName },
+      setting: null,
+      source: "person",
+      status: "active",
+      createdByKind: "user",
+      createdById: ctx.operator.id,
+    });
+
+  it("an allow rule that names a destructive tool lets every call through, over guardrail 3", async () => {
+    const { company, key, functionId, connection } = await aTeamWithGuardrails();
+    await allowRule(company.id, functionId, connection.id, "delete_page");
+    ctx.fakeMcp.answer("delete_page", { ok: true });
+    expect(await (await tool(key, "delete_page", { id: "a" })).json()).toMatchObject({ status: "ok" });
+    expect(await (await tool(key, "delete_page", { id: "b" })).json()).toMatchObject({ status: "ok" });
+    expect(ctx.fakeMcp.calls).toHaveLength(2);
+  });
+
+  it("an allow rule never opens a call that a block policy closes, or one a policy asks about", async () => {
+    const { company, key, functionId, connection } = await aTeamWithGuardrails();
+    await allowRule(company.id, functionId, connection.id, "delete_page");
+    await allowRule(company.id, functionId, connection.id, "create_page");
+    await aPolicy(ctx, company.id, { name: "Never delete", policyType: "block", selector: { toolName: "delete_page" } });
+    await aPolicy(ctx, company.id, { name: "Always ask", policyType: "require_approval", selector: { toolName: "create_page" } });
+    expect(await (await tool(key, "delete_page", { id: "a" })).json()).toMatchObject({ status: "denied" });
+    expect(await (await tool(key, "create_page", { title: "one" })).json()).toMatchObject({ status: "awaiting_approval" });
+    const rows = await ctx.db.select().from(toolInvocations).where(eq(toolInvocations.companyId, company.id));
+    const byTool = (name: string) => rows.find((row) => row.toolName === `notion__${name}`);
+    expect(byTool("delete_page")).toMatchObject({ decision: "deny", reason: "policy_block" });
+    expect(byTool("create_page")).toMatchObject({ decision: "require_approval", reason: "policy_approval" });
+    expect(ctx.fakeMcp.calls).toHaveLength(0);
   });
 
   it("an explicit block still blocks, and an explicit allow on the tool skips guardrail 6", async () => {
