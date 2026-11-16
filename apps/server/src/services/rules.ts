@@ -100,7 +100,7 @@ export function createRuleService(deps: RuleServiceDeps) {
     companyId: string,
     id: string,
     actor: Actor,
-    next: (old: repo.RuleRow) => Pick<NewRule, "text" | "reason" | "act" | "setting" | "effect" | "tool" | "source" | "status">,
+    next: (old: repo.RuleRow) => Required<Pick<NewRule, "effect" | "tool">> & Pick<NewRule, "text" | "reason" | "act" | "setting" | "source" | "status">,
     trust: "carry" | "reset" = "carry",
   ): Promise<Rule> {
     const old = ruleOr404(await repo.findRule(tx, companyId, id), id);
