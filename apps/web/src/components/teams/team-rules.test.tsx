@@ -277,7 +277,7 @@ describe("TeamRules", () => {
     const row = await rowOf("Hold every video for my approval before it goes out.");
     const remove = within(row).getByRole("button", { name: /^Remove the rule/ });
     fireEvent.click(remove);
-    const ask = within(row).getByRole("group", { name: "Remove this rule? This act no longer waits for your approval." });
+    const ask = within(row).getByRole("group", { name: "Remove this rule? This act no longer waits for your approval. What the rule holds now goes ahead." });
     fireEvent.click(within(ask).getByRole("button", { name: "Keep it" }));
     expect(within(row).queryByRole("group")).toBeNull();
     expect(calls.some((call) => call.method === "POST")).toBe(false);

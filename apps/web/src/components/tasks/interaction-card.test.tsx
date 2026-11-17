@@ -271,10 +271,10 @@ describe("saying whose move it is after an answer", () => {
 });
 
 /**
- * Part 1, Task 9: "Stop asking me for this" on the card of a held deliverable.
+ * Part 1, Task 9: "Stop asking me for this. This one goes out now too." on the card of a held deliverable.
  *
  * One click retires the hold. The card sends no approval: the server releases the request it held. The card then
- * says the team publishes without asking, with an undo that writes the rule again.
+ * says the team publishes without asking. "Ask me again from now on" writes the rule again and takes nothing back.
  */
 describe("stop asking on a held deliverable", () => {
   const RULE_ID = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3eac51";
@@ -283,33 +283,35 @@ describe("stop asking on a held deliverable", () => {
   const held = (ruleId: string | null = RULE_ID) =>
     interaction({ kind: "approve", title: "Send out the article: ACME-9", payload: { title: "Send out the article: ACME-9", detail: "Send out the article waits for a person.", effect: { kind: "send_out", taskId: ids.task1 }, ...(ruleId ? { ruleId } : {}) } });
 
-  it("stops the hold, sends no approval, and undoes with the same rule", async () => {
+  it("stops the hold, sends no approval, and asks again with the same rule", async () => {
     const calls = mockFetch([
       { method: "POST", path: `${base}/rules/${RULE_ID}/stop-holding`, status: 200, body: dropped },
       { method: "POST", path: `${base}/rules`, body: { ...dropped, id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3eac53", status: "active" } },
     ]);
     renderWithProviders(<InteractionCard interaction={held()} companyId={ids.company} />, { company: company() });
-    await userEvent.click(screen.getByRole("button", { name: "Stop asking me for this" }));
-    expect(await screen.findByText("The team will publish without asking.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Stop asking me for this. This one goes out now too." }));
+    expect(await screen.findByText("The team publishes without asking from now on.")).toBeInTheDocument();
     expect(calls.some((c) => c.url === verb("accept"))).toBe(false);
-    await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+    // The release may have sent this one out, so nothing claims to take it back.
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Ask me again from now on" }));
     await waitFor(() => expect(calls.find((c) => c.method === "POST" && c.url === `${base}/rules`)?.body).toEqual({ businessFunctionId: FUNCTION_ID, text: dropped.text, act: "send_out_deliverable", setting: { publishAfterHours: 48 }, effect: "hold", tool: null }));
-    expect(await screen.findByRole("button", { name: "Stop asking me for this" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Stop asking me for this. This one goes out now too." })).toBeInTheDocument();
   });
 
   it("offers no stop on a held deliverable with no rule, or on an approval that sends nothing out", () => {
     mockFetch([]);
     const { unmount } = renderWithProviders(<InteractionCard interaction={held(null)} companyId={ids.company} />, { company: company() });
-    expect(screen.queryByRole("button", { name: "Stop asking me for this" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Stop asking me for this. This one goes out now too." })).toBeNull();
     unmount();
     renderWithProviders(<InteractionCard interaction={interaction({ kind: "approve", title: "Approve the hire", payload: { title: "Approve the hire", ruleId: RULE_ID } })} companyId={ids.company} />, { company: company() });
-    expect(screen.queryByRole("button", { name: "Stop asking me for this" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Stop asking me for this. This one goes out now too." })).toBeNull();
   });
 
   it("offers no stop that says the team publishes on an approval of a preview", () => {
     mockFetch([]);
     const preview = interaction({ kind: "approve", title: "Approve the page on its preview: ACME-9", payload: { title: "Approve the page on its preview: ACME-9", effect: { kind: "send_out", taskId: ids.task1 }, ruleId: RULE_ID, previewCommit: "abc", previewWorkProductId: FUNCTION_ID } });
     renderWithProviders(<InteractionCard interaction={preview} companyId={ids.company} />, { company: company() });
-    expect(screen.queryByRole("button", { name: "Stop asking me for this" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Stop asking me for this. This one goes out now too." })).toBeNull();
   });
 });

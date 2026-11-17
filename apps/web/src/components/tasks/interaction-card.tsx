@@ -177,7 +177,8 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
 
 /**
  * Part 1, Task 9: "Stop asking me for this" on a held deliverable. One click drops the hold. The server then
- * releases each request that no rule holds now. Undo writes the rule again with the same text, act and setting.
+ * releases each request that no rule holds now, this one too. So nothing can be undone. "Ask me again from now on"
+ * writes the rule again with the same text, act and setting.
  */
 function StopAsking({ companyId, ruleId }: { companyId: string; ruleId: string }) {
   const t = useTranslations("interactions");
@@ -192,7 +193,7 @@ function StopAsking({ companyId, ruleId }: { companyId: string; ruleId: string }
       <p className="flex flex-wrap items-center gap-2 text-[13px] leading-[19px] text-muted-foreground">
         <span>{t("stoppedAsking")}</span>
         <Button variant="link" size="sm" className="h-auto p-0" disabled={busy} onClick={undo}>
-          {t("undoStopAsking")}
+          {t("askAgain")}
         </Button>
       </p>
     );
