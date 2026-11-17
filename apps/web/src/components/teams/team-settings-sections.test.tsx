@@ -74,14 +74,15 @@ describe("The pacing of a function", () => {
     expect(calls.some((call) => call.method === "PATCH")).toBe(false);
   });
 
-  it("chooses who reads results from the team's agents, with the lead first", async () => {
+  it("chooses who reads results from the team's agents, with the lead first and not again by name", async () => {
     const calls = renderPacing();
     const group = await screen.findByRole("region", { name: "Pacing of Example channel" });
     const reader = within(group).getByRole("combobox", { name: "Who reads results" });
     expect(reader).toHaveTextContent("The lead");
     await userEvent.click(reader);
     const options = await screen.findAllByRole("option");
-    expect(options.map((option) => option.textContent)).toEqual(["The lead", "Casey Morgan", "Wren Ito"]);
+    // Casey Morgan leads the team. The lead is chosen only as "The lead".
+    expect(options.map((option) => option.textContent)).toEqual(["The lead", "Wren Ito"]);
     await userEvent.click(screen.getByRole("option", { name: "Wren Ito" }));
     await userEvent.click(within(group).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(patchBody(calls)).toEqual({ resultReaderAgentId: ids.writer }));
@@ -96,5 +97,14 @@ describe("The pacing of a function", () => {
     await userEvent.click(await screen.findByRole("option", { name: "The lead" }));
     await userEvent.click(within(group).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(patchBody(calls)).toEqual({ resultReaderAgentId: null }));
+  });
+
+  /** A reader stored as the lead's own id, before the lead left the list, reads as "The lead" and is not a change. */
+  it("shows The lead for a reader stored as the lead's id", async () => {
+    const calls = renderPacing(businessFunction({ resultReaderAgentId: ids.cmo }));
+    const group = await screen.findByRole("region", { name: "Pacing of Example channel" });
+    expect(within(group).getByRole("combobox", { name: "Who reads results" })).toHaveTextContent("The lead");
+    expect(within(group).queryByRole("button", { name: "Save" })).toBeNull();
+    expect(calls.some((call) => call.method === "PATCH")).toBe(false);
   });
 });

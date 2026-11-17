@@ -97,7 +97,7 @@ export function TeamMembers({ team, members }: { team: Team; members: readonly A
 }
 
 /** The team's business functions, each with its status, the one switch that stops or starts its work, and its pacing. */
-export function TeamFunctions({ functions, members }: { functions: readonly BusinessFunction[]; members: readonly Agent[] }) {
+export function TeamFunctions({ functions, members, leadAgentId }: { functions: readonly BusinessFunction[]; members: readonly Agent[]; leadAgentId: string | null }) {
   const company = useCompany();
   const t = useTranslations("teamSettings");
   const setStatus = useSetFunctionStatus(company.id);
@@ -172,7 +172,7 @@ export function TeamFunctions({ functions, members }: { functions: readonly Busi
       <p className="text-[12px] text-muted-foreground">{t("testingHint")}</p>
       {/* A save brings back new settings. The key then starts the drafts again from them. */}
       {functions.map((fn) => (
-        <FunctionPacing key={`${fn.id}-${JSON.stringify(fn.pacing)}-${fn.resultReaderAgentId ?? ""}`} fn={fn} members={members} />
+        <FunctionPacing key={`${fn.id}-${JSON.stringify(fn.pacing)}-${fn.resultReaderAgentId ?? ""}`} fn={fn} members={members} leadAgentId={leadAgentId} />
       ))}
     </section>
   );
@@ -209,12 +209,14 @@ function rangeOf(key: PacingKey) {
  * effect come from the server. Save sends only the keys the person changed. A key set back to its default sends the
  * default, so the function keeps it when the organization's value changes.
  */
-function FunctionPacing({ fn, members }: { fn: BusinessFunction; members: readonly Agent[] }) {
+function FunctionPacing({ fn, members, leadAgentId }: { fn: BusinessFunction; members: readonly Agent[]; leadAgentId: string | null }) {
   const company = useCompany();
   const t = useTranslations("teamSettings");
   const change = useChangeFunctionPacing(company.id);
   const [drafts, setDrafts] = useState<Record<PacingKey, string>>(() => Object.fromEntries(PACING_KEYS.map((key) => [key, String(shown(key, fn.pacing[key]))])) as Record<PacingKey, string>);
-  const [reader, setReader] = useState(fn.resultReaderAgentId ?? THE_LEAD);
+  // The lead is chosen only as "The lead". A reader stored as the lead's own id reads as "The lead" too.
+  const storedReader = fn.resultReaderAgentId === leadAgentId ? null : fn.resultReaderAgentId;
+  const [reader, setReader] = useState(storedReader ?? THE_LEAD);
   const headingId = `pacing-${fn.id}`;
 
   const pacing: PacingChange = {};
@@ -232,7 +234,7 @@ function FunctionPacing({ fn, members }: { fn: BusinessFunction; members: readon
   const readerId = reader === THE_LEAD ? null : reader;
   const body: Pick<BusinessFunctionPatch, "pacing" | "resultReaderAgentId"> = {};
   if (Object.keys(pacing).length > 0) body.pacing = pacing;
-  if (readerId !== fn.resultReaderAgentId) body.resultReaderAgentId = readerId;
+  if (readerId !== storedReader) body.resultReaderAgentId = readerId;
   const invalid = Object.keys(errors).length > 0;
   const dirty = invalid || Object.keys(body).length > 0;
 
@@ -250,11 +252,13 @@ function FunctionPacing({ fn, members }: { fn: BusinessFunction; members: readon
             </SelectTrigger>
             <SelectContent>
               <SelectItem value={THE_LEAD}>{t("resultReaderLead")}</SelectItem>
-              {members.map((agent) => (
-                <SelectItem key={agent.id} value={agent.id}>
-                  {agent.name}
-                </SelectItem>
-              ))}
+              {members
+                .filter((agent) => agent.id !== leadAgentId)
+                .map((agent) => (
+                  <SelectItem key={agent.id} value={agent.id}>
+                    {agent.name}
+                  </SelectItem>
+                ))}
             </SelectContent>
           </Select>
           <p className="text-[12px] text-muted-foreground">{t("resultReaderHint")}</p>
