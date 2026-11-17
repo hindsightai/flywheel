@@ -132,8 +132,8 @@ test.describe.serial("P5a flow: secrets, a connected tool, the rules, and what a
       await page.goto(`/c/${company.slug}/connectors/${connectionId}`);
 
       await page.getByRole("button", { name: "Refresh tools" }).click();
-      // One read tool and one write tool, from the same catalog, so both badges come from the same refresh.
-      await expect(page.getByText("2 added, 0 changed, 0 gone.")).toBeVisible();
+      // A read tool, a write tool and a code runner, from the same catalog, so every badge comes from the same refresh.
+      await expect(page.getByText("3 added, 0 changed, 0 gone.")).toBeVisible();
       // The table names each tool as its server does. The agent calls it as notion__<name>.
       await expect(page.getByText("search_pages", { exact: true })).toBeVisible();
       await expect(page.getByText("create_page", { exact: true })).toBeVisible();
@@ -188,7 +188,8 @@ test.describe.serial("P5a flow: secrets, a connected tool, the rules, and what a
       // The call is sealed, so the person approves it or declines it. Nobody can change it.
       await expect(card.getByRole("button", { name: "Decline" })).toBeVisible();
       const accepted = page.waitForResponse((res) => res.url().includes("/accept") && res.request().method() === "POST");
-      await card.getByRole("button", { name: "Approve", exact: true }).click();
+      // A tool setting asks about this call, so a yes runs it once. Only the setting stops the asking.
+      await card.getByRole("button", { name: "Approve once", exact: true }).click();
       expect((await accepted).ok()).toBe(true);
       await page.goto(`/c/${company.slug}/waiting`);
       await expect(page.getByRole("heading", { name: "Nothing waits on you" })).toBeVisible();
