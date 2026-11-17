@@ -5,7 +5,7 @@ import { findTask } from "../repos/tasks";
 import { actHold, ASKER_NO_LONGER_LEADS, cancelHold, creationHold, retireAskerLeads, retireHold } from "./held-acts";
 import { findAgent } from "../repos/agents";
 import { planHold } from "./plans";
-import { holdsHire, pullActHold, taskHold } from "./rule-holds";
+import { holdsHire, placeOfRequest, pullActHold, taskHold } from "./rule-holds";
 import { skillChangeRule } from "./skills";
 
 /**
@@ -69,35 +69,35 @@ export const HOLD_NOW_CHECKS: { [K in RequestEffect["kind"]]: HoldCheck<K> } = {
     acts: ["hire_agent"],
     async check(tx, companyId, row) {
       if (!row.requestedByAgentId) return { kind: "unknown" };
-      const hold = await holdsHire(tx, { companyId, agentId: row.requestedByAgentId, taskId: row.taskId });
+      const hold = await holdsHire(tx, { companyId, agentId: row.requestedByAgentId, taskId: row.taskId, place: placeOfRequest(row.payload) });
       return ruleNow(hold ? { id: hold.ruleId, text: hold.text } : null);
     },
   },
   accept_plan: { acts: ["accept_plan"], check: async (tx, companyId, _row, effect) => ruleNow(await planHold(tx, companyId, effect.businessFunctionId)) },
-  write_skill: { acts: ["change_skill"], check: async (tx, companyId, _row, effect) => ruleNow((await skillChangeRule(tx, companyId, effect.teamId))?.rule ?? null) },
+  write_skill: { acts: ["change_skill"], check: async (tx, companyId, row, effect) => ruleNow((await skillChangeRule(tx, companyId, effect.teamId, placeOfRequest(row.payload)))?.rule ?? null) },
   merge_pull_request: { acts: ["merge_pull_request"], check: (tx, companyId, _row, effect) => pullActNow(tx, companyId, effect.taskId, "merge_pull_request") },
   close_pull_request: { acts: ["close_pull_request"], check: (tx, companyId, _row, effect) => pullActNow(tx, companyId, effect.taskId, "close_pull_request") },
   cancel_task: {
     acts: ["cancel_task"],
-    async check(tx, companyId, _row, effect) {
+    async check(tx, companyId, row, effect) {
       const task = await findTask(tx, companyId, effect.taskId);
       if (!task) return { kind: "unknown" };
-      return ruleNow(await cancelHold(tx, companyId, task, effect.agentId));
+      return ruleNow(await cancelHold(tx, companyId, task, effect.agentId, placeOfRequest(row.payload)));
     },
   },
-  change_testing: { acts: ["change_testing"], check: async (tx, companyId, _row, effect) => ruleNow(await actHold(tx, companyId, effect.businessFunctionId, "change_testing")) },
-  choose_repository: { acts: ["choose_repository"], check: async (tx, companyId, _row, effect) => ruleNow(await actHold(tx, companyId, effect.businessFunctionId, "choose_repository")) },
+  change_testing: { acts: ["change_testing"], check: async (tx, companyId, row, effect) => ruleNow(await actHold(tx, companyId, effect.businessFunctionId, "change_testing", placeOfRequest(row.payload))) },
+  choose_repository: { acts: ["choose_repository"], check: async (tx, companyId, row, effect) => ruleNow(await actHold(tx, companyId, effect.businessFunctionId, "choose_repository", placeOfRequest(row.payload))) },
   retire_agent: {
     acts: ["retire_agent"],
-    async check(tx, companyId, _row, effect) {
+    async check(tx, companyId, row, effect) {
       const target = await findAgent(tx, companyId, effect.retireAgentId);
       if (!target) return { kind: "unknown" };
       if (!(await retireAskerLeads(tx, companyId, target, effect.agentId))) return { kind: "blocked", reason: ASKER_NO_LONGER_LEADS };
-      return ruleNow(await retireHold(tx, companyId, target));
+      return ruleNow(await retireHold(tx, companyId, target, placeOfRequest(row.payload)));
     },
   },
   // An install hires a team, so a hire rule holds it when no creation rule does.
-  create_function: { acts: ["create_function", "hire_agent"], check: async (tx, companyId, _row, effect) => ruleNow(await creationHold(tx, companyId, effect.agentId, effect.create.what)) },
+  create_function: { acts: ["create_function", "hire_agent"], check: async (tx, companyId, row, effect) => ruleNow(await creationHold(tx, companyId, effect.agentId, effect.create.what, placeOfRequest(row.payload))) },
 };
 
 /** The rule that holds a merge or a close of this task's pull request now. */

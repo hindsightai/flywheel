@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
-import { rules, type Executor } from "@hindsight-os/db";
+import { actSamples, rules, type Executor } from "@hindsight-os/db";
 import type { Rule } from "@hindsight-os/shared";
 
 export type RuleRow = typeof rules.$inferSelect;
@@ -161,6 +161,20 @@ export async function countOneChange(db: Executor, id: string): Promise<RuleRow 
     .where(and(eq(rules.id, id), isNull(rules.retiredAt)))
     .returning();
   return row ?? null;
+}
+
+/**
+ * Part E1: one more act of this kind seen by the hold rules of one scope. Returns the new count, which is the place of
+ * the act in the sample. `scope` is a function id, or `organization`.
+ */
+export async function countOneAct(db: Executor, companyId: string, act: NonNullable<RuleRow["act"]>, scope: string): Promise<number> {
+  const [row] = await db
+    .insert(actSamples)
+    .values({ companyId, act, scope, seen: 1 })
+    .onConflictDoUpdate({ target: [actSamples.companyId, actSamples.act, actSamples.scope], set: { seen: sql`${actSamples.seen} + 1`, updatedAt: new Date() } })
+    .returning({ seen: actSamples.seen });
+  if (!row) throw new Error("the count of acts returned no row");
+  return row.seen;
 }
 
 /** A person declined the offer. The product waits before it asks again. Null when a later row replaced it. */

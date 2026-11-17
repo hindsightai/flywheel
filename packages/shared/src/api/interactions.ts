@@ -190,6 +190,11 @@ export const ApprovePayload = z.object({
   effect: RequestEffect.optional(),
   /** The rule that held the act. A decision on the request counts on this rule. */
   ruleId: Id.optional(),
+  /**
+   * Part E1: where the act sits in the sample of its rule. A rule change reads the hold again at this place. Only on
+   * an act with no sequence of its own, such as a tool call or a hire.
+   */
+  samplePlace: z.number().int().positive().optional(),
   /** The commit a person approves on a preview. The server refuses the approval when the branch has moved since. */
   previewCommit: z.string().max(100).optional(),
   /** The work product whose pull request holds that commit. The approval on a preview links to its finished page. */

@@ -165,6 +165,28 @@ describe("change_testing", () => {
     expect(await fnRow()).toMatchObject({ hasArms: true, testsAsked: null });
   });
 
+  it("a sample of one in three lets two changes through and holds the third, and a repeat ask keeps its place", async () => {
+    await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Ask me about one change of testing in three.", act: "change_testing", setting: { sampleOneIn: 3 } }, person());
+    expect((await change(lead, true)).status).toBe(200);
+    expect((await change(lead, false)).status).toBe(200);
+    expect((await change(lead, true)).status).toBe(202);
+    expect((await change(lead, true)).status).toBe(202);
+    const held = await requestsFor("change_testing");
+    expect(held).toHaveLength(1);
+    expect(held[0]!.payload).toMatchObject({ samplePlace: 3 });
+    expect(await fnRow()).toMatchObject({ hasArms: false });
+  });
+
+  it("a looser sample releases a held change that the new sample does not pick, and counts nothing", async () => {
+    const rule = await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Ask me about one change of testing in three.", act: "change_testing", setting: { sampleOneIn: 3 } }, person());
+    for (const tests of [true, false, true]) await change(lead, tests);
+    expect(await fnRow()).toMatchObject({ hasArms: false });
+    const looser = await ctx.services.rules.change(companyId, rule.id, { setting: { sampleOneIn: 2 } }, person());
+    expect(await fnRow()).toMatchObject({ hasArms: true });
+    expect((await requestsFor("change_testing"))[0]).toMatchObject({ status: "accepted" });
+    expect((await ctx.db.select().from(rules).where(eq(rules.id, looser.id)))[0]).toMatchObject({ cleanInARow: 0, changesAsked: 0 });
+  });
+
   it("a removed guardrail releases the change it held", async () => {
     const rule = await guardrail("change_testing");
     expect((await change(lead, true)).status).toBe(202);

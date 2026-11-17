@@ -36,7 +36,7 @@ import type { RuleService } from "./rules";
 import type { PreparedPick, SolutionService } from "./solutions";
 import type { CodeDeliveryService, ReachedRepository } from "./code-delivery";
 import type { InteractionService } from "./interactions";
-import { holdsHire, RULE_SAYS, strictestOf } from "./rule-holds";
+import { holdsHire, NEW_ACT, placeOfRequest, RULE_SAYS, sampledHold, strictestOf, type SampledRule, type SamplePlace } from "./rule-holds";
 import type { TaskService } from "./tasks";
 import { requireLeadWhenAgent } from "./team-lead";
 
@@ -55,8 +55,11 @@ export type AfterCommit = () => Promise<void>;
  */
 export type PreparedAct = { kind: "install"; ready: PreparedPick } | { kind: "choose_repository"; reached: ReachedRepository } | { kind: "failed"; error: string };
 
-/** The rule a held request quotes. A hire rule can hold an install, so it is not always a `create_function` row. */
-type HoldingRule = Pick<RuleRow, "id" | "text">;
+/** The rule a held request quotes, with the place of the act in its sample. A hire rule can hold an install, so it is not always a `create_function` row. */
+type HoldingRule = Pick<RuleRow, "id" | "text"> & { samplePlace: number | null };
+
+/** The place of a new ask, or the place of the request that waits for it. */
+const placeOf = (open: InteractionRow | null): SamplePlace => (open ? placeOfRequest(open.payload) : NEW_ACT);
 
 /** The agent that asks, on its run. */
 export interface ActingAgent {
@@ -78,11 +81,10 @@ const heldSentence = (act: string, rule: { text: string }) => `${act} waits for 
 /**
  * The rule that holds this act in these functions now, or null. It is the strictest active rule of the act.
  *
- * A rule with a sample of one in N holds every act here. The server keeps no count of these acts, so it cannot say
- * which one is the Nth. A sample that cannot place an act holds it, as `decideFor` does.
+ * Part E1: a rule with a sample of one in N holds the Nth act. `place` says where the act sits. See `sampledHold`.
  */
-export async function actHold(db: Executor, companyId: string, functionIds: string | readonly string[] | null, act: ActKind): Promise<RuleRow | null> {
-  return strictestOf(await listHoldingRules(db, companyId, functionIds, act));
+export async function actHold(db: Executor, companyId: string, functionIds: string | readonly string[] | null, act: ActKind, place: SamplePlace): Promise<SampledRule | null> {
+  return sampledHold(db, companyId, strictestOf(await listHoldingRules(db, companyId, functionIds, act)), place);
 }
 
 /** The function a task works for: its own, else the one its routine or its team names. */
@@ -94,9 +96,9 @@ async function functionIdOfTask(db: Executor, companyId: string, task: Pick<Task
  * Part C5: the rule that holds a cancel of this task by this agent, or null. An agent that created the task cancels it
  * with no hold. Every other cancel reads the `cancel_task` rules of the task's function.
  */
-export async function cancelHold(db: Executor, companyId: string, task: Pick<TaskRow, "id" | "businessFunctionId" | "createdByKind" | "createdById">, agentId: string): Promise<RuleRow | null> {
+export async function cancelHold(db: Executor, companyId: string, task: Pick<TaskRow, "id" | "businessFunctionId" | "createdByKind" | "createdById">, agentId: string, place: SamplePlace): Promise<SampledRule | null> {
   if (task.createdByKind === "agent" && task.createdById === agentId) return null;
-  return actHold(db, companyId, await functionIdOfTask(db, companyId, task), "cancel_task");
+  return actHold(db, companyId, await functionIdOfTask(db, companyId, task), "cancel_task", place);
 }
 
 /**
@@ -153,9 +155,9 @@ async function workToHandOn(db: Executor, companyId: string, agentId: string): P
 }
 
 /** Part C5: the rule that holds a retirement of this agent now, or null. */
-export async function retireHold(db: Executor, companyId: string, target: Pick<AgentRow, "id" | "businessFunctionId" | "teamId">): Promise<RuleRow | null> {
+export async function retireHold(db: Executor, companyId: string, target: Pick<AgentRow, "id" | "businessFunctionId" | "teamId">, place: SamplePlace): Promise<SampledRule | null> {
   const { functionIds } = await retireScopeOf(db, companyId, target);
-  return actHold(db, companyId, functionIds, "retire_agent");
+  return actHold(db, companyId, functionIds, "retire_agent", place);
 }
 
 export const ONLY_A_LEAD_CREATES = "Only the lead of a team or a function, or a supervisor, creates a team or a function. Ask your lead.";
@@ -191,22 +193,22 @@ async function requireMayCreate(db: Executor, companyId: string, agentId: string
  * Part C5b: the rule that holds a creation by this agent now, or null. The rules for every team hold it, and so do the
  * rules of the function the agent works for.
  */
-export async function createHold(db: Executor, companyId: string, agentId: string): Promise<RuleRow | null> {
+export async function createHold(db: Executor, companyId: string, agentId: string, place: SamplePlace): Promise<SampledRule | null> {
   const agent = await findAgent(db, companyId, agentId);
   const functionId = agent ? await functionOfAgent(db, companyId, agent) : null;
-  return actHold(db, companyId, functionId, "create_function");
+  return actHold(db, companyId, functionId, "create_function", place);
 }
 
 /**
  * Part C5b: the rule that holds this creation now, or null. An install hires a team. So when no creation rule holds an
  * install, a hire rule of the agent holds the whole install, as one request. The install never hires half a team.
  */
-export async function creationHold(db: Executor, companyId: string, agentId: string, what: Creation["what"]): Promise<{ id: string; text: string; act: ActKind } | null> {
-  const rule = await createHold(db, companyId, agentId);
-  if (rule) return { id: rule.id, text: rule.text, act: "create_function" };
+export async function creationHold(db: Executor, companyId: string, agentId: string, what: Creation["what"], place: SamplePlace): Promise<{ id: string; text: string; act: ActKind; samplePlace: number | null } | null> {
+  const rule = await createHold(db, companyId, agentId, place);
+  if (rule) return { id: rule.id, text: rule.text, act: "create_function", samplePlace: rule.samplePlace };
   if (what !== "install") return null;
-  const hire = await holdsHire(db, { companyId, agentId, taskId: null });
-  return hire ? { id: hire.ruleId, text: hire.text, act: "hire_agent" } : null;
+  const hire = await holdsHire(db, { companyId, agentId, taskId: null, place });
+  return hire ? { id: hire.ruleId, text: hire.text, act: "hire_agent", samplePlace: hire.samplePlace } : null;
 }
 
 /** Part C5b: what names one held install, so a repeat ask writes the same request again. The name is left out. */
@@ -246,7 +248,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
    * held hire does, so the work the act names does not wait on the person.
    */
   async function openWithin(tx: Executor, companyId: string, agentId: string, input: { title: string; detail: string; businessFunctionId: string | null; effect: HeldActEffect; rule: HoldingRule; subject?: ApprovePayload["subject"] }, open: InteractionRow | null): Promise<TaskInteraction> {
-    const payload: ApprovePayload = { title: input.title.slice(0, 200), detail: `${input.detail}\n\n${RULE_SAYS}${input.rule.text}`, effect: input.effect, ruleId: input.rule.id, ...(input.subject ? { subject: input.subject } : {}) };
+    const payload: ApprovePayload = { title: input.title.slice(0, 200), detail: `${input.detail}\n\n${RULE_SAYS}${input.rule.text}`, effect: input.effect, ruleId: input.rule.id, ...(input.rule.samplePlace !== null ? { samplePlace: input.rule.samplePlace } : {}), ...(input.subject ? { subject: input.subject } : {}) };
     if (open) {
       await deps.requests.refreshApprovalWithin(tx, companyId, open.id, { ...payload, closesTask: true });
       return toTaskInteraction((await findInteraction(tx, companyId, open.id))!);
@@ -310,7 +312,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
         if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
         await ensureOrganizationGuardrailsWithin(deps.rules, tx, companyId, SYSTEM_ACTOR);
         const open = await findOpenApproveForEffect(tx, companyId, "create_function", "target", target);
-        const rule = await creationHold(tx, companyId, agentId, create.what);
+        const rule = await creationHold(tx, companyId, agentId, create.what, placeOf(open));
         if (rule) {
           const made = await openWithin(tx, companyId, agentId, { title: words.title, detail: `${words.detail} The reason: ${reason}`, businessFunctionId: null, effect: { kind: "create_function", agentId, reason, target, create }, rule }, open);
           return { kind: "held" as const, made, rule };
@@ -407,7 +409,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       if (!functionId || (await leadOfFunction(db, companyId, functionId)) !== agentId) throw new ForbiddenError(ONLY_THE_LEAD_CANCELS, { code: "forbidden", taskId });
       const request = await db.transaction(async (tx) => {
         const open = await findOpenApproveForEffect(tx, companyId, "cancel_task", "taskId", taskId);
-        const rule = await cancelHold(tx, companyId, task, agentId);
+        const rule = await cancelHold(tx, companyId, task, agentId, placeOf(open));
         if (!rule) {
           if (await personOwesOnTask(tx, companyId, taskId)) throw new ConflictError(WAITS_ON_PERSON, { code: "waits_on_person", taskId });
           if (!(await deps.tasks.cancelWithin(tx, companyId, taskId, { kind: "agent", id: agentId }, reason))) throw new ConflictError(TASK_CLOSED, { code: "task_closed", taskId });
@@ -450,7 +452,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       const outcome = await db.transaction(async (tx) => {
         const open = await findOpenApproveForEffect(tx, companyId, "change_testing", "businessFunctionId", fn.id);
         if (!open && fn.hasArms === input.tests && fn.testsAsked === null) return { kind: "same" as const };
-        const rule = await actHold(tx, companyId, fn.id, "change_testing");
+        const rule = await actHold(tx, companyId, fn.id, "change_testing", placeOf(open));
         if (!rule) {
           await setTestingWithin(tx, companyId, fn.id, input.tests);
           return { kind: "done" as const };
@@ -482,7 +484,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       const full = `${reached.owner}/${reached.name}`;
       const outcome = await db.transaction(async (tx) => {
         const open = await findOpenApproveForEffect(tx, companyId, "choose_repository", "businessFunctionId", input.businessFunctionId);
-        const rule = await actHold(tx, companyId, input.businessFunctionId, "choose_repository");
+        const rule = await actHold(tx, companyId, input.businessFunctionId, "choose_repository", placeOf(open));
         if (!rule) return { kind: "done" as const, delivered: await deps.codeDelivery.deliverWithin(tx, companyId, input.businessFunctionId, reached, { kind: "agent", id: agentId }) };
         const fn = await findFunction(tx, companyId, input.businessFunctionId);
         const made = await openWithin(
@@ -526,7 +528,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       if (work) throw new ConflictError(work, { code: "work_to_hand_on", agentId: targetId });
       const outcome = await db.transaction(async (tx) => {
         const open = await findOpenApproveForEffect(tx, companyId, "retire_agent", "retireAgentId", targetId);
-        const rule = await actHold(tx, companyId, scope.functionIds, "retire_agent");
+        const rule = await actHold(tx, companyId, scope.functionIds, "retire_agent", placeOf(open));
         if (!rule) {
           await retireWithin(tx, companyId, targetId);
           return { kind: "done" as const };

@@ -82,6 +82,8 @@ export interface ToolCallHold {
   scopeKey: string;
   /** The functions of the scope. An allow rule that a yes writes goes on each of them. */
   functionIds: string[];
+  /** Part E1: where the call sits in the sample of the rule. */
+  samplePlace: number | null;
 }
 
 /**
@@ -114,6 +116,8 @@ export async function holdsToolCall(
     /** The arguments of the call. A Composio execute meta-tool names the tools it runs in them. */
     args: unknown;
     personAllowed: boolean;
+    /** Part E1: `NEW_ACT` for a new call. A rule change reads a waiting call at the place it holds. */
+    place: SamplePlace;
   },
 ): Promise<ToolCallHold | null> {
   const { companyId, scope, tool } = input;
@@ -137,13 +141,13 @@ export async function holdsToolCall(
     const [everyTool] = await repo.listAllowingRules(db, companyId, scope.functionIds, { applicationKey: tool.applicationKey, connectionId: tool.connectionId, toolName: null });
     if (everyTool) return null;
   }
-  const holdOf = (row: repo.RuleRow, act: ToolCallHold["act"]): ToolCallHold => ({ ruleId: row.id, act, text: row.text, businessFunctionId: scope.businessFunctionId, scopeKey: scope.key, functionIds: scope.functionIds });
+  const holdOf = (row: SampledRule, act: ToolCallHold["act"]): ToolCallHold => ({ ruleId: row.id, act, text: row.text, businessFunctionId: scope.businessFunctionId, scopeKey: scope.key, functionIds: scope.functionIds, samplePlace: row.samplePlace });
   if (tool.riskLevel === "destructive") {
-    const [deleting] = await repo.listHoldingRules(db, companyId, scope.functionIds, "delete_outside");
+    const deleting = await sampledHold(db, companyId, strictestOf(await repo.listHoldingRules(db, companyId, scope.functionIds, "delete_outside")), input.place);
     if (deleting) return holdOf(deleting, "delete_outside");
   }
   if (input.personAllowed) return null;
-  const [newKind] = await repo.listHoldingRules(db, companyId, scope.functionIds, "new_kind_of_act");
+  const newKind = strictestOf(await repo.listHoldingRules(db, companyId, scope.functionIds, "new_kind_of_act"));
   if (!newKind) return null;
   // Task 3.16: the record is an approved `approve` request of a held call, in the request store.
   const [done] = await db
@@ -161,7 +165,9 @@ export async function holdsToolCall(
       ),
     )
     .limit(1);
-  return done ? null : holdOf(newKind, "new_kind_of_act");
+  if (done) return null;
+  const sampled = await sampledHold(db, companyId, newKind, input.place);
+  return sampled ? holdOf(sampled, "new_kind_of_act") : null;
 }
 
 /** The rule that holds a hire, as the request and the hiring agent read it. */
@@ -170,6 +176,8 @@ export interface HireHold {
   text: string;
   /** The one function, when the server knows it. */
   businessFunctionId: string | null;
+  /** Part E1: where the hire sits in the sample of the rule. */
+  samplePlace: number | null;
 }
 
 /**
@@ -178,10 +186,10 @@ export interface HireHold {
  * Agents may hire unless a rule forbids it. Only a rule from the person holds `hire_agent`; no guardrail does. The
  * scope is the hiring agent's, read the way a tool call's is: its task's function, then its team's functions.
  */
-export async function holdsHire(db: Executor, input: { companyId: string; agentId: string; taskId: string | null }): Promise<HireHold | null> {
+export async function holdsHire(db: Executor, input: { companyId: string; agentId: string; taskId: string | null; place: SamplePlace }): Promise<HireHold | null> {
   const scope = await scopeOfCall(db, input.companyId, { agentId: input.agentId, taskId: input.taskId });
-  const [rule] = await repo.listHoldingRules(db, input.companyId, scope.functionIds, "hire_agent");
-  return rule ? { ruleId: rule.id, text: rule.text, businessFunctionId: scope.businessFunctionId } : null;
+  const rule = await sampledHold(db, input.companyId, strictestOf(await repo.listHoldingRules(db, input.companyId, scope.functionIds, "hire_agent")), input.place);
+  return rule ? { ruleId: rule.id, text: rule.text, businessFunctionId: scope.businessFunctionId, samplePlace: rule.samplePlace } : null;
 }
 
 /**
@@ -190,7 +198,7 @@ export async function holdsHire(db: Executor, input: { companyId: string; agentI
  */
 export function createHireHolds(deps: { requests: Pick<InteractionService, "requestOnNewTaskWithin" | "settleHireWithin"> }): HireHoldSeam {
   return {
-    ruleFor: (tx, companyId, requester) => holdsHire(tx, { companyId, agentId: requester.agentId, taskId: requester.taskId }),
+    ruleFor: (tx, companyId, requester) => holdsHire(tx, { companyId, agentId: requester.agentId, taskId: requester.taskId, place: NEW_ACT }),
     openWithin: async (tx, companyId, { agent, rule, rationale, requesterId }) => {
       // The title says who wants whom: "Editor wants to hire Ana as Writer".
       const hirer = (await findAgent(tx, companyId, requesterId))?.name ?? null;
@@ -200,7 +208,7 @@ export function createHireHolds(deps: { requests: Pick<InteractionService, "requ
         tx,
         companyId,
         { title, description: detail, businessFunctionId: rule.businessFunctionId },
-        { title, detail, effect: { kind: "hire_agent", agentId: agent.id }, ruleId: rule.ruleId, subject: { kind: "hire", name: agent.name, role: agent.role, title: agent.title, charter: agent.charter } },
+        { title, detail, effect: { kind: "hire_agent", agentId: agent.id }, ruleId: rule.ruleId, ...(rule.samplePlace !== null ? { samplePlace: rule.samplePlace } : {}), subject: { kind: "hire", name: agent.name, role: agent.role, title: agent.title, charter: agent.charter } },
         { kind: "agent", id: requesterId },
       );
     },
@@ -361,10 +369,8 @@ export async function pullActPositionOf(tx: Executor, companyId: string, task: {
  * holds the Nth. A sample that cannot place the work product holds it.
  */
 export async function sampleHoldsPullAct(tx: Executor, companyId: string, rule: repo.RuleRow, task: { id: string; businessFunctionId: string | null; workProductId: string | null }, act: "merge_pull_request" | "close_pull_request"): Promise<boolean> {
-  const sampleOneIn = rule.setting?.sampleOneIn;
-  if (sampleOneIn === undefined) return true;
-  const position = await pullActPositionOf(tx, companyId, task, act);
-  return position === null || position % sampleOneIn === 0;
+  if (rule.setting?.sampleOneIn === undefined) return true;
+  return sampleWaits(rule, await pullActPositionOf(tx, companyId, task, act));
 }
 
 /**
@@ -380,12 +386,9 @@ export async function pullActHold(tx: Executor, companyId: string, task: { id: s
 /** What one rule answers for this task. `place` says where the task sits in the sequence a sample counts. */
 export async function decideFor(tx: Executor, companyId: string, rule: repo.RuleRow | null, task: { id: string; businessFunctionId: string | null; workProductId: string | null } | null, place: typeof positionOf = positionOf): Promise<HoldDecision> {
   if (!rule) return "allow";
-  const sampleOneIn = rule.setting?.sampleOneIn;
-  if (sampleOneIn === undefined) return "wait";
+  if (rule.setting?.sampleOneIn === undefined) return "wait";
   const position = task === null ? null : await place(tx, companyId, task);
-  // A sample that cannot say which one in five this is has to ask. The alternative lets every act through.
-  if (position === null) return "wait";
-  return position % sampleOneIn === 0 ? "wait" : "sample_allow";
+  return sampleWaits(rule, position) ? "wait" : "sample_allow";
 }
 
 /**
@@ -406,6 +409,47 @@ export async function taskHold(tx: Executor, companyId: string, task: { id: stri
 export function strictestOf(rows: repo.RuleRow[]): repo.RuleRow | null {
   const sampleOf = (row: repo.RuleRow) => row.setting?.sampleOneIn ?? 1;
   return rows.reduce<repo.RuleRow | null>((best, row) => (best === null || sampleOf(row) < sampleOf(best) ? row : best), null);
+}
+
+/**
+ * Part E1: where a held act sits in the sample of its rule. `new` counts a new act and takes the next place. `at` is
+ * the place that a waiting request holds, so a second read of the hold gives the answer the first read gave.
+ */
+export type SamplePlace = { kind: "new" } | { kind: "at"; place: number | null };
+export const NEW_ACT: SamplePlace = { kind: "new" };
+
+/** The place a waiting request holds. A request made before Part E1 holds none, so a sample holds it. */
+export const placeOfRequest = (payload: unknown): SamplePlace => {
+  const place = (payload as { samplePlace?: unknown } | null)?.samplePlace;
+  return { kind: "at", place: typeof place === "number" ? place : null };
+};
+
+/**
+ * Part E1: true when this rule holds the act at this place. This is the one sample test of every held act.
+ *
+ * A rule with no sample holds every act. A sample of one in N holds the Nth. A sample that cannot place the act holds
+ * it, because the other answer lets every act through.
+ */
+export function sampleWaits(rule: Pick<repo.RuleRow, "setting">, place: number | null): boolean {
+  const sampleOneIn = rule.setting?.sampleOneIn;
+  if (sampleOneIn === undefined || place === null) return true;
+  return place % sampleOneIn === 0;
+}
+
+/** A rule that holds an act, with the place of the act in its sample. */
+export type SampledRule<R extends repo.RuleRow = repo.RuleRow> = R & { samplePlace: number | null };
+
+/**
+ * Part E1: the hold of an act with no sequence of its own, such as a tool call, a hire or a cancel. Null when no rule
+ * holds it, or when the sample lets it through.
+ *
+ * A new act adds one to the count of its kind for the rule's scope, and takes that count as its place. A deliverable,
+ * a preview, a merge, a close and a plan count from their own rows, and call `sampleWaits` with that place.
+ */
+export async function sampledHold<R extends repo.RuleRow>(tx: Executor, companyId: string, rule: R | null, place: SamplePlace): Promise<SampledRule<R> | null> {
+  if (!rule || rule.act === null) return null;
+  const at = place.kind === "at" ? place.place : await repo.countOneAct(tx, companyId, rule.act, rule.businessFunctionId ?? "organization");
+  return sampleWaits(rule, at) ? { ...rule, samplePlace: at } : null;
 }
 
 /** Every request quotes the rule that holds it after these words. */

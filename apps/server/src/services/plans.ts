@@ -10,7 +10,7 @@ import * as documentRepo from "../repos/documents";
 import { toTaskInteraction } from "../repos/interactions";
 import { insertActivity } from "../repos/task-activity";
 import { listHoldingRules, type RuleRow } from "../repos/rules";
-import { strictestOf } from "./rule-holds";
+import { sampleWaits, strictestOf } from "./rule-holds";
 import type { AgentApiService, BoundAgent } from "./agent-api";
 import type { DocumentService } from "./documents";
 import type { InteractionService } from "./interactions";
@@ -99,9 +99,8 @@ async function planPositionOf(db: Executor, companyId: string, businessFunctionI
  */
 export async function planHold(db: Executor, companyId: string, businessFunctionId: string): Promise<RuleRow | null> {
   const rule = strictestOf(await listHoldingRules(db, companyId, businessFunctionId, "accept_plan"));
-  const sampleOneIn = rule?.setting?.sampleOneIn;
-  if (!rule || sampleOneIn === undefined) return rule;
-  return (await planPositionOf(db, companyId, businessFunctionId)) % sampleOneIn === 0 ? rule : null;
+  if (!rule || rule.setting?.sampleOneIn === undefined) return rule;
+  return sampleWaits(rule, await planPositionOf(db, companyId, businessFunctionId)) ? rule : null;
 }
 
 /**

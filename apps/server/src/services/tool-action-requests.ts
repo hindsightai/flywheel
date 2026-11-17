@@ -19,7 +19,7 @@ import { findInvocation, updateInvocation } from "../repos/tool-invocations";
 import { composioToolLabel, toolNamesAnAllowMustMatch } from "./connection-reach";
 import type { GovernanceBlockers } from "./governance-blockers";
 import type { InteractionService } from "./interactions";
-import { holdsToolCall } from "./rule-holds";
+import { holdsToolCall, placeOfRequest } from "./rule-holds";
 import type { HoldNow } from "./rule-release";
 import type { RuleService } from "./rules";
 import { sentences } from "./sentences";
@@ -242,6 +242,7 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
           detail: input.rule ? `The rule says: ${input.rule.text}` : `${what} needs your approval before it runs.`,
           effect: { kind: "run_tool_call", toolActionRequestId: id },
           ...(input.rule ? { ruleId: input.rule.ruleId } : {}),
+          ...(input.rule && input.rule.samplePlace !== null ? { samplePlace: input.rule.samplePlace } : {}),
           subject: { kind: "tool_call", toolName: input.name, ...(input.label ? { label: input.label } : {}), connectionName: input.connectionName, argumentsPreview: preview, riskLevel: input.riskLevel },
           call: {
             catalogEntryId: input.catalogEntryId,
@@ -425,6 +426,7 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
         tool: { catalogEntryId: call.catalogEntryId, applicationKey: call.applicationKey ?? entry.applicationKey, connectionId: call.connectionId, toolName: entry.row.toolName, riskLevel },
         args,
         personAllowed: decision.reason === "policy_allow" || decision.reason === "trust_rule",
+        place: placeOfRequest(payload),
       });
       if (hold) return { kind: "rule", rule: { id: hold.ruleId, text: hold.text, act: hold.act } };
       return decision.decision === "require_approval" ? { kind: "tool_setting" } : { kind: "none" };

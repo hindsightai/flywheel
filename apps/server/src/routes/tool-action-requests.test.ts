@@ -413,6 +413,31 @@ describe("a rule holds an outside act", () => {
     expect(await counts()).toMatchObject({ cleanInARow: 0, changesAsked: 1 });
   });
 
+  it("a sample of one in two on guardrail 3 runs the first destructive call and holds the second", async () => {
+    const { company, key, ruleOf } = await aTeamWithGuardrails();
+    const by = { kind: "user" as const, id: ctx.operator.id };
+    await ctx.services.rules.drop(company.id, ruleOf("new_kind_of_act").id, by);
+    await ctx.services.rules.change(company.id, ruleOf("delete_outside").id, { setting: { sampleOneIn: 2 } }, by);
+    ctx.fakeMcp.answer("delete_page", { ok: true });
+    expect(await (await tool(key, "delete_page", { id: "a" })).json()).toMatchObject({ status: "ok" });
+    expect(await (await tool(key, "delete_page", { id: "b" })).json()).toMatchObject({ status: "awaiting_approval" });
+    const { request: held } = await theHeldRequest(company.id);
+    expect(held.payload).toMatchObject({ samplePlace: 2, call: { ruleAct: "delete_outside" } });
+  });
+
+  it("a looser sample releases a held call that the new sample does not pick, and the release counts nothing", async () => {
+    const { company, key, ruleOf } = await aTeamWithGuardrails();
+    const by = { kind: "user" as const, id: ctx.operator.id };
+    await ctx.services.rules.drop(company.id, ruleOf("new_kind_of_act").id, by);
+    const sampled = await ctx.services.rules.change(company.id, ruleOf("delete_outside").id, { setting: { sampleOneIn: 2 } }, by);
+    ctx.fakeMcp.answer("delete_page", { ok: true });
+    await tool(key, "delete_page", { id: "a" });
+    expect(await (await tool(key, "delete_page", { id: "b" })).json()).toMatchObject({ status: "awaiting_approval" });
+    const looser = await ctx.services.rules.change(company.id, sampled.id, { setting: { sampleOneIn: 3 } }, by);
+    expect(ctx.fakeMcp.calls).toHaveLength(2);
+    expect((await ctx.db.select().from(rules).where(eq(rules.id, looser.id)))[0]).toMatchObject({ cleanInARow: 0, changesAsked: 0 });
+  });
+
   it("a yes that allows the tool on a guardrail 3 hold writes an allow rule, and the next destructive call runs at once", async () => {
     const { company, key, connection, functionId } = await aTeamWithGuardrails();
     ctx.fakeMcp.answer("delete_page", { ok: true });

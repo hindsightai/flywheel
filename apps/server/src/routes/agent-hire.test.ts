@@ -158,6 +158,17 @@ describe("an agent hiring an agent", () => {
     expect(await counts()).toMatchObject({ cleanInARow: 0, changesAsked: 1 });
   });
 
+  it("a sample of one in two lets the first hire start and holds the second", async () => {
+    const c = (await createCompany(ctx)) as { id: string };
+    await ctx.services.rules.create(c.id, { businessFunctionId: null, text: "Ask me about one hire in two.", act: "hire_agent", setting: { sampleOneIn: 2 } }, { kind: "user", id: ctx.operator.id });
+    const ceo = (await hireAgent(ctx, c.id, { role: "ceo" })) as { id: string; apiKey: { token: string } };
+    const first = await ctx.request("POST", "/api/v1/agents/me/hires", { role: "engineer", name: "First" }, asAgent(ceo.apiKey.token));
+    expect(((await first.json()) as { agent: { status: string } }).agent.status).toBe("active");
+    const second = (await (await ctx.request("POST", "/api/v1/agents/me/hires", { role: "engineer", name: "Second" }, asAgent(ceo.apiKey.token))).json()) as { agent: { status: string }; request: { id: string } | null };
+    expect(second.agent.status).not.toBe("active");
+    expect((await theHireRequest(c.id)).request.payload).toMatchObject({ samplePlace: 2 });
+  });
+
   it("a rule for another team's function does not hold the hire", async () => {
     const c = (await createCompany(ctx)) as { id: string };
     const mine = await createTeam(ctx, c.id, { name: "Sales", slug: "sales" });

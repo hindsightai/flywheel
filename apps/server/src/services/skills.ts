@@ -55,6 +55,7 @@ import { ConflictError, DomainError, NotFoundError, ValidationError } from "../e
 import { findCompanyById } from "../repos/companies";
 import { findOpenSkillWrite, findInteraction, toTaskInteraction } from "../repos/interactions";
 import { listHoldingRules } from "../repos/rules";
+import { NEW_ACT, placeOfRequest, sampledHold, strictestOf, type SamplePlace } from "./rule-holds";
 import type { Logger } from "../log";
 import type { InteractionService } from "./interactions";
 import type { MemoryService } from "./memory";
@@ -156,9 +157,9 @@ class EditedMeanwhile extends Error {}
  * Part C2: an active rule with the act `change_skill` that holds a write of this team. A rule of any function of the
  * team holds it, and a rule for every team holds it too.
  */
-export async function skillChangeRule(exec: Executor, companyId: string, teamId: string) {
+export async function skillChangeRule(exec: Executor, companyId: string, teamId: string, place: SamplePlace) {
   const fns = await exec.select({ id: businessFunctions.id }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, teamId))).orderBy(asc(businessFunctions.id));
-  const [rule] = await listHoldingRules(exec, companyId, fns.map((fn) => fn.id), "change_skill");
+  const rule = await sampledHold(exec, companyId, strictestOf(await listHoldingRules(exec, companyId, fns.map((fn) => fn.id), "change_skill")), place);
   return rule ? { rule, functionIds: fns.map((fn) => fn.id) } : null;
 }
 
@@ -563,15 +564,17 @@ export function createSkillService(deps: SkillServiceDeps) {
       const write: HeldSkillWrite = { kind: "write_skill", teamId, slug: input.slug, files: input.files, agentIds, reason: input.reason.trim(), agentId: author.agentId };
 
       const outcome = await db.transaction(async (tx) => {
-        const hold = deps.requests ? await skillChangeRule(tx, companyId, teamId) : null;
+        // A second ask of the same write keeps the place of the request that waits.
+        const waiting = await findOpenSkillWrite(tx, companyId, teamId, input.slug);
+        const hold = deps.requests ? await skillChangeRule(tx, companyId, teamId, waiting ? placeOfRequest(waiting.payload) : NEW_ACT) : null;
         if (!hold || !deps.requests) return { written: await applyAgentWriteWithin(tx, companyId, write), request: null, ruleText: null };
         const [agent] = await tx.select({ name: agents.name }).from(agents).where(eq(agents.id, author.agentId)).limit(1);
         const who = agent?.name ?? "An agent";
         const title = (existing ? `${who} wants to change the skill ${input.slug}` : `${who} wants to add the skill ${input.slug}`).slice(0, 200);
         const detail = `${existing ? "The change" : "The new skill"}: ${write.reason}\n\nThe rule says: ${hold.rule.text}`;
         const previousBody = existing ? filesAsText(await filesOf(existing.currentVersionId)) : null;
-        const payload: ApprovePayload = { title, detail, effect: write, ruleId: hold.rule.id, subject: { kind: "document", title: `The skill ${input.slug}`, body: filesAsText(input.files), previousBody, documentId: null } };
-        const open = await findOpenSkillWrite(tx, companyId, teamId, input.slug);
+        const payload: ApprovePayload = { title, detail, effect: write, ruleId: hold.rule.id, ...(hold.rule.samplePlace !== null ? { samplePlace: hold.rule.samplePlace } : {}), subject: { kind: "document", title: `The skill ${input.slug}`, body: filesAsText(input.files), previousBody, documentId: null } };
+        const open = waiting;
         let request: TaskInteraction;
         if (open?.status === "change_requested") request = await deps.requests.reopenWithin(tx, companyId, open.id, { title, payload: { ...payload, closesTask: true } });
         else if (open) {

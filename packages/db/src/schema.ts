@@ -4965,6 +4965,26 @@ export const rules = hos.table(
 );
 
 /**
+ * Part E1: how many acts of one kind the hold rules of one scope have seen. A rule with a sample of one in N holds the
+ * Nth act. The acts with a sequence of their own, such as a deliverable or a plan, count from their own rows and use
+ * no row here.
+ *
+ * `scope` is the function id of the rule, or `organization` for a rule for every team. A rule change never writes
+ * here, so a change and an act never wait on each other's row.
+ */
+export const actSamples = hos.table(
+  "act_samples",
+  {
+    companyId: companyId(),
+    act: actKind("act").notNull(),
+    scope: text("scope").notNull(),
+    seen: integer("seen").notNull().default(0),
+    updatedAt: updatedAt(),
+  },
+  (t) => [primaryKey({ columns: [t.companyId, t.act, t.scope] })],
+);
+
+/**
  * A code repository a team may change.
  *
  * `installationId` and `endpointId` say which GitHub App installation reaches it. The endpoint holds the App's

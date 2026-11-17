@@ -7,7 +7,7 @@ import { createTestContext, silentLog, type TestContext } from "../test/harness"
 import * as rulesRepo from "../repos/rules";
 import { listOverdueRuleRequests } from "../repos/interactions";
 import { RULE_CHANGED, RULE_REMOVED } from "./rules";
-import { CLEAN_APPROVALS_BEFORE_AN_OFFER, QUIET_DAYS_AFTER_AN_OFFER_30, createRuleHoldService, holdsToolCall, offerFor, positionOf } from "./rule-holds";
+import { CLEAN_APPROVALS_BEFORE_AN_OFFER, NEW_ACT, QUIET_DAYS_AFTER_AN_OFFER_30, createRuleHoldService, holdsToolCall, offerFor, positionOf } from "./rule-holds";
 
 /**
  * A rule holds a deliverable.
@@ -1006,7 +1006,7 @@ describe("holdsToolCall with an allow rule", () => {
     functionId: string,
     tool: { applicationKey: string; connectionId: string; toolName: string; riskLevel: "read" | "write" | "destructive" },
     args: Record<string, unknown> = {},
-  ) => holdsToolCall(ctx.db, { companyId, scope: scopeOf(functionId), tool: { catalogEntryId: newId(), ...tool }, args, personAllowed: false });
+  ) => holdsToolCall(ctx.db, { companyId, scope: scopeOf(functionId), tool: { catalogEntryId: newId(), ...tool }, args, personAllowed: false, place: NEW_ACT });
 
   it("passes a destructive call that an allow rule names, over the delete guardrail and a person's delete rule", async () => {
     const { functionId } = await theChannel();

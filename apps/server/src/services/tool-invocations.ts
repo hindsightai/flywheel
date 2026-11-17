@@ -13,7 +13,7 @@ import { findEntryByNameWithApplication, findEntryWithApplication } from "../rep
 import { findInvocation, insertInvocation, listInvocations, updateInvocation, type InvocationFilter, type NewToolInvocationRow, type ToolInvocationView } from "../repos/tool-invocations";
 import { applicationKeyOf, composioCallRisk, refusalOfCall, toolCallLabel } from "./connection-reach";
 import { evidenceOf } from "./reading-evidence";
-import { holdsToolCall, type ToolCallHold } from "./rule-holds";
+import { holdsToolCall, NEW_ACT, type ToolCallHold } from "./rule-holds";
 import { sanitizeFailure, type ToolConnectionsService } from "./tool-connections";
 import type { ToolPoliciesService } from "./tool-policies";
 import type { ToolProfilesService } from "./tool-profiles";
@@ -399,6 +399,7 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
               tool: { catalogEntryId: found.row.id, applicationKey: found.applicationKey, connectionId: found.row.connectionId, toolName: found.row.toolName, riskLevel },
               args: input.arguments,
               personAllowed,
+              place: NEW_ACT,
             })
           : null;
       const heldByRule = rule !== null && policyDecision.decision === "allow";
