@@ -36,14 +36,19 @@ interface TeamTestRef {
   measureKey: string;
 }
 
+/** The function tag, `fn:<slug>`. Each tag function of this file starts with it. */
+export function fnTag(slug: string): string {
+  return `fn:${slug}`;
+}
+
 /** Hindsight compares labels in lower case. The server writes a measure key in lower case in each tag. */
-function measureTag(key: string): string {
+export function measureTag(key: string): string {
   return `measure:${key.toLowerCase()}`;
 }
 
 /** The tags of a goal event: proposed, made active, declined, changed or ended. An ended goal adds its result. */
 export function goalEventTags(fn: FunctionRef, goal: GoalRef, hypothesis: HypothesisRef, result?: GoalResult): string[] {
-  const tags = [`fn:${fn.slug}`, `goal:${goal.id}`, `hypothesis:${hypothesis.slug}`, measureTag(goal.measureKey)];
+  const tags = [fnTag(fn.slug), `goal:${goal.id}`, `hypothesis:${hypothesis.slug}`, measureTag(goal.measureKey)];
   return result ? [...tags, `result:${result}`] : tags;
 }
 
@@ -54,13 +59,13 @@ export function paceEventTags(fn: FunctionRef, goal: GoalRef, hypothesis: Hypoth
 
 /** The tags of a hypothesis event: proposed or decided. A decided hypothesis adds its result. */
 export function hypothesisEventTags(fn: FunctionRef, hypothesis: HypothesisRef, result?: HypothesisResult): string[] {
-  const tags = [`fn:${fn.slug}`, `hypothesis:${hypothesis.slug}`];
+  const tags = [fnTag(fn.slug), `hypothesis:${hypothesis.slug}`];
   return result ? [...tags, `result:${result}`] : tags;
 }
 
 /** The tags of a team test event: the test starts or the team decides it. */
 export function teamTestEventTags(fn: FunctionRef, test: TeamTestRef, hypothesis: HypothesisRef): string[] {
-  return [`fn:${fn.slug}`, `test:${test.id}`, `hypothesis:${hypothesis.slug}`, measureTag(test.measureKey)];
+  return [fnTag(fn.slug), `test:${test.id}`, `hypothesis:${hypothesis.slug}`, measureTag(test.measureKey)];
 }
 
 /**
@@ -83,8 +88,12 @@ export function upOf(input: { doneValue: number | null; start: number; goal: { s
  * The effect is `helped` when `after` moved toward the outcome by more than `spread`, and `hurt` when it moved away
  * by more than `spread`. A move equal to `spread` is `no-change`, because the rule needs more than `spread`. With a
  * spread of 0, any move is a change.
+ *
+ * An input that is not a finite number, or a spread below 0, gives `no-change`. Such numbers give no reliable
+ * signal, so the server does not claim that a decision helped or hurt.
  */
 export function effectOf(input: { before: number; after: number; spread: number; up: boolean }): Effect {
+  if (![input.before, input.after, input.spread].every(Number.isFinite) || input.spread < 0) return "no-change";
   const toward = input.up ? input.after - input.before : input.before - input.after;
   if (toward > input.spread) return "helped";
   if (toward < -input.spread) return "hurt";

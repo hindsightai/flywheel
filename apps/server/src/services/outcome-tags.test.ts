@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { OUTCOME_TAG_KEYS, effectOf, goalEventTags, hypothesisEventTags, paceEventTags, teamTestEventTags, upOf } from "./outcome-tags";
+import { OUTCOME_TAG_KEYS, effectOf, fnTag, goalEventTags, measureTag, hypothesisEventTags, paceEventTags, teamTestEventTags, upOf } from "./outcome-tags";
 
 const fn = { slug: "growth" };
 const hyp = { slug: "short-titles" };
@@ -59,6 +59,27 @@ describe("effectOf", () => {
     expect(effectOf({ before: 100, after: 101, spread: 0, up: true })).toBe("helped");
     expect(effectOf({ before: 100, after: 99, spread: 0, up: true })).toBe("hurt");
     expect(effectOf({ before: 100, after: 100, spread: 0, up: true })).toBe("no-change");
+  });
+});
+
+describe("effectOf with numbers that give no reliable signal", () => {
+  it("is no-change when an input is not finite", () => {
+    expect(effectOf({ before: Number.NaN, after: 130, spread: 10, up: true })).toBe("no-change");
+    expect(effectOf({ before: 100, after: Number.NaN, spread: 10, up: true })).toBe("no-change");
+    expect(effectOf({ before: 100, after: 130, spread: Number.NaN, up: true })).toBe("no-change");
+    expect(effectOf({ before: 100, after: Number.POSITIVE_INFINITY, spread: 10, up: true })).toBe("no-change");
+  });
+
+  it("is no-change when the spread is below 0", () => {
+    expect(effectOf({ before: 100, after: 130, spread: -1, up: true })).toBe("no-change");
+    expect(effectOf({ before: 100, after: 70, spread: -1, up: true })).toBe("no-change");
+  });
+});
+
+describe("fnTag and measureTag", () => {
+  it("build the function tag and the measure tag in lower case", () => {
+    expect(fnTag("growth")).toBe("fn:growth");
+    expect(measureTag("Views")).toBe("measure:views");
   });
 });
 
