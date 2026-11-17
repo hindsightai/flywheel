@@ -109,6 +109,8 @@ export const RequestEffect = z
     z.object({ kind: z.literal("close_pull_request"), taskId: Id, workProductId: Id, pullNumber: z.number().int().optional(), headSha: z.string().max(100).optional() }),
     /** Part C5: a rule with the act `cancel_task` held this cancel. `agentId` is the lead that asked. The yes cancels the task with the reason. */
     z.object({ kind: z.literal("cancel_task"), taskId: Id, agentId: Id, reason: z.string().min(1).max(2000) }),
+    /** Part C5: a rule with the act `change_testing` held this change. The yes turns testing of the function on or off. */
+    z.object({ kind: z.literal("change_testing"), businessFunctionId: Id, tests: z.boolean(), agentId: Id, reason: z.string().min(1).max(2000) }),
   ])
   .meta({ id: "RequestEffect" });
 export type RequestEffect = z.infer<typeof RequestEffect>;

@@ -1,6 +1,8 @@
-import type { Database, Executor } from "@hindsight-os/db";
-import type { ActKind, Actor, ApprovePayload, HeldActResult, RequestEffect, TaskCancelByAgent, TaskInteraction } from "@hindsight-os/shared";
+import { and, eq } from "drizzle-orm";
+import { businessFunctions, type Database, type Executor } from "@hindsight-os/db";
+import type { ActKind, Actor, ApprovePayload, HeldActResult, RequestEffect, TaskCancelByAgent, TaskInteraction, TestingChange } from "@hindsight-os/shared";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
+import { findFunction } from "../repos/business-functions";
 import type { Logger } from "../log";
 import { functionOfTask, leadOfFunction } from "../repos/function-of-task";
 import { findInteraction, findOpenApproveForEffect, personOwesOnTask, toTaskInteraction, type InteractionRow } from "../repos/interactions";
@@ -9,9 +11,10 @@ import { findTask, type TaskRow } from "../repos/tasks";
 import type { InteractionService } from "./interactions";
 import { RULE_SAYS, strictestOf } from "./rule-holds";
 import type { TaskService } from "./tasks";
+import { requireLeadWhenAgent } from "./team-lead";
 
 /** Part C5: the acts this service holds. Each one is an effect of an `approve` request. */
-export type HeldActEffect = Extract<RequestEffect, { kind: "cancel_task" }>;
+export type HeldActEffect = Extract<RequestEffect, { kind: "cancel_task" | "change_testing" }>;
 
 /** The agent that asks, on its run. */
 export interface ActingAgent {
@@ -24,6 +27,8 @@ export const ONLY_THE_LEAD_CANCELS = "Only the lead of the task's function cance
 const CANCELLED_NOW = "The task is cancelled. No rule holds the cancel.";
 const TASK_CLOSED = "This task is closed already. Nothing is left to cancel.";
 const WAITS_ON_PERSON = "This task waits on the person. You cannot cancel it.";
+const testingNow = (tests: boolean) => (tests ? "Testing is on now. No rule holds the change." : "Testing is off now. No rule holds the change.");
+const testingAlready = (tests: boolean) => (tests ? "Testing is on already. Nothing changed." : "Testing is off already. Nothing changed.");
 
 /** What the agent reads when a rule holds its act. */
 const heldSentence = (act: string, rule: { text: string }) => `${act} waits for a person. ${RULE_SAYS}${rule.text} You are woken when the person decides. Do not block your task for it. Go on with your other work.`;
@@ -50,6 +55,14 @@ async function functionIdOfTask(db: Executor, companyId: string, task: Pick<Task
 export async function cancelHold(db: Executor, companyId: string, task: Pick<TaskRow, "id" | "businessFunctionId" | "createdByKind" | "createdById">, agentId: string): Promise<RuleRow | null> {
   if (task.createdByKind === "agent" && task.createdById === agentId) return null;
   return actHold(db, companyId, await functionIdOfTask(db, companyId, task), "cancel_task");
+}
+
+/**
+ * Part C5: what the person's switch writes. Testing takes the value, and a choice the lead wrote into the plan before
+ * acceptance is dropped, so the acceptance does not undo it.
+ */
+async function setTestingWithin(tx: Executor, companyId: string, businessFunctionId: string, tests: boolean): Promise<void> {
+  await tx.update(businessFunctions).set({ hasArms: tests, testsAsked: null, updatedAt: new Date() }).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, businessFunctionId)));
 }
 
 export interface HeldActServiceDeps {
@@ -130,11 +143,46 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       return { held: true, request: request.made, message: heldSentence("The cancel", request.rule) };
     },
 
+    /**
+     * change_testing. The lead turns testing of its function on or off at any time, also after the plan is accepted
+     * and on a catalog function. An active `change_testing` rule holds the change for a person.
+     */
+    async changeTesting(agent: ActingAgent, input: TestingChange): Promise<HeldActResult> {
+      const { companyId, agentId } = agent;
+      const reason = input.reason.trim();
+      await requireLeadWhenAgent(db, companyId, input.businessFunctionId, { kind: "agent", id: agentId }, reason);
+      const fn = await findFunction(db, companyId, input.businessFunctionId);
+      if (!fn) throw new NotFoundError("Business function not found", { businessFunctionId: input.businessFunctionId });
+      const outcome = await db.transaction(async (tx) => {
+        const open = await findOpenApproveForEffect(tx, companyId, "change_testing", "businessFunctionId", fn.id);
+        if (!open && fn.hasArms === input.tests && fn.testsAsked === null) return { kind: "same" as const };
+        const rule = await actHold(tx, companyId, fn.id, "change_testing");
+        if (!rule) {
+          await setTestingWithin(tx, companyId, fn.id, input.tests);
+          return { kind: "done" as const };
+        }
+        const action = input.tests ? "Turn testing on" : "Turn testing off";
+        const made = await openWithin(tx, companyId, agentId, { title: `${action}: ${fn.name}`, detail: `The lead asks to ${input.tests ? "turn testing on" : "turn testing off"} for ${fn.name}. The reason: ${reason}`, businessFunctionId: fn.id, effect: { kind: "change_testing", businessFunctionId: fn.id, tests: input.tests, agentId, reason }, rule }, open);
+        return { kind: "held" as const, made, rule };
+      });
+      if (outcome.kind === "same") return { held: false, request: null, message: testingAlready(input.tests) };
+      if (outcome.kind === "done") {
+        log.info("the lead changed testing", { companyId, businessFunctionId: fn.id, agentId, tests: input.tests, reason });
+        return { held: false, request: null, message: testingNow(input.tests) };
+      }
+      log.info("a rule held a change of testing", { companyId, businessFunctionId: fn.id, agentId, ruleId: outcome.rule.id, requestId: outcome.made.id });
+      return { held: true, request: outcome.made, message: heldSentence("The change of testing", outcome.rule) };
+    },
+
     /** The yes to a held act, on the deciding transaction. A throw becomes the request's error. */
     async applyHeldWithin(tx: Executor, companyId: string, effect: HeldActEffect, by: Actor): Promise<void> {
       switch (effect.kind) {
         case "cancel_task":
           if (!(await deps.tasks.cancelWithin(tx, companyId, effect.taskId, by, effect.reason))) throw new Error("That task is already closed, so it was not cancelled.");
+          return;
+        case "change_testing":
+          if (!(await findFunction(tx, companyId, effect.businessFunctionId))) throw new Error("That business function no longer exists, so testing did not change.");
+          await setTestingWithin(tx, companyId, effect.businessFunctionId, effect.tests);
           return;
       }
     },

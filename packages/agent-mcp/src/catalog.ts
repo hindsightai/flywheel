@@ -281,6 +281,17 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     sideEffect: "write",
     call: (a, api) => api("POST", "/api/v1/agents/me/plan/approval", a),
   }),
+  // Part C5: the lead turns testing on or off. The rules decide whether a person approves first.
+  define({
+    name: "change_testing",
+    title: "Turn testing on or off",
+    description:
+      "Turn testing of your business function on or off. Only the team lead may do this. Give businessFunctionId, tests (true to test what the team tries, false to stop), and the reason in one sentence. It works at any time, also after the plan is accepted and on a catalog function. The rules decide whether a person approves first. Then the answer says so, and you are woken when the person decides.",
+    input: { businessFunctionId: Id, tests: z.boolean(), reason: z.string().min(1).max(2000) },
+    claims: [],
+    sideEffect: "write",
+    call: (a, api) => api("POST", "/api/v1/agents/me/testing", a),
+  }),
   /*
    * Part 1, Task 6: a tool would make the work better. It becomes an optional connect task under "Ways to do
    * better". It holds nothing, so the agent goes on without it. Every role may say so.

@@ -26,10 +26,10 @@ function isNewTeamName(name: string): boolean {
 /** The refusal an agent reads when it is not the lead of the function. */
 export const ONLY_THE_LEAD_WRITES_THE_PLAN = "Only the team lead writes the plan. Tell the lead what should change.";
 export const PLAN_NEEDS_REASON = "Say why the plan changed.";
-/** The refusal of a change to testing once the person accepted the plan. */
-export const TESTING_IS_SET = "Testing is set. The person changes it in the function's settings.";
-/** The refusal of `tests` for a function whose catalog entry sets testing. */
-export const CATALOG_SETS_TESTING = "The catalog entry sets testing. The person changes it in the function's settings.";
+/** The refusal of `tests` in write_plan once the plan is accepted. Part C5: change_testing changes it. */
+export const TESTING_IS_SET = "Testing is set. Turn it on or off with change_testing. The rules decide whether a person approves.";
+/** The refusal of `tests` in write_plan for a function whose catalog entry sets testing. Part C5: change_testing changes it. */
+export const CATALOG_SETS_TESTING = "The catalog entry sets testing. Turn it on or off with change_testing. The rules decide whether a person approves.";
 export const PLAN_TOO_LONG = "The plan is too long. Keep it under 20,000 characters.";
 /** Part C4: the refusal of a hire while a rule holds the plan of the hiring agent's function. */
 export const HIRE_BEFORE_PLAN = (ruleText: string) => `A rule holds every hire until the plan is accepted. The rule says: ${ruleText} Write the plan with write_plan, then ask for approval with request_plan_approval.`;
@@ -289,7 +289,7 @@ export function createPlanService(deps: PlanServiceDeps) {
       const fromCatalog = fn.solutionKey !== "" && fn.solutionKey !== START_FROM_NOTHING.key;
       if (fromCatalog && input.tests !== undefined && input.tests !== fn.hasArms) throw new ConflictError(CATALOG_SETS_TESTING, { code: "testing_set", businessFunctionId: fn.id });
       if (fromCatalog) input = { ...input, tests: undefined };
-      // After the person accepts the plan, the setting belongs to the person.
+      // After the plan is accepted, change_testing changes the setting, under the rules.
       if (fn.planAcceptedAt && input.tests !== undefined && input.tests !== fn.hasArms) throw new ConflictError(TESTING_IS_SET, { code: "testing_set", businessFunctionId: fn.id });
       // The document write commits on its own. If the refresh below fails, the next write or the next ask repairs the card.
       const written = await deps.agentApi.upsertDocument(p, { ownerKind: "pipeline", ownerId: fn.pipelineId, key: PLAN_DOCUMENT.key, title: PLAN_DOCUMENT.title, body: input.body, summary: input.reason.trim() });

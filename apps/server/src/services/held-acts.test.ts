@@ -119,3 +119,45 @@ describe("cancel_task", () => {
     expect(await taskRow(taskId)).toMatchObject({ status: "cancelled" });
   });
 });
+
+describe("change_testing", () => {
+  const change = async (agent: { id: string; apiKey: { token: string } }, tests: boolean, reason = "The team wants to compare two openings.") =>
+    ctx.request("POST", "/api/v1/agents/me/testing", { businessFunctionId: functionId, tests, reason }, await on(agent));
+  const fnRow = async () => (await ctx.db.select().from(businessFunctions).where(eq(businessFunctions.id, functionId)))[0]!;
+
+  it("the lead turns testing on at once when no rule holds it, also after the plan is accepted and on a catalog function", async () => {
+    await ctx.db.update(businessFunctions).set({ planAcceptedAt: new Date(), solutionKey: "publish-long-form-content", hasArms: false, testsAsked: true }).where(eq(businessFunctions.id, functionId));
+    const res = await change(lead, true);
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await res.json()).toMatchObject({ held: false, request: null });
+    expect(await fnRow()).toMatchObject({ hasArms: true, testsAsked: null });
+  });
+
+  it("under the guardrail the change waits for a person, quotes the rule, and a yes changes testing", async () => {
+    const rule = await guardrail("change_testing");
+    const res = await change(lead, true);
+    expect(res.status, await res.clone().text()).toBe(202);
+    const body = (await res.json()) as { message: string };
+    expect(body.message).toContain(`The rule says: ${rule.text}`);
+    expect(await fnRow()).toMatchObject({ hasArms: false });
+    const [request] = await requestsFor("change_testing");
+    expect(request).toMatchObject({ status: "pending", payload: { ruleId: rule.id, effect: { kind: "change_testing", businessFunctionId: functionId, tests: true, agentId: lead.id } } });
+    expect((await change(lead, true)).status).toBe(202);
+    expect(await requestsFor("change_testing")).toHaveLength(1);
+    expect((await ctx.request("POST", `${base()}/interactions/${request!.id}/accept`, {})).status).toBe(200);
+    expect(await fnRow()).toMatchObject({ hasArms: true, testsAsked: null });
+  });
+
+  it("a removed guardrail releases the change it held", async () => {
+    const rule = await guardrail("change_testing");
+    expect((await change(lead, true)).status).toBe(202);
+    await ctx.services.rules.drop(companyId, rule.id, person());
+    expect(await fnRow()).toMatchObject({ hasArms: true });
+  });
+
+  it("refuses an agent that is not the lead", async () => {
+    const res = await change(writer, true);
+    expect(res.status).toBe(403);
+    expect(await fnRow()).toMatchObject({ hasArms: false });
+  });
+});

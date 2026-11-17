@@ -146,6 +146,7 @@ export function createApprovalEffects(deps: ApprovalEffectsDeps) {
             await deps.skills.applyHeldWriteWithin(inner, companyId, effect);
             break;
           case "cancel_task":
+          case "change_testing":
             await deps.heldActs.applyHeldWithin(inner, companyId, effect, by);
             break;
           // The interaction service acts on GitHub before this transaction. It hands the outcome over before it gets here.

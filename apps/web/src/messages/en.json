@@ -2639,6 +2639,10 @@
         "done": "{agent} cancelled {task}, or asked you to approve the cancel",
         "tried": "{agent} tried to cancel {task}"
       },
+      "changeTesting": {
+        "done": "{agent} turned testing on or off, or asked you to approve the change",
+        "tried": "{agent} tried to turn testing on or off"
+      },
       "hireAgent": {
         "done": "{agent} asked to hire an agent",
         "tried": "{agent} tried to ask to hire an agent"

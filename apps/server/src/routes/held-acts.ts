@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { HeldActResult, TaskCancelByAgent } from "@hindsight-os/shared";
+import { HeldActResult, TaskCancelByAgent, TestingChange } from "@hindsight-os/shared";
 import { requireAgentPrincipal, requireRun, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { HeldActService } from "../services/held-acts";
@@ -33,6 +33,21 @@ const r = {
       409: errorResponse("The task is closed, or it waits on the person"),
     },
   }),
+  testing: createRoute({
+    method: "post",
+    path: "/api/v1/agents/me/testing",
+    tags: ["Agent (plan)"],
+    summary: "change_testing: the lead turns testing of its function on or off. A rule with the act change_testing holds the change for a person",
+    request: body(TestingChange),
+    responses: {
+      200: json("Testing changed, or it had that value already", HeldActResult),
+      202: json("A rule holds the change. The request waits for a person", HeldActResult),
+      400: errorResponse("No reason"),
+      401: errorResponse("No agent key or no run"),
+      403: errorResponse("Not the lead of the function"),
+      404: errorResponse("Business function not found"),
+    },
+  }),
 };
 
 export function heldActRoutes(deps: HeldActRouteDeps) {
@@ -42,6 +57,11 @@ export function heldActRoutes(deps: HeldActRouteDeps) {
     const { id } = c.req.valid("param");
     await deps.trust.assertInsideBoundary(p, { taskId: id });
     const result = await deps.heldActs.cancelTask({ companyId: p.companyId, agentId: p.agentId, runId: p.runId }, id, c.req.valid("json"));
+    return result.held ? c.json(result, 202) : c.json(result, 200);
+  });
+  app.openapi(r.testing, async (c) => {
+    const p = requireRun(await requireAgentPrincipal(deps.principal, c));
+    const result = await deps.heldActs.changeTesting({ companyId: p.companyId, agentId: p.agentId, runId: p.runId }, c.req.valid("json"));
     return result.held ? c.json(result, 202) : c.json(result, 200);
   });
   return app;
