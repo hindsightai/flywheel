@@ -304,8 +304,13 @@ export function createAgentService(deps: AgentServiceDeps) {
         throw new NotFoundError("Project not found in this company", { field: "hiredForProjectId", projectId: input.hiredForProjectId });
       }
     }
-    // Audit row 5: a caller that does not say whether the hire waits gets the answer of the hire_agent rule. No fixed default holds it.
-    const waits = actor.kind !== "agent" ? false : (options.waits ?? (deps.hireHolds?.current ? (await deps.hireHolds.current.ruleFor(tx, companyId, { agentId: actor.id, taskId: null })) !== null : false));
+    /*
+     * Audit row 5: a caller that does not say whether the hire waits gets the answer of the hire_agent rule. No fixed
+     * default holds it. A hire this rule holds opens its own request below, so a pending agent always has one.
+     */
+    const seam = deps.hireHolds?.current ?? null;
+    const ownHold = actor.kind === "agent" && options.waits === undefined && seam ? await seam.ruleFor(tx, companyId, { agentId: actor.id, taskId: null }) : null;
+    const waits = actor.kind === "agent" && (options.waits ?? ownHold !== null);
     const requested = input.harness ? validateHarness(input.harness, options.codingKinds) : await deps.defaultHarness();
     // Only the keys this harness advertises: a capability written into an adapter that has no such option is a
     // stray key, and a stray key is indistinguishable from an agent having configured something.
@@ -352,7 +357,12 @@ export function createAgentService(deps: AgentServiceDeps) {
     // Issued silently and shown once in the 201 (standing rule 2: hire asks for nothing new).
     const apiKey = await deps.keys.issue(tx, companyId, id, "default");
     log.info("agent hired", { companyId, agentId: row.id, slug: row.slug, role: row.role, by: actor });
-    return { ...(await present(tx, row)), apiKey };
+    const presented = await present(tx, row);
+    if (ownHold && seam) {
+      const request = await seam.openWithin(tx, companyId, { agent: presented, rule: ownHold, rationale: "", requesterId: actor.id });
+      log.info("an agent's hire waits on a rule", { companyId, agentId: row.id, requesterId: actor.id, ruleId: ownHold.ruleId, requestId: request.id });
+    }
+    return { ...presented, apiKey };
   }
 
   /**

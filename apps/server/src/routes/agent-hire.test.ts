@@ -44,8 +44,13 @@ describe("an agent hiring an agent", () => {
     const ceo = (await hireAgent(ctx, c.id, { role: "ceo" })) as { id: string };
     const hireAs = (name: string) => ctx.db.transaction((tx) => ctx.services.agents.hireWithin(tx, c.id, { role: "engineer", name, status: "active" }, { kind: "agent", id: ceo.id }));
     expect(await hireAs("Free")).toMatchObject({ status: "active" });
-    await holdHires(c.id);
-    expect(await hireAs("Held")).toMatchObject({ status: "pending_approval" });
+    const rule = await holdHires(c.id);
+    const held = await hireAs("Held");
+    expect(held).toMatchObject({ status: "pending_approval" });
+    // A pending agent never waits with no request: the hire opens the approve request itself, with the rule.
+    const { request } = await theHireRequest(c.id);
+    expect(request).toMatchObject({ kind: "approve", status: "pending" });
+    expect(request.payload).toMatchObject({ effect: { kind: "hire_agent", agentId: held.id }, ruleId: rule.id });
   });
 
   it("with a rule that holds hires, the agent waits on a task \"<hirer> wants to hire <name> as <title>\" with an approve request", async () => {
