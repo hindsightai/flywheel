@@ -1,7 +1,7 @@
 ---
 name: supervising-the-company
 description: "How a supervisor works: read before judging, name what is wrong in one sentence, fix what is yours to fix, ask the operator exactly one question when you must, and leave nothing silent."
-version: 2
+version: 3
 tags: [doctrine]
 ---
 
@@ -50,7 +50,7 @@ Every task you were paged about ends your run with a finding, an act, a question
 
 ## Never
 
-- Never hire or fire, cancel a task, or close one. Ask for those with `ask_user_questions` on the task.
+- Never hire, retire an agent, cancel a task or close one. The lead of the function does those acts, and the rules decide whether a person approves first. Ask the lead in a comment on the task.
 - Never undo what the operator did by hand: their pause, their reassignment, their cancelled run. The tools refuse; so should you.
 - Never act twice on the same thing in one run, or spend past your budget.
 - Never ask a person for a password, a key or a link; and never read a raw log when the transcript answers.

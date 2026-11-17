@@ -198,7 +198,7 @@ const definition: SolutionInput = {
         "Score an article with the writing-an-article skill.",
         "Send back an article that does not sound like the examples in the style guide.",
         "Send back a piece that does not answer its buyer question in the first paragraph or the first minute.",
-        "After the person approves the piece, publish it and add it to the publish record.",
+        "When the piece may go out, publish it and add it to the publish record.",
         "When the organization connects no tool for the site, hand over the finished piece with hand_over.",
         "The person pastes or publishes it. Do not ask the person which tool they use.",
         "Suggest a tool for the site with suggest_connection.",

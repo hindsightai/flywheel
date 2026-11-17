@@ -1,7 +1,7 @@
 ---
 name: working-a-deliverable
 description: "How to create a work product when the plan or a finding calls for a new deliverable, work one step of it as a task, write the stage's result into its deliverable document, let a done task move it through its type's stages, send it back with a reason, add a step, say who outside the organization holds the work, and send it out."
-version: 13
+version: 14
 tags: [doctrine, deliverables]
 requires: [operating-principles]
 ---
@@ -22,7 +22,7 @@ A new work product starts in the first stage of its type. That stage opens a tas
 
 The stages do the work in their order. Create the work product when its work begins. Create it with what you know of its subject. Give the required fields, and a title that says what the subject is. Do not write the result before the earlier stages are done. Write the result in the stage that writes it. Each owner adds its part with `update_work_product` when its task reaches its stage.
 
-A task document is not the deliverable. Nobody outside the team sees a task document. The result goes in the work product's fields and in its deliverable document, as the reader receives it. The person approves what the work product holds.
+A task document is not the deliverable. Nobody outside the team sees a task document. The result goes in the work product's fields and in its deliverable document, as the reader receives it. When a rule holds the work product, the person approves what it holds.
 
 The work product holds only what the reader receives. A reader outside the team acts on every line of it. Notes for the team go in a comment or a document on the task. A note says what is still to check, who signed off, what changed between drafts, or what waits on whom.
 

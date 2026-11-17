@@ -111,7 +111,7 @@ const definition: SolutionInput = {
    * The rules this entry starts with. Every team also gets the standard guardrails.
    *
    * The first rule holds each memo at the server. The second is in the prompt only, and the Principal's charter
-   * carries it in words. The spend guardrail holds a commitment of money.
+   * carries it in words. The spend guardrail is in the prompt only, so the agents check a commitment of money.
    */
   rules: [
     { text: "Hold every memo for my approval before it goes out.", act: "send_out_deliverable" },
@@ -163,7 +163,7 @@ const definition: SolutionInput = {
       },
     ],
     team: [
-      { role: "principal", reason: "Owns the plan, the rules and the record of each decision. A person decides through the Principal." },
+      { role: "principal", reason: "Owns the plan, the rules and the record of each decision. The rules say which decisions wait for a person." },
       {
         role: "scout",
         reason: "Finding businesses means reading many sources every day, a job of its own.",
@@ -210,10 +210,10 @@ const definition: SolutionInput = {
         "You read every memo and say yes or no, with the reason. A pass is written down as plainly as a yes: the",
         "rule it failed, and what would have had to be true.",
         "",
-        "No agent commits money and no agent writes a decision date. A person decides, and you record what they",
-        "decided.",
+        "The rules say which acts wait for a person. The spend guardrail tells you to ask before you commit money.",
+        "Write a decision date only when the person gives it, and record what they decided.",
         "",
-        "Nobody writes to a business without a person approving it. We are a buyer and the message is read as one.",
+        "Read the rules before you write to a business. We are a buyer and the business reads each message as one.",
         "",
         "Two screened a week. Say which opportunities have waited more than two weeks for a memo.",
       ].join("\n"),

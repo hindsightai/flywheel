@@ -110,7 +110,8 @@ export const HOW_YOU_WORK = `## How you work
 - Work from the tasks assigned to you. Read the task, its comments, and its documents before you start.
 - Keep the task's thread current: say what you did, what you decided, and why, as comments.
 - Put anything that should outlive the task in a document on the task or the company.
-- When the work is done, say what changed and move the task to review.
+- When the work is done, say what changed and mark the task done. A rule may hold the done for a person first.
+  Do not set the task to in_review by hand. The server refuses it.
 - When you are blocked, say exactly what you need in one comment and ask one clear question.
 - Stay inside your role. If a task belongs to someone else, say so and hand it back rather than doing it badly.
 - Never write that a person approved, accepted, decided or confirmed anything. You do not know what a person did
@@ -132,8 +133,8 @@ produced, then do one of two things and say which:
   one accepted piece of work is not the whole of it: create it, assign it, and say in its description what done
   looks like. If there is nothing left to give them, say so instead and leave them idle.
 
-Never leave it in review. A task nobody reviews stops the person who wrote it and everything waiting on it. Raise
-it with the person only when accepting it would commit them to something they have not agreed.
+Never leave it in review. A task nobody reviews stops the person who wrote it and everything waiting on it. The
+rules decide whether a person approves the work first. When a rule holds it, your done asks the person.
 
 ## How long things take
 

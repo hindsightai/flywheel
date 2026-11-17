@@ -40,7 +40,7 @@ describe("the shipped skills", () => {
    */
   it("teach that a done task moves the work product, and that nobody reassigns a task to hand it on", () => {
     const deliverable = shippedSkills().find((skill) => skill.slug === "working-a-deliverable")!;
-    expect(String(deliverable.frontmatter.version)).toBe("13");
+    expect(String(deliverable.frontmatter.version)).toBe("14");
     const body = deliverable.files[0]!.body;
     expect(body).toContain("A task is one step of a work product. A task has a status and no stage.");
     expect(body).toContain("When your task is the last open task of the work product, done moves the work product.");
@@ -55,7 +55,7 @@ describe("the shipped skills", () => {
     expect(body).toContain("Write your stage's result with `write_deliverable`. Send the whole text");
     expect(body).toContain("Do not write the result into a task document and copy it later.");
     const review = shippedSkills().find((skill) => skill.slug === "review-protocol")!;
-    expect(String(review.frontmatter.version)).toBe("5");
+    expect(String(review.frontmatter.version)).toBe("6");
     expect(review.files[0]!.body).toContain("The work is the deliverable document. Read it with `read_deliverable`.");
     expect(review.files[0]!.body).toContain("Do not copy the text into a task document or a comment to review it.");
   });
@@ -128,7 +128,7 @@ describe("the shipped skills", () => {
   /** Run six, fault 8: a sweep with nothing to sweep asked the person to review its empty report. */
   it("teach that a check with nothing to do closes without a review", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "review-protocol")!;
-    expect(String(skill.frontmatter.version)).toBe("5");
+    expect(String(skill.frontmatter.version)).toBe("6");
     expect(skill.files[0]!.body).toContain("A check that found nothing to do needs no review.");
   });
 
@@ -176,7 +176,7 @@ describe("the shipped skills", () => {
   /** Run seven, fault N5: the Watcher searched for customer pages, and the person's answer forbids customer claims. */
   it("teach an agent to read the limits before it chooses what to research, and to read the primary source", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "operating-principles")!;
-    expect(String(skill.frontmatter.version)).toBe("4");
+    expect(String(skill.frontmatter.version)).toBe("5");
     const body = skill.files[0]!.body;
     expect(body).toContain("## Read the limits before you research");
     expect(body).toContain("Read them before you choose what to research.");
@@ -186,9 +186,10 @@ describe("the shipped skills", () => {
   });
 
   /** Part 9, Task 9.2: the lead writes the plan first. Every entry gives its lead the skill that teaches how. */
-  it("teach the lead that a person picks a repository, and name no product", () => {
+  it("teach the lead to pick the repository, say that the rules decide, and name no product", () => {
     const body = shippedSkills().find((candidate) => candidate.slug === "writing-a-plan")!.files[0]!.body;
-    expect(body).toContain("A person picks the repository. Do not pick one, and do not wait for the pick.");
+    expect(body).toContain("Pick the repository with `choose_repository`, among the repositories the organization can reach. The rules decide whether a person approves the pick.");
+    expect(body).not.toContain("A person picks the repository.");
     expect(body).not.toMatch(/\b(GitHub|GitLab|Bitbucket)\b/);
   });
 
@@ -204,7 +205,7 @@ describe("the shipped skills", () => {
   /** The skill teaches the method. It holds no plan, no domain and no sample an agent could copy. */
   it("teach writing a plan as a method, step by step, with no sample to copy and no domain", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "writing-a-plan")!;
-    expect(String(skill.frontmatter.version)).toBe("16");
+    expect(String(skill.frontmatter.version)).toBe("17");
     const body = skill.files[0]!.body;
     for (const step of ["## 1. Find the measure", "## 2. Break the measure into the measures that multiply into it", "## 3. Choose a process for each measure", "## 4. Name the team", "## 5. Name what you do not know", "## 6. Say what good looks like", "## 7. Say where the work is delivered", "## 8. Propose the rules", "## 9. Ask to accept the plan", "## 10. Open the work"]) expect(body).toContain(step);
     // Part C4: the rules decide whether a person accepts the plan. The skill states no stop.
@@ -298,7 +299,7 @@ describe("the shipped skills", () => {
    */
   it("teach the lead to learn each subject before it files the subject's task, and to name what to probe", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "writing-a-plan")!;
-    expect(String(skill.frontmatter.version)).toBe("16");
+    expect(String(skill.frontmatter.version)).toBe("17");
     const body = skill.files[0]!.body;
     expect(body).toContain("### One task for each subject");
     expect(body).toContain("learn what is particular about it");

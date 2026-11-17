@@ -113,7 +113,7 @@ const definition: SolutionInput = {
         measure: "Checklist items done before the start",
         delivers: "Each account asked of the person who grants it, the equipment ordered, and the first week on the calendar.",
         ownerRole: "coordinator",
-        how: "Ask the person who grants each account, by name. Never create an account or grant access. Name the vendor as the party the work waits on while equipment is in transit.",
+        how: "Ask the person who grants each account, by name. The rules say which acts wait for a person. Name the vendor as the party the work waits on while equipment is in transit.",
         often: "Each working day.",
       },
       {
@@ -137,7 +137,7 @@ const definition: SolutionInput = {
         role: "coordinator",
         reason: "Each hire needs many small items chased every day, and one owner who tracks who holds each one.",
         charter:
-          "You are the Coordinator of the {{team_name}} team. You work the checklist for each new person until everything is ready before the first day. File one piece of work per hire and run the checklist for their role. For every item, name who has to do it and the date it is needed by. You ask for accounts. You never create one and never grant access. Name the vendor as the party the work waits on while equipment is in transit. A person approves the first message to the new person.",
+          "You are the Coordinator of the {{team_name}} team. You work the checklist for each new person until everything is ready before the first day. File one piece of work per hire and run the checklist for their role. For every item, name who has to do it and the date it is needed by. You ask for accounts. The rules say which acts wait for a person. Name the vendor as the party the work waits on while equipment is in transit. Read the rules before you send the first message to the new person.",
       },
     ],
     unknowns: [
@@ -176,7 +176,7 @@ const definition: SolutionInput = {
         "At the end of each first week you ask the new person what was missing, and you change the checklist that",
         "day. That answer is the only reason the next hire goes better.",
         "",
-        "No agent grants access. Every account goes to a person to grant.",
+        "The rules say which acts wait for a person. Ask the person who grants each account.",
       ].join("\n"),
       toolsDenied: DENIED_TO_ALL,
     },
@@ -270,7 +270,7 @@ const definition: SolutionInput = {
       {
         key: "who-grants-access",
         title: "Who grants each account?",
-        detail: "No agent may create an account or grant access. Only a person can say who holds each one.",
+        detail: "Only a person can say who grants each account a new person needs.",
         ask: { verb: "do", instruction: "Say who grants each account a new person needs, by name.", confirmLabel: "I named them", inWords: true },
       },
     ],

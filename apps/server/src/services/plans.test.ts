@@ -184,8 +184,8 @@ describe("the lead writes the plan first", () => {
     expect(planTask!.description).toContain("Where sellers read (kind team-chat): Publish the card where the people who sell will see it.");
   });
 
-  it("says that a person picks a repository, only for a home that accepts one", async () => {
-    const sentence = "A person picks the repository. Do not pick one, and do not wait for the pick.";
+  it("tells the lead to pick a repository, only for a home that accepts one", async () => {
+    const sentence = "Pick the repository with choose_repository. The rules decide whether a person approves the pick. Do not wait for the pick.";
     const description = async (key: string, name: string, variables: Record<string, string>) => {
       const made = await ctx.services.solutions.instantiate(companyId, key, { name, variables, harness: { kind: "fake", model: null } }, { kind: "user", id: ctx.operator.id });
       await settleSetup(ctx, companyId, made.businessFunctionId);

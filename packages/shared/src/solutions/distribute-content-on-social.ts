@@ -190,7 +190,7 @@ const definition: SolutionInput = {
         "Check each claim against the piece, and open the link.",
         "Score the version with the writing-a-channel-version skill.",
         "Send back a version that says something the piece does not say.",
-        "After the person approves the version, sign in to the account in the hosted browser.",
+        "When the version may go out, sign in to the account in the hosted browser.",
         "Post the approved text word for word at its slot. Put the link of the post in the post record.",
         "",
         "You hold the cadence: one post a day. Stop starting versions while three finished ones wait.",

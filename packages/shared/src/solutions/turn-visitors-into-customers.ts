@@ -196,7 +196,7 @@ const definition: SolutionInput = {
         "learned in the test record, including the tests that changed nothing, because a test that changed nothing",
         "is the cheapest thing this function can tell you.",
         "",
-        "A person decides what stays on the site. You say which arm won and what you recommend.",
+        "You say which arm won and what you recommend. The rules say whether a person decides what stays on the site.",
       ].join("\n"),
       toolsDenied: DENIED_TO_ALL,
     },

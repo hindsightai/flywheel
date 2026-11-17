@@ -68,7 +68,7 @@ const definition: SolutionInput = {
     { key: "received", name: "Received", ownerRole: "clerk", description: "The invoice is read: the vendor, the number, the amount and the dates.", next: ["matched"] },
     { key: "matched", name: "Matched", ownerRole: "clerk", description: "Matched to what was ordered and what arrived, or the difference is named.", next: ["approved", "queried"] },
     { key: "queried", name: "Queried", ownerRole: "controller", description: "We asked the vendor about a difference. The work waits on them.", next: ["matched"] },
-    { key: "approved", name: "Approved", ownerRole: "controller", description: "A person approved it, inside the limit they hold.", next: ["scheduled"] },
+    { key: "approved", name: "Approved", ownerRole: "controller", description: "The invoice is approved for payment, inside the limits the person named.", next: ["scheduled"] },
     { key: "scheduled", name: "Scheduled", ownerRole: "clerk", description: "In the payment run for the day the terms name.", next: ["paid"] },
     { key: "paid", name: "Paid", ownerRole: "clerk", description: "The bank or the accounting system says the money left.", next: [] },
   ],
@@ -95,8 +95,8 @@ const definition: SolutionInput = {
   /**
    * The rules this entry starts with. Every team also gets the standard guardrails.
    *
-   * The function sends out no deliverable, so each rule is in the prompt only. The spend guardrail holds a
-   * scheduled payment.
+   * The function sends out no deliverable, so each rule is in the prompt only. The spend guardrail is in the prompt
+   * only too, so the agents check a scheduled payment.
    */
   rules: [
     { text: "Ask me before you make any change in the accounting system." },
@@ -149,7 +149,7 @@ const definition: SolutionInput = {
       },
     ],
     team: [
-      { role: "controller", reason: "Owns the plan, the differences and the approvals. A person approves each payment through the Controller." },
+      { role: "controller", reason: "Owns the plan, the differences and the approvals. The rules say which payments wait for a person." },
       {
         role: "clerk",
         reason: "Reading and matching hundreds of invoices is repeated work that needs care with each figure.",
@@ -187,8 +187,8 @@ const definition: SolutionInput = {
         "You read every match the Clerk made. An invoice that does not match what was ordered or what arrived is",
         "queried with the vendor, and you name the difference in money. Give the figure.",
         "",
-        "No agent approves an invoice. Every approval goes to a person, with the match, the difference if there is",
-        "one, and what you recommend. The person's answers in \"What the person told the team\" name the limits.",
+        "The rules say which acts wait for a person. When an approval waits for a person, send the match, the",
+        "difference if there is one, and what you recommend. The person's answers in \"What the person told the team\" name the limits.",
         "",
         "We approve inside three days of receiving an invoice. Say which invoices are close to that limit.",
         "",

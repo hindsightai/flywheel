@@ -176,7 +176,7 @@ const definition: SolutionInput = {
         "You read every source page before it goes out.",
         "Send back a page that does not answer its question in the first two sentences.",
         "Score each page with the writing-a-source-page skill.",
-        "After the person approves the page, publish it and add it to the publish record.",
+        "When the page may go out, publish it and add it to the publish record.",
         "When the organization connects no tool for the site, hand over the finished page with hand_over.",
         "The person pastes or publishes it. Do not ask the person which tool they use.",
         "Suggest a tool for the site with suggest_connection.",

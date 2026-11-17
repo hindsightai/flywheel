@@ -1,7 +1,7 @@
 ---
 name: running-an-experiment
 description: "How to design a test with two arms and one number, how long to run it, and when a result is a result."
-version: 1
+version: 2
 tags: [solution, experiment]
 ---
 
@@ -49,7 +49,7 @@ A test that could not be read, because the window was too short or the arms reco
 
 ## Who decides
 
-You say which arm won, how strongly, and what you recommend. A person decides what stays on the site.
+You say which arm won, how strongly, and what you recommend. The rules say whether a person decides what stays on the site.
 
 ## The record
 

@@ -1,7 +1,7 @@
 ---
 name: changing-a-repository
 description: "How to change a repository through a clone: read its rules, run its checks with care, commit, open a pull request, wait for GitHub, and answer the review."
-version: 1
+version: 2
 tags: [doctrine, code]
 requires: [operating-principles]
 ---
@@ -30,7 +30,7 @@ Commit in the clone. Then call `open_pull_request`. The server pushes your commi
 
 A plain `git push` fails on purpose. You hold no credential, and you need none. Do not look for one.
 
-Give `previewPath` when a person must look at a page. It is the path of that one page on the site. It starts with one slash and it is not an address. A person opens that page to approve your work, so name the page that shows the change.
+Give `previewPath` when a person must look at a page. It is the path of that one page on the site. It starts with one slash and it is not an address. When a rule holds the preview, a person opens that page to approve your work. So name the page that shows the change.
 
 The title and the body are for the person who reviews the change. Say what changed, why, and which checks you ran.
 
@@ -48,9 +48,9 @@ A woken run that finds nothing to do can end with no change. The task goes on wa
 
 ## Asking for the approval
 
-Do not call `request_review` on this work. The server refuses it, because only your done asks for the approval on the preview.
+Do not call `request_review` on this work. The server refuses it, because your done is what moves the work on from the preview.
 
-The server can say that the preview is ready, or that the repository records no preview. Then mark your task done. That sends the request to the person. It does not finish your work. The server refuses the done while the preview builds. It also refuses the done when your clone holds a commit that the pull request does not hold. The refusal says what to do.
+The server can say that the preview is ready, or that the repository records no preview. Then mark your task done. When a rule holds the preview, the done sends the request to the person. With no such rule, the done moves the work product on. The done does not finish your work. The server refuses the done while the preview builds. It also refuses the done when your clone holds a commit that the pull request does not hold. The refusal says what to do.
 
 A person can ask for a change. The same task comes back to you, with the same clone and the same pull request. Make the change, commit and call `open_pull_request`. Wait for the new preview, and mark the task done again.
 

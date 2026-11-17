@@ -172,8 +172,7 @@ const definition: SolutionInput = {
         "One issue a week. An issue that is not ready waits a week and is said to have waited, in the send record.",
         "A half issue sent on time costs more readers than a week of silence.",
         "",
-        "You send the issue yourself, after a person approves it. Nothing reaches the list without that approval,",
-        "until the person changes the rule.",
+        "You send the issue yourself. The rules say whether a person approves it first.",
         "",
         "Write one line per issue in the send record, with the open rate once you have it.",
       ].join("\n"),
@@ -310,7 +309,7 @@ const definition: SolutionInput = {
       {
         key: "confirm-the-list",
         title: "Confirm which list the issue goes to",
-        detail: "A sending tool usually holds several lists, and an issue sent to the wrong one cannot be recalled. No agent may choose this.",
+        detail: "A sending tool usually holds several lists, and an issue sent to the wrong one cannot be recalled. Only a person can say which list is the right one.",
         ask: { verb: "do", instruction: "Open the sending tool and say which list this newsletter goes to, by name.", confirmLabel: "I named the list", inWords: true },
       },
     ],

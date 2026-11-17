@@ -752,7 +752,7 @@ describe("the review findings on the push", () => {
     ctx.fakeGithub.pulls[0]!.state = "closed";
     const res = await open();
     expect(res.status).toBe(409);
-    expect(await message(res)).toContain("A person closed");
+    expect(await message(res)).toContain("This pull request is closed.");
     expect(ctx.fakeGithub.pulls).toHaveLength(1);
     expect(ctx.fakeGithub.minted).toHaveLength(1);
   });

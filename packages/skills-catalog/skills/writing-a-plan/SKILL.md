@@ -1,7 +1,7 @@
 ---
 name: writing-a-plan
 description: "How a team lead writes the plan of its business function: the measure, the measures that multiply into it, a process for each, the team, what is not known, what good looks like and where the work is delivered. Then the rules, the acceptance of the plan, the hires and the first tasks."
-version: 16
+version: 17
 tags: [doctrine, plan, rules]
 requires: [operating-principles]
 ---
@@ -109,7 +109,7 @@ Each work product goes to a place where people read it. Name that place for each
 4. Name one home for each work product. Give the reason in one sentence.
 5. When the organization connects no tool of a kind, do not ask the person which tool they use. Name that home "handed over". The team hands over each finished piece with `hand_over`, as a document the person can paste or publish.
 6. For each home that is handed over, call `suggest_connection` with its kind. Say what the tool would change. Then go on without it.
-7. A home can be a repository, when your plan task lists the kind `code` for it. A person picks the repository. Do not pick one, and do not wait for the pick. Until the person picks it, treat that home as any other.
+7. A home can be a repository, when your plan task lists the kind `code` for it. Pick the repository with `choose_repository`, among the repositories the organization can reach. The rules decide whether a person approves the pick. Do not wait for the pick. Until the function delivers to the repository, treat that home as any other.
 
 Do not wait for a home to connect. File the first task of each process that needs no other result when the plan is accepted. When a tool of the kind connects later, deliver there from the next piece on.
 

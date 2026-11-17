@@ -74,7 +74,7 @@ const definition: SolutionInput = {
   steps: [
     { key: "closed", name: "Closed", ownerRole: "crm-watcher", description: "The CRM says the deal is won. Nothing has been billed.", next: ["details-gathered"] },
     { key: "details-gathered", name: "Details gathered", ownerRole: "collector", description: "The purchase order number, the accounts payable contact and the portal, if there is one.", next: ["invoice-drafted"] },
-    { key: "invoice-drafted", name: "Invoice drafted", ownerRole: "collector", description: "The invoice is written and waits for a person to send it.", next: ["submitted"] },
+    { key: "invoice-drafted", name: "Invoice drafted", ownerRole: "collector", description: "The invoice is written and waits to be sent.", next: ["submitted"] },
     { key: "submitted", name: "Submitted", ownerRole: "collector", description: "The customer has it. The customer's accounts payable team now holds the work.", next: ["chasing"] },
     { key: "chasing", name: "Chasing", ownerRole: "collector", description: "Past the due date. One chase on the days the collection policy names.", next: ["paid"] },
     { key: "paid", name: "Paid", ownerRole: "collector", description: "The bank says the money arrived.", next: [] },
@@ -128,7 +128,7 @@ const definition: SolutionInput = {
       },
       {
         measure: "Deals invoiced",
-        delivers: "A correct invoice, sent the way the customer takes invoices, after the person approves it.",
+        delivers: "A correct invoice, sent the way the customer takes invoices.",
         ownerRole: "collector",
         how: "Gather the purchase order number, the accounts payable contact and the portal from the customer's own records. Draft the invoice on our terms. Submit it the way that customer takes invoices.",
         often: "Each business day, for every deal with no invoice.",
@@ -187,8 +187,7 @@ const definition: SolutionInput = {
         "Say who holds each deal. Name the party whenever you hand the work to somebody outside this company, and",
         "the queue shows how long they have had it. Block a deal only for something this company has not done.",
         "",
-        "You send nothing to a customer without a person approving it. That holds for the invoice and for every",
-        "chase email, until the person changes the rule.",
+        "The rules say which acts wait for a person. Read them before you send an invoice or a chase email.",
         "",
         "Never write a payment date yourself. `paid-on` comes from the bank. Two of the three numbers this function",
         "reports are worthless if you guess it.",

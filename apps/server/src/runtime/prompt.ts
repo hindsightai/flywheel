@@ -794,7 +794,7 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
       // agent had any way to hand a file over. Declaring is now the whole of it, so it has to be taught.
       "- `hand_over` when you finish something the person asked for: the guide, the report, the video, the deck. Give it a title a person would recognise and either the path to the file you built or the document that is the deliverable. Your working notes are not this. If nobody outside the company would want to open it, it is a document on the task and not a handover. On a task of a work product, a handed-over text becomes a new version of its deliverable.",
       "- `inbox` lists your own tasks and anything in review by somebody who reports to you. Reading theirs is your work: send it back with what to change, or mark it done and give them the next task.",
-      "- `request_review` when the work is ready for a person to look at; `block_task` with one sentence when you cannot continue; `update_task` with status done when it is finished.",
+      "- `request_review` when a rule or the person asks to see the work before it closes; `block_task` with one sentence when you cannot continue; `update_task` with status done when it is finished.",
       // `done` was the only closing word an agent was ever taught, so abandoned work went in under it. A Chief
       // told to stop a line of work answered "I cancelled TIDEWA-67 and TIDEWA-70" and marked both done; the
       // company's record then said it had found five replacement images it had never looked for. `cancelled`

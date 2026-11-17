@@ -59,7 +59,7 @@ const definition: SolutionInput = {
   behavesLike: "case",
   steps: [
     { key: "found", name: "Found", ownerRole: "researcher", description: "The organization, the contact and the reason this one is worth writing to.", next: ["written-to"] },
-    { key: "written-to", name: "Written to", ownerRole: "representative", description: "The first message has gone, with a person's approval.", next: ["replied"] },
+    { key: "written-to", name: "Written to", ownerRole: "representative", description: "The first message has gone.", next: ["replied"] },
     { key: "replied", name: "Replied", ownerRole: "representative", description: "They answered. The work now waits on them between our replies.", next: ["qualified", "dropped"] },
     { key: "qualified", name: "Qualified", ownerRole: "representative", description: "They match who we sell to, and they want the meeting.", next: ["booked"] },
     { key: "booked", name: "Booked", ownerRole: "representative", description: "The meeting is on a calendar, with the time confirmed.", next: [] },
@@ -118,7 +118,7 @@ const definition: SolutionInput = {
         measure: "Leads that reply",
         delivers: "A first message to each lead, about the reason the Researcher found.",
         ownerRole: "representative",
-        how: "Write to one person at a time, about that organization's reason. A message that reads the same to any organization gets no reply. A person approves each message before it goes.",
+        how: "Write to one person at a time, about that organization's reason. A message that reads the same to any organization gets no reply. The rules say which acts wait for a person.",
         often: "Each working day.",
       },
       {
@@ -173,8 +173,7 @@ const definition: SolutionInput = {
         "Researcher gave for that organization. A message that would read the same to any organization is a message that",
         "gets no reply.",
         "",
-        "You send nothing to a person outside this organization without a person here approving it. That holds for the",
-        "first message and for every chase, until the person changes the rule.",
+        "The rules say which acts wait for a person. Read them before you send the first message or a chase.",
         "",
         "Say who holds each lead. Name the party whenever the work waits on somebody outside this organization, and the",
         "queue shows how long they have had it. Block a lead only for something this organization has not done.",

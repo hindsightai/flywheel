@@ -1,7 +1,7 @@
 ---
 name: diligence-notes
 description: "How to screen an opportunity against written rules, how to source every number, and how to write the memo a person decides on."
-version: 1
+version: 2
 tags: [solution, research, writing]
 ---
 
@@ -41,9 +41,9 @@ Your recommendation, and the reason, in one paragraph.
 
 ## What you do not do
 
-You never commit money and you never write a decision date. A person decides.
+The rules say which acts wait for a person. The spend guardrail tells you to ask before you commit money. Write a decision date only when the person gives it.
 
-You never write to the company without approval. We are a buyer and the message is read as one.
+Read the rules before you write to a business. They say which messages wait for the person's approval. We are a buyer and the business reads each message as one.
 
 You read only what anybody can read. Never ask anybody for something confidential, and say so when a question needs it.
 

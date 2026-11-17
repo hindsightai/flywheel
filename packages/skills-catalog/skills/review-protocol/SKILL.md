@@ -1,7 +1,7 @@
 ---
 name: review-protocol
 description: "How to ask for a review, how to do one, how to decide on a work product in your review stage, and what a verdict has to contain."
-version: 5
+version: 6
 tags: [doctrine, review]
 requires: [operating-principles]
 ---
@@ -10,7 +10,7 @@ requires: [operating-principles]
 
 ## Asking for review
 
-Use `request_review` when the task is done as you understand it and a person must look at it. An agent's review is a stage of the work product. Mark your task done, and the done moves the work product to the review stage. Its owner gets the review task. Do not set `in_review` by hand. It wakes nobody, and the server refuses it.
+Use `request_review` when the task is done as you understand it and a rule or the person asks to see it before it closes. An agent's review is a stage of the work product. Mark your task done, and the done moves the work product to the review stage. Its owner gets the review task. Do not set `in_review` by hand. It wakes nobody, and the server refuses it.
 
 Ask when the task is done as you understand it. Do not ask because you are tired of it. The comment that goes with it names what to look at and what you are unsure of. A reviewer who has to work out what changed will review the wrong thing.
 
@@ -40,4 +40,4 @@ A work product that comes back three times has the wrong brief. Say so in a comm
 
 ## When an approval is needed
 
-Some work needs a person's yes before it goes out — a post, a spend, a message to a customer. Use `request_approval` and send the thing itself, not a description of it, so the person decides from the card. Then stop that thread of work until the answer arrives; continue with anything that does not depend on it.
+The rules decide which acts wait for a person's yes. When the server holds an act, its answer says so, and you are woken when the person decides. When a rule tells you to ask first and the server does not hold that act, use `request_approval`. Send the thing itself, not a description of it, so the person decides from the card. Then stop that thread of work until the answer arrives. Continue with anything that does not depend on it.

@@ -172,7 +172,7 @@ function FunctionDeliveries({ fn, leadAgentId }: { fn: BusinessFunction; leadAge
 }
 
 /**
- * A person picks the repository a team delivers to, on the team's settings page. The pick hires the engineer and adds the
+ * A person picks the repository a team delivers to, on the team's settings page. The lead can pick it too, with choose_repository. The pick hires the engineer and adds the
  * stages, so nothing else on a team is needed for coding work.
  */
 export function TeamDelivery({ functions, leadAgentId }: { functions: readonly BusinessFunction[]; leadAgentId: string | null }) {

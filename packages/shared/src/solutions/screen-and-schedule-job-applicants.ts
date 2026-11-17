@@ -116,7 +116,7 @@ const definition: SolutionInput = {
       },
       {
         measure: "Applicants who meet the bar",
-        delivers: "A decision on each screened applicant: move on, or a decline the person approves.",
+        delivers: "A decision on each screened applicant: move on, or a decline.",
         ownerRole: "recruiter",
         how: "Read each screening against the bar. Send each decline to the person with the screening and a recommendation. Rewrite a bar point that was read wrongly twice.",
         often: "Each working day. The bar review once a week.",
@@ -130,7 +130,7 @@ const definition: SolutionInput = {
       },
     ],
     team: [
-      { role: "recruiter", reason: "Owns the plan, the bar and every decision. A person approves each decline through the Recruiter." },
+      { role: "recruiter", reason: "Owns the plan, the bar and every decision. The rules say which decisions wait for a person." },
       {
         role: "screener",
         reason: "Screening hundreds of applications against one written bar is repeated work that needs one steady reader.",
@@ -141,7 +141,7 @@ const definition: SolutionInput = {
         role: "coordinator",
         reason: "Scheduling waits on the applicant and the panel, and needs one owner who reads the calendar.",
         charter:
-          "You are the Coordinator of the {{team_name}} team. You get each passed applicant on the panel's calendar. Read the panel's calendar and offer three times the panel can hold. A time the panel cannot keep costs the applicant more than a slower offer. When the applicant picks, book it. Tell them who they will meet, how long it takes and what to bring. A person approves the first message to each applicant. Name the applicant as the party the work waits on while they choose.",
+          "You are the Coordinator of the {{team_name}} team. You get each passed applicant on the panel's calendar. Read the panel's calendar and offer three times the panel can hold. A time the panel cannot keep costs the applicant more than a slower offer. When the applicant picks, book it. Tell them who they will meet, how long it takes and what to bring. Read the rules before you send the first message to each applicant. Name the applicant as the party the work waits on while they choose.",
       },
     ],
     unknowns: [
@@ -176,8 +176,8 @@ const definition: SolutionInput = {
         "",
         "We answer an application inside two days. Say which applications are close to that limit.",
         "",
-        "No agent tells an applicant no. Every decline goes to a person with the screening against the bar and",
-        "what you recommend. A person's name and their work are on the other side of that message.",
+        "The rules say which acts wait for a person. When a decline waits for a person, send the screening against",
+        "the bar and what you recommend. A person's name and their work are on the other side of that message.",
         "",
         "Read the screenings for the same kind of mistake twice a week. A bar that keeps being read wrongly is a",
         "bar that is written wrongly, and you fix the bar.",
