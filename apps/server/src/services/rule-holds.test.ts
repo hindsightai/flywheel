@@ -312,6 +312,17 @@ describe("the offer to hold a sample", () => {
     expect(waiting).toEqual([expect.objectContaining({ id: rule.id, cleanInARow: 2, offers: [SAMPLE, STOP] })]);
   });
 
+  /** A function that sets no count takes the organization's count. */
+  it("offers after the count the organization sets on a function that sets no count", async () => {
+    const { functionId } = await theChannel();
+    await ctx.db.update(companies).set({ pacing: { cleanApprovalsBeforeOffer: 3 } }).where(eq(companies.id, companyId));
+    const rule = await writeHold(functionId);
+    for (let i = 0; i < 2; i += 1) await ctx.services.ruleHolds.recordDecisionWithin(ctx.db, companyId, rule.id, "clean");
+    expect(await currentRule(functionId)).toMatchObject({ cleanInARow: 2, offers: [] });
+    await ctx.services.ruleHolds.recordDecisionWithin(ctx.db, companyId, rule.id, "clean");
+    expect(await currentRule(functionId)).toMatchObject({ cleanInARow: 3, offers: [SAMPLE, STOP] });
+  });
+
   /** A rule for every team has no function. The organization's settings give its count. */
   it("offers after the count the organization sets on a rule with no function", async () => {
     await ctx.db.update(companies).set({ pacing: { cleanApprovalsBeforeOffer: 3 } }).where(eq(companies.id, companyId));

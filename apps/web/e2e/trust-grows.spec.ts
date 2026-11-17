@@ -136,19 +136,19 @@ test.describe.serial("trust grows: a person approves the same act until the rule
     expect.soft([204, 404]).toContain((await request.delete(`${apiUrl}/api/v1/companies/${companyId}?deleteBank=true`)).status());
   });
 
-  test("a held tool call: after 5 clean approvals, the person allows the tool from Waiting on you, and the next call runs", async ({ page, request }) => {
+  test("a held tool call: after the default count of clean approvals, the person allows the tool from Waiting on you, and the next call runs", async ({ page, request }) => {
     await json(request.post(`${apiUrl}/api/v1/companies/${companyId}/tasks`, { data: { title: "Count the rows of the sheet", assignee: { kind: "agent", id: writer.id } } }));
     runId = await liveRunId(request, companyId, writer.id);
     const ctx = { token: writer.apiKey.token, runId };
 
-    // The person approves 4 calls with no change.
+    // The person approves one call fewer than the count, with no change.
     for (let i = 1; i < CLEAN_BEFORE_THE_OFFER; i += 1) {
       expect((await runCode(request, ctx, `print("rows", ${i})`)).status).toBe("awaiting_approval");
       await approve(request, companyId, (await onlyRequest(request, companyId)).id);
     }
 
-    // The fifth: the card counts nothing yet, and the person approves it once.
-    expect((await runCode(request, ctx, 'print("rows", 5)')).status).toBe("awaiting_approval");
+    // The last call of the count: the card counts nothing yet, and the person approves it once.
+    expect((await runCode(request, ctx, `print("rows", ${CLEAN_BEFORE_THE_OFFER})`)).status).toBe("awaiting_approval");
     await page.goto(`/c/${company.slug}/waiting`);
     await page.getByTestId("waiting-card").getByRole("link", { name: "Writer wants to run code in Sandbox" }).click();
     const card = page.getByRole("article").filter({ has: page.getByRole("button", { name: "Decline" }) });
@@ -176,7 +176,7 @@ test.describe.serial("trust grows: a person approves the same act until the rule
     await expect(offer.getByRole("button", { name: "Stop asking for this" })).toBeVisible();
 
     // The next call of the same tool runs, and no request waits.
-    expect((await runCode(request, ctx, 'print("rows", 6)')).status).toBe("ok");
+    expect((await runCode(request, ctx, `print("rows", ${CLEAN_BEFORE_THE_OFFER + 1})`)).status).toBe("ok");
     const queue = await json<WaitingQueue>(request.get(`${apiUrl}/api/v1/companies/${companyId}/waiting`));
     expect(queue.groups.flatMap((group) => group.questions)).toEqual([]);
 
@@ -187,17 +187,17 @@ test.describe.serial("trust grows: a person approves the same act until the rule
     await shot(page, "rules-after-allow");
   });
 
-  test("a held hire: after 5 clean approvals, the person stops asking on the card of the sixth, and the next hire starts at once", async ({ page, request }) => {
-    // The person approves 5 hires with no change.
+  test("a held hire: after the default count of clean approvals, the person stops asking on the card of the next hire, and the hire after it starts at once", async ({ page, request }) => {
+    // The person approves as many hires as the count, with no change.
     for (let i = 1; i <= CLEAN_BEFORE_THE_OFFER; i += 1) {
       const held = await hire(request, lead.apiKey.token, `Helper ${i}`);
       expect(held.agent.status).toBe("pending_approval");
       await approve(request, companyId, held.request!.id);
     }
 
-    // The sixth hire waits, and its card shows the offer.
-    const sixth = await hire(request, lead.apiKey.token, "Helper 6");
-    expect(sixth.agent.status).toBe("pending_approval");
+    // The next hire waits, and its card shows the offer.
+    const heldHire = await hire(request, lead.apiKey.token, `Helper ${CLEAN_BEFORE_THE_OFFER + 1}`);
+    expect(heldHire.agent.status).toBe("pending_approval");
     const asked = await onlyRequest(request, companyId);
     await page.goto(`/c/${company.slug}/tasks/${asked.taskIdentifier}`);
     const card = page.getByRole("article").filter({ has: page.getByRole("button", { name: "Decline" }) });
@@ -213,11 +213,11 @@ test.describe.serial("trust grows: a person approves the same act until the rule
     await ask.getByRole("button", { name: "Stop asking" }).click();
     await expect(page.getByText("From now on, the team does this without asking you.")).toBeVisible();
 
-    // The sixth hire went ahead, and the seventh starts with no request.
-    await expect.poll(async () => (await json<{ status: string }>(request.get(`${apiUrl}/api/v1/companies/${companyId}/agents/${sixth.agent.id}`))).status).toBe("active");
-    const seventh = await hire(request, lead.apiKey.token, "Helper 7");
-    expect(seventh.agent.status).toBe("active");
-    expect(seventh.request).toBeNull();
+    // That hire went ahead, and the hire after it starts with no request.
+    await expect.poll(async () => (await json<{ status: string }>(request.get(`${apiUrl}/api/v1/companies/${companyId}/agents/${heldHire.agent.id}`))).status).toBe("active");
+    const nextHire = await hire(request, lead.apiKey.token, `Helper ${CLEAN_BEFORE_THE_OFFER + 2}`);
+    expect(nextHire.agent.status).toBe("active");
+    expect(nextHire.request).toBeNull();
     const queue = await json<WaitingQueue>(request.get(`${apiUrl}/api/v1/companies/${companyId}/waiting`));
     expect(queue.groups.flatMap((group) => group.questions)).toEqual([]);
   });
