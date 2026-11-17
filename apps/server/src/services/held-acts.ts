@@ -46,6 +46,12 @@ export type HeldActEffect = Extract<RequestEffect, { kind: "cancel_task" | "chan
 /** Part C5b: what a creation makes. It is the `create` field of a `create_function` effect. */
 type Creation = Extract<RequestEffect, { kind: "create_function" }>["create"];
 
+/**
+ * The 409 of a yes whose request changed after the read before the deciding transaction. The act needs that read, and
+ * it must not wait on GitHub or a harness under the locks of the deciding transaction.
+ */
+export const REQUEST_CHANGED = "The request changed. Open it again.";
+
 /** Work that runs after the deciding transaction commits, because it reaches Hindsight. */
 export type AfterCommit = () => Promise<void>;
 
@@ -273,9 +279,11 @@ export function createHeldActService(deps: HeldActServiceDeps) {
    * agent reads, and the work after the commit.
    */
   async function createWithin(tx: Executor, companyId: string, create: Creation, actor: Actor, ready?: PreparedPick): Promise<{ message: string; after: AfterCommit | null }> {
-    // The caller probes the harness before its transaction opens, and passes `ready`. A caller with none probes here.
+    // The caller probes the harness before its transaction opens, and passes `ready`. A probe under the locks would hold
+    // them while the harness answers, so a caller with none is refused.
     const pick = create.what === "install" ? SolutionInstantiate.parse(create.pick) : null;
-    const prepared = pick ? (ready ?? (await solutionsOrThrow().prepareInstall(pick))) : null;
+    if (pick && !ready) throw new ConflictError(REQUEST_CHANGED, { code: "request_changed" });
+    const prepared = pick ? ready! : null;
     if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
     switch (create.what) {
       case "team": {
@@ -582,8 +590,10 @@ export function createHeldActService(deps: HeldActServiceDeps) {
         }
         case "choose_repository": {
           // `prepareHeld` read GitHub before this transaction. A repository the App no longer reaches is a failed read,
-          // and the request keeps GitHub's words as its error. A caller with no read reads GitHub here.
-          const reached = prepared?.kind === "choose_repository" ? prepared.reached : await reachAgain(companyId, effect);
+          // and the request keeps GitHub's words as its error. A read under the locks would hold them while GitHub
+          // answers, so a caller with no read is refused.
+          if (prepared?.kind !== "choose_repository") throw new ConflictError(REQUEST_CHANGED, { code: "request_changed" });
+          const reached = prepared.reached;
           await deps.codeDelivery.deliverWithin(tx, companyId, effect.businessFunctionId, reached, by);
           return null;
         }

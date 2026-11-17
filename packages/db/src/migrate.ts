@@ -35,6 +35,9 @@ export function batchEnds(migrations: readonly Pick<MigrationMeta, "sql">[]): nu
 export async function migrate(db: Database, options: MigrateOptions = {}): Promise<void> {
   const config = { migrationsFolder: options.dir ?? MIGRATIONS_DIR };
   const migrations = readMigrationFiles(config);
+  // The drizzle migrator runs every file in one transaction, and a batch needs its own. So this reads the private
+  // `dialect` and `session` of drizzle-orm ^0.45.4, as package.json pins it. An upgrade can rename them. The migrate
+  // tests run every batch, so they fail when the cast breaks.
   const internal = db as unknown as { dialect: PgDialect; session: PgSession };
   for (const end of batchEnds(migrations)) await internal.dialect.migrate(migrations.slice(0, end), internal.session, config);
 }

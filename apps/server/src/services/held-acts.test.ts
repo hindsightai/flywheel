@@ -452,3 +452,13 @@ describe("create_function", () => {
     expect((await functionsOf()).some((row) => row.slug === "docs")).toBe(false);
   });
 });
+
+/** A yes whose effect changed while the person decided reads nothing under the locks of the deciding transaction. */
+describe("a yes with no read before the deciding transaction", () => {
+  it("refuses a pick of a repository and an install with 409, and reads neither GitHub nor the harness", async () => {
+    const pick = { kind: "choose_repository" as const, businessFunctionId: functionId, deliveryKey: "site", endpointId: newId(), owner: "example", name: "site", agentId: lead.id, reason: "The site lives there." };
+    await expect(ctx.db.transaction((tx) => ctx.services.heldActs.applyHeldWithin(tx, companyId, pick, person(), null))).rejects.toMatchObject({ status: 409, message: "The request changed. Open it again." });
+    const install = { kind: "create_function" as const, agentId: lead.id, reason: "A second site.", target: "install:x:default", create: { what: "install" as const, solutionKey: "publish-long-form-content", pick: {} } };
+    await expect(ctx.db.transaction((tx) => ctx.services.heldActs.applyHeldWithin(tx, companyId, install, person(), null))).rejects.toMatchObject({ status: 409, message: "The request changed. Open it again." });
+  });
+});

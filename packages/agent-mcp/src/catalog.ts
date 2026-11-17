@@ -187,7 +187,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "retire_agent",
     title: "Retire an agent",
     description:
-      "Retire an agent of your function whose work the plan no longer needs. Only the lead of the agent's function may do this, and never the lead of a team or a function. Hand its open tasks and routines to another agent first: the refusal names each one. Give agentId and the reason in one sentence. A retired agent takes no more work and gives up its key. The rules decide whether a person approves first. Then the answer says so, and you are woken when the person decides.",
+      "Retire an agent of your function whose work the plan no longer needs. Only the lead of the agent's function may do this. You cannot retire an agent that leads a team or a function. Hand its open tasks and routines to another agent first: the refusal names each one. Give agentId and the reason in one sentence. A retired agent takes no more work and gives up its key. The rules decide whether a person approves first. Then the answer says so, and you are woken when the person decides.",
     input: { agentId: Id, reason: z.string().min(1).max(2000) },
     claims: [],
     sideEffect: "write",

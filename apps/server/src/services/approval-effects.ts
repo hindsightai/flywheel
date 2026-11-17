@@ -1,5 +1,6 @@
 import type { Tx } from "@hindsight-os/db";
 import type { Actor, RequestEffect, RequestEffectState } from "@hindsight-os/shared";
+import { ConflictError } from "../errors";
 import type { Logger } from "../log";
 import type { AgentService } from "./agents";
 import type { HeldActService, PreparedAct } from "./held-acts";
@@ -172,6 +173,8 @@ export function createApprovalEffects(deps: ApprovalEffectsDeps) {
       deps.log.info("a request did the act it carried", { companyId, interactionId: request.id, ...loggedEffect(effect) });
       return { effectState: "done", effectError: null, ...(after ? { after } : {}) };
     } catch (err) {
+      // A request that changed during the yes is not decided. The person opens it again and decides what it says now.
+      if (err instanceof ConflictError && err.details?.code === "request_changed") throw err;
       const sentence = err instanceof Error && err.message !== "" ? err.message : "The act failed.";
       deps.log.warn("a request was approved and the act failed", { companyId, interactionId: request.id, ...loggedEffect(effect), reason: sentence });
       return { effectState: "failed", effectError: sentence };
