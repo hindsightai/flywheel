@@ -19,12 +19,12 @@ export { TaskPriority };
 export const TaskIdentifier = z.string().regex(/^[A-Z]{2,6}-[1-9][0-9]*$/, "Use the form KEY-N");
 export type TaskIdentifier = z.infer<typeof TaskIdentifier>;
 
-const TaskTitle = z.string().trim().min(1).max(200);
+export const TaskTitle = z.string().trim().min(1).max(200);
 /** A type's field values, by field name. The server checks them against the type's field list. */
 const TaskFields = z.record(z.string(), z.unknown());
 const WaitingOn = z.string().trim().min(1).max(200);
 const Resolution = z.string().trim().min(1).max(5000);
-const TaskDescription = z.string().max(50000);
+export const TaskDescription = z.string().max(50000);
 
 const taskShape = {
   id: Id,

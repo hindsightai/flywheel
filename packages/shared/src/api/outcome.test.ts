@@ -52,9 +52,14 @@ describe("HypothesisCreate", () => {
   it("refuses a statement under 20 characters", () => {
     expect(HypothesisCreate.safeParse({ ...hypothesis, statement: "a".repeat(19) }).success).toBe(false);
   });
-  it("refuses a slug with a capital or a space", () => {
+  it("refuses a slug that is not in the form of a shared slug", () => {
     expect(HypothesisCreate.safeParse({ ...hypothesis, slug: "Short" }).success).toBe(false);
     expect(HypothesisCreate.safeParse({ ...hypothesis, slug: "short titles" }).success).toBe(false);
+    expect(HypothesisCreate.safeParse({ ...hypothesis, slug: "short--titles" }).success).toBe(false);
+    expect(HypothesisCreate.safeParse({ ...hypothesis, slug: "-short" }).success).toBe(false);
+    expect(HypothesisCreate.safeParse({ ...hypothesis, slug: "s" }).success).toBe(false);
+    expect(HypothesisCreate.safeParse({ ...hypothesis, slug: "a".repeat(65) }).success).toBe(false);
+    expect(HypothesisCreate.safeParse({ ...hypothesis, slug: "a".repeat(64) }).success).toBe(true);
   });
 });
 
@@ -108,6 +113,10 @@ describe("ScheduleCreate", () => {
     expect(ScheduleCreate.safeParse({ businessFunctionId: fn, items: [item] }).success).toBe(true);
     expect(ScheduleCreate.safeParse({ businessFunctionId: fn, items: [] }).success).toBe(false);
     expect(ScheduleCreate.safeParse({ businessFunctionId: fn, items: Array.from({ length: 51 }, () => item) }).success).toBe(false);
+  });
+  it("uses the limits of a task title", () => {
+    expect(ScheduleCreate.safeParse({ businessFunctionId: fn, items: [{ ...item, title: "a".repeat(201) }] }).success).toBe(false);
+    expect(ScheduleCreate.safeParse({ businessFunctionId: fn, items: [{ ...item, title: "a".repeat(200) }] }).success).toBe(true);
   });
 });
 

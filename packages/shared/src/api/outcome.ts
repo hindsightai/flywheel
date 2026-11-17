@@ -2,6 +2,7 @@ import { z } from "zod";
 import { CalendarDate } from "../domain/dates";
 import { Id, Slug } from "../domain/slug";
 import { Actor } from "./actors";
+import { TaskDescription, TaskTitle } from "./tasks";
 
 /**
  * A team that owns an outcome: the north star, goals and their pace, the schedule, hypotheses, team tests and the
@@ -187,8 +188,8 @@ export const SCHEDULE_ITEMS_MAX = 50;
 /** One piece of planned work. */
 export const ScheduleItem = z
   .object({
-    title: z.string().trim().min(1).max(200),
-    description: z.string().max(50000).default(""),
+    title: TaskTitle,
+    description: TaskDescription.default(""),
     assignee: Actor,
     /** The key of the deliverable type the work makes. Null for work that makes none. */
     deliverableType: Slug.nullable().default(null),
@@ -234,7 +235,7 @@ export type HypothesisScope = z.infer<typeof HypothesisScope>;
 const DECIDED_STATUSES: readonly HypothesisStatus[] = ["held", "failed", "dropped"];
 
 /** The key of the memory tag `hypothesis:<slug>`. It is unique in the team. */
-export const HypothesisSlug = z.string().min(1).max(80).regex(/^[a-z0-9-]+$/, "Use lowercase letters, digits and hyphens");
+export const HypothesisSlug = Slug;
 
 /** The direction and the size of the effect, and the day by which it should show. */
 export const HypothesisExpected = z
