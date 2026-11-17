@@ -1,7 +1,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
-import type { TaskInteraction } from "@hindsight-os/shared";
+import type { Rule, TaskInteraction } from "@hindsight-os/shared";
 import { api, company, ids, interaction } from "@/test/fixtures";
 import { mockFetch, type RecordedCall } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
@@ -308,10 +308,76 @@ describe("stop asking on a held deliverable", () => {
     expect(screen.queryByRole("button", { name: "Stop asking me for this. This one goes out now too." })).toBeNull();
   });
 
-  it("offers no stop that says the team publishes on an approval of a preview", () => {
+  it("offers no stop that says the team publishes on an approval of a preview, and stops the preview hold in its own words", () => {
     mockFetch([]);
     const preview = interaction({ kind: "approve", title: "Approve the page on its preview: ACME-9", payload: { title: "Approve the page on its preview: ACME-9", effect: { kind: "send_out", taskId: ids.task1 }, ruleId: RULE_ID, previewCommit: "abc", previewWorkProductId: FUNCTION_ID } });
     renderWithProviders(<InteractionCard interaction={preview} companyId={ids.company} />, { company: company() });
     expect(screen.queryByRole("button", { name: "Stop asking me for this. This one goes out now too." })).toBeNull();
+    expect(screen.getByTestId("held-rule")).toHaveTextContent("Your rule holds each preview until you approve it.");
+    expect(screen.getByRole("button", { name: "Stop asking me for this. This one goes ahead now too." })).toBeInTheDocument();
+  });
+});
+
+/**
+ * Every act the server holds names its rule on the card, and the person can stop the rule asking right there. A
+ * merge stands for every kind: each one reads its act from the payload.
+ */
+describe("the rule on every held request", () => {
+  const RULE_ID = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3eac61";
+  const TEXT = "Ask me before an agent merges a pull request.";
+  const merge = interaction({
+    kind: "approve",
+    title: "Merge pull request 12",
+    payload: {
+      title: "Merge pull request 12",
+      detail: `The Editor wants to merge pull request 12 into main. The rule says: ${TEXT}`,
+      effect: { kind: "merge_pull_request", taskId: ids.task1, workProductId: ids.task2, method: "squash", pullNumber: 12, headSha: "abc123" },
+      ruleId: RULE_ID,
+    },
+  });
+
+  it("names the kind of rule, quotes it once, and stops it from asking", async () => {
+    const calls = mockFetch([{ method: "POST", path: `${base}/rules/${RULE_ID}/stop-holding`, status: 200, body: rule({ id: RULE_ID, text: TEXT, act: "merge_pull_request", status: "dropped" }) }]);
+    renderWithProviders(<InteractionCard interaction={merge} companyId={ids.company} />, { company: company() });
+    expect(screen.getByTestId("held-rule")).toHaveTextContent(`Your rule holds every merge of a pull request. It says: "${TEXT}"`);
+    expect(screen.getByText("The Editor wants to merge pull request 12 into main.")).toBeInTheDocument();
+    expect(screen.getAllByText(new RegExp(TEXT, "u"))).toHaveLength(1);
+    await userEvent.click(screen.getByRole("button", { name: "Stop asking me for this. This one goes ahead now too." }));
+    expect(await screen.findByText("From now on, the team does this without asking you.")).toBeInTheDocument();
+    expect(calls.some((c) => c.url === verb("accept"))).toBe(false);
+  });
+
+  it("keeps the stop's words when the rule reads as dropped, and stops the rule that Ask me again wrote", async () => {
+    const AGAIN_ID = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3eac62";
+    let status: Rule["status"] = "active";
+    const calls = mockFetch([
+      { path: `${base}/rules/${RULE_ID}/history`, body: () => ({ items: [rule({ id: RULE_ID, text: TEXT, act: "merge_pull_request", status })] }) },
+      {
+        method: "POST",
+        path: `${base}/rules/${RULE_ID}/stop-holding`,
+        status: 200,
+        body: () => {
+          status = "dropped";
+          return rule({ id: RULE_ID, text: TEXT, act: "merge_pull_request", status: "dropped" });
+        },
+      },
+      { method: "POST", path: `${base}/rules`, body: rule({ id: AGAIN_ID, text: TEXT, act: "merge_pull_request" }) },
+      { method: "POST", path: `${base}/rules/${AGAIN_ID}/stop-holding`, status: 200, body: rule({ id: AGAIN_ID, text: TEXT, act: "merge_pull_request", status: "dropped" }) },
+    ]);
+    renderWithProviders(<InteractionCard interaction={merge} companyId={ids.company} />, { company: company() });
+    await userEvent.click(await screen.findByRole("button", { name: "Stop asking me for this. This one goes ahead now too." }));
+    expect(await screen.findByText("From now on, the team does this without asking you.")).toBeInTheDocument();
+    // The rules are read again after the stop. The words stay, so the person can still ask again.
+    await waitFor(() => expect(calls.filter((c) => c.url === `${base}/rules/${RULE_ID}/history`).length).toBeGreaterThan(1));
+    expect(screen.getByText("From now on, the team does this without asking you.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Ask me again from now on" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Stop asking me for this. This one goes ahead now too." }));
+    await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url === `${base}/rules/${AGAIN_ID}/stop-holding`)).toBe(true));
+  });
+
+  it("offers no stop once the rule is gone", async () => {
+    mockFetch([{ path: `${base}/rules/${RULE_ID}/history`, body: { items: [rule({ id: RULE_ID, text: TEXT, act: "merge_pull_request", status: "dropped" })] } }]);
+    renderWithProviders(<InteractionCard interaction={merge} companyId={ids.company} />, { company: company() });
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Stop asking me for this. This one goes ahead now too." })).toBeNull());
   });
 });

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { ApprovePayload, CheckboxPayload, ConfirmationPayload, ItemVerdictsPayload, QuestionsPayload, SuggestedTasksPayload, type Rule, type TaskInteraction } from "@hindsight-os/shared";
+import { ApprovePayload, CheckboxPayload, ConfirmationPayload, ItemVerdictsPayload, QuestionsPayload, SuggestedTasksPayload, detailBeforeRule, heldActOf, ruleTextOf, type ActKind, type Rule, type TaskInteraction } from "@hindsight-os/shared";
 import { Badge, Button, cn, Checkbox, Label, RadioGroup, RadioGroupItem, Textarea } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useAcceptInteraction, useRejectInteraction, useRequestChange, useRespondToInteraction, useSubmitVerdicts } from "@/lib/api/interactions";
@@ -12,7 +12,7 @@ import { Disclosure } from "@/components/disclosure";
 import { Markdown } from "@/components/markdown";
 import { AnswerOutcomeBlock } from "@/components/tasks/answer-outcome";
 import { RequestSubject } from "@/components/tasks/request-subject";
-import { HeldRequestBody, useRequestWords } from "@/components/tasks/held-request";
+import { HeldRequestBody, RuleSection, stillHolds, toolCallAnswers, useHoldingRule, useRequestWords } from "@/components/tasks/held-request";
 import { ApprovalChain } from "@/components/teams/approval-chain";
 import { BlockedRequest, PreviewLead, usePreviewGate } from "@/components/work-products/pull-request-card";
 
@@ -117,13 +117,21 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
   const errorMessage = useApiErrorMessage();
   // A held tool call or a held hire reads from its payload: who asks, why, why it waits, and what each answer does.
   const { held, agentName, title } = useRequestWords(interaction, companyId);
+  // The act a rule held, and the rule as the server reads it now. Every held request names its rule.
+  const act = heldActOf(interaction.payload);
+  const rule = useHoldingRule(companyId, act ? (payload?.ruleId ?? null) : null);
+  const answers = held?.kind === "tool_call" ? toolCallAnswers(interaction.payload, held) : null;
+  // A preview's detail goes on past the rule's words, so its rule is quoted from the rule itself.
+  const ruleText = rule.current?.text ?? (act === "approve_preview" ? null : ruleTextOf(payload?.detail));
+  const detail = act ? detailBeforeRule(payload?.detail) : (payload?.detail ?? null);
 
   return (
     <Shell title={title}>
       {gate.applies ? <PreviewLead pull={gate.pull} block={gate.block} /> : null}
       {parsed.success ? null : <BlockedRequest />}
-      {held ? <HeldRequestBody interaction={interaction} facts={held} subject={payload?.subject} agentName={agentName} companyId={companyId} /> : null}
-      {payload?.detail && !gate.applies && !held ? <Markdown className="text-[13px] leading-[19px]">{payload.detail}</Markdown> : null}
+      {held ? <HeldRequestBody interaction={interaction} facts={held} subject={payload?.subject} agentName={agentName} companyId={companyId} rule={rule} /> : null}
+      {detail && !gate.applies && !held ? <Markdown className="text-[13px] leading-[19px]">{detail}</Markdown> : null}
+      {act && !held ? <RuleSection act={act} text={ruleText} href={rule.href} /> : null}
       {payload?.subject && !gate.applies && !held ? <RequestSubject subject={payload.subject} compact tests={payload.effect?.kind === "accept_plan" ? payload.effect.tests : undefined} /> : null}
       {sendsOut && reviewHref ? (
         <Link href={reviewHref} className="self-start text-[13px] text-primary hover:underline">
@@ -136,8 +144,8 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
           {errorMessage(accept.error)}
         </p>
       ) : null}
-      {/* This button says that the team publishes without asking. An approval on a preview publishes nothing, so it gets no button. */}
-      {sendsOut && payload?.ruleId && !payload.previewWorkProductId ? <StopAsking companyId={companyId} ruleId={payload.ruleId} /> : null}
+      {/* A held tool call allows its one tool from now on, in the answers below. Every other hold stops its rule here. */}
+      {act && payload?.ruleId && effect?.kind !== "run_tool_call" ? <StopAsking companyId={companyId} ruleId={rule.current?.id ?? payload.ruleId} act={act} holds={stillHolds(rule)} /> : null}
       {note === null ? null : (
         <div className="flex flex-col gap-1.5">
           <Label htmlFor={`interaction-${interaction.id}-note`}>{t("changeNote")}</Label>
@@ -156,8 +164,13 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
                 {t("askForAChange")}
               </Button>
             )}
+            {answers?.canAllow ? (
+              <Button variant="outline" size="sm" className="h-auto min-h-8 max-w-full whitespace-normal py-1.5" disabled={busy} onClick={() => accept.mutate({ interactionId: interaction.id, body: { allowTool: true } })}>
+                {t("approveAndAllow")}
+              </Button>
+            ) : null}
             <Button size="sm" disabled={busy || gate.block !== null} onClick={() => accept.mutate({ interactionId: interaction.id, body: shownHead ?? gate.accept })}>
-              {payload?.effect?.kind === "accept_plan" ? t("acceptThePlan") : t("approve")}
+              {payload?.effect?.kind === "accept_plan" ? t("acceptThePlan") : answers && held?.kind === "tool_call" && !held.remembers ? t("approveOnce") : t("approve")}
             </Button>
           </>
         ) : (
@@ -176,32 +189,43 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
 }
 
 /**
- * Part 1, Task 9: "Stop asking me for this" on a held deliverable. One click drops the hold. The server then
- * releases each request that no rule holds now, this one too. So nothing can be undone. "Ask me again from now on"
- * writes the rule again with the same text, act and setting.
+ * Part 1, Task 9: "Stop asking me for this" on a held request. One click drops the hold. The server then releases
+ * each request that no rule holds now, this one too. So nothing can be undone. "Ask me again from now on" writes the
+ * rule again with the same text, act and setting. A deliverable says that it goes out. Every other act says that it
+ * goes ahead.
  */
-function StopAsking({ companyId, ruleId }: { companyId: string; ruleId: string }) {
+function StopAsking({ companyId, ruleId, act, holds }: { companyId: string; ruleId: string; act: ActKind; holds: boolean }) {
   const t = useTranslations("interactions");
+  const deliverable = act === "send_out_deliverable";
   const stop = useStopHolding(companyId);
   const restore = useCreateRule(companyId);
   const [stopped, setStopped] = useState<Rule | null>(null);
+  // "Ask me again" writes a new rule with a new id. The card stops that rule from then on, and it holds.
+  const [restored, setRestored] = useState<Rule | null>(null);
   const busy = stop.isPending || restore.isPending;
   if (stopped) {
     const undo = () =>
-      restore.mutate({ businessFunctionId: stopped.businessFunctionId, text: stopped.text, act: stopped.act, setting: stopped.setting, effect: stopped.effect, tool: stopped.tool }, { onSuccess: () => setStopped(null) });
+      restore.mutate({ businessFunctionId: stopped.businessFunctionId, text: stopped.text, act: stopped.act, setting: stopped.setting, effect: stopped.effect, tool: stopped.tool }, {
+        onSuccess: (rule) => {
+          setRestored(rule);
+          setStopped(null);
+        },
+      });
     return (
       <p className="flex flex-wrap items-center gap-2 text-[13px] leading-[19px] text-muted-foreground">
-        <span>{t("stoppedAsking")}</span>
+        <span>{t(deliverable ? "stoppedAsking" : "stoppedAskingAct")}</span>
         <Button variant="link" size="sm" className="h-auto p-0" disabled={busy} onClick={undo}>
           {t("askAgain")}
         </Button>
       </p>
     );
   }
+  // A rule that a later change replaced or removed holds nothing now, so there is nothing to stop.
+  if (!restored && !holds) return null;
   return (
     <div>
-      <Button variant="link" size="sm" className="h-auto p-0 text-muted-foreground" disabled={busy} onClick={() => stop.mutate(ruleId, { onSuccess: (rule) => setStopped(rule) })}>
-        {t("stopAsking")}
+      <Button variant="link" size="sm" className="h-auto p-0 text-muted-foreground" disabled={busy} onClick={() => stop.mutate(restored?.id ?? ruleId, { onSuccess: (rule) => setStopped(rule) })}>
+        {t(deliverable ? "stopAsking" : "stopAskingAct")}
       </Button>
     </div>
   );

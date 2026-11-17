@@ -1,4 +1,4 @@
-import { explainHoldInstruction, heldRequestFacts, heldRequestTitle, isCodeArgument, ruleTextOf } from "./held-request";
+import { detailBeforeRule, explainHoldInstruction, heldActOf, heldRequestFacts, heldRequestTitle, isCodeArgument, ruleTextOf } from "./held-request";
 
 /** The payload of WORKPR-46 on the local dev data, on 2026-11-06. The code is cut short here. */
 const WORKPR_46 = {
@@ -90,5 +90,34 @@ describe("held request facts", () => {
     expect(text).toContain("taskId 01a1b0f2-b104-766b-bf05-559d1c6124c6");
     expect(text).toContain("hos_add_comment");
     expect(text).toContain("not technical");
+  });
+});
+
+describe("the act a rule held", () => {
+  const id = "01a1a448-0524-7658-b8ac-63d55a0d46c6";
+  it("reads the act of every kind of held request from its payload", () => {
+    expect(heldActOf(WORKPR_46)).toBe("delete_outside");
+    expect(heldActOf({ ...WORKPR_46, call: { ...WORKPR_46.call, ruleAct: "new_kind_of_act" } })).toBe("new_kind_of_act");
+    expect(heldActOf({ title: "x", ruleId: id, effect: { kind: "send_out", taskId: id } })).toBe("send_out_deliverable");
+    expect(heldActOf({ title: "x", ruleId: id, effect: { kind: "send_out", taskId: id }, previewWorkProductId: id })).toBe("approve_preview");
+    expect(heldActOf({ title: "x", ruleId: id, effect: { kind: "hire_agent", agentId: id } })).toBe("hire_agent");
+    expect(heldActOf({ title: "x", ruleId: id, effect: { kind: "accept_plan", businessFunctionId: id, documentId: id, revisionId: id } })).toBe("accept_plan");
+    expect(heldActOf({ title: "x", ruleId: id, effect: { kind: "merge_pull_request", taskId: id, workProductId: id, method: "squash" } })).toBe("merge_pull_request");
+    expect(heldActOf({ title: "x", ruleId: id, effect: { kind: "cancel_task", taskId: id, agentId: id, reason: "Done twice." } })).toBe("cancel_task");
+    expect(heldActOf({ title: "x", ruleId: id, effect: { kind: "retire_agent", retireAgentId: id, agentId: id, reason: "Idle." } })).toBe("retire_agent");
+  });
+
+  it("reads no act when no rule held the request", () => {
+    expect(heldActOf({ ...WORKPR_46, ruleId: undefined })).toBeNull();
+    expect(heldActOf({ ...WORKPR_46, call: { ...WORKPR_46.call, ruleAct: null } })).toBeNull();
+    expect(heldActOf({ title: "x", ruleId: id })).toBeNull();
+    expect(heldActOf({ title: "x", ruleId: id, effect: { kind: "complete_task", taskId: id } })).toBeNull();
+    expect(heldActOf({ nonsense: true })).toBeNull();
+  });
+
+  it("keeps the words before the rule, so the card quotes the rule once", () => {
+    expect(detailBeforeRule("Revision 2. Nobody is hired yet.\n\nThe rule says: Ask me before a plan.")).toBe("Revision 2. Nobody is hired yet.");
+    expect(detailBeforeRule("The rule says: Ask me.")).toBeNull();
+    expect(detailBeforeRule("No rule here.")).toBe("No rule here.");
   });
 });

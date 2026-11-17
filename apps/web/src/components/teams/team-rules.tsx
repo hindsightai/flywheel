@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { ACT_KINDS, SERVER_HELD_ACTS, readsAsPermission, type ActKind, type BusinessFunction, type Rule, type RuleCreateInput, type RuleSetting, type RuleTool, type ToolCatalogEntry, type ToolConnection } from "@hindsight-os/shared";
@@ -218,6 +218,15 @@ function RuleRow({ rule, fn }: { rule: Rule; fn: BusinessFunction | null }) {
   const accept = useAcceptRule(company.id);
   const isProposal = rule.status === "proposed";
   const date = formatDay(rule.createdAt);
+  // A held request links to its rule's row by its id. The rules load after the page, so the row scrolls itself into view.
+  const anchor = `rule-${rule.id}`;
+  const row = useRef<HTMLDivElement>(null);
+  const [linked, setLinked] = useState(false);
+  useEffect(() => {
+    if (window.location.hash !== `#${anchor}`) return;
+    setLinked(true);
+    row.current?.scrollIntoView?.({ block: "center" });
+  }, [anchor]);
 
   const source = isProposal
     ? t("source.proposal", { agent: actorLabel(rule.createdBy) ?? t("anAgent"), date })
@@ -242,7 +251,7 @@ function RuleRow({ rule, fn }: { rule: Rule; fn: BusinessFunction | null }) {
   };
 
   return (
-    <div data-testid="rule" className={cn("grid gap-x-4 gap-y-2 border-t border-border py-3 first:border-t-0 sm:grid-cols-[1fr_auto]", isProposal && "-mx-4 bg-primary/5 px-4")}>
+    <div ref={row} id={anchor} data-testid="rule" data-linked={linked || undefined} className={cn("grid scroll-mt-4 gap-x-4 gap-y-2 border-t border-border py-3 first:border-t-0 sm:grid-cols-[1fr_auto]", (isProposal || linked) && "-mx-4 px-4", isProposal && "bg-primary/5", linked && !isProposal && "bg-warning/10")}>
       <div className="min-w-0">
         {isProposal ? (
           <Badge variant="warning" className="mb-1.5">

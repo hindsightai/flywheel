@@ -104,17 +104,17 @@ const declineOfferRoute = createRoute({
 });
 
 /**
- * Part 1, Task 9: "Stop asking me for this". A person retires a rule that holds a deliverable, from the card it
- * holds. A request that no rule holds now is released, as on a drop. It returns the dropped rule, so the card can undo
- * with a new rule.
+ * Part 1, Task 9: "Stop asking me for this". A person retires a rule that holds an act, from the card it holds. A
+ * request that no rule holds now is released, as on a drop. It returns the dropped rule, so the card can undo with a
+ * new rule.
  */
 const stopHoldingRoute = createRoute({
   method: "post",
   path: "/api/v1/companies/{companyId}/rules/{id}/stop-holding",
   tags,
-  summary: "A person stops a publish hold; the rule is dropped, and a request that no rule holds now is released",
+  summary: "A person stops a hold; the rule is dropped, and a request that no rule holds now is released",
   request: { params: RuleParam },
-  responses: { 200: json("The dropped rule", Rule), 403: personOnly, 404: notFound, 409: errorResponse("The rule holds no deliverable, or a later change replaced it") },
+  responses: { 200: json("The dropped rule", Rule), 403: personOnly, 404: notFound, 409: errorResponse("The rule holds no act the server holds, or a later change replaced it") },
 });
 
 /**

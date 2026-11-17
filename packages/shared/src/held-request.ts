@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { ApprovePayload } from "./api/interactions";
+import { ApprovePayload, type RequestEffect } from "./api/interactions";
+import type { ActKind } from "./domain/guardrails";
 import { toolDisplayName } from "./tool-labels";
 
 /**
@@ -32,8 +33,11 @@ export function ruleTextOf(detail: string | undefined): string | null {
   return text === "" ? null : text;
 }
 
-/** The text before "The rule says:", which is the hiring agent's rationale on a held hire. */
-function textBeforeRule(detail: string | undefined): string | null {
+/**
+ * The text before "The rule says:". It is the hiring agent's rationale on a held hire. On every other held request
+ * the card shows it, and quotes the rule once on its own.
+ */
+export function detailBeforeRule(detail: string | undefined): string | null {
   if (!detail) return null;
   const at = detail.lastIndexOf(RULE_PREFIX);
   const text = (at < 0 ? detail : detail.slice(0, at)).trim();
@@ -99,9 +103,37 @@ export function heldRequestFacts(rawPayload: unknown): HeldRequestFacts | null {
     };
   }
   if (effect?.kind === "hire_agent" && subject?.kind === "hire") {
-    return { kind: "hire", name: subject.name, title: subject.title, reason: textBeforeRule(detail), ruleText: ruleTextOf(detail) };
+    return { kind: "hire", name: subject.name, title: subject.title, reason: detailBeforeRule(detail), ruleText: ruleTextOf(detail) };
   }
   return null;
+}
+
+/** The act each kind of effect is, when a rule holds it. A yes to `complete_task` follows a review, and no rule holds it. */
+const ACT_OF_EFFECT: Record<Exclude<RequestEffect["kind"], "run_tool_call" | "send_out">, ActKind | null> = {
+  complete_task: null,
+  hire_agent: "hire_agent",
+  accept_plan: "accept_plan",
+  write_skill: "change_skill",
+  merge_pull_request: "merge_pull_request",
+  close_pull_request: "close_pull_request",
+  cancel_task: "cancel_task",
+  change_testing: "change_testing",
+  choose_repository: "choose_repository",
+  retire_agent: "retire_agent",
+  create_function: "create_function",
+};
+
+/**
+ * The act that a rule held, read from the request's payload. Null when no rule held the request: a tool setting
+ * asked, an agent asked on its own, or the payload does not parse. The card names the kind of rule from it.
+ */
+export function heldActOf(rawPayload: unknown): ActKind | null {
+  const parsed = ApprovePayload.safeParse(rawPayload);
+  if (!parsed.success || !parsed.data.ruleId || !parsed.data.effect) return null;
+  const { effect, call, previewWorkProductId } = parsed.data;
+  if (effect.kind === "run_tool_call") return call?.ruleAct ?? null;
+  if (effect.kind === "send_out") return previewWorkProductId ? "approve_preview" : "send_out_deliverable";
+  return ACT_OF_EFFECT[effect.kind];
 }
 
 /**

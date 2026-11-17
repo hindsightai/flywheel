@@ -129,6 +129,16 @@ const renderRules = (start: Rule[], functions = [businessFunction()], extra: Moc
 const rowOf = async (text: string) => (await screen.findByText(text, { selector: "p" })).closest("[data-testid='rule']") as HTMLElement;
 
 describe("TeamRules", () => {
+  it("gives each row its anchor, and marks the row a held request links to", async () => {
+    window.location.hash = `#rule-${ruleIds.entry}`;
+    renderRules([fromEntry, fromPerson]);
+    const linked = await rowOf("Hold every video for my approval before it goes out.");
+    expect(linked).toHaveAttribute("id", `rule-${ruleIds.entry}`);
+    await waitFor(() => expect(linked).toHaveAttribute("data-linked", "true"));
+    expect(await rowOf("Never name a competing memory product in a post.")).not.toHaveAttribute("data-linked");
+    window.location.hash = "";
+  });
+
   it("lists the rules on the team settings page, each with where it came from", async () => {
     mockFetch([{ path: api("/me"), body: me() }, ...teamRoutes({ rules: [fromEntry, guardrail, fromPerson] })]);
     renderWithProviders(<TeamSettings teamSlug="video-production" section="rules" />, { company: company() });

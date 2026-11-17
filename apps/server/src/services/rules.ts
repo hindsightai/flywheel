@@ -1,5 +1,5 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
-import { EFFECT_MESSAGE, PREVIEW_HAS_NO_TIME_LIMIT, effectFits, readsAsPermission, settingFits, type ActKind, type Actor, type ApprovePayload, type Rule, type RuleChange, type RuleCreateInput, type RuleEffect, type RuleSetting, type RuleSource, type RuleStatus, type RuleTool } from "@hindsight-os/shared";
+import { EFFECT_MESSAGE, PREVIEW_HAS_NO_TIME_LIMIT, SERVER_HELD_ACTS, effectFits, readsAsPermission, settingFits, type ActKind, type Actor, type ApprovePayload, type Rule, type RuleChange, type RuleCreateInput, type RuleEffect, type RuleSetting, type RuleSource, type RuleStatus, type RuleTool } from "@hindsight-os/shared";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findFunction } from "../repos/business-functions";
@@ -390,7 +390,7 @@ export function createRuleService(deps: RuleServiceDeps) {
     },
 
     /**
-     * Part 1, Task 9: "Stop asking me for this". A person retires a rule that holds a deliverable.
+     * Part 1, Task 9: "Stop asking me for this". A person retires a rule that holds an act, from the card it holds.
      *
      * It drops the rule, as a drop does. A request that no rule holds now is released. It returns the dropped row, so
      * the card can undo with a new rule of the same text, act and setting.
@@ -400,9 +400,10 @@ export function createRuleService(deps: RuleServiceDeps) {
         if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
         const row = ruleOr404(await repo.findRule(tx, companyId, id), id);
         if (row.retiredAt) throw new ConflictError("A later change replaced this rule. Change the current rule.", { ruleId: id });
-        if (row.act !== "send_out_deliverable" || row.status !== "active") throw new ConflictError("This rule holds no deliverable, so there is nothing to stop.", { ruleId: id, act: row.act, status: row.status });
+        // Every act the server holds can stop asking from its card. A rule the server cannot see holds nothing.
+        if (row.effect !== "hold" || row.act === null || !SERVER_HELD_ACTS.includes(row.act) || row.status !== "active") throw new ConflictError("This rule holds nothing that waits for you, so there is nothing to stop.", { ruleId: id, act: row.act, status: row.status });
         const dropped = await dropWithin(tx, companyId, id, actor, "The person asked the team to stop asking.");
-        log.info("a person stopped a publish hold", { companyId, ruleId: id, businessFunctionId: row.businessFunctionId });
+        log.info("a person stopped a hold", { companyId, ruleId: id, businessFunctionId: row.businessFunctionId });
         return { dropped, release: await releaseHeldWithin(tx, companyId, dropped.id) };
       });
       await releaseAfter(companyId, dropped.id, release, RULE_REMOVED);

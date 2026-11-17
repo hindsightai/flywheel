@@ -717,10 +717,20 @@ describe("stop holding", () => {
     expect(await currentRule(functionId)).toMatchObject({ id: rule.id, status: "active" });
   });
 
-  it("refuses a rule that holds no deliverable, and a rule a later change replaced", async () => {
+  it("stops every act the server holds, such as a merge, from the card it holds", async () => {
+    const { functionId } = await theChannel();
+    const merge = await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Ask me before you merge a pull request.", act: "merge_pull_request", setting: null }, person());
+    const stopped = await ctx.request("POST", `${base()}/rules/${merge.id}/stop-holding`);
+    expect(stopped.status, await stopped.clone().text()).toBe(200);
+    expect(await stopped.json()).toMatchObject({ status: "dropped", act: "merge_pull_request", businessFunctionId: functionId });
+  });
+
+  it("refuses a rule the server does not hold, a rule the agents check, and a rule a later change replaced", async () => {
     const { functionId } = await theChannel();
     const other = await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Spend nothing on ads.", act: "spend", setting: null }, person());
     expect((await ctx.request("POST", `${base()}/rules/${other.id}/stop-holding`)).status).toBe(409);
+    const agents = await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Write in short sentences.", act: null, setting: null }, person());
+    expect((await ctx.request("POST", `${base()}/rules/${agents.id}/stop-holding`)).status).toBe(409);
     const rule = await writeHold(functionId);
     await ctx.services.rules.change(companyId, rule.id, { text: "Hold every short video for my approval." }, person());
     expect((await ctx.request("POST", `${base()}/rules/${rule.id}/stop-holding`)).status).toBe(409);
