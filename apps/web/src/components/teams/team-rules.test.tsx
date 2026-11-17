@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { Rule } from "@hindsight-os/shared";
-import { agent, api, company, ids, me, toolConnection } from "@/test/fixtures";
+import { agent, api, company, ids, me, toolCatalogEntry, toolConnection } from "@/test/fixtures";
 import { apiError, mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { queryKeys } from "@/lib/api/keys";
@@ -32,6 +33,20 @@ const proposal = rule({
   createdAt: "2026-10-27T10:00:00.000Z",
 });
 
+const github = toolConnection({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b01", applicationId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b11", applicationKey: "github", name: "GitHub (team)" });
+const composio = toolConnection({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b02", applicationId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b12", applicationKey: "composio", name: "Composio (writer)" });
+const application = (id: string, key: string, name: string) => ({ id, companyId: ids.company, key, name, description: "", type: "mcp_http", status: "active", createdAt: "2026-10-17T09:12:00.000Z", updatedAt: "2026-10-17T09:12:00.000Z" });
+const githubTools = [
+  toolCatalogEntry({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8c01", connectionId: github.id, name: "github__merge_pr", toolName: "merge_pr", title: "Merge a pull request", riskLevel: "write" }),
+  toolCatalogEntry({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8c02", connectionId: github.id, name: "github__delete_branch", toolName: "delete_branch", title: "Delete a branch", riskLevel: "destructive" }),
+];
+/** The connected tools: two connections, their applications, and the tools of the GitHub connection. */
+const toolRoutes: MockRoute[] = [
+  { path: api(`/companies/${ids.company}/tool-connections`), body: { items: [github, composio] } },
+  { path: api(`/companies/${ids.company}/tool-applications`), body: { items: [application(github.applicationId, "github", "GitHub"), application(composio.applicationId, "composio", "Composio")] } },
+  { path: api(`/companies/${ids.company}/tool-connections/${github.id}/catalog`), body: { items: githubTools } },
+];
+
 /** The rules routes on their own, with a store the writes change, so a refresh shows what the server holds now. */
 function ruleRoutes(start: Rule[], extra: MockRoute[] = []): MockRoute[] {
   let store = [...start];
@@ -45,8 +60,8 @@ function ruleRoutes(start: Rule[], extra: MockRoute[] = []): MockRoute[] {
     {
       method: "POST",
       path: rulesUrl,
-      body: (body: { text: string; businessFunctionId: string | null; act: Rule["act"] }) => {
-        const created = rule({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a99", text: body.text, businessFunctionId: body.businessFunctionId, act: body.act });
+      body: (body: { text: string; businessFunctionId: string | null; act: Rule["act"]; effect?: Rule["effect"]; tool?: Rule["tool"] }) => {
+        const created = rule({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a99", text: body.text, businessFunctionId: body.businessFunctionId, act: body.act, effect: body.effect ?? "hold", tool: body.tool ?? null });
         store = [...store, created];
         return created;
       },
@@ -54,10 +69,19 @@ function ruleRoutes(start: Rule[], extra: MockRoute[] = []): MockRoute[] {
     {
       method: "PATCH",
       path: new RegExp(`^${rulesUrl}/[0-9a-f-]+$`),
-      body: (body: { text?: string; setting?: Rule["setting"] }, url: string) => {
+      body: (body: Partial<Pick<Rule, "text" | "setting" | "act" | "effect" | "tool">>, url: string) => {
         const id = url.split("/").pop()!;
         const old = store.find((candidate) => candidate.id === id)!;
-        return replace(id, { ...old, id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a98", text: body.text ?? old.text, setting: body.setting ?? old.setting, offer: null });
+        return replace(id, {
+          ...old,
+          id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a98",
+          text: body.text ?? old.text,
+          setting: body.setting === undefined ? old.setting : body.setting,
+          act: body.act === undefined ? old.act : body.act,
+          effect: body.effect ?? old.effect,
+          tool: body.tool === undefined ? old.tool : body.tool,
+          offer: null,
+        });
       },
     },
     {
@@ -136,16 +160,6 @@ describe("TeamRules", () => {
   });
 
   describe("what the server does with each rule", () => {
-    const github = toolConnection({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b01", applicationId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b11", applicationKey: "github", name: "GitHub (team)" });
-    const composio = toolConnection({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b02", applicationId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b12", applicationKey: "composio", name: "Composio (writer)" });
-    const application = (id: string, key: string, name: string) => ({ id, companyId: ids.company, key, name, description: "", type: "mcp_http", status: "active", createdAt: "2026-10-17T09:12:00.000Z", updatedAt: "2026-10-17T09:12:00.000Z" });
-    const toolRoutes: MockRoute[] = [
-      { path: api(`/companies/${ids.company}/tool-connections`), body: { items: [github, composio] } },
-      {
-        path: api(`/companies/${ids.company}/tool-applications`),
-        body: { items: [application(github.applicationId, "github", "GitHub"), application(composio.applicationId, "composio", "Composio")] },
-      },
-    ];
     const mergeAllowed = rule({
       id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b21",
       text: "The Editor may merge the pull request of an approved article.",
@@ -213,11 +227,133 @@ describe("TeamRules", () => {
     await screen.findByText("Never name a competing memory product in a post.");
     fireEvent.click(screen.getByRole("button", { name: "Add rule" }));
     fireEvent.change(screen.getByLabelText("The rule"), { target: { value: "Never post on a Sunday." } });
+    await userEvent.click(screen.getByRole("radio", { name: "Ask me first" }));
     fireEvent.change(screen.getByLabelText("The act it holds"), { target: { value: "send_out_deliverable" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await rowOf("Never post on a Sunday.")).toHaveTextContent("Hindsight OS stops it until you approve");
-    expect(calls.find((call) => call.method === "POST" && call.url === rulesUrl)?.body).toEqual({ text: "Never post on a Sunday.", businessFunctionId: functionIds.shorts, act: "send_out_deliverable" });
+    expect(calls.find((call) => call.method === "POST" && call.url === rulesUrl)?.body).toEqual({ text: "Never post on a Sunday.", businessFunctionId: functionIds.shorts, effect: "hold", act: "send_out_deliverable" });
     expect(screen.queryByTestId("add-rule")).toBeNull();
+  });
+
+  describe("what the rule does, in the add and change forms", () => {
+    const openAdd = async (start: Rule[] = [fromPerson]) => {
+      const calls = renderRules(start, [businessFunction()], toolRoutes);
+      fireEvent.click(await screen.findByRole("button", { name: "Add rule" }));
+      return calls;
+    };
+    const saveButton = () => screen.getByRole("button", { name: "Save" });
+
+    it("asks what the rule does, with no choice made, and Save stays off until the person makes one", async () => {
+      await openAdd();
+      const group = screen.getByRole("radiogroup", { name: "What the rule does" });
+      expect(within(group).getAllByRole("radio").map((radio) => radio.getAttribute("aria-label") ?? radio.textContent)).toHaveLength(3);
+      for (const name of ["Ask me first", "Let the team do it without asking", "The agents follow it"]) {
+        expect(within(group).getByRole("radio", { name })).toHaveAttribute("aria-checked", "false");
+      }
+      fireEvent.change(screen.getByLabelText("The rule"), { target: { value: "Write in plain words." } });
+      expect(saveButton()).toBeDisabled();
+      await userEvent.click(screen.getByRole("radio", { name: "The agents follow it" }));
+      expect(saveButton()).toBeEnabled();
+    });
+
+    it("shows the act for Ask me first, and no act and no tool for The agents follow it", async () => {
+      await openAdd();
+      await userEvent.click(screen.getByRole("radio", { name: "Ask me first" }));
+      expect(screen.getByLabelText("The act it holds")).toBeInTheDocument();
+      expect(screen.queryByLabelText("The connection")).toBeNull();
+      await userEvent.click(screen.getByRole("radio", { name: "The agents follow it" }));
+      expect(screen.queryByLabelText("The act it holds")).toBeNull();
+      expect(screen.queryByLabelText("The connection")).toBeNull();
+      expect(screen.queryByLabelText("The tool")).toBeNull();
+    });
+
+    it("allows one tool of a connection, and Save sends the tool", async () => {
+      const calls = await openAdd();
+      fireEvent.change(screen.getByLabelText("The rule"), { target: { value: "The Editor may merge the pull request of an approved article." } });
+      await userEvent.click(screen.getByRole("radio", { name: "Let the team do it without asking" }));
+      expect(screen.queryByLabelText("The act it holds")).toBeNull();
+      const connection = await screen.findByLabelText("The connection");
+      await within(connection).findByRole("option", { name: "GitHub (team)" });
+      fireEvent.change(connection, { target: { value: github.id } });
+      const tool = screen.getByLabelText("The tool");
+      await within(tool).findByRole("option", { name: "Merge a pull request" });
+      const names = within(tool).getAllByRole("option").map((option) => option.textContent);
+      expect(names.at(-1)).toBe("Every tool of this connection");
+      expect(names).toContain("Delete a branch");
+      expect(saveButton()).toBeDisabled();
+      fireEvent.change(tool, { target: { value: "merge_pr" } });
+      fireEvent.click(saveButton());
+      await waitFor(() =>
+        expect(calls.find((call) => call.method === "POST" && call.url === rulesUrl)?.body).toEqual({
+          text: "The Editor may merge the pull request of an approved article.",
+          businessFunctionId: functionIds.shorts,
+          effect: "allow",
+          act: null,
+          tool: { applicationKey: "github", connectionId: github.id, toolName: "merge_pr" },
+        }),
+      );
+    });
+
+    it("says how wide a rule for every tool of a connection is", async () => {
+      const calls = await openAdd();
+      fireEvent.change(screen.getByLabelText("The rule"), { target: { value: "The team may use GitHub." } });
+      await userEvent.click(screen.getByRole("radio", { name: "Let the team do it without asking" }));
+      const connection = await screen.findByLabelText("The connection");
+      await within(connection).findByRole("option", { name: "GitHub (team)" });
+      fireEvent.change(connection, { target: { value: github.id } });
+      const tool = screen.getByLabelText("The tool");
+      await within(tool).findByRole("option", { name: "Merge a pull request" });
+      fireEvent.change(tool, { target: { value: "*" } });
+      expect(screen.getByText("This lets every tool of GitHub (team) run without asking, including tools that delete.")).toBeInTheDocument();
+      fireEvent.click(saveButton());
+      await waitFor(() => expect((calls.find((call) => call.method === "POST" && call.url === rulesUrl)?.body as { tool: unknown }).tool).toEqual({ applicationKey: "github", connectionId: github.id, toolName: null }));
+    });
+
+    it("says to choose allow when the sentence gives permission and Ask me first is chosen", async () => {
+      await openAdd();
+      fireEvent.change(screen.getByLabelText("The rule"), { target: { value: "The team may run code in Composio that is read-only." } });
+      await userEvent.click(screen.getByRole("radio", { name: "Ask me first" }));
+      expect(screen.getByText("This sentence gives permission. Choose Let the team do it without asking.")).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("radio", { name: "The agents follow it" }));
+      expect(screen.queryByText(/This sentence gives permission/)).toBeNull();
+    });
+
+    it("opens the change form with allow chosen from Change it to allow, and Save turns the hold into an allow", async () => {
+      const permissionAsHold = rule({ text: "The team may merge its own pull requests.", act: "merge_pull_request", setting: null });
+      const calls = renderRules([permissionAsHold], [businessFunction()], toolRoutes);
+      const row = await rowOf("The team may merge its own pull requests.");
+      fireEvent.click(within(row).getByRole("button", { name: "Change it to allow" }));
+      expect(within(row).getByRole("radio", { name: "Let the team do it without asking" })).toHaveAttribute("aria-checked", "true");
+      const connection = await within(row).findByLabelText("The connection");
+      await within(connection).findByRole("option", { name: "GitHub (team)" });
+      fireEvent.change(connection, { target: { value: github.id } });
+      const tool = within(row).getByLabelText("The tool");
+      await within(tool).findByRole("option", { name: "Merge a pull request" });
+      fireEvent.change(tool, { target: { value: "merge_pr" } });
+      fireEvent.click(within(row).getByRole("button", { name: "Save" }));
+      await waitFor(() =>
+        expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({
+          text: "The team may merge its own pull requests.",
+          reason: null,
+          effect: "allow",
+          act: null,
+          setting: null,
+          tool: { applicationKey: "github", connectionId: github.id, toolName: "merge_pr" },
+        }),
+      );
+      expect(within(await rowOf("The team may merge its own pull requests.")).getByText("Hindsight OS lets it run without asking")).toBeInTheDocument();
+    });
+
+    it("opens the change form with the rule's own choice, and turns a held act into a rule for the agents", async () => {
+      const calls = renderRules([fromEntry], [businessFunction()], toolRoutes);
+      const row = await rowOf("Hold every video for my approval before it goes out.");
+      fireEvent.click(within(row).getByRole("button", { name: /^Change the rule/ }));
+      expect(within(row).getByRole("radio", { name: "Ask me first" })).toHaveAttribute("aria-checked", "true");
+      expect(within(row).getByLabelText("The act it holds")).toHaveValue("send_out_deliverable");
+      await userEvent.click(within(row).getByRole("radio", { name: "The agents follow it" }));
+      fireEvent.click(within(row).getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ text: "Hold every video for my approval before it goes out.", reason: null, effect: "hold", act: null, setting: null, tool: null }));
+    });
   });
 
   /** A team page used to add a rule for every team, with no word that it changed the other teams. */
@@ -235,8 +371,9 @@ describe("TeamRules", () => {
     expect(within(await rowOf("Ask me before you spend money or start a paid plan.")).getByText("The agents check this")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Add rule" }));
     fireEvent.change(screen.getByLabelText("The rule"), { target: { value: "Write in plain words." } });
+    await userEvent.click(screen.getByRole("radio", { name: "The agents follow it" }));
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(calls.find((call) => call.method === "POST" && call.url === rulesUrl)?.body).toEqual({ text: "Write in plain words.", businessFunctionId: null, act: null }));
+    await waitFor(() => expect(calls.find((call) => call.method === "POST" && call.url === rulesUrl)?.body).toEqual({ text: "Write in plain words.", businessFunctionId: null, effect: "hold", act: null }));
   });
 
   it("gives each function its own list when the team has several, then the rules for every team", async () => {

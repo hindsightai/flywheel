@@ -3976,7 +3976,22 @@
     "cancel": "Cancel",
     "appliesToLabel": "Where it applies",
     "actLabel": "The act it holds",
-    "noAct": "No act. The agents check it.",
+    "chooseAct": "Choose the act",
+    "effectLabel": "What the rule does",
+    "effect": {
+      "hold": "Ask me first",
+      "allow": "Let the team do it without asking",
+      "agents": "The agents follow it"
+    },
+    "connectionLabel": "The connection",
+    "chooseConnection": "Choose the connection",
+    "everyConnection": "Every connection",
+    "noConnections": "No tool is connected yet. Connect one on the Tools page first.",
+    "toolLabel": "The tool",
+    "chooseTool": "Choose the tool",
+    "everyToolOf": "Every tool of this connection",
+    "everyToolWarning": "This lets every tool of {connection} run without asking, including tools that delete.",
+    "permissionHint": "This sentence gives permission. Choose Let the team do it without asking.",
     "act": {
       "send_out_deliverable": "A deliverable that goes out",
       "outside_tool_write": "A write with an outside tool",
