@@ -107,7 +107,13 @@ describe("memory underneath", () => {
   it("a person's comment queued behind a running run is retained when the next run delivers it", async () => {
     const t = await createTask(ctx, companyId, { title: "Hook", assignee: me(), status: "todo" });
     ctx.fakeAdapter.behave({ sleepMs: 60_000 });
+    const before = ctx.fakeAdapter.calls.length;
     await ctx.runtime.tick();
+    // tick() resolves when the run is running, before it builds its prompt. A comment queued before the prompt is built
+    // goes to this run. Wait until the adapter has the call, so the comment waits for the next run.
+    const deadline = Date.now() + 2000;
+    while (ctx.fakeAdapter.calls.length === before && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
+    expect(ctx.fakeAdapter.calls.length).toBe(before + 1);
     expect((await ctx.request("POST", `${base()}/tasks/${t.id}/queued-comments`, { body: "Lead with the offer.", mode: "interrupt" })).status).toBe(201);
     await ctx.runtime.drain(); // the interrupt cancelled the run; nothing is retained until the comment is delivered
     expect(ctx.hindsight.retained(bankId)).toHaveLength(0);
