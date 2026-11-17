@@ -306,7 +306,9 @@ export async function countDecisionWithin(tx: Executor, log: Logger, companyId: 
 /** The row as the API shape, with the offers worked out. Every rule the server answers goes through here. */
 export function withOffer(row: repo.RuleRow): Rule {
   const record = repo.toRule(row);
-  return { ...record, offers: offerFor({ ...record, lastApprovedTool: row.lastApprovedTool }) };
+  const offers = offerFor({ ...record, lastApprovedTool: row.lastApprovedTool });
+  const sample = offers.find((offer) => offer.kind === "sample");
+  return { ...record, offers, offer: sample?.kind === "sample" ? sample.setting : null };
 }
 
 /**

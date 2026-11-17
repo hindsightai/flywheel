@@ -603,6 +603,7 @@ export const rule = (overrides: Partial<Rule> = {}): Rule => ({
   changesAsked: 0,
   lastOfferedAt: null,
   offers: [],
+  offer: null,
   replacesRuleId: null,
   retiredAt: null,
   createdBy: { kind: "user", id: ids.operator },

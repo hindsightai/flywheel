@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { newId } from "@hindsight-os/db";
 import { agentWakeupRequests, deliverableTypes, rules, taskActivity, taskInteractions } from "@hindsight-os/db";
 import { SERVER_HELD_ACTS, type Rule, type RuleSetting, type Task } from "@hindsight-os/shared";
-import { aWorkProduct, asAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType } from "../test/fixtures";
+import { aWorkProduct, asAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent, stagesForType } from "../test/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../test/harness";
 import * as rulesRepo from "../repos/rules";
 import { listOverdueRuleRequests } from "../repos/interactions";
@@ -50,7 +50,7 @@ let maker: { id: string };
  * sends the video out, so that done is the one a rule holds.
  */
 async function theChannel(name = "Example channel", slug = "example-channel") {
-  const made = await createBusinessFunction(ctx, companyId, {
+  const made = await createBusinessFunctionWithNoGuardrails(ctx, companyId, {
     teamId,
     name,
     slug,
@@ -252,7 +252,7 @@ describe("the offer to hold a sample", () => {
   /** Part E3: a person who already allows the tool is not asked to allow it again. */
   it("drops the offer to allow a tool that an active allow rule in the scope of the hold already passes", () => {
     const tool = { applicationKey: "notion", connectionId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8f05", toolName: "delete_page" };
-    const hold: Rule = { ...record({ act: "delete_outside" }), offers: [{ kind: "allow_tool", tool, text: "The team may use Delete page in Notion without asking." }, { kind: "stop" }] };
+    const hold: Rule = { ...record({ act: "delete_outside" }), offers: [{ kind: "allow_tool", tool, text: "The team may use Delete page in Notion without asking." }, { kind: "stop" }], offer: null };
     const allow = (over: Partial<rulesRepo.RuleRecord>) => record({ act: null, effect: "allow", source: "person", tool, ...over });
     expect(dropTakenAllows(hold, []).offers).toEqual(hold.offers);
     expect(dropTakenAllows(hold, [allow({})]).offers).toEqual([STOP]);
@@ -289,8 +289,10 @@ describe("the offer to hold a sample", () => {
   it("lists the offer on the rule once the record earns it", async () => {
     const { functionId } = await theChannel();
     const rule = await writeHold(functionId);
+    expect(await currentRule(functionId)).toMatchObject({ offers: [], offer: null });
     for (let i = 0; i < CLEAN_APPROVALS_BEFORE_AN_OFFER; i += 1) await ctx.services.ruleHolds.recordDecisionWithin(ctx.db, companyId, rule.id, "clean");
-    expect(await currentRule(functionId)).toMatchObject({ cleanInARow: CLEAN_APPROVALS_BEFORE_AN_OFFER, offers: [{ kind: "sample", setting: { sampleOneIn: 5 } }, { kind: "stop" }] });
+    // `offer` is the old field. A web app older than 0.1.1 reads it during a rolling deploy.
+    expect(await currentRule(functionId)).toMatchObject({ cleanInARow: CLEAN_APPROVALS_BEFORE_AN_OFFER, offers: [{ kind: "sample", setting: { sampleOneIn: 5 } }, { kind: "stop" }], offer: { sampleOneIn: 5 } });
   });
 });
 
@@ -678,7 +680,7 @@ describe("an agent marking a deliverable task done", () => {
     /** The read computes the due time from each rule, so old rows that are not due cannot fill a batch. */
     it("reads a due request past an older one that is not due yet", async () => {
       const { requestId: due } = await waiting({ publishAfterHours: HOURS_24 });
-      const slow = await createBusinessFunction(ctx, companyId, {
+      const slow = await createBusinessFunctionWithNoGuardrails(ctx, companyId, {
         teamId,
         name: "Long videos",
         slug: "long-videos",
@@ -1055,7 +1057,7 @@ describe("allow rules", () => {
 
   it("does not find an allow rule of another function, or a hold that names the tool", async () => {
     const { functionId } = await theChannel();
-    const other = await createBusinessFunction(ctx, companyId, { teamId, name: "Other team", slug: "other-team" });
+    const other = await createBusinessFunctionWithNoGuardrails(ctx, companyId, { teamId, name: "Other team", slug: "other-team" });
     const tool = { applicationKey: "composio", connectionId: connA, toolName: "run_code" };
     await anAllowRow({ businessFunctionId: other.id, tool });
     await anAllowRow({ businessFunctionId: functionId, effect: "hold", act: "delete_outside", tool });
@@ -1131,7 +1133,7 @@ describe("holdsToolCall with an allow rule", () => {
 
   it("still holds when the allow rule belongs to another function", async () => {
     const { functionId } = await theChannel();
-    const other = await createBusinessFunction(ctx, companyId, { teamId, name: "Other team", slug: "other-team" });
+    const other = await createBusinessFunctionWithNoGuardrails(ctx, companyId, { teamId, name: "Other team", slug: "other-team" });
     await guardrail(functionId, "delete_outside");
     await allow(other.id, { applicationKey: "composio", connectionId: connA, toolName: "run_code" });
     expect(await check(functionId, { applicationKey: "composio", connectionId: connA, toolName: "run_code", riskLevel: "destructive" })).toMatchObject({ act: "delete_outside" });

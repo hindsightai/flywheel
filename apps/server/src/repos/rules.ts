@@ -6,7 +6,7 @@ export type RuleRow = typeof rules.$inferSelect;
 export type NewRuleRow = typeof rules.$inferInsert;
 
 /** The row as the API shape, without the offers. The offers are worked out from the count, and `services/rule-holds.ts` holds them. */
-export type RuleRecord = Omit<Rule, "offers">;
+export type RuleRecord = Omit<Rule, "offers" | "offer">;
 
 export function toRule(row: RuleRow): RuleRecord {
   return {

@@ -69,6 +69,11 @@ export const Rule = z
      * The server works it out from the count. A person accepts each offer. Nothing changes a rule on its own.
      */
     offers: z.array(RuleOffer),
+    /**
+     * Deprecated in release 0.1.1. The setting of the first sample offer in `offers`, or null. A web app older than
+     * 0.1.1 reads this field during a rolling deploy. Remove it in the release after 0.1.1.
+     */
+    offer: RuleSetting.nullable(),
     /** The row this row replaces. Null on the first row of a rule. */
     replacesRuleId: Id.nullable(),
     /** When a later row replaced this row. Null on the current row. */
