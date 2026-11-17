@@ -82,9 +82,6 @@ export const SuggestedTasksPayload = z.object({ prompt: Prompt.default("Create t
 /** The one payload the server reads back field by field: an accepted suggestion becomes a real task. */
 export type SuggestedTasksPayload = z.infer<typeof SuggestedTasksPayload>;
 
-/** The most asks that one held request keeps. A request that waits longer keeps the newest ones. */
-export const MAX_ASKS_IN_ONE_REQUEST = 8;
-
 /**
  * What a yes to an `approve` request does.
  *
@@ -127,7 +124,7 @@ export const RequestEffect = z
       change: PacingChange,
       agentId: Id,
       reason: z.string().min(1).max(2000),
-      asks: z.array(z.object({ agentId: Id, change: PacingChange, reason: z.string().min(1).max(2000) })).min(1).max(MAX_ASKS_IN_ONE_REQUEST).optional(),
+      asks: z.array(z.object({ agentId: Id, change: PacingChange, reason: z.string().min(1).max(2000) })).min(1).optional(),
     }),
     /**
      * Part C5: a rule with the act `choose_repository` held this pick. The yes reads GitHub again, because the App and

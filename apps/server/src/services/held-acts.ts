@@ -3,7 +3,6 @@ import { businessFunctions, routines, tasks, teams, type Database, type Executor
 import {
   ApprovePayload,
   BusinessFunctionCreate,
-  MAX_ASKS_IN_ONE_REQUEST,
   pacingWords,
   mergePacing,
   PacingChange,
@@ -574,7 +573,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
         }
         const waiting = waitingEffectOf(open, "change_pacing");
         const before = waiting ? (waiting.asks ?? [{ agentId: waiting.agentId, change: waiting.change, reason: waiting.reason }]) : [];
-        const asks = [...before, { agentId, change, reason }].slice(-MAX_ASKS_IN_ONE_REQUEST);
+        const asks = [...before, { agentId, change, reason }];
         const asked = PacingChange.parse({ ...(waiting?.change ?? {}), ...change });
         const made = await openWithin(tx, companyId, agentId, { title: `Change the pacing: ${fn.name}`, detail: await asksInWords(tx, companyId, fn.name, asks), businessFunctionId: fn.id, effect: { kind: "change_pacing", businessFunctionId: fn.id, change: asked, agentId, reason, asks }, rule }, open);
         return { kind: "held" as const, made, rule };
