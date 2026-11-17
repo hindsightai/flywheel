@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, type z } from "@hono/zod-openapi";
-import { BusinessFunctionPlan, DocumentDetail, PlanApprovalCreate, PlanWrite, TaskInteraction } from "@hindsight-os/shared";
+import { BusinessFunctionPlan, DocumentDetail, PlanAcceptedNow, PlanApprovalCreate, PlanWrite, TaskInteraction } from "@hindsight-os/shared";
 import { requireAgentPrincipal, requireRun, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { PlanService } from "../services/plans";
@@ -49,10 +49,11 @@ const r = {
     method: "post",
     path: "/api/v1/agents/me/plan/approval",
     tags: ["Agent (plan)"],
-    summary: "request_plan_approval: the team lead asks the person to accept the plan's current revision, on the run's task",
+    summary: "request_plan_approval: the team lead asks to accept the plan's current revision. A rule decides whether a person accepts it",
     request: body(PlanApprovalCreate),
     responses: {
-      201: json("Requested", TaskInteraction),
+      200: json("No rule holds the plan, so the server accepted it", PlanAcceptedNow),
+      201: json("A rule holds the plan, so the person decides this request", TaskInteraction),
       400: errorResponse("A missing heading, or no task"),
       401: errorResponse("No agent key or no run"),
       403: errorResponse("Not the lead of the function's team"),
@@ -76,7 +77,8 @@ export function planRoutes(deps: PlanRouteDeps) {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));
     await deps.trust.requireClaims(p, ["governance:approvals:request"]);
     if (p.taskId) await deps.trust.assertInsideBoundary(p, { taskId: p.taskId });
-    return c.json(await deps.plans.requestApproval(p, c.req.valid("json")), 201);
+    const result = await deps.plans.requestApproval(p, c.req.valid("json"));
+    return "accepted" in result ? c.json(result, 200) : c.json(result, 201);
   });
   return app;
 }

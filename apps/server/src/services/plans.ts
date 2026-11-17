@@ -1,6 +1,6 @@
-import { and, desc, eq, ne, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, ne, or, sql } from "drizzle-orm";
 import { businessFunctions, taskInteractions, teams, type Database, type Executor } from "@hindsight-os/db";
-import { ANY_WORK_CATEGORY, START_FROM_NOTHING, PLAN_DOCUMENT, findSolution, defaultTeamName, PLAN_HEADINGS, PLAN_MAX_CHARS, emptyPlanSections, missingPlanHeadings, type ApprovePayload, type BusinessFunctionPlan, type DocumentDetail, type PlanApprovalCreate, type PlanWrite, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
+import { ANY_WORK_CATEGORY, START_FROM_NOTHING, PLAN_DOCUMENT, findSolution, defaultTeamName, PLAN_HEADINGS, PLAN_MAX_CHARS, emptyPlanSections, missingPlanHeadings, type ApprovePayload, type BusinessFunctionPlan, type DocumentDetail, type PlanAcceptedNow, type PlanApprovalCreate, type PlanWrite, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { reach } from "./milestones";
@@ -8,6 +8,8 @@ import { findFunction } from "../repos/business-functions";
 import { functionOfAgent, leadOfFunction } from "../repos/function-of-task";
 import * as documentRepo from "../repos/documents";
 import { toTaskInteraction } from "../repos/interactions";
+import { listHoldingRules, type RuleRow } from "../repos/rules";
+import { strictestOf } from "./rule-holds";
 import type { AgentApiService, BoundAgent } from "./agent-api";
 import type { DocumentService } from "./documents";
 import type { InteractionService } from "./interactions";
@@ -27,8 +29,10 @@ export const TESTING_IS_SET = "Testing is set. The person changes it in the func
 /** The refusal of `tests` for a function whose catalog entry sets testing. */
 export const CATALOG_SETS_TESTING = "The catalog entry sets testing. The person changes it in the function's settings.";
 export const PLAN_TOO_LONG = "The plan is too long. Keep it under 20,000 characters.";
-/** The refusal of a hire before the person accepted the plan of the hiring agent's function. */
-export const HIRE_BEFORE_PLAN = "Nobody is hired before the person accepts the plan. Write the plan with write_plan, then ask for approval with request_plan_approval.";
+/** Part C4: the refusal of a hire while a rule holds the plan of the hiring agent's function. */
+export const HIRE_BEFORE_PLAN = (ruleText: string) => `A rule holds every hire until the plan is accepted. The rule says: ${ruleText} Write the plan with write_plan, then ask for approval with request_plan_approval.`;
+/** Part C4: what the lead reads when no rule holds the plan, and the server accepts it at once. */
+export const PLAN_ACCEPTED_NOW = "No rule holds the plan, so the plan is accepted. Open the work now. Hire each agent the plan names with hire_agent. Then file the first task of each process with create_task.";
 
 /** The sentence for a plan that lacks some of the seven headings. */
 export function missingHeadingsSentence(missing: string[]): string {
@@ -63,7 +67,40 @@ export interface Hirer {
 }
 
 /**
- * Part 9, Task 9.3: an agent of a function whose plan the person has not accepted hires nobody.
+ * Part C4: where this function's plan sits among the plans of the organization. The count is the other functions
+ * whose plan was accepted, or that had a request to accept it, then this one. A function made by hand has no plan
+ * revision, so it does not count.
+ */
+async function planPositionOf(db: Executor, companyId: string, businessFunctionId: string): Promise<number> {
+  const asked = db
+    .select({ id: taskInteractions.id })
+    .from(taskInteractions)
+    .where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.kind, "approve"), sql`${taskInteractions.payload}->'effect'->>'kind' = 'accept_plan'`, sql`${taskInteractions.payload}->'effect'->>'businessFunctionId' = ${businessFunctions.id}::text`));
+  const [row] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(businessFunctions)
+    .where(and(eq(businessFunctions.companyId, companyId), ne(businessFunctions.id, businessFunctionId), or(isNotNull(businessFunctions.planAcceptedRevisionId), sql`exists (${asked})`)));
+  return (row?.count ?? 0) + 1;
+}
+
+/**
+ * Part C4: the rule that holds the acceptance of this function's plan, or null when none does.
+ *
+ * It is the strictest active rule with the act `accept_plan`. A rule with a sample of one in N holds the Nth plan of
+ * the organization. With no rule, the server accepts the first complete plan at once.
+ */
+export async function planHold(db: Executor, companyId: string, businessFunctionId: string): Promise<RuleRow | null> {
+  const rule = strictestOf(await listHoldingRules(db, companyId, businessFunctionId, "accept_plan"));
+  const sampleOneIn = rule?.setting?.sampleOneIn;
+  if (!rule || sampleOneIn === undefined) return rule;
+  return (await planPositionOf(db, companyId, businessFunctionId)) % sampleOneIn === 0 ? rule : null;
+}
+
+/**
+ * Part 9, Task 9.3: an agent of a function whose plan waits for the person hires nobody.
+ *
+ * Part C4: the plan waits only while a rule with the act `accept_plan` holds it. With no such rule, the hire goes on
+ * under the other rules.
  *
  * Functional teams, Task 9: the check reads only the hirer's function. That is the function the hirer leads, else
  * the hirer's `business_function_id`. So the second function of a team does not stop the hires of the first. An
@@ -74,12 +111,14 @@ export async function assertMayHire(db: Executor, companyId: string, hirer: Hire
   const functionId = await functionOfAgent(db, companyId, hirer);
   const scope = functionId ? eq(businessFunctions.id, functionId) : hirer.teamId ? eq(businessFunctions.teamId, hirer.teamId) : null;
   if (!scope) return;
-  const [waiting] = await db
+  const waiting = await db
     .select({ id: businessFunctions.id })
     .from(businessFunctions)
-    .where(and(eq(businessFunctions.companyId, companyId), scope, sql`${businessFunctions.planAcceptedAt} is null`))
-    .limit(1);
-  if (waiting) throw new ConflictError(HIRE_BEFORE_PLAN, { code: "plan_not_accepted", businessFunctionId: waiting.id });
+    .where(and(eq(businessFunctions.companyId, companyId), scope, sql`${businessFunctions.planAcceptedAt} is null`));
+  for (const fn of waiting) {
+    const rule = await planHold(db, companyId, fn.id);
+    if (rule) throw new ConflictError(HIRE_BEFORE_PLAN(rule.text), { code: "plan_not_accepted", businessFunctionId: fn.id, ruleId: rule.id });
+  }
 }
 
 /** The newest request to accept the function's plan, in any status. */
@@ -123,8 +162,8 @@ export function createPlanService(deps: PlanServiceDeps) {
     return (await documentRepo.listDocumentsByOwner(ex, companyId, "pipeline", pipelineId)).find((row) => row.key === PLAN_DOCUMENT.key) ?? null;
   }
 
-  /** What the plan card shows and what a yes accepts: the current revision of the plan. */
-  async function approvalPayloadOf(companyId: string, fn: typeof businessFunctions.$inferSelect, ex: Executor = db): Promise<ApprovePayload> {
+  /** What the plan card shows and what a yes accepts: the current revision of the plan, and the rule that holds it. */
+  async function approvalPayloadOf(companyId: string, fn: typeof businessFunctions.$inferSelect, ex: Executor = db, rule: RuleRow | null = null): Promise<ApprovePayload> {
     const doc = await planDocument(companyId, fn.pipelineId, ex);
     const revision = doc?.currentRevisionId ? await documentRepo.findRevisionById(ex, companyId, doc.currentRevisionId) : null;
     if (!doc || !revision) throw new ValidationError(missingHeadingsSentence([...PLAN_HEADINGS]), { field: "body" });
@@ -138,8 +177,9 @@ export function createPlanService(deps: PlanServiceDeps) {
     return {
       // The speed check of 2026-11-02, F3: the person accepts the name in the plan, so the request uses it.
       title: `Accept the plan of ${fn.planName ?? fn.name}`,
-      detail: `Revision ${revision.revisionNumber}. Nobody is hired before you accept it. Ask for a change to send it back to the team lead with your note.`,
+      detail: `Revision ${revision.revisionNumber}. Nobody is hired before you accept it. Ask for a change to send it back to the team lead with your note.${rule ? ` The rule says: ${rule.text}` : ""}`,
       effect,
+      ...(rule ? { ruleId: rule.id } : {}),
       subject: { kind: "plan", businessFunctionId: fn.id, documentId: doc.id, revisionNumber: revision.revisionNumber, title: doc.title, body: revision.body, previousBody: previous?.body ?? null, strategy },
     };
   }
@@ -155,6 +195,58 @@ export function createPlanService(deps: PlanServiceDeps) {
     const current = doc?.currentRevisionId ? await documentRepo.findRevisionById(ex, companyId, doc.currentRevisionId) : null;
     if (!doc || !current || current.revisionNumber < 2) throw new ValidationError(`Write the ${doc?.title ?? key} document before you ask. The person accepts it with the plan.`, { field: "strategy", document: key });
     return { documentId: doc.id, title: doc.title, body: current.body };
+  }
+
+  /**
+   * Part C4: no rule holds the plan, so the server accepts the current revision at once. It does what a person's yes
+   * does. It throws a ValidationError while a section or the strategy is not written. Null when the plan was accepted.
+   */
+  async function acceptAtOnce(companyId: string, businessFunctionId: string): Promise<number | null> {
+    return db.transaction(async (tx) => {
+      const fn = await findFunction(tx, companyId, businessFunctionId);
+      if (!fn || fn.planAcceptedAt) return null;
+      const payload = await approvalPayloadOf(companyId, fn, tx);
+      if (payload.effect?.kind !== "accept_plan") return null;
+      await acceptWithin(tx, companyId, payload.effect);
+      const revisionNumber = payload.subject?.kind === "plan" ? payload.subject.revisionNumber : null;
+      log.info("no rule held the plan, so the server accepted it", { companyId, businessFunctionId, revisionNumber });
+      return revisionNumber;
+    });
+  }
+
+  /** The yes on a plan request, on the deciding transaction. The first acceptance stands. */
+  async function acceptWithin(tx: Executor, companyId: string, effect: Extract<RequestEffect, { kind: "accept_plan" }>): Promise<void> {
+    const fn = await findFunction(tx, companyId, effect.businessFunctionId);
+    if (!fn) throw new Error("That business function no longer exists, so its plan was not accepted.");
+    if (fn.planAcceptedAt) return;
+    /*
+     * UX fixes, Task 5: the function takes the name the lead gave in the plan.
+     *
+     * Functional teams, Task 8: the team takes the name too when it holds only this function, and its name is
+     * the function's name or "New team" with or without a number. A "Build your own" team starts as "New team". A team with another
+     * name, such as "Marketing team", keeps it. A team with two functions keeps its name too.
+     */
+    const name = fn.planName && fn.planName !== fn.name ? fn.planName : fn.name;
+    await tx.update(businessFunctions).set({ name, planAcceptedAt: new Date(), planAcceptedRevisionId: effect.revisionId, ...(fn.testsAsked === null ? {} : { hasArms: fn.testsAsked }), updatedAt: new Date() }).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, fn.id)));
+    await reach(tx, log, companyId, fn.id, "plan_accepted", { revisionId: effect.revisionId });
+    if (name !== fn.name) {
+      /*
+       * The speed check of 2026-11-02, F3: the team kept the address `new-team-team` after it became "Sales
+       * Battlecards". The team's address now follows the name. The app has no redirect, so a link to the old
+       * address stops working.
+       *
+       * The function keeps its slug. Memory tags every item of the function `fn:<slug>`, and the install set the
+       * observation strategy and the model "What works" on that tag. A new slug would hide them from the team.
+       */
+      const [team] = await tx.select({ name: teams.name }).from(teams).where(and(eq(teams.companyId, companyId), eq(teams.id, fn.teamId)));
+      const [held] = await tx.select({ count: sql<number>`count(*)::int` }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, fn.teamId)));
+      const renames = team !== undefined && held?.count === 1 && (team.name === fn.name || isNewTeamName(team.name));
+      if (renames) {
+        const others = await tx.select({ slug: teams.slug }).from(teams).where(and(eq(teams.companyId, companyId), ne(teams.id, fn.teamId)));
+        const slug = freeSlug(teamSlugFor(slugFor(name, fn.slug)), new Set(others.map((row) => row.slug))).slug;
+        await tx.update(teams).set({ name, slug, updatedAt: new Date() }).where(and(eq(teams.companyId, companyId), eq(teams.id, fn.teamId)));
+      }
+    }
   }
 
   return {
@@ -192,14 +284,22 @@ export function createPlanService(deps: PlanServiceDeps) {
       // Teams that test, Task E3: the lead's answer waits here. The person's yes on the plan turns testing on.
       const saveTests = !fn.planAcceptedAt && input.tests !== undefined;
       if (input.name || saveTests) await db.update(businessFunctions).set({ ...(input.name ? { planName: input.name } : {}), ...(saveTests ? { testsAsked: input.tests! } : {}), updatedAt: new Date() }).where(and(eq(businessFunctions.companyId, p.companyId), eq(businessFunctions.id, fn.id)));
-      if (!fn.planAcceptedAt) {
+      const rule = fn.planAcceptedAt ? null : await planHold(db, p.companyId, fn.id);
+      // Part C4: with no rule, a complete plan is accepted at once. A plan with an empty section waits for the next write or ask.
+      if (!fn.planAcceptedAt && !rule) {
+        await acceptAtOnce(p.companyId, fn.id).catch((error: unknown) => {
+          if (error instanceof ValidationError) return null;
+          throw error;
+        });
+      }
+      if (rule) {
         const named = { ...fn, planName: input.name ?? fn.planName, testsAsked: input.tests ?? fn.testsAsked };
         // One transaction: the lock on the card holds until the update, so a yes cannot land between them.
         await db.transaction(async (tx) => {
           const open = await newestRequest(tx, p.companyId, fn.id);
           if (open?.status !== "pending") return;
           // A revision with an empty section leaves the card on the last whole revision. The lead fills the section and writes again.
-          const payload = await approvalPayloadOf(p.companyId, named, tx).catch((error: unknown) => {
+          const payload = await approvalPayloadOf(p.companyId, named, tx, rule).catch((error: unknown) => {
             if (error instanceof ValidationError) return null;
             throw error;
           });
@@ -214,52 +314,29 @@ export function createPlanService(deps: PlanServiceDeps) {
      * Task 9.3: the lead asks the person to accept the plan's current revision, on the run's task.
      *
      * One request per task: a request the person sent back goes back to them with the new revision.
+     *
+     * Part C4: the request opens only while a rule with the act `accept_plan` holds the plan. With no such rule, the
+     * server accepts the plan at once and answers `PlanAcceptedNow`.
      */
-    async requestApproval(p: BoundAgent, input: PlanApprovalCreate): Promise<TaskInteraction> {
+    async requestApproval(p: BoundAgent, input: PlanApprovalCreate): Promise<TaskInteraction | PlanAcceptedNow> {
       const fn = await requireFunction(p.companyId, input.businessFunctionId);
       if ((await leadOfFunction(db, p.companyId, fn.id)) !== p.agentId) throw new ForbiddenError(ONLY_THE_LEAD_WRITES_THE_PLAN, { code: "forbidden" });
-      if (fn.planAcceptedAt) throw new ConflictError(`The person accepted the plan on ${fn.planAcceptedAt.toISOString().slice(0, 10)}. A revision needs no approval. Revise it with write_plan and give the reason.`, { code: "plan_accepted" });
+      if (fn.planAcceptedAt) throw new ConflictError(`The plan was accepted on ${fn.planAcceptedAt.toISOString().slice(0, 10)}. A revision needs no approval. Revise it with write_plan and give the reason.`, { code: "plan_accepted" });
+      const rule = await planHold(db, p.companyId, fn.id);
+      if (!rule) {
+        const revisionNumber = await acceptAtOnce(p.companyId, fn.id);
+        if (revisionNumber === null) throw new ConflictError("The plan was accepted already. A revision needs no approval. Revise it with write_plan and give the reason.", { code: "plan_accepted" });
+        return { accepted: true, revisionNumber, message: PLAN_ACCEPTED_NOW };
+      }
       if (!p.taskId) throw new ValidationError("Ask from a run on the task that writes the plan.", { field: "taskId" });
-      const payload = await approvalPayloadOf(p.companyId, fn);
+      const payload = await approvalPayloadOf(p.companyId, fn, db, rule);
       const request = await deps.interactions.requestFromAgent(p.companyId, p.agentId, p.taskId, p.runId, payload);
       log.info("the lead asked the person to accept the plan", { companyId: p.companyId, businessFunctionId: fn.id, revisionNumber: payload.subject?.kind === "plan" ? payload.subject.revisionNumber : null, requestId: request.id });
       return request;
     },
 
     /** The yes on a plan request, on the deciding transaction. The first acceptance stands. */
-    async acceptWithin(tx: Executor, companyId: string, effect: Extract<RequestEffect, { kind: "accept_plan" }>): Promise<void> {
-      const fn = await findFunction(tx, companyId, effect.businessFunctionId);
-      if (!fn) throw new Error("That business function no longer exists, so its plan was not accepted.");
-      if (fn.planAcceptedAt) return;
-      /*
-       * UX fixes, Task 5: the function takes the name the lead gave in the plan.
-       *
-       * Functional teams, Task 8: the team takes the name too when it holds only this function, and its name is
-       * the function's name or "New team" with or without a number. A "Build your own" team starts as "New team". A team with another
-       * name, such as "Marketing team", keeps it. A team with two functions keeps its name too.
-       */
-      const name = fn.planName && fn.planName !== fn.name ? fn.planName : fn.name;
-      await tx.update(businessFunctions).set({ name, planAcceptedAt: new Date(), planAcceptedRevisionId: effect.revisionId, ...(fn.testsAsked === null ? {} : { hasArms: fn.testsAsked }), updatedAt: new Date() }).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, fn.id)));
-      await reach(tx, log, companyId, fn.id, "plan_accepted", { revisionId: effect.revisionId });
-      if (name !== fn.name) {
-        /*
-         * The speed check of 2026-11-02, F3: the team kept the address `new-team-team` after it became "Sales
-         * Battlecards". The team's address now follows the name. The app has no redirect, so a link to the old
-         * address stops working.
-         *
-         * The function keeps its slug. Memory tags every item of the function `fn:<slug>`, and the install set the
-         * observation strategy and the model "What works" on that tag. A new slug would hide them from the team.
-         */
-        const [team] = await tx.select({ name: teams.name }).from(teams).where(and(eq(teams.companyId, companyId), eq(teams.id, fn.teamId)));
-        const [held] = await tx.select({ count: sql<number>`count(*)::int` }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, fn.teamId)));
-        const renames = team !== undefined && held?.count === 1 && (team.name === fn.name || isNewTeamName(team.name));
-        if (renames) {
-          const others = await tx.select({ slug: teams.slug }).from(teams).where(and(eq(teams.companyId, companyId), ne(teams.id, fn.teamId)));
-          const slug = freeSlug(teamSlugFor(slugFor(name, fn.slug)), new Set(others.map((row) => row.slug))).slug;
-          await tx.update(teams).set({ name, slug, updatedAt: new Date() }).where(and(eq(teams.companyId, companyId), eq(teams.id, fn.teamId)));
-        }
-      }
-    },
+    acceptWithin,
   };
 }
 

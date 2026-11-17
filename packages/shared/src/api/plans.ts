@@ -8,7 +8,8 @@ import { PLAN_MAX_CHARS } from "./solutions";
  * Part 9: the plan of a business function.
  *
  * The plan is a document with key `plan` on the function's pipeline. The team lead writes it, with a reason on
- * every revision. The person accepts the first version. Nobody of the function is hired by an agent before that.
+ * every revision. While a rule with the act `accept_plan` holds it, the person accepts the first version, and nobody of
+ * the function is hired by an agent before that. With no such rule, the first complete plan is accepted at once.
  */
 
 /** What the lead sends to `write_plan`: the whole body under the seven headings, and why it changed. */
@@ -31,6 +32,12 @@ export type PlanWrite = z.infer<typeof PlanWrite>;
 /** What the lead sends to `request_plan_approval`. The request goes on the run's task and shows the current revision. */
 export const PlanApprovalCreate = z.object({ businessFunctionId: Id }).meta({ id: "PlanApprovalCreate" });
 export type PlanApprovalCreate = z.infer<typeof PlanApprovalCreate>;
+
+/** What `request_plan_approval` answers when no rule holds the plan: the server accepted it at once. */
+export const PlanAcceptedNow = z
+  .object({ accepted: z.literal(true), revisionNumber: z.number().int(), message: z.string() })
+  .meta({ id: "PlanAcceptedNow" });
+export type PlanAcceptedNow = z.infer<typeof PlanAcceptedNow>;
 
 /**
  * The plan as the screens read it.

@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { agentApiKeys, agentWakeupRequests, agents, businessFunctions, documents, taskInteractions, tasks, teams } from "@hindsight-os/db";
+import { agentApiKeys, agentWakeupRequests, agents, businessFunctions, documents, rules, taskInteractions, tasks, teams } from "@hindsight-os/db";
 import { AGENT_ROLE_CHARTERS, PLAN_HEADINGS, START_FROM_NOTHING, WATCH_COMPETITORS, draftPlanOf } from "@hindsight-os/shared";
 import { generateAgentKey } from "../auth/agent-keys";
 import { leadOfPipeline } from "../repos/function-of-task";
@@ -225,7 +225,7 @@ describe("accepting the plan opens the work", () => {
     const { hire } = await aTeamFromNothing();
     const res = await hire({ role: "researcher", rationale: "Research in parallel." });
     expect(res.status).toBe(409);
-    expect((await res.json()).error).toMatchObject({ code: "plan_not_accepted", message: "Nobody is hired before the person accepts the plan. Write the plan with write_plan, then ask for approval with request_plan_approval." });
+    expect((await res.json()).error).toMatchObject({ code: "plan_not_accepted", message: "A rule holds every hire until the plan is accepted. The rule says: Ask me before the team's plan is accepted. Write the plan with write_plan, then ask for approval with request_plan_approval." });
   });
 
   it("asks the person to approve the plan on the plan task, with the plan revision as the subject", async () => {
@@ -413,6 +413,84 @@ describe("accepting the plan opens the work", () => {
     const again = await requestApproval();
     expect(again.status).toBe(409);
     expect((await again.json()).error.code).toBe("plan_accepted");
+  });
+});
+
+/**
+ * Part C4: a person accepts the plan only while a rule with the act `accept_plan` holds it. Every team starts with
+ * that guardrail. With no such rule, the lead's complete plan is accepted at once, and the work opens.
+ */
+describe("the rules decide whether a person accepts the plan", () => {
+  const acceptRules = (businessFunctionId: string) => ctx.db.select().from(rules).where(and(eq(rules.companyId, companyId), eq(rules.businessFunctionId, businessFunctionId), eq(rules.act, "accept_plan")));
+  /** The person removes the guardrail, as the rules screen does: the current row retires. */
+  const removeTheGuardrail = async (businessFunctionId: string) => {
+    for (const row of await acceptRules(businessFunctionId)) await ctx.db.update(rules).set({ retiredAt: new Date() }).where(eq(rules.id, row.id));
+  };
+
+  it("installs the guardrail on every team, and the plan card names the rule", async () => {
+    const { made, writePlan, requestApproval } = await aTeamFromNothing();
+    const [rule] = await acceptRules(made.businessFunctionId);
+    expect(rule).toMatchObject({ source: "guardrail", effect: "hold", status: "active", text: "Ask me before the team's plan is accepted." });
+    await writePlan({ body: aPlan(), reason: "First version." });
+    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/business-functions/${made.businessFunctionId}/plan`)).json()).acceptedAt).toBeNull();
+    const res = await requestApproval();
+    expect(res.status).toBe(201);
+    const request = await res.json();
+    expect(request.payload.ruleId).toBe(rule!.id);
+    expect(request.payload.detail).toContain("The rule says: Ask me before the team's plan is accepted.");
+  });
+
+  it("accepts a complete plan at once when no rule holds it, and the function takes the plan's name and testing", async () => {
+    const { made, writePlan, plan } = await aTeamFromNothing();
+    await removeTheGuardrail(made.businessFunctionId);
+    expect((await writePlan({ body: aPlan(), reason: "First version.", name: "Battlecards", tests: true })).status).toBe(200);
+    const after = await plan();
+    expect(after.acceptedAt).not.toBeNull();
+    expect(after.acceptedRevisionNumber).toBe(2);
+    expect(after.request).toBeNull();
+    const fn = await ctx.services.businessFunctions.get(companyId, made.businessFunctionId);
+    expect(fn.name).toBe("Battlecards");
+    expect(fn.traits.hasArms).toBe(true);
+    const pending = await ctx.db.select().from(taskInteractions).where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.status, "pending")));
+    expect(pending).toHaveLength(0);
+  });
+
+  it("accepts nothing before the strategy is written, then accepts the plan on request_plan_approval", async () => {
+    const { made, writePlan, requestApproval, writeDocument, plan } = await aTeamFromNothing("automate-seo-strategy", "https://example.com");
+    await removeTheGuardrail(made.businessFunctionId);
+    await writePlan({ body: aPlan(), reason: "First version." });
+    expect((await plan()).acceptedAt).toBeNull();
+    expect((await writeDocument("content-strategy", "Content strategy", "# Content strategy\n\n## Current state\n\nTwo pages win.\n")).status).toBe(200);
+    const res = await requestApproval();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ accepted: true, revisionNumber: 2 });
+    expect((await plan()).acceptedRevisionNumber).toBe(2);
+  });
+
+  it("lets the lead hire before any plan when no rule holds the plan", async () => {
+    const { made, hire } = await aTeamFromNothing();
+    await removeTheGuardrail(made.businessFunctionId);
+    const res = await hire({ role: "researcher", rationale: "Research in parallel." });
+    expect(res.status).toBe(201);
+    expect((await res.json()).agent).toMatchObject({ status: "active" });
+  });
+
+  it("holds the plan for a rule the person wrote for every team", async () => {
+    const { made, writePlan, requestApproval, plan } = await aTeamFromNothing();
+    await removeTheGuardrail(made.businessFunctionId);
+    const rule = await ctx.services.rules.create(companyId, { businessFunctionId: null, text: "Ask me before a plan is accepted.", act: "accept_plan" }, by());
+    await writePlan({ body: aPlan(), reason: "First version." });
+    expect((await plan()).acceptedAt).toBeNull();
+    const res = await requestApproval();
+    expect(res.status).toBe(201);
+    expect((await res.json()).payload.ruleId).toBe(rule.id);
+  });
+
+  it("honours a sample: a rule that holds one plan in 2 lets the first plan of the organization through", async () => {
+    const { made, writePlan, plan } = await aTeamFromNothing();
+    for (const row of await acceptRules(made.businessFunctionId)) await ctx.db.update(rules).set({ setting: { sampleOneIn: 2 } }).where(eq(rules.id, row.id));
+    await writePlan({ body: aPlan(), reason: "First version." });
+    expect((await plan()).acceptedRevisionNumber).toBe(2);
   });
 });
 
