@@ -357,7 +357,7 @@ const initialsOf = (name: string): string =>
  * What the active rules hold of this function's deliverables: every one, one in N, or nothing (null). Of two rules,
  * the one that holds more decides, as on the server.
  */
-export function deliverableHoldOf(rules: readonly Rule[]): { sampleOneIn: number | null } | null {
+function deliverableHoldOf(rules: readonly Rule[]): { sampleOneIn: number | null } | null {
   const holds = rules.filter((rule) => rule.status === "active" && rule.retiredAt === null && rule.effect === "hold" && rule.act === "send_out_deliverable");
   if (holds.length === 0) return null;
   const samples = holds.map((rule) => rule.setting?.sampleOneIn ?? null);

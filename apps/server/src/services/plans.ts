@@ -10,7 +10,7 @@ import * as documentRepo from "../repos/documents";
 import { toTaskInteraction } from "../repos/interactions";
 import { insertActivity } from "../repos/task-activity";
 import { listHoldingRules, NO_RULES, type RuleRow } from "../repos/rules";
-import { sampleWaits, strictestOf } from "./rule-holds";
+import { sampleHolds, strictestOf } from "./rule-holds";
 import type { AgentApiService, BoundAgent } from "./agent-api";
 import type { DocumentService } from "./documents";
 import type { InteractionService } from "./interactions";
@@ -35,7 +35,7 @@ export const PLAN_TOO_LONG = "The plan is too long. Keep it under 20,000 charact
 export const HIRE_BEFORE_PLAN = (ruleText: string) => `A rule holds every hire until the plan is accepted. The rule says: ${ruleText} Write the plan with write_plan, then ask for approval with request_plan_approval.`;
 /** Part C4: what the lead reads when no rule holds the plan, and the server accepts it at once. */
 /** Part C4: the note on the plan task when the server accepts the plan at once. */
-export const ACCEPTED_WITH_NO_RULE = "The plan was accepted. No rule holds it.";
+const ACCEPTED_WITH_NO_RULE = "The plan was accepted. No rule holds it.";
 export const PLAN_ACCEPTED_NOW = "No rule holds the plan, so the plan is accepted. Open the work now. Hire each agent the plan names with hire_agent. Then file the first task of each process with create_task.";
 
 /** The sentence for a plan that lacks some of the seven headings. */
@@ -99,8 +99,8 @@ async function planPositionOf(db: Executor, companyId: string, businessFunctionI
  */
 export async function planHold(db: Executor, companyId: string, businessFunctionId: string, ignore: ReadonlySet<string> = NO_RULES): Promise<RuleRow | null> {
   const rule = strictestOf(await listHoldingRules(db, companyId, businessFunctionId, "accept_plan", ignore));
-  if (!rule || rule.setting?.sampleOneIn === undefined) return rule;
-  return sampleWaits(rule, await planPositionOf(db, companyId, businessFunctionId)) ? rule : null;
+  if (!rule) return null;
+  return (await sampleHolds(rule, () => planPositionOf(db, companyId, businessFunctionId))) ? rule : null;
 }
 
 /**

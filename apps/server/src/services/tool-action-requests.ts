@@ -52,7 +52,7 @@ export interface ToolActionRequestDeps {
 }
 
 /** The answer to `allowTool` on a call that a tool setting asks about. An allow rule cannot pass that call. */
-export const TOOL_SETTING_ASKS = "A tool setting asks first. Change it in Tools.";
+const TOOL_SETTING_ASKS = "A tool setting asks first. Change it in Tools.";
 /** The answer to `allowTool` on a request whose payload records no tool call. */
 export const NO_TOOL_CALL = "This request holds no tool call, so it cannot allow a tool.";
 /** The answer to `allowTool` on a Composio call whose tools the server cannot read. No allow rule can pass it. */
@@ -436,10 +436,10 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
         tool: { catalogEntryId: call.catalogEntryId, applicationKey: call.applicationKey ?? entry.applicationKey, connectionId: call.connectionId, toolName: entry.row.toolName, riskLevel },
         args,
         personAllowed: decision.reason === "policy_allow" || decision.reason === "trust_rule",
-        place: placeOfRequest(payload),
+        place: placeOfRequest(payload, read?.readOnly ?? false),
         ...(read ? { ignore: read.ignoreRuleIds } : {}),
       });
-      if (hold) return { kind: "rule", rule: { id: hold.ruleId, text: hold.text, act: hold.act } };
+      if (hold) return { kind: "rule", rule: { id: hold.ruleId, text: hold.text, act: hold.act }, samplePlace: hold.samplePlace };
       return decision.decision === "require_approval" ? { kind: "tool_setting" } : { kind: "none" };
     },
 

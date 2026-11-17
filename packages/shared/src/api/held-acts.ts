@@ -48,4 +48,3 @@ export type FunctionCreateByAgent = z.infer<typeof FunctionCreateByAgent>;
 /** Part C5b: create_function, for an install of a catalog entry. It takes what a person's pick takes, and the reason. */
 export const SolutionInstallByAgent = SolutionInstantiate.extend({ solutionKey: z.string().min(1).max(120), reason: Reason }).strict().meta({ id: "SolutionInstallByAgent" });
 export type SolutionInstallByAgent = z.infer<typeof SolutionInstallByAgent>;
-export type SolutionInstallByAgentInput = z.input<typeof SolutionInstallByAgent>;

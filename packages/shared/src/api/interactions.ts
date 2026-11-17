@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { RuleTool } from "../domain/guardrails";
+import { ActKind, RuleTool } from "../domain/guardrails";
 import { TaskPriority } from "../domain/priority";
 import { Id } from "../domain/slug";
 import { Actor } from "./actors";
@@ -196,6 +196,11 @@ export const ApprovePayload = z.object({
   effect: RequestEffect.optional(),
   /** The rule that held the act. A decision on the request counts on this rule. */
   ruleId: Id.optional(),
+  /**
+   * The act of the rule that held the request, when it is not the act of the effect. A hire rule holds an install when
+   * no creation rule does, so the card names a hire rule. A held tool call keeps its act in `call.ruleAct`.
+   */
+  ruleAct: ActKind.optional(),
   /**
    * Part E1: where the act sits in the sample of its rule. A rule change reads the hold again at this place. Only on
    * an act with no sequence of its own, such as a tool call or a hire.

@@ -543,7 +543,7 @@ describe("a rule change releases a held act", () => {
     expect((request!.payload as { detail: string }).detail).toMatch(/^The rule was removed, but the approval did not happen: The branch on GitHub holds another commit now.+ Approve or decline it\.$/);
   });
 
-  it("a merge whose yes is being carried out keeps its act, and names no rule after the drop", async () => {
+  it("a merge whose yes is being carried out keeps its act and its rule after the drop", async () => {
     const held = await rule(MERGE_RULE, "merge_pull_request");
     const { serverTask } = await inPullRequest();
     await merge(serverTask.id);
@@ -552,8 +552,23 @@ describe("a rule change releases a held act", () => {
     expect(ctx.fakeGithub.merges).toEqual([]);
     const [request] = await requestsOf(serverTask.id);
     expect(request!.status).toBe("pending");
-    expect(request!.payload).not.toHaveProperty("ruleId");
-    expect((request!.payload as { detail: string }).detail).toBe(RULE_GONE_WHILE_ACTING);
+    expect(request!.payload).toMatchObject({ ruleId: held.id, detail: RULE_GONE_WHILE_ACTING });
+  });
+
+  it("a yes on a merge counts on the rule that a person changed while GitHub merged", async () => {
+    const held = await rule(MERGE_RULE, "merge_pull_request");
+    const { serverTask } = await inPullRequest();
+    await merge(serverTask.id);
+    const [request] = await requestsOf(serverTask.id);
+    const release = ctx.fakeGithub.holdMerges();
+    const accepting = accept(request!.id);
+    await vi.waitFor(() => expect(ctx.fakeGithub.merges).toHaveLength(1));
+    // The new sample does not pick this merge, so no rule holds it now. The yes is being carried out, so it keeps its rule.
+    const changed = await ctx.services.rules.change(companyId, held.id, { setting: { sampleOneIn: 2 } }, person());
+    release();
+    expect((await accepting).status).toBe(200);
+    expect((await requestsOf(serverTask.id))[0]).toMatchObject({ status: "accepted", result: { effectState: "done" } });
+    expect((await ctx.services.rules.list(companyId, functionId)).find((row) => row.id === changed.id)).toMatchObject({ cleanInARow: 1 });
   });
 
   it("a merge that another rule still holds keeps waiting, and quotes that rule", async () => {

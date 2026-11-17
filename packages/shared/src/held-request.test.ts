@@ -107,6 +107,13 @@ describe("the act a rule held", () => {
     expect(heldActOf({ title: "x", ruleId: id, effect: { kind: "retire_agent", retireAgentId: id, agentId: id, reason: "Idle." } })).toBe("retire_agent");
   });
 
+  it("reads the act of the rule that held a creation, which is a hire rule when a hire rule holds an install", () => {
+    const install = { kind: "create_function", agentId: id, reason: "A second site.", target: "install:x:default", create: { what: "install", solutionKey: "x", pick: {} } };
+    expect(heldActOf({ title: "x", ruleId: id, effect: install })).toBe("create_function");
+    expect(heldActOf({ title: "x", ruleId: id, ruleAct: "hire_agent", effect: install })).toBe("hire_agent");
+    expect(heldActOf({ title: "x", ruleId: id, ruleAct: "create_function", effect: install })).toBe("create_function");
+  });
+
   it("reads no act when no rule held the request", () => {
     expect(heldActOf({ ...WORKPR_46, ruleId: undefined })).toBeNull();
     expect(heldActOf({ ...WORKPR_46, call: { ...WORKPR_46.call, ruleAct: null } })).toBeNull();

@@ -131,8 +131,9 @@ const ACT_OF_EFFECT: Record<Exclude<RequestEffect["kind"], "run_tool_call" | "se
 export function heldActOf(rawPayload: unknown): ActKind | null {
   const parsed = ApprovePayload.safeParse(rawPayload);
   if (!parsed.success || !parsed.data.ruleId || !parsed.data.effect) return null;
-  const { effect, call, previewWorkProductId } = parsed.data;
+  const { effect, call, previewWorkProductId, ruleAct } = parsed.data;
   if (effect.kind === "run_tool_call") return call?.ruleAct ?? null;
+  if (ruleAct) return ruleAct;
   if (effect.kind === "send_out") return previewWorkProductId ? "approve_preview" : "send_out_deliverable";
   return ACT_OF_EFFECT[effect.kind];
 }

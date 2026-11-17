@@ -98,8 +98,7 @@ export const AgentPullRequest = PullRequestSummary.extend({
 export type AgentPullRequest = z.infer<typeof AgentPullRequest>;
 
 /** How GitHub merges. A repository can turn off a method. Then GitHub refuses it, and the agent reads GitHub's words. */
-export const PullRequestMergeMethod = z.enum(["merge", "squash", "rebase"]);
-export type PullRequestMergeMethod = z.infer<typeof PullRequestMergeMethod>;
+const PullRequestMergeMethod = z.enum(["merge", "squash", "rebase"]);
 
 /** What merge_pull_request takes. */
 export const PullRequestMerge = z

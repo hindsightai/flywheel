@@ -15,7 +15,7 @@ type T = ReturnType<typeof useTranslations<"rules">>;
  * The question before a stop, in words: where the rule applies, how many requests go ahead now, and which of them
  * nobody can undo. A rule that holds only the request the person reads says that this one goes ahead too.
  */
-export function stopQuestion(t: T, holding: RuleHolding): string {
+function stopQuestion(t: T, holding: RuleHolding): string {
   const where = holding.scope === "function" && holding.functionName ? t("stop.question.function", { name: holding.functionName }) : t("stop.question.organization");
   const onlyThis = holding.here !== null && holding.total === 1 && holding.here === 1;
   const count = onlyThis

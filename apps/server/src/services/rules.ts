@@ -31,7 +31,7 @@ export const RULE_REMOVED = "The rule was removed, so the request was approved."
 /** The note on a request that a change of the rule released. */
 export const RULE_CHANGED = "The rule changed and no longer holds this act, so the request was approved.";
 /** The words on a held tool call that a tool setting still holds after the rule let it go. */
-export const TOOL_SETTING_HOLDS = "A tool setting asks a person before this call runs.";
+const TOOL_SETTING_HOLDS = "A tool setting asks a person before this call runs.";
 /** The reason on a held tool call that a tool setting blocks now, after the rule let it go. */
 export const TOOL_SETTING_BLOCKS = "The rule no longer holds this call, but a tool setting blocks the tool. The call was not made.";
 /** The words on a request whose yes was being carried out when its rule went. */
@@ -246,7 +246,7 @@ export function createRuleService(deps: RuleServiceDeps) {
    * Another rule that holds the act now takes the request over, and the request quotes it. A request that no rule
    * holds now is returned to approve. A request that cannot happen now, such as a call a tool setting blocks, is
    * returned to refuse with its reason. The caller decides both after the commit. A tool call that a tool setting still asks about keeps waiting, with no rule. A
-   * request whose yes is being carried out keeps its act, and names no rule.
+   * request whose yes is being carried out keeps its act and its rule, so the yes counts on the rule.
    */
   async function releaseHeldWithin(tx: Executor, companyId: string, ruleId: string): Promise<Release> {
     const out: Release = { approve: [], refuse: [] };
@@ -260,7 +260,8 @@ export function createRuleService(deps: RuleServiceDeps) {
       const { ruleId: _ruleId, ...unheld } = payload;
       let next: ApprovePayload;
       if (now.kind === "none" || now.kind === "blocked") {
-        if (actingNow(row.payload)) next = { ...unheld, detail: RULE_GONE_WHILE_ACTING };
+        // A yes is being carried out. The request keeps the rule, so the yes counts on it when the rule still holds an act.
+        if (actingNow(row.payload)) next = { ...payload, detail: RULE_GONE_WHILE_ACTING };
         else {
           if (row.status === "pending") {
             if (now.kind === "none") out.approve.push(row.id);
@@ -273,9 +274,13 @@ export function createRuleService(deps: RuleServiceDeps) {
         const { allowTool: _allowTool, ...call } = payload.call ?? { allowTool: undefined };
         next = { ...unheld, detail: TOOL_SETTING_HOLDS, ...(payload.call ? { call: { ...(call as NonNullable<ApprovePayload["call"]>), ruleAct: null, canAllow: false, allowRuleCount: 0, allowToolCount: 0 } } : {}) };
       } else {
-        if (now.rule.id === payload.ruleId) continue;
+        // A request with no place took one in this read. It keeps that place, so the next read gives the same answer.
+        const placed = typeof now.samplePlace === "number" && typeof payload.samplePlace !== "number" ? { samplePlace: now.samplePlace } : {};
+        if (now.rule.id === payload.ruleId && !("samplePlace" in placed)) continue;
         const act = now.rule.act === "delete_outside" || now.rule.act === "new_kind_of_act" ? now.rule.act : null;
-        next = { ...payload, ruleId: now.rule.id, ...(payload.detail !== undefined ? { detail: quoteRule(payload.detail, now.rule.text) } : {}), ...(payload.call && act ? { call: { ...payload.call, ruleAct: act } } : {}) };
+        // A hire rule holds an install when no creation rule does. The card reads which kind of rule holds it now.
+        const ruleAct = payload.effect?.kind === "create_function" ? { ruleAct: now.rule.act === "hire_agent" ? ("hire_agent" as const) : undefined } : {};
+        next = { ...payload, ...placed, ...ruleAct, ruleId: now.rule.id, ...(payload.detail !== undefined ? { detail: quoteRule(payload.detail, now.rule.text) } : {}), ...(payload.call && act ? { call: { ...payload.call, ruleAct: act } } : {}) };
       }
       await updateInteraction(tx, row.id, { payload: next as unknown as Record<string, unknown> });
     }

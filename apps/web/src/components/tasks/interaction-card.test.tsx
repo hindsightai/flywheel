@@ -366,6 +366,23 @@ describe("the rule on every held request", () => {
     expect(calls.some((c) => c.url === verb("accept"))).toBe(false);
   });
 
+  it("names a hire rule on an install that a hire rule holds", () => {
+    mockFetch([holding(RULE_ID)]);
+    const install = interaction({
+      kind: "approve",
+      title: "Install Battlecards",
+      payload: {
+        title: "Install Battlecards",
+        detail: "The lead wants to install Battlecards. The rule says: Ask me before an agent hires.",
+        effect: { kind: "create_function", agentId: ids.task1, reason: "A second site.", target: "install:x:default", create: { what: "install", solutionKey: "x", pick: {} } },
+        ruleId: RULE_ID,
+        ruleAct: "hire_agent",
+      },
+    });
+    renderWithProviders(<InteractionCard interaction={install} companyId={ids.company} />, { company: company() });
+    expect(screen.getByTestId("held-rule")).toHaveTextContent("A rule holds every hire by an agent.");
+  });
+
   it("says that an organization rule lets requests in other functions go ahead, and which of them nobody can undo", async () => {
     mockFetch([holding(RULE_ID, { scope: "organization", functionName: null, teamName: null, total: 3, here: 1, elsewhere: 2, cannotUndo: ["merge_pull_request", "retire_agent"] })]);
     renderWithProviders(<InteractionCard interaction={merge} companyId={ids.company} />, { company: company() });

@@ -29,9 +29,9 @@ type EngineerTask = TaskRow & { assigneeId: string };
 /** What the poll needs of the App's channel. */
 type EndpointFilter = { id: string; companyId: string; botExternalId: string | null };
 /** Part C3: the act a held merge carries on its request. */
-export type HeldMerge = Extract<NonNullable<ApprovePayload["effect"]>, { kind: "merge_pull_request" }>;
+type HeldMerge = Extract<NonNullable<ApprovePayload["effect"]>, { kind: "merge_pull_request" }>;
 /** Part C3: the act a held close carries on its request. */
-export type HeldClose = Extract<NonNullable<ApprovePayload["effect"]>, { kind: "close_pull_request" }>;
+type HeldClose = Extract<NonNullable<ApprovePayload["effect"]>, { kind: "close_pull_request" }>;
 
 /** How long a tool call waits for a push. After this the tool answers "pushing", and the work goes on. */
 const OPEN_WAIT_MS = 30_000;

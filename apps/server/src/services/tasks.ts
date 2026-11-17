@@ -64,9 +64,9 @@ import { taskReadsOf } from "../repos/work-product-reads";
 import * as workProductRepo from "../repos/work-products";
 
 /** Part C5: an agent cancels a task another agent or a person created only through cancel_task. */
-export const CANCEL_WITH_THE_TOOL = "Cancel a task you did not create with cancel_task. The rules decide whether a person approves.";
+const CANCEL_WITH_THE_TOOL = "Cancel a task you did not create with cancel_task. The rules decide whether a person approves.";
 /** Part C5: an agent says why it cancels its own task. */
-export const SAY_WHY_YOU_CANCEL = "Say in resolution why the task is not needed.";
+const SAY_WHY_YOU_CANCEL = "Say in resolution why the task is not needed.";
 
 /**
  * What an agent may change on a task: the fields `update_task` offers, and the assignee under the trust rules.

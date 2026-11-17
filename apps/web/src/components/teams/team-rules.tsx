@@ -28,7 +28,7 @@ const SERVER_HOLDS: ReadonlySet<ActKind> = new Set<ActKind>(SERVER_HELD_ACTS);
  * What the server does with a rule. `holds` stops the act until a person approves. `allows` lets the named tool run
  * without asking. `agents` is a rule the server cannot see: the agents check it.
  */
-export type RuleEffectShown = "holds" | "allows" | "agents";
+type RuleEffectShown = "holds" | "allows" | "agents";
 
 export function effectOf(rule: Pick<Rule, "act" | "effect">): RuleEffectShown {
   if (rule.effect === "allow") return "allows";
@@ -408,7 +408,7 @@ function useToolCatalogOf(companyId: string, connectionId: string | null) {
 }
 
 /** True when the server offers to change this rule: to stop asking, to hold a sample, or to allow a tool. */
-export function hasOffer(rule: Pick<Rule, "offers">): boolean {
+function hasOffer(rule: Pick<Rule, "offers">): boolean {
   return rule.offers.length > 0;
 }
 

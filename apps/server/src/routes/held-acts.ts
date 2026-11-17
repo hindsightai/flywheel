@@ -6,7 +6,7 @@ import type { HeldActService } from "../services/held-acts";
 import type { TrustService } from "../services/trust";
 import { errorResponse } from "./responses";
 
-export interface HeldActRouteDeps {
+interface HeldActRouteDeps {
   heldActs: HeldActService;
   principal: PrincipalResolver;
   trust: Pick<TrustService, "assertInsideBoundary">;

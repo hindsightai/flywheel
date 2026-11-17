@@ -194,6 +194,30 @@ describe("change_testing", () => {
     expect((await ctx.db.select().from(rules).where(eq(rules.id, looser.id)))[0]).toMatchObject({ cleanInARow: 0, changesAsked: 0 });
   });
 
+  it("a sample added later gives a held change with no place a place, and the sample decides it", async () => {
+    const rule = await guardrail("change_testing");
+    expect((await change(lead, true)).status).toBe(202);
+    expect((await requestsFor("change_testing"))[0]!.payload).not.toHaveProperty("samplePlace");
+    // The change takes place 1 of a sample of one in two, so the sample lets it go ahead.
+    await ctx.services.rules.change(companyId, rule.id, { setting: { sampleOneIn: 2 } }, person());
+    expect((await requestsFor("change_testing"))[0]).toMatchObject({ status: "accepted" });
+    expect(await fnRow()).toMatchObject({ hasArms: true });
+  });
+
+  it("a held change with no place that the new sample picks keeps waiting at its new place", async () => {
+    const rule = await guardrail("change_testing");
+    // One change before took place 1, so the held change takes place 2.
+    await ctx.db.insert(actSamples).values({ companyId, act: "change_testing", scope: functionId, seen: 1 });
+    expect((await change(lead, true)).status).toBe(202);
+    const sampled = await ctx.services.rules.change(companyId, rule.id, { setting: { sampleOneIn: 2 } }, person());
+    const [held] = await requestsFor("change_testing");
+    expect(held).toMatchObject({ status: "pending", payload: { samplePlace: 2 } });
+    // A second change of the rule reads the same place, and takes no new one.
+    await ctx.services.rules.change(companyId, sampled.id, { text: "Ask me about one change of testing in two." }, person());
+    expect((await requestsFor("change_testing"))[0]).toMatchObject({ status: "pending", payload: { samplePlace: 2 } });
+    expect((await ctx.db.select().from(actSamples).where(eq(actSamples.companyId, companyId)))[0]).toMatchObject({ seen: 2 });
+  });
+
   it("a removed guardrail releases the change it held", async () => {
     const rule = await guardrail("change_testing");
     expect((await change(lead, true)).status).toBe(202);
@@ -402,6 +426,16 @@ describe("create_function", () => {
     expect(await orgRules()).toHaveLength(1);
   });
 
+  it("an install that the sample lets through takes one place, though it probes and tries again", async () => {
+    const rule = await orgGuardrail();
+    await ctx.services.rules.change(companyId, rule.id, { setting: { sampleOneIn: 3 } }, person());
+    const res = await install(lead);
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect((await functionsOf()).find((row) => row.name === "Battlecards")).toBeDefined();
+    const counts = await ctx.db.select().from(actSamples).where(eq(actSamples.companyId, companyId));
+    expect(counts.map((row) => [row.act, row.scope, row.seen])).toEqual([["create_function", "organization", 1]]);
+  });
+
   it("with no creation rule, a hire rule holds the whole install as one request, and a yes hires the team", async () => {
     await noGuardrail();
     const hireRule = await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Ask me before an agent hires.", act: "hire_agent" }, person());
@@ -410,7 +444,8 @@ describe("create_function", () => {
     expect(((await res.json()) as { message: string }).message).toContain(`The rule says: ${hireRule.text}`);
     expect((await functionsOf()).some((row) => row.name === "Battlecards")).toBe(false);
     const [request] = await requestsFor("create_function");
-    expect(request).toMatchObject({ payload: { ruleId: hireRule.id } });
+    // The card names the kind of rule that holds the install from this act.
+    expect(request).toMatchObject({ payload: { ruleId: hireRule.id, ruleAct: "hire_agent" } });
     const before = (await ctx.db.select().from(agents).where(eq(agents.companyId, companyId))).length;
     await accept(request!.id);
     const made = (await functionsOf()).find((row) => row.name === "Battlecards");

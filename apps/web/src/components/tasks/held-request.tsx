@@ -127,7 +127,7 @@ export function stillHolds(rule: HoldingRule): boolean {
 }
 
 /** What a yes with `allowTool` writes, as the server recorded it when the request opened. */
-export interface ToolCallAnswers {
+interface ToolCallAnswers {
   /** True when the server said a yes can write the allow rules. An old payload has no word, so it is false. */
   canAllow: boolean;
   /** True when a tool setting asks about the call. Then only the setting can stop the asking. */
@@ -188,7 +188,7 @@ function AllowWords({ agent, facts, answers, slug }: { agent: string; facts: Ext
  * The kind of rule that holds the act, the rule in the person's words, and a link to the rule. A rule whose words
  * give permission but that is saved as a hold gets a warning, because that is why the person is asked.
  */
-export function RuleWords({ act, text, href, yours, children }: { act: ActKind; text: string | null; href: string | null; yours: boolean; children?: React.ReactNode }) {
+function RuleWords({ act, text, href, yours, children }: { act: ActKind; text: string | null; href: string | null; yours: boolean; children?: React.ReactNode }) {
   const t = useTranslations("interactions.held");
   const permission = text !== null && readsAsPermission(text);
   return (

@@ -96,7 +96,7 @@ const CODE_FOR_KIND = {
 } as const;
 
 /** The answer to `allowTool` on a request that holds no tool call. */
-export const ONLY_A_HELD_CALL_ALLOWS = "Only a held tool call can allow its tool.";
+const ONLY_A_HELD_CALL_ALLOWS = "Only a held tool call can allow its tool.";
 
 /** Every code an open request can put on a task. Answering one releases these. */
 const REQUEST_CODES = ["question_pending", "confirmation_pending", "approval_pending"] as const;

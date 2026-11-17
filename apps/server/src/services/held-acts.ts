@@ -36,12 +36,12 @@ import type { RuleService } from "./rules";
 import type { PreparedPick, SolutionService } from "./solutions";
 import type { CodeDeliveryService, ReachedRepository } from "./code-delivery";
 import type { InteractionService } from "./interactions";
-import { holdsHire, NEW_ACT, placeOfRequest, RULE_SAYS, sampledHold, strictestOf, type SampledRule, type SamplePlace } from "./rule-holds";
+import { holdsHire, NEW_ACT, newActForEveryTry, placeOfRequest, RULE_SAYS, sampledHold, strictestOf, type SampledRule, type SamplePlace } from "./rule-holds";
 import type { TaskService } from "./tasks";
 import { requireLeadWhenAgent } from "./team-lead";
 
 /** Part C5: the acts this service holds. Each one is an effect of an `approve` request. */
-export type HeldActEffect = Extract<RequestEffect, { kind: "cancel_task" | "change_testing" | "choose_repository" | "retire_agent" | "create_function" }>;
+type HeldActEffect = Extract<RequestEffect, { kind: "cancel_task" | "change_testing" | "choose_repository" | "retire_agent" | "create_function" }>;
 
 /** Part C5b: what a creation makes. It is the `create` field of a `create_function` effect. */
 type Creation = Extract<RequestEffect, { kind: "create_function" }>["create"];
@@ -50,10 +50,10 @@ type Creation = Extract<RequestEffect, { kind: "create_function" }>["create"];
  * The 409 of a yes whose request changed after the read before the deciding transaction. The act needs that read, and
  * it must not wait on GitHub or a harness under the locks of the deciding transaction.
  */
-export const REQUEST_CHANGED = "The request changed. Open it again.";
+const REQUEST_CHANGED = "The request changed. Open it again.";
 
 /** Work that runs after the deciding transaction commits, because it reaches Hindsight. */
-export type AfterCommit = () => Promise<void>;
+type AfterCommit = () => Promise<void>;
 
 /**
  * Part C5b: what the yes to a held act reads before the deciding transaction opens. A read that waits on GitHub or on a
@@ -62,19 +62,19 @@ export type AfterCommit = () => Promise<void>;
 export type PreparedAct = { kind: "install"; ready: PreparedPick } | { kind: "choose_repository"; reached: ReachedRepository } | { kind: "failed"; error: string };
 
 /** The rule a held request quotes, with the place of the act in its sample. A hire rule can hold an install, so it is not always a `create_function` row. */
-type HoldingRule = Pick<RuleRow, "id" | "text"> & { samplePlace: number | null };
+type HoldingRule = Pick<RuleRow, "id" | "text"> & { samplePlace: number | null; act?: ActKind | null };
 
 /** The place of a new ask, or the place of the request that waits for it. */
 const placeOf = (open: InteractionRow | null): SamplePlace => (open ? placeOfRequest(open.payload) : NEW_ACT);
 
 /** The agent that asks, on its run. */
-export interface ActingAgent {
+interface ActingAgent {
   companyId: string;
   agentId: string;
   runId: string;
 }
 
-export const ONLY_THE_LEAD_CANCELS = "Only the lead of the task's function cancels a task another agent or a person created. Ask the lead.";
+const ONLY_THE_LEAD_CANCELS = "Only the lead of the task's function cancels a task another agent or a person created. Ask the lead.";
 const CANCELLED_NOW = "The task is cancelled. No rule holds the cancel.";
 const TASK_CLOSED = "This task is closed already. Nothing is left to cancel.";
 const WAITS_ON_PERSON = "This task waits on the person. You cannot cancel it.";
@@ -115,7 +115,7 @@ async function setTestingWithin(tx: Executor, companyId: string, businessFunctio
   await tx.update(businessFunctions).set({ hasArms: tests, testsAsked: null, updatedAt: new Date() }).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, businessFunctionId)));
 }
 
-export const ONLY_THE_LEAD_RETIRES = "Only the lead of the agent's function retires it. Ask the lead.";
+const ONLY_THE_LEAD_RETIRES = "Only the lead of the agent's function retires it. Ask the lead.";
 const NOT_YOURSELF = "An agent does not retire itself. Ask the lead of your function.";
 
 /**
@@ -131,7 +131,7 @@ async function retireScopeOf(db: Executor, companyId: string, target: Pick<Agent
   return { functionIds: rows.map((row) => row.id), leadId: team?.leadAgentId ?? null };
 }
 
-export const LEADS_SOMETHING = "This agent leads a team or a function. Name another lead first, then retire it.";
+const LEADS_SOMETHING = "This agent leads a team or a function. Name another lead first, then retire it.";
 /** Part C5: the reason a rule change gives when it refuses a held retirement. */
 export const ASKER_NO_LONGER_LEADS = "The agent that asked no longer leads this agent's function, so the retirement was refused.";
 
@@ -166,7 +166,7 @@ export async function retireHold(db: Executor, companyId: string, target: Pick<A
   return actHold(db, companyId, functionIds, "retire_agent", place, ignore);
 }
 
-export const ONLY_A_LEAD_CREATES = "Only the lead of a team or a function, or a supervisor, creates a team or a function. Ask your lead.";
+const ONLY_A_LEAD_CREATES = "Only the lead of a team or a function, or a supervisor, creates a team or a function. Ask your lead.";
 export const ONLY_THE_TEAM_LEAD_ADDS = "Only the lead of this team or of one of its functions, or a supervisor, adds a function to it. Ask that lead.";
 
 /** Part C5b: true when the agent leads a team or a function of the organization. */
@@ -199,7 +199,7 @@ async function requireMayCreate(db: Executor, companyId: string, agentId: string
  * Part C5b: the rule that holds a creation by this agent now, or null. The rules for every team hold it, and so do the
  * rules of the function the agent works for.
  */
-export async function createHold(db: Executor, companyId: string, agentId: string, place: SamplePlace, ignore: ReadonlySet<string> = NO_RULES): Promise<SampledRule | null> {
+async function createHold(db: Executor, companyId: string, agentId: string, place: SamplePlace, ignore: ReadonlySet<string> = NO_RULES): Promise<SampledRule | null> {
   const agent = await findAgent(db, companyId, agentId);
   const functionId = agent ? await functionOfAgent(db, companyId, agent) : null;
   return actHold(db, companyId, functionId, "create_function", place, ignore);
@@ -223,7 +223,7 @@ function installTarget(solutionKey: string, team: SolutionInstantiate["team"]): 
   return `install:${solutionKey}:${where}`;
 }
 
-export interface HeldActServiceDeps {
+interface HeldActServiceDeps {
   db: Database;
   log: Logger;
   tasks: Pick<TaskService, "patch" | "cancelWithin">;
@@ -254,7 +254,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
    * held hire does, so the work the act names does not wait on the person.
    */
   async function openWithin(tx: Executor, companyId: string, agentId: string, input: { title: string; detail: string; businessFunctionId: string | null; effect: HeldActEffect; rule: HoldingRule; subject?: ApprovePayload["subject"] }, open: InteractionRow | null): Promise<TaskInteraction> {
-    const payload: ApprovePayload = { title: input.title.slice(0, 200), detail: `${input.detail}\n\n${RULE_SAYS}${input.rule.text}`, effect: input.effect, ruleId: input.rule.id, ...(input.rule.samplePlace !== null ? { samplePlace: input.rule.samplePlace } : {}), ...(input.subject ? { subject: input.subject } : {}) };
+    const payload: ApprovePayload = { title: input.title.slice(0, 200), detail: `${input.detail}\n\n${RULE_SAYS}${input.rule.text}`, effect: input.effect, ruleId: input.rule.id, ...(input.rule.act && input.rule.act !== input.effect.kind ? { ruleAct: input.rule.act } : {}), ...(input.rule.samplePlace !== null ? { samplePlace: input.rule.samplePlace } : {}), ...(input.subject ? { subject: input.subject } : {}) };
     if (open) {
       await deps.requests.refreshApprovalWithin(tx, companyId, open.id, { ...payload, closesTask: true });
       return toTaskInteraction((await findInteraction(tx, companyId, open.id))!);
@@ -312,13 +312,15 @@ export function createHeldActService(deps: HeldActServiceDeps) {
     const { companyId, agentId } = agent;
     const pick = create.what === "install" ? SolutionInstantiate.parse(create.pick) : null;
     const target = create.what === "install" ? installTarget(create.solutionKey, pick!.team) : `${create.what}:${create.slug}`;
+    // The probe try and the try after it are one act, so both read the place that the first try took.
+    const place = newActForEveryTry();
     const attempt = (ready?: PreparedPick) =>
       db.transaction(async (tx) => {
         // The lock comes first, so a rule change waits for this check and its act.
         if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
         await ensureOrganizationGuardrailsWithin(deps.rules, tx, companyId, SYSTEM_ACTOR);
         const open = await findOpenApproveForEffect(tx, companyId, "create_function", "target", target);
-        const rule = await creationHold(tx, companyId, agentId, create.what, placeOf(open));
+        const rule = await creationHold(tx, companyId, agentId, create.what, open ? placeOfRequest(open.payload) : place);
         if (rule) {
           const made = await openWithin(tx, companyId, agentId, { title: words.title, detail: `${words.detail} The reason: ${reason}`, businessFunctionId: null, effect: { kind: "create_function", agentId, reason, target, create }, rule }, open);
           return { kind: "held" as const, made, rule };

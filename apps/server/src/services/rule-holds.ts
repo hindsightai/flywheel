@@ -54,7 +54,7 @@ const ACTS_IN_A_SEQUENCE: readonly ActKind[] = ["send_out_deliverable", "approve
 const TOOL_CALL_ACTS: readonly ActKind[] = ["delete_outside", "new_kind_of_act"];
 
 /** What the offers read from a rule. `lastApprovedTool` is on the row only, so the API shape alone offers no allow. */
-export type OfferInput = Pick<repo.RuleRecord, "act" | "effect" | "status" | "retiredAt" | "setting" | "cleanInARow" | "lastOfferedAt"> & { lastApprovedTool?: repo.RuleRow["lastApprovedTool"] };
+type OfferInput = Pick<repo.RuleRecord, "act" | "effect" | "status" | "retiredAt" | "setting" | "cleanInARow" | "lastOfferedAt"> & { lastApprovedTool?: repo.RuleRow["lastApprovedTool"] };
 
 /**
  * Part E2: what the product offers to change on this rule. Empty when it offers nothing.
@@ -355,7 +355,7 @@ export async function positionOf(tx: Executor, companyId: string, task: { id: st
  * one. A preview passes when its work product enters a stage with `advancedByServer`. A work product goes out only
  * after the merge, so the count of `positionOf` would miss the previews a sample let through.
  */
-export async function previewPositionOf(tx: Executor, companyId: string, task: { id: string; businessFunctionId: string | null; workProductId: string | null }): Promise<number | null> {
+async function previewPositionOf(tx: Executor, companyId: string, task: { id: string; businessFunctionId: string | null; workProductId: string | null }): Promise<number | null> {
   if (!task.businessFunctionId || !task.workProductId) return null;
   const [own] = await tx.select({ typeId: workProducts.typeId }).from(workProducts).where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, task.workProductId))).limit(1);
   if (!own) return null;
@@ -389,7 +389,7 @@ export async function previewPositionOf(tx: Executor, companyId: string, task: {
  * The count is the other work products of the same type and function whose pull request merged (or closed), or that had
  * that act held, then this one. It is the count of `previewPositionOf`, applied to the act.
  */
-export async function pullActPositionOf(tx: Executor, companyId: string, task: { id: string; businessFunctionId: string | null; workProductId: string | null }, act: "merge_pull_request" | "close_pull_request"): Promise<number | null> {
+async function pullActPositionOf(tx: Executor, companyId: string, task: { id: string; businessFunctionId: string | null; workProductId: string | null }, act: "merge_pull_request" | "close_pull_request"): Promise<number | null> {
   if (!task.businessFunctionId || !task.workProductId) return null;
   const [own] = await tx.select({ typeId: workProducts.typeId }).from(workProducts).where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, task.workProductId))).limit(1);
   if (!own) return null;
@@ -421,9 +421,8 @@ export async function pullActPositionOf(tx: Executor, companyId: string, task: {
  * Part C3: true when this rule holds this merge or close. A rule with no sample holds every one. A sample of one in N
  * holds the Nth. A sample that cannot place the work product holds it.
  */
-export async function sampleHoldsPullAct(tx: Executor, companyId: string, rule: repo.RuleRow, task: { id: string; businessFunctionId: string | null; workProductId: string | null }, act: "merge_pull_request" | "close_pull_request"): Promise<boolean> {
-  if (rule.setting?.sampleOneIn === undefined) return true;
-  return sampleWaits(rule, await pullActPositionOf(tx, companyId, task, act));
+async function sampleHoldsPullAct(tx: Executor, companyId: string, rule: repo.RuleRow, task: { id: string; businessFunctionId: string | null; workProductId: string | null }, act: "merge_pull_request" | "close_pull_request"): Promise<boolean> {
+  return sampleHolds(rule, () => pullActPositionOf(tx, companyId, task, act));
 }
 
 /**
@@ -437,11 +436,9 @@ export async function pullActHold(tx: Executor, companyId: string, task: { id: s
 }
 
 /** What one rule answers for this task. `place` says where the task sits in the sequence a sample counts. */
-export async function decideFor(tx: Executor, companyId: string, rule: repo.RuleRow | null, task: { id: string; businessFunctionId: string | null; workProductId: string | null } | null, place: typeof positionOf = positionOf): Promise<HoldDecision> {
+async function decideFor(tx: Executor, companyId: string, rule: repo.RuleRow | null, task: { id: string; businessFunctionId: string | null; workProductId: string | null } | null, place: typeof positionOf = positionOf): Promise<HoldDecision> {
   if (!rule) return "allow";
-  if (rule.setting?.sampleOneIn === undefined) return "wait";
-  const position = task === null ? null : await place(tx, companyId, task);
-  return sampleWaits(rule, position) ? "wait" : "sample_allow";
+  return (await sampleHolds(rule, async () => (task === null ? null : place(tx, companyId, task)))) ? "wait" : "sample_allow";
 }
 
 /**
@@ -468,13 +465,25 @@ export function strictestOf(rows: repo.RuleRow[]): repo.RuleRow | null {
  * Part E1: where a held act sits in the sample of its rule. `new` counts a new act and takes the next place. `at` is
  * the place that a waiting request holds, so a second read of the hold gives the answer the first read gave.
  */
-export type SamplePlace = { kind: "new" } | { kind: "at"; place: number | null };
+/**
+ * Where an act sits in the sample of a rule. `new` takes the next place. `taken` keeps each place that a `new` read took,
+ * by act and scope, so a second try of the same act reads the same place again. `at` is a place the act already holds.
+ */
+export type SamplePlace = { kind: "new"; taken?: Map<string, number> } | { kind: "at"; place: number | null };
 export const NEW_ACT: SamplePlace = { kind: "new" };
 
-/** The place a waiting request holds. A request made before Part E1 holds none, so a sample holds it. */
-export const placeOfRequest = (payload: unknown): SamplePlace => {
+/** A new act that may be tried more than once. Each try reads the place that the first try took. */
+export const newActForEveryTry = (): SamplePlace => ({ kind: "new", taken: new Map() });
+
+/**
+ * The place a waiting request holds. A request made with no sample holds none. A read that may write gives it the next
+ * place, as a new act, so a sample added later decides it. A read-only read writes no count, so the request has no
+ * place, and a sample holds it.
+ */
+export const placeOfRequest = (payload: unknown, readOnly = false): SamplePlace => {
   const place = (payload as { samplePlace?: unknown } | null)?.samplePlace;
-  return { kind: "at", place: typeof place === "number" ? place : null };
+  if (typeof place === "number") return { kind: "at", place };
+  return readOnly ? { kind: "at", place: null } : NEW_ACT;
 };
 
 /**
@@ -487,6 +496,15 @@ export function sampleWaits(rule: Pick<repo.RuleRow, "setting">, place: number |
   const sampleOneIn = rule.setting?.sampleOneIn;
   if (sampleOneIn === undefined || place === null) return true;
   return place % sampleOneIn === 0;
+}
+
+/**
+ * Part E1: true when this rule holds an act that counts from its own rows. A rule with no sample holds every act, and
+ * reads no place. A rule with a sample reads the place of the act from `place`, and `sampleWaits` decides.
+ */
+export async function sampleHolds(rule: Pick<repo.RuleRow, "setting">, place: () => Promise<number | null>): Promise<boolean> {
+  if (rule.setting?.sampleOneIn === undefined) return true;
+  return sampleWaits(rule, await place());
 }
 
 /** The scope of the count of acts that a rule's sample reads: its function, or `organization`. */
@@ -515,14 +533,24 @@ export type SampledRule<R extends repo.RuleRow = repo.RuleRow> = R & { samplePla
 export async function sampledHold<R extends repo.RuleRow>(tx: Executor, companyId: string, rule: R | null, place: SamplePlace): Promise<SampledRule<R> | null> {
   if (!rule || rule.act === null) return null;
   // Only a rule with a sample needs a place. A rule with no sample holds every act and writes no count.
-  const at = place.kind === "at" ? place.place : rule.setting?.sampleOneIn === undefined ? null : await repo.countOneAct(tx, companyId, rule.act, sampleScopeOf(rule));
+  const at = place.kind === "at" ? place.place : rule.setting?.sampleOneIn === undefined ? null : await takePlace(tx, companyId, rule.act, sampleScopeOf(rule), place);
   return sampleWaits(rule, at) ? { ...rule, samplePlace: at } : null;
+}
+
+/** The next place of the act in the scope. A place that an earlier try took is read again, and the count stays. */
+async function takePlace(tx: Executor, companyId: string, act: NonNullable<repo.RuleRow["act"]>, scope: string, place: Extract<SamplePlace, { kind: "new" }>): Promise<number> {
+  const key = `${act}:${scope}`;
+  const earlier = place.taken?.get(key);
+  if (earlier !== undefined) return earlier;
+  const next = await repo.countOneAct(tx, companyId, act, scope);
+  place.taken?.set(key, next);
+  return next;
 }
 
 /** Every request quotes the rule that holds it after these words. */
 export const RULE_SAYS = "The rule says: ";
 /** On a preview, the quote of the rule comes before these words. */
-export const AFTER_PREVIEW_APPROVAL = " After the approval, merge the pull request with merge_pull_request.";
+const AFTER_PREVIEW_APPROVAL = " After the approval, merge the pull request with merge_pull_request.";
 
 /**
  * The detail of a request, with the quote of the rule written again from `text`. The quote runs from the last
