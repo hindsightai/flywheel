@@ -144,7 +144,7 @@ const setCommitmentRoute = createRoute({
 export function businessFunctionRoutes(deps: BusinessFunctionRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
   app.openapi(r.list, async (c) => c.json({ items: await deps.businessFunctions.list(c.req.valid("param").companyId) }, 200));
-  app.openapi(r.create, async (c) => c.json(await deps.businessFunctions.create(c.req.valid("param").companyId, c.req.valid("json")), 201));
+  app.openapi(r.create, async (c) => c.json(await deps.businessFunctions.create(c.req.valid("param").companyId, c.req.valid("json"), await deps.currentActor(c)), 201));
   app.openapi(r.get, async (c) => {
     const { companyId, id } = c.req.valid("param");
     return c.json(await deps.businessFunctions.get(companyId, id), 200);

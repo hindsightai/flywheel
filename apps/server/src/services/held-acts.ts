@@ -31,7 +31,7 @@ import { findTask, type TaskRow } from "../repos/tasks";
 import type { AgentService } from "./agents";
 import type { BusinessFunctionService } from "./business-functions";
 import type { TeamService } from "./company-teams";
-import { ensureOrganizationGuardrailsWithin, writeStandardGuardrailsWithin } from "./guardrail-rules";
+import { ensureOrganizationGuardrailsWithin } from "./guardrail-rules";
 import type { RuleService } from "./rules";
 import type { PreparedPick, SolutionService } from "./solutions";
 import type { CodeDeliveryService, ReachedRepository } from "./code-delivery";
@@ -291,9 +291,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
         return { message: `The team ${create.name} exists now.`, after: () => deps.teams.ensureBankAfterCreate(companyId, teamId) };
       }
       case "function": {
-        const id = await deps.businessFunctions.createWithin(tx, companyId, BusinessFunctionCreate.parse({ teamId: create.teamId, name: create.name, slug: create.slug }));
-        await writeStandardGuardrailsWithin(deps.rules, tx, companyId, id, actor);
-        await ensureOrganizationGuardrailsWithin(deps.rules, tx, companyId, actor);
+        await deps.businessFunctions.createWithin(tx, companyId, BusinessFunctionCreate.parse({ teamId: create.teamId, name: create.name, slug: create.slug }), actor);
         return { message: `The function ${create.name} exists now, with the standard guardrails.`, after: null };
       }
       case "install": {

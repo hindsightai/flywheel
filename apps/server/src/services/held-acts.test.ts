@@ -3,7 +3,7 @@ import { actSamples, agents, businessFunctions, newId, routines, rules, taskInte
 import { defaultTeamName, ORGANIZATION_GUARDRAILS, STANDARD_GUARDRAILS, WATCH_COMPETITORS, type ActKind } from "@hindsight-os/shared";
 import { rowLocked } from "../test/locks";
 import { ONLY_THE_TEAM_LEAD_ADDS } from "./held-acts";
-import { asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun } from "../test/fixtures";
+import { asAgent, boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTask, createTeam, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 /** Part C5: acts that a lead asks for, each held by a guardrail the person can remove. */
@@ -25,7 +25,7 @@ beforeEach(async () => {
   [lead, writer] = [await hire("Editor"), await hire("Writer")];
   const team = await createTeam(ctx, companyId, { name: "Site", slug: "site-team", agentIds: [lead.id, writer.id] });
   teamId = team.id;
-  functionId = (await createBusinessFunction(ctx, companyId, { teamId, name: "Site", slug: "site", deliverableTypes: [{ key: "page", label: "Page", isDeliverable: true, fields: [] }] })).id;
+  functionId = (await createBusinessFunctionWithNoGuardrails(ctx, companyId, { teamId, name: "Site", slug: "site", deliverableTypes: [{ key: "page", label: "Page", isDeliverable: true, fields: [] }] })).id;
   await ctx.db.update(businessFunctions).set({ leadAgentId: lead.id }).where(eq(businessFunctions.id, functionId));
 });
 afterAll(() => ctx.close());

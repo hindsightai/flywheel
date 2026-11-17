@@ -56,7 +56,6 @@ import type { BusinessFunctionService } from "./business-functions";
 import type { OrganizationBanks } from "../slots/banks";
 import type { TeamService } from "./company-teams";
 import { createTeamBanks } from "./team-banks";
-import { ensureOrganizationGuardrailsWithin, writeStandardGuardrailsWithin } from "./guardrail-rules";
 import type { DocumentService } from "./documents";
 import type { FactService } from "./facts";
 import { kpiOf } from "./kpis";
@@ -652,7 +651,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     );
     await deps.pipelines.putTransitionsWithin(tx, companyId, pipeline.id, transitionsOf(solution, pipeline.stageIds));
 
-    const businessFunctionId = await deps.businessFunctions.createWithin(tx, companyId, {
+    const { id: businessFunctionId, guardrailIds } = await deps.businessFunctions.createWithin(tx, companyId, {
       teamId,
       name,
       slug,
@@ -665,7 +664,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       deliverableTypes: typesOf(solution),
       // The entry gives the times and the cap. A promise that names no zone takes the zone of the person who installs.
       commitment: solution.promises ? { ...solution.promises, timezone: solution.promises.timezone ?? zone } : null,
-    }, { awaitsPlan: true, leadAgentId });
+    }, actor, { awaitsPlan: true, leadAgentId });
     // Every agent the install hires works for this function. A team may hold several functions.
     if (agentIds.length > 0) await tx.update(agentRows).set({ businessFunctionId }).where(and(eq(agentRows.companyId, companyId), inArray(agentRows.id, agentIds)));
     await deps.pipelines.setPipelineFunctionWithin(tx, companyId, pipeline.id, businessFunctionId);
@@ -673,10 +672,9 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     const lifecycleKey = lifecycleTypeKeyOf(solution);
     if (lifecycleKey) await tx.update(typeRows).set({ pipelineId: pipeline.id }).where(and(eq(typeRows.companyId, companyId), eq(typeRows.businessFunctionId, businessFunctionId), eq(typeRows.key, lifecycleKey)));
 
-    // The rules the team starts with. The standard guardrails come first, then the entry's own rules.
-    const ruleIds: string[] = await writeStandardGuardrailsWithin(deps.rules, tx, companyId, businessFunctionId, actor);
-    // Part C5b: the first install writes the organization guardrails. They are not rules of this function, so `ruleIds` leaves them out.
-    await ensureOrganizationGuardrailsWithin(deps.rules, tx, companyId, actor);
+    // The rules the team starts with. The function wrote the standard guardrails and the organization guardrails. The
+    // entry's own rules come next. `ruleIds` leaves out the organization guardrails, because they are not rules of this function.
+    const ruleIds: string[] = [...guardrailIds];
     for (const declared of solution.rules) {
       const rule = await deps.rules.createWithin(tx, companyId, { businessFunctionId, text: declared.text, reason: null, act: declared.act ?? null, setting: declared.setting ?? null, effect: "hold", tool: null, source: "entry", status: "active" }, actor);
       ruleIds.push(rule.id);

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { and, eq } from "drizzle-orm";
 import { agentWakeupRequests, chatExternalPrincipals, chatIdentityLinks, functionDeliveries, newId, pipelineStages, pullRequests, repositories, taskComments, taskInteractions, tasks, workProducts } from "@hindsight-os/db";
 import { aClone, aCodeRepository, commitIn, giveCodeAccess, type CodeRepository } from "../test/code-repository";
-import { asAgent, aWorkProduct, boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../test/fixtures";
+import { asAgent, aWorkProduct, boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../test/fixtures";
 import type { FakePull } from "../test/fake-github";
 import { createTestContext, type TestContext } from "../test/harness";
 import { agentWorkDir } from "../runtime/workdir";
@@ -43,7 +43,7 @@ beforeEach(async () => {
   [writer, reviewer, engineer] = [await hire("Writer"), await hire("Reviewer"), await hire("Engineer")];
   await giveCodeAccess(ctx, engineer.id);
   const team = await createTeam(ctx, companyId, { name: "Site", slug: "site-team", agentIds: [writer.id, reviewer.id, engineer.id] });
-  const made = await createBusinessFunction(ctx, companyId, { teamId: team.id, name: "Site", slug: "site", deliverableTypes: [{ key: "page", label: "Page", isDeliverable: true, fields: [] }] });
+  const made = await createBusinessFunctionWithNoGuardrails(ctx, companyId, { teamId: team.id, name: "Site", slug: "site", deliverableTypes: [{ key: "page", label: "Page", isDeliverable: true, fields: [] }] });
   functionId = made.id;
   typeId = made.deliverableTypes[0]!.id;
   stages = await stagesForType(ctx, companyId, typeId, [

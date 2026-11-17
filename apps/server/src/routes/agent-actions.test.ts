@@ -83,7 +83,7 @@ describe("agent action routes", () => {
   /** Walk of 2026-11-03: a Reviewer blocked a draft and asked the Editor in a comment. Nothing woke the Editor. */
   it("block_task wakes the lead of the task's function with the reason, and names the lead on the task", async () => {
     const team = await ctx.services.teams.create(companyId, { name: "Content", slug: "content", leadAgentId: editor.id, agentIds: [writer.id, editor.id] });
-    const fnId = await ctx.db.transaction((tx) => ctx.services.businessFunctions.createWithin(tx, companyId, BusinessFunctionCreate.parse({ teamId: team.id, name: "Pages", slug: "pages", status: "running" }), { leadAgentId: editor.id }));
+    const { id: fnId } = await ctx.db.transaction((tx) => ctx.services.businessFunctions.createWithin(tx, companyId, BusinessFunctionCreate.parse({ teamId: team.id, name: "Pages", slug: "pages", status: "running" }), { kind: "user", id: ctx.operator.id }, { leadAgentId: editor.id }));
     await ctx.db.update(tasks).set({ businessFunctionId: fnId }).where(eq(tasks.id, task.id));
     await me(`/tasks/${task.id}/block`, { reason: "The draft must go back to Draft." });
     const wakes = (await ctx.runtime.wakes.list(companyId, editor.id)).items.filter((w) => w.taskId === task.id);
@@ -93,7 +93,7 @@ describe("agent action routes", () => {
 
   it("block_task by the lead itself wakes nobody else", async () => {
     const team = await ctx.services.teams.create(companyId, { name: "Content", slug: "content", leadAgentId: writer.id, agentIds: [writer.id] });
-    const fnId = await ctx.db.transaction((tx) => ctx.services.businessFunctions.createWithin(tx, companyId, BusinessFunctionCreate.parse({ teamId: team.id, name: "Pages", slug: "pages", status: "running" }), { leadAgentId: writer.id }));
+    const { id: fnId } = await ctx.db.transaction((tx) => ctx.services.businessFunctions.createWithin(tx, companyId, BusinessFunctionCreate.parse({ teamId: team.id, name: "Pages", slug: "pages", status: "running" }), { kind: "user", id: ctx.operator.id }, { leadAgentId: writer.id }));
     await ctx.db.update(tasks).set({ businessFunctionId: fnId }).where(eq(tasks.id, task.id));
     await me(`/tasks/${task.id}/block`, { reason: "I need the brand guide." });
     expect((await getTask()).blockedReason).toMatchObject({ code: "agent_blocked", params: { agent: "Writer" } });

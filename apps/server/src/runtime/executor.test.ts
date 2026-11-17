@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { agentApiKeys, agents, businessFunctions, documents, newId, pipelineStages, taskActivity, tasks, teams } from "@hindsight-os/db";
 import { TaskCreate, isNeedsYou } from "@hindsight-os/shared";
-import { aGrantedCatalog, aWorkProduct, asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, finishRun, hireAgent, startRun, wakesFor } from "../test/fixtures";
+import { aGrantedCatalog, aWorkProduct, asAgent, boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTask, createTeam, finishRun, hireAgent, startRun, wakesFor } from "../test/fixtures";
 import { openThePlan } from "../test/open-the-plan";
 import { answerSetupRequest, setupRequestsOf } from "../test/setup-requests";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -653,9 +653,9 @@ describe("rules in the run prompt", () => {
   /** The agent sits on a team that owns one function. A second team owns a second function. */
   async function theTeam() {
     const team = await createTeam(ctx, companyId, { name: "Battlecards", slug: "battlecards", agentIds: [agentId] });
-    const fn = await createBusinessFunction(ctx, companyId, { teamId: team.id, name: "Battlecards", slug: "battlecards" });
+    const fn = await createBusinessFunctionWithNoGuardrails(ctx, companyId, { teamId: team.id, name: "Battlecards", slug: "battlecards" });
     const otherTeam = await createTeam(ctx, companyId, { name: "Channel", slug: "channel" });
-    const other = await createBusinessFunction(ctx, companyId, { teamId: otherTeam.id, name: "Channel", slug: "channel" });
+    const other = await createBusinessFunctionWithNoGuardrails(ctx, companyId, { teamId: otherTeam.id, name: "Channel", slug: "channel" });
     const rules = ctx.services.rules;
     await rules.create(companyId, { businessFunctionId: fn.id, text: "Hold every battlecard for my approval." }, person());
     await rules.create(companyId, { businessFunctionId: fn.id, text: "Never name a customer." }, person());
@@ -668,7 +668,7 @@ describe("rules in the run prompt", () => {
     await rules.change(companyId, changed.id, { text: "Send two cards a week." }, person());
     const elsewhere = await createCompany(ctx, { name: "Elsewhere", slug: "elsewhere" });
     const theirTeam = await createTeam(ctx, elsewhere.id, { name: "Theirs", slug: "theirs" });
-    const theirs = await createBusinessFunction(ctx, elsewhere.id, { teamId: theirTeam.id, name: "Theirs", slug: "theirs" });
+    const theirs = await createBusinessFunctionWithNoGuardrails(ctx, elsewhere.id, { teamId: theirTeam.id, name: "Theirs", slug: "theirs" });
     await rules.create(elsewhere.id, { businessFunctionId: theirs.id, text: "Their own rule." }, person());
     await rules.create(elsewhere.id, { businessFunctionId: null, text: "Their rule for every team." }, person());
   }
@@ -753,7 +753,7 @@ describe("what the team learned in the run prompt", () => {
     beforeEach(async () => {
       const teamId = (await createTeam(ctx, companyId, { name: "Battlecards", slug: "battlecards-team", agentIds: [agentId] })).id;
       bankId = "hos-acme-battlecards-team";
-      const made = await createBusinessFunction(ctx, companyId, {
+      const made = await createBusinessFunctionWithNoGuardrails(ctx, companyId, {
         teamId,
         name: "Battlecards",
         slug: "battlecards",

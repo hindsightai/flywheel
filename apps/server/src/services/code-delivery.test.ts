@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import { rowLocked } from "../test/locks";
 import { agents, businessFunctions, chatEndpoints, functionDeliveries, pipelineStages, pipelineTransitions, pullRequests, repositories, taskInteractions, tasks, workProducts } from "@hindsight-os/db";
 import { aCodeRepository, git, type CodeRepository } from "../test/code-repository";
-import { asAgent, aWorkProduct, boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../test/fixtures";
+import { asAgent, aWorkProduct, boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../test/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../test/harness";
 import { createCodeDeliveryService } from "./code-delivery";
 
@@ -34,7 +34,7 @@ beforeEach(async () => {
   writer = await hire("Writer");
   reviewer = await hire("Reviewer");
   const team = await createTeam(ctx, companyId, { name: "Site", slug: "site-team", leadAgentId: lead.id, agentIds: [lead.id, writer.id, reviewer.id] });
-  const made = await createBusinessFunction(ctx, companyId, { teamId: team.id, name: "Site", slug: "site", deliverableTypes: [{ key: "page", label: "Page", isDeliverable: true, fields: [] }] });
+  const made = await createBusinessFunctionWithNoGuardrails(ctx, companyId, { teamId: team.id, name: "Site", slug: "site", deliverableTypes: [{ key: "page", label: "Page", isDeliverable: true, fields: [] }] });
   functionId = made.id;
   typeId = made.deliverableTypes[0]!.id;
   stages = await stagesForType(ctx, companyId, typeId, [{ key: "draft", name: "Draft", ownerAgentId: writer.id }, { key: "review", name: "Review", ownerAgentId: reviewer.id }, { key: "published", name: "Published" }], [["draft", "published"]]);
@@ -290,7 +290,7 @@ describe("the flow on the fake harness", () => {
 
 /** Part C5: the lead picks the repository, through the person's path. A guardrail the person can remove holds the pick. */
 describe("choose_repository", () => {
-  const CHOOSE_RULE = "Ask me before the lead picks or changes the repository.";
+  const CHOOSE_RULE = "Ask me before the lead picks the repository.";
   const choose = async (agent: { id: string; apiKey: { token: string } }, over: Record<string, unknown> = {}) => {
     const run = await startRun(ctx, companyId, agent.id, null);
     return ctx.request("POST", "/api/v1/agents/me/repository", { businessFunctionId: functionId, owner: repository.owner, name: repository.name, reason: "The pages live in this repository.", ...over }, boundAgent(agent.apiKey.token, run.id));

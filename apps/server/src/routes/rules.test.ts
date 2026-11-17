@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { rules } from "@hindsight-os/db";
 import { EFFECT_MESSAGE } from "@hindsight-os/shared";
 import { PERMISSION_AS_HOLD } from "../services/rules";
-import { asAgent, createBusinessFunction, createCompany, createTeam, hireAgent, UNKNOWN_ID } from "../test/fixtures";
+import { asAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 /**
@@ -22,7 +22,7 @@ beforeEach(async () => {
   await ctx.reset();
   companyId = (await createCompany(ctx)).id;
   const teamId = (await createTeam(ctx, companyId)).id;
-  functionId = (await createBusinessFunction(ctx, companyId, { teamId, name: "Example channel", slug: "example-channel" })).id;
+  functionId = (await createBusinessFunctionWithNoGuardrails(ctx, companyId, { teamId, name: "Example channel", slug: "example-channel" })).id;
 });
 afterAll(() => ctx.close());
 

@@ -21,7 +21,7 @@ export const ACT_KINDS = [
   "accept_plan", // The first plan of a function, before the team hires or runs its routines.
   "cancel_task", // A cancel by an agent of a task it did not create.
   "change_testing", // The lead turns testing of its function on or off.
-  "choose_repository", // The lead picks or changes the repository of its function.
+  "choose_repository", // The lead picks the repository of its function. A function keeps the first one.
   "create_function", // An agent creates a team or a function, or installs a catalog entry.
   "retire_agent", // An agent retires another agent.
   "close_pull_request", // An agent closes a pull request with no merge.
@@ -81,7 +81,7 @@ export const STANDARD_GUARDRAILS: readonly StandardGuardrail[] = [
   { key: "accept-plan", text: "Ask me before the team's plan is accepted.", act: "accept_plan" },
   { key: "cancel-task", text: "Ask me before an agent cancels a task it did not create.", act: "cancel_task" },
   { key: "change-testing", text: "Ask me before the lead turns testing on or off.", act: "change_testing" },
-  { key: "choose-repository", text: "Ask me before the lead picks or changes the repository.", act: "choose_repository" },
+  { key: "choose-repository", text: "Ask me before the lead picks the repository.", act: "choose_repository" },
   { key: "retire-agent", text: "Ask me before an agent retires another agent.", act: "retire_agent" },
 ] as const;
 

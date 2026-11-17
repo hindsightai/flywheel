@@ -6,7 +6,7 @@ import type { RuleService } from "./rules";
 type RuleWriter = Pick<RuleService, "createWithin">;
 
 /** The standard guardrails of one new function, on the caller's transaction. Returns the ids in guardrail order. */
-export async function writeStandardGuardrailsWithin(writer: RuleWriter, tx: Executor, companyId: string, businessFunctionId: string, actor: Actor): Promise<string[]> {
+async function writeStandardGuardrailsWithin(writer: RuleWriter, tx: Executor, companyId: string, businessFunctionId: string, actor: Actor): Promise<string[]> {
   const ids: string[] = [];
   for (const guardrail of STANDARD_GUARDRAILS) {
     const rule = await writer.createWithin(tx, companyId, { businessFunctionId, text: guardrail.text, reason: null, act: guardrail.act, setting: guardrail.setting ?? null, effect: "hold", tool: null, source: "guardrail", status: "active" }, actor);
@@ -35,5 +35,17 @@ export async function ensureOrganizationGuardrailsWithin(writer: RuleWriter, tx:
     const rule = await writer.createWithin(tx, companyId, { businessFunctionId: null, text: guardrail.text, reason: null, act: guardrail.act, setting: guardrail.setting ?? null, effect: "hold", tool: null, source: "guardrail", status: "active" }, actor);
     ids.push(rule.id);
   }
+  return ids;
+}
+
+/**
+ * The guardrails of one new function, on the caller's transaction: the standard guardrails, and the organization
+ * guardrails when the organization never had them. Every path that makes a function calls this, so each new function
+ * starts with the same set. The caller holds the organization lock. Returns the ids of the standard guardrails, in
+ * guardrail order.
+ */
+export async function writeGuardrailsOfNewFunctionWithin(writer: RuleWriter, tx: Executor, companyId: string, businessFunctionId: string, actor: Actor): Promise<string[]> {
+  const ids = await writeStandardGuardrailsWithin(writer, tx, companyId, businessFunctionId, actor);
+  await ensureOrganizationGuardrailsWithin(writer, tx, companyId, actor);
   return ids;
 }

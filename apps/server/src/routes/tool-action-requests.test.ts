@@ -6,7 +6,7 @@ import { STANDARD_GUARDRAILS, isNeedsYou, type BlockedReason, type RuleList, typ
 import { RUN_RESOLVED_CODES } from "../services/governance-blockers";
 import { NO_TOOL_CALL, TEAM_HAS_NO_FUNCTION, TOOLS_NOT_READABLE, offerableToolName } from "../services/tool-action-requests";
 import { TOOL_SETTING_BLOCKS } from "../services/rules";
-import { aGrantedCatalog, aPolicy, aProfile, boundAgent, createBusinessFunction, createTask, createTeam, onlyActionRequest, onlyInvocation, startRun, wakesFor } from "../test/fixtures";
+import { aGrantedCatalog, aPolicy, aProfile, boundAgent, createBusinessFunctionWithNoGuardrails, createTask, createTeam, onlyActionRequest, onlyInvocation, startRun, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -282,7 +282,7 @@ describe("a rule holds an outside act", () => {
 
   /** A catalog with a write tool, a read tool and a destructive tool. The profile lets the agent call all three. */
   const aFunction = (companyId: string, teamId: string, slug = "docs") =>
-    createBusinessFunction(ctx, companyId, { teamId, name: slug, slug, traits: { reviewableOutput: true, hasStages: false, owedToAPerson: false }, deliverableTypes: [] });
+    createBusinessFunctionWithNoGuardrails(ctx, companyId, { teamId, name: slug, slug, traits: { reviewableOutput: true, hasStages: false, owedToAPerson: false }, deliverableTypes: [] });
 
   /** The standard guardrails, written for one function as an install writes them. */
   const writeGuardrails = (companyId: string, functionId: string) =>

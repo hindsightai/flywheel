@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { deliverableTypes, newId, pipelineStages, pipelineTransitions, pipelines, teams, type Database, type Executor } from "@hindsight-os/db";
 import type {
+  Actor,
   BusinessFunction,
   BusinessFunctionCreate,
   BusinessFunctionPatch,
@@ -14,16 +15,20 @@ import type {
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
-import { findCompanyById } from "../repos/companies";
+import { findCompanyById, lockCompany } from "../repos/companies";
 import * as repo from "../repos/business-functions";
 import { standingTasksOf } from "../repos/tasks";
 import type { RequestActor } from "../auth/current-actor";
+import { writeGuardrailsOfNewFunctionWithin } from "./guardrail-rules";
 import { milestonesOf } from "./milestones";
+import type { RuleService } from "./rules";
 import { requireLeadWhenAgent } from "./team-lead";
 
 export interface BusinessFunctionServiceDeps {
   db: Database;
   log: Logger;
+  /** Writes the guardrails of each new function. */
+  rules: Pick<RuleService, "createWithin">;
   now?: () => Date;
 }
 
@@ -199,8 +204,12 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
    *
    * Instantiating a solution makes all three. A function with no type is one no deliverable task can name, so a create
    * that gets halfway leaves a function nothing can be filed against.
+   *
+   * Every new function gets the guardrails, whoever makes it. The function takes the organization lock first, as a
+   * rule change does. Returns the id and the ids of the standard guardrails, in guardrail order.
    */
-  async function createWithin(tx: Executor, companyId: string, input: BusinessFunctionCreate, options: { awaitsPlan?: boolean; leadAgentId?: string | null } = {}): Promise<string> {
+  async function createWithin(tx: Executor, companyId: string, input: BusinessFunctionCreate, actor: Actor, options: { awaitsPlan?: boolean; leadAgentId?: string | null } = {}): Promise<{ id: string; guardrailIds: string[] }> {
+    if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
     await requireTeam(tx, companyId, input.teamId);
     if (input.pipelineId) await requirePipeline(tx, companyId, input.pipelineId);
     const id = newId();
@@ -226,8 +235,9 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
     }
     for (const type of input.deliverableTypes) await addType(tx, companyId, id, type);
     if (input.commitment) await setCommitment(tx, companyId, id, input.commitment);
+    const guardrailIds = await writeGuardrailsOfNewFunctionWithin(deps.rules, tx, companyId, id, actor);
     log.info("business function created", { companyId, businessFunctionId: id, slug: input.slug, solutionKey: input.solutionKey });
-    return id;
+    return { id, guardrailIds };
   }
 
   async function patch(companyId: string, id: string, patch: BusinessFunctionPatch): Promise<BusinessFunction> {
@@ -271,9 +281,9 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
       return one(companyId, id);
     },
 
-    async create(companyId: string, input: BusinessFunctionCreate): Promise<BusinessFunction> {
+    async create(companyId: string, input: BusinessFunctionCreate, actor: Actor): Promise<BusinessFunction> {
       await requireCompany(companyId);
-      const id = await db.transaction((tx) => createWithin(tx, companyId, input));
+      const { id } = await db.transaction((tx) => createWithin(tx, companyId, input, actor));
       return one(companyId, id);
     },
 

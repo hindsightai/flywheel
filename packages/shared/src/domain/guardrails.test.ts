@@ -25,7 +25,7 @@ describe("standard guardrails", () => {
   });
 
   it("holds a pick of the repository", () => {
-    expect(STANDARD_GUARDRAILS.find((g) => g.act === "choose_repository")).toMatchObject({ key: "choose-repository", text: "Ask me before the lead picks or changes the repository." });
+    expect(STANDARD_GUARDRAILS.find((g) => g.act === "choose_repository")).toMatchObject({ key: "choose-repository", text: "Ask me before the lead picks the repository." });
   });
 
   it("holds a change of testing", () => {

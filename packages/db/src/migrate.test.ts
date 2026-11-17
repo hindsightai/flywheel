@@ -1037,7 +1037,8 @@ describe("0067 existing functions keep every stop", () => {
     expect(rows.map((r) => r.act)).toEqual(NEW_ACTS);
     for (const row of rows) {
       expect(row).toMatchObject({ effect: "hold", source: "guardrail", status: "active", created_by_kind: "user", created_by_id: org.companyId });
-      expect(row.text).toBe(STANDARD_GUARDRAILS.find((g) => g.act === row.act)!.text);
+      // 0070 changes the text of the repository guardrail. 0067 writes the text it had then.
+      expect(row.text).toBe(row.act === "choose_repository" ? OLD_REPOSITORY_TEXT : STANDARD_GUARDRAILS.find((g) => g.act === row.act)!.text);
     }
     expect(await actsOf(org.companyId, noSix)).toEqual([]);
     expect((await actsOf(org.companyId, newer)).map((r) => `${r.act}:${r.status}`)).toEqual(NEW_ACTS.map((act) => `${act}:${act === "approve_preview" ? "dropped" : "active"}`));
@@ -1047,6 +1048,139 @@ describe("0067 existing functions keep every stop", () => {
     expect(organizationRows.map((r) => r.act)).toEqual(["create_function"]);
     expect(organizationRows[0]).toMatchObject({ text: "Ask me before an agent creates a team, a function or installs a catalog entry.", source: "guardrail", status: "active" });
     expect(await actsOf(other.companyId, null)).toEqual([]);
+  });
+});
+
+/** The text of the repository guardrail before 0070. */
+const OLD_REPOSITORY_TEXT = "Ask me before the lead picks or changes the repository.";
+
+describe("0070 every function keeps every stop", () => {
+  const NEW_ACTS = ["accept_plan", "approve_preview", "cancel_task", "change_testing", "choose_repository", "close_pull_request", "merge_pull_request", "retire_agent"];
+  const SYSTEM_ID = "00000000-0000-0000-0000-000000000000";
+
+  async function anOrganization() {
+    const c = { id: newId(), slug: `acme-${newId().slice(-6)}`, name: "Acme", settings: { disposition: { skepticism: 3, literalism: 3, empathy: 3 } }, taskKey: "ACME" };
+    await t.db.insert(companies).values(c);
+    const teamId = newId();
+    await t.sql`insert into hindsight_os.teams (id, company_id, name, slug) values (${teamId}, ${c.id}, 'Marketing', 'marketing')`;
+    return { companyId: c.id, teamId };
+  }
+
+  async function aFunction(org: { companyId: string; teamId: string }, slug: string) {
+    const functionId = newId();
+    await t.sql`insert into hindsight_os.business_functions (id, company_id, team_id, name, slug) values (${functionId}, ${org.companyId}, ${org.teamId}, ${slug}, ${slug})`;
+    return functionId;
+  }
+
+  async function aRule(companyId: string, functionId: string | null, act: string, text: string, status: string, source = "guardrail", by = companyId) {
+    const id = newId();
+    await t.sql`insert into hindsight_os.rules (id, company_id, business_function_id, text, act, source, status, created_by_kind, created_by_id) values (${id}, ${companyId}, ${functionId}, ${text}, ${act}, ${source}, ${status}, 'user', ${by})`;
+    return id;
+  }
+
+  async function rowsOf(companyId: string, functionId: string | null) {
+    const rows = await t.sql<{ act: string; text: string; status: string; source: string; created_by_kind: string; created_by_id: string }[]>`
+      select act, text, status, source, created_by_kind, created_by_id from hindsight_os.rules
+      where company_id = ${companyId} and business_function_id is not distinct from ${functionId} order by act::text, created_at`;
+    return [...rows];
+  }
+
+  async function run0070(passes = 1) {
+    const statements = await customStatements("0070_guardrails_for_every_function.sql");
+    expect(statements).toHaveLength(4);
+    for (let pass = 0; pass < passes; pass++) for (const statement of statements) await t.db.execute(raw.raw(statement));
+  }
+
+  it("0070 writes each new act for a function made by hand and for a function with no guardrail 6, and a second run writes none", async () => {
+    await t.reset();
+    const org = await anOrganization();
+    const byHand = await aFunction(org, "by-hand");
+    const noSix = await aFunction(org, "no-six");
+    const person = newId();
+    await aRule(org.companyId, noSix, "new_kind_of_act", STANDARD_GUARDRAILS.find((g) => g.act === "new_kind_of_act")!.text, "dropped", "guardrail", person);
+    const empty = await anOrganization();
+
+    await run0070(2);
+
+    for (const [functionId, kind, id] of [[byHand, "system", SYSTEM_ID], [noSix, "user", person]] as const) {
+      const rows = (await rowsOf(org.companyId, functionId)).filter((row) => NEW_ACTS.includes(row.act));
+      expect(rows.map((row) => row.act)).toEqual(NEW_ACTS);
+      for (const row of rows) {
+        expect(row).toMatchObject({ source: "guardrail", status: "active", created_by_kind: kind, created_by_id: id });
+        expect(row.text).toBe(STANDARD_GUARDRAILS.find((g) => g.act === row.act)!.text);
+      }
+    }
+    for (const companyId of [org.companyId, empty.companyId]) {
+      expect((await rowsOf(companyId, null)).map((row) => `${row.act}:${row.status}`)).toEqual(["create_function:active"]);
+    }
+  });
+
+  it("0070 keeps a dropped row as the person left it, and writes no organization row where one was dropped", async () => {
+    await t.reset();
+    const org = await anOrganization();
+    const fn = await aFunction(org, "seo");
+    await aRule(org.companyId, fn, "merge_pull_request", "Ask me before a pull request is merged.", "dropped");
+    await aRule(org.companyId, fn, "approve_preview", "Show me each preview.", "active", "person");
+    await aRule(org.companyId, null, "create_function", "Ask me before an agent creates a team, a function or installs a catalog entry.", "dropped");
+
+    await run0070();
+
+    const rows = await rowsOf(org.companyId, fn);
+    expect(rows.filter((row) => row.act === "merge_pull_request").map((row) => row.status)).toEqual(["dropped"]);
+    expect(rows.filter((row) => row.act === "approve_preview").map((row) => [row.text, row.source])).toEqual([["Show me each preview.", "person"]]);
+    expect(rows.filter((row) => NEW_ACTS.includes(row.act))).toHaveLength(NEW_ACTS.length);
+    expect((await rowsOf(org.companyId, null)).map((row) => row.status)).toEqual(["dropped"]);
+  });
+
+  it("0070 gives the repository guardrail its new text, and keeps a person's text", async () => {
+    await t.reset();
+    const org = await anOrganization();
+    const fn = await aFunction(org, "seo");
+    const other = await aFunction(org, "docs");
+    await aRule(org.companyId, fn, "choose_repository", OLD_REPOSITORY_TEXT, "active");
+    await aRule(org.companyId, other, "choose_repository", OLD_REPOSITORY_TEXT, "active", "person");
+
+    await run0070();
+
+    const text = STANDARD_GUARDRAILS.find((g) => g.act === "choose_repository")!.text;
+    expect(text).not.toBe(OLD_REPOSITORY_TEXT);
+    expect((await rowsOf(org.companyId, fn)).filter((row) => row.act === "choose_repository").map((row) => row.text)).toEqual([text]);
+    expect((await rowsOf(org.companyId, other)).filter((row) => row.act === "choose_repository").map((row) => row.text)).toEqual([OLD_REPOSITORY_TEXT]);
+  });
+
+  it("0070 names the rule on each pending preview and plan request that names none, when exactly one rule holds it", async () => {
+    await t.reset();
+    const org = await anOrganization();
+    const fn = await aFunction(org, "seo");
+    const two = await aFunction(org, "two-rules");
+    await aRule(org.companyId, two, "accept_plan", "Ask me before the plan is accepted.", "active", "person");
+    await aRule(org.companyId, two, "accept_plan", "Show me the plan.", "active", "person");
+
+    let number = 0;
+    async function aRequest(functionId: string, payload: Record<string, unknown>, status = "pending") {
+      const taskId = newId();
+      number += 1;
+      await t.db.insert(tasks).values({ id: taskId, companyId: org.companyId, identifier: `ACME-${number}`, title: "Work", businessFunctionId: functionId });
+      const id = newId();
+      await t.sql`insert into hindsight_os.task_interactions (id, company_id, task_id, kind, status, title, payload) values (${id}, ${org.companyId}, ${taskId}, 'approve', ${status}, 'Approve', ${JSON.stringify(payload)}::jsonb)`;
+      return id;
+    }
+    const preview = await aRequest(fn, { title: "Approve", effect: { kind: "send_out", taskId: newId() }, previewWorkProductId: newId() });
+    const plan = await aRequest(fn, { title: "Accept", effect: { kind: "accept_plan", businessFunctionId: fn, documentId: newId(), revisionId: newId() } });
+    const sendOut = await aRequest(fn, { title: "Send", effect: { kind: "send_out", taskId: newId() } });
+    const done = await aRequest(fn, { title: "Accept", effect: { kind: "accept_plan", businessFunctionId: fn, documentId: newId(), revisionId: newId() } }, "accepted");
+    const twoRules = await aRequest(two, { title: "Accept", effect: { kind: "accept_plan", businessFunctionId: two, documentId: newId(), revisionId: newId() } });
+
+    await run0070();
+
+    const ruleOf = async (requestId: string) => (await t.sql<{ rule_id: string | null }[]>`select payload->>'ruleId' as rule_id from hindsight_os.task_interactions where id = ${requestId}`)[0]!.rule_id;
+    const [previewRule] = await t.sql<{ id: string }[]>`select id from hindsight_os.rules where business_function_id = ${fn} and act = 'approve_preview'`;
+    const [planRule] = await t.sql<{ id: string }[]>`select id from hindsight_os.rules where business_function_id = ${fn} and act = 'accept_plan'`;
+    expect(await ruleOf(preview)).toBe(previewRule!.id);
+    expect(await ruleOf(plan)).toBe(planRule!.id);
+    expect(await ruleOf(sendOut)).toBeNull();
+    expect(await ruleOf(done)).toBeNull();
+    expect(await ruleOf(twoRules)).toBeNull();
   });
 });
 
