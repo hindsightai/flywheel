@@ -665,15 +665,15 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
     },
 
     /**
-     * True when this task's done needs a person's approval: its next stage is terminal, or the server moves work out of it.
-     * The hold reads this. `wouldSendOut` says only whether the work goes out.
+     * True when a rule can hold this task's done: its next stage is terminal, or the server moves work out of it. The
+     * hold reads this, and the rules decide whether a person approves. `wouldSendOut` says only whether the work goes out.
      */
     async wouldHoldForApproval(tx: Executor, task: Pick<TaskRow, "id" | "companyId" | "workProductId">): Promise<boolean> {
       const step = await nextAfterDone(tx, task);
       return step !== null && (step.next.advancedByServer || (step.type.isDeliverable && isTerminal(step.graph, step.next)));
     },
 
-    /** True when this task's done moves the work product into a stage with `advancedByServer`, so a person must approve it on its preview first. */
+    /** True when this task's done moves the work product into a stage with `advancedByServer`. A preview rule then holds the done until a person approves the preview. */
     async leadsToServerStage(tx: Executor, task: Pick<TaskRow, "id" | "companyId" | "workProductId">): Promise<boolean> {
       return (await nextAfterDone(tx, task))?.next.advancedByServer === true;
     },

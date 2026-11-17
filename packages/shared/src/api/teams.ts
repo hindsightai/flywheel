@@ -14,7 +14,7 @@ export const Team = z
     id: Id,
     companyId: Id,
     name: TeamName,
-    /** Unique per company. It follows the name from the plan when the person accepts the plan. */
+    /** Unique per company. It follows the name from the plan when the plan is accepted. */
     slug: Slug,
     leadAgentId: Id.nullable(),
     leadAgentName: z.string().nullable(),

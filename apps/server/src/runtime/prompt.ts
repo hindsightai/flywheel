@@ -107,9 +107,8 @@ export interface PromptInput {
   /**
    * P6b W12: the skills this agent has been given, requirements first.
    *
-   * These are instructions, not data, and the prompt says so: the company's operating doctrine lives here,
-   * and an agent without it does not know how the business works. They sit above the task so what the
-   * company expects is read before what the task asks.
+   * The prompt gives them as instructions, and says so. They say how the organization works. An agent without
+   * them does not know it. They sit above the task, so the agent reads them before what the task asks.
    */
   skills: { slug: string; description: string; body: string }[];
   /** The connections this agent can reach. Absent when they were not loaded; the prompt then has no tools section. */
@@ -117,8 +116,8 @@ export interface PromptInput {
   /**
    * The active rules that bind this agent: its function's rules and the rules for every team.
    *
-   * These are instructions, not data. A person wrote each one, so the prompt keeps each on one line. An allow
-   * rule names the tool it lets through.
+   * The prompt gives each rule as an instruction. A person wrote each one, so the prompt keeps each on one line.
+   * An allow rule names the tool it lets through.
    */
   rules?: readonly PromptRule[] | undefined;
   /**
@@ -126,7 +125,7 @@ export interface PromptInput {
    * team, what is not known and what good looks like.
    *
    * The team's own text, so the prompt does not quote it as data. It comes after the rules. Only the team lead
-   * writes it, so `byLead` says whether this agent is the lead. `accepted` says whether the person accepted it.
+   * writes it, so `byLead` says whether this agent is the lead. `accepted` says whether the plan is accepted.
    */
   plan?: PlanOfRun | null | undefined;
   /**
@@ -400,7 +399,7 @@ export function hasText(body: string): boolean {
 const RULES_HEADING = "## How you work";
 
 /** One rule as the prompt reads it: the sentence, what it does, and the tool an allow rule lets through. */
-export interface PromptRule {
+interface PromptRule {
   text: string;
   effect: RuleEffect;
   tool: RuleTool | null;

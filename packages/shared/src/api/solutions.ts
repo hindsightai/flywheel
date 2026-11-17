@@ -76,7 +76,7 @@ export type SolutionCategory = z.infer<typeof SolutionCategory>;
  * The name of a new team, by the category of the entry that makes it.
  *
  * A person who installs four marketing entries gets one Marketing team. "Build your own" has no category of work,
- * so its team starts as "New team" and takes the plan's name when the person accepts the plan.
+ * so its team starts as "New team" and takes the plan's name when the plan is accepted.
  */
 export const DEFAULT_TEAM_NAMES: Record<SolutionCategory, string> = {
   marketing: "Marketing team",
@@ -1065,7 +1065,7 @@ export function hiresOf(solution: Solution, values: Record<string, string>, chos
 }
 
 /**
- * Task 9.4: the agents an install hires. Only the lead. The lead hires the rest after the person accepts the plan.
+ * Task 9.4: the agents an install hires. Only the lead. The lead hires the rest after the plan is accepted.
  */
 export function installHiresOf(solution: Solution, values: Record<string, string>): Hire[] {
   return hiresOf(solution, values).filter((hire) => hire.role.lead);

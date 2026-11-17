@@ -352,10 +352,10 @@ export function teamSlugFor(functionSlug: string): string {
  *    has no owner until the lead hires that role.
  * 5. The business function, its traits expanded from the preset, its types and its promise.
  * 6. The pipeline's own link back to the function.
- * 7. The standard guardrails and the entry's own rules.
+ * 7. The standard guardrails and the organization guardrails, which the function writes, then the entry's own rules.
  * 8. One measure per REPORTS line, and one KPI that reads each measure. No facts: something has to read one.
  * 9. The routines, one per repeating piece of work. The lead owns its own. A routine of another role has no
- *    owner until the lead hires that role, and no routine runs before the person accepts the plan. A routine that
+ *    owner until the lead hires that role, and no routine runs before the plan is accepted. A routine that
  *    reads numbers names their keys and the page they are read on, so its task says what to post.
  * 10. The draft plan, then the documents, owned by the pipeline, each with the template the solution ships.
  * 11. One task per setup question and per connection. Each carries a request, so a person owes it.
@@ -427,7 +427,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
    * A connector slot carries its slot back out, because that task gets a sign-in request as well: the
    * request opens the browser at the sign-in page, and the task is what the person reads.
    *
-   * Part 9, Task 9.4: no BEGINS line becomes a task. The work starts when the person accepts the plan, and the
+   * Part 9, Task 9.4: no BEGINS line becomes a task. The work starts when the plan is accepted, and the
    * lead files the first task of each process, written for its subject.
    */
   function startingWork(solution: Solution, values: Record<string, string>): StartingItem[] {
@@ -555,7 +555,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
 
     /*
      * Part 9, Task 9.4: the install hires only the lead. The draft plan suggests the other roles. The lead hires
-     * them with hire_agent and their role key after the person accepts the plan.
+     * them with hire_agent and their role key after the plan is accepted. The rules decide whether a person accepts it.
      */
     const agentIds: string[] = [];
     const agentOfRole = new Map<string, string>();

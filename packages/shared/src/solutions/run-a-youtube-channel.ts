@@ -8,7 +8,7 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * cadence in the setup answers. The Producer sets the team's promise and its routine times from those answers.
  *
  * Part 9, Task 9.4: the install hires the Producer. The draft plan suggests the four other roles, and the
- * Producer hires them after the person accepts the plan.
+ * Producer hires them after the plan is accepted. The rules decide whether a person accepts it.
  */
 /**
  * The eight skills every role gets. Seven are in the general catalog and teach a method.
@@ -90,7 +90,7 @@ const definition: SolutionInput = {
   ],
   /*
    * No promise. The cadence is the person's answer. The Producer sets the promise with set_cadence from it,
-   * before the person accepts the plan.
+   * before the plan is accepted.
    */
   promises: null,
   /**
@@ -316,7 +316,7 @@ const definition: SolutionInput = {
   ],
   /*
    * Each cron is only the first schedule of its routine. It names no timezone, so the install uses the zone of the
-   * person who installs. No routine runs before the person accepts the plan, and before that the Producer sets
+   * person who installs. No routine runs before the plan is accepted. Before that, the Producer sets
    * each schedule with update_routine from the person's answers. The results review runs before the weekly review
    * on the same day.
    */
