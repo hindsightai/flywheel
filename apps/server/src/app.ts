@@ -695,7 +695,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Part C5b: the solution service is built below, so a creation reads it through this reference.
   const heldSolutionsRef: { current: SolutionService | null } = { current: null };
   const heldActs = createHeldActService({ db: deps.db, log: deps.log, tasks, requests: interactions, codeDelivery, agents, teams: companyTeams, businessFunctions, rules, solutions: heldSolutionsRef });
-  const approvalEffects = createApprovalEffects({ log: deps.log, ruleHolds, tasks, agents, plans, skills: skillsService, heldActs });
+  const approvalEffects = createApprovalEffects({ log: deps.log, tasks, agents, plans, skills: skillsService, heldActs });
   requestEffectsRef.settleRequestWithin = approvalEffects.settleRequestWithin;
   requestEffectsRef.prepareBeforeDecision = approvalEffects.prepareBeforeDecision;
   engineerSkillRef.installForAgentsWithin = skillsService.installForAgentsWithin;

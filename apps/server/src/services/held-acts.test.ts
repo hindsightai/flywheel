@@ -90,6 +90,21 @@ describe("cancel_task", () => {
     expect(await taskRow(taskId)).toMatchObject({ status: "cancelled", resolution: "The page was merged into another one." });
   });
 
+  it("a yes counts one clean approval on the guardrail, and a no sets the count back to zero", async () => {
+    const rule = await guardrail("cancel_task");
+    const counts = async () => (await ctx.db.select().from(rules).where(eq(rules.id, rule.id)))[0]!;
+    const first = await aTaskBy(person());
+    expect((await cancel(lead, first)).status).toBe(202);
+    const [asked] = await requestsFor("cancel_task");
+    expect((await ctx.request("POST", `${base()}/interactions/${asked!.id}/accept`, {})).status).toBe(200);
+    expect(await counts()).toMatchObject({ cleanInARow: 1, changesAsked: 0 });
+    const second = await aTaskBy(person());
+    expect((await cancel(lead, second)).status).toBe(202);
+    const waiting = (await requestsFor("cancel_task")).find((row) => row.status === "pending")!;
+    expect((await ctx.request("POST", `${base()}/interactions/${waiting.id}/reject`, { reason: "Keep it." })).status).toBe(200);
+    expect(await counts()).toMatchObject({ cleanInARow: 0, changesAsked: 1 });
+  });
+
   it("a removed guardrail releases the cancel it held", async () => {
     const rule = await guardrail("cancel_task");
     const taskId = await aTaskBy(person());

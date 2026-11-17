@@ -4,7 +4,7 @@ import type { Logger } from "../log";
 import type { AgentService } from "./agents";
 import type { HeldActService, PreparedAct } from "./held-acts";
 import type { PlanService } from "./plans";
-import type { RuleHoldService } from "./rule-holds";
+import { countDecisionWithin } from "./rule-holds";
 import type { SkillService } from "./skills";
 import type { TaskService } from "./tasks";
 
@@ -53,7 +53,6 @@ export interface RequestEffectsSeam {
 
 export interface ApprovalEffectsDeps {
   log: Logger;
-  ruleHolds: Pick<RuleHoldService, "recordDecisionWithin">;
   /** Part 3: `send_out` marks the deliverable task done. Its done is what sends it out. `complete_task` closes a reviewed task. */
   tasks: Pick<TaskService, "sendOutWithin" | "doneWithin">;
   /** Task 3.16: `hire_agent` starts a held hire on a yes and retires it on a no. */
@@ -106,9 +105,7 @@ export function createApprovalEffects(deps: ApprovalEffectsDeps) {
    * failed afterwards is not a change the person asked for.
    */
   async function count(tx: Tx, companyId: string, ruleId: string | null, next: ApprovalDecision, by: Actor): Promise<void> {
-    if (ruleId === null || by.kind === "system") return;
-    const counted = await deps.ruleHolds.recordDecisionWithin(tx, companyId, ruleId, next === "approved" ? "clean" : "change");
-    if (counted) deps.log.info("a decision counted on a rule", { companyId, ruleId: counted.id, cleanInARow: counted.cleanInARow, changesAsked: counted.changesAsked });
+    await countDecisionWithin(tx, deps.log, companyId, ruleId, next === "approved" ? "clean" : "change", by);
   }
 
   /**

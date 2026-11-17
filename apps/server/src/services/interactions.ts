@@ -26,6 +26,7 @@ import type { AccessRequestRow } from "../repos/access-requests";
 import type { ApprovalDecision, RequestEffectsSeam } from "./approval-effects";
 import type { GovernanceBlockers } from "./governance-blockers";
 import type { MemoryService } from "./memory";
+import { countDecisionWithin } from "./rule-holds";
 import { sentences } from "./sentences";
 import type { TaskService } from "./tasks";
 import type { WakeService } from "./wakes";
@@ -418,6 +419,8 @@ export function createInteractionService(deps: InteractionServiceDeps) {
             : { effectState: "failed", effectError: "Nobody answered in a day, so the call was not made." };
     // A rule change that released the call says so on the request and on the timeline.
     const released = note !== null ? { note, releasedByRule: true } : {};
+    // Part E1: a person's yes counts clean, also when the call then failed upstream. A no counts a change.
+    if (outcome !== "expired") await countDecisionWithin(tx, deps.log, companyId, (row.payload as unknown as ApprovePayload).ruleId, outcome === "rejected" ? "change" : "clean", by);
     await repo.updateInteraction(tx, row.id, { status, result: { ...result, ...(note !== null ? { note } : {}) }, resolvedByKind: by?.kind ?? null, resolvedById: by?.id ?? null, resolvedAt: new Date(), delivery: "not_applicable" });
     await insertActivity(tx, { id: newId(), companyId, taskId: row.taskId, actorKind: by?.kind ?? null, actorId: by?.id ?? null, kind: "approval_decided", data: { interactionId: row.id, status, ...released } });
     await deps.governance.release(tx, { companyId, taskId: row.taskId, codes: REQUEST_CODES, resolvedBy: outcome === "expired" ? "superseded" : "operator" });
@@ -436,6 +439,8 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     if (!row || row.status !== "pending") return;
     const status = outcome === "approved" ? "accepted" : "rejected";
     const result = outcome === "approved" ? { effectState: "done", effectError: null } : { effectState: "failed", effectError: "A person refused it, so the act did not happen." };
+    // Part E1: a decision on the agent's page counts on the rule that held the hire, as a decision on the request does.
+    await countDecisionWithin(tx, deps.log, companyId, (row.payload as unknown as ApprovePayload).ruleId, outcome === "approved" ? "clean" : "change", by);
     const delivery = row.requestedByAgentId ? await deliver(tx, row, by) : "not_applicable";
     await repo.updateInteraction(tx, row.id, { status, result, resolvedByKind: by.kind, resolvedById: by.id, resolvedAt: new Date(), delivery, deliveryAttempts: delivery === "not_applicable" ? 0 : 1, ...(delivery === "pending" ? { deliveredAt: new Date() } : {}) });
     await insertActivity(tx, { id: newId(), companyId, taskId: row.taskId, actorKind: by.kind, actorId: by.id, kind: "approval_decided", data: { interactionId: row.id, status } });

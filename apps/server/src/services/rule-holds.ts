@@ -1,6 +1,6 @@
 import { and, eq, exists, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
 import { deliverableTypes, pipelineStages, pullRequests, taskInteractions, tasks, workProductActivity, workProducts, type Database, type Executor } from "@hindsight-os/db";
-import { heldRequestTitle, SYSTEM_ACTOR, type HoldDecision, type Rule, type RuleSetting, type ToolRiskLevel } from "@hindsight-os/shared";
+import { heldRequestTitle, SYSTEM_ACTOR, type Actor, type HoldDecision, type Rule, type RuleSetting, type ToolRiskLevel } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { ConflictError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
@@ -206,6 +206,43 @@ export function createHireHolds(deps: { requests: Pick<InteractionService, "requ
     },
     settleHireWithin: (tx, companyId, agentId, outcome, by) => deps.requests.settleHireWithin(tx, companyId, agentId, outcome, by),
   };
+}
+
+/** The current row of a rule, from any row of its chain. */
+async function currentRuleOf(tx: Executor, companyId: string, id: string): Promise<repo.RuleRow | null> {
+  let row = await repo.findRule(tx, companyId, id);
+  while (row?.retiredAt) row = await repo.findReplacement(tx, companyId, row.id);
+  return row;
+}
+
+/**
+ * Part E1: count one decision on the rule a held request came from, on the caller's transaction.
+ *
+ * Every act the server holds counts here: a deliverable, a preview, a tool call, a hire, a merge, a plan and the rest.
+ * The request carries the id of the row that held the act. A person may have changed the rule since, so the count
+ * goes on the current row of the same rule. Null when the rule was dropped or no longer holds an act.
+ */
+export async function recordDecisionWithin(tx: Executor, log: Logger, companyId: string, ruleId: string, decision: "clean" | "change"): Promise<Rule | null> {
+  // A change may retire the row between the read and the count. Then the count finds no row, and reads again.
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const current = await currentRuleOf(tx, companyId, ruleId);
+    if (!current || current.status !== "active" || current.effect !== "hold" || current.act === null) return null;
+    const updated = decision === "clean" ? await repo.countOneClean(tx, current.id) : await repo.countOneChange(tx, current.id);
+    if (updated) return withOffer(repo.toRule(updated));
+  }
+  log.warn("a decision was not counted, because the rule kept changing", { companyId, ruleId, decision });
+  return null;
+}
+
+/**
+ * Part E1: count a decision that an actor made. A person's decision counts. A system decision counts nothing: a rule
+ * change released the request, or nobody answered in time. No person decided.
+ */
+export async function countDecisionWithin(tx: Executor, log: Logger, companyId: string, ruleId: string | null | undefined, decision: "clean" | "change", by: Actor | null): Promise<Rule | null> {
+  if (!ruleId || !by || by.kind === "system") return null;
+  const counted = await recordDecisionWithin(tx, log, companyId, ruleId, decision);
+  if (counted) log.info("a decision counted on a rule", { companyId, ruleId: counted.id, cleanInARow: counted.cleanInARow, changesAsked: counted.changesAsked });
+  return counted;
 }
 
 /** The row as the API shape, with the offer worked out. Every rule the server answers goes through here. */
@@ -414,13 +451,6 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
     return strictestOf(await repo.listHoldingRules(tx, companyId, businessFunctionId, "send_out_deliverable"));
   }
 
-  /** The current row of a rule, from any row of its chain. */
-  async function currentOf(tx: Executor, companyId: string, id: string): Promise<repo.RuleRow | null> {
-    let row = await repo.findRule(tx, companyId, id);
-    while (row?.retiredAt) row = await repo.findReplacement(tx, companyId, row.id);
-    return row;
-  }
-
   /** What one rule answers for one task. A sample places the task among the deliverables of its type. */
   async function decide(tx: Executor, companyId: string, rule: repo.RuleRow | null, taskId: string | null): Promise<HoldDecision> {
     if (!rule) return "allow";
@@ -439,23 +469,8 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
     return decide(tx, companyId, await holdOf(tx, companyId, businessFunctionId), taskId);
   }
 
-  /**
-   * Count one decision on the rule an approval came from, on the caller's transaction.
-   *
-   * The approval carries the id of the row that held the act. A person may have changed the rule since, so the count
-   * goes on the current row of the same rule. Null when the rule was dropped or no longer holds a deliverable.
-   */
-  async function recordDecisionWithin(tx: Executor, companyId: string, ruleId: string, decision: "clean" | "change"): Promise<Rule | null> {
-    // A change may retire the row between the read and the count. Then the count finds no row, and reads again.
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      const current = await currentOf(tx, companyId, ruleId);
-      if (!current || current.status !== "active" || current.act !== "send_out_deliverable") return null;
-      const updated = decision === "clean" ? await repo.countOneClean(tx, current.id) : await repo.countOneChange(tx, current.id);
-      if (updated) return withOffer(repo.toRule(updated));
-    }
-    log.warn("a decision was not counted, because the rule kept changing", { companyId, ruleId, decision });
-    return null;
-  }
+  /** Count one decision on the rule an approval came from, on the caller's transaction. See `recordDecisionWithin`. */
+  const recordWithin = (tx: Executor, companyId: string, ruleId: string, decision: "clean" | "change"): Promise<Rule | null> => recordDecisionWithin(tx, log, companyId, ruleId, decision);
 
   /**
    * Part 3, Task 3.3: the hold on done for a deliverable task, on the caller's transaction.
@@ -586,7 +601,7 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
     /** The hours the rule allows now, or null when the rule sends nothing out on its own. */
     const hoursOf = async (companyId: string, ruleId: unknown): Promise<{ hours: number; ruleId: string } | null> => {
       if (typeof ruleId !== "string") return null;
-      const rule = await currentOf(db, companyId, ruleId);
+      const rule = await currentRuleOf(db, companyId, ruleId);
       const hours = rule?.status === "active" && rule.act === "send_out_deliverable" ? rule.setting?.publishAfterHours : undefined;
       return hours === undefined || !rule ? null : { hours, ruleId: rule.id };
     };
@@ -617,7 +632,7 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
 
   return {
     checkWithin,
-    recordDecisionWithin,
+    recordDecisionWithin: recordWithin,
     guardTaskWithin,
     declineOffer,
     sendOutOverdue,

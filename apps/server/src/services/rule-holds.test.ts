@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { newId } from "@hindsight-os/db";
 import { agentWakeupRequests, deliverableTypes, taskActivity, taskInteractions } from "@hindsight-os/db";
-import type { Rule, RuleSetting, Task } from "@hindsight-os/shared";
+import { SERVER_HELD_ACTS, type Rule, type RuleSetting, type Task } from "@hindsight-os/shared";
 import { aWorkProduct, asAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType } from "../test/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../test/harness";
 import * as rulesRepo from "../repos/rules";
@@ -251,6 +251,30 @@ describe("the offer to hold a sample", () => {
     const rule = await writeHold(functionId);
     for (let i = 0; i < CLEAN_APPROVALS_BEFORE_AN_OFFER; i += 1) await ctx.services.ruleHolds.recordDecisionWithin(ctx.db, companyId, rule.id, "clean");
     expect(await currentRule(functionId)).toMatchObject({ cleanInARow: CLEAN_APPROVALS_BEFORE_AN_OFFER, offer: { sampleOneIn: 5 } });
+  });
+});
+
+/** Part E1: every hold the server makes counts the person's decisions on the rule that held it. */
+describe("counting decisions", () => {
+  it("counts a clean approval and a change on a rule of each act the server holds", async () => {
+    const { functionId } = await theChannel();
+    for (const act of SERVER_HELD_ACTS) {
+      const rule = await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: `Ask me before the act ${act}.`, act }, person());
+      await ctx.services.ruleHolds.recordDecisionWithin(ctx.db, companyId, rule.id, "clean");
+      await ctx.services.ruleHolds.recordDecisionWithin(ctx.db, companyId, rule.id, "clean");
+      expect(await rulesRepo.findRule(ctx.db, companyId, rule.id), act).toMatchObject({ cleanInARow: 2, changesAsked: 0 });
+      await ctx.services.ruleHolds.recordDecisionWithin(ctx.db, companyId, rule.id, "change");
+      expect(await rulesRepo.findRule(ctx.db, companyId, rule.id), act).toMatchObject({ cleanInARow: 0, changesAsked: 1 });
+    }
+  });
+
+  it("counts nothing on a rule with no act, on an allow rule, or on a dropped rule", async () => {
+    const { functionId } = await theChannel();
+    const prompt = await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Write short titles." }, person());
+    expect(await ctx.services.ruleHolds.recordDecisionWithin(ctx.db, companyId, prompt.id, "clean")).toBeNull();
+    const hold = await writeHold(functionId);
+    await ctx.services.rules.drop(companyId, hold.id, person());
+    expect(await ctx.services.ruleHolds.recordDecisionWithin(ctx.db, companyId, hold.id, "clean")).toBeNull();
   });
 });
 

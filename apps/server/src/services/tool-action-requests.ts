@@ -348,7 +348,7 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
       // "Don't ask me again" is a rule, not an exception: it is this agent, this connection and this tool name,
       // pinned to the shape the tool has now. Anything wider would widen what the agent may do without asking.
       // A yes to a guardrail 3 hold writes no trust policy, even when ticked: a trust policy does not pass that hold.
-      // "Approve and stop asking for this tool" above writes the allow rule that does. Part E settles this branch.
+      // "Approve and stop asking for this tool" above writes the allow rule that does. The yes still counts on the rule.
       // A yes to a guardrail 6 hold remembers only when the rule alone asked. When a policy also asks, the person's
       // tick decides, so the policy keeps asking.
       // A release by a rule change is no person's yes, so it remembers nothing.

@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { agents, taskInteractions, tasks } from "@hindsight-os/db";
+import { agents, rules, taskInteractions, tasks } from "@hindsight-os/db";
 import { findSolution } from "@hindsight-os/shared";
 import { asAgent, createBusinessFunction, createCompany, createProject, createTeam, hireAgent, UNKNOWN_ID, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -144,6 +144,18 @@ describe("an agent hiring an agent", () => {
     const { request, task } = await theHireRequest(c.id);
     expect(request.status).toBe("accepted");
     expect(task.status).toBe("done");
+  });
+
+  it("a decision on the agent's page counts on the rule that held the hire", async () => {
+    const c = (await createCompany(ctx)) as { id: string };
+    const rule = await holdHires(c.id);
+    const ceo = (await hireAgent(ctx, c.id, { role: "ceo" })) as { id: string; apiKey: { token: string } };
+    const hire = async () => ((await (await ctx.request("POST", "/api/v1/agents/me/hires", { role: "engineer" }, asAgent(ceo.apiKey.token))).json()) as { agent: { id: string } }).agent.id;
+    const counts = async () => (await ctx.db.select().from(rules).where(eq(rules.id, rule.id)))[0]!;
+    expect((await ctx.request("POST", `/api/v1/companies/${c.id}/agents/${await hire()}/approve`, {})).status).toBe(200);
+    expect(await counts()).toMatchObject({ cleanInARow: 1, changesAsked: 0 });
+    expect((await ctx.request("POST", `/api/v1/companies/${c.id}/agents/${await hire()}/decline`, {})).status).toBe(200);
+    expect(await counts()).toMatchObject({ cleanInARow: 0, changesAsked: 1 });
   });
 
   it("a rule for another team's function does not hold the hire", async () => {

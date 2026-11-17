@@ -383,7 +383,7 @@ describe("a rule holds an outside act", () => {
     expect(await (await tool(key, "search_pages")).json()).toMatchObject({ status: "ok" });
   });
 
-  it("a destructive tool waits on every call while guardrail 3 is active, and an approval earns no trust", async () => {
+  it("a destructive tool waits on every call while guardrail 3 is active, and an approval writes no trust policy", async () => {
     const { company, key } = await aTeamWithGuardrails();
     ctx.fakeMcp.answer("delete_page", { ok: true });
     const first = (await (await tool(key, "delete_page", { id: "a" })).json()) as { message: string };
@@ -392,12 +392,25 @@ describe("a rule holds an outside act", () => {
     // A rule hold tells the agent to explain its call on the request's task.
     expect(first.message).toContain(`Now post one comment on task ${own.identifier} with hos_add_comment, taskId ${own.id}.`);
     expect(held.payload).toMatchObject({ detail: `The rule says: ${DELETE_OUTSIDE.text}`, call: { ruleAct: "delete_outside" } });
-    // Even a person who ticks "Allow without asking next time" earns no trust for this tool.
+    // Even a person who ticks "Allow without asking next time" gets no trust policy for this tool.
     expect((await approveOnly(company.id, { rememberForThisTool: true })).status).toBe(200);
     expect(ctx.fakeMcp.calls).toHaveLength(1);
     expect((await trustRules(company.id)).items).toHaveLength(0);
     expect(await (await tool(key, "delete_page", { id: "b" })).json()).toMatchObject({ status: "awaiting_approval" });
     expect(ctx.fakeMcp.calls).toHaveLength(1);
+  });
+
+  it("a yes on a guardrail 3 hold counts one clean approval on the rule, and a no sets the count back to zero", async () => {
+    const { company, key, ruleOf } = await aTeamWithGuardrails();
+    const counts = async () => (await ctx.db.select().from(rules).where(eq(rules.id, ruleOf("delete_outside").id)))[0]!;
+    ctx.fakeMcp.answer("delete_page", { ok: true });
+    expect(await (await tool(key, "delete_page", { id: "a" })).json()).toMatchObject({ status: "awaiting_approval" });
+    expect((await approveOnly(company.id)).status).toBe(200);
+    expect(await counts()).toMatchObject({ cleanInARow: 1, changesAsked: 0 });
+    expect(await (await tool(key, "delete_page", { id: "b" })).json()).toMatchObject({ status: "awaiting_approval" });
+    const waiting = (await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.companyId, company.id))).find((row) => row.kind === "approve" && row.status === "pending")!;
+    expect((await ctx.request("POST", `/api/v1/companies/${company.id}/interactions/${waiting.id}/reject`, { reason: "Keep that page." })).status).toBe(200);
+    expect(await counts()).toMatchObject({ cleanInARow: 0, changesAsked: 1 });
   });
 
   it("a yes that allows the tool on a guardrail 3 hold writes an allow rule, and the next destructive call runs at once", async () => {
