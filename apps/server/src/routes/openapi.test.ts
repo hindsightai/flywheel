@@ -829,6 +829,7 @@ describe("OpenAPI document", () => {
       "PlanNode",
       "PlanTree",
       "PlanWrite",
+      "PlanWritten",
       "Plugin",
       "PluginBridgeRequest",
       "PluginBridgeResult",
