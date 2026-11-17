@@ -23,7 +23,7 @@ import type { RequestActor } from "../auth/current-actor";
 import { writeGuardrailsOfNewFunctionWithin } from "./guardrail-rules";
 import { milestonesOf } from "./milestones";
 import type { RuleService } from "./rules";
-import { requireLeadWhenAgent, requireOnTeam } from "./team-lead";
+import { isOnTeam, requireLeadWhenAgent, requireOnTeam } from "./team-lead";
 
 export interface BusinessFunctionServiceDeps {
   db: Database;
@@ -248,7 +248,8 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
   async function patch(companyId: string, id: string, patch: BusinessFunctionPatch): Promise<BusinessFunction> {
     await requireCompany(companyId);
     await db.transaction(async (tx) => {
-      const current = await repo.findFunction(tx, companyId, id);
+      // The lock keeps an agent's change of the pacing, written at the same time, from being lost.
+      const current = await repo.findFunctionForUpdate(tx, companyId, id);
       if (!current) throw new NotFoundError("Business function not found", { companyId, businessFunctionId: id });
       const changes: repo.BusinessFunctionChanges = { updatedAt: now() };
       if (patch.teamId !== undefined) {
@@ -272,6 +273,10 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
       if (patch.resultReaderAgentId) {
         const readerId = patch.resultReaderAgentId;
         await requireOnTeam(tx, companyId, id, readerId, () => new ValidationError("Give the job of reading results to an agent of the function's team.", { field: "resultReaderAgentId", agentId: readerId }));
+      }
+      // A reader of the old team does not read for the new team. The lead reads results again.
+      if (patch.teamId !== undefined && patch.resultReaderAgentId === undefined && current.resultReaderAgentId) {
+        if (!(await isOnTeam(tx, companyId, id, current.resultReaderAgentId))) await repo.updateFunction(tx, companyId, id, { resultReaderAgentId: null });
       }
       if (patch.commitment !== undefined) {
         if (patch.commitment === null) await repo.deleteCommitment(tx, companyId, id);

@@ -82,6 +82,9 @@ export const SuggestedTasksPayload = z.object({ prompt: Prompt.default("Create t
 /** The one payload the server reads back field by field: an accepted suggestion becomes a real task. */
 export type SuggestedTasksPayload = z.infer<typeof SuggestedTasksPayload>;
 
+/** The most asks that one held request keeps. A request that waits longer keeps the newest ones. */
+export const MAX_ASKS_IN_ONE_REQUEST = 8;
+
 /**
  * What a yes to an `approve` request does.
  *
@@ -113,8 +116,19 @@ export const RequestEffect = z
     z.object({ kind: z.literal("cancel_task"), taskId: Id, agentId: Id, reason: z.string().min(1).max(2000) }),
     /** Part C5: a rule with the act `change_testing` held this change. The yes turns testing of the function on or off. */
     z.object({ kind: z.literal("change_testing"), businessFunctionId: Id, tests: z.boolean(), agentId: Id, reason: z.string().min(1).max(2000) }),
-    /** A rule with the act `change_pacing` held this change. `agentId` is the agent that asked. The yes writes `change` over the function's stored values. */
-    z.object({ kind: z.literal("change_pacing"), businessFunctionId: Id, change: PacingChange, agentId: Id, reason: z.string().min(1).max(2000) }),
+    /**
+     * A rule with the act `change_pacing` held this change. `change` holds every key the agents asked for, and the yes
+     * writes it over the function's stored values. `agentId` and `reason` are of the last ask. `asks` keeps each ask
+     * that waits in this request, oldest first, so the person reads why each key was asked.
+     */
+    z.object({
+      kind: z.literal("change_pacing"),
+      businessFunctionId: Id,
+      change: PacingChange,
+      agentId: Id,
+      reason: z.string().min(1).max(2000),
+      asks: z.array(z.object({ agentId: Id, change: PacingChange, reason: z.string().min(1).max(2000) })).min(1).max(MAX_ASKS_IN_ONE_REQUEST).optional(),
+    }),
     /**
      * Part C5: a rule with the act `choose_repository` held this pick. The yes reads GitHub again, because the App and
      * the default branch can change while the request waits.

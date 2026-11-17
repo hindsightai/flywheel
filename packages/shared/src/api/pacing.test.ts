@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergePacing, OrganizationPacingChange, organizationPacingOf, PACING_DEFAULTS, PacingChange, PacingSettings, pacingOf } from "./pacing";
+import { mergePacing, PACING_LABELS, pacingWords, OrganizationPacingChange, organizationPacingOf, PACING_DEFAULTS, PacingChange, PacingSettings, pacingOf } from "./pacing";
 
 describe("pacingOf", () => {
   it("a stored value wins over the default, and an unknown key is dropped", () => {
@@ -44,5 +44,12 @@ describe("the organization's settings", () => {
     expect(organizationPacingOf({})).toEqual({ cleanApprovalsBeforeOffer: PACING_DEFAULTS.cleanApprovalsBeforeOffer });
     expect(organizationPacingOf({ cleanApprovalsBeforeOffer: 8, planAheadDays: 21 })).toEqual({ cleanApprovalsBeforeOffer: 8 });
     expect(OrganizationPacingChange.safeParse({ planAheadDays: 21 }).success).toBe(false);
+  });
+});
+
+describe("the words of the settings", () => {
+  it("name every setting, and a change reads in the order of the labels", () => {
+    expect(Object.keys(PACING_LABELS).sort()).toEqual(Object.keys(PACING_DEFAULTS).sort());
+    expect(pacingWords({ reviewEveryDays: 14, planAheadDays: 21 })).toBe("Days the team plans ahead to 21, Days between strategy reviews to 14");
   });
 });

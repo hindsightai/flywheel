@@ -22,6 +22,36 @@ export const PACING_DEFAULTS = {
   pageMaxTokens: 1500,
 } as const;
 
+/** The name of each setting, as a person reads it on a request and on the function's settings. */
+export const PACING_LABELS: Readonly<Record<keyof typeof PACING_DEFAULTS, string>> = {
+  maxActiveGoals: "Most active goals at once",
+  cleanApprovalsBeforeOffer: "Approvals before Hindsight OS offers to stop asking",
+  maxOpenHypotheses: "Most open hypotheses",
+  maxTeamTests: "Most team tests at once",
+  planAheadDays: "Days the team plans ahead",
+  maxPlanTasksPerDay: "Most planned tasks in one day",
+  measureWindowDays: "Days in the window of a measure",
+  minReadingsForPace: "Readings before a goal has a pace",
+  trendDays: "Days of the trend",
+  farBehindShare: "Share of the gap under which a goal is far behind",
+  behindDays: "Days a goal is behind before a strategy review",
+  reviewEveryDays: "Days between strategy reviews",
+  reviewGapDays: "Fewest days between two strategy reviews",
+  decisionWindowDays: "Days before and after a decision that the server compares",
+  maxTeamPages: "Most team pages",
+  outcomePagesChars: "Most characters of outcome pages in a prompt",
+  learnedPromptChars: "Most characters of what the team learned in a prompt",
+  pageMaxTokens: "Most tokens in one page",
+};
+
+/** A change in words, such as "Days the team plans ahead to 21". The keys keep the order of `PACING_LABELS`. */
+export function pacingWords(change: Partial<Record<string, number>>): string {
+  return (Object.keys(PACING_LABELS) as Array<keyof typeof PACING_LABELS>)
+    .filter((key) => change[key] !== undefined)
+    .map((key) => `${PACING_LABELS[key]} to ${change[key]}`)
+    .join(", ");
+}
+
 const count = z.number().int().min(1).max(1000);
 /** A length of time in whole days, from 1 day to 10 years. */
 export const Days = z.number().int().min(1).max(3650);

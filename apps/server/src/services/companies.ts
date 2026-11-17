@@ -158,7 +158,8 @@ export function createCompanyService(deps: CompanyServiceDeps) {
       if (dispositionChanged && changes.settings) await teamBanks.syncDisposition(current, changes.settings.disposition);
       const row = await db.transaction(async (tx) => {
         // The change goes over the stored values. The schema refuses a setting that belongs only to a function.
-        if (patch.pacing !== undefined) changes.pacing = mergePacing(OrganizationPacingChange, (await repo.findCompanyById(tx, id))?.pacing, patch.pacing);
+        // The row lock keeps a second change at the same time from being lost.
+        if (patch.pacing !== undefined) changes.pacing = mergePacing(OrganizationPacingChange, (await repo.lockCompany(tx, id))?.pacing, patch.pacing);
         const written = mission !== undefined && (await deps.documents.reviseOrganizationMissionWithin(tx, id, mission, MISSION_CHANGED_IN_SETTINGS, actor));
         const updated = Object.keys(changes).length > 0 ? await repo.updateCompany(tx, id, changes) : await repo.findCompanyById(tx, id);
         if (!updated) throw new NotFoundError("Company not found", { companyId: id });

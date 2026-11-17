@@ -116,6 +116,15 @@ export async function findFunction(db: Executor, companyId: string, id: string):
   return row ?? null;
 }
 
+/**
+ * `SELECT ... FOR UPDATE` on the function row. A write that reads a field of the row, changes it and writes it back
+ * takes this lock first, so two such writes on one function do not lose each other's change.
+ */
+export async function findFunctionForUpdate(tx: Executor, companyId: string, id: string): Promise<BusinessFunctionRow | null> {
+  const [row] = await tx.select().from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, id))).limit(1).for("update");
+  return row ?? null;
+}
+
 export async function insertFunction(db: Executor, row: NewBusinessFunctionRow): Promise<BusinessFunctionRow> {
   const [inserted] = await db.insert(businessFunctions).values(row).returning();
   if (!inserted) throw new Error("insert into business_functions returned no row");

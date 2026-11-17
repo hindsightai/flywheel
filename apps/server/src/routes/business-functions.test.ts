@@ -180,6 +180,20 @@ describe("GET and PATCH .../business-functions", () => {
     expect((await (await ctx.request("PATCH", url, { resultReaderAgentId: null })).json()).resultReaderAgentId).toBeNull();
   });
 
+  it("a move to another team gives the job of reading results back to the lead, unless the patch names a reader", async () => {
+    const made = await createBusinessFunction(ctx, companyId, theChannel());
+    const url = `${base()}/${made.id}`;
+    const reader = await hireAgent(ctx, companyId, { name: "Reader", title: "Reader" });
+    const next = await hireAgent(ctx, companyId, { name: "Next", title: "Next" });
+    await ctx.db.update(agents).set({ teamId }).where(eq(agents.id, reader.id));
+    const other = await createTeam(ctx, companyId, { name: "Other", slug: "other-team", agentIds: [next.id] });
+    expect((await ctx.request("PATCH", url, { resultReaderAgentId: reader.id })).status).toBe(200);
+    const moved = await (await ctx.request("PATCH", url, { teamId: other.id })).json();
+    expect(moved).toMatchObject({ teamId: other.id, resultReaderAgentId: null });
+    const back = await (await ctx.request("PATCH", url, { teamId, resultReaderAgentId: reader.id })).json();
+    expect(back).toMatchObject({ teamId, resultReaderAgentId: reader.id });
+  });
+
   /** steady-state.html#bf: the day's four slots in the function's own timezone, and the record since the first one. */
   it("lists the slots of one day in the commitment's timezone, with the totals since the first slot", async () => {
     const made = await createBusinessFunction(ctx, companyId, theChannel());

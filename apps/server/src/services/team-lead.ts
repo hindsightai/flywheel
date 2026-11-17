@@ -28,16 +28,21 @@ export async function requireLeadWhenAgent(db: Executor, companyId: string, busi
   if (!reason?.trim()) throw new ValidationError("Give the reason for the change.", { field: "reason" });
 }
 
-/**
- * The agent works on the function's team. A lead gives a routine only to such an agent, and an agent acts on a function
- * only as such an agent. `refusal` is the error of an agent of another team. Left out, it is the routine's 400.
- */
-export async function requireOnTeam(db: Executor, companyId: string, businessFunctionId: string, agentId: string, refusal?: () => Error): Promise<void> {
+/** True when the agent works on the team of the function. */
+export async function isOnTeam(db: Executor, companyId: string, businessFunctionId: string, agentId: string): Promise<boolean> {
   const [row] = await db
     .select({ id: agents.id })
     .from(agents)
     .innerJoin(businessFunctions, eq(businessFunctions.teamId, agents.teamId))
     .where(and(eq(agents.companyId, companyId), eq(agents.id, agentId), eq(businessFunctions.id, businessFunctionId)))
     .limit(1);
-  if (!row) throw refusal ? refusal() : new ValidationError("Give the routine to an agent of your team.", { field: "agentId", agentId });
+  return row !== undefined;
+}
+
+/**
+ * The agent works on the function's team. A lead gives a routine only to such an agent, and an agent acts on a function
+ * only as such an agent. `refusal` is the error of an agent of another team. Left out, it is the routine's 400.
+ */
+export async function requireOnTeam(db: Executor, companyId: string, businessFunctionId: string, agentId: string, refusal?: () => Error): Promise<void> {
+  if (!(await isOnTeam(db, companyId, businessFunctionId, agentId))) throw refusal ? refusal() : new ValidationError("Give the routine to an agent of your team.", { field: "agentId", agentId });
 }
