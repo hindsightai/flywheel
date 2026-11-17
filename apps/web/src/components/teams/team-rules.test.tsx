@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { Rule } from "@hindsight-os/shared";
-import { agent, api, company, ids, me } from "@/test/fixtures";
+import { agent, api, company, ids, me, toolConnection } from "@/test/fixtures";
 import { apiError, mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { queryKeys } from "@/lib/api/keys";
@@ -133,6 +133,73 @@ describe("TeamRules", () => {
     expect(within(await rowOf("Ask me before the team's plan is accepted.")).getByText("Hindsight OS stops it until you approve")).toBeInTheDocument();
     expect(within(await rowOf("Ask me before any write to the CRM.")).getByText("The agents check this")).toBeInTheDocument();
     expect(within(await rowOf("Never name a competing memory product in a post.")).getByText("The agents check this")).toBeInTheDocument();
+  });
+
+  describe("what the server does with each rule", () => {
+    const github = toolConnection({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b01", applicationId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b11", applicationKey: "github", name: "GitHub (team)" });
+    const composio = toolConnection({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b02", applicationId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b12", applicationKey: "composio", name: "Composio (writer)" });
+    const application = (id: string, key: string, name: string) => ({ id, companyId: ids.company, key, name, description: "", type: "mcp_http", status: "active", createdAt: "2026-10-17T09:12:00.000Z", updatedAt: "2026-10-17T09:12:00.000Z" });
+    const toolRoutes: MockRoute[] = [
+      { path: api(`/companies/${ids.company}/tool-connections`), body: { items: [github, composio] } },
+      {
+        path: api(`/companies/${ids.company}/tool-applications`),
+        body: { items: [application(github.applicationId, "github", "GitHub"), application(composio.applicationId, "composio", "Composio")] },
+      },
+    ];
+    const mergeAllowed = rule({
+      id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b21",
+      text: "The Editor may merge the pull request of an approved article.",
+      act: null,
+      effect: "allow",
+      tool: { applicationKey: "github", connectionId: null, toolName: "merge_pr" },
+    });
+    const codeAllowed = rule({
+      id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b22",
+      text: "The team may run code in Composio that is read-only.",
+      act: null,
+      effect: "allow",
+      tool: { applicationKey: "composio", connectionId: composio.id, toolName: "run code" },
+    });
+
+    it("says that Hindsight OS lets an allowed tool run, and names the tool and the connection", async () => {
+      renderRules([mergeAllowed, codeAllowed], [businessFunction()], toolRoutes);
+      const merge = await rowOf("The Editor may merge the pull request of an approved article.");
+      expect(within(merge).getByText("Hindsight OS lets it run without asking")).toBeInTheDocument();
+      expect(await within(merge).findByText("Tool: GitHub, merge_pr, on every connection")).toBeInTheDocument();
+      const code = await rowOf("The team may run code in Composio that is read-only.");
+      expect(await within(code).findByText("Tool: Composio, run code, on Composio (writer)")).toBeInTheDocument();
+      expect(within(code).getByText("Hindsight OS cannot read code. The agents obey the rest of the sentence.")).toBeInTheDocument();
+    });
+
+    it("names an allow rule for every tool of an application", async () => {
+      const everyTool = rule({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b23", text: "The team may use GitHub.", act: null, effect: "allow", tool: { applicationKey: "github", connectionId: github.id, toolName: null } });
+      renderRules([everyTool], [businessFunction()], toolRoutes);
+      expect(await within(await rowOf("The team may use GitHub.")).findByText("Tool: GitHub, every tool, on GitHub (team)")).toBeInTheDocument();
+    });
+
+    it("says the agents check a rule with no act", async () => {
+      renderRules([fromPerson]);
+      expect(within(await rowOf("Never name a competing memory product in a post.")).getByText("The agents check this")).toBeInTheDocument();
+    });
+
+    /** The run of 2026-11-16: an agent saved a permission as a hold on deletes, so each call waited on the person. */
+    it("warns when a held rule reads as a permission, and offers to change it to allow", async () => {
+      const permissionAsHold = rule({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b24", text: "The team may run code in Composio without asking first when the code only reads data.", act: "delete_outside" });
+      renderRules([permissionAsHold, fromPerson], [businessFunction()], toolRoutes);
+      const row = await rowOf("The team may run code in Composio without asking first when the code only reads data.");
+      expect(within(row).getByText("This rule reads as a permission, but it is saved as a hold. Hindsight OS asks you before this act.")).toBeInTheDocument();
+      fireEvent.click(within(row).getByRole("button", { name: "Change it to allow" }));
+      expect(within(row).getByLabelText("The rule")).toBeInTheDocument();
+      // A rule with no act holds nothing, so it shows no warning.
+      expect(within(await rowOf("Never name a competing memory product in a post.")).queryByRole("button", { name: "Change it to allow" })).toBeNull();
+    });
+
+    it("shows no warning on a rule with no act that reads as a permission", async () => {
+      renderRules([rule({ text: "The team may post twice a day.", act: null })]);
+      const row = await rowOf("The team may post twice a day.");
+      expect(within(row).getByText("The agents check this")).toBeInTheDocument();
+      expect(within(row).queryByText(/reads as a permission/)).toBeNull();
+    });
   });
 
   it("says a setting in words", async () => {

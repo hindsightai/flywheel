@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Send, ShieldCheck, Workflow } from "lucide-react";
+import { Check, Send, ShieldCheck, Unlock, Workflow } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { Agent, BusinessFunction, Rule, Task, WorkProductListItem } from "@hindsight-os/shared";
 import { Badge, cn, SectionLabel } from "@hindsight-os/ui";
@@ -30,7 +30,7 @@ import { CardSkeleton } from "@/components/page-skeleton";
 import { CommitmentLine, deliverableLabels, promises } from "@/components/business-functions/commitment";
 import { KpiTiles } from "@/components/teams/kpi-tiles";
 import { TeamLearned } from "@/components/teams/team-learned";
-import { serverHolds } from "@/components/teams/team-rules";
+import { EFFECT_WORDS, effectOf } from "@/components/teams/team-rules";
 import { WorkTable } from "@/components/teams/work-table";
 import { stripBoxes } from "@/components/teams/work-board";
 import { workProductPath } from "@/components/work-products/part-of-chip";
@@ -270,12 +270,12 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
               {rules.data && ruleItems.length === 0 ? <li className="text-[12px] text-muted-foreground">{t("noRulesHere")}</li> : null}
               {ruleItems.slice(0, RULES_ON_THE_PAGE).map((rule) => (
                 <li key={rule.id} className="flex items-start gap-3 py-2.5 first:pt-0">
-                  <span className={cn("mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md [&_svg]:size-3.5", serverHolds(rule) ? "bg-warning/10 text-warning-text" : "bg-primary/10 text-primary")} aria-hidden>
-                    {serverHolds(rule) ? <ShieldCheck /> : <Check />}
+                  <span className={cn("mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md [&_svg]:size-3.5", effectOf(rule) === "holds" ? "bg-warning/10 text-warning-text" : effectOf(rule) === "allows" ? "bg-success/10 text-success-text" : "bg-primary/10 text-primary")} aria-hidden>
+                    {effectOf(rule) === "holds" ? <ShieldCheck /> : effectOf(rule) === "allows" ? <Unlock /> : <Check />}
                   </span>
                   <span className="min-w-0">
                     <span className="block text-[12.5px] text-foreground">{rule.text}</span>
-                    <span className="block text-[11px] text-muted-foreground">{rule.status === "proposed" ? tr("proposed") : serverHolds(rule) ? tr("serverHolds") : tr("agentsCheck")}</span>
+                    <span className="block text-[11px] text-muted-foreground">{rule.status === "proposed" ? tr("proposed") : tr(EFFECT_WORDS[effectOf(rule)])}</span>
                   </span>
                 </li>
               ))}
