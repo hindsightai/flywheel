@@ -185,9 +185,10 @@ export type ToolActionRequest = z.infer<typeof ToolActionRequest>;
 export const ToolActionRequestList = z.object({ items: z.array(ToolActionRequest) }).meta({ id: "ToolActionRequestList" });
 /**
  * `rememberForThisTool` writes a trust policy for one agent. `allowTool` writes a person's allow rule for the team.
- * When both are set, the server writes the allow rule and no trust policy.
+ * When both are set, the server writes the allow rule and no trust policy. `allowConnection` writes one allow rule for
+ * every tool of the connection. Only a call whose tools the server cannot read takes it.
  */
-export const ToolActionApprove = z.object({ rememberForThisTool: z.boolean().default(false), allowTool: z.boolean().default(false), decisionNote: z.string().trim().max(2000).default("") }).meta({ id: "ToolActionApprove" });
+export const ToolActionApprove = z.object({ rememberForThisTool: z.boolean().default(false), allowTool: z.boolean().default(false), allowConnection: z.boolean().default(false), decisionNote: z.string().trim().max(2000).default("") }).meta({ id: "ToolActionApprove" });
 export type ToolActionApprove = z.infer<typeof ToolActionApprove>;
 
 export const ToolRuntimeSlot = z.object({ id: Id, companyId: Id, connectionId: Id, connectionName: z.string(), slotKey: z.string(), status: z.enum(["starting", "running", "idle", "stopped", "failed"]), health: ToolConnectionHealth, healthMessage: z.string().nullable(), startedAt: z.iso.datetime().nullable(), lastUsedAt: z.iso.datetime().nullable(), idleExpiresAt: z.iso.datetime().nullable(), workspaceId: Id.nullable(), createdAt: z.iso.datetime() }).meta({ id: "ToolRuntimeSlot" });

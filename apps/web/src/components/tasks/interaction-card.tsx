@@ -169,8 +169,8 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
               </Button>
             )}
             {answers?.canAllow ? (
-              <Button variant="outline" size="sm" className="h-auto min-h-8 max-w-full whitespace-normal py-1.5" disabled={busy} onClick={() => accept.mutate({ interactionId: interaction.id, body: { allowTool: true } })}>
-                {t("approveAndAllow")}
+              <Button variant="outline" size="sm" className="h-auto min-h-8 max-w-full whitespace-normal py-1.5" disabled={busy} onClick={() => accept.mutate({ interactionId: interaction.id, body: answers.everyTool ? { allowConnection: true } : { allowTool: true } })}>
+                {t(answers.everyTool ? "approveAndAllowConnection" : "approveAndAllow")}
               </Button>
             ) : null}
             <Button size="sm" disabled={busy || gate.block !== null} onClick={() => accept.mutate({ interactionId: interaction.id, body: shownHead ?? gate.accept })}>

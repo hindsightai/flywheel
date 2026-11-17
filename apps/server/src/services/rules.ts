@@ -272,7 +272,7 @@ export function createRuleService(deps: RuleServiceDeps) {
       } else if (now.kind === "tool_setting") {
         // A tool setting holds the call now, so no allow rule can pass it and the card offers no allow.
         const { allowTool: _allowTool, ...call } = payload.call ?? { allowTool: undefined };
-        next = { ...unheld, detail: TOOL_SETTING_HOLDS, ...(payload.call ? { call: { ...(call as NonNullable<ApprovePayload["call"]>), ruleAct: null, canAllow: false, allowRuleCount: 0, allowToolCount: 0 } } : {}) };
+        next = { ...unheld, detail: TOOL_SETTING_HOLDS, ...(payload.call ? { call: { ...(call as NonNullable<ApprovePayload["call"]>), ruleAct: null, canAllow: false, allowRuleCount: 0, allowToolCount: 0, canAllowConnection: false, allowConnectionRuleCount: 0 } } : {}) };
       } else {
         // A request with no place took one in this read. It keeps that place, so the next read gives the same answer.
         const placed = typeof now.samplePlace === "number" && typeof payload.samplePlace !== "number" ? { samplePlace: now.samplePlace } : {};

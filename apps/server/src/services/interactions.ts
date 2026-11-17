@@ -71,7 +71,7 @@ export interface InteractionServiceDeps {
 
 /** Where a decision on a held tool call goes. The tool layer marks the request when it has made or refused the call. */
 export interface HeldCallSeam {
-  decide(companyId: string, toolActionRequestId: string, next: "approved" | "rejected", by: Actor, body: { rememberForThisTool: boolean; allowTool: boolean; note?: string }): Promise<void>;
+  decide(companyId: string, toolActionRequestId: string, next: "approved" | "rejected", by: Actor, body: { rememberForThisTool: boolean; allowTool: boolean; allowConnection: boolean; note?: string }): Promise<void>;
 }
 
 /** What the server writes to open an `approve` request. */
@@ -460,12 +460,12 @@ export function createInteractionService(deps: InteractionServiceDeps) {
    *
    * A held tool call goes to the tool layer whole, which checks the signature and makes the call.
    */
-  async function decideApprove(companyId: string, id: string, next: ApprovalDecision, note: string, by: Actor, options: { onlyIfPending?: boolean; rememberForThisTool?: boolean; allowTool?: boolean; shownCommit?: string | undefined; shownHead?: string | undefined; releasedByRule?: boolean } = {}): Promise<TaskInteraction | null> {
+  async function decideApprove(companyId: string, id: string, next: ApprovalDecision, note: string, by: Actor, options: { onlyIfPending?: boolean; rememberForThisTool?: boolean; allowTool?: boolean; allowConnection?: boolean; shownCommit?: string | undefined; shownHead?: string | undefined; releasedByRule?: boolean } = {}): Promise<TaskInteraction | null> {
     const found = await repo.findInteraction(db, companyId, id);
     if (!found) throw new NotFoundError("Interaction not found", { interactionId: id });
     if (found.kind !== "approve") throw new ConflictError("Only a request to approve takes this answer.", { code: "not_an_approve_request" });
     const held = (found.payload as unknown as ApprovePayload).effect;
-    if (options.allowTool === true && held?.kind !== "run_tool_call") throw new ValidationError(ONLY_A_HELD_CALL_ALLOWS);
+    if ((options.allowTool === true || options.allowConnection === true) && held?.kind !== "run_tool_call") throw new ValidationError(ONLY_A_HELD_CALL_ALLOWS);
     // GitHub holds the truth about the page. A slow call holds no lock here, and the check against the request comes under the lock below.
     const previewOf = (found.payload as unknown as ApprovePayload).previewWorkProductId;
     let liveHead: { headSha: string; open: boolean } | null = null;
@@ -482,7 +482,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     if (held?.kind === "run_tool_call") {
       if (!deps.toolCalls) throw new ConflictError("Tool calls cannot be approved on this server.", { code: "no_tool_layer" });
       if (found.status !== "pending") throw new ConflictError(`This was already ${found.status}`, { status: found.status });
-      await deps.toolCalls.decide(companyId, held.toolActionRequestId, next === "approved" ? "approved" : "rejected", by, { rememberForThisTool: options.rememberForThisTool === true, allowTool: options.allowTool === true, ...(options.releasedByRule ? { note } : {}) });
+      await deps.toolCalls.decide(companyId, held.toolActionRequestId, next === "approved" ? "approved" : "rejected", by, { rememberForThisTool: options.rememberForThisTool === true, allowTool: options.allowTool === true, allowConnection: options.allowConnection === true, ...(options.releasedByRule ? { note } : {}) });
       const after = await repo.findInteraction(db, companyId, id);
       if (!after) throw new NotFoundError("Interaction not found", { interactionId: id });
       return repo.toTaskInteraction(after);
@@ -785,7 +785,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       return resolve(companyId, id, "rejected", { reason: input.reason }, by);
     },
     async accept(companyId: string, id: string, input: InteractionAccept, by: Actor): Promise<TaskInteraction> {
-      if ((await repo.findInteraction(db, companyId, id))?.kind === "approve") return (await decideApprove(companyId, id, "approved", input.note ?? "", by, { rememberForThisTool: input.rememberForThisTool === true, allowTool: input.allowTool === true, shownCommit: input.previewCommit, shownHead: input.shownHead }))!;
+      if ((await repo.findInteraction(db, companyId, id))?.kind === "approve") return (await decideApprove(companyId, id, "approved", input.note ?? "", by, { rememberForThisTool: input.rememberForThisTool === true, allowTool: input.allowTool === true, allowConnection: input.allowConnection === true, shownCommit: input.previewCommit, shownHead: input.shownHead }))!;
       return resolve(
         companyId,
         id,

@@ -128,6 +128,15 @@ describe("a held tool call", () => {
     expect(screen.queryByRole("button", { name: "Approve and stop asking for this tool" })).toBeNull();
   });
 
+  it("offers to allow every tool of the connection on a call whose tools the server cannot read, and sends allowConnection", async () => {
+    const unreadable = { ...WORKPR_46, call: { ...WORKPR_46.call, canAllow: false, allowRuleCount: 0, allowToolCount: 0, canAllowConnection: true, allowConnectionRuleCount: 1 }, subject: { ...WORKPR_46.subject, toolName: "composio__COMPOSIO_MULTI_EXECUTE_TOOL", argumentsPreview: [] } };
+    const calls = open(held(unreadable));
+    expect(await screen.findByTestId("held-allow")).toHaveTextContent("Hindsight OS adds a rule that lets the team use every tool of Composio without asking. You can remove it in the team's rules.");
+    expect(screen.queryByRole("button", { name: "Approve and stop asking for this tool" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Approve and allow every tool of this connection" }));
+    await waitFor(() => expect(calls.find((call) => call.method === "POST" && call.url.endsWith("/accept"))?.body).toEqual({ allowConnection: true }));
+  });
+
   it("says that a call that runs two tools adds two rules", async () => {
     open(held({ ...WORKPR_46, call: { ...WORKPR_46.call, allowRuleCount: 2, allowToolCount: 2 }, subject: { ...WORKPR_46.subject, toolName: "composio__COMPOSIO_MULTI_EXECUTE_TOOL", argumentsPreview: [] } }));
     expect(await screen.findByTestId("held-allow")).toHaveTextContent("Hindsight OS adds 2 rules: one for each tool. Each rule lets the team use its tool without asking. You can remove them in the team's rules.");

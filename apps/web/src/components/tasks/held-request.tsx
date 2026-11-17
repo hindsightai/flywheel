@@ -130,6 +130,11 @@ export function stillHolds(rule: HoldingRule): boolean {
 interface ToolCallAnswers {
   /** True when the server said a yes can write the allow rules. An old payload has no word, so it is false. */
   canAllow: boolean;
+  /**
+   * True when the server cannot read which tools the call runs. Then the allow is one rule for every tool of the
+   * connection, and the yes sends `allowConnection`.
+   */
+  everyTool: boolean;
   /** True when a tool setting asks about the call. Then only the setting can stop the asking. */
   settingAsks: boolean;
   /** How many tools the rules name, and how many rules the yes writes in all. */
@@ -151,7 +156,10 @@ export function toolCallAnswers(payload: unknown, facts: Extract<HeldRequestFact
   const settingAsks = facts.ruleAct === null || call?.ruleChangedDecision === false;
   const toolCount = call?.allowToolCount ?? 0;
   const scope = call?.scopeKey?.startsWith("function:") ? "function" : call?.scopeKey?.startsWith("team:") ? "team" : "organization";
-  return { canAllow: !settingAsks && ruleId !== undefined && call?.canAllow === true && toolCount > 0 && !facts.remembers, settingAsks, toolCount, ruleCount: call?.allowRuleCount ?? toolCount, scope };
+  const answerable = !settingAsks && ruleId !== undefined && !facts.remembers;
+  if (answerable && call?.canAllow === true && toolCount > 0) return { canAllow: true, everyTool: false, settingAsks, toolCount, ruleCount: call.allowRuleCount ?? toolCount, scope };
+  const everyTool = answerable && call?.canAllowConnection === true;
+  return { canAllow: everyTool, everyTool, settingAsks, toolCount: everyTool ? 1 : toolCount, ruleCount: everyTool ? (call?.allowConnectionRuleCount ?? 1) : (call?.allowRuleCount ?? toolCount), scope };
 }
 
 /** The words of "Approve and stop asking for this tool": who runs the call, the rules Hindsight OS adds, and where they go. */
@@ -159,8 +167,9 @@ function AllowWords({ agent, facts, answers, slug }: { agent: string; facts: Ext
   const t = useTranslations("interactions.held");
   const where = { tool: facts.tool, connection: facts.connectionName, count: answers.ruleCount };
   // A team scope writes one rule for each function of the team. A call that runs several tools writes one for each tool.
-  const lead =
-    answers.scope === "team" && answers.ruleCount > answers.toolCount
+  const lead = answers.everyTool
+    ? t(answers.scope === "team" && answers.ruleCount > 1 ? "allowFunctionsConnection" : "allowConnection", where)
+    : answers.scope === "team" && answers.ruleCount > answers.toolCount
       ? t(answers.toolCount > 1 ? "allowFunctionsTools" : facts.runsCode ? "allowFunctionsOneCode" : "allowFunctionsOne", where)
       : answers.toolCount > 1
         ? t("allowTools", where)
@@ -249,7 +258,7 @@ export function HeldRequestBody({ interaction, facts, subject, agentName, compan
   const comments = (thread.data?.items ?? []).flatMap((item) => (item.type === "comment" ? [item.comment] : []));
   const explanation = explanationOf(comments, interaction, facts.kind === "tool_call" ? facts.agentId : null);
   const act: ActKind | null = facts.kind === "hire" ? "hire_agent" : facts.ruleAct;
-  const answers: ToolCallAnswers = facts.kind === "tool_call" ? toolCallAnswers(interaction.payload, facts) : { canAllow: false, settingAsks: false, toolCount: 0, ruleCount: 0, scope: "function" };
+  const answers: ToolCallAnswers = facts.kind === "tool_call" ? toolCallAnswers(interaction.payload, facts) : { canAllow: false, everyTool: false, settingAsks: false, toolCount: 0, ruleCount: 0, scope: "function" };
 
   return (
     <div className="flex flex-col gap-4">

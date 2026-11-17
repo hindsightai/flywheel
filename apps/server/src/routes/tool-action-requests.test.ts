@@ -4,7 +4,7 @@ import { vi } from "vitest";
 import * as rulesRepo from "../repos/rules";
 import { STANDARD_GUARDRAILS, isNeedsYou, type BlockedReason, type RuleList, type WaitingQueue } from "@hindsight-os/shared";
 import { RUN_RESOLVED_CODES } from "../services/governance-blockers";
-import { NO_TOOL_CALL, TEAM_HAS_NO_FUNCTION, TOOLS_NOT_READABLE, offerableToolName } from "../services/tool-action-requests";
+import { NO_TOOL_CALL, TEAM_HAS_NO_FUNCTION, TOOLS_ARE_NAMED, TOOLS_NOT_READABLE, offerableToolName } from "../services/tool-action-requests";
 import { TOOL_SETTING_BLOCKS } from "../services/rules";
 import { aGrantedCatalog, aPolicy, aProfile, boundAgent, createBusinessFunctionWithNoGuardrails, createTask, createTeam, onlyActionRequest, onlyInvocation, startRun, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -897,6 +897,39 @@ describe("a rule holds an outside act", () => {
     const res = await acceptHeld(company.id, { allowTool: true });
     expect(res.status).toBe(400);
     expect((await res.json()).error.message).toBe(TOOLS_NOT_READABLE);
+    expect(ctx.fakeMcp.calls).toHaveLength(0);
+    expect(await allowRules(company.id)).toHaveLength(0);
+  });
+
+  it("approve and allow every tool of the connection on an execute call the server cannot read writes one rule for the connection", async () => {
+    const { company, key, connection, functionId } = await aComposioTeam();
+    ctx.fakeMcp.answer(EXECUTE, { ok: true });
+    expect(await (await composio(key, EXECUTE, { tools: [{ tool_slug: 5 }] })).json()).toMatchObject({ status: "awaiting_approval" });
+    expect((await theHeldRequest(company.id)).request.payload).toMatchObject({ call: { canAllow: false, canAllowConnection: true, allowRuleCount: 0, allowToolCount: 0, allowConnectionRuleCount: 1 } });
+    const res = await acceptHeld(company.id, { allowConnection: true });
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(ctx.fakeMcp.calls).toHaveLength(1);
+    const written = await allowRules(company.id);
+    expect(written).toHaveLength(1);
+    expect(written[0]).toMatchObject({
+      source: "person",
+      effect: "allow",
+      act: null,
+      businessFunctionId: functionId,
+      tool: { applicationKey: "composio", connectionId: connection.id, toolName: null },
+      text: "The team may use every tool of Composio (team) without asking.",
+    });
+    // The next call the server cannot read runs at once, because the rule passes every tool of the connection.
+    expect(await (await composio(key, EXECUTE, { tools: [{ tool_slug: 6 }] })).json()).toMatchObject({ status: "ok" });
+  });
+
+  it("refuses allow every tool of the connection on a call that names its tools, and runs nothing", async () => {
+    const { company, key } = await aComposioTeam();
+    await composio(key, EXECUTE, deleteMail);
+    expect((await theHeldRequest(company.id)).request.payload).toMatchObject({ call: { canAllow: true, canAllowConnection: false } });
+    const res = await acceptHeld(company.id, { allowConnection: true });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.message).toBe(TOOLS_ARE_NAMED);
     expect(ctx.fakeMcp.calls).toHaveLength(0);
     expect(await allowRules(company.id)).toHaveLength(0);
   });

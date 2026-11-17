@@ -57,6 +57,8 @@ const TOOL_SETTING_ASKS = "A tool setting asks first. Change it in Tools.";
 export const NO_TOOL_CALL = "This request holds no tool call, so it cannot allow a tool.";
 /** The answer to `allowTool` on a Composio call whose tools the server cannot read. No allow rule can pass it. */
 export const TOOLS_NOT_READABLE = "The server cannot read which tools this call runs, so it cannot allow them.";
+/** The answer to `allowConnection` on a call that names its tools. Allow each tool, so the rule is no wider than the call. */
+export const TOOLS_ARE_NAMED = "This call names the tools it runs. Allow those tools, so the rule allows no other tool of the connection.";
 /** The 400 for an allow on a team that has no function now. A rule for every team would reach other teams. */
 export const TEAM_HAS_NO_FUNCTION = "This team has no business function, so the tool cannot be allowed for it.";
 
@@ -70,7 +72,8 @@ export const offerableToolName = (name: string): boolean => name.length <= 200 &
 interface AllowPlan {
   /** One rule for each function of the call's scope. Null alone when the server knows no function. */
   businessFunctionIds: Array<string | null>;
-  rules: Array<{ text: string; tool: { applicationKey: string; connectionId: string; toolName: string } }>;
+  /** A null tool name is a rule for every tool of the connection. */
+  rules: Array<{ text: string; tool: { applicationKey: string; connectionId: string; toolName: string | null } }>;
 }
 
 /** A question with a deadline. A day, because a call the agent wanted yesterday is not worth making tomorrow. */
@@ -270,8 +273,12 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
         // The card offers "Approve and stop asking for this tool" only when the yes can write the rules.
         const allow = await checkAllow(tx, input.companyId, payload, input.arguments);
         payload.call = { ...payload.call!, canAllow: allow.ok, allowRuleCount: allow.ok ? allow.plan.rules.length * allow.plan.businessFunctionIds.length : 0, allowToolCount: allow.ok ? allow.plan.rules.length : 0 };
+        // A call whose tools the server cannot read can pass only on a rule for every tool of the connection. The card offers it.
+        const everyTool = allow.ok ? null : await checkAllow(tx, input.companyId, payload, input.arguments, true);
+        payload.call = { ...payload.call, canAllowConnection: everyTool?.ok === true, allowConnectionRuleCount: everyTool?.ok ? everyTool.plan.businessFunctionIds.length : 0 };
         // Part E2: a call that runs one tool names the allow rule a yes can write. The rule offers it after clean yeses.
-        if (allow.ok && allow.plan.rules.length === 1 && offerableToolName(allow.plan.rules[0]!.tool.toolName)) payload.call.allowTool = { tool: allow.plan.rules[0]!.tool, text: allow.plan.rules[0]!.text };
+        const only = allow.ok && allow.plan.rules.length === 1 ? allow.plan.rules[0]! : null;
+        if (only?.tool.toolName && offerableToolName(only.tool.toolName)) payload.call.allowTool = { tool: only.tool, text: only.text };
         const made = await deps.requests.requestOnNewTaskWithin(tx, input.companyId, { title: payload.title, description: payload.detail ?? "", businessFunctionId: scope.businessFunctionId }, payload, { kind: "agent", id: input.agentId });
         const own = await findTask(tx, input.companyId, made.taskId);
         heldTask = own ? { id: own.id, identifier: own.identifier } : null;
@@ -315,7 +322,7 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
           throw new DomainError("arguments_changed", 409, sentences.argumentsChanged(), { toolActionRequestId: id });
         }
         // The allow rules are read before the call runs, so a refusal sends nothing.
-        const allow = body.allowTool ? await allowPlanOf(tx, companyId, row.id, args) : null;
+        const allow = body.allowTool || body.allowConnection ? await allowPlanOf(tx, companyId, row.id, args, body.allowConnection) : null;
         await repo.updateActionRequest(tx, row.id, { status: "approved", signature, decidedAt: new Date() });
         return { row, args, signature, allow };
       });
@@ -334,7 +341,7 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
         const plan = prepared.allow;
         try {
           const written = await db.transaction(async (tx) => {
-            const made: Array<{ ruleId: string; connectionId: string; toolName: string }> = [];
+            const made: Array<{ ruleId: string; connectionId: string; toolName: string | null }> = [];
             for (const businessFunctionId of plan.businessFunctionIds) {
               for (const allowed of plan.rules) {
                 // An active rule already lets the tool through on this function, so a second one adds nothing.
@@ -347,7 +354,7 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
             return made;
           });
           for (const made of written) {
-            await audit({ companyId, type: "allow_rule_created", outcome: "success", by, connectionId: made.connectionId, toolName: made.toolName, invocationId: prepared.row.invocationId, details: { ruleId: made.ruleId, toolActionRequestId: id } });
+            await audit({ companyId, type: "allow_rule_created", outcome: "success", by, connectionId: made.connectionId, toolName: made.toolName ?? v.toolName, invocationId: prepared.row.invocationId, details: { ruleId: made.ruleId, toolActionRequestId: id } });
           }
         } catch (err) {
           deps.log.error("the allow rules of an approved call were not written", { companyId, toolActionRequestId: id, error: err instanceof Error ? err.message : String(err) });
@@ -472,7 +479,7 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
    * tool gets one rule for its own name. A Composio execute call gets one rule for each tool its arguments name. The
    * connection is the call's. `open` runs it to tell the card whether the allow works. The yes runs it again.
    */
-  async function checkAllow(tx: Executor, companyId: string, payload: ApprovePayload | undefined, args: Record<string, unknown>): Promise<{ ok: true; plan: AllowPlan } | { ok: false; error: DomainError }> {
+  async function checkAllow(tx: Executor, companyId: string, payload: ApprovePayload | undefined, args: Record<string, unknown>, everyTool = false): Promise<{ ok: true; plan: AllowPlan } | { ok: false; error: DomainError }> {
     const call = payload?.call;
     // Only a call that a rule alone held can pass on an allow rule. A tool setting that asks keeps asking.
     if (!call) return { ok: false, error: new ValidationError(NO_TOOL_CALL) };
@@ -481,13 +488,16 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
     if (!entry) return { ok: false, error: new ConflictError("The tool of this call is gone from the catalog, so it cannot be allowed.") };
     const applicationKey = call.applicationKey ?? entry.applicationKey;
     const names = toolNamesAnAllowMustMatch(applicationKey, entry.row.toolName, args);
-    if (names.length === 0) return { ok: false, error: new ValidationError(TOOLS_NOT_READABLE) };
+    // Only a rule for every tool of the connection passes a call whose tools the server cannot read.
+    if (names.length === 0 && !everyTool) return { ok: false, error: new ValidationError(TOOLS_NOT_READABLE) };
+    if (names.length > 0 && everyTool) return { ok: false, error: new ValidationError(TOOLS_ARE_NAMED) };
     const businessFunctionIds = await functionsOfScope(tx, companyId, call.scopeKey, call.scopeFunctionIds);
     if (businessFunctionIds === null) return { ok: false, error: new ValidationError(TEAM_HAS_NO_FUNCTION, { scopeKey: call.scopeKey }) };
     const facts = heldRequestFacts(payload);
     const connectionName = facts?.kind === "tool_call" ? facts.connectionName : (payload?.subject?.kind === "tool_call" ? payload.subject.connectionName : "this connection");
     const runsCode = facts?.kind === "tool_call" && facts.runsCode;
     const labelOf = (name: string) => (name === entry.row.toolName ? toolDisplayName(name) : (composioToolLabel(name) ?? toolDisplayName(name)));
+    if (everyTool) return { ok: true, plan: { businessFunctionIds, rules: [{ text: `The team may use every tool of ${connectionName} without asking.`, tool: { applicationKey, connectionId: call.connectionId, toolName: null } }] } };
     return {
       ok: true,
       plan: {
@@ -501,9 +511,9 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
   }
 
   /** The plan of a yes with `allowTool`. A call the check refuses gets its sentence as the answer, and nothing runs. */
-  async function allowPlanOf(tx: Executor, companyId: string, actionRequestId: string, args: Record<string, unknown>): Promise<AllowPlan> {
+  async function allowPlanOf(tx: Executor, companyId: string, actionRequestId: string, args: Record<string, unknown>, everyTool: boolean): Promise<AllowPlan> {
     const request = await findRequestOfToolAction(tx, companyId, actionRequestId);
-    const checked = await checkAllow(tx, companyId, request?.payload as unknown as ApprovePayload | undefined, args);
+    const checked = await checkAllow(tx, companyId, request?.payload as unknown as ApprovePayload | undefined, args, everyTool);
     if (!checked.ok) throw checked.error;
     return checked.plan;
   }

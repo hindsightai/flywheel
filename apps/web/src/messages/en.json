@@ -1157,6 +1157,7 @@
     "stoppedAskingAct": "From now on, the team does this without asking you.",
     "approveOnce": "Approve once",
     "approveAndAllow": "Approve and stop asking for this tool",
+    "approveAndAllowConnection": "Approve and allow every tool of this connection",
     "yourNote": "Your note",
     "chain": {
       "asked": "Sent for approval",
@@ -1234,6 +1235,8 @@
       "allowTools": "Hindsight OS adds {count} rules: one for each tool. Each rule lets the team use its tool without asking.",
       "allowFunctionsOne": "Hindsight OS adds {count} rules, one for each function of the team. They let the team use \"{tool}\" in {connection} without asking.",
       "allowFunctionsOneCode": "Hindsight OS adds {count} rules, one for each function of the team. They let the team run code in {connection} without asking.",
+      "allowConnection": "Hindsight OS adds a rule that lets the team use every tool of {connection} without asking.",
+      "allowFunctionsConnection": "Hindsight OS adds {count} rules, one for each function of the team. They let the team use every tool of {connection} without asking.",
       "allowFunctionsTools": "Hindsight OS adds {count} rules: one for each tool in each function of the team. They let the team use these tools without asking.",
       "allowWhereTeam": "You can remove {count, plural, one {it} other {them}} in the team's rules.",
       "allowWhereOrganization": "{count, plural, one {The rule is} other {The rules are}} for every team. You can remove {count, plural, one {it} other {them}} in the organization's rules.",
