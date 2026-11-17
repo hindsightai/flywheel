@@ -1,13 +1,13 @@
 import { and, eq } from "drizzle-orm";
 import { newId } from "@hindsight-os/db";
-import { agentWakeupRequests, deliverableTypes, rules, taskActivity, taskInteractions } from "@hindsight-os/db";
-import { SERVER_HELD_ACTS, type Rule, type RuleSetting, type Task } from "@hindsight-os/shared";
+import { agentWakeupRequests, businessFunctions, companies, deliverableTypes, rules, taskActivity, taskInteractions } from "@hindsight-os/db";
+import { PACING_DEFAULTS, SERVER_HELD_ACTS, type Rule, type RuleSetting, type Task } from "@hindsight-os/shared";
 import { aWorkProduct, asAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent, stagesForType } from "../test/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../test/harness";
 import * as rulesRepo from "../repos/rules";
 import { listOverdueRuleRequests } from "../repos/interactions";
 import { RULE_CHANGED, RULE_REMOVED } from "./rules";
-import { CLEAN_APPROVALS_BEFORE_AN_OFFER, NEW_ACT, QUIET_DAYS_AFTER_AN_OFFER_30, createRuleHoldService, dropTakenAllows, giveBackPlace, holdsToolCall, offerFor, positionOf } from "./rule-holds";
+import { NEW_ACT, QUIET_DAYS_AFTER_AN_OFFER_30, createRuleHoldService, dropTakenAllows, giveBackPlace, holdsToolCall, offerFor, positionOf } from "./rule-holds";
 
 /**
  * A rule holds a deliverable.
@@ -34,6 +34,9 @@ beforeEach(async () => {
 afterAll(() => ctx.close());
 
 const base = () => `/api/v1/companies/${companyId}`;
+
+/** The default count of clean approvals before an offer. A function or the organization can set another. */
+const CLEAN = PACING_DEFAULTS.cleanApprovalsBeforeOffer;
 const person = () => ({ kind: "user" as const, id: operatorId });
 
 /** The words the server uses for the act. The type's label names the deliverable. */
@@ -205,7 +208,7 @@ describe("the offer to hold a sample", () => {
     tool: null,
     source: "entry",
     status: "active",
-    cleanInARow: CLEAN_APPROVALS_BEFORE_AN_OFFER,
+    cleanInARow: CLEAN,
     changesAsked: 0,
     lastOfferedAt: null,
     replacesRuleId: null,
@@ -220,33 +223,33 @@ describe("the offer to hold a sample", () => {
 
   /** Part 1, Task 9: spec 7.5. The offer comes after 5 clean approvals in a row. */
   it("offers after 5 clean approvals in a row", () => {
-    expect(CLEAN_APPROVALS_BEFORE_AN_OFFER).toBe(5);
+    expect(CLEAN).toBe(5);
   });
 
   it("offers a sample of one in five and to stop asking once the count reaches the threshold, and nothing below it", () => {
-    expect(offerFor(record())).toEqual([SAMPLE, STOP]);
-    expect(offerFor(record({ cleanInARow: CLEAN_APPROVALS_BEFORE_AN_OFFER - 1 }))).toEqual([]);
+    expect(offerFor(record(), CLEAN)).toEqual([SAMPLE, STOP]);
+    expect(offerFor(record({ cleanInARow: CLEAN - 1 }), CLEAN)).toEqual([]);
     // A rule on a sample already holds a sample. Only the stop is left to offer.
-    expect(offerFor(record({ setting: { sampleOneIn: 5 } }))).toEqual([STOP]);
+    expect(offerFor(record({ setting: { sampleOneIn: 5 } }), CLEAN)).toEqual([STOP]);
     // The offer keeps the other parts of the setting.
-    expect(offerFor(record({ setting: { publishAfterHours: 24 } }))).toEqual([{ kind: "sample", setting: { publishAfterHours: 24, sampleOneIn: 5 } }, STOP]);
+    expect(offerFor(record({ setting: { publishAfterHours: 24 } }), CLEAN)).toEqual([{ kind: "sample", setting: { publishAfterHours: 24, sampleOneIn: 5 } }, STOP]);
   });
 
   /** Part E2: every hold offers to stop asking. Only the acts that come in a sequence also offer a sample. */
   it("offers to stop on every act the server holds, and a sample only on a preview, a deliverable and a merge", () => {
     for (const act of SERVER_HELD_ACTS) {
       const sequence = act === "send_out_deliverable" || act === "approve_preview" || act === "merge_pull_request";
-      expect(offerFor(record({ act })), act).toEqual(sequence ? [SAMPLE, STOP] : [STOP]);
+      expect(offerFor(record({ act }), CLEAN), act).toEqual(sequence ? [SAMPLE, STOP] : [STOP]);
     }
   });
 
   it("offers to allow the tool of the last approval on a tool-call hold", () => {
     const tool = { applicationKey: "notion", connectionId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8f05", toolName: "delete_page" };
     const lastApprovedTool = { tool, text: "The team may use Delete page in Notion without asking." };
-    expect(offerFor({ ...record({ act: "delete_outside" }), lastApprovedTool })).toEqual([{ kind: "allow_tool", ...lastApprovedTool }, STOP]);
-    expect(offerFor({ ...record({ act: "new_kind_of_act" }), lastApprovedTool })).toEqual([{ kind: "allow_tool", ...lastApprovedTool }, STOP]);
+    expect(offerFor({ ...record({ act: "delete_outside" }), lastApprovedTool }, CLEAN)).toEqual([{ kind: "allow_tool", ...lastApprovedTool }, STOP]);
+    expect(offerFor({ ...record({ act: "new_kind_of_act" }), lastApprovedTool }, CLEAN)).toEqual([{ kind: "allow_tool", ...lastApprovedTool }, STOP]);
     // The last approval named no tool a rule can allow.
-    expect(offerFor({ ...record({ act: "delete_outside" }), lastApprovedTool: null })).toEqual([STOP]);
+    expect(offerFor({ ...record({ act: "delete_outside" }), lastApprovedTool: null }, CLEAN)).toEqual([STOP]);
   });
 
   /** Part E3: a person who already allows the tool is not asked to allow it again. */
@@ -271,28 +274,55 @@ describe("the offer to hold a sample", () => {
   });
 
   it("offers nothing on a rule the server does not hold, an allow rule, or a rule that is not active", () => {
-    expect(offerFor(record({ act: "spend" }))).toEqual([]);
-    expect(offerFor(record({ act: null }))).toEqual([]);
-    expect(offerFor(record({ act: null, effect: "allow", tool: { applicationKey: "notion", connectionId: null, toolName: null } }))).toEqual([]);
-    expect(offerFor(record({ status: "proposed" }))).toEqual([]);
-    expect(offerFor(record({ retiredAt: at }))).toEqual([]);
+    expect(offerFor(record({ act: "spend" }), CLEAN)).toEqual([]);
+    expect(offerFor(record({ act: null }), CLEAN)).toEqual([]);
+    expect(offerFor(record({ act: null, effect: "allow", tool: { applicationKey: "notion", connectionId: null, toolName: null } }), CLEAN)).toEqual([]);
+    expect(offerFor(record({ status: "proposed" }), CLEAN)).toEqual([]);
+    expect(offerFor(record({ retiredAt: at }), CLEAN)).toEqual([]);
   });
 
   it("waits 30 days after it offers, and asks again after that", () => {
     const now = new Date(at);
     const asked = (daysAgo: number) => new Date(now.getTime() - daysAgo * day).toISOString();
-    expect(offerFor(record({ lastOfferedAt: asked(1) }), now)).toEqual([]);
-    expect(offerFor(record({ lastOfferedAt: asked(QUIET_DAYS_AFTER_AN_OFFER_30 - 1) }), now)).toEqual([]);
-    expect(offerFor(record({ lastOfferedAt: asked(QUIET_DAYS_AFTER_AN_OFFER_30 + 1) }), now)).toEqual([SAMPLE, STOP]);
+    expect(offerFor(record({ lastOfferedAt: asked(1) }), CLEAN, now)).toEqual([]);
+    expect(offerFor(record({ lastOfferedAt: asked(QUIET_DAYS_AFTER_AN_OFFER_30 - 1) }), CLEAN, now)).toEqual([]);
+    expect(offerFor(record({ lastOfferedAt: asked(QUIET_DAYS_AFTER_AN_OFFER_30 + 1) }), CLEAN, now)).toEqual([SAMPLE, STOP]);
   });
 
   it("lists the offer on the rule once the record earns it", async () => {
     const { functionId } = await theChannel();
     const rule = await writeHold(functionId);
     expect(await currentRule(functionId)).toMatchObject({ offers: [], offer: null });
-    for (let i = 0; i < CLEAN_APPROVALS_BEFORE_AN_OFFER; i += 1) await ctx.services.ruleHolds.recordDecisionWithin(ctx.db, companyId, rule.id, "clean");
+    for (let i = 0; i < CLEAN; i += 1) await ctx.services.ruleHolds.recordDecisionWithin(ctx.db, companyId, rule.id, "clean");
     // `offer` is the old field. A web app older than 0.1.1 reads it during a rolling deploy.
-    expect(await currentRule(functionId)).toMatchObject({ cleanInARow: CLEAN_APPROVALS_BEFORE_AN_OFFER, offers: [{ kind: "sample", setting: { sampleOneIn: 5 } }, { kind: "stop" }], offer: { sampleOneIn: 5 } });
+    expect(await currentRule(functionId)).toMatchObject({ cleanInARow: CLEAN, offers: [{ kind: "sample", setting: { sampleOneIn: 5 } }, { kind: "stop" }], offer: { sampleOneIn: 5 } });
+  });
+
+  /** Plan 2026-11-17, Task B1: the count before an offer comes from the settings of the function. */
+  it("offers after the count the function sets", async () => {
+    const { functionId } = await theChannel();
+    await ctx.db.update(businessFunctions).set({ pacing: { cleanApprovalsBeforeOffer: 2 } }).where(eq(businessFunctions.id, functionId));
+    const rule = await writeHold(functionId);
+    await ctx.services.ruleHolds.recordDecisionWithin(ctx.db, companyId, rule.id, "clean");
+    expect(await currentRule(functionId)).toMatchObject({ cleanInARow: 1, offers: [] });
+    const counted = await ctx.services.ruleHolds.recordDecisionWithin(ctx.db, companyId, rule.id, "clean");
+    expect(counted?.offers).toEqual([SAMPLE, STOP]);
+    expect(await currentRule(functionId)).toMatchObject({ cleanInARow: 2, offers: [SAMPLE, STOP] });
+    const waiting = (await ctx.services.waiting.list(companyId)).groups.flatMap((group) => group.rules);
+    expect(waiting).toEqual([expect.objectContaining({ id: rule.id, cleanInARow: 2, offers: [SAMPLE, STOP] })]);
+  });
+
+  /** A rule for every team has no function. The organization's settings give its count. */
+  it("offers after the count the organization sets on a rule with no function", async () => {
+    await ctx.db.update(companies).set({ pacing: { cleanApprovalsBeforeOffer: 3 } }).where(eq(companies.id, companyId));
+    const rule = await writeHold(null);
+    for (let i = 0; i < 2; i += 1) await ctx.services.ruleHolds.recordDecisionWithin(ctx.db, companyId, rule.id, "clean");
+    const list = async () => (await ctx.services.rules.list(companyId)).find((found) => found.id === rule.id);
+    expect(await list()).toMatchObject({ cleanInARow: 2, offers: [] });
+    await ctx.services.ruleHolds.recordDecisionWithin(ctx.db, companyId, rule.id, "clean");
+    expect(await list()).toMatchObject({ cleanInARow: 3, offers: [SAMPLE, STOP] });
+    const waiting = (await ctx.services.waiting.list(companyId)).groups.flatMap((group) => group.rules);
+    expect(waiting).toEqual([expect.objectContaining({ id: rule.id, cleanInARow: 3, offers: [SAMPLE, STOP] })]);
   });
 });
 
@@ -346,7 +376,7 @@ describe("answering the offer", () => {
   async function earnedTheOffer() {
     const { functionId, typeId } = await theChannel();
     const rule = await writeHold(functionId);
-    for (let i = 0; i < CLEAN_APPROVALS_BEFORE_AN_OFFER; i += 1) await ctx.services.ruleHolds.recordDecisionWithin(ctx.db, companyId, rule.id, "clean");
+    for (let i = 0; i < CLEAN; i += 1) await ctx.services.ruleHolds.recordDecisionWithin(ctx.db, companyId, rule.id, "clean");
     return { functionId, typeId, rule };
   }
 
@@ -354,7 +384,7 @@ describe("answering the offer", () => {
     const { functionId, typeId, rule } = await earnedTheOffer();
     const changed = await ctx.request("PATCH", `${base()}/rules/${rule.id}`, { text: "Hold one short video in five for my approval before it goes out.", setting: { sampleOneIn: 5 } });
     expect(changed.status, await changed.clone().text()).toBe(200);
-    expect(await changed.json()).toMatchObject({ setting: { sampleOneIn: 5 }, cleanInARow: CLEAN_APPROVALS_BEFORE_AN_OFFER, offers: [{ kind: "stop" }] });
+    expect(await changed.json()).toMatchObject({ setting: { sampleOneIn: 5 }, cleanInARow: CLEAN, offers: [{ kind: "stop" }] });
 
     // The first video task is one of the four in five that go. The agent sends it out.
     const video = await aVideoTask(typeId, "The first one after the change");
@@ -369,9 +399,9 @@ describe("answering the offer", () => {
     const declined = await ctx.request("POST", `${base()}/rules/${rule.id}/decline-offer`);
     expect(declined.status, await declined.clone().text()).toBe(200);
     const body = await declined.json();
-    expect(body).toMatchObject({ id: rule.id, setting: null, cleanInARow: CLEAN_APPROVALS_BEFORE_AN_OFFER, changesAsked: 0, offers: [] });
+    expect(body).toMatchObject({ id: rule.id, setting: null, cleanInARow: CLEAN, changesAsked: 0, offers: [] });
     expect(body.lastOfferedAt).not.toBeNull();
-    expect(await currentRule(functionId)).toMatchObject({ id: rule.id, cleanInARow: CLEAN_APPROVALS_BEFORE_AN_OFFER, offers: [] });
+    expect(await currentRule(functionId)).toMatchObject({ id: rule.id, cleanInARow: CLEAN, offers: [] });
   });
 
   /** A rule waits for a person, so a person answers the offer. */

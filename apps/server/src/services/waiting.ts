@@ -7,7 +7,7 @@ import { listFunctions } from "../repos/business-functions";
 import { findCompanyById } from "../repos/companies";
 import { listChangeRequestedTaskIds, listPendingInteractions } from "../repos/interactions";
 import { isOptionalRequest } from "./setup";
-import { CLEAN_APPROVALS_BEFORE_AN_OFFER, withLiveOffers, withOffer } from "./rule-holds";
+import { offerCountsOf, withLiveOffers, withOffer } from "./rule-holds";
 
 export interface WaitingServiceDeps {
   db: Database;
@@ -108,12 +108,14 @@ export function createWaitingService(deps: WaitingServiceDeps) {
       .where(and(eq(rules.companyId, companyId), eq(rules.status, "proposed"), isNull(rules.retiredAt)))
       .orderBy(asc(rules.createdAt), asc(rules.id));
     // Part E3: a hold with a run of clean approvals can offer to stop asking. The offers decide whether it waits.
+    // Task B1: each function sets its own count. The read takes the lowest, and the offers check each rule.
+    const counts = await offerCountsOf(db, companyId);
     const trusted = await db
       .select()
       .from(rules)
-      .where(and(eq(rules.companyId, companyId), eq(rules.status, "active"), eq(rules.effect, "hold"), isNull(rules.retiredAt), gte(rules.cleanInARow, CLEAN_APPROVALS_BEFORE_AN_OFFER)))
+      .where(and(eq(rules.companyId, companyId), eq(rules.status, "active"), eq(rules.effect, "hold"), isNull(rules.retiredAt), gte(rules.cleanInARow, counts.lowest)))
       .orderBy(asc(rules.createdAt), asc(rules.id));
-    const offered = (await withLiveOffers(db, companyId, trusted.map(withOffer))).filter((rule) => rule.offers.length > 0);
+    const offered = (await withLiveOffers(db, companyId, trusted.map((row) => withOffer(row, counts)))).filter((rule) => rule.offers.length > 0);
     const offersOf = new Map(offered.map((rule) => [rule.id, rule.offers]));
     const rows = [...proposals, ...trusted.filter((row) => offersOf.has(row.id))];
     if (rows.length === 0) return byFunction;

@@ -71,7 +71,7 @@ export type WaitingQuestion = z.infer<typeof WaitingQuestion>;
  * Task 2.5: the lead proposes rules from the setup answers. Only the person makes a proposal a rule. The person
  * decides it in the Rules block of the team page, so the row carries the team's slug.
  *
- * Part E3: a hold that the person approved 5 times in a row with no change offers to stop asking. The row carries
+ * Part E3: a hold that the person approved in a row with no change, as many times as the setting says, offers to stop asking. The row carries
  * the offers, so the person takes one here, with the same answers as on the rules screen.
  */
 export const WaitingRule = z

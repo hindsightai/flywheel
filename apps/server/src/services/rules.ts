@@ -9,7 +9,7 @@ import { findTeam } from "../repos/teams";
 import * as repo from "../repos/rules";
 import type { InteractionService } from "./interactions";
 import type { HoldNowCheck } from "./rule-release";
-import { quoteRule, withLiveOffers, withOffer } from "./rule-holds";
+import { quoteRule, withLiveOffers, withOffers } from "./rule-holds";
 
 export interface RuleServiceDeps {
   db: Database;
@@ -98,8 +98,8 @@ function sameTool(a: RuleTool | null, b: RuleTool | null): boolean {
 export const PERMISSION_AS_HOLD =
   "This rule lets the team act without asking, but it holds the act. Propose it with effect allow and name the tool. Use effect hold only for a limit.";
 
-/** The row as the API shape, with the offer to hold a sample worked out. */
-const toRule = (row: repo.RuleRow): Rule => withOffer(row);
+/** The row as the API shape, with the offer to hold a sample worked out from the settings. */
+const toRule = async (tx: Executor, companyId: string, row: repo.RuleRow): Promise<Rule> => (await withOffers(tx, companyId, [row]))[0]!;
 
 /** One rule as a route answers it, with live offers. See `withLiveOffers`. */
 const liveRule = async (db: Executor, companyId: string, rule: Rule): Promise<Rule> => (await withLiveOffers(db, companyId, [rule]))[0]!;
@@ -154,7 +154,7 @@ export function createRuleService(deps: RuleServiceDeps) {
       createdByKind: actor.kind,
       createdById: actor.id,
     });
-    return toRule(row);
+    return toRule(tx, companyId, row);
   }
 
   /**
@@ -195,7 +195,7 @@ export function createRuleService(deps: RuleServiceDeps) {
       createdByKind: actor.kind,
       createdById: actor.id,
     });
-    return toRule(row);
+    return toRule(tx, companyId, row);
   }
 
   async function changeWithin(tx: Executor, companyId: string, id: string, change: RuleChange, actor: Actor): Promise<Rule> {
@@ -237,7 +237,7 @@ export function createRuleService(deps: RuleServiceDeps) {
     }
     const chain = [first];
     for (let next = await repo.findReplacement(tx, companyId, first.id); next; next = await repo.findReplacement(tx, companyId, next.id)) chain.push(next);
-    return chain.map(toRule);
+    return withOffers(tx, companyId, chain);
   }
 
   /**
@@ -347,7 +347,7 @@ export function createRuleService(deps: RuleServiceDeps) {
 
     /** The current rules that are active or proposed. With a function, its rules and the rules for every team. */
     async list(companyId: string, businessFunctionId?: string): Promise<Rule[]> {
-      return withLiveOffers(db, companyId, (await repo.listCurrentRules(db, companyId, businessFunctionId)).map(toRule));
+      return withLiveOffers(db, companyId, await withOffers(db, companyId, await repo.listCurrentRules(db, companyId, businessFunctionId)));
     },
 
     /**

@@ -1,9 +1,9 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { slugify, type WaitingQueue } from "@hindsight-os/shared";
+import { PACING_DEFAULTS, slugify, type WaitingQueue } from "@hindsight-os/shared";
 
-// Part E4: a person removes stops as trust grows. The person approves the same kind of act 5 times with no change.
+// Part E4: a person removes stops as trust grows. The person approves the same kind of act with no change, as many times as the setting says.
 // Then the rule offers to ask less. The person takes the offer, and the next act of that kind does not ask.
 // The first flow is a held tool call on the in-process stub (`HOS_STUB_MCP=1`). Its `run_code` tool reads as
 // destructive, so the delete rule holds every call of it. The function starts with the standard guardrails, so
@@ -16,8 +16,8 @@ const team = { name: "Sandbox team", slug: `sandbox-${stamp}` };
 const HOLD_TEXT = "Ask me before you delete or overwrite anything outside Hindsight OS.";
 const HIRE_TEXT = "Ask me before any agent hires.";
 
-/** The approvals with no change that earn the offer. The server sets it in `CLEAN_APPROVALS_BEFORE_AN_OFFER`. */
-const CLEAN_BEFORE_THE_OFFER = 5;
+/** The approvals with no change that earn the offer. The new organization and its function keep the default setting. */
+const CLEAN_BEFORE_THE_OFFER = PACING_DEFAULTS.cleanApprovalsBeforeOffer;
 
 /** The fake run sleeps, so a tool call finds a run that is still running. It stays under the watchdog's limit of 5 minutes. */
 const SLEEP_MS = 240_000;

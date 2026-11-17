@@ -1,6 +1,6 @@
 import { and, eq, exists, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
-import { deliverableTypes, pipelineStages, pullRequests, taskInteractions, tasks, workProductActivity, workProducts, type Database, type Executor } from "@hindsight-os/db";
-import { heldRequestTitle, SERVER_HELD_ACTS, SYSTEM_ACTOR, type ActKind, type Actor, type HoldDecision, type Rule, type RuleOffer, type ToolRiskLevel } from "@hindsight-os/shared";
+import { businessFunctions, deliverableTypes, pipelineStages, pullRequests, taskInteractions, tasks, workProductActivity, workProducts, type Database, type Executor } from "@hindsight-os/db";
+import { heldRequestTitle, pacingOf, SERVER_HELD_ACTS, SYSTEM_ACTOR, type ActKind, type Actor, type HoldDecision, type Rule, type RuleOffer, type ToolRiskLevel } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { ConflictError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
@@ -9,6 +9,7 @@ import { scopeOfCall, type CallScope } from "../repos/function-of-task";
 import { toolNamesAnAllowMustMatch } from "./connection-reach";
 import { findTaskOfRun, type TaskRow } from "../repos/tasks";
 import { findAgent } from "../repos/agents";
+import { findCompanyById } from "../repos/companies";
 import { findOpenApproveForTaskEffect, listOverdueRuleRequests } from "../repos/interactions";
 import type { HireHoldSeam } from "./agents";
 import type { InteractionService } from "./interactions";
@@ -22,14 +23,6 @@ export interface RuleHoldServiceDeps {
   /** Spec 2026-11-03, rule 7: the hold sits on the task whose done would send its work product out. */
   workProducts: Pick<WorkProductService, "wouldSendOut" | "wouldHoldForApproval" | "previewSentence" | "previewCommit">;
 }
-
-/**
- * How many approvals with no change in a row earn the offer to hold a sample.
- *
- * Part 1, Task 9: spec 7.5 sets 5. A person who approved 5 in a row with no change trusts the team enough to be
- * asked. Before this it was 20, and few people reached it.
- */
-export const CLEAN_APPROVALS_BEFORE_AN_OFFER = 5;
 
 /**
  * How long the product waits after a person declines the offer, before it offers again.
@@ -59,16 +52,17 @@ type OfferInput = Pick<repo.RuleRecord, "act" | "effect" | "status" | "retiredAt
 /**
  * Part E2: what the product offers to change on this rule. Empty when it offers nothing.
  *
- * Only a current, active rule that holds an act the server holds gets an offer. The count has to reach the threshold,
- * and the product has to be out of the quiet period that a decline starts. Then every hold offers to stop asking. An
+ * Only a current, active rule that holds an act the server holds gets an offer. The count has to reach `cleanApprovals`.
+ * That is the `cleanApprovalsBeforeOffer` setting of the rule's function, or of the organization for a rule with no
+ * function. The product has to be out of the quiet period that a decline starts. Then every hold offers to stop asking. An
  * act that comes in a sequence also offers the same setting with a sample of one in 5, while it holds no sample. A
  * tool-call hold also offers to allow the tool of the last approval, when that yes could write one allow rule.
  *
  * This answers what to offer. It never writes anything. A person accepts an offer, and nothing else changes the rule.
  */
-export function offerFor(rule: OfferInput, now: Date = new Date()): RuleOffer[] {
+export function offerFor(rule: OfferInput, cleanApprovals: number, now: Date = new Date()): RuleOffer[] {
   if (rule.effect !== "hold" || rule.act === null || !SERVER_HELD_ACTS.includes(rule.act) || rule.status !== "active" || rule.retiredAt !== null) return [];
-  if (rule.cleanInARow < CLEAN_APPROVALS_BEFORE_AN_OFFER) return [];
+  if (rule.cleanInARow < cleanApprovals) return [];
   if (rule.lastOfferedAt !== null && now.getTime() - Date.parse(rule.lastOfferedAt) < QUIET_DAYS_AFTER_AN_OFFER_30 * A_DAY_IN_MS) return [];
   const offers: RuleOffer[] = [];
   if (ACTS_IN_A_SEQUENCE.includes(rule.act) && rule.setting?.sampleOneIn === undefined) offers.push({ kind: "sample", setting: { ...(rule.setting ?? {}), sampleOneIn: OFFERED_SAMPLE_ONE_IN_5 } });
@@ -286,7 +280,7 @@ export async function recordDecisionWithin(tx: Executor, log: Logger, companyId:
     const current = await currentRuleOf(tx, companyId, ruleId);
     if (!current || current.status !== "active" || current.effect !== "hold" || current.act === null) return null;
     const updated = decision === "clean" ? await repo.countOneClean(tx, current.id, approvedTool) : await repo.countOneChange(tx, current.id);
-    if (updated) return withOffer(updated);
+    if (updated) return (await withOffers(tx, companyId, [updated]))[0]!;
   }
   log.warn("a decision was not counted, because the rule kept changing", { companyId, ruleId, decision });
   return null;
@@ -303,12 +297,42 @@ export async function countDecisionWithin(tx: Executor, log: Logger, companyId: 
   return counted;
 }
 
+/** The count of clean approvals before an offer, for each function of the organization and for a rule with no function. */
+export interface OfferCounts {
+  of(businessFunctionId: string | null): number;
+  /** The lowest count of any function or the organization. A rule below it offers nothing. */
+  lowest: number;
+}
+
+/**
+ * Plan 2026-11-17, Task B1: the `cleanApprovalsBeforeOffer` setting of every function and of the organization.
+ *
+ * It reads the organization once and its functions once, so a list of rules costs two reads.
+ */
+export async function offerCountsOf(db: Executor, companyId: string): Promise<OfferCounts> {
+  const organization = await findCompanyById(db, companyId);
+  const fns = await db.select({ id: businessFunctions.id, pacing: businessFunctions.pacing }).from(businessFunctions).where(eq(businessFunctions.companyId, companyId));
+  const ofOrganization = pacingOf({}, organization?.pacing).cleanApprovalsBeforeOffer;
+  const byFunction = new Map(fns.map((fn) => [fn.id, pacingOf(fn.pacing, organization?.pacing).cleanApprovalsBeforeOffer]));
+  return {
+    of: (businessFunctionId) => (businessFunctionId === null ? undefined : byFunction.get(businessFunctionId)) ?? ofOrganization,
+    lowest: Math.min(ofOrganization, ...byFunction.values()),
+  };
+}
+
 /** The row as the API shape, with the offers worked out. Every rule the server answers goes through here. */
-export function withOffer(row: repo.RuleRow): Rule {
+export function withOffer(row: repo.RuleRow, counts: OfferCounts): Rule {
   const record = repo.toRule(row);
-  const offers = offerFor({ ...record, lastApprovedTool: row.lastApprovedTool });
+  const offers = offerFor({ ...record, lastApprovedTool: row.lastApprovedTool }, counts.of(row.businessFunctionId));
   const sample = offers.find((offer) => offer.kind === "sample");
   return { ...record, offers, offer: sample?.kind === "sample" ? sample.setting : null };
+}
+
+/** The rows as the API shape, with the offers worked out from the settings. The settings are read once. */
+export async function withOffers(db: Executor, companyId: string, rows: readonly repo.RuleRow[]): Promise<Rule[]> {
+  if (rows.length === 0) return [];
+  const counts = await offerCountsOf(db, companyId);
+  return rows.map((row) => withOffer(row, counts));
 }
 
 /**
@@ -718,12 +742,13 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
       const row = await repo.findRule(tx, companyId, ruleId);
       if (!row) throw new NotFoundError("This organization has no rule with that id", { ruleId });
       if (row.retiredAt) throw new ConflictError("A later change replaced this rule. Change the current rule.", { ruleId });
-      const offered = offerFor({ ...repo.toRule(row), lastApprovedTool: row.lastApprovedTool });
+      const counts = await offerCountsOf(tx, companyId);
+      const offered = offerFor({ ...repo.toRule(row), lastApprovedTool: row.lastApprovedTool }, counts.of(row.businessFunctionId));
       if (offered.length === 0) throw new ConflictError("This rule has no offer to decline.", { code: "no_offer", ruleId, cleanInARow: row.cleanInARow });
       const updated = await repo.markOffered(tx, row.id, new Date());
       if (!updated) throw new ConflictError("A later change replaced this rule. Change the current rule.", { ruleId });
       log.info("a person declined an offer to hold a sample", { companyId, ruleId, cleanInARow: row.cleanInARow });
-      return withOffer(updated);
+      return withOffer(updated, counts);
     });
     return (await withLiveOffers(db, companyId, [declined]))[0]!;
   }

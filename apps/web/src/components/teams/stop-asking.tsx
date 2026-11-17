@@ -58,7 +58,7 @@ export function useApprovedInARow(): (count: number) => string {
 }
 
 /**
- * The one "Stop asking" pattern. A hold that the person approved 5 times in a row with no change offers to ask less.
+ * The one "Stop asking" pattern. A hold that the person approved in a row with no change, as many times as the setting says, offers to ask less.
  * The rules screen, the request card and Waiting on you all draw this component, with the same words.
  *
  * Each offer leads to one act, and each act asks once before it changes the rule:
