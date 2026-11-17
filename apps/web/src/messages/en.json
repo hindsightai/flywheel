@@ -1214,6 +1214,11 @@
       "ruleQuote": "It says: \"{rule}\"",
       "ruleKind": {
         "send_out_deliverable": "{owner, select, yours {Your rule} other {A rule}} holds each deliverable before it goes out.",
+        "outside_tool_write": "{owner, select, yours {Your rule} other {A rule}} holds every call of a tool that writes outside Hindsight OS.",
+        "message_many": "{owner, select, yours {Your rule} other {A rule}} holds every message to many outside people.",
+        "spend": "{owner, select, yours {Your rule} other {A rule}} holds every call of a tool that spends money.",
+        "account_change": "{owner, select, yours {Your rule} other {A rule}} holds every change to the settings, access or sign-in of an account.",
+        "accept_terms": "{owner, select, yours {Your rule} other {A rule}} holds every acceptance of terms or an agreement.",
         "approve_preview": "{owner, select, yours {Your rule} other {A rule}} holds each preview until you approve it.",
         "delete_outside": "{owner, select, yours {Your rule} other {A rule}} holds every call of a tool that can delete or overwrite data.",
         "new_kind_of_act": "{owner, select, yours {Your rule} other {A rule}} asks you the first time the team uses each tool.",

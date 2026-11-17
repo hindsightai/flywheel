@@ -93,8 +93,8 @@ describe("the work timeline", () => {
 
 /** A run names why it started with `runs.trigger`. Each wake reason needs its words there. */
 describe("the words for why a run started", () => {
-  it("has words for every wake reason", () => {
+  it("has words for every wake reason and for nothing else", () => {
     const words = (messages as { runs: { trigger: Record<string, string> } }).runs.trigger;
-    expect(WakeReason.options.filter((reason) => !words[reason])).toEqual([]);
+    expect(Object.keys(words).sort()).toEqual([...WakeReason.options].sort());
   });
 });

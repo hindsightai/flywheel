@@ -20,6 +20,19 @@ describe("status glyphs", () => {
     }
   });
 
+  it("draws a scheduled task with its own mark, apart from the backlog", () => {
+    render(
+      <>
+        <TaskStatusGlyph status="backlog" label="task backlog" />
+        <TaskStatusGlyph status="scheduled" label="task scheduled" />
+      </>,
+    );
+    const backlog = screen.getByRole("img", { name: "task backlog" });
+    const scheduled = screen.getByRole("img", { name: "task scheduled" });
+    expect(scheduled.querySelector("circle")?.getAttribute("stroke-dasharray")).toBeNull();
+    expect(scheduled.innerHTML).not.toEqual(backlog.innerHTML);
+  });
+
   it("draws one named picture per run status and pulses only while running", () => {
     render(
       <>

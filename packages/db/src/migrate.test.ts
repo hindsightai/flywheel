@@ -150,12 +150,11 @@ describe("migrate", () => {
     await expect(migrate(t.db)).resolves.toBeUndefined();
   });
 
-  it("gives agents the heartbeat default and task_status the blocked label", async () => {
+  it("gives agents the heartbeat default and task_status the labels of the shared list", async () => {
     const [col] = await t.sql<{ column_default: string }[]>`select column_default from information_schema.columns where table_schema = 'hindsight_os' and table_name = 'agents' and column_name = 'heartbeat'`;
     // Postgres re-serializes the jsonb default with spaces after the colons.
     expect(col?.column_default).toMatch(/"maxConcurrentRuns":\s*1/);
     const labels = await t.sql<{ enumlabel: string }[]>`select e.enumlabel from pg_enum e join pg_type ty on ty.oid = e.enumtypid join pg_namespace n on n.oid = ty.typnamespace where n.nspname = 'hindsight_os' and ty.typname = 'task_status' order by e.enumsortorder`;
-    expect(labels.map((l) => l.enumlabel)).toContain("blocked");
     expect(labels.map((l) => l.enumlabel)).toEqual([...TASK_STATUSES]);
   });
 

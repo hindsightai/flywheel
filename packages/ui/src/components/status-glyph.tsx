@@ -37,9 +37,16 @@ function Mark({ kind, live }: { kind: TaskGlyphStatus | RunGlyphStatus; live: bo
     case "triage":
       return <Ring dotted />;
     case "backlog":
-    case "scheduled":
     case "queued":
       return <Ring dashed />;
+    case "scheduled":
+      return (
+        <>
+          <Ring />
+          {/* Two clock hands: the work has a start time. */}
+          <path d="M8 5v3h2.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+        </>
+      );
     case "todo":
       return <Ring />;
     case "in_progress":
