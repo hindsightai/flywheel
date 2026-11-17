@@ -2643,6 +2643,10 @@
         "done": "{agent} turned testing on or off, or asked you to approve the change",
         "tried": "{agent} tried to turn testing on or off"
       },
+      "chooseRepository": {
+        "done": "{agent} picked the repository, or asked you to approve the pick",
+        "tried": "{agent} tried to pick the repository"
+      },
       "hireAgent": {
         "done": "{agent} asked to hire an agent",
         "tried": "{agent} tried to ask to hire an agent"

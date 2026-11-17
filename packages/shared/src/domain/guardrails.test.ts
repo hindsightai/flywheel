@@ -3,8 +3,12 @@ import { ACT_KINDS, ActKind, RuleSetting, STANDARD_GUARDRAILS } from "./guardrai
 const BANNED = ["objective", "key result", "assumption", "org proposal", "workstream", "chief of staff", "company"];
 
 describe("standard guardrails", () => {
-  it("has twelve entries", () => {
-    expect(STANDARD_GUARDRAILS).toHaveLength(12);
+  it("has thirteen entries", () => {
+    expect(STANDARD_GUARDRAILS).toHaveLength(13);
+  });
+
+  it("holds a pick of the repository", () => {
+    expect(STANDARD_GUARDRAILS.find((g) => g.act === "choose_repository")).toMatchObject({ key: "choose-repository", text: "Ask me before the lead picks or changes the repository." });
   });
 
   it("holds a change of testing", () => {

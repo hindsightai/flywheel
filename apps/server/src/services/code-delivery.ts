@@ -28,6 +28,19 @@ const CODE_KIND = "code";
 const PREVIEW_KEY = "preview";
 const IN_PULL_REQUEST_KEY = "in-pull-request";
 const ENGINEER_SKILL = "changing-a-repository";
+/** The one slot of a function with no catalog entry. The settings page uses the same key. */
+const OWN_SLOT = "repository";
+
+/** Part C5: what GitHub said about a repository at the pick. A held pick keeps it on its request. */
+export interface ReachedRepository {
+  deliveryKey: string;
+  endpointId: string;
+  installationId: string;
+  owner: string;
+  name: string;
+  defaultBranch: string;
+  protected: boolean;
+}
 
 const say = {
   notThatApp: "This channel has no GitHub App that can reach code. Finish its install on GitHub first.",
@@ -42,6 +55,8 @@ const say = {
   manyEnds: (label: string, names: string) => `A ${label} ends in more than one stage: ${names}. The server cannot choose where a merge leads.`,
   keyTaken: (label: string, key: string) => `A ${label} already has a stage with the key ${key}. Rename it first.`,
   notAHome: (key: string) => `This function has no delivery named ${key} that accepts a repository.`,
+  noCodeSlot: "This function has no delivery that accepts a repository.",
+  giveKey: (keys: string[]) => `This function has more than one delivery that accepts a repository. Give deliveryKey: ${keys.join(", ")}.`,
 };
 
 type RepositoryRow = typeof repositories.$inferSelect;
@@ -178,6 +193,56 @@ export function createCodeDeliveryService(deps: CodeDeliveryDeps) {
     await deps.pipelines.putTransitionsWithin(tx, companyId, pipelineId, [...rewired, { fromStageId: preview, toStageId: inPullRequest }, { fromStageId: inPullRequest, toStageId: end.id }]);
   }
 
+  /**
+   * Part C5: what a pick needs from GitHub, read before any transaction, so a slow GitHub holds no lock. A held pick
+   * keeps this on its request, and the yes writes it with no second read.
+   */
+  async function reachRepository(companyId: string, functionId: string, deliveryKey: string, input: RepositoryDeliver): Promise<ReachedRepository> {
+    const before = await loadFunction(db, companyId, functionId);
+    const entry = findSolution(before.solutionKey);
+    if (entry && !entry.deliveries.some((delivery) => delivery.key === deliveryKey && delivery.kinds.includes(CODE_KIND))) throw new ValidationError(say.notAHome(deliveryKey), { field: "deliveryKey" });
+    const reach = await appOf(companyId, input.endpointId);
+    const read = await readGithub(reach, input.owner, input.name);
+    return { deliveryKey, endpointId: reach.endpointId, installationId: reach.installationId, owner: input.owner, name: input.name, defaultBranch: read.defaultBranch, protected: read.protected };
+  }
+
+  /** The pick, on the caller's transaction, from what `reachRepository` read. */
+  async function deliverWithin(tx: Executor, companyId: string, functionId: string, reached: ReachedRepository, by: Actor): Promise<RepositoryDelivered> {
+    const { deliveryKey } = reached;
+    const full = `${reached.owner}/${reached.name}`;
+    const fn = await loadFunction(tx, companyId, functionId, { lock: true });
+    const known = await findRepository(tx, companyId, reached.owner, reached.name);
+    const stored = await tx
+      .select({ delivery: functionDeliveries, repository: repositories })
+      .from(functionDeliveries)
+      .innerJoin(repositories, eq(repositories.id, functionDeliveries.repositoryId))
+      .where(and(eq(functionDeliveries.companyId, companyId), eq(functionDeliveries.businessFunctionId, functionId)));
+    const current = stored[0];
+    if (current && current.repository.id !== known?.id) throw new ConflictError(say.otherRepository(`${current.repository.owner}/${current.repository.name}`), { code: "repository_taken" });
+    if (current && current.delivery.deliveryKey !== deliveryKey) throw new ConflictError(say.otherRepository(`${current.repository.owner}/${current.repository.name}`), { code: "repository_taken" });
+    if (current) return { delivery: present(deliveryKey, current.delivery.kind, current.repository), engineerAgentId: await engineerOf(tx, companyId, functionId), protected: reached.protected, changed: false };
+
+    const types = (await tx.select().from(deliverableTypes).where(and(eq(deliverableTypes.companyId, companyId), eq(deliverableTypes.businessFunctionId, functionId)))).filter((type) => type.isDeliverable && type.pipelineId);
+    if (types.length === 0) throw new ConflictError(say.noStages, { businessFunctionId: functionId });
+    const engineerId = await hireEngineer(tx, companyId, fn, by);
+    const seen = new Set<string>();
+    for (const type of types) {
+      if (seen.has(type.pipelineId!)) continue;
+      seen.add(type.pipelineId!);
+      await addStages(tx, companyId, type.pipelineId!, type.label, engineerId);
+    }
+    const repository: RepositoryRow = known
+      ? (await tx.update(repositories).set({ defaultBranch: reached.defaultBranch, installationId: reached.installationId, endpointId: reached.endpointId }).where(eq(repositories.id, known.id)).returning())[0]!
+      : (await tx.insert(repositories).values({ id: newId(), companyId, provider: "github", owner: reached.owner, name: reached.name, defaultBranch: reached.defaultBranch, installationId: reached.installationId, endpointId: reached.endpointId }).returning())[0]!;
+    await tx
+      .insert(functionDeliveries)
+      .values({ id: newId(), companyId, businessFunctionId: functionId, deliveryKey, kind: CODE_KIND, repositoryId: repository.id })
+      .onConflictDoUpdate({ target: [functionDeliveries.businessFunctionId, functionDeliveries.deliveryKey], set: { kind: CODE_KIND, repositoryId: repository.id } });
+    await tx.update(chatEndpoints).set({ agentId: engineerId, updatedAt: new Date() }).where(eq(chatEndpoints.id, reached.endpointId));
+    log.info("a function now delivers to a repository", { companyId, businessFunctionId: functionId, full, engineerId });
+    return { delivery: present(deliveryKey, CODE_KIND, repository), engineerAgentId: engineerId, protected: reached.protected, changed: true };
+  }
+
   return {
     /**
      * Where this function delivers. A slot of its solution entry that accepts a repository shows with no repository until a
@@ -200,46 +265,41 @@ export function createCodeDeliveryService(deps: CodeDeliveryDeps) {
      * refused, because the open pull requests stay with the first one.
      */
     async deliverToRepository(companyId: string, functionId: string, deliveryKey: string, input: RepositoryDeliver, by: Actor): Promise<RepositoryDelivered> {
-      const before = await loadFunction(db, companyId, functionId);
-      const entry = findSolution(before.solutionKey);
-      if (entry && !entry.deliveries.some((delivery) => delivery.key === deliveryKey && delivery.kinds.includes(CODE_KIND))) throw new ValidationError(say.notAHome(deliveryKey), { field: "deliveryKey" });
-      const reach = await appOf(companyId, input.endpointId);
-      const read = await readGithub(reach, input.owner, input.name);
-      const full = `${input.owner}/${input.name}`;
+      const reached = await reachRepository(companyId, functionId, deliveryKey, input);
+      return db.transaction((tx) => deliverWithin(tx, companyId, functionId, reached, by));
+    },
 
-      return db.transaction(async (tx) => {
-        const fn = await loadFunction(tx, companyId, functionId, { lock: true });
-        const known = await findRepository(tx, companyId, input.owner, input.name);
-        const stored = await tx
-          .select({ delivery: functionDeliveries, repository: repositories })
-          .from(functionDeliveries)
-          .innerJoin(repositories, eq(repositories.id, functionDeliveries.repositoryId))
-          .where(and(eq(functionDeliveries.companyId, companyId), eq(functionDeliveries.businessFunctionId, functionId)));
-        const current = stored[0];
-        if (current && current.repository.id !== known?.id) throw new ConflictError(say.otherRepository(`${current.repository.owner}/${current.repository.name}`), { code: "repository_taken" });
-        if (current && current.delivery.deliveryKey !== deliveryKey) throw new ConflictError(say.otherRepository(`${current.repository.owner}/${current.repository.name}`), { code: "repository_taken" });
-        if (current) return { delivery: present(deliveryKey, current.delivery.kind, current.repository), engineerAgentId: await engineerOf(tx, companyId, functionId), protected: read.protected, changed: false };
+    reachRepository,
+    deliverWithin,
 
-        const types = (await tx.select().from(deliverableTypes).where(and(eq(deliverableTypes.companyId, companyId), eq(deliverableTypes.businessFunctionId, functionId)))).filter((type) => type.isDeliverable && type.pipelineId);
-        if (types.length === 0) throw new ConflictError(say.noStages, { businessFunctionId: functionId });
-        const engineerId = await hireEngineer(tx, companyId, fn, by);
-        const seen = new Set<string>();
-        for (const type of types) {
-          if (seen.has(type.pipelineId!)) continue;
-          seen.add(type.pipelineId!);
-          await addStages(tx, companyId, type.pipelineId!, type.label, engineerId);
+    /**
+     * Part C5: the delivery key and the App an agent leaves out. The key is the one code slot of the function's entry.
+     * A function with no entry has one slot of its own, as the settings page shows. The App is the first GitHub
+     * channel whose installation reaches the repository.
+     */
+    async reachForAgent(companyId: string, functionId: string, input: { owner: string; name: string; deliveryKey?: string | undefined; endpointId?: string | undefined }): Promise<ReachedRepository> {
+      const fn = await loadFunction(db, companyId, functionId);
+      const entry = findSolution(fn.solutionKey);
+      let deliveryKey = input.deliveryKey;
+      if (!deliveryKey) {
+        const [stored] = await db.select({ key: functionDeliveries.deliveryKey }).from(functionDeliveries).where(and(eq(functionDeliveries.companyId, companyId), eq(functionDeliveries.businessFunctionId, functionId))).limit(1);
+        const slots = entry ? entry.deliveries.filter((slot) => slot.kinds.includes(CODE_KIND)).map((slot) => slot.key) : [stored?.key ?? OWN_SLOT];
+        if (slots.length !== 1) throw new ValidationError(slots.length === 0 ? say.noCodeSlot : say.giveKey(slots), { field: "deliveryKey" });
+        deliveryKey = slots[0]!;
+      }
+      const payload = { owner: input.owner, name: input.name };
+      if (input.endpointId) return reachRepository(companyId, functionId, deliveryKey, { ...payload, endpointId: input.endpointId });
+      const channels = await db.select({ id: chatEndpoints.id }).from(chatEndpoints).where(and(eq(chatEndpoints.companyId, companyId), eq(chatEndpoints.provider, "github"), eq(chatEndpoints.status, "active")));
+      if (channels.length === 0) throw new ConflictError(say.notThatApp, { code: "no_github_app" });
+      let refusal: unknown = null;
+      for (const channel of channels) {
+        try {
+          return await reachRepository(companyId, functionId, deliveryKey, { ...payload, endpointId: channel.id });
+        } catch (err) {
+          refusal ??= err;
         }
-        const repository: RepositoryRow = known
-          ? (await tx.update(repositories).set({ defaultBranch: read.defaultBranch, installationId: reach.installationId, endpointId: reach.endpointId }).where(eq(repositories.id, known.id)).returning())[0]!
-          : (await tx.insert(repositories).values({ id: newId(), companyId, provider: "github", owner: input.owner, name: input.name, defaultBranch: read.defaultBranch, installationId: reach.installationId, endpointId: reach.endpointId }).returning())[0]!;
-        await tx
-          .insert(functionDeliveries)
-          .values({ id: newId(), companyId, businessFunctionId: functionId, deliveryKey, kind: CODE_KIND, repositoryId: repository.id })
-          .onConflictDoUpdate({ target: [functionDeliveries.businessFunctionId, functionDeliveries.deliveryKey], set: { kind: CODE_KIND, repositoryId: repository.id } });
-        await tx.update(chatEndpoints).set({ agentId: engineerId, updatedAt: new Date() }).where(eq(chatEndpoints.id, reach.endpointId));
-        log.info("a function now delivers to a repository", { companyId, businessFunctionId: functionId, full, engineerId });
-        return { delivery: present(deliveryKey, CODE_KIND, repository), engineerAgentId: engineerId, protected: read.protected, changed: true };
-      });
+      }
+      throw refusal;
     },
   };
 }

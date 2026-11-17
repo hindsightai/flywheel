@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { businessFunctions, type Database, type Executor } from "@hindsight-os/db";
-import type { ActKind, Actor, ApprovePayload, HeldActResult, RequestEffect, TaskCancelByAgent, TaskInteraction, TestingChange } from "@hindsight-os/shared";
+import type { ActKind, Actor, ApprovePayload, HeldActResult, RepositoryChoose, RequestEffect, TaskCancelByAgent, TaskInteraction, TestingChange } from "@hindsight-os/shared";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
 import { findFunction } from "../repos/business-functions";
 import type { Logger } from "../log";
@@ -8,13 +8,14 @@ import { functionOfTask, leadOfFunction } from "../repos/function-of-task";
 import { findInteraction, findOpenApproveForEffect, personOwesOnTask, toTaskInteraction, type InteractionRow } from "../repos/interactions";
 import { listHoldingRules, type RuleRow } from "../repos/rules";
 import { findTask, type TaskRow } from "../repos/tasks";
+import type { CodeDeliveryService } from "./code-delivery";
 import type { InteractionService } from "./interactions";
 import { RULE_SAYS, strictestOf } from "./rule-holds";
 import type { TaskService } from "./tasks";
 import { requireLeadWhenAgent } from "./team-lead";
 
 /** Part C5: the acts this service holds. Each one is an effect of an `approve` request. */
-export type HeldActEffect = Extract<RequestEffect, { kind: "cancel_task" | "change_testing" }>;
+export type HeldActEffect = Extract<RequestEffect, { kind: "cancel_task" | "change_testing" | "choose_repository" }>;
 
 /** The agent that asks, on its run. */
 export interface ActingAgent {
@@ -70,6 +71,8 @@ export interface HeldActServiceDeps {
   log: Logger;
   tasks: Pick<TaskService, "patch" | "cancelWithin">;
   requests: Pick<InteractionService, "requestOnNewTaskWithin" | "refreshApprovalWithin">;
+  /** Part C5: the pick of a repository goes through the person's path. */
+  codeDelivery: Pick<CodeDeliveryService, "reachForAgent" | "deliverWithin">;
 }
 
 /**
@@ -174,6 +177,46 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       return { held: true, request: outcome.made, message: heldSentence("The change of testing", outcome.rule) };
     },
 
+    /**
+     * choose_repository. The lead picks the repository of its function through the person's path. GitHub is read
+     * first, so a repository the App cannot reach is refused before any rule asks. An active `choose_repository` rule
+     * holds the pick for a person. The person's path refuses a second repository, because open pull requests stay with
+     * the first one.
+     */
+    async chooseRepository(agent: ActingAgent, input: RepositoryChoose): Promise<HeldActResult> {
+      const { companyId, agentId } = agent;
+      const reason = input.reason.trim();
+      await requireLeadWhenAgent(db, companyId, input.businessFunctionId, { kind: "agent", id: agentId }, reason);
+      const reached = await deps.codeDelivery.reachForAgent(companyId, input.businessFunctionId, input);
+      const full = `${reached.owner}/${reached.name}`;
+      const outcome = await db.transaction(async (tx) => {
+        const open = await findOpenApproveForEffect(tx, companyId, "choose_repository", "businessFunctionId", input.businessFunctionId);
+        const rule = await actHold(tx, companyId, input.businessFunctionId, "choose_repository");
+        if (!rule) return { kind: "done" as const, delivered: await deps.codeDelivery.deliverWithin(tx, companyId, input.businessFunctionId, reached, { kind: "agent", id: agentId }) };
+        const fn = await findFunction(tx, companyId, input.businessFunctionId);
+        const made = await openWithin(
+          tx,
+          companyId,
+          agentId,
+          {
+            title: `Deliver to ${full}: ${fn?.name ?? "the function"}`,
+            detail: `The lead asks to deliver the work of ${fn?.name ?? "the function"} to ${full}. The server then hires an engineer and adds the Preview and In pull request stages. The reason: ${reason}`,
+            businessFunctionId: input.businessFunctionId,
+            effect: { kind: "choose_repository", businessFunctionId: input.businessFunctionId, ...reached, agentId, reason },
+            rule,
+          },
+          open,
+        );
+        return { kind: "held" as const, made, rule };
+      });
+      if (outcome.kind === "done") {
+        log.info("the lead picked the repository", { companyId, businessFunctionId: input.businessFunctionId, agentId, full, changed: outcome.delivered.changed });
+        return { held: false, request: null, message: outcome.delivered.changed ? `The function delivers to ${full} now. No rule holds the pick.` : `The function delivers to ${full} already. Nothing changed.` };
+      }
+      log.info("a rule held a pick of a repository", { companyId, businessFunctionId: input.businessFunctionId, agentId, ruleId: outcome.rule.id, requestId: outcome.made.id });
+      return { held: true, request: outcome.made, message: heldSentence("The pick of the repository", outcome.rule) };
+    },
+
     /** The yes to a held act, on the deciding transaction. A throw becomes the request's error. */
     async applyHeldWithin(tx: Executor, companyId: string, effect: HeldActEffect, by: Actor): Promise<void> {
       switch (effect.kind) {
@@ -184,6 +227,11 @@ export function createHeldActService(deps: HeldActServiceDeps) {
           if (!(await findFunction(tx, companyId, effect.businessFunctionId))) throw new Error("That business function no longer exists, so testing did not change.");
           await setTestingWithin(tx, companyId, effect.businessFunctionId, effect.tests);
           return;
+        case "choose_repository": {
+          const { kind: _kind, businessFunctionId, agentId: _agentId, reason: _reason, ...reached } = effect;
+          await deps.codeDelivery.deliverWithin(tx, companyId, businessFunctionId, reached, by);
+          return;
+        }
       }
     },
   };

@@ -365,6 +365,17 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     sideEffect: "write",
     call: (a, api) => api("POST", `/api/v1/agents/me/pull-requests/${a.taskId}/close`, {}),
   }),
+  // Part C5: the lead picks the repository. The rules decide whether a person approves first.
+  define({
+    name: "choose_repository",
+    title: "Pick the repository",
+    description:
+      "Pick the GitHub repository your business function delivers its work to. Only the team lead may do this. Give businessFunctionId, owner and name as GitHub shows them, and the reason in one sentence. Leave deliveryKey out when the function has one place that takes a repository. A GitHub App of the organization must reach the repository: the refusal says when none does. The server then hires an engineer and adds the Preview and In pull request stages. A function keeps the first repository it delivers to. The rules decide whether a person approves first. Then the answer says so, and you are woken when the person decides.",
+    input: { businessFunctionId: Id, owner: z.string().min(1).max(100), name: z.string().min(1).max(100), deliveryKey: z.string().min(1).max(64).optional(), reason: z.string().min(1).max(2000) },
+    claims: [],
+    sideEffect: "write",
+    call: (a, api) => api("POST", "/api/v1/agents/me/repository", a),
+  }),
   /*
    * Part 4: a number goes in as a reading, never as a table in a document. The server copies the work product's
    * choices onto the reading, so a number splits by what the team chose.

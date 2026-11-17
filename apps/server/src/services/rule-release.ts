@@ -68,7 +68,8 @@ export function createHoldNow(deps: { heldCalls: { current: HeldCallCheck | null
         return ruleNow(await cancelHold(tx, companyId, task, effect.agentId));
       }
       case "change_testing":
-        return ruleNow(await actHold(tx, companyId, effect.businessFunctionId, "change_testing"));
+      case "choose_repository":
+        return ruleNow(await actHold(tx, companyId, effect.businessFunctionId, effect.kind));
       case "run_tool_call":
         return deps.heldCalls.current ? deps.heldCalls.current.holdNowWithin(tx, companyId, effect.toolActionRequestId) : { kind: "unknown" };
       default:

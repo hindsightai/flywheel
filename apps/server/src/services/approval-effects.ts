@@ -147,6 +147,7 @@ export function createApprovalEffects(deps: ApprovalEffectsDeps) {
             break;
           case "cancel_task":
           case "change_testing":
+          case "choose_repository":
             await deps.heldActs.applyHeldWithin(inner, companyId, effect, by);
             break;
           // The interaction service acts on GitHub before this transaction. It hands the outcome over before it gets here.

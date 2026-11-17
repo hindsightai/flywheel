@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { eq } from "drizzle-orm";
 import { agents, businessFunctions, chatEndpoints, functionDeliveries, pipelineStages, pipelineTransitions, pullRequests, repositories, taskInteractions, tasks, workProducts } from "@hindsight-os/db";
 import { aCodeRepository, git, type CodeRepository } from "../test/code-repository";
-import { asAgent, aWorkProduct, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType } from "../test/fixtures";
+import { asAgent, aWorkProduct, boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../test/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../test/harness";
 import { createCodeDeliveryService } from "./code-delivery";
 
@@ -285,4 +285,57 @@ describe("the flow on the fake harness", () => {
     expect(out.stageId).toBe(stages.get("published"));
     expect((await ctx.db.select().from(tasks).where(eq(tasks.id, waiting.id)))[0]!.status).toBe("done");
   }, 60_000);
+});
+
+/** Part C5: the lead picks the repository, through the person's path. A guardrail the person can remove holds the pick. */
+describe("choose_repository", () => {
+  const CHOOSE_RULE = "Ask me before the lead picks or changes the repository.";
+  const choose = async (agent: { id: string; apiKey: { token: string } }, over: Record<string, unknown> = {}) => {
+    const run = await startRun(ctx, companyId, agent.id, null);
+    return ctx.request("POST", "/api/v1/agents/me/repository", { businessFunctionId: functionId, owner: repository.owner, name: repository.name, reason: "The pages live in this repository.", ...over }, boundAgent(agent.apiKey.token, run.id));
+  };
+  const deliveries = () => ctx.db.select().from(functionDeliveries).where(eq(functionDeliveries.businessFunctionId, functionId));
+  const requestsOf = async () => (await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.companyId, companyId))).filter((row) => (row.payload as { effect?: { kind: string } }).effect?.kind === "choose_repository");
+
+  it("the lead picks the repository at once when no rule holds the pick, and the server finds the delivery and the App", async () => {
+    const res = await choose(lead);
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await res.json()).toMatchObject({ held: false, request: null });
+    expect(await deliveries()).toMatchObject([{ deliveryKey: "repository", kind: "code" }]);
+    expect((await stageRows()).keys).toEqual(["draft", "review", "preview", "in-pull-request", "published"]);
+  });
+
+  it("under the guardrail the pick waits for a person, quotes the rule, and a yes delivers to the repository", async () => {
+    const rule = await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: CHOOSE_RULE, act: "choose_repository" }, person());
+    const res = await choose(lead, { deliveryKey: "site", endpointId: repository.endpointId });
+    expect(res.status, await res.clone().text()).toBe(202);
+    expect(((await res.json()) as { message: string }).message).toContain(`The rule says: ${CHOOSE_RULE}`);
+    expect(await deliveries()).toHaveLength(0);
+    const [request] = await requestsOf();
+    expect(request).toMatchObject({ status: "pending", payload: { ruleId: rule.id, effect: { kind: "choose_repository", businessFunctionId: functionId, deliveryKey: "site", owner: repository.owner, name: repository.name, agentId: lead.id } } });
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${request!.id}/accept`, {})).status).toBe(200);
+    expect(await deliveries()).toMatchObject([{ deliveryKey: "site" }]);
+    const engineers = (await ctx.db.select().from(agents).where(eq(agents.companyId, companyId))).filter((row) => row.role === "engineer");
+    expect(engineers).toMatchObject([{ status: "active", businessFunctionId: functionId }]);
+  });
+
+  it("a removed guardrail releases the pick it held", async () => {
+    const rule = await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: CHOOSE_RULE, act: "choose_repository" }, person());
+    expect((await choose(lead)).status).toBe(202);
+    await ctx.services.rules.drop(companyId, rule.id, person());
+    expect(await deliveries()).toHaveLength(1);
+  });
+
+  it("refuses an agent that is not the lead", async () => {
+    const res = await choose(writer);
+    expect(res.status).toBe(403);
+    expect(await deliveries()).toHaveLength(0);
+  });
+
+  it("says when the App cannot reach the repository, before any rule asks", async () => {
+    ctx.fakeGithub.failReads(404);
+    const res = await choose(lead);
+    expect(res.status).toBe(400);
+    expect(await requestsOf()).toHaveLength(0);
+  });
 });
