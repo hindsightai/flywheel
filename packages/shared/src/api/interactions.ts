@@ -100,10 +100,13 @@ export const RequestEffect = z
      * team's skill, or as a new skill. `agentIds` is the set of agents that get it. Null keeps the set the skill has.
      */
     z.object({ kind: z.literal("write_skill"), teamId: Id, slug: z.string().min(1).max(200), files: z.array(SkillFile).min(1).max(100), agentIds: z.array(Id).max(500).nullable(), reason: z.string().min(1).max(500), agentId: Id }),
-    /** Part C3: a rule with the act `merge_pull_request` held this merge. The yes merges the work product's pull request on GitHub. */
-    z.object({ kind: z.literal("merge_pull_request"), taskId: Id, workProductId: Id, method: z.enum(["merge", "squash", "rebase"]) }),
+    /**
+     * Part C3: a rule with the act `merge_pull_request` held this merge. The yes merges the work product's pull request on
+     * GitHub. `pullNumber` and `headSha` are the pull request and the commit at the hold, so the yes merges only that commit.
+     */
+    z.object({ kind: z.literal("merge_pull_request"), taskId: Id, workProductId: Id, method: z.enum(["merge", "squash", "rebase"]), pullNumber: z.number().int().optional(), headSha: z.string().max(100).optional() }),
     /** Part C3: a rule with the act `close_pull_request` held this close. The yes closes the pull request on GitHub with no merge. */
-    z.object({ kind: z.literal("close_pull_request"), taskId: Id, workProductId: Id }),
+    z.object({ kind: z.literal("close_pull_request"), taskId: Id, workProductId: Id, pullNumber: z.number().int().optional(), headSha: z.string().max(100).optional() }),
   ])
   .meta({ id: "RequestEffect" });
 export type RequestEffect = z.infer<typeof RequestEffect>;

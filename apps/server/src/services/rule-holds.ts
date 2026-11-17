@@ -1,5 +1,5 @@
 import { and, eq, exists, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
-import { deliverableTypes, pipelineStages, taskInteractions, tasks, workProductActivity, workProducts, type Database, type Executor } from "@hindsight-os/db";
+import { deliverableTypes, pipelineStages, pullRequests, taskInteractions, tasks, workProductActivity, workProducts, type Database, type Executor } from "@hindsight-os/db";
 import { heldRequestTitle, SYSTEM_ACTOR, type HoldDecision, type Rule, type RuleSetting, type ToolRiskLevel } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { ConflictError, NotFoundError } from "../errors";
@@ -283,6 +283,51 @@ export async function previewPositionOf(tx: Executor, companyId: string, task: {
       ),
     );
   return (row?.count ?? 0) + 1;
+}
+
+/**
+ * Part C3: where a task's work product sits among the merges, or the closes, of its type and function.
+ *
+ * The count is the other work products of the same type and function whose pull request merged (or closed), or that had
+ * that act held, then this one. It is the count of `previewPositionOf`, applied to the act.
+ */
+export async function pullActPositionOf(tx: Executor, companyId: string, task: { id: string; businessFunctionId: string | null; workProductId: string | null }, act: "merge_pull_request" | "close_pull_request"): Promise<number | null> {
+  if (!task.businessFunctionId || !task.workProductId) return null;
+  const [own] = await tx.select({ typeId: workProducts.typeId }).from(workProducts).where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, task.workProductId))).limit(1);
+  if (!own) return null;
+  const state = act === "merge_pull_request" ? "merged" : "closed";
+  const done = tx
+    .select({ id: pullRequests.id })
+    .from(pullRequests)
+    .where(and(eq(pullRequests.workProductId, workProducts.id), eq(pullRequests.state, state)));
+  const held = tx
+    .select({ id: taskInteractions.id })
+    .from(taskInteractions)
+    .where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.kind, "approve"), sql`${taskInteractions.payload}->'effect'->>'kind' = ${act}`, sql`${taskInteractions.payload}->'effect'->>'workProductId' = ${workProducts.id}::text`));
+  const [row] = await tx
+    .select({ count: sql<number>`count(*)::int` })
+    .from(workProducts)
+    .where(
+      and(
+        eq(workProducts.companyId, companyId),
+        eq(workProducts.businessFunctionId, task.businessFunctionId),
+        eq(workProducts.typeId, own.typeId),
+        ne(workProducts.id, task.workProductId),
+        or(exists(done), exists(held)),
+      ),
+    );
+  return (row?.count ?? 0) + 1;
+}
+
+/**
+ * Part C3: true when this rule holds this merge or close. A rule with no sample holds every one. A sample of one in N
+ * holds the Nth. A sample that cannot place the work product holds it.
+ */
+export async function sampleHoldsPullAct(tx: Executor, companyId: string, rule: repo.RuleRow, task: { id: string; businessFunctionId: string | null; workProductId: string | null }, act: "merge_pull_request" | "close_pull_request"): Promise<boolean> {
+  const sampleOneIn = rule.setting?.sampleOneIn;
+  if (sampleOneIn === undefined) return true;
+  const position = await pullActPositionOf(tx, companyId, task, act);
+  return position === null || position % sampleOneIn === 0;
 }
 
 /**

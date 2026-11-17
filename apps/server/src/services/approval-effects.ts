@@ -3,7 +3,6 @@ import type { Actor, RequestEffect, RequestEffectState } from "@hindsight-os/sha
 import type { Logger } from "../log";
 import type { AgentService } from "./agents";
 import type { PlanService } from "./plans";
-import type { PullRequestService } from "./pull-requests";
 import type { RuleHoldService } from "./rule-holds";
 import type { SkillService } from "./skills";
 import type { TaskService } from "./tasks";
@@ -30,6 +29,11 @@ export interface RequestToSettle {
   /** The act in words, as `Send out the short video`. Null when the request names no act. */
   action: string | null;
   note: string | null;
+  /**
+   * Part C3: where a held merge or close got to. The interaction service acts on GitHub before it takes the request's
+   * lock, so a slow GitHub holds no lock. The decision then records this.
+   */
+  acted?: EffectOutcome;
 }
 
 /** What the interaction service hands a decision to. Late-bound in `app.ts`, because the effect acts through services built after it. */
@@ -48,8 +52,6 @@ export interface ApprovalEffectsDeps {
   plans: Pick<PlanService, "acceptWithin">;
   /** Part C2: `write_skill` writes the skill change a rule held. */
   skills: Pick<SkillService, "applyHeldWriteWithin">;
-  /** Part C3: `merge_pull_request` and `close_pull_request` act on GitHub. GitHub's refusal becomes the request's error. */
-  pullRequests: Pick<PullRequestService, "mergeHeld" | "closeHeld">;
 }
 
 /** The effect as a log line reads it. A held skill change carries its files, and the log keeps only the slug. */
@@ -121,6 +123,7 @@ export function createApprovalEffects(deps: ApprovalEffectsDeps) {
       }
       return refused;
     }
+    if ((effect.kind === "merge_pull_request" || effect.kind === "close_pull_request") && request.acted) return request.acted;
     try {
       await tx.transaction(async (inner) => {
         switch (effect.kind) {
@@ -139,13 +142,10 @@ export function createApprovalEffects(deps: ApprovalEffectsDeps) {
           case "write_skill":
             await deps.skills.applyHeldWriteWithin(inner, companyId, effect);
             break;
-          // The merge reaches GitHub. A failed merge throws GitHub's words, and nothing in the transaction changed.
+          // The interaction service acts on GitHub before this transaction. It hands the outcome over before it gets here.
           case "merge_pull_request":
-            await deps.pullRequests.mergeHeld(companyId, effect);
-            break;
           case "close_pull_request":
-            await deps.pullRequests.closeHeld(companyId, effect);
-            break;
+            throw new Error("A held merge or close is made before the decision, not here.");
           // The tool layer makes a held call outside this transaction, because the call goes upstream. The
           // interaction service hands it over before it gets here.
           case "run_tool_call":

@@ -4,9 +4,9 @@ import { SYSTEM_ACTOR, type AgentPullRequest, type ApprovePayload, type PullRequ
 import { DomainError, ConflictError, ForbiddenError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import { mergeMarks } from "../repos/runs";
-import { listHoldingRules } from "../repos/rules";
+import { listHoldingRules, type RuleRow } from "../repos/rules";
 import type { InteractionService } from "./interactions";
-import { strictestOf } from "./rule-holds";
+import { sampleHoldsPullAct, strictestOf } from "./rule-holds";
 import { findOpenApproveForTaskEffect, toTaskInteraction } from "../repos/interactions";
 import { findTask, type TaskRow } from "../repos/tasks";
 import { findWorkProduct } from "../repos/work-products";
@@ -72,7 +72,7 @@ export interface PullRequestServiceDeps {
   /** Puts a failed push on the task, for an agent that left before it failed. */
   comments?: Pick<TaskService, "addComment" | "addCommentInTx">;
   /** The poll moves a work product on a merge and on a close. */
-  workProducts?: Pick<WorkProductService, "moveByServer" | "sendBackFromPullRequest" | "sitsInServerStage" | "leadsToServerStage">;
+  workProducts?: Pick<WorkProductService, "moveByServer" | "sendBackFromPullRequest" | "sitsInServerStage" | "leadsToServerStage" | "backToPreview">;
   /** Part C3: a rule that holds a merge or a close opens an approval through this. */
   requests?: Pick<InteractionService, "requestApprovalWithin" | "refreshApprovalWithin">;
   instanceDir: string | undefined;
@@ -132,8 +132,15 @@ const say = {
   previewFirst: (rule: string) => `The merge waits for the approval of the preview. The rule says: ${rule} Mark your task done to ask the person. Merge after the approval.`,
   mergeHeld: (rule: string) => `The merge waits for a person. The rule says: ${rule} You are woken when the person decides. Do not block the task for it. Go on with your other work.`,
   closeHeld: (rule: string) => `The close waits for a person. The rule says: ${rule} You are woken when the person decides. Do not block the task for it. Go on with your other work.`,
-  closedNow: "GitHub closed the pull request with no merge. The server moves the work product back at its next read of GitHub. End your run.",
-  mergedNow: "GitHub merged the pull request. The server moves the work product on at its next read of GitHub. End your run.",
+  closedNow: "GitHub closed the pull request with no merge, and the server sent the work product back. End your run.",
+  mergedNow: "GitHub merged the pull request, and the server moved the work product on. End your run.",
+  engineerMerged: "The engineer merged the pull request.",
+  engineerClosed: "The engineer closed the pull request with no merge.",
+  personApprovedMerge: "A person approved; the engineer merged the pull request.",
+  personApprovedClose: "A person approved; the engineer closed the pull request with no merge.",
+  commitAfterApproval: "A commit came after the person approved the preview. Open a new preview.",
+  otherPullMerge: "This work has another pull request now, so the merge did not happen. The engineer asks again.",
+  otherPullClose: "This work has another pull request now, so the close did not happen. The engineer asks again.",
   githubRefused: (act: string, words: string | null) => `GitHub refused the ${act}.${words ? ` GitHub says: ${words}` : ""} The work product stays where it is. Fix what GitHub names, or block the task and ask a person.`,
   checksFailed: (names: string) => `A check failed on the newest commit: ${names}. Read the checks with get_pull_request, then commit a fix and call open_pull_request.`,
 };
@@ -532,11 +539,14 @@ export function createPullRequestService(deps: PullRequestServiceDeps) {
     return row as PullRequestRow & { number: number };
   }
 
-  /** GitHub's refusal of a merge or a close, with GitHub's words. A GitHub that does not answer is not a refusal. */
+  /**
+   * GitHub's refusal of a merge or a close, with GitHub's words. A GitHub that does not answer is not a refusal. A 401, 403 or
+   * 404 means the App cannot reach the pull request, so it gets the App sentence.
+   */
   function refusalFromGithub(err: unknown, act: string): unknown {
     if (!(err instanceof GithubApiError)) return err;
     if (err.status >= 500 || err.retryAfterMs !== null) return unavailable(say.unreachable);
-    if (!err.githubMessage && githubCredentialRejected(err)) return refusal(say.noApp);
+    if (githubCredentialRejected(err)) return refusal(say.noApp);
     return refusal(fromGithub(say.githubRefused(act, err.githubMessage)));
   }
 
@@ -549,48 +559,148 @@ export function createPullRequestService(deps: PullRequestServiceDeps) {
     return passed ? null : rule;
   }
 
-  /**
-   * Merges on GitHub. Branch protection applies there. The poll then reads the merge and moves the work product, as for a
-   * person's merge. While a preview rule is active, the merge names the approved commit, so a later commit cannot merge.
-   */
-  async function mergeOnGithub(companyId: string, task: Pick<TaskRow, "businessFunctionId">, act: HeldMerge): Promise<PullRequestRow> {
-    const waits = await previewWaits(companyId, task, act.workProductId);
-    if (waits) throw new ConflictError(say.previewFirst(waits.text));
-    const row = await openRowOf(companyId, act.workProductId);
-    const repository = await repositoryOf(companyId, row.repositoryId);
+  /** What a merge or a close did. `after` moves the work product, and runs after the request records the decision. */
+  interface PullActOutcome {
+    error: DomainError | null;
+    after: () => Promise<void>;
+  }
+  const nothingAfter = async (): Promise<void> => {};
+
+  /** The live pull request. A failed read is GitHub's refusal of the act. */
+  async function livePullOf(row: PullRequestRow & { number: number }, act: string): Promise<{ live: GithubPullRequest; call: ReturnType<typeof callOf> }> {
+    const repository = await repositoryOf(row.companyId, row.repositoryId);
     const call = callOf(repository, await appOf(repository));
-    const previewRule = strictestOf(await listHoldingRules(db, companyId, task.businessFunctionId, "approve_preview"));
     try {
-      const live = await github.getPullRequest({ ...call, pullNumber: row.number });
-      if (live.merged) throw new ConflictError(say.merged);
-      if (live.state === "closed") throw refusal(say.closedAlready);
-      // GitHub does not merge a draft. With no preview rule, the work can merge from its preview, where it is still a draft.
-      if (live.draft) await github.markReadyForReview({ ...call, pullNumber: row.number });
-      await github.mergePullRequest({ ...call, pullNumber: row.number, method: act.method, ...(previewRule && row.approvedSha ? { sha: row.approvedSha } : {}) });
+      return { live: await github.getPullRequest({ ...call, pullNumber: row.number }), call };
     } catch (err) {
-      log.warn("a merge failed", { companyId, workProductId: act.workProductId, ...(err instanceof GithubApiError ? { status: err.status } : {}) });
-      throw refusalFromGithub(err, "merge");
+      throw refusalFromGithub(err, act);
     }
-    // The next poll reads the merge at once.
-    await write(row.id, { lastPolledAt: null });
-    liveReads.delete(act.workProductId);
-    log.info("the server merged a pull request", { companyId, workProductId: act.workProductId, number: row.number });
-    return row;
   }
 
-  /** Closes on GitHub with no merge. The poll then reads the close and runs the same path as a person's close. */
-  async function closeOnGithub(companyId: string, act: HeldClose): Promise<void> {
-    const row = await openRowOf(companyId, act.workProductId);
-    const repository = await repositoryOf(companyId, row.repositoryId);
+  /**
+   * A refusal of the merge before GitHub is asked: the preview waits, or a commit came after the person approved the preview.
+   * In the second case the work product goes back to Preview, so the preview rule holds the new commit.
+   */
+  async function mergeRefusalOf(companyId: string, task: Pick<TaskRow, "businessFunctionId">, row: PullRequestRow, live: GithubPullRequest): Promise<PullActOutcome | null> {
+    const waits = await previewWaits(companyId, task, row.workProductId);
+    if (waits) return { error: new ConflictError(say.previewFirst(waits.text)), after: nothingAfter };
+    const previewRule = strictestOf(await listHoldingRules(db, companyId, task.businessFunctionId, "approve_preview"));
+    if (previewRule && row.approvedSha && live.headSha !== row.approvedSha) {
+      return {
+        error: new ConflictError(say.commitAfterApproval),
+        after: async () => {
+          if (deps.workProducts) await deps.workProducts.backToPreview(companyId, row.workProductId, say.commitAfterApproval);
+        },
+      };
+    }
+    return null;
+  }
+
+  /** After a merge: the work product moves on at once with these words, and the poll skips the row. */
+  function finishMerge(row: PullRequestRow, headSha: string, resolution: string): () => Promise<void> {
+    return async () => {
+      try {
+        if (deps.workProducts) {
+          const [workProduct] = await db.select().from(workProducts).where(eq(workProducts.id, row.workProductId));
+          if (workProduct && !workProduct.sentOutAt && !workProduct.closedAt) await deps.workProducts.moveByServer(row.companyId, row.workProductId, { resolution, fromAnyStage: true });
+        }
+        await write(row.id, { state: "merged", headSha });
+        await dropClone(row.companyId, row.workProductId);
+      } catch (err) {
+        // The poll reads the merge and tries the move again.
+        await write(row.id, { lastPolledAt: null });
+        log.warn("a merge by the server did not move the work product", { companyId: row.companyId, workProductId: row.workProductId, kind: err instanceof Error ? err.constructor.name : "unknown" });
+      }
+    };
+  }
+
+  /** After a close: the work product goes back at once with these words, and the poll reads the row only for a reopen. */
+  function finishClose(row: PullRequestRow, headSha: string, note: string): () => Promise<void> {
+    return async () => {
+      try {
+        if (deps.workProducts) await deps.workProducts.sendBackFromPullRequest(row.companyId, row.workProductId, note);
+        await write(row.id, { state: "closed", headSha, closedSeenAt: new Date() });
+        await dropClone(row.companyId, row.workProductId);
+      } catch (err) {
+        await write(row.id, { lastPolledAt: null });
+        log.warn("a close by the server did not move the work product", { companyId: row.companyId, workProductId: row.workProductId, kind: err instanceof Error ? err.constructor.name : "unknown" });
+      }
+    };
+  }
+
+  /** The stored pull request the act names. A held act names its pull request, and another one refuses it. */
+  async function rowForAct(companyId: string, act: HeldMerge | HeldClose): Promise<{ row: PullRequestRow & { number: number } } | { error: DomainError }> {
+    const row = await findRow(companyId, act.workProductId);
+    if (!row || row.number === null) return { error: refusal(say.noPullRequest) };
+    if (act.pullNumber !== undefined && row.number !== act.pullNumber) return { error: new ConflictError(act.kind === "merge_pull_request" ? say.otherPullMerge : say.otherPullClose) };
+    return { row: row as PullRequestRow & { number: number } };
+  }
+
+  /**
+   * Merges on GitHub. Branch protection applies there. The merge names the commit of the hold, or the live head, so a later
+   * commit cannot merge. A pull request already merged by hand counts as done.
+   */
+  async function performMerge(companyId: string, task: Pick<TaskRow, "businessFunctionId">, act: HeldMerge, resolution: string): Promise<PullActOutcome> {
+    const found = await rowForAct(companyId, act);
+    if ("error" in found) return { error: found.error, after: nothingAfter };
+    const { row } = found;
+    if (running.has(act.workProductId)) return { error: refusal(say.callAgain), after: nothingAfter };
     try {
-      await github.updatePullRequest({ ...callOf(repository, await appOf(repository)), pullNumber: row.number, state: "closed" });
+      const { live, call } = await livePullOf(row, "merge");
+      if (live.merged) return { error: null, after: finishMerge(row, live.headSha, say.mergedResolution) };
+      if (live.state === "closed") return { error: refusal(say.closedAlready), after: nothingAfter };
+      const refused = await mergeRefusalOf(companyId, task, row, live);
+      if (refused) return refused;
+      // GitHub does not merge a draft. With no preview rule, the work can merge from its preview, where it is still a draft.
+      if (live.draft) await github.markReadyForReview({ ...call, pullNumber: row.number });
+      const sha = act.headSha ?? live.headSha;
+      await github.mergePullRequest({ ...call, pullNumber: row.number, method: act.method, sha });
+      liveReads.delete(act.workProductId);
+      log.info("the server merged a pull request", { companyId, workProductId: act.workProductId, number: row.number });
+      return { error: null, after: finishMerge(row, sha, resolution) };
+    } catch (err) {
+      log.warn("a merge failed", { companyId, workProductId: act.workProductId, ...(err instanceof GithubApiError ? { status: err.status } : {}) });
+      const answer = refusalFromGithub(err, "merge");
+      if (answer instanceof DomainError) return { error: answer, after: nothingAfter };
+      throw answer;
+    }
+  }
+
+  /** Closes on GitHub with no merge. A pull request already closed by hand counts as done. */
+  async function performClose(companyId: string, act: HeldClose, note: string): Promise<PullActOutcome> {
+    const found = await rowForAct(companyId, act);
+    if ("error" in found) return { error: found.error, after: nothingAfter };
+    const { row } = found;
+    if (running.has(act.workProductId)) return { error: refusal(say.callAgain), after: nothingAfter };
+    try {
+      const { live, call } = await livePullOf(row, "close");
+      if (live.merged) return { error: new ConflictError(say.merged), after: nothingAfter };
+      if (live.state === "closed") return { error: null, after: finishClose(row, live.headSha, say.closedNote) };
+      await github.updatePullRequest({ ...call, pullNumber: row.number, state: "closed" });
+      liveReads.delete(act.workProductId);
+      log.info("the server closed a pull request with no merge", { companyId, workProductId: act.workProductId, number: row.number });
+      return { error: null, after: finishClose(row, live.headSha, note) };
     } catch (err) {
       log.warn("a close failed", { companyId, workProductId: act.workProductId, ...(err instanceof GithubApiError ? { status: err.status } : {}) });
-      throw refusalFromGithub(err, "close");
+      const answer = refusalFromGithub(err, "close");
+      if (answer instanceof DomainError) return { error: answer, after: nothingAfter };
+      throw answer;
     }
-    await write(row.id, { lastPolledAt: null });
-    liveReads.delete(act.workProductId);
-    log.info("the server closed a pull request with no merge", { companyId, workProductId: act.workProductId, number: row.number });
+  }
+
+  /** The agent's own act: it runs, the work product moves, and a refusal reaches the agent. */
+  async function actNow(outcome: PullActOutcome): Promise<void> {
+    await outcome.after();
+    if (outcome.error) throw outcome.error;
+  }
+
+  /** True when a rule holds this act: a request already waits, or the rule's sample picks this work product. */
+  async function holds(companyId: string, task: TaskRow, kind: "merge_pull_request" | "close_pull_request"): Promise<RuleRow | null> {
+    const rule = strictestOf(await listHoldingRules(db, companyId, task.businessFunctionId, kind));
+    if (!rule) return null;
+    // A request that waits is read before the sample, because later acts move the count.
+    if (await findOpenApproveForTaskEffect(db, companyId, kind, task.id)) return rule;
+    return (await sampleHoldsPullAct(db, companyId, rule, task, kind)) ? rule : null;
   }
 
   /**
@@ -1005,54 +1115,67 @@ export function createPullRequestService(deps: PullRequestServiceDeps) {
 
     /**
      * Part C3: merge_pull_request. Only the agent that holds the task and can change code merges. With no rule the server
-     * merges at once. An active rule with the act `merge_pull_request` opens an approval, and the yes merges. A second call
-     * while that request waits writes the same request again.
+     * merges at once and moves the work product. An active rule with the act `merge_pull_request` opens an approval that
+     * names the pull request and its head, and the yes merges that commit. A second call writes the current head on the
+     * same request.
      */
     async merge(agent: { companyId: string; agentId: string; taskId: string | null; runId?: string | null }, taskId: string, input: PullRequestMerge): Promise<PullRequestActResult> {
       const { companyId } = agent;
       const task = await ownTaskOf(agent, taskId, say.notAssignedToMerge);
-      const act: HeldMerge = { kind: "merge_pull_request", taskId: task.id, workProductId: task.workProductId, method: input.method };
       const waits = await previewWaits(companyId, task, task.workProductId);
       if (waits) throw new ConflictError(say.previewFirst(waits.text));
-      await openRowOf(companyId, task.workProductId);
-      const rule = strictestOf(await listHoldingRules(db, companyId, task.businessFunctionId, "merge_pull_request"));
+      const row = await openRowOf(companyId, task.workProductId);
+      const { live } = await livePullOf(row, "merge");
+      const refused = await mergeRefusalOf(companyId, task, row, live);
+      if (refused) await actNow(refused);
+      const act: HeldMerge = { kind: "merge_pull_request", taskId: task.id, workProductId: task.workProductId, method: input.method, pullNumber: row.number, headSha: live.headSha };
+      const rule = await holds(companyId, task, "merge_pull_request");
       if (!rule) {
-        await mergeOnGithub(companyId, task, act);
+        await actNow(await performMerge(companyId, task, act, say.engineerMerged));
         return { held: false, pullRequest: summaryOf(task.workProductId, await findRow(companyId, task.workProductId), null), request: null, message: say.mergedNow };
       }
-      const request = await holdAct(agent, task, act, rule, "Merge the pull request", "The engineer asks to merge the pull request of this work.");
+      const detail = `The engineer asks to merge pull request #${row.number} at commit ${live.headSha.slice(0, 7)}, with the method ${input.method}.`;
+      const request = await holdAct(agent, task, act, rule, "Merge the pull request", detail);
       return { held: true, pullRequest: summaryOf(task.workProductId, await findRow(companyId, task.workProductId), null), request, message: say.mergeHeld(rule.text) };
     },
 
     /**
      * Part C3: close_pull_request. The agent that holds the task closes its pull request with no merge. With no rule the
-     * server closes at once. An active rule with the act `close_pull_request` opens an approval, and the yes closes. The
-     * poll then sends the work product back, as for a person's close.
+     * server closes at once and sends the work product back. An active rule with the act `close_pull_request` opens an
+     * approval, and the yes closes.
      */
     async close(agent: { companyId: string; agentId: string; taskId: string | null; runId?: string | null }, taskId: string): Promise<PullRequestActResult> {
       const { companyId } = agent;
       const task = await ownTaskOf(agent, taskId, say.notAssignedToMerge);
-      const act: HeldClose = { kind: "close_pull_request", taskId: task.id, workProductId: task.workProductId };
-      await openRowOf(companyId, task.workProductId);
-      const rule = strictestOf(await listHoldingRules(db, companyId, task.businessFunctionId, "close_pull_request"));
+      const row = await openRowOf(companyId, task.workProductId);
+      const { live } = await livePullOf(row, "close");
+      const act: HeldClose = { kind: "close_pull_request", taskId: task.id, workProductId: task.workProductId, pullNumber: row.number, headSha: live.headSha };
+      const rule = await holds(companyId, task, "close_pull_request");
       if (!rule) {
-        await closeOnGithub(companyId, act);
+        await actNow(await performClose(companyId, act, say.engineerClosed));
         return { held: false, pullRequest: summaryOf(task.workProductId, await findRow(companyId, task.workProductId), null), request: null, message: say.closedNow };
       }
-      const request = await holdAct(agent, task, act, rule, "Close the pull request with no merge", "The engineer asks to close the pull request of this work with no merge.");
+      const detail = `The engineer asks to close pull request #${row.number} at commit ${live.headSha.slice(0, 7)} with no merge.`;
+      const request = await holdAct(agent, task, act, rule, "Close the pull request with no merge", detail);
       return { held: true, pullRequest: summaryOf(task.workProductId, await findRow(companyId, task.workProductId), null), request, message: say.closeHeld(rule.text) };
     },
 
-    /** Part C3: the yes to a held close closes. A refusal throws GitHub's words, and the request keeps them as its error. */
-    async closeHeld(companyId: string, act: HeldClose): Promise<void> {
-      await closeOnGithub(companyId, act);
-    },
-
-    /** Part C3: the yes to a held merge merges. A refusal throws GitHub's words, and the request keeps them as its error. */
-    async mergeHeld(companyId: string, act: HeldMerge): Promise<void> {
-      const task = await findTask(db, companyId, act.taskId);
-      if (!task) throw new NotFoundError("Task not found", { taskId: act.taskId });
-      await mergeOnGithub(companyId, task, act);
+    /**
+     * Part C3: a person said yes to a held merge or close. This acts on GitHub, outside the request's lock. It answers where
+     * the act got to, and `after` moves the work product once the request records the decision.
+     */
+    async actHeld(companyId: string, act: HeldMerge | HeldClose): Promise<{ effectState: "done" | "failed"; effectError: string | null; after: () => Promise<void> }> {
+      let outcome: PullActOutcome;
+      try {
+        if (act.kind === "close_pull_request") outcome = await performClose(companyId, act, say.personApprovedClose);
+        else {
+          const task = await findTask(db, companyId, act.taskId);
+          outcome = task ? await performMerge(companyId, task, act, say.personApprovedMerge) : { error: new NotFoundError("Task not found", { taskId: act.taskId }), after: nothingAfter };
+        }
+      } catch (err) {
+        return { effectState: "failed", effectError: err instanceof Error && err.message ? err.message : say.unreachable, after: nothingAfter };
+      }
+      return { effectState: outcome.error ? "failed" : "done", effectError: outcome.error?.message ?? null, after: outcome.after };
     },
 
     /**

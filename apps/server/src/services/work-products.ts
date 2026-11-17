@@ -781,6 +781,23 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       });
     },
 
+    /**
+     * Part C3: a commit came after the person approved the preview. A work product in the stage the merge leaves goes back to
+     * the stage before it, so the preview rule holds the new commit. Null when the work product is elsewhere.
+     */
+    async backToPreview(companyId: string, workProductId: string, note: string): Promise<WorkProductOutcome | null> {
+      return deps.db.transaction(async (tx) => {
+        const workProduct = await repo.findWorkProduct(tx, companyId, workProductId, { lock: true });
+        if (!workProduct || isOut(workProduct) || !workProduct.stageId) return null;
+        const graph = await graphOf(tx, await typeOf(tx, companyId, workProduct.typeId));
+        if (!graph) return null;
+        const gate = graph.stages.findIndex((stage) => stage.advancedByServer);
+        const preview = graph.stages[gate - 1];
+        if (gate < 1 || !preview || graph.stages[gate]!.id !== workProduct.stageId) return null;
+        return service.moveWithin(tx, { companyId, workProductId, toStageId: preview.id, by: SYSTEM_ACTOR, note });
+      });
+    },
+
     /** True when the server moves this work product out of the stage it sits in now. */
     async sitsInServerStage(tx: Executor, companyId: string, workProductId: string): Promise<boolean> {
       const workProduct = await repo.findWorkProduct(tx, companyId, workProductId);

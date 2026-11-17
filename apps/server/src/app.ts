@@ -434,7 +434,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const heldCallsRef: HeldCallSeam = { decide: notBuiltYet };
   // The pull request service is built after this one. An approval on a preview reads GitHub through it.
   const previewHeadRef = { liveHeadOf: notBuiltYet as PullRequestService["liveHeadOf"] };
-  const interactions = createInteractionService({ db: deps.db, log: deps.log, wakes, tasks, governance, setup: setupSeam, effects: requestEffectsRef, toolCalls: heldCallsRef, memory, previewHead: previewHeadRef });
+  const pullActsRef = { actHeld: notBuiltYet as PullRequestService["actHeld"] };
+  const interactions = createInteractionService({ db: deps.db, log: deps.log, wakes, tasks, governance, setup: setupSeam, effects: requestEffectsRef, toolCalls: heldCallsRef, memory, previewHead: previewHeadRef, pullActs: pullActsRef });
   // The bank's reflect mission follows the organization's mission document.
   const documents = createDocumentService({ db: deps.db, log: deps.log, memory });
   // Part 3: the requests an install makes of the person, and the start of a function when the last is answered.
@@ -615,6 +616,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const pullRequests = createPullRequestService({ db: deps.db, log: deps.log, github, secrets, environments, wakes, comments: tasks, workProducts, requests: interactions, instanceDir: config.instanceDir, ...(deps.repositoryUrl ? { repositoryUrl: deps.repositoryUrl } : {}) });
   pullRequestsRef.closeForFunctions = pullRequests.closeForFunctions;
   previewHeadRef.liveHeadOf = pullRequests.liveHeadOf;
+  pullActsRef.actHeld = pullRequests.actHeld;
   // A person picks a repository for a delivery. The server hires the engineer and adds the stages.
   const codeDelivery = createCodeDeliveryService({ db: deps.db, log: deps.log, github, secrets, agents, pipelines, skills: engineerSkillRef });
   // Part 1: ways to do better, and the lead's suggest_connection.
@@ -682,7 +684,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     memory,
     ...(deps.skillCatalog ? { catalog: deps.skillCatalog } : {}),
   });
-  const approvalEffects = createApprovalEffects({ log: deps.log, ruleHolds, tasks, agents, plans, skills: skillsService, pullRequests });
+  const approvalEffects = createApprovalEffects({ log: deps.log, ruleHolds, tasks, agents, plans, skills: skillsService });
   requestEffectsRef.settleRequestWithin = approvalEffects.settleRequestWithin;
   engineerSkillRef.installForAgentsWithin = skillsService.installForAgentsWithin;
   /**

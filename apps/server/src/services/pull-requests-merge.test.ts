@@ -14,6 +14,7 @@ import { branchOf } from "./code-workspaces";
 const MINUTE = 60_000;
 const PREVIEW = "https://site-abc.example.test";
 const HEAD = "a".repeat(40);
+const NEWER = "b".repeat(40);
 const PREVIEW_RULE = "Ask me to approve the preview of a pull request before it can be merged.";
 const MERGE_RULE = "Ask me before a pull request is merged.";
 const CLOSE_RULE = "Ask me before an agent closes a pull request with no merge.";
@@ -62,7 +63,8 @@ afterAll(async () => {
 
 const base = () => `/api/v1/companies/${companyId}`;
 const person = () => ({ kind: "user" as const, id: ctx.operator.id });
-const rule = (text: string, act: "approve_preview" | "merge_pull_request" | "close_pull_request") => ctx.services.rules.create(companyId, { businessFunctionId: functionId, text, act, setting: null }, person());
+const rule = (text: string, act: "approve_preview" | "merge_pull_request" | "close_pull_request", setting: { sampleOneIn: number } | null = null) => ctx.services.rules.create(companyId, { businessFunctionId: functionId, text, act, setting }, person());
+const taskRow = async (id: string) => (await ctx.db.select().from(tasks).where(eq(tasks.id, id)))[0]!;
 const openTaskOf = async (workProductId: string, stageKey: string) => {
   const rows = await ctx.db.select().from(tasks).where(eq(tasks.workProductId, workProductId));
   return rows.find((row) => row.workProductStageId === stages.get(stageKey) && row.status !== "done" && row.status !== "cancelled")!;
@@ -95,6 +97,24 @@ const inPullRequest = async () => {
   return { ...made, serverTask };
 };
 
+/** A work product a person approved on its preview, under an active preview rule. The approval names HEAD. */
+const approvedInPullRequest = async () => {
+  await rule(PREVIEW_RULE, "approve_preview");
+  const made = await inPreview();
+  expect((await ctx.request("PATCH", `${base()}/tasks/${made.previewTask.id}`, { status: "done" }, asAgent(engineer.apiKey.token))).status).toBe(409);
+  const [request] = await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.taskId, made.previewTask.id));
+  expect((await ctx.request("POST", `${base()}/interactions/${request!.id}/accept`, { previewCommit: HEAD })).status).toBe(200);
+  const serverTask = await openTaskOf(made.workProductId, "in-pull-request");
+  made.pull.draft = false;
+  return { ...made, serverTask };
+};
+
+/** A commit that came after: on GitHub and on the stored row. */
+const commitAfter = async (workProductId: string, pull: FakePull) => {
+  pull.headSha = NEWER;
+  await ctx.db.update(pullRequests).set({ headSha: NEWER, lastPushedSha: NEWER }).where(eq(pullRequests.workProductId, workProductId));
+};
+
 /** The engineer, on a run on this task. */
 const engineerOn = async (taskId: string, agent = engineer) => boundAgent(agent.apiKey.token, (await startRun(ctx, companyId, agent.id, taskId)).id);
 const merge = async (taskId: string, body: Record<string, unknown> = {}, agent = engineer) => ctx.request("POST", `/api/v1/agents/me/pull-requests/${taskId}/merge`, body, await engineerOn(taskId, agent));
@@ -108,11 +128,124 @@ describe("merge_pull_request", () => {
     const res = await merge(serverTask.id, { method: "squash" });
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ held: false, request: null });
-    expect(ctx.fakeGithub.merges).toEqual([{ pullNumber: pull.number, method: "squash", sha: undefined }]);
-    await poll();
+    expect(ctx.fakeGithub.merges).toEqual([{ pullNumber: pull.number, method: "squash", sha: HEAD }]);
+    // The server moves the work product at once. The poll has nothing left to do.
     expect(await workProductRow(workProductId)).toMatchObject({ stageId: stages.get("published") });
     expect((await workProductRow(workProductId)).sentOutAt).not.toBeNull();
     expect((await rowOf(workProductId)).state).toBe("merged");
+    expect((await taskRow(serverTask.id)).resolution).toBe("The engineer merged the pull request.");
+  });
+
+  it("held and accepted, moves the work product at once and says that a person approved", async () => {
+    await rule(MERGE_RULE, "merge_pull_request");
+    const { workProductId, serverTask } = await inPullRequest();
+    await merge(serverTask.id);
+    const [request] = await requestsOf(serverTask.id);
+    expect((await accept(request!.id)).status).toBe(200);
+    expect((await requestsOf(serverTask.id))[0]!.result).toMatchObject({ effectState: "done" });
+    expect(await workProductRow(workProductId)).toMatchObject({ stageId: stages.get("published") });
+    expect((await rowOf(workProductId)).state).toBe("merged");
+    expect((await taskRow(serverTask.id)).resolution).toBe("A person approved; the engineer merged the pull request.");
+  });
+
+  it("held, the request names the pull request, the commit and the method, and a new commit updates the same request", async () => {
+    await rule(MERGE_RULE, "merge_pull_request");
+    const { workProductId, serverTask, pull } = await inPullRequest();
+    await merge(serverTask.id, { method: "rebase" });
+    let [request] = await requestsOf(serverTask.id);
+    expect(request!.payload).toMatchObject({ effect: { pullNumber: pull.number, headSha: HEAD, method: "rebase" } });
+    expect((request!.payload as { detail: string }).detail).toContain("rebase");
+    expect((request!.payload as { detail: string }).detail).toContain(HEAD.slice(0, 7));
+    await commitAfter(workProductId, pull);
+    await merge(serverTask.id, { method: "rebase" });
+    const all = await requestsOf(serverTask.id);
+    expect(all).toHaveLength(1);
+    [request] = all;
+    expect(request!.payload).toMatchObject({ effect: { headSha: NEWER } });
+    expect((request!.payload as { detail: string }).detail).toContain(NEWER.slice(0, 7));
+  });
+
+  it("held, a commit after the hold makes GitHub refuse the merge, because the merge names the held commit", async () => {
+    await rule(MERGE_RULE, "merge_pull_request");
+    const { workProductId, serverTask, pull } = await inPullRequest();
+    await merge(serverTask.id);
+    await commitAfter(workProductId, pull);
+    const [request] = await requestsOf(serverTask.id);
+    expect((await accept(request!.id)).status).toBe(200);
+    expect(ctx.fakeGithub.merges.at(-1)).toMatchObject({ sha: HEAD });
+    expect(pull.merged).toBe(false);
+    expect((await requestsOf(serverTask.id))[0]!.result).toMatchObject({ effectState: "failed" });
+    expect((await workProductRow(workProductId)).stageId).toBe(stages.get("in-pull-request"));
+  });
+
+  it("held, an accept refuses when the work product has another pull request now", async () => {
+    await rule(MERGE_RULE, "merge_pull_request");
+    const { workProductId, serverTask, pull } = await inPullRequest();
+    await merge(serverTask.id);
+    await ctx.db.update(pullRequests).set({ number: pull.number + 40 }).where(eq(pullRequests.workProductId, workProductId));
+    const [request] = await requestsOf(serverTask.id);
+    expect((await accept(request!.id)).status).toBe(200);
+    expect(ctx.fakeGithub.merges).toEqual([]);
+    expect((await requestsOf(serverTask.id))[0]!.result).toMatchObject({ effectState: "failed", effectError: "This work has another pull request now, so the merge did not happen. The engineer asks again." });
+  });
+
+  it("refuses with 409 when a commit came after the preview approval, and moves the work product back to Preview", async () => {
+    const { workProductId, serverTask, pull } = await approvedInPullRequest();
+    await commitAfter(workProductId, pull);
+    const res = await merge(serverTask.id);
+    expect(res.status).toBe(409);
+    expect(await errorOf(res)).toBe("A commit came after the person approved the preview. Open a new preview.");
+    expect(ctx.fakeGithub.merges).toEqual([]);
+    expect((await workProductRow(workProductId)).stageId).toBe(stages.get("preview"));
+  });
+
+  it("after the preview approval, merges the approved commit", async () => {
+    const { workProductId, serverTask } = await approvedInPullRequest();
+    expect((await merge(serverTask.id)).status).toBe(200);
+    expect(ctx.fakeGithub.merges.at(-1)).toMatchObject({ sha: HEAD });
+    expect((await workProductRow(workProductId)).stageId).toBe(stages.get("published"));
+  });
+
+  it("with a sample of one in 2, merges the first work product at once and holds the second", async () => {
+    await rule(MERGE_RULE, "merge_pull_request", { sampleOneIn: 2 });
+    const first = await inPullRequest();
+    expect((await merge(first.serverTask.id)).status).toBe(200);
+    expect(first.pull.merged).toBe(true);
+    const second = await inPullRequest();
+    expect((await merge(second.serverTask.id)).status).toBe(202);
+    expect(second.pull.merged).toBe(false);
+  });
+
+  it("held, a merge by hand on GitHub withdraws the request at the next poll", async () => {
+    await rule(MERGE_RULE, "merge_pull_request");
+    const { serverTask, pull } = await inPullRequest();
+    await merge(serverTask.id);
+    pull.merged = true;
+    pull.state = "closed";
+    await poll();
+    expect((await requestsOf(serverTask.id))[0]!.status).not.toBe("pending");
+  });
+
+  it("held, an accept after a merge by hand counts as done", async () => {
+    await rule(MERGE_RULE, "merge_pull_request");
+    const { workProductId, serverTask, pull } = await inPullRequest();
+    await merge(serverTask.id);
+    pull.merged = true;
+    pull.state = "closed";
+    const [request] = await requestsOf(serverTask.id);
+    expect((await accept(request!.id)).status).toBe(200);
+    expect((await requestsOf(serverTask.id))[0]!.result).toMatchObject({ effectState: "done" });
+    expect((await workProductRow(workProductId)).stageId).toBe(stages.get("published"));
+  });
+
+  it("gives the App sentence for a 404 from GitHub", async () => {
+    const { serverTask } = await inPullRequest();
+    ctx.fakeGithub.failMerges({ status: 404, message: "Not Found" });
+    const res = await merge(serverTask.id);
+    expect(res.status).toBe(422);
+    const message = await errorOf(res);
+    expect(message).not.toContain("Not Found");
+    expect(message).toContain("GitHub App");
   });
 
   it("with the guardrail opens an approval with the rule id, merges nothing, and merges when a person accepts", async () => {
@@ -192,9 +325,30 @@ describe("close_pull_request", () => {
     const res = await close(serverTask.id);
     expect(res.status).toBe(200);
     expect(pull).toMatchObject({ state: "closed", merged: false });
-    await poll();
+    // The server sends the work product back at once, with words that name the engineer.
     expect((await workProductRow(workProductId)).stageId).toBe(stages.get("draft"));
     expect((await rowOf(workProductId)).state).toBe("closed");
+    expect((await openTaskOf(workProductId, "draft")).description).toContain("The engineer closed the pull request with no merge.");
+  });
+
+  it("held and accepted, says that a person approved the close", async () => {
+    await rule(CLOSE_RULE, "close_pull_request");
+    const { workProductId, serverTask, pull } = await inPullRequest();
+    await close(serverTask.id);
+    const [request] = await requestsOf(serverTask.id);
+    expect(request!.payload).toMatchObject({ effect: { pullNumber: pull.number, headSha: HEAD } });
+    expect((await accept(request!.id)).status).toBe(200);
+    expect((await workProductRow(workProductId)).stageId).toBe(stages.get("draft"));
+    expect((await openTaskOf(workProductId, "draft")).description).toContain("A person approved; the engineer closed the pull request with no merge.");
+  });
+
+  it("with a sample of one in 2, closes the first at once and holds the second", async () => {
+    await rule(CLOSE_RULE, "close_pull_request", { sampleOneIn: 2 });
+    const first = await inPullRequest();
+    expect((await close(first.serverTask.id)).status).toBe(200);
+    const second = await inPullRequest();
+    expect((await close(second.serverTask.id)).status).toBe(202);
+    expect(second.pull.state).toBe("open");
   });
 
   it("with the guardrail waits for a person, and closes when the person accepts", async () => {

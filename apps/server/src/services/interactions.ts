@@ -43,6 +43,11 @@ export interface InteractionServiceDeps {
   tasks: Pick<TaskService, "createWithin" | "doneWithin" | "cancelWithin" | "unblockStatus" | "reworkWithin" | "reworkerOf" | "sendBackWithin" | "approvalRefusalWithin" | "reviewRefusalWithin" | "recordPreviewApprovalWithin">;
   /** Reads GitHub for a pull request's live head. The pull request service is built later, so `app.ts` binds this. */
   previewHead?: { liveHeadOf(companyId: string, workProductId: string): Promise<{ headSha: string; open: boolean }> } | undefined;
+  /**
+   * Part C3: a held merge or close acts on GitHub before the decision takes the request's lock, as a held tool call does.
+   * `after` moves the work product once the decision is written.
+   */
+  pullActs?: { actHeld(companyId: string, act: Extract<NonNullable<ApprovePayload["effect"]>, { kind: "merge_pull_request" | "close_pull_request" }>): Promise<{ effectState: "done" | "failed"; effectError: string | null; after: () => Promise<void> }> } | undefined;
   governance: GovernanceBlockers;
   /**
    * Part 3: an answer to a setup request closes its task and may start the function. The setup service is built
@@ -465,6 +470,13 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       if (!after) throw new NotFoundError("Interaction not found", { interactionId: id });
       return repo.toTaskInteraction(after);
     }
+    // A held merge or close acts on GitHub first, with no lock held. The decision below records where it got to.
+    let acted: Awaited<ReturnType<NonNullable<InteractionServiceDeps["pullActs"]>["actHeld"]>> | null = null;
+    if (next === "approved" && (held?.kind === "merge_pull_request" || held?.kind === "close_pull_request")) {
+      if (found.status !== "pending") throw new ConflictError(`This was already ${found.status}`, { status: found.status });
+      if (!deps.pullActs) throw new ConflictError("A merge or a close cannot be approved on this server.", { code: "no_pull_requests" });
+      acted = await deps.pullActs.actHeld(companyId, held);
+    }
     let after: { row: repo.InteractionRow; round: number; sentOut: boolean; skillWritten: boolean } | null = null;
     const decided = await db.transaction(async (tx) => {
       const row = await repo.lockInteraction(tx, companyId, id);
@@ -487,7 +499,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         const refusal = await deps.tasks.reviewRefusalWithin(tx, companyId, payload.effect.taskId);
         if (refusal) throw new ConflictError("This work needs the approval on its preview, or a merge. A review cannot close it.", { code: "review_not_here", interactionId: id });
       }
-      const settled = await deps.effects.settleRequestWithin(tx, companyId, { id, effect: payload.effect ?? null, ruleId: payload.ruleId ?? null, action: actionOf(payload), note: note || null }, next, by);
+      const settled = await deps.effects.settleRequestWithin(tx, companyId, { id, effect: payload.effect ?? null, ruleId: payload.ruleId ?? null, action: actionOf(payload), note: note || null, ...(acted ? { acted: { effectState: acted.effectState, effectError: acted.effectError } } : {}) }, next, by);
       if (next === "approved" && settled.effectState === "done" && payload.effect?.kind === "send_out" && payload.previewCommit) await deps.tasks.recordPreviewApprovalWithin(tx, companyId, payload.effect.taskId, payload.previewCommit);
       const status = next === "approved" ? "accepted" : next === "rejected" ? "rejected" : "change_requested";
       const result = { ...(note ? { note } : {}), effectState: settled.effectState, effectError: settled.effectError };
@@ -557,8 +569,16 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         });
       }
       return repo.toTaskInteraction(updated);
+    }).catch(async (err: unknown) => {
+      // GitHub already did the act, so the work product moves even when the decision failed to write.
+      const done = acted;
+      acted = null;
+      if (done) await done.after().catch(() => undefined);
+      throw err;
     });
     if (decided) deps.log.info("an approve request was decided", { companyId, interactionId: id, next });
+    // The work product moves after the decision is written, because the move closes the task that holds the request.
+    if (acted) await acted.after().catch((err: unknown) => deps.log.warn("a held merge or close did not move its work product", { companyId, interactionId: id, kind: err instanceof Error ? err.constructor.name : "unknown" }));
     const outcome = after as { row: repo.InteractionRow; round: number; sentOut: boolean; skillWritten: boolean } | null;
     if (decided && outcome && deps.memory) {
       const { row, round } = outcome;
