@@ -19,8 +19,8 @@ const HIRE_TEXT = "Ask me before any agent hires.";
 /** The approvals with no change that earn the offer. The server sets it in `CLEAN_APPROVALS_BEFORE_AN_OFFER`. */
 const CLEAN_BEFORE_THE_OFFER = 5;
 
-/** The fake run sleeps, so a tool call finds a run that is still running. It is far short of the watchdog's limit. */
-const SLEEP_MS = 120_000;
+/** The fake run sleeps, so a tool call finds a run that is still running. It stays under the watchdog's limit of 5 minutes. */
+const SLEEP_MS = 240_000;
 
 /** With `HOS_E2E_SHOTS` set to a folder, each screen of the flow is saved there at 1280 and 390 pixels wide. */
 async function shot(page: Page, what: string) {
@@ -128,7 +128,11 @@ test.describe.serial("trust grows: a person approves the same act until the rule
   });
 
   test.afterAll(async ({ request }) => {
-    if (runId) expect.soft([200, 409, 404]).toContain((await request.post(`${apiUrl}/api/v1/companies/${companyId}/runs/${runId}/cancel`)).status());
+    if (runId) {
+      expect.soft([200, 409, 404]).toContain((await request.post(`${apiUrl}/api/v1/companies/${companyId}/runs/${runId}/cancel`)).status());
+      // A cancel ends the run a moment later. The organization cannot be deleted while a run is live.
+      await expect.poll(async () => (await json<{ items: { run: { id: string } }[] }>(request.get(`${apiUrl}/api/v1/companies/${companyId}/runs/live`))).items.some((r) => r.run.id === runId), { timeout: 30_000 }).toBe(false);
+    }
     expect.soft([204, 404]).toContain((await request.delete(`${apiUrl}/api/v1/companies/${companyId}?deleteBank=true`)).status());
   });
 

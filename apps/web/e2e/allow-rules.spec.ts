@@ -15,8 +15,8 @@ const company = { name, slug: slugify(name) };
 const team = { name: "Sandbox team", slug: `sandbox-${stamp}` };
 const HOLD_TEXT = "Ask me before you delete or overwrite anything outside Hindsight OS.";
 
-/** The fake run sleeps, so a tool call finds a run that is still running. It is far short of the watchdog's limit. */
-const SLEEP_MS = 120_000;
+/** The fake run sleeps, so a tool call finds a run that is still running. It stays under the watchdog's limit of 5 minutes. */
+const SLEEP_MS = 240_000;
 
 /** With `HOS_E2E_SHOTS` set to a folder, each screen of the flow is saved there at 1280 and 390 pixels wide. */
 async function shot(page: Page, what: string) {
@@ -106,7 +106,11 @@ test.describe.serial("allow rules: a person lets a team use a tool without askin
   });
 
   test.afterAll(async ({ request }) => {
-    if (runId) expect.soft([200, 409, 404]).toContain((await request.post(`${apiUrl}/api/v1/companies/${companyId}/runs/${runId}/cancel`)).status());
+    if (runId) {
+      expect.soft([200, 409, 404]).toContain((await request.post(`${apiUrl}/api/v1/companies/${companyId}/runs/${runId}/cancel`)).status());
+      // A cancel ends the run a moment later. The organization cannot be deleted while a run is live.
+      await expect.poll(async () => (await json<{ items: { run: { id: string } }[] }>(request.get(`${apiUrl}/api/v1/companies/${companyId}/runs/live`))).items.some((r) => r.run.id === runId), { timeout: 30_000 }).toBe(false);
+    }
     expect.soft([204, 404]).toContain((await request.delete(`${apiUrl}/api/v1/companies/${companyId}?deleteBank=true`)).status());
   });
 
