@@ -1,0 +1,48 @@
+import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
+import { HeldActResult, TaskCancelByAgent } from "@hindsight-os/shared";
+import { requireAgentPrincipal, requireRun, type PrincipalResolver } from "../auth/current-actor";
+import type { AppEnv } from "../env";
+import type { HeldActService } from "../services/held-acts";
+import type { TrustService } from "../services/trust";
+import { errorResponse } from "./responses";
+
+export interface HeldActRouteDeps {
+  heldActs: HeldActService;
+  principal: PrincipalResolver;
+  trust: Pick<TrustService, "assertInsideBoundary">;
+}
+
+const json = <T extends z.ZodType>(description: string, schema: T) => ({ description, content: { "application/json": { schema } } });
+const body = <T extends z.ZodType>(schema: T) => ({ body: { required: true, content: { "application/json": { schema } } } });
+
+/** Part C5: acts an agent asks for. A rule of the act decides whether a person approves first. */
+const r = {
+  cancel: createRoute({
+    method: "post",
+    path: "/api/v1/agents/me/tasks/{id}/cancel",
+    tags: ["Agent (tasks)"],
+    summary: "cancel_task: an agent cancels a task it created, or the lead cancels a task of its function. A rule with the act cancel_task holds the lead's cancel for a person",
+    request: { params: z.object({ id: z.uuid() }), ...body(TaskCancelByAgent) },
+    responses: {
+      200: json("The task is cancelled", HeldActResult),
+      202: json("A rule holds the cancel. The request waits for a person", HeldActResult),
+      400: errorResponse("No reason"),
+      401: errorResponse("No agent key or no run"),
+      403: errorResponse("Not the lead of the task's function, or outside the agent's boundary"),
+      404: errorResponse("Task not found"),
+      409: errorResponse("The task is closed, or it waits on the person"),
+    },
+  }),
+};
+
+export function heldActRoutes(deps: HeldActRouteDeps) {
+  const app = new OpenAPIHono<AppEnv>();
+  app.openapi(r.cancel, async (c) => {
+    const p = requireRun(await requireAgentPrincipal(deps.principal, c));
+    const { id } = c.req.valid("param");
+    await deps.trust.assertInsideBoundary(p, { taskId: id });
+    const result = await deps.heldActs.cancelTask({ companyId: p.companyId, agentId: p.agentId, runId: p.runId }, id, c.req.valid("json"));
+    return result.held ? c.json(result, 202) : c.json(result, 200);
+  });
+  return app;
+}

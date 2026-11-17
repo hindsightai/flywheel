@@ -51,6 +51,8 @@ function actOf(payload: ApprovePayload): string {
       return "the acceptance of the plan";
     case "write_skill":
       return "the skill change";
+    case "cancel_task":
+      return "the cancel";
     default:
       return "the approval";
   }

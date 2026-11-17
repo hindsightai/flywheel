@@ -2635,6 +2635,10 @@
         "done": "{agent} reassigned {task}",
         "tried": "{agent} tried to reassign {task}"
       },
+      "cancelTask": {
+        "done": "{agent} cancelled {task}, or asked you to approve the cancel",
+        "tried": "{agent} tried to cancel {task}"
+      },
       "hireAgent": {
         "done": "{agent} asked to hire an agent",
         "tried": "{agent} tried to ask to hire an agent"

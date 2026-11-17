@@ -20,6 +20,7 @@ const COMPANY: Record<string, string> = {
   get_project: "Read a project",
   create_task: "Created a task",
   update_task: "Updated a task",
+  cancel_task: "Cancelled a task, or asked to",
   create_work_product: "Created a work product",
   move_work_product: "Moved a work product to a stage",
   list_work_products: "Listed the work products",

@@ -79,4 +79,5 @@ export const STANDARD_GUARDRAILS: readonly StandardGuardrail[] = [
   { key: "merge-pull-request", text: "Ask me before a pull request is merged.", act: "merge_pull_request" },
   { key: "close-pull-request", text: "Ask me before an agent closes a pull request with no merge.", act: "close_pull_request" },
   { key: "accept-plan", text: "Ask me before the team's plan is accepted.", act: "accept_plan" },
+  { key: "cancel-task", text: "Ask me before an agent cancels a task it did not create.", act: "cancel_task" },
 ] as const;

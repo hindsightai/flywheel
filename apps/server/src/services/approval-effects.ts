@@ -2,6 +2,7 @@ import type { Tx } from "@hindsight-os/db";
 import type { Actor, RequestEffect, RequestEffectState } from "@hindsight-os/shared";
 import type { Logger } from "../log";
 import type { AgentService } from "./agents";
+import type { HeldActService } from "./held-acts";
 import type { PlanService } from "./plans";
 import type { RuleHoldService } from "./rule-holds";
 import type { SkillService } from "./skills";
@@ -52,6 +53,8 @@ export interface ApprovalEffectsDeps {
   plans: Pick<PlanService, "acceptWithin">;
   /** Part C2: `write_skill` writes the skill change a rule held. */
   skills: Pick<SkillService, "applyHeldWriteWithin">;
+  /** Part C5: the acts a lead asked for, which a rule held. */
+  heldActs: Pick<HeldActService, "applyHeldWithin">;
 }
 
 /** The effect as a log line reads it. A held skill change carries its files, and the log keeps only the slug. */
@@ -141,6 +144,9 @@ export function createApprovalEffects(deps: ApprovalEffectsDeps) {
             break;
           case "write_skill":
             await deps.skills.applyHeldWriteWithin(inner, companyId, effect);
+            break;
+          case "cancel_task":
+            await deps.heldActs.applyHeldWithin(inner, companyId, effect, by);
             break;
           // The interaction service acts on GitHub before this transaction. It hands the outcome over before it gets here.
           case "merge_pull_request":

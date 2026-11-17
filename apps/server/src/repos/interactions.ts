@@ -259,6 +259,28 @@ export async function lockRequestsHeldBy(tx: Executor, companyId: string, ruleId
     .for("update");
 }
 
+/**
+ * Part C5: the open `approve` request whose effect has this kind and this value in one field, or null. A second ask of
+ * a held act finds the request that waits.
+ */
+export async function findOpenApproveForEffect(db: Executor, companyId: string, effectKind: string, field: string, value: string): Promise<InteractionRow | null> {
+  const [row] = await db
+    .select()
+    .from(taskInteractions)
+    .where(
+      and(
+        eq(taskInteractions.companyId, companyId),
+        eq(taskInteractions.kind, "approve"),
+        inArray(taskInteractions.status, [...OPEN_APPROVE_STATUSES]),
+        sql`${taskInteractions.payload}->'effect'->>'kind' = ${effectKind}`,
+        sql`${taskInteractions.payload}->'effect'->>${field} = ${value}`,
+      ),
+    )
+    .orderBy(asc(taskInteractions.createdAt), asc(taskInteractions.id))
+    .limit(1);
+  return row ?? null;
+}
+
 /** Part C2: the open `approve` request that holds a write of one skill of a team. A second write reuses it. */
 export async function findOpenSkillWrite(db: Executor, companyId: string, teamId: string, slug: string): Promise<InteractionRow | null> {
   const [row] = await db

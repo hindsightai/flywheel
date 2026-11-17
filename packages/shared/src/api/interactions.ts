@@ -107,6 +107,8 @@ export const RequestEffect = z
     z.object({ kind: z.literal("merge_pull_request"), taskId: Id, workProductId: Id, method: z.enum(["merge", "squash", "rebase"]), pullNumber: z.number().int().optional(), headSha: z.string().max(100).optional() }),
     /** Part C3: a rule with the act `close_pull_request` held this close. The yes closes the pull request on GitHub with no merge. */
     z.object({ kind: z.literal("close_pull_request"), taskId: Id, workProductId: Id, pullNumber: z.number().int().optional(), headSha: z.string().max(100).optional() }),
+    /** Part C5: a rule with the act `cancel_task` held this cancel. `agentId` is the lead that asked. The yes cancels the task with the reason. */
+    z.object({ kind: z.literal("cancel_task"), taskId: Id, agentId: Id, reason: z.string().min(1).max(2000) }),
   ])
   .meta({ id: "RequestEffect" });
 export type RequestEffect = z.infer<typeof RequestEffect>;

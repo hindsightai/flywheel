@@ -29,6 +29,7 @@ export * from "./api/experiments";
 export * from "./api/waiting";
 export * from "./api/improvements";
 export * from "./api/pull-requests";
+export * from "./api/held-acts";
 export * from "./api/repositories";
 export * from "./api/solutions";
 export * from "./api/rules";
