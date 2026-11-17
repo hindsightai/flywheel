@@ -134,7 +134,7 @@ import { createBusinessFunctionService } from "./services/business-functions";
 import { createTeamService } from "./services/company-teams";
 import { createPipelineService } from "./services/pipelines";
 import { createWaitingService } from "./services/waiting";
-import { createSolutionService, type CatalogRoleSeam } from "./services/solutions";
+import { createSolutionService, type CatalogRoleSeam, type SolutionService } from "./services/solutions";
 import { createFactService } from "./services/facts";
 import { createExperimentService } from "./services/experiments";
 import { createProgressService } from "./services/progress";
@@ -692,7 +692,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     ...(deps.skillCatalog ? { catalog: deps.skillCatalog } : {}),
   });
   // Part C5: the acts a lead asks for. Each waits for a person while a rule of its act holds it.
-  const heldActs = createHeldActService({ db: deps.db, log: deps.log, tasks, requests: interactions, codeDelivery, agents });
+  // Part C5b: the solution service is built below, so a creation reads it through this reference.
+  const heldSolutionsRef: { current: SolutionService | null } = { current: null };
+  const heldActs = createHeldActService({ db: deps.db, log: deps.log, tasks, requests: interactions, codeDelivery, agents, teams: companyTeams, businessFunctions, rules, solutions: heldSolutionsRef });
   const approvalEffects = createApprovalEffects({ log: deps.log, ruleHolds, tasks, agents, plans, skills: skillsService, heldActs });
   requestEffectsRef.settleRequestWithin = approvalEffects.settleRequestWithin;
   engineerSkillRef.installForAgentsWithin = skillsService.installForAgentsWithin;
@@ -729,6 +731,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     memory,
   });
   catalogRolesRef.current = solutions.roleHires;
+  heldSolutionsRef.current = solutions;
   /**
    * P7: a supervisor hire is given the supervising skill. `install` both installs the catalogue entry (idempotent)
    * and sets its agents; `putAgents` would drop every other holder, so the current holders ride along.

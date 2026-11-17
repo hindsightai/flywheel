@@ -84,3 +84,11 @@ export const STANDARD_GUARDRAILS: readonly StandardGuardrail[] = [
   { key: "choose-repository", text: "Ask me before the lead picks or changes the repository.", act: "choose_repository" },
   { key: "retire-agent", text: "Ask me before an agent retires another agent.", act: "retire_agent" },
 ] as const;
+
+/**
+ * Part C5b: the guardrails every organization starts with, once. Each one is a rule with no business function, so
+ * it holds in every team. The first install writes them. The person can remove any of them.
+ */
+export const ORGANIZATION_GUARDRAILS: readonly StandardGuardrail[] = [
+  { key: "create-function", text: "Ask me before an agent creates a team, a function or installs a catalog entry.", act: "create_function" },
+] as const;

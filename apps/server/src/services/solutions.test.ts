@@ -1,6 +1,6 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { accessRequests, agentWakeupRequests, agents, businessFunctions, deliverableTypes, documents, facts, pipelineStages, pipelineTransitions, pipelines, routineTriggers, routines, taskInteractions, tasks, teams, users } from "@hindsight-os/db";
-import { ORDER_TO_CASH, RUN_A_YOUTUBE_CHANNEL, SOLUTIONS, STANDARD_GUARDRAILS, Solution, WATCH_COMPETITORS, draftPlanOf, findSolution, suggestedTeamSize, type SolutionInstantiate, type SolutionInstantiated } from "@hindsight-os/shared";
+import { ORDER_TO_CASH, ORGANIZATION_GUARDRAILS, RUN_A_YOUTUBE_CHANNEL, SOLUTIONS, STANDARD_GUARDRAILS, Solution, WATCH_COMPETITORS, draftPlanOf, findSolution, suggestedTeamSize, type SolutionInstantiate, type SolutionInstantiated } from "@hindsight-os/shared";
 import { listCommentsForTask } from "../repos/task-comments";
 import { createCompany } from "../test/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../test/harness";
@@ -695,7 +695,10 @@ describe("a case solution beside the video one", () => {
 describe("the rules a pick writes", () => {
   it("writes the standard guardrails, then the entry's rules, each active and for the new function", async () => {
     const made = await pick();
-    const rules = await ctx.services.rules.list(companyId, made.businessFunctionId);
+    const every = await ctx.services.rules.list(companyId, made.businessFunctionId);
+    const rules = every.filter((rule) => rule.businessFunctionId !== null);
+    // Part C5b: the first install also writes the organization guardrails, for every team.
+    expect(every.filter((rule) => rule.businessFunctionId === null).map((rule) => [rule.text, rule.act, rule.source])).toEqual(ORGANIZATION_GUARDRAILS.map((g) => [g.text, g.act, "guardrail"]));
     expect(made.ruleIds).toHaveLength(STANDARD_GUARDRAILS.length + 1);
     expect(rules.map((rule) => rule.id).sort()).toEqual([...made.ruleIds].sort());
     for (const rule of rules) expect(rule).toMatchObject({ businessFunctionId: made.businessFunctionId, status: "active", reason: null });
@@ -716,7 +719,7 @@ describe("the rules a pick writes", () => {
     SOLUTIONS[WATCH_COMPETITORS.key] = Solution.parse({ ...WATCH_COMPETITORS, rules: [] });
     try {
       const made = await ctx.services.solutions.instantiate(companyId, WATCH_COMPETITORS.key, { name: "Battlecards", variables: {} }, { kind: "user", id: operatorId });
-      const rules = await ctx.services.rules.list(companyId, made.businessFunctionId);
+      const rules = (await ctx.services.rules.list(companyId, made.businessFunctionId)).filter((rule) => rule.businessFunctionId !== null);
       expect(rules.map((rule) => rule.source)).toEqual([...STANDARD_GUARDRAILS.map(() => "guardrail"), "entry"]);
       expect(rules.at(-1)).toMatchObject({ text: DEFAULT_DELIVERABLE_HOLD, act: "send_out_deliverable", status: "active" });
       // The card waits for the person until the person changes or drops the rule.

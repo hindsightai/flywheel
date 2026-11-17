@@ -35,7 +35,7 @@ describe("tool catalog", () => {
   it("lists the P2 tool set with unique names, each with a declared claim set and a side-effect class", () => {
     expect(CATALOG.map((t) => t.name)).toEqual([
       "me", "inbox", "list_agents", "get_agent", "list_tasks", "get_task", "get_task_context", "list_comments", "list_documents", "get_document", "list_document_revisions", "list_projects", "get_project",
-      "create_task", "update_task", "cancel_task", "create_work_product", "move_work_product", "list_work_products", "get_work_product", "update_work_product", "read_deliverable", "write_deliverable", "checkout_task", "release_task", "add_comment", "report_progress", "upsert_document", "hand_over", "suggest_tasks", "request_review", "block_task", "set_dependencies", "schedule_wake", "reassign_task", "hire_agent", "retire_agent", "ask_user_questions", "request_approval",
+      "create_task", "update_task", "cancel_task", "create_work_product", "move_work_product", "list_work_products", "get_work_product", "update_work_product", "read_deliverable", "write_deliverable", "checkout_task", "release_task", "add_comment", "report_progress", "upsert_document", "hand_over", "suggest_tasks", "request_review", "block_task", "set_dependencies", "schedule_wake", "reassign_task", "hire_agent", "retire_agent", "create_team", "create_function", "install_catalog_entry", "ask_user_questions", "request_approval",
       "request_credential", "request_access", "list_connections",
       "company_status", "task_history", "run_transcript", "plan_tree", "supervisor_log",
       "wake_agent", "pause_agent", "resume_agent", "clear_agent_error", "cancel_run", "retry_run", "force_release", "raise_budget", "raise_agent_budget", "record_finding",
@@ -244,6 +244,28 @@ describe("tool catalog", () => {
     const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof retire.call>[2];
     await retire.call({ agentId: "a2", reason: "The plan no longer needs a writer." }, api, env);
     expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/agents/a2/retire", body: { reason: "The plan no longer needs a writer." } }]);
+  });
+
+  it("create_team, create_function and install_catalog_entry reach the agent routes, and say the rules decide", async () => {
+    const calls: Array<{ method: string; path: string; body?: unknown }> = [];
+    const tools = ["create_team", "create_function", "install_catalog_entry"].map((name) => CATALOG.find((t) => t.name === name)!);
+    const api = (async (method: string, path: string, body?: unknown) => {
+      calls.push({ method, path, body });
+      return {};
+    }) as Parameters<(typeof tools)[number]["call"]>[1];
+    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<(typeof tools)[number]["call"]>[2];
+    for (const tool of tools) {
+      expect(tool.sideEffect).toBe("write");
+      expect(tool.description).toContain("The rules decide whether a person approves first.");
+    }
+    await tools[0]!.call({ name: "Research", slug: "research", reason: "No team does research." }, api, env);
+    await tools[1]!.call({ teamId: "t2", name: "Docs", slug: "docs", reason: "No function keeps the docs." }, api, env);
+    await tools[2]!.call({ solutionKey: "watch-competitors", name: "Battlecards", reason: "Sales asks for battlecards." }, api, env);
+    expect(calls).toEqual([
+      { method: "POST", path: "/api/v1/agents/me/teams", body: { name: "Research", slug: "research", reason: "No team does research." } },
+      { method: "POST", path: "/api/v1/agents/me/business-functions", body: { teamId: "t2", name: "Docs", slug: "docs", reason: "No function keeps the docs." } },
+      { method: "POST", path: "/api/v1/agents/me/solutions/install", body: { solutionKey: "watch-competitors", name: "Battlecards", team: null, reason: "Sales asks for battlecards." } },
+    ]);
   });
 
   it("close_pull_request reaches the agent route, and needs code access", async () => {

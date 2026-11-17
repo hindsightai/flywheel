@@ -468,7 +468,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         throw new ConflictError("GitHub did not answer, so the server cannot say which page you approve. Try again in a minute.", { code: "preview_changed", interactionId: id });
       }
     }
-    if (held?.kind === "run_tool_call" || held?.kind === "hire_agent" || held?.kind === "merge_pull_request" || held?.kind === "close_pull_request" || held?.kind === "cancel_task" || held?.kind === "change_testing" || held?.kind === "choose_repository" || held?.kind === "retire_agent") {
+    if (held?.kind === "run_tool_call" || held?.kind === "hire_agent" || held?.kind === "merge_pull_request" || held?.kind === "close_pull_request" || held?.kind === "cancel_task" || held?.kind === "change_testing" || held?.kind === "choose_repository" || held?.kind === "retire_agent" || held?.kind === "create_function") {
       if (next === "revision_requested") throw new ConflictError("This request can only be approved or refused. Write a comment on the task to ask for something else.", { code: "no_change_here" });
     }
     if (held?.kind === "run_tool_call") {
@@ -509,6 +509,8 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       }
     }
     let after: { row: repo.InteractionRow; round: number; sentOut: boolean; skillWritten: boolean } | null = null;
+    // Part C5b: work the act left for after the commit. A new team gets its bank, and an install sets its memory.
+    let afterAct: (() => Promise<void>) | null = null;
     const decided = await db.transaction(async (tx) => {
       const row = await repo.lockInteraction(tx, companyId, id);
       if (!row) throw new NotFoundError("Interaction not found", { interactionId: id });
@@ -533,6 +535,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       }
       const settled = await deps.effects.settleRequestWithin(tx, companyId, { id, effect: payload.effect ?? null, ruleId: payload.ruleId ?? null, action: actionOf(payload), note: note || null, ...(acted ? { acted: { effectState: acted.effectState, effectError: acted.effectError } } : {}) }, next, by);
       if (next === "approved" && settled.effectState === "done" && payload.effect?.kind === "send_out" && payload.previewCommit) await deps.tasks.recordPreviewApprovalWithin(tx, companyId, payload.effect.taskId, payload.previewCommit);
+      afterAct = settled.after ?? null;
       const status = next === "approved" ? "accepted" : next === "rejected" ? "rejected" : "change_requested";
       const result = { ...(note ? { note } : {}), effectState: settled.effectState, effectError: settled.effectError };
       // A change asked waits on the agent. The wake below carries the note, so nothing is owed a delivery.
@@ -612,6 +615,8 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       throw err;
     });
     if (decided) deps.log.info("an approve request was decided", { companyId, interactionId: id, next });
+    const leftOver = afterAct as (() => Promise<void>) | null;
+    if (decided && leftOver) await leftOver().catch((err: unknown) => deps.log.warn("the work after an approved act failed", { companyId, interactionId: id, error: err instanceof Error ? err.message : String(err) }));
     // The work product moves after the decision is written, because the move closes the task that holds the request.
     if (acted) await acted.after().catch((err: unknown) => deps.log.warn("a held merge or close did not move its work product", { companyId, interactionId: id, kind: err instanceof Error ? err.constructor.name : "unknown" }));
     const outcome = after as { row: repo.InteractionRow; round: number; sentOut: boolean; skillWritten: boolean } | null;

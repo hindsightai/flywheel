@@ -36,7 +36,6 @@ import {
   type SolutionRole,
   type SolutionSummary,
   type SolutionType,
-  STANDARD_GUARDRAILS,
   SYSTEM_ACTOR,
   DEFAULT_AGENT_PERMISSIONS,
   withDelegation,
@@ -57,6 +56,7 @@ import type { BusinessFunctionService } from "./business-functions";
 import type { OrganizationBanks } from "../slots/banks";
 import type { TeamService } from "./company-teams";
 import { createTeamBanks } from "./team-banks";
+import { ensureOrganizationGuardrailsWithin, writeStandardGuardrailsWithin } from "./guardrail-rules";
 import type { DocumentService } from "./documents";
 import type { FactService } from "./facts";
 import { kpiOf } from "./kpis";
@@ -124,6 +124,12 @@ export interface SolutionServiceDeps {
  * caller picks the whole solution, so making it optional keeps those callers honest rather than making them
  * write an empty list they do not mean.
  */
+/** Part C5b: what the hires of a pick run on, read before its transaction. */
+export interface PreparedPick {
+  harness: AgentHarness;
+  known: HarnessModels;
+}
+
 export type PickInput = Omit<SolutionInstantiate, "strategies" | "harness" | "team"> & {
   strategies?: readonly string[] | null;
   harness?: SolutionInstantiate["harness"];
@@ -578,6 +584,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
           solutionRoleKey: hire.role.key,
         },
         actor,
+        // Part C5b: an install by an agent is one act. The create_function rule holds it, so no hire waits on its own.
+        { waits: false },
       );
       agentIds.push(agent.id);
       /*
@@ -657,11 +665,9 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     if (lifecycleKey) await tx.update(typeRows).set({ pipelineId: pipeline.id }).where(and(eq(typeRows.companyId, companyId), eq(typeRows.businessFunctionId, businessFunctionId), eq(typeRows.key, lifecycleKey)));
 
     // The rules the team starts with. The standard guardrails come first, then the entry's own rules.
-    const ruleIds: string[] = [];
-    for (const guardrail of STANDARD_GUARDRAILS) {
-      const rule = await deps.rules.createWithin(tx, companyId, { businessFunctionId, text: guardrail.text, reason: null, act: guardrail.act, setting: guardrail.setting ?? null, effect: "hold", tool: null, source: "guardrail", status: "active" }, actor);
-      ruleIds.push(rule.id);
-    }
+    const ruleIds: string[] = await writeStandardGuardrailsWithin(deps.rules, tx, companyId, businessFunctionId, actor);
+    // Part C5b: the first install writes the organization guardrails. They are not rules of this function, so `ruleIds` leaves them out.
+    await ensureOrganizationGuardrailsWithin(deps.rules, tx, companyId, actor);
     for (const declared of solution.rules) {
       const rule = await deps.rules.createWithin(tx, companyId, { businessFunctionId, text: declared.text, reason: null, act: declared.act ?? null, setting: declared.setting ?? null, effect: "hold", tool: null, source: "entry", status: "active" }, actor);
       ruleIds.push(rule.id);
@@ -835,6 +841,24 @@ export function createSolutionService(deps: SolutionServiceDeps) {
   }
 
 
+  /**
+   * What the hires run on.
+   *
+   * The person chooses it on the discovery screen. With no choice the registry probes the machine for its
+   * recommendation, which is what every pick did before the screen offered one.
+   */
+  async function prepare(input: Pick<PickInput, "harness">): Promise<PreparedPick> {
+    const harness = input.harness ? { kind: input.harness.kind, config: {} } : await deps.defaultHarness();
+    return { harness, known: await deps.harnessModels(harness.kind) };
+  }
+
+  /** The steps after a pick commits. Each one reaches Hindsight, and a failure is logged inside, so the install stands. */
+  async function afterPick(companyId: string, solution: Solution, installed: SolutionInstantiated): Promise<void> {
+    await setTeamObservations(companyId, solution, installed.teamId, installed.businessFunctionSlug);
+    // After the strategy, so the model reads the team's observations.
+    if (deps.memory) await deps.memory.createWhatWorks(companyId, installed.businessFunctionId);
+  }
+
   /** Task 9.4: the role the hirer's team plan suggests under this key, and the function it belongs to. */
   async function prepareRoleHire(companyId: string, hirerAgentId: string, roleKey: string): Promise<CatalogRoleHire> {
     const hirer = await findAgent(db, companyId, hirerAgentId);
@@ -952,27 +976,30 @@ export function createSolutionService(deps: SolutionServiceDeps) {
      */
     async instantiate(companyId: string, solutionKey: string, input: PickInput, actor: RequestActor): Promise<SolutionInstantiated> {
       const solution = solutionOr404(solutionKey);
-      /*
-       * What the hires run on.
-       *
-       * The person chooses it on the discovery screen. With no choice the registry probes the machine for its
-       * recommendation, which is what every pick did before the screen offered one.
-       *
-       * Read before the transaction opens: a probe inside it would hold the company lock while it ran.
-       */
-      const harness = input.harness ? { kind: input.harness.kind, config: {} } : await deps.defaultHarness();
-      const known = await deps.harnessModels(harness.kind);
+      // Read before the transaction opens: a probe inside it would hold the company lock while it ran.
+      const prepared = await prepare(input);
       let installed: SolutionInstantiated;
       try {
-        installed = await db.transaction((tx) => instantiateWithin(tx, companyId, solution, input, actor, harness, known));
+        installed = await db.transaction((tx) => instantiateWithin(tx, companyId, solution, input, actor, prepared.harness, prepared.known));
       } catch (err) {
         if (err instanceof ConflictError) throw new ConflictError(`${err.message}. Nothing was created.`, err.details);
         throw err;
       }
-      await setTeamObservations(companyId, solution, installed.teamId, installed.businessFunctionSlug);
-      // After the strategy, so the model reads the team's observations. A failure is logged inside and the install stands.
-      if (deps.memory) await deps.memory.createWhatWorks(companyId, installed.businessFunctionId);
+      await afterPick(companyId, solution, installed);
       return installed;
+    },
+
+    /** Part C5b: what the hires run on, read before the transaction of an install by an agent. */
+    prepareInstall: prepare,
+
+    /**
+     * Part C5b: the person's pick on the caller's transaction, for an install by an agent. The steps after the pick
+     * reach Hindsight, so the caller runs `after` once the transaction commits.
+     */
+    async installWithin(tx: Executor, companyId: string, solutionKey: string, input: PickInput, actor: RequestActor, prepared: PreparedPick): Promise<{ installed: SolutionInstantiated; after: () => Promise<void> }> {
+      const solution = solutionOr404(solutionKey);
+      const installed = await instantiateWithin(tx, companyId, solution, input, actor, prepared.harness, prepared.known);
+      return { installed, after: () => afterPick(companyId, solution, installed) };
     },
   };
 }

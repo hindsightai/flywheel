@@ -15,6 +15,8 @@ export type ApprovalDecision = "approved" | "rejected" | "revision_requested";
 export interface EffectOutcome {
   effectState: RequestEffectState;
   effectError: string | null;
+  /** Part C5b: work the act left for after the deciding transaction commits, because it reaches Hindsight. */
+  after?: () => Promise<void>;
 }
 
 /**
@@ -127,6 +129,7 @@ export function createApprovalEffects(deps: ApprovalEffectsDeps) {
       return refused;
     }
     if ((effect.kind === "merge_pull_request" || effect.kind === "close_pull_request") && request.acted) return request.acted;
+    let after: (() => Promise<void>) | null = null;
     try {
       await tx.transaction(async (inner) => {
         switch (effect.kind) {
@@ -149,7 +152,8 @@ export function createApprovalEffects(deps: ApprovalEffectsDeps) {
           case "change_testing":
           case "choose_repository":
           case "retire_agent":
-            await deps.heldActs.applyHeldWithin(inner, companyId, effect, by);
+          case "create_function":
+            after = await deps.heldActs.applyHeldWithin(inner, companyId, effect, by);
             break;
           // The interaction service acts on GitHub before this transaction. It hands the outcome over before it gets here.
           case "merge_pull_request":
@@ -162,7 +166,7 @@ export function createApprovalEffects(deps: ApprovalEffectsDeps) {
         }
       });
       deps.log.info("a request did the act it carried", { companyId, interactionId: request.id, ...loggedEffect(effect) });
-      return { effectState: "done", effectError: null };
+      return { effectState: "done", effectError: null, ...(after ? { after } : {}) };
     } catch (err) {
       const sentence = err instanceof Error && err.message !== "" ? err.message : "The act failed.";
       deps.log.warn("a request was approved and the act failed", { companyId, interactionId: request.id, ...loggedEffect(effect), reason: sentence });

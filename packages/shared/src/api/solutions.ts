@@ -959,7 +959,7 @@ export const SolutionInstantiated = z
     /** One per REPORTS line, and the KPI that reads each one. Neither has a fact yet. */
     measureIds: z.array(z.uuid()),
     kpiIds: z.array(z.uuid()),
-    /** The rules the install wrote: the standard guardrails, then the entry's own rules. */
+    /** The rules the install wrote for the new function: the standard guardrails, then the entry's own rules. The organization guardrails are not in it. */
     ruleIds: z.array(z.uuid()),
   })
   .meta({ id: "SolutionInstantiated" });

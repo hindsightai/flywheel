@@ -2651,6 +2651,18 @@
         "done": "{agent} retired an agent, or asked you to approve the retirement",
         "tried": "{agent} tried to retire an agent"
       },
+      "createTeam": {
+        "done": "{agent} created a team, or asked you to approve it",
+        "tried": "{agent} tried to create a team"
+      },
+      "createFunction": {
+        "done": "{agent} created a business function, or asked you to approve it",
+        "tried": "{agent} tried to create a business function"
+      },
+      "installCatalogEntry": {
+        "done": "{agent} installed a catalog entry, or asked you to approve the install",
+        "tried": "{agent} tried to install a catalog entry"
+      },
       "hireAgent": {
         "done": "{agent} asked to hire an agent",
         "tried": "{agent} tried to ask to hire an agent"

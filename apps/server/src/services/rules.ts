@@ -59,6 +59,8 @@ function actOf(payload: ApprovePayload): string {
       return "the pick of the repository";
     case "retire_agent":
       return "the retirement";
+    case "create_function":
+      return "the creation";
     default:
       return "the approval";
   }

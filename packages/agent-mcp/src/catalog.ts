@@ -193,6 +193,42 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     sideEffect: "write",
     call: (a, api) => api("POST", `/api/v1/agents/me/agents/${a.agentId}/retire`, { reason: a.reason }),
   }),
+  // Part C5b: a lead or a supervisor grows the organization. The rules decide whether a person approves first.
+  define({
+    name: "create_team",
+    title: "Create a team",
+    description:
+      "Create a team when the work needs a team that does not exist. Only the lead of a team or a function, or a supervisor, may do this. Give the name, a slug of lowercase letters, digits and hyphens, and the reason in one sentence. The team starts with no lead and no members. The rules decide whether a person approves first. Then the answer says so, and you are woken when the person decides.",
+    input: { name: z.string().min(1).max(120), slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).min(2).max(64), reason: z.string().min(1).max(2000) },
+    claims: [],
+    sideEffect: "write",
+    call: (a, api) => api("POST", "/api/v1/agents/me/teams", { name: a.name, slug: a.slug, reason: a.reason }),
+  }),
+  define({
+    name: "create_function",
+    title: "Create a business function",
+    description:
+      "Add a business function to a team when the work has no function yet. Only the lead of that team or of one of its functions, or a supervisor, may do this. Give teamId, the name, a slug and the reason in one sentence. The function starts with the standard guardrails. The rules decide whether a person approves first. Then the answer says so, and you are woken when the person decides.",
+    input: { teamId: Id, name: z.string().min(1).max(120), slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).min(2).max(64), reason: z.string().min(1).max(2000) },
+    claims: [],
+    sideEffect: "write",
+    call: (a, api) => api("POST", "/api/v1/agents/me/business-functions", { teamId: a.teamId, name: a.name, slug: a.slug, reason: a.reason }),
+  }),
+  define({
+    name: "install_catalog_entry",
+    title: "Install a catalog entry",
+    description:
+      "Install an entry of the catalog, as a person's pick does. The install makes the function, hires its team and writes its standard guardrails. Only the lead of a team or a function, or a supervisor, may do this. Give solutionKey and the reason in one sentence. Give name to name the function. Give team to put it in a team you lead, or in a new team. Leave team out to take the entry's default team. The rules decide whether a person approves first. Then the answer says so, and you are woken when the person decides.",
+    input: {
+      solutionKey: z.string().min(1).max(120),
+      name: z.string().max(120).optional(),
+      team: z.discriminatedUnion("kind", [z.object({ kind: z.literal("new"), name: z.string().min(1).max(120) }), z.object({ kind: z.literal("existing"), teamId: Id })]).optional(),
+      reason: z.string().min(1).max(2000),
+    },
+    claims: [],
+    sideEffect: "write",
+    call: (a, api) => api("POST", "/api/v1/agents/me/solutions/install", { solutionKey: a.solutionKey, ...(a.name === undefined ? {} : { name: a.name }), team: a.team ?? null, reason: a.reason }),
+  }),
   define({ name: "ask_user_questions", title: "Ask the operator", description: "Ask the operator up to ten multiple-choice questions and stop until they answer. Ask in words the person uses. No status codes or tool names.", input: { taskId: Id.optional(), title: z.string().min(1).max(200), questions: z.array(z.object({ id: z.string().min(1).max(64), prompt: z.string().min(1).max(4000), selectionMode: z.enum(["single", "multi"]).default("single"), allowOther: z.boolean().default(false), options: z.array(z.object({ id: z.string().min(1).max(64), label: z.string().min(1).max(200) })).max(20) })).min(1).max(10) }, claims: [], sideEffect: "write", call: (a, api, env) => api("POST", `/api/v1/agents/me/tasks/${taskId(env, a.taskId)}/interactions`, { kind: "questions", title: a.title, payload: { questions: a.questions } }) }),
   // `subject` is the thing itself, so the operator decides from the card. `hire`, `budget_override`, and `unrenderable`
   // are not offered: the first two are the server's own, and the third is what an omitted subject becomes.

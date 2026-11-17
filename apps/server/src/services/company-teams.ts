@@ -141,6 +141,22 @@ export function createTeamService(deps: TeamServiceDeps) {
       return one(companyId, id);
     },
 
+    /**
+     * Part C5b: the bank of a team that `createWithin` made with no bank. It runs after the transaction commits. A
+     * Hindsight failure is logged, and the team gets its bank the next time a reader needs one.
+     */
+    async ensureBankAfterCreate(companyId: string, teamId: string): Promise<void> {
+      if (!teamBanks) return;
+      try {
+        const company = await requireCompany(companyId);
+        const team = await repo.findTeam(db, companyId, teamId);
+        if (!team || team.hindsightBankId) return;
+        await teamBanks.ensure(company, team);
+      } catch (err) {
+        log.warn("a new team's bank did not reach Hindsight", { companyId, teamId, error: err instanceof Error ? err.message : String(err) });
+      }
+    },
+
     async patch(companyId: string, id: string, patch: TeamPatch): Promise<Team> {
       await requireCompany(companyId);
       await db.transaction(async (tx) => {

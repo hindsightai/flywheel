@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { Id, Slug } from "../domain/slug";
 import { RepositoryDeliver } from "./repositories";
+import { SolutionInstantiate } from "./solutions";
 import { TaskInteraction } from "./interactions";
 
 /** Why the agent acts. The person reads it on the request when a rule holds the act. */
@@ -35,3 +36,16 @@ export type RepositoryChoose = z.infer<typeof RepositoryChoose>;
 /** Part C5: retire_agent. The lead says why the agent's work is no longer needed. */
 export const AgentRetireByAgent = z.object({ reason: Reason }).strict().meta({ id: "AgentRetireByAgent" });
 export type AgentRetireByAgent = z.infer<typeof AgentRetireByAgent>;
+
+/** Part C5b: create_function, for a team. The team starts with no lead and no members. */
+export const TeamCreateByAgent = z.object({ name: z.string().trim().min(1).max(120), slug: Slug, reason: Reason }).strict().meta({ id: "TeamCreateByAgent" });
+export type TeamCreateByAgent = z.infer<typeof TeamCreateByAgent>;
+
+/** Part C5b: create_function, for a business function in a team. The function starts with the standard guardrails. */
+export const FunctionCreateByAgent = z.object({ teamId: Id, name: z.string().trim().min(1).max(120), slug: Slug, reason: Reason }).strict().meta({ id: "FunctionCreateByAgent" });
+export type FunctionCreateByAgent = z.infer<typeof FunctionCreateByAgent>;
+
+/** Part C5b: create_function, for an install of a catalog entry. It takes what a person's pick takes, and the reason. */
+export const SolutionInstallByAgent = SolutionInstantiate.extend({ solutionKey: z.string().min(1).max(120), reason: Reason }).strict().meta({ id: "SolutionInstallByAgent" });
+export type SolutionInstallByAgent = z.infer<typeof SolutionInstallByAgent>;
+export type SolutionInstallByAgentInput = z.input<typeof SolutionInstallByAgent>;

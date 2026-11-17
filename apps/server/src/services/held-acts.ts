@@ -1,9 +1,26 @@
 import { and, eq } from "drizzle-orm";
 import { businessFunctions, teams, type Database, type Executor } from "@hindsight-os/db";
-import type { ActKind, Actor, AgentRetireByAgent, ApprovePayload, HeldActResult, RepositoryChoose, RequestEffect, TaskCancelByAgent, TaskInteraction, TestingChange } from "@hindsight-os/shared";
+import {
+  BusinessFunctionCreate,
+  SolutionInstantiate,
+  type ActKind,
+  type Actor,
+  type AgentRetireByAgent,
+  type ApprovePayload,
+  type FunctionCreateByAgent,
+  type HeldActResult,
+  type RepositoryChoose,
+  type RequestEffect,
+  type SolutionInstallByAgent,
+  type TaskCancelByAgent,
+  type TaskInteraction,
+  type TeamCreateByAgent,
+  type TestingChange,
+} from "@hindsight-os/shared";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
 import { findAgent, type AgentRow } from "../repos/agents";
-import { findFunction } from "../repos/business-functions";
+import { findFunction, functionSlugsTaken } from "../repos/business-functions";
+import { findTeam, findTeamBySlug } from "../repos/teams";
 import { lockCompany } from "../repos/companies";
 import type { Logger } from "../log";
 import { functionOfAgent, functionOfTask, leadOfFunction } from "../repos/function-of-task";
@@ -11,6 +28,11 @@ import { findInteraction, findOpenApproveForEffect, personOwesOnTask, toTaskInte
 import { listHoldingRules, type RuleRow } from "../repos/rules";
 import { findTask, type TaskRow } from "../repos/tasks";
 import type { AgentService } from "./agents";
+import type { BusinessFunctionService } from "./business-functions";
+import type { TeamService } from "./company-teams";
+import { ensureOrganizationGuardrailsWithin, writeStandardGuardrailsWithin } from "./guardrail-rules";
+import type { RuleService } from "./rules";
+import type { PreparedPick, SolutionService } from "./solutions";
 import type { CodeDeliveryService } from "./code-delivery";
 import type { InteractionService } from "./interactions";
 import { RULE_SAYS, strictestOf } from "./rule-holds";
@@ -18,7 +40,13 @@ import type { TaskService } from "./tasks";
 import { requireLeadWhenAgent } from "./team-lead";
 
 /** Part C5: the acts this service holds. Each one is an effect of an `approve` request. */
-export type HeldActEffect = Extract<RequestEffect, { kind: "cancel_task" | "change_testing" | "choose_repository" | "retire_agent" }>;
+export type HeldActEffect = Extract<RequestEffect, { kind: "cancel_task" | "change_testing" | "choose_repository" | "retire_agent" | "create_function" }>;
+
+/** Part C5b: what a creation makes. It is the `create` field of a `create_function` effect. */
+type Creation = Extract<RequestEffect, { kind: "create_function" }>["create"];
+
+/** Work that runs after the deciding transaction commits, because it reaches Hindsight. */
+export type AfterCommit = () => Promise<void>;
 
 /** The agent that asks, on its run. */
 export interface ActingAgent {
@@ -91,6 +119,45 @@ export async function retireHold(db: Executor, companyId: string, target: Pick<A
   return actHold(db, companyId, functionIds, "retire_agent");
 }
 
+export const ONLY_A_LEAD_CREATES = "Only the lead of a team or a function, or a supervisor, creates a team or a function. Ask your lead.";
+export const ONLY_THE_TEAM_LEAD_ADDS = "Only the lead of this team or of one of its functions, or a supervisor, adds a function to it. Ask that lead.";
+
+/** Part C5b: true when the agent leads a team or a function of the organization. */
+async function leadsAny(db: Executor, companyId: string, agentId: string): Promise<boolean> {
+  const [team] = await db.select({ id: teams.id }).from(teams).where(and(eq(teams.companyId, companyId), eq(teams.leadAgentId, agentId))).limit(1);
+  if (team) return true;
+  const [fn] = await db.select({ id: businessFunctions.id }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.leadAgentId, agentId))).limit(1);
+  return fn !== undefined;
+}
+
+/**
+ * Part C5b: whether this agent may grow the organization. A supervisor may. A lead of a team or a function may. With a
+ * team, the agent must lead that team or one of its functions.
+ */
+async function requireMayCreate(db: Executor, companyId: string, agentId: string, teamId: string | null): Promise<void> {
+  if ((await findAgent(db, companyId, agentId))?.role === "supervisor") return;
+  if (teamId === null) {
+    if (!(await leadsAny(db, companyId, agentId))) throw new ForbiddenError(ONLY_A_LEAD_CREATES, { code: "forbidden", agentId });
+    return;
+  }
+  const team = await findTeam(db, companyId, teamId);
+  if (!team) throw new NotFoundError("Team not found", { teamId });
+  if (team.leadAgentId === agentId) return;
+  const fns = await db.select({ id: businessFunctions.id }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, teamId)));
+  for (const fn of fns) if ((await leadOfFunction(db, companyId, fn.id)) === agentId) return;
+  throw new ForbiddenError((await leadsAny(db, companyId, agentId)) ? ONLY_THE_TEAM_LEAD_ADDS : ONLY_A_LEAD_CREATES, { code: "forbidden", agentId, teamId });
+}
+
+/**
+ * Part C5b: the rule that holds a creation by this agent now, or null. The rules for every team hold it, and so do the
+ * rules of the function the agent works for.
+ */
+export async function createHold(db: Executor, companyId: string, agentId: string): Promise<RuleRow | null> {
+  const agent = await findAgent(db, companyId, agentId);
+  const functionId = agent ? await functionOfAgent(db, companyId, agent) : null;
+  return actHold(db, companyId, functionId, "create_function");
+}
+
 export interface HeldActServiceDeps {
   db: Database;
   log: Logger;
@@ -100,6 +167,12 @@ export interface HeldActServiceDeps {
   codeDelivery: Pick<CodeDeliveryService, "reachForAgent" | "deliverWithin">;
   /** Part C5: a retirement goes through the person's path. */
   agents: Pick<AgentService, "retireWithin">;
+  /** Part C5b: a new team, a new function and an install go through the person's paths. */
+  teams: Pick<TeamService, "createWithin" | "ensureBankAfterCreate">;
+  businessFunctions: Pick<BusinessFunctionService, "createWithin">;
+  rules: Pick<RuleService, "createWithin">;
+  /** Built after this service, so it is late-bound in `app.ts`. */
+  solutions: { current: Pick<SolutionService, "get" | "prepareInstall" | "installWithin"> | null };
 }
 
 /**
@@ -130,7 +203,103 @@ export function createHeldActService(deps: HeldActServiceDeps) {
     await deps.agents.retireWithin(tx, companyId, agentId);
   }
 
+  function solutionsOrThrow(): Pick<SolutionService, "get" | "prepareInstall" | "installWithin"> {
+    if (!deps.solutions.current) throw new ConflictError("The catalog is not ready on this server.", { code: "no_catalog" });
+    return deps.solutions.current;
+  }
+
+  /**
+   * Part C5b: the person's path for each creation, on the caller's transaction. It takes the organization lock first,
+   * as a rule change does. A new function gets the standard guardrails, as an install gives. Returns the sentence the
+   * agent reads, and the work after the commit.
+   */
+  async function createWithin(tx: Executor, companyId: string, create: Creation, actor: Actor, ready?: PreparedPick): Promise<{ message: string; after: AfterCommit | null }> {
+    // The probe of the harness runs before the lock. With no `ready`, a person's yes probes on the deciding transaction.
+    const pick = create.what === "install" ? SolutionInstantiate.parse(create.pick) : null;
+    const prepared = pick ? (ready ?? (await solutionsOrThrow().prepareInstall(pick))) : null;
+    if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
+    switch (create.what) {
+      case "team": {
+        const teamId = await deps.teams.createWithin(tx, companyId, { name: create.name, slug: create.slug, leadAgentId: null, agentIds: [] });
+        return { message: `The team ${create.name} exists now.`, after: () => deps.teams.ensureBankAfterCreate(companyId, teamId) };
+      }
+      case "function": {
+        const id = await deps.businessFunctions.createWithin(tx, companyId, BusinessFunctionCreate.parse({ teamId: create.teamId, name: create.name, slug: create.slug }));
+        await writeStandardGuardrailsWithin(deps.rules, tx, companyId, id, actor);
+        await ensureOrganizationGuardrailsWithin(deps.rules, tx, companyId, actor);
+        return { message: `The function ${create.name} exists now, with the standard guardrails.`, after: null };
+      }
+      case "install": {
+        const { installed, after } = await solutionsOrThrow().installWithin(tx, companyId, create.solutionKey, pick!, actor, prepared!);
+        return { message: `The catalog entry is installed as the function ${installed.businessFunctionSlug}. Its lead writes the plan.`, after };
+      }
+    }
+  }
+
+  /** Part C5b: one creation by an agent. With no rule it is made at once. With a rule it waits for a person. */
+  async function createByAgent(agent: ActingAgent, create: Creation, reason: string, words: { act: string; title: string; detail: string }): Promise<HeldActResult> {
+    const { companyId, agentId } = agent;
+    const pick = create.what === "install" ? SolutionInstantiate.parse(create.pick) : null;
+    const target = create.what === "install" ? `install:${create.solutionKey}:${pick!.name}` : `${create.what}:${create.slug}`;
+    // Read before the transaction opens: a probe inside it would hold the organization lock while it ran.
+    const ready = pick ? await solutionsOrThrow().prepareInstall(pick) : undefined;
+    const outcome = await db.transaction(async (tx) => {
+      // The lock comes first, so a rule change waits for this check and its act.
+      if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
+      const open = await findOpenApproveForEffect(tx, companyId, "create_function", "target", target);
+      const rule = await createHold(tx, companyId, agentId);
+      if (!rule) return { kind: "done" as const, ...(await createWithin(tx, companyId, create, { kind: "agent", id: agentId }, ready)) };
+      const made = await openWithin(tx, companyId, agentId, { title: words.title, detail: `${words.detail} The reason: ${reason}`, businessFunctionId: null, effect: { kind: "create_function", agentId, reason, target, create }, rule }, open);
+      return { kind: "held" as const, made, rule };
+    });
+    if (outcome.kind === "done") {
+      log.info("an agent created a part of the organization", { companyId, agentId, target, reason });
+      if (outcome.after) await outcome.after();
+      return { held: false, request: null, message: `${outcome.message} No rule holds the creation.` };
+    }
+    log.info("a rule held a creation", { companyId, agentId, target, ruleId: outcome.rule.id, requestId: outcome.made.id });
+    return { held: true, request: outcome.made, message: heldSentence(words.act, outcome.rule) };
+  }
+
   return {
+    /** Part C5b: create_function, for a team. A lead or a supervisor asks. The new team has no lead and no members. */
+    async createTeam(agent: ActingAgent, input: TeamCreateByAgent): Promise<HeldActResult> {
+      const { companyId, agentId } = agent;
+      await requireMayCreate(db, companyId, agentId, null);
+      if (await findTeamBySlug(db, companyId, input.slug)) throw new ConflictError(`A team with the slug ${input.slug} exists already.`, { field: "slug" });
+      return createByAgent(agent, { what: "team", name: input.name, slug: input.slug }, input.reason.trim(), {
+        act: "The new team",
+        title: `Create the team ${input.name}`,
+        detail: `An agent asks to create the team ${input.name}. The team starts with no lead and no members.`,
+      });
+    },
+
+    /** Part C5b: create_function, for a business function in a team. The lead of that team or of one of its functions asks. */
+    async createFunction(agent: ActingAgent, input: FunctionCreateByAgent): Promise<HeldActResult> {
+      const { companyId, agentId } = agent;
+      await requireMayCreate(db, companyId, agentId, input.teamId);
+      if ((await functionSlugsTaken(db, companyId)).has(input.slug)) throw new ConflictError(`A function with the slug ${input.slug} exists already.`, { field: "slug" });
+      const team = await findTeam(db, companyId, input.teamId);
+      return createByAgent(agent, { what: "function", teamId: input.teamId, name: input.name, slug: input.slug }, input.reason.trim(), {
+        act: "The new function",
+        title: `Create the function ${input.name}`,
+        detail: `An agent asks to create the function ${input.name} in the team ${team?.name ?? "it names"}. The function starts with the standard guardrails.`,
+      });
+    },
+
+    /** Part C5b: create_function, for an install of a catalog entry. It takes what a person's pick takes. */
+    async installCatalogEntry(agent: ActingAgent, input: SolutionInstallByAgent): Promise<HeldActResult> {
+      const { companyId, agentId } = agent;
+      const { solutionKey, reason, ...pick } = input;
+      const solution = solutionsOrThrow().get(solutionKey);
+      await requireMayCreate(db, companyId, agentId, pick.team?.kind === "existing" ? pick.team.teamId : null);
+      return createByAgent(agent, { what: "install", solutionKey, pick }, reason.trim(), {
+        act: "The install",
+        title: `Install ${solution.identity.name}`,
+        detail: `An agent asks to install the catalog entry ${solution.identity.name}${pick.name ? ` as ${pick.name}` : ""}. The install hires its team and writes its standard guardrails.`,
+      });
+    },
+
     /**
      * cancel_task. An agent cancels a task it created at once. The lead of the task's function cancels any open task
      * of the function. An active `cancel_task` rule holds that cancel for a person.
@@ -293,23 +462,28 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       return { held: true, request: outcome.made, message: heldSentence("The retirement", outcome.rule) };
     },
 
-    /** The yes to a held act, on the deciding transaction. A throw becomes the request's error. */
-    async applyHeldWithin(tx: Executor, companyId: string, effect: HeldActEffect, by: Actor): Promise<void> {
+    /**
+     * The yes to a held act, on the deciding transaction. A throw becomes the request's error. A creation returns the
+     * work that runs after the commit.
+     */
+    async applyHeldWithin(tx: Executor, companyId: string, effect: HeldActEffect, by: Actor): Promise<AfterCommit | null> {
       switch (effect.kind) {
+        case "create_function":
+          return (await createWithin(tx, companyId, effect.create, by)).after;
         case "cancel_task":
           if (!(await deps.tasks.cancelWithin(tx, companyId, effect.taskId, by, effect.reason))) throw new Error("That task is already closed, so it was not cancelled.");
-          return;
+          return null;
         case "change_testing":
           if (!(await findFunction(tx, companyId, effect.businessFunctionId))) throw new Error("That business function no longer exists, so testing did not change.");
           await setTestingWithin(tx, companyId, effect.businessFunctionId, effect.tests);
-          return;
+          return null;
         case "retire_agent":
           await retireWithin(tx, companyId, effect.retireAgentId);
-          return;
+          return null;
         case "choose_repository": {
           const { kind: _kind, businessFunctionId, agentId: _agentId, reason: _reason, ...reached } = effect;
           await deps.codeDelivery.deliverWithin(tx, companyId, businessFunctionId, reached, by);
-          return;
+          return null;
         }
       }
     },

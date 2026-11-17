@@ -130,6 +130,22 @@ export const RequestEffect = z
     }),
     /** Part C5: a rule with the act `retire_agent` held this retirement. `agentId` is the lead that asked. The yes retires `retireAgentId`. */
     z.object({ kind: z.literal("retire_agent"), retireAgentId: Id, agentId: Id, reason: z.string().min(1).max(2000) }),
+    /**
+     * Part C5b: a rule with the act `create_function` held this creation. `agentId` is the agent that asked. `target`
+     * names what the yes creates, so a second ask for the same thing writes the same request again.
+     */
+    z.object({
+      kind: z.literal("create_function"),
+      agentId: Id,
+      reason: z.string().min(1).max(2000),
+      target: z.string().min(1).max(300),
+      create: z.discriminatedUnion("what", [
+        z.object({ what: z.literal("team"), name: z.string().min(1).max(120), slug: z.string().min(1).max(64) }),
+        z.object({ what: z.literal("function"), teamId: Id, name: z.string().min(1).max(120), slug: z.string().min(1).max(64) }),
+        // The pick is a `SolutionInstantiate`. This file cannot import it, because the solutions file imports tasks, which import this file.
+        z.object({ what: z.literal("install"), solutionKey: z.string().min(1).max(120), pick: z.record(z.string(), z.unknown()) }),
+      ]),
+    }),
   ])
   .meta({ id: "RequestEffect" });
 export type RequestEffect = z.infer<typeof RequestEffect>;

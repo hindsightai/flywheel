@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { AgentRetireByAgent, HeldActResult, RepositoryChoose, TaskCancelByAgent, TestingChange } from "@hindsight-os/shared";
+import { AgentRetireByAgent, FunctionCreateByAgent, HeldActResult, RepositoryChoose, SolutionInstallByAgent, TaskCancelByAgent, TeamCreateByAgent, TestingChange } from "@hindsight-os/shared";
 import { requireAgentPrincipal, requireRun, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { HeldActService } from "../services/held-acts";
@@ -79,6 +79,53 @@ const r = {
       404: errorResponse("Agent not found"),
     },
   }),
+  team: createRoute({
+    method: "post",
+    path: "/api/v1/agents/me/teams",
+    tags: ["Agent (plan)"],
+    summary: "create_team: a lead or a supervisor creates a team. A rule with the act create_function holds the creation for a person",
+    request: body(TeamCreateByAgent),
+    responses: {
+      200: json("The team exists", HeldActResult),
+      202: json("A rule holds the creation. The request waits for a person", HeldActResult),
+      400: errorResponse("No reason, or a slug that is not valid"),
+      401: errorResponse("No agent key or no run"),
+      403: errorResponse("The agent leads no team and no function, and is not a supervisor"),
+      409: errorResponse("A team with that slug exists already"),
+    },
+  }),
+  function: createRoute({
+    method: "post",
+    path: "/api/v1/agents/me/business-functions",
+    tags: ["Agent (plan)"],
+    summary: "create_function: the lead of a team or of one of its functions adds a function to the team, with the standard guardrails. A rule with the act create_function holds the creation for a person",
+    request: body(FunctionCreateByAgent),
+    responses: {
+      200: json("The function exists", HeldActResult),
+      202: json("A rule holds the creation. The request waits for a person", HeldActResult),
+      400: errorResponse("No reason, or a slug that is not valid"),
+      401: errorResponse("No agent key or no run"),
+      403: errorResponse("The agent leads neither the team nor one of its functions"),
+      404: errorResponse("Team not found"),
+      409: errorResponse("A function with that slug exists already"),
+    },
+  }),
+  install: createRoute({
+    method: "post",
+    path: "/api/v1/agents/me/solutions/install",
+    tags: ["Agent (plan)"],
+    summary: "install_catalog_entry: a lead or a supervisor installs a catalog entry, as a person's pick does. A rule with the act create_function holds the install for a person",
+    request: body(SolutionInstallByAgent),
+    responses: {
+      200: json("The entry is installed", HeldActResult),
+      202: json("A rule holds the install. The request waits for a person", HeldActResult),
+      400: errorResponse("No reason, or a pick that is not valid"),
+      401: errorResponse("No agent key or no run"),
+      403: errorResponse("The agent leads no team and no function, or not the team it names"),
+      404: errorResponse("No catalog entry with that key, or the team is not found"),
+      409: errorResponse("A team or a function with that slug exists already"),
+    },
+  }),
 };
 
 export function heldActRoutes(deps: HeldActRouteDeps) {
@@ -103,6 +150,21 @@ export function heldActRoutes(deps: HeldActRouteDeps) {
   app.openapi(r.retire, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));
     const result = await deps.heldActs.retireAgent({ companyId: p.companyId, agentId: p.agentId, runId: p.runId }, c.req.valid("param").id, c.req.valid("json"));
+    return result.held ? c.json(result, 202) : c.json(result, 200);
+  });
+  app.openapi(r.team, async (c) => {
+    const p = requireRun(await requireAgentPrincipal(deps.principal, c));
+    const result = await deps.heldActs.createTeam({ companyId: p.companyId, agentId: p.agentId, runId: p.runId }, c.req.valid("json"));
+    return result.held ? c.json(result, 202) : c.json(result, 200);
+  });
+  app.openapi(r.function, async (c) => {
+    const p = requireRun(await requireAgentPrincipal(deps.principal, c));
+    const result = await deps.heldActs.createFunction({ companyId: p.companyId, agentId: p.agentId, runId: p.runId }, c.req.valid("json"));
+    return result.held ? c.json(result, 202) : c.json(result, 200);
+  });
+  app.openapi(r.install, async (c) => {
+    const p = requireRun(await requireAgentPrincipal(deps.principal, c));
+    const result = await deps.heldActs.installCatalogEntry({ companyId: p.companyId, agentId: p.agentId, runId: p.runId }, c.req.valid("json"));
     return result.held ? c.json(result, 202) : c.json(result, 200);
   });
   return app;

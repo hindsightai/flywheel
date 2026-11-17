@@ -1,10 +1,15 @@
-import { ACT_KINDS, ActKind, RuleSetting, STANDARD_GUARDRAILS } from "./guardrails";
+import { ACT_KINDS, ActKind, ORGANIZATION_GUARDRAILS, RuleSetting, STANDARD_GUARDRAILS } from "./guardrails";
 
 const BANNED = ["objective", "key result", "assumption", "org proposal", "workstream", "chief of staff", "company"];
 
 describe("standard guardrails", () => {
   it("has fourteen entries", () => {
     expect(STANDARD_GUARDRAILS).toHaveLength(14);
+  });
+
+  it("holds no new team or function for each function. The organization guardrail holds it once", () => {
+    expect(STANDARD_GUARDRAILS.some((g) => g.act === "create_function")).toBe(false);
+    expect(ORGANIZATION_GUARDRAILS).toEqual([{ key: "create-function", text: "Ask me before an agent creates a team, a function or installs a catalog entry.", act: "create_function" }]);
   });
 
   it("holds a retirement of an agent", () => {
