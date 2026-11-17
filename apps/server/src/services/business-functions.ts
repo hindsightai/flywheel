@@ -12,6 +12,7 @@ import type {
   CommitmentUpsert,
   DeliverableTypeCreate,
 } from "@hindsight-os/shared";
+import { pacingOf } from "@hindsight-os/shared";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -127,6 +128,7 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
     const promises = await repo.commitmentsOfFunctions(db, ids);
     const standing = await standingTasksOf(db, companyId, ids);
     const milestones = await milestonesOf(db, ids);
+    const organization = await findCompanyById(db, companyId);
     return rows.map((row) => ({
       id: row.id,
       companyId: row.companyId,
@@ -142,6 +144,7 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
       standingTaskId: standing.get(row.id) ?? null,
       leadAgentId: row.leadAgentId,
       milestones: milestones.get(row.id) ?? [],
+      pacing: pacingOf(row.pacing, organization?.pacing),
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     }));
@@ -171,6 +174,7 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
         maxBytes: input.maxBytes,
         needsDocument: input.needsDocument,
         isDeliverable: input.isDeliverable,
+        resultAfterHours: input.resultAfterHours,
         // Part 6, Task 6.2: who declared it after the install, and why. The install passes no actor.
         reason: input.reason ?? null,
         createdByKind: actor?.kind ?? null,

@@ -822,6 +822,7 @@ describe("OpenAPI document", () => {
       "OverviewMeasure",
       "OverviewReading",
       "OverviewTeam",
+      "PacingSettings",
       "PatchInstanceExperimentalSettings",
       "PatchInstanceGeneralSettings",
       "PatchInstanceSettings",

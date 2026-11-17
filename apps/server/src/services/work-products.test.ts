@@ -396,7 +396,7 @@ describe("a type that needs a written document", () => {
   });
 
   it("stores needsDocument when a type is declared with it", async () => {
-    const added = await ctx.services.businessFunctions.addDeliverableType(companyId, functionId, { key: "guide", label: "Guide", fields: [], completedBy: null, maxBytes: null, needsDocument: "content-strategy", isDeliverable: true }, actor());
+    const added = await ctx.services.businessFunctions.addDeliverableType(companyId, functionId, { key: "guide", label: "Guide", fields: [], completedBy: null, maxBytes: null, needsDocument: "content-strategy", isDeliverable: true, resultAfterHours: null }, actor());
     const row = (await ctx.db.select().from(deliverableTypes).where(eq(deliverableTypes.businessFunctionId, added.id))).find((type) => type.key === "guide");
     expect(row?.needsDocument).toBe("content-strategy");
   });

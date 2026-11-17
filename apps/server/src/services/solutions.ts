@@ -199,6 +199,7 @@ export function typesOf(solution: Solution): DeliverableTypeCreate[] {
     maxBytes: type.maxBytes,
     needsDocument: type.needsDocument,
     isDeliverable,
+    resultAfterHours: null,
   });
   const types = solution.tracks ? [toInput(solution.tracks, false)] : [];
   for (const produced of solution.produces) {

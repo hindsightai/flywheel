@@ -50,6 +50,7 @@ describe("DeliverableType", () => {
       maxBytes: null,
       needsDocument: null,
       isDeliverable: true,
+      resultAfterHours: null,
     });
   });
 });

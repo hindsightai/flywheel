@@ -36,6 +36,8 @@ export function toTask(row: TaskRow): Task {
     setupSlotKey: row.setupSlotKey,
     setupToolIdentity: row.setupToolIdentity,
     setupOptional: row.setupOptional,
+    startsAt: row.startsAt ? row.startsAt.toISOString() : null,
+    goalId: row.goalId,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };

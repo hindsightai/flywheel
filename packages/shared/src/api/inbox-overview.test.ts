@@ -29,6 +29,8 @@ const task = {
   setupSlotKey: null,
   setupToolIdentity: null,
   setupOptional: false,
+  startsAt: null,
+  goalId: null,
   createdAt: "2026-10-18T00:00:00.000Z",
   updatedAt: "2026-10-18T00:00:00.000Z",
 };

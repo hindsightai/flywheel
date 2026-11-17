@@ -70,6 +70,10 @@ const taskShape = {
   setupToolIdentity: z.string().nullable(),
   /** Part 1: true for a setup task that holds nothing. It is under "Ways to do better", not on the board. */
   setupOptional: z.boolean(),
+  /** When a scheduled task starts. The server moves it to `todo` then. Null for a task with no start time. */
+  startsAt: z.iso.datetime().nullable(),
+  /** The goal the work serves. Null for work that serves none. */
+  goalId: Id.nullable(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
 };

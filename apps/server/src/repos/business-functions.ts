@@ -51,6 +51,7 @@ export function toDeliverableType(row: DeliverableTypeRow): DeliverableType {
     needsDocument: row.needsDocument,
     isDeliverable: row.isDeliverable,
     pipelineId: row.pipelineId,
+    resultAfterHours: row.resultAfterHours,
     createdAt: row.createdAt.toISOString(),
   };
 }

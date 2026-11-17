@@ -1,4 +1,4 @@
-import type { BusinessFunction, Solution, SolutionSummary } from "@hindsight-os/shared";
+import { PACING_DEFAULTS, type BusinessFunction, type Solution, type SolutionSummary } from "@hindsight-os/shared";
 import { api, company, ids } from "@/test/fixtures";
 import type { MockRoute } from "@/test/mock-fetch";
 
@@ -107,6 +107,7 @@ export const runningFunction = (overrides: Partial<BusinessFunction> = {}): Busi
     standingTaskId: null,
     leadAgentId: null,
     milestones: [],
+    pacing: { ...PACING_DEFAULTS },
     createdAt: at,
     updatedAt: at,
     ...overrides,

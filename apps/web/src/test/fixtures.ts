@@ -272,6 +272,8 @@ export function task(overrides: Partial<Task> = {}): Task {
     setupSlotKey: null,
     setupToolIdentity: null,
     setupOptional: false,
+    startsAt: null,
+    goalId: null,
     createdAt: at,
     updatedAt: at,
     ...overrides,
