@@ -90,8 +90,8 @@ export interface ToolCallHold {
  * The order, first to last. A read tool is never held. An active allow rule that names the tool lets the call
  * through. An allow rule that names the tool comes before a hold rule that names a kind of act. A Composio execute
  * meta-tool passes only when allow rules name every tool its arguments name. Then the hold rules apply.
- * Guardrail 3 (`delete_outside`) holds every call of a destructive tool. It never earns
- * trust, so an earlier approval does not let the next call through.
+ * Guardrail 3 (`delete_outside`) holds every call of a destructive tool. A plain approval does not let the next call
+ * through. A yes that allows the tool writes an allow rule, and the allow rule comes first.
  *
  * Guardrail 6 (`new_kind_of_act`) holds the first write call of each tool for a team. A destructive tool is a write
  * too. The team has done the act once when a person approved a guardrail 6 hold of this tool under the same scope

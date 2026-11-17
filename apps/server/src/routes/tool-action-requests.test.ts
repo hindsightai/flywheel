@@ -400,6 +400,21 @@ describe("a rule holds an outside act", () => {
     expect(ctx.fakeMcp.calls).toHaveLength(1);
   });
 
+  it("a yes that allows the tool on a guardrail 3 hold writes an allow rule, and the next destructive call runs at once", async () => {
+    const { company, key, connection, functionId } = await aTeamWithGuardrails();
+    ctx.fakeMcp.answer("delete_page", { ok: true });
+    expect(await (await tool(key, "delete_page", { id: "a" })).json()).toMatchObject({ status: "awaiting_approval" });
+    const { request: held } = await theHeldRequest(company.id);
+    expect(held.payload).toMatchObject({ call: { ruleAct: "delete_outside" } });
+    const res = await ctx.request("POST", `/api/v1/companies/${company.id}/interactions/${held.id}/accept`, { allowTool: true });
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(ctx.fakeMcp.calls).toHaveLength(1);
+    const allowing = (await ctx.db.select().from(rules).where(eq(rules.companyId, company.id))).filter((row) => row.effect === "allow");
+    expect(allowing).toMatchObject([{ source: "person", status: "active", businessFunctionId: functionId, tool: { applicationKey: "notion", connectionId: connection.id, toolName: "delete_page" } }]);
+    expect(await (await tool(key, "delete_page", { id: "b" })).json()).toMatchObject({ status: "ok" });
+    expect(ctx.fakeMcp.calls).toHaveLength(2);
+  });
+
   it("with guardrail 6 dropped, the first write call runs at once", async () => {
     const { company, key, ruleOf } = await aTeamWithGuardrails();
     await ctx.services.rules.drop(company.id, ruleOf("new_kind_of_act").id, { kind: "user", id: ctx.operator.id });
