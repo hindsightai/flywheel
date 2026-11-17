@@ -580,6 +580,7 @@ export const tasks = hos.table(
     index("tasks_parent_idx").on(t.parentTaskId),
     index("tasks_company_blocked_idx").on(t.companyId, t.blockedReasonCode),
     /** The start phase reads the scheduled tasks that are due. */
+    index("tasks_goal_idx").on(t.goalId),
     index("tasks_scheduled_starts_idx").on(t.status, t.startsAt).where(sql`${t.status} = 'scheduled'`),
     /**
      * One conversation per person per agent. Without this a double-click on "chat" makes two threads and the
@@ -4949,7 +4950,11 @@ export const experiments = hos.table(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [index("experiments_function_idx").on(t.businessFunctionId), index("experiments_review_idx").on(t.status, t.reviewOn)],
+  (t) => [
+    index("experiments_function_idx").on(t.businessFunctionId),
+    index("experiments_review_idx").on(t.status, t.reviewOn),
+    index("experiments_hypothesis_idx").on(t.hypothesisId),
+  ],
 );
 
 /**
@@ -5019,7 +5024,7 @@ export const hypotheses = hos.table(
   },
   (t) => [
     uniqueIndex("hypotheses_team_slug_uq").on(t.teamId, t.slug),
-    index("hypotheses_function_idx").on(t.businessFunctionId),
+    index("hypotheses_function_idx").on(t.businessFunctionId, t.status),
     actorPair("hypotheses_created_by_pair", t.createdByKind, t.createdById),
   ],
 );
@@ -5140,6 +5145,7 @@ export const memoryPages = hos.table(
   },
   (t) => [
     uniqueIndex("memory_pages_function_slug_uq").on(t.businessFunctionId, t.slug),
+    index("memory_pages_owner_idx").on(t.ownerId),
     check("memory_pages_kind", sql`${t.kind} in ('north-star', 'tried', 'effects', 'hypothesis', 'goal', 'team')`),
     actorPair("memory_pages_created_by_pair", t.createdByKind, t.createdById),
   ],

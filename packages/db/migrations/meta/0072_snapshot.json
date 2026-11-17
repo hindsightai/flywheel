@@ -1,5 +1,5 @@
 {
-  "id": "94710c68-dd59-4c3b-91c7-891b4d6f9001",
+  "id": "07a88aff-1198-4530-8036-bf685472e8d1",
   "prevId": "09b71a02-e6cd-4e6a-9e91-fab070498f23",
   "version": "7",
   "dialect": "postgresql",
@@ -9580,6 +9580,21 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "experiments_hypothesis_idx": {
+          "name": "experiments_hypothesis_idx",
+          "columns": [
+            {
+              "expression": "hypothesis_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -10964,6 +10979,12 @@
               "isExpression": false,
               "asc": true,
               "nulls": "last"
+            },
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
             }
           ],
           "isUnique": false,
@@ -11889,6 +11910,21 @@
             }
           ],
           "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "memory_pages_owner_idx": {
+          "name": "memory_pages_owner_idx",
+          "columns": [
+            {
+              "expression": "owner_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -21975,6 +22011,21 @@
             },
             {
               "expression": "blocked_reason_code",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "tasks_goal_idx": {
+          "name": "tasks_goal_idx",
+          "columns": [
+            {
+              "expression": "goal_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"

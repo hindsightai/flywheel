@@ -141,9 +141,12 @@ ALTER TABLE "hindsight_os"."tasks" ADD COLUMN "starts_at" timestamp with time zo
 ALTER TABLE "hindsight_os"."tasks" ADD COLUMN "goal_id" uuid REFERENCES "hindsight_os"."goals"("id") ON DELETE set null;--> statement-breakpoint
 CREATE INDEX "goals_function_status_idx" ON "hindsight_os"."goals" USING btree ("business_function_id","status");--> statement-breakpoint
 CREATE UNIQUE INDEX "hypotheses_team_slug_uq" ON "hindsight_os"."hypotheses" USING btree ("team_id","slug");--> statement-breakpoint
-CREATE INDEX "hypotheses_function_idx" ON "hindsight_os"."hypotheses" USING btree ("business_function_id");--> statement-breakpoint
+CREATE INDEX "hypotheses_function_idx" ON "hindsight_os"."hypotheses" USING btree ("business_function_id","status");--> statement-breakpoint
 CREATE UNIQUE INDEX "memory_pages_function_slug_uq" ON "hindsight_os"."memory_pages" USING btree ("business_function_id","slug");--> statement-breakpoint
+CREATE INDEX "memory_pages_owner_idx" ON "hindsight_os"."memory_pages" USING btree ("owner_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "north_stars_function_active_uq" ON "hindsight_os"."north_stars" USING btree ("business_function_id") WHERE "hindsight_os"."north_stars"."status" = 'active';--> statement-breakpoint
 CREATE INDEX "team_tests_function_idx" ON "hindsight_os"."team_tests" USING btree ("business_function_id");--> statement-breakpoint
 CREATE INDEX "team_tests_review_idx" ON "hindsight_os"."team_tests" USING btree ("status","review_on");--> statement-breakpoint
+CREATE INDEX "experiments_hypothesis_idx" ON "hindsight_os"."experiments" USING btree ("hypothesis_id");--> statement-breakpoint
+CREATE INDEX "tasks_goal_idx" ON "hindsight_os"."tasks" USING btree ("goal_id");--> statement-breakpoint
 CREATE INDEX "tasks_scheduled_starts_idx" ON "hindsight_os"."tasks" USING btree ("status","starts_at") WHERE "hindsight_os"."tasks"."status" = 'scheduled';

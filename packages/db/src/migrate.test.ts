@@ -1294,7 +1294,7 @@ describe("0072 the north star, goals, hypotheses and team tests", () => {
     await t.sql`insert into hindsight_os.measures (id, company_id, business_function_id, key, name, source) values (${measureId}, ${companyId}, ${functionId}, 'views', 'Views', 'agent')`;
     const [measure] = await t.sql<{ settle_days: number }[]>`select settle_days from hindsight_os.measures where id = ${measureId}`;
     expect(measure!.settle_days).toBe(0);
-    expect(await indexNames()).toEqual(expect.arrayContaining(["tasks_scheduled_starts_idx", "north_stars_function_active_uq", "hypotheses_team_slug_uq", "memory_pages_function_slug_uq"]));
+    expect(await indexNames()).toEqual(expect.arrayContaining(["tasks_scheduled_starts_idx", "north_stars_function_active_uq", "hypotheses_team_slug_uq", "memory_pages_function_slug_uq", "tasks_goal_idx", "memory_pages_owner_idx", "hypotheses_function_idx", "experiments_hypothesis_idx"]));
   });
 
   it("keeps one active north star per function, and any number of ended ones", async () => {
