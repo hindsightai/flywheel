@@ -2,6 +2,7 @@ import { z } from "zod";
 import { CalendarDate } from "../domain/dates";
 import { Id, Slug } from "../domain/slug";
 import { Actor } from "./actors";
+import { Days } from "./pacing";
 import { TaskDescription, TaskTitle } from "./tasks";
 
 /**
@@ -163,6 +164,7 @@ export const GoalChange = z
   })
   .refine((change) => change.target !== undefined || change.endOn !== undefined || change.approach !== undefined, {
     message: "Give a target, an end day or an approach.",
+    path: ["target"],
   })
   .meta({ id: "GoalChange" });
 export type GoalChange = z.infer<typeof GoalChange>;
@@ -217,6 +219,7 @@ export const ScheduleChange = z
   })
   .refine((change) => (change.startsAt !== undefined) !== (change.cancel !== undefined), {
     message: "Give a new start time or cancel, and not both.",
+    path: ["startsAt"],
   })
   .meta({ id: "ScheduleChange" });
 export type ScheduleChange = z.infer<typeof ScheduleChange>;
@@ -345,7 +348,7 @@ export const TeamTest = z
     measureKey: Slug,
     change: z.string(),
     startOn: CalendarDate,
-    periodDays: z.number().int().positive(),
+    periodDays: Days,
     alternate: z.boolean(),
     reviewOn: CalendarDate,
     reviewTaskId: Id.nullable(),
@@ -366,7 +369,7 @@ export const TeamTestCreate = z
     measureKey: Slug,
     change: z.string().trim().min(1).max(1000),
     startOn: CalendarDate,
-    periodDays: z.number().int().min(1).max(3650),
+    periodDays: Days,
     /** True for alternate periods: change, revert, change. */
     alternate: z.boolean().default(false),
   })

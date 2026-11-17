@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { z } from "zod";
 import {
   GoalChange,
   GoalCreate,
@@ -13,6 +14,11 @@ import {
   ScheduleCreate,
   TeamTestDecide,
 } from "./outcome";
+
+/** The paths of the issues of a failed parse. */
+function pathsOf(result: z.ZodSafeParseResult<unknown>): PropertyKey[][] {
+  return result.success ? [] : result.error.issues.map((issue) => issue.path);
+}
 
 const fn = "00000000-0000-4000-8000-000000000001";
 const hyp = "00000000-0000-4000-8000-000000000002";
@@ -65,7 +71,7 @@ describe("HypothesisCreate", () => {
 
 describe("HypothesisDecide", () => {
   it("needs a decision for held, failed or dropped", () => {
-    expect(HypothesisDecide.safeParse({ status: "held", reason: "The goal met." }).success).toBe(false);
+    expect(pathsOf(HypothesisDecide.safeParse({ status: "held", reason: "The goal met." }))).toEqual([["decision"]]);
     expect(HypothesisDecide.safeParse({ status: "held", decision: "Views rose 12 percent.", reason: "The goal met." }).success).toBe(true);
     expect(HypothesisDecide.safeParse({ status: "testing", reason: "A goal tests it." }).success).toBe(true);
   });
@@ -77,7 +83,7 @@ describe("GoalCreate", () => {
     expect(GoalCreate.parse(goal).shape).toBe("linear");
   });
   it("refuses an endOn that is not after startOn", () => {
-    expect(GoalCreate.safeParse({ ...goal, endOn: goal.startOn }).success).toBe(false);
+    expect(pathsOf(GoalCreate.safeParse({ ...goal, endOn: goal.startOn }))).toEqual([["endOn"]]);
     expect(GoalCreate.safeParse({ ...goal, endOn: "2026-11-19" }).success).toBe(false);
   });
   it("refuses an approach over 1,000 characters", () => {
@@ -87,7 +93,7 @@ describe("GoalCreate", () => {
 
 describe("GoalChange", () => {
   it("needs one of target, endOn or approach", () => {
-    expect(GoalChange.safeParse({ reason: "A change." }).success).toBe(false);
+    expect(pathsOf(GoalChange.safeParse({ reason: "A change." }))).toEqual([["target"]]);
     expect(GoalChange.safeParse({ target: 130, reason: "A change." }).success).toBe(true);
   });
 });
@@ -124,8 +130,8 @@ describe("ScheduleChange", () => {
   it("takes startsAt or cancel, and refuses both or neither", () => {
     expect(ScheduleChange.safeParse({ startsAt: "2026-11-22T09:00:00Z" }).success).toBe(true);
     expect(ScheduleChange.safeParse({ cancel: true }).success).toBe(true);
-    expect(ScheduleChange.safeParse({ startsAt: "2026-11-22T09:00:00Z", cancel: true }).success).toBe(false);
-    expect(ScheduleChange.safeParse({}).success).toBe(false);
+    expect(pathsOf(ScheduleChange.safeParse({ startsAt: "2026-11-22T09:00:00Z", cancel: true }))).toEqual([["startsAt"]]);
+    expect(pathsOf(ScheduleChange.safeParse({}))).toEqual([["startsAt"]]);
   });
 });
 

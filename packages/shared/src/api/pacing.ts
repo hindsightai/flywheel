@@ -23,7 +23,8 @@ export const PACING_DEFAULTS = {
 } as const;
 
 const count = z.number().int().min(1).max(1000);
-const days = z.number().int().min(1).max(3650);
+/** A length of time in whole days, from 1 day to 10 years. */
+export const Days = z.number().int().min(1).max(3650);
 const chars = z.number().int().min(500).max(50_000);
 
 /** The settings of one function, after the merge. Each field has a value. */
@@ -33,16 +34,16 @@ export const PacingSettings = z
     cleanApprovalsBeforeOffer: count,
     maxOpenHypotheses: count,
     maxTeamTests: count,
-    planAheadDays: days,
+    planAheadDays: Days,
     maxPlanTasksPerDay: count,
-    measureWindowDays: days,
+    measureWindowDays: Days,
     minReadingsForPace: z.number().int().min(2).max(1000),
-    trendDays: days,
+    trendDays: Days,
     farBehindShare: z.number().gt(0).lt(1),
-    behindDays: days,
-    reviewEveryDays: days,
-    reviewGapDays: days,
-    decisionWindowDays: days,
+    behindDays: Days,
+    reviewEveryDays: Days,
+    reviewGapDays: Days,
+    decisionWindowDays: Days,
     maxTeamPages: count,
     outcomePagesChars: chars,
     learnedPromptChars: chars,
