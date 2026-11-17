@@ -319,6 +319,13 @@ export type ConnectionScope = z.infer<typeof ConnectionScope>;
 export const ToolScope = z.object({ identity: z.string(), name: z.string(), scope: ConnectionScope, teamIds: z.array(Id) }).meta({ id: "ToolScope" });
 export type ToolScope = z.infer<typeof ToolScope>;
 export const ToolScopeList = z.object({ items: z.array(ToolScope) }).meta({ id: "ToolScopeList" });
+/**
+ * One Composio toolkit, as the rules screen names it. `prefix` starts the slug of each tool of the toolkit, such as
+ * `GMAIL_`. `connected` is true when the account sweep found the toolkit connected on this connection.
+ */
+export const ComposioToolkit = z.object({ prefix: z.string(), name: z.string(), connected: z.boolean() }).meta({ id: "ComposioToolkit" });
+export type ComposioToolkit = z.infer<typeof ComposioToolkit>;
+export const ComposioToolkitList = z.object({ items: z.array(ComposioToolkit) }).meta({ id: "ComposioToolkitList" });
 export const ToolScopePut = z
   .object({ scope: ConnectionScope, teamIds: z.array(Id).max(50).default([]) })
   .refine((put) => put.scope === "organization" || put.teamIds.length > 0, { path: ["teamIds"], message: "Pick at least one team" })

@@ -26,6 +26,7 @@ import {
   type ToolScope,
   type ToolRiskLevel,
   type ToolScopePut,
+  type ComposioToolkit as ComposioToolkitItem,
 } from "@hindsight-os/shared";
 import { NotFoundError, ValidationError } from "../errors";
 import { toolkitKey } from "./connector-connect";
@@ -571,6 +572,26 @@ export function createConnectionReachService(deps: { db: Database; waysToConnect
       const tools = await toolsOfConnection(db, companyId, connectionId);
       if (!tools) throw new NotFoundError("No such connection", { connectionId });
       return Promise.all(tools.map((tool) => scopeOf(db, companyId, connectionId, tool)));
+    },
+
+    /**
+     * The Composio toolkits the account sweep found connected on this connection, each with its slug prefix. The
+     * rules screen reads them to name a tool slug and to check its prefix. The catalogue holds over 1,500 Composio
+     * toolkits, so the list holds only the connected ones. The `composio` toolkit holds only meta-tools, so it is left
+     * out. A connection that is not Composio has none.
+     */
+    async composioToolkitsOf(companyId: string, connectionId: string): Promise<ComposioToolkitItem[]> {
+      const connection = await findConnectionOf(db, companyId, connectionId);
+      if (!connection) throw new NotFoundError("No such connection", { connectionId });
+      if (connection.applicationKey !== "composio") return [];
+      const items = new Map<string, ComposioToolkitItem>();
+      for (const toolkit of await snapshotToolkitsOf(db, companyId, connectionId)) {
+        const prefix = `${toolkit.toUpperCase()}_`;
+        if (prefix === "COMPOSIO_" || items.has(prefix)) continue;
+        const identity = COMPOSIO_TOOLKIT.get(toolkit.toLowerCase());
+        items.set(prefix, { prefix, name: (identity ? BY_IDENTITY.get(identity)?.name : undefined) ?? toolkit, connected: true });
+      }
+      return [...items.values()].sort((a, b) => a.name.localeCompare(b.name));
     },
 
     /** Set who can use one tool. The teams must be teams of this organization. */

@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { AgentToolSwitch, AgentToolSwitchList, AgentToolSwitchPut, ToolScope, ToolScopeList, ToolScopePut } from "@hindsight-os/shared";
+import { AgentToolSwitch, AgentToolSwitchList, AgentToolSwitchPut, ComposioToolkitList, ToolScope, ToolScopeList, ToolScopePut } from "@hindsight-os/shared";
 import type { AppEnv } from "../env";
 import type { ConnectionReachService } from "../services/connection-reach";
 import { CompanyScopedIdParam } from "./params";
@@ -19,6 +19,15 @@ const scopesRoute = createRoute({
   summary: "Who can use each tool of a connection",
   request: { params: CompanyScopedIdParam },
   responses: { 200: { description: "One scope per tool", content: { "application/json": { schema: ToolScopeList } } }, 404: errorResponse("Company or connection not found") },
+});
+
+const composioToolkitsRoute = createRoute({
+  method: "get",
+  path: "/api/v1/companies/{companyId}/tool-connections/{id}/composio-toolkits",
+  tags,
+  summary: "The Composio toolkits a rule can name on a connection, each with its slug prefix. Empty for a connection that is not Composio",
+  request: { params: CompanyScopedIdParam },
+  responses: { 200: { description: "One item per toolkit", content: { "application/json": { schema: ComposioToolkitList } } }, 404: errorResponse("Company or connection not found") },
 });
 
 const scopePutRoute = createRoute({
@@ -57,6 +66,10 @@ export function connectionReachRoutes(deps: { connectionReach: ConnectionReachSe
   app.openapi(scopesRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
     return c.json({ items: await deps.connectionReach.scopes(companyId, id) }, 200);
+  });
+  app.openapi(composioToolkitsRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json({ items: await deps.connectionReach.composioToolkitsOf(companyId, id) }, 200);
   });
   app.openapi(scopePutRoute, async (c) => {
     const { companyId, id, identity } = c.req.valid("param");

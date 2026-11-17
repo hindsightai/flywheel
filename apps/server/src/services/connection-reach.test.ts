@@ -418,3 +418,26 @@ describe("the tool names an allow rule must match", () => {
     expect(toolNamesAnAllowMustMatch("composio", EXECUTE, {})).toEqual([]);
   });
 });
+
+describe("the Composio toolkits of a connection, for the rules screen", () => {
+  it("lists each toolkit the account sweep found connected, by its slug prefix and name", async () => {
+    const w = await world(["COMPOSIO_MULTI_EXECUTE_TOOL"], { applicationKey: "composio", connectionName: "Composio" });
+    await snapshot(w.company.id, w.connection.id, "gmail");
+    await snapshot(w.company.id, w.connection.id, "acme_crm");
+    await snapshot(w.company.id, w.connection.id, "composio");
+    const res = await ctx.request("GET", `/api/v1/companies/${w.company.id}/tool-connections/${w.connection.id}/composio-toolkits`);
+    expect(res.status).toBe(200);
+    const items = ((await res.json()) as { items: { prefix: string; name: string; connected: boolean }[] }).items;
+    expect(items.find((item) => item.prefix === "GMAIL_")).toEqual({ prefix: "GMAIL_", name: "Gmail", connected: true });
+    expect(items.find((item) => item.prefix === "ACME_CRM_")).toEqual({ prefix: "ACME_CRM_", name: "acme_crm", connected: true });
+    // A toolkit the sweep did not find is not listed. The composio toolkit holds only meta-tools, so it is not listed.
+    expect(items.map((item) => item.prefix)).toEqual(["ACME_CRM_", "GMAIL_"]);
+  });
+
+  it("lists no toolkit for a connection that is not Composio, and answers 404 for a connection of no organization", async () => {
+    const w = await world();
+    const res = await ctx.request("GET", `/api/v1/companies/${w.company.id}/tool-connections/${w.connection.id}/composio-toolkits`);
+    expect(((await res.json()) as { items: unknown[] }).items).toEqual([]);
+    expect((await ctx.request("GET", `/api/v1/companies/${w.company.id}/tool-connections/${newId()}/composio-toolkits`)).status).toBe(404);
+  });
+});
