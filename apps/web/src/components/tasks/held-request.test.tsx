@@ -14,7 +14,7 @@ const base = api(`/companies/${ids.company}`);
 /** The payload of WORKPR-46 on the local dev data, on 2026-11-06. The code is shortened. */
 const CODE = 'import json\nfd = json.load(open("/mnt/files/mex/find.json"))\nres = fd["results"]\nprint("rows", len(res))';
 const WORKPR_46 = {
-  call: { agentId: ids.writer, ruleAct: "delete_outside", scopeKey: "function:x", versionHash: "64865f2e", connectionId: ids.project, invocationId: ids.task2, catalogEntryId: ids.task3, ruleChangedDecision: true },
+  call: { agentId: ids.writer, ruleAct: "delete_outside", scopeKey: "function:x", versionHash: "64865f2e", connectionId: ids.project, invocationId: ids.task2, catalogEntryId: ids.task3, ruleChangedDecision: true, canAllow: true, allowRuleCount: 1, allowToolCount: 1 },
   title: "Approve Composio remote workbench for Marketing team",
   detail: "The rule says: Ask me before you delete or overwrite anything outside Hindsight OS.",
   effect: { kind: "run_tool_call", toolActionRequestId: ids.relation },
@@ -47,8 +47,8 @@ function open(row: TaskInteraction, comments: TaskComment[] = [], more: MockRout
 }
 
 /** The rule that held WORKPR-46, as the server reads it now, with its function and its team. */
-const ruleRoutes = (text: string): MockRoute[] => [
-  { path: `${base}/rules/${ids.relation}/history`, body: { items: [rule({ id: ids.relation, text, act: "delete_outside", source: "guardrail" })] } },
+const ruleRoutes = (text: string, source: "guardrail" | "person" = "guardrail"): MockRoute[] => [
+  { path: `${base}/rules/${ids.relation}/history`, body: { items: [rule({ id: ids.relation, text, act: "delete_outside", source })] } },
   { path: `${base}/business-functions`, body: { items: [businessFunction()] } },
   { path: `${base}/teams`, body: { items: [team()] } },
 ];
@@ -61,10 +61,10 @@ describe("a held tool call", () => {
     expect(await screen.findByText("Editor has not explained this request on the task yet.")).toBeInTheDocument();
     expect(screen.getByTestId("held-reason")).toHaveTextContent('With the call, Editor wrote: "Compare pages by clicks and read the window with the routine\'s exact page filter."');
     // The kind of rule first, then the rule in the person's words, then why this call matched it.
-    expect(screen.getByTestId("held-rule-words")).toHaveTextContent('Your rule holds every call of a tool that can delete or overwrite data. It says: "Ask me before you delete or overwrite anything outside Hindsight OS."');
+    expect(screen.getByTestId("held-rule-words")).toHaveTextContent('A rule holds every call of a tool that can delete or overwrite data. It says: "Ask me before you delete or overwrite anything outside Hindsight OS."');
     expect(screen.getByTestId("held-rule-words").nextElementSibling).toHaveTextContent("This tool can run any code. Code can delete or overwrite data.");
     expect(screen.getByTestId("held-answer")).toHaveTextContent("Approve once: Editor runs this call one time, with the values below. The rule asks you again before the next call.");
-    expect(screen.getByTestId("held-answer")).toHaveTextContent("Approve and stop asking: Editor runs this call. A rule is added that lets the team run code in Composio without asking. You can remove it in the team's rules.");
+    expect(screen.getByTestId("held-answer")).toHaveTextContent("Approve and stop asking: Editor runs this call. Hindsight OS adds a rule that lets the team run code in Composio without asking. You can remove it in the team's rules.");
     expect(screen.getByTestId("held-answer")).toHaveTextContent("Decline: the call does not run. Editor is told, and this task closes.");
     expect(screen.getByTestId("held-chip")).toHaveTextContent("Can run any code");
     expect(screen.getByTestId("held-code").textContent).toBe(CODE);
@@ -98,6 +98,40 @@ describe("a held tool call", () => {
     expect(screen.queryByTestId("held-permission-as-hold")).toBeNull();
   });
 
+  it("says Your rule for a rule the person wrote, and A rule for a standard guardrail", async () => {
+    open(held(), [], ruleRoutes("Ask me before you delete or overwrite anything outside Hindsight OS.", "person"));
+    await waitFor(() => expect(screen.getByTestId("held-rule-words")).toHaveTextContent(/^Your rule holds every call/u));
+  });
+
+  it("offers no allow on an old request that does not say whether a yes can allow the tool", async () => {
+    const { canAllow: _canAllow, allowRuleCount: _rules, allowToolCount: _tools, ...oldCall } = WORKPR_46.call;
+    open(held({ ...WORKPR_46, call: oldCall }));
+    expect(await screen.findByRole("button", { name: "Approve once" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve and stop asking for this tool" })).toBeNull();
+  });
+
+  it("offers no allow when the server says a yes cannot allow the tool", async () => {
+    open(held({ ...WORKPR_46, call: { ...WORKPR_46.call, canAllow: false, allowRuleCount: 0, allowToolCount: 0 } }));
+    expect(await screen.findByRole("button", { name: "Approve once" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve and stop asking for this tool" })).toBeNull();
+  });
+
+  it("says that a call that runs two tools adds two rules", async () => {
+    open(held({ ...WORKPR_46, call: { ...WORKPR_46.call, allowRuleCount: 2, allowToolCount: 2 }, subject: { ...WORKPR_46.subject, toolName: "composio__COMPOSIO_MULTI_EXECUTE_TOOL", argumentsPreview: [] } }));
+    expect(await screen.findByTestId("held-allow")).toHaveTextContent("Hindsight OS adds 2 rules: one for each tool. Each rule lets the team use its tool without asking. You can remove them in the team's rules.");
+  });
+
+  it("says that a team with two functions gets a rule in each function", async () => {
+    open(held({ ...WORKPR_46, call: { ...WORKPR_46.call, scopeKey: "team:x", allowRuleCount: 2, allowToolCount: 1 } }));
+    expect(await screen.findByTestId("held-allow")).toHaveTextContent("Hindsight OS adds 2 rules, one for each function of the team. They let the team run code in Composio without asking. You can remove them in the team's rules.");
+  });
+
+  it("says that a call of no team adds a rule for every team, and links to the organization's rules", async () => {
+    open(held({ ...WORKPR_46, call: { ...WORKPR_46.call, scopeKey: null } }));
+    expect(await screen.findByTestId("held-allow")).toHaveTextContent("The rule is for every team. You can remove it in the organization's rules.");
+    expect(screen.getByRole("link", { name: "Open the organization's rules" })).toHaveAttribute("href", "/c/acme/settings#rules");
+  });
+
   it("says when the rule reads as a permission but is saved as a hold, and links to fix it", async () => {
     const text = "The team may run code in Composio that is read-only.";
     open(held({ ...WORKPR_46, detail: `The rule says: ${text}` }), [], ruleRoutes(text));
@@ -111,7 +145,7 @@ describe("a held tool call", () => {
     expect(await screen.findByTestId("held-answer")).toHaveTextContent("A tool setting asks first.");
     expect(screen.getByRole("link", { name: "Change it in Tools" })).toHaveAttribute("href", "/c/acme/settings/tools");
     expect(screen.queryByRole("button", { name: "Approve and stop asking for this tool" })).toBeNull();
-    expect(screen.queryByText(/A rule is added/u)).toBeNull();
+    expect(screen.queryByTestId("held-allow")).toBeNull();
     expect(screen.getByRole("button", { name: "Approve once" })).toBeInTheDocument();
   });
 
@@ -146,13 +180,13 @@ describe("a held tool call", () => {
     expect(screen.getByTestId("held-chip")).toHaveTextContent("Can delete or overwrite");
     expect(screen.getByText("A delete or an overwrite cannot be undone.")).toBeInTheDocument();
     expect(screen.getByTestId("held-why")).toHaveTextContent("This tool can delete or overwrite data.");
-    expect(screen.getByTestId("held-answer")).toHaveTextContent('A rule is added that lets the team use "Delete page" in Notion without asking.');
+    expect(screen.getByTestId("held-answer")).toHaveTextContent('Hindsight OS adds a rule that lets the team use "Delete page" in Notion without asking.');
   });
 
   it("says a first use and that a yes stops the team asking", async () => {
     open(held({ ...WORKPR_46, detail: "The rule says: Ask me the first time the team does a new kind of outside act.", call: { ...WORKPR_46.call, ruleAct: "new_kind_of_act" }, subject: { ...WORKPR_46.subject, toolName: "composio__X", label: "Gmail: send email", riskLevel: "write", argumentsPreview: [] } }));
     expect(await screen.findByRole("heading", { name: "Editor wants to send email in Gmail" })).toBeInTheDocument();
-    expect(screen.getByTestId("held-why")).toHaveTextContent("Your rule asks you the first time the team uses each tool.");
+    expect(screen.getByTestId("held-why")).toHaveTextContent("A rule asks you the first time the team uses each tool.");
     expect(screen.getByTestId("held-why")).toHaveTextContent("This is the first time the team uses this tool, so the rule asks you once.");
     expect(screen.getByTestId("held-answer")).toHaveTextContent("Approve: Editor runs this call one time, with the values below. After this, the team uses this tool without asking you.");
     // The yes already stops the asking, so the card offers no second answer that does the same.
@@ -185,15 +219,20 @@ describe("a held hire", () => {
     open(held(hire));
     expect(await screen.findByRole("heading", { name: "Editor wants to hire Ana as Writer" })).toBeInTheDocument();
     expect(screen.getByTestId("held-reason")).toHaveTextContent('With the hire, Editor wrote: "The plan needs a second writer."');
-    expect(screen.getByTestId("held-why")).toHaveTextContent('Your rule holds every hire by an agent. It says: "Ask me before you hire."');
+    expect(screen.getByTestId("held-why")).toHaveTextContent('A rule holds every hire by an agent. It says: "Ask me before you hire."');
     expect(screen.getByTestId("held-answer")).toHaveTextContent("Approve: Ana joins the team and starts work at once.");
     expect(screen.getByTestId("held-answer")).toHaveTextContent("Decline: Ana is not hired. Editor is told, and this task closes.");
     expect(screen.getByText("Ana writes the articles.")).toBeInTheDocument();
   });
 
-  it("stops the rule from asking, from the card", async () => {
-    const calls = open(held(hire), [], [{ method: "POST", path: `${base}/rules/${ids.relation}/stop-holding`, status: 200, body: rule({ id: ids.relation, text: "Ask me before you hire.", act: "hire_agent", status: "dropped" }) }]);
-    await userEvent.click(await screen.findByRole("button", { name: "Stop asking me for this. This one goes ahead now too." }));
+  it("stops the rule from asking, from the card, after one confirm", async () => {
+    const calls = open(held(hire), [], [
+      { path: `${base}/rules/${ids.relation}/holding?requestId=${ids.interaction}`, body: { ruleId: ids.relation, scope: "function", functionName: "Example channel", teamName: "Video production", total: 1, here: 1, elsewhere: 0, cannotUndo: [] } },
+      { method: "POST", path: `${base}/rules/${ids.relation}/stop-holding`, status: 200, body: rule({ id: ids.relation, text: "Ask me before you hire.", act: "hire_agent", status: "dropped" }) },
+    ]);
+    await userEvent.click(await screen.findByRole("button", { name: "Stop asking me for this" }));
+    expect(await screen.findByText("Stop asking for this in Example channel? This one goes ahead now too.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Stop asking" }));
     expect(await screen.findByText("From now on, the team does this without asking you.")).toBeInTheDocument();
     expect(calls.some((call) => call.url.endsWith("/accept"))).toBe(false);
   });

@@ -1,19 +1,20 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { ApprovePayload, CheckboxPayload, ConfirmationPayload, ItemVerdictsPayload, QuestionsPayload, SuggestedTasksPayload, detailBeforeRule, heldActOf, ruleTextOf, type ActKind, type Rule, type TaskInteraction } from "@hindsight-os/shared";
 import { Badge, Button, cn, Checkbox, Label, RadioGroup, RadioGroupItem, Textarea } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useAcceptInteraction, useRejectInteraction, useRequestChange, useRespondToInteraction, useSubmitVerdicts } from "@/lib/api/interactions";
 import { useApiErrorMessage } from "@/lib/api/errors";
-import { useCreateRule, useStopHolding } from "@/lib/api/rules";
+import { useCreateRule } from "@/lib/api/rules";
 import { Disclosure } from "@/components/disclosure";
 import { Markdown } from "@/components/markdown";
 import { AnswerOutcomeBlock } from "@/components/tasks/answer-outcome";
 import { RequestSubject } from "@/components/tasks/request-subject";
-import { HeldRequestBody, RuleSection, stillHolds, toolCallAnswers, useHoldingRule, useRequestWords } from "@/components/tasks/held-request";
+import { HeldRequestBody, RuleSection, isYours, stillHolds, toolCallAnswers, useHoldingRule, useRequestWords } from "@/components/tasks/held-request";
 import { ApprovalChain } from "@/components/teams/approval-chain";
+import { StopAskingConfirm } from "@/components/teams/stop-asking";
 import { BlockedRequest, PreviewLead, usePreviewGate } from "@/components/work-products/pull-request-card";
 
 type Verdict = "approve" | "reject" | "defer";
@@ -131,7 +132,7 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
       {parsed.success ? null : <BlockedRequest />}
       {held ? <HeldRequestBody interaction={interaction} facts={held} subject={payload?.subject} agentName={agentName} companyId={companyId} rule={rule} /> : null}
       {detail && !gate.applies && !held ? <Markdown className="text-[13px] leading-[19px]">{detail}</Markdown> : null}
-      {act && !held ? <RuleSection act={act} text={ruleText} href={rule.href} /> : null}
+      {act && !held ? <RuleSection act={act} text={ruleText} href={rule.href} yours={isYours(rule)} /> : null}
       {payload?.subject && !gate.applies && !held ? <RequestSubject subject={payload.subject} compact tests={payload.effect?.kind === "accept_plan" ? payload.effect.tests : undefined} /> : null}
       {sendsOut && reviewHref ? (
         <Link href={reviewHref} className="self-start text-[13px] text-primary hover:underline">
@@ -145,7 +146,7 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
         </p>
       ) : null}
       {/* A held tool call allows its one tool from now on, in the answers below. Every other hold stops its rule here. */}
-      {act && payload?.ruleId && effect?.kind !== "run_tool_call" ? <StopAsking companyId={companyId} ruleId={rule.current?.id ?? payload.ruleId} act={act} holds={stillHolds(rule)} /> : null}
+      {act && payload?.ruleId && effect?.kind !== "run_tool_call" ? <StopAsking companyId={companyId} ruleId={rule.current?.id ?? payload.ruleId} requestId={interaction.id} act={act} holds={stillHolds(rule)} /> : null}
       {note === null ? null : (
         <div className="flex flex-col gap-1.5">
           <Label htmlFor={`interaction-${interaction.id}-note`}>{t("changeNote")}</Label>
@@ -189,20 +190,21 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
 }
 
 /**
- * Part 1, Task 9: "Stop asking me for this" on a held request. One click drops the hold. The server then releases
- * each request that no rule holds now, this one too. So nothing can be undone. "Ask me again from now on" writes the
- * rule again with the same text, act and setting. A deliverable says that it goes out. Every other act says that it
- * goes ahead.
+ * "Stop asking me for this" on a held request. The rules screen uses the same confirm. The server drops the rule and
+ * lets go ahead each request that no rule holds now, in every function the rule covers, this one too. So the confirm
+ * counts them first, and nothing can be undone. "Ask me again from now on" writes the rule again with the same text,
+ * act and setting. A deliverable says that the team publishes. Every other act says that the team acts.
  */
-function StopAsking({ companyId, ruleId, act, holds }: { companyId: string; ruleId: string; act: ActKind; holds: boolean }) {
+function StopAsking({ companyId, ruleId, requestId, act, holds }: { companyId: string; ruleId: string; requestId: string; act: ActKind; holds: boolean }) {
   const t = useTranslations("interactions");
   const deliverable = act === "send_out_deliverable";
-  const stop = useStopHolding(companyId);
   const restore = useCreateRule(companyId);
+  const [asking, setAsking] = useState(false);
   const [stopped, setStopped] = useState<Rule | null>(null);
   // "Ask me again" writes a new rule with a new id. The card stops that rule from then on, and it holds.
   const [restored, setRestored] = useState<Rule | null>(null);
-  const busy = stop.isPending || restore.isPending;
+  const opener = useRef<HTMLButtonElement>(null);
+  const busy = restore.isPending;
   if (stopped) {
     const undo = () =>
       restore.mutate({ businessFunctionId: stopped.businessFunctionId, text: stopped.text, act: stopped.act, setting: stopped.setting, effect: stopped.effect, tool: stopped.tool }, {
@@ -222,10 +224,27 @@ function StopAsking({ companyId, ruleId, act, holds }: { companyId: string; rule
   }
   // A rule that a later change replaced or removed holds nothing now, so there is nothing to stop.
   if (!restored && !holds) return null;
+  if (asking) {
+    return (
+      <StopAskingConfirm
+        companyId={companyId}
+        ruleId={restored?.id ?? ruleId}
+        requestId={requestId}
+        onStopped={(rule) => {
+          setAsking(false);
+          setStopped(rule);
+        }}
+        onKeep={() => {
+          setAsking(false);
+          requestAnimationFrame(() => opener.current?.focus());
+        }}
+      />
+    );
+  }
   return (
     <div>
-      <Button variant="link" size="sm" className="h-auto p-0 text-muted-foreground" disabled={busy} onClick={() => stop.mutate(restored?.id ?? ruleId, { onSuccess: (rule) => setStopped(rule) })}>
-        {t(deliverable ? "stopAsking" : "stopAskingAct")}
+      <Button ref={opener} variant="link" size="sm" className="h-auto p-0 text-muted-foreground" disabled={busy} onClick={() => setAsking(true)}>
+        {t("stopAsking")}
       </Button>
     </div>
   );

@@ -113,35 +113,88 @@ export function useHoldingRule(companyId: string, ruleId: string | null): Holdin
   return { current, href: team ? `${teamHref(slug, team.slug, "settings/rules")}${anchor}` : null };
 }
 
+/**
+ * True when the person wrote the rule or accepted it. A standard guardrail and a catalog entry's rule are not the
+ * person's words, so the card says "A rule". While the rule loads, the card says "A rule" too.
+ */
+export function isYours(rule: HoldingRule): boolean {
+  return rule.current?.source === "person" || rule.current?.source === "proposed";
+}
+
 /** True when the newest row of the rule still holds the act, so a stop can drop it. True while the rule loads. */
 export function stillHolds(rule: HoldingRule): boolean {
   return rule.current === null || (rule.current.status === "active" && rule.current.retiredAt === null && rule.current.effect === "hold");
 }
 
+/** What a yes with `allowTool` writes, as the server recorded it when the request opened. */
+export interface ToolCallAnswers {
+  /** True when the server said a yes can write the allow rules. An old payload has no word, so it is false. */
+  canAllow: boolean;
+  /** True when a tool setting asks about the call. Then only the setting can stop the asking. */
+  settingAsks: boolean;
+  /** How many tools the rules name, and how many rules the yes writes in all. */
+  toolCount: number;
+  ruleCount: number;
+  /** Where the rules go: one function, each function of a team, or every team. */
+  scope: "function" | "team" | "organization";
+}
+
 /**
- * What a person can answer on a held tool call. A yes can allow the tool from now on only when the rule alone
- * asked. A tool setting that asks too keeps asking, so the server refuses the allow. A yes to a first use already
- * stops the asking, so the card offers no second answer that does the same.
+ * What a person can answer on a held tool call. The server checks the allow when the request opens, with the same
+ * check the yes runs, and the card reads its answer. A yes to a first use already stops the asking, so the card
+ * offers no second answer that does the same.
  */
-export function toolCallAnswers(payload: unknown, facts: Extract<HeldRequestFacts, { kind: "tool_call" }>): { canAllow: boolean; settingAsks: boolean } {
+export function toolCallAnswers(payload: unknown, facts: Extract<HeldRequestFacts, { kind: "tool_call" }>): ToolCallAnswers {
   const parsed = ApprovePayload.safeParse(payload);
   const call = parsed.success ? parsed.data.call : undefined;
   const ruleId = parsed.success ? parsed.data.ruleId : undefined;
   const settingAsks = facts.ruleAct === null || call?.ruleChangedDecision === false;
-  return { canAllow: !settingAsks && ruleId !== undefined && call?.ruleChangedDecision === true && !facts.remembers, settingAsks };
+  const toolCount = call?.allowToolCount ?? 0;
+  const scope = call?.scopeKey?.startsWith("function:") ? "function" : call?.scopeKey?.startsWith("team:") ? "team" : "organization";
+  return { canAllow: !settingAsks && ruleId !== undefined && call?.canAllow === true && toolCount > 0 && !facts.remembers, settingAsks, toolCount, ruleCount: call?.allowRuleCount ?? toolCount, scope };
+}
+
+/** The words of "Approve and stop asking for this tool": who runs the call, the rules Hindsight OS adds, and where they go. */
+function AllowWords({ agent, facts, answers, slug }: { agent: string; facts: Extract<HeldRequestFacts, { kind: "tool_call" }>; answers: ToolCallAnswers; slug: string | null }) {
+  const t = useTranslations("interactions.held");
+  const where = { tool: facts.tool, connection: facts.connectionName, count: answers.ruleCount };
+  // A team scope writes one rule for each function of the team. A call that runs several tools writes one for each tool.
+  const lead =
+    answers.scope === "team" && answers.ruleCount > answers.toolCount
+      ? t(answers.toolCount > 1 ? "allowFunctionsTools" : facts.runsCode ? "allowFunctionsOneCode" : "allowFunctionsOne", where)
+      : answers.toolCount > 1
+        ? t("allowTools", where)
+        : t(facts.runsCode ? "allowOneCode" : "allowOne", where);
+  return (
+    <p className="text-[13px] leading-[19px] text-foreground" data-testid="held-allow">
+      {t("approveAllow", { agent })} {lead}{" "}
+      {answers.scope === "organization" ? (
+        <>
+          {t("allowWhereOrganization", { count: answers.ruleCount })}{" "}
+          {slug ? (
+            <Link href={`/c/${slug}/settings#rules`} className="text-primary hover:underline">
+              {t("organizationRules")}
+            </Link>
+          ) : null}
+        </>
+      ) : (
+        t("allowWhereTeam", { count: answers.ruleCount })
+      )}
+    </p>
+  );
 }
 
 /**
  * The kind of rule that holds the act, the rule in the person's words, and a link to the rule. A rule whose words
  * give permission but that is saved as a hold gets a warning, because that is why the person is asked.
  */
-export function RuleWords({ act, text, href, children }: { act: ActKind; text: string | null; href: string | null; children?: React.ReactNode }) {
+export function RuleWords({ act, text, href, yours, children }: { act: ActKind; text: string | null; href: string | null; yours: boolean; children?: React.ReactNode }) {
   const t = useTranslations("interactions.held");
   const permission = text !== null && readsAsPermission(text);
   return (
     <>
       <p className="text-[13px] leading-[19px] text-foreground" data-testid="held-rule-words">
-        {t(`ruleKind.${act}` as "ruleKind.delete_outside")}
+        {t(`ruleKind.${act}` as "ruleKind.delete_outside", { owner: yours ? "yours" : "other" })}
         {text ? ` ${t("ruleQuote", { rule: text })}` : null}
       </p>
       {children}
@@ -169,12 +222,12 @@ function Heading({ children }: { children: React.ReactNode }) {
 }
 
 /** Why a held request that is not a tool call or a hire waits: the rule that holds it. */
-export function RuleSection({ act, text, href }: { act: ActKind; text: string | null; href: string | null }) {
+export function RuleSection({ act, text, href, yours }: { act: ActKind; text: string | null; href: string | null; yours: boolean }) {
   const t = useTranslations("interactions.held");
   return (
     <section className="flex flex-col gap-1.5" data-testid="held-rule">
       <Heading>{t("whyHeldHeading")}</Heading>
-      <RuleWords act={act} text={text} href={href} />
+      <RuleWords act={act} text={text} href={href} yours={yours} />
     </section>
   );
 }
@@ -196,7 +249,7 @@ export function HeldRequestBody({ interaction, facts, subject, agentName, compan
   const comments = (thread.data?.items ?? []).flatMap((item) => (item.type === "comment" ? [item.comment] : []));
   const explanation = explanationOf(comments, interaction, facts.kind === "tool_call" ? facts.agentId : null);
   const act: ActKind | null = facts.kind === "hire" ? "hire_agent" : facts.ruleAct;
-  const answers = facts.kind === "tool_call" ? toolCallAnswers(interaction.payload, facts) : { canAllow: false, settingAsks: false };
+  const answers: ToolCallAnswers = facts.kind === "tool_call" ? toolCallAnswers(interaction.payload, facts) : { canAllow: false, settingAsks: false, toolCount: 0, ruleCount: 0, scope: "function" };
 
   return (
     <div className="flex flex-col gap-4">
@@ -225,7 +278,7 @@ export function HeldRequestBody({ interaction, facts, subject, agentName, compan
       <section className="flex flex-col gap-1.5" data-testid="held-why">
         <Heading>{t("whyHeldHeading")}</Heading>
         {act ? (
-          <RuleWords act={act} text={rule.current?.text ?? facts.ruleText} href={rule.href}>
+          <RuleWords act={act} text={rule.current?.text ?? facts.ruleText} href={rule.href} yours={isYours(rule)}>
             {facts.kind === "tool_call" ? <p className="text-[13px] leading-[19px] text-foreground">{t(matchKey(facts))}</p> : null}
           </RuleWords>
         ) : facts.kind === "tool_call" ? (
@@ -238,9 +291,7 @@ export function HeldRequestBody({ interaction, facts, subject, agentName, compan
         {facts.kind === "tool_call" ? (
           <>
             <p className="text-[13px] leading-[19px] text-foreground">{t(facts.remembers ? "approveRemembers" : facts.ruleAct === "delete_outside" ? "approveOnce" : "approveOnceOnly", { agent })}</p>
-            {answers.canAllow ? (
-              <p className="text-[13px] leading-[19px] text-foreground">{facts.runsCode ? t("approveAllowCode", { agent, connection: facts.connectionName }) : t("approveAllow", { agent, tool: facts.tool, connection: facts.connectionName })}</p>
-            ) : null}
+            {answers.canAllow ? <AllowWords agent={agent} facts={facts} answers={answers} slug={slug} /> : null}
             <p className="text-[13px] leading-[19px] text-foreground">{t("declineTool", { agent })}</p>
             {answers.settingAsks ? (
               <p className="text-[13px] leading-[19px] text-muted-foreground">

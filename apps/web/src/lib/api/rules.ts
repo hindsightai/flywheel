@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Rule, RuleList, type RuleChange, type RuleCreateInput, type RuleSetting } from "@hindsight-os/shared";
+import { Rule, RuleHolding, RuleList, type RuleChange, type RuleCreateInput, type RuleSetting } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";
@@ -45,6 +45,18 @@ export function useRules(companyId: string, functionId: string | null, enabled =
   return useQuery({ ...query, enabled: query.enabled && enabled });
 }
 
+/**
+ * What a stop of one rule lets go ahead now: where it applies, the requests it holds, and the acts nobody can undo.
+ * With a request, the count splits into that request's function and the others.
+ */
+export function useRuleHolding(companyId: string, ruleId: string, requestId: string | null, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.ruleHolding(companyId, ruleId, requestId),
+    queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/rules/${ruleId}/holding${requestId ? `?requestId=${requestId}` : ""}`, { schema: RuleHolding, signal }),
+    enabled,
+  });
+}
+
 /** The rows of one rule, oldest first. */
 export function useRuleHistory(companyId: string, ruleId: string, enabled = true) {
   return useQuery({
@@ -83,9 +95,9 @@ export function useDeclineRuleOffer(companyId: string) {
 }
 
 /**
- * Part 1, Task 9: "Stop asking me for this". The server drops the hold, as a drop does, and releases a request that
- * no rule holds now. It answers the dropped rule, so the card can undo with useCreateRule and the same text, act and
- * setting.
+ * "Stop asking". The card and the rules screen both use it. The server drops the hold, as a drop does, and releases
+ * each request that no rule holds now. It answers the dropped rule, so the card can ask again with useCreateRule and
+ * the same text, act and setting.
  */
 export function useStopHolding(companyId: string) {
   return useRuleWrite(companyId, (ruleId: string) => apiFetch(`/companies/${companyId}/rules/${ruleId}/stop-holding`, { method: "POST", schema: Rule }), { toast: true });

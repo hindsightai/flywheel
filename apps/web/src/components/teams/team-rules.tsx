@@ -16,6 +16,7 @@ import { useActorLabel } from "@/components/actor-chip";
 import { useCompany } from "@/components/company-context";
 import { Link } from "@/i18n/navigation";
 import { AskOnce } from "@/components/teams/ask-once";
+import { StopAskingConfirm } from "@/components/teams/stop-asking";
 
 /**
  * The acts the server holds itself, from `SERVER_HELD_ACTS`. UX spec section 6 rule 5. The agents check every other
@@ -261,8 +262,6 @@ function RuleRow({ rule, fn }: { rule: Rule; fn: BusinessFunction | null }) {
   const opener = useRef<HTMLButtonElement>(null);
   const stopOpener = useRef<HTMLButtonElement>(null);
   const changeOpener = useRef<HTMLButtonElement>(null);
-  const change = useChangeRule(company.id);
-  const errorMessage = useApiErrorMessage();
   // The change form gives focus back to the row's Change link when it closes.
   const closeChange = () => {
     setChanging(null);
@@ -345,22 +344,8 @@ function RuleRow({ rule, fn }: { rule: Rule; fn: BusinessFunction | null }) {
       </div>
       {/* The question takes the full width of the row. Beside the rule it squeezed the rule's sentence to one word a line. */}
       {asking === "stop" ? (
-        <div className="flex flex-col gap-1 sm:col-span-2">
-          {/* Stop asking keeps the rule for the agents. It is a hold with no act, so Hindsight OS stops nothing. */}
-          <AskOnce
-            question={t("stopAskingAsk")}
-            act={t("stopAsking")}
-            keep={t("keep")}
-            pending={change.isPending}
-            onAct={() => change.mutate({ ruleId: rule.id, change: { effect: "hold", act: null, setting: null } }, { onSuccess: () => setAsking(null) })}
-            onKeep={keep}
-          />
-          {change.error ? (
-            <p role="alert" className="text-[12px] text-danger-text">
-              {errorMessage(change.error)}
-            </p>
-          ) : null}
-        </div>
+        // The same stop as on a held request's card: the rule goes, and what it holds now goes ahead. The confirm counts it.
+        <StopAskingConfirm className="sm:col-span-2" companyId={company.id} ruleId={rule.id} requestId={null} onStopped={() => setAsking(null)} onKeep={keep} />
       ) : asking ? (
         <AskOnce
           className="sm:col-span-2"

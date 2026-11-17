@@ -24,6 +24,8 @@ async function shot(page: Page, what: string) {
   mkdirSync(folder, { recursive: true });
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
+    // The page lays out again at the new width. Two frames pass before the shot, so it shows the new layout.
+    await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     await page.screenshot({ path: join(folder, `${what}-${width}.png`), fullPage: true });
   }
   await page.setViewportSize({ width: 1280, height: 720 });
@@ -133,7 +135,7 @@ test.describe.serial("allow rules: a person lets a team use a tool without askin
     // The card names the kind of rule, quotes it, and links to it on the team's rules screen.
     await expect(card.getByTestId("held-rule-words")).toHaveText(`Your rule holds every call of a tool that can delete or overwrite data. It says: "${HOLD_TEXT}"`);
     await expect(card.getByRole("link", { name: "See the rule" })).toHaveAttribute("href", new RegExp(`/teams/${team.slug}/settings/rules#rule-`, "u"));
-    await expect(card.getByText("A rule is added that lets the team run code in Sandbox without asking.", { exact: false })).toBeVisible();
+    await expect(card.getByTestId("held-allow")).toContainText("Hindsight OS adds a rule that lets the team run code in Sandbox without asking. You can remove it in the team's rules.");
     await expect(card.getByRole("button", { name: "Approve once" })).toBeVisible();
     await shot(page, "card-held-call");
 
@@ -160,5 +162,15 @@ test.describe.serial("allow rules: a person lets a team use a tool without askin
     expect((await runCode(request, { token: writer.apiKey.token, runId }, 'print("rows", 13)')).status).toBe("ok");
     await page.goto(`/c/${company.slug}/waiting`);
     await expect(page.getByRole("heading", { name: "Nothing waits on you" })).toBeVisible();
+
+    // The hold row stops asking with the same confirm as the card. It counts what goes ahead, then drops the rule.
+    await page.goto(rulesScreen());
+    const hold = page.getByTestId("rule").filter({ hasText: HOLD_TEXT });
+    await hold.getByRole("button", { name: `Stop asking: ${HOLD_TEXT}` }).click();
+    const ask = hold.getByRole("group", { name: "Stop asking for this in Sandbox work? Nothing waits on this rule now." });
+    await expect(ask).toBeVisible();
+    await shot(page, "rules-stop-confirm");
+    await ask.getByRole("button", { name: "Stop asking" }).click();
+    await expect(page.getByTestId("rule").filter({ hasText: HOLD_TEXT })).toHaveCount(0);
   });
 });

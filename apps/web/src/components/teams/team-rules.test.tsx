@@ -413,7 +413,9 @@ describe("TeamRules", () => {
       const slug = screen.getByLabelText("The tool slug");
       fireEvent.change(slug, { target: { value: "COMPOSIO_MULTI_EXECUTE_TOOL" } });
       expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
-      expect(screen.getByText("Write the slug of one tool, with its toolkit first. A Composio tool that runs other tools cannot be named.")).toBeInTheDocument();
+      // The field's hint says how to write a slug, and the reason Save is off does not say it again.
+      expect(screen.getAllByText(/Write the slug of one tool, with its toolkit first\./u)).toHaveLength(1);
+      expect(screen.getByText("Write the slug of the tool.")).toBeInTheDocument();
       fireEvent.change(slug, { target: { value: "gmail_delete_message" } });
       expect(screen.getByText("Hindsight OS reads this as Gmail: delete message.")).toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -526,15 +528,19 @@ describe("TeamRules", () => {
       expect(await rowOf("Never name a competing memory product in a post.")).toBeInTheDocument();
     });
 
-    it("stops asking in one confirm, and the agents still follow the rule", async () => {
-      const calls = renderRules([merge]);
+    it("stops asking with the same confirm and the same route as a held request's card", async () => {
+      const calls = renderRules([merge], [businessFunction()], [
+        { path: ruleUrl(merge.id, "/holding"), body: { ruleId: merge.id, scope: "function", functionName: "Example channel", teamName: "Video production", total: 2, here: null, elsewhere: null, cannotUndo: ["merge_pull_request"] } },
+        { method: "POST", path: ruleUrl(merge.id, "/stop-holding"), status: 200, body: { ...merge, status: "dropped" } },
+      ]);
       const row = await rowOf("Ask me before a pull request is merged.");
       fireEvent.click(within(row).getByRole("button", { name: "Stop asking: Ask me before a pull request is merged." }));
-      expect(calls.some((call) => call.method === "PATCH")).toBe(false);
-      const ask = within(row).getByRole("group", { name: "Stop asking? Hindsight OS no longer stops this act. The agents still follow the rule." });
+      expect(calls.some((call) => call.url.endsWith("/stop-holding"))).toBe(false);
+      const ask = await within(row).findByRole("group", { name: "Stop asking for this in Example channel? 2 requests go ahead now. You cannot undo a merge of a pull request." });
       fireEvent.click(within(ask).getByRole("button", { name: "Stop asking" }));
-      await waitFor(() => expect(calls.find((call) => call.method === "PATCH")).toEqual({ method: "PATCH", url: ruleUrl(merge.id), body: { effect: "hold", act: null, setting: null } }));
-      expect(within(await rowOf("Ask me before a pull request is merged.")).getByText("The agents check this")).toBeInTheDocument();
+      await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url === ruleUrl(merge.id, "/stop-holding"))).toBe(true));
+      // The row writes no change of its own. The stop drops the rule.
+      expect(calls.some((call) => call.method === "PATCH")).toBe(false);
     });
   });
 
