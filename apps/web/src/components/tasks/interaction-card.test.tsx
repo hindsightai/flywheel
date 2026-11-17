@@ -273,8 +273,8 @@ describe("saying whose move it is after an answer", () => {
 /**
  * Part 1, Task 9: "Stop asking me for this" on the card of a held deliverable.
  *
- * One click retires the hold. It approves nothing. The card then says the team publishes without asking, with an
- * undo that writes the rule again.
+ * One click retires the hold. The card sends no approval: the server releases the request it held. The card then
+ * says the team publishes without asking, with an undo that writes the rule again.
  */
 describe("stop asking on a held deliverable", () => {
   const RULE_ID = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3eac51";
@@ -283,7 +283,7 @@ describe("stop asking on a held deliverable", () => {
   const held = (ruleId: string | null = RULE_ID) =>
     interaction({ kind: "approve", title: "Send out the article: ACME-9", payload: { title: "Send out the article: ACME-9", detail: "Send out the article waits for a person.", effect: { kind: "send_out", taskId: ids.task1 }, ...(ruleId ? { ruleId } : {}) } });
 
-  it("stops the hold, approves nothing, and undoes with the same rule", async () => {
+  it("stops the hold, sends no approval, and undoes with the same rule", async () => {
     const calls = mockFetch([
       { method: "POST", path: `${base}/rules/${RULE_ID}/stop-holding`, status: 200, body: dropped },
       { method: "POST", path: `${base}/rules`, body: { ...dropped, id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3eac53", status: "active" } },

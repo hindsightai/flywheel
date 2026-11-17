@@ -211,6 +211,17 @@ describe("TeamRules", () => {
     expect(screen.getByText("Hold every video for my approval before it goes out.")).toBeInTheDocument();
   });
 
+  /** A drop can release the requests the rule held, so the tasks and "Waiting on you" are read again. */
+  it("reads every view of the organization again after a drop", async () => {
+    mockFetch(ruleRoutes([fromPerson, fromEntry]));
+    const { client } = renderWithProviders(<TeamRules functions={[businessFunction()]} />, { company: company() });
+    const refresh = jest.spyOn(client, "invalidateQueries");
+    const row = await rowOf("Never name a competing memory product in a post.");
+    fireEvent.click(within(row).getByRole("button", { name: "Remove the rule: Never name a competing memory product in a post." }));
+    fireEvent.click(within(within(row).getByRole("group", { name: "Remove this rule? The agents stop checking it." })).getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(refresh).toHaveBeenCalledWith({ queryKey: queryKeys.company(ids.company) }));
+  });
+
   it("shows a proposal with its agent and reason, and Accept and Decline", async () => {
     const calls = renderRules([fromPerson, proposal]);
     const row = await rowOf("When two functions want the same slot, my own function keeps it.");

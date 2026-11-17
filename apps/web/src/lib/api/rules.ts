@@ -18,8 +18,9 @@ function useRuleWrite<TArgs, TResult>(companyId: string, call: (args: TArgs) => 
   return useMutation({
     mutationFn: call,
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.rulesRoot(companyId) });
-      // A proposed rule waits on the person. An accept, a drop or a change takes it off "Waiting on you".
+      // A drop or a change can release the requests the rule held, and their tasks move on. So every read of the
+      // organization is read again. A proposed rule waits on the person, so "Waiting on you" is named too.
+      void queryClient.invalidateQueries({ queryKey: queryKeys.company(companyId) });
       for (const queryKey of [queryKeys.waiting(companyId), queryKeys.attention(companyId), queryKeys.sidebarBadges(companyId), queryKeys.improvements(companyId)]) void queryClient.invalidateQueries({ queryKey });
     },
     ...(options.toast ? { onError: (err: unknown) => toastError(err) } : {}),
@@ -82,8 +83,9 @@ export function useDeclineRuleOffer(companyId: string) {
 }
 
 /**
- * Part 1, Task 9: "Stop asking me for this". The server drops the hold and approves nothing. It answers the dropped
- * rule, so the card can undo with useCreateRule and the same text, act and setting.
+ * Part 1, Task 9: "Stop asking me for this". The server drops the hold, as a drop does, and releases a request that
+ * no rule holds now. It answers the dropped rule, so the card can undo with useCreateRule and the same text, act and
+ * setting.
  */
 export function useStopHolding(companyId: string) {
   return useRuleWrite(companyId, (ruleId: string) => apiFetch(`/companies/${companyId}/rules/${ruleId}/stop-holding`, { method: "POST", schema: Rule }), { toast: true });

@@ -69,7 +69,7 @@ const changeRoute = createRoute({
   responses: { 200: json("The new row", Rule), 400: errorResponse("Validation failed"), 403: personOnly, 404: notFound, 409: replaced },
 });
 
-/** A person drops a rule or a proposal. The history keeps a row with the status `dropped`. */
+/** A person drops a rule or a proposal. The history keeps a row with the status `dropped`. A request that no rule holds now is released. */
 const dropRoute = createRoute({
   method: "post",
   path: "/api/v1/companies/{companyId}/rules/{id}/drop",
@@ -105,13 +105,14 @@ const declineOfferRoute = createRoute({
 
 /**
  * Part 1, Task 9: "Stop asking me for this". A person retires a rule that holds a deliverable, from the card it
- * holds. It approves nothing. It returns the dropped rule, so the card can undo with a new rule.
+ * holds. A request that no rule holds now is released, as on a drop. It returns the dropped rule, so the card can undo
+ * with a new rule.
  */
 const stopHoldingRoute = createRoute({
   method: "post",
   path: "/api/v1/companies/{companyId}/rules/{id}/stop-holding",
   tags,
-  summary: "A person stops a publish hold; the rule is dropped and nothing is approved",
+  summary: "A person stops a publish hold; the rule is dropped, and a request that no rule holds now is released",
   request: { params: RuleParam },
   responses: { 200: json("The dropped rule", Rule), 403: personOnly, 404: notFound, 409: errorResponse("The rule holds no deliverable, or a later change replaced it") },
 });

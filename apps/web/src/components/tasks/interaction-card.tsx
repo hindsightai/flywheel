@@ -176,8 +176,8 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
 }
 
 /**
- * Part 1, Task 9: "Stop asking me for this" on a held deliverable. One click drops the hold and approves nothing.
- * Undo writes the rule again with the same text, act and setting.
+ * Part 1, Task 9: "Stop asking me for this" on a held deliverable. One click drops the hold. The server then
+ * releases each request that no rule holds now. Undo writes the rule again with the same text, act and setting.
  */
 function StopAsking({ companyId, ruleId }: { companyId: string; ruleId: string }) {
   const t = useTranslations("interactions");
