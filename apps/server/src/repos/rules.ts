@@ -5,8 +5,8 @@ import type { Rule } from "@hindsight-os/shared";
 export type RuleRow = typeof rules.$inferSelect;
 export type NewRuleRow = typeof rules.$inferInsert;
 
-/** The row as the API shape, without the offer. The offer is worked out from the count, and `services/rule-holds.ts` holds it. */
-export type RuleRecord = Omit<Rule, "offer">;
+/** The row as the API shape, without the offers. The offers are worked out from the count, and `services/rule-holds.ts` holds them. */
+export type RuleRecord = Omit<Rule, "offers">;
 
 export function toRule(row: RuleRow): RuleRecord {
   return {
@@ -144,10 +144,10 @@ export async function listAllowingRules(
 }
 
 /** One approval with no change asked. The count the offer rests on goes up by one. Null when a later row replaced it. */
-export async function countOneClean(db: Executor, id: string): Promise<RuleRow | null> {
+export async function countOneClean(db: Executor, id: string, approvedTool?: RuleRow["lastApprovedTool"]): Promise<RuleRow | null> {
   const [row] = await db
     .update(rules)
-    .set({ cleanInARow: sql`${rules.cleanInARow} + 1`, updatedAt: new Date() })
+    .set({ cleanInARow: sql`${rules.cleanInARow} + 1`, ...(approvedTool !== undefined ? { lastApprovedTool: approvedTool } : {}), updatedAt: new Date() })
     .where(and(eq(rules.id, id), isNull(rules.retiredAt)))
     .returning();
   return row ?? null;

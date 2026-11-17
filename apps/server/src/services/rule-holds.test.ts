@@ -128,7 +128,7 @@ describe("picking a solution", () => {
     const made = await pickTheChannel();
     const holds = (await ctx.services.rules.list(companyId, made.businessFunctionId)).filter((rule) => rule.act === "send_out_deliverable");
     expect(holds).toHaveLength(1);
-    expect(holds[0]).toMatchObject({ source: "entry", status: "active", setting: null, cleanInARow: 0, changesAsked: 0, lastOfferedAt: null, offer: null });
+    expect(holds[0]).toMatchObject({ source: "entry", status: "active", setting: null, cleanInARow: 0, changesAsked: 0, lastOfferedAt: null, offers: [] });
   });
 });
 
@@ -193,7 +193,7 @@ describe("the offer to hold a sample", () => {
   const at = "2026-10-29T12:00:00.000Z";
   const day = 24 * 60 * 60 * 1000;
 
-  const record = (over: Partial<Rule> = {}): Rule => ({
+  const record = (over: Partial<rulesRepo.RuleRecord> = {}): rulesRepo.RuleRecord => ({
     id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8f01",
     companyId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8f03",
     businessFunctionId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8f02",
@@ -213,44 +213,63 @@ describe("the offer to hold a sample", () => {
     createdBy: { kind: "user", id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8f04" },
     createdAt: at,
     updatedAt: at,
-    offer: null,
     ...over,
   });
+  const SAMPLE = { kind: "sample", setting: { sampleOneIn: 5 } };
+  const STOP = { kind: "stop" };
 
   /** Part 1, Task 9: spec 7.5. The offer comes after 5 clean approvals in a row. */
   it("offers after 5 clean approvals in a row", () => {
     expect(CLEAN_APPROVALS_BEFORE_AN_OFFER).toBe(5);
   });
 
-  it("offers a sample of one in five once the count reaches the threshold, and nothing below it", () => {
-    expect(offerFor(record())).toEqual({ sampleOneIn: 5 });
-    expect(offerFor(record({ cleanInARow: CLEAN_APPROVALS_BEFORE_AN_OFFER - 1 }))).toBeNull();
-    // A rule on a sample already has nothing left to offer. Removing the hold is the person's choice.
-    expect(offerFor(record({ setting: { sampleOneIn: 5 } }))).toBeNull();
+  it("offers a sample of one in five and to stop asking once the count reaches the threshold, and nothing below it", () => {
+    expect(offerFor(record())).toEqual([SAMPLE, STOP]);
+    expect(offerFor(record({ cleanInARow: CLEAN_APPROVALS_BEFORE_AN_OFFER - 1 }))).toEqual([]);
+    // A rule on a sample already holds a sample. Only the stop is left to offer.
+    expect(offerFor(record({ setting: { sampleOneIn: 5 } }))).toEqual([STOP]);
     // The offer keeps the other parts of the setting.
-    expect(offerFor(record({ setting: { publishAfterHours: 24 } }))).toEqual({ publishAfterHours: 24, sampleOneIn: 5 });
+    expect(offerFor(record({ setting: { publishAfterHours: 24 } }))).toEqual([{ kind: "sample", setting: { publishAfterHours: 24, sampleOneIn: 5 } }, STOP]);
   });
 
-  it("offers nothing on a rule that holds no deliverable, or on a rule that is not active", () => {
-    expect(offerFor(record({ act: "spend" }))).toBeNull();
-    expect(offerFor(record({ act: null }))).toBeNull();
-    expect(offerFor(record({ status: "proposed" }))).toBeNull();
-    expect(offerFor(record({ retiredAt: at }))).toBeNull();
+  /** Part E2: every hold offers to stop asking. Only the acts that come in a sequence also offer a sample. */
+  it("offers to stop on every act the server holds, and a sample only on a preview, a deliverable and a merge", () => {
+    for (const act of SERVER_HELD_ACTS) {
+      const sequence = act === "send_out_deliverable" || act === "approve_preview" || act === "merge_pull_request";
+      expect(offerFor(record({ act })), act).toEqual(sequence ? [SAMPLE, STOP] : [STOP]);
+    }
+  });
+
+  it("offers to allow the tool of the last approval on a tool-call hold", () => {
+    const tool = { applicationKey: "notion", connectionId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8f05", toolName: "delete_page" };
+    const lastApprovedTool = { tool, text: "The team may use Delete page in Notion without asking." };
+    expect(offerFor({ ...record({ act: "delete_outside" }), lastApprovedTool })).toEqual([{ kind: "allow_tool", ...lastApprovedTool }, STOP]);
+    expect(offerFor({ ...record({ act: "new_kind_of_act" }), lastApprovedTool })).toEqual([{ kind: "allow_tool", ...lastApprovedTool }, STOP]);
+    // The last approval named no tool a rule can allow.
+    expect(offerFor({ ...record({ act: "delete_outside" }), lastApprovedTool: null })).toEqual([STOP]);
+  });
+
+  it("offers nothing on a rule the server does not hold, an allow rule, or a rule that is not active", () => {
+    expect(offerFor(record({ act: "spend" }))).toEqual([]);
+    expect(offerFor(record({ act: null }))).toEqual([]);
+    expect(offerFor(record({ act: null, effect: "allow", tool: { applicationKey: "notion", connectionId: null, toolName: null } }))).toEqual([]);
+    expect(offerFor(record({ status: "proposed" }))).toEqual([]);
+    expect(offerFor(record({ retiredAt: at }))).toEqual([]);
   });
 
   it("waits 30 days after it offers, and asks again after that", () => {
     const now = new Date(at);
     const asked = (daysAgo: number) => new Date(now.getTime() - daysAgo * day).toISOString();
-    expect(offerFor(record({ lastOfferedAt: asked(1) }), now)).toBeNull();
-    expect(offerFor(record({ lastOfferedAt: asked(QUIET_DAYS_AFTER_AN_OFFER_30 - 1) }), now)).toBeNull();
-    expect(offerFor(record({ lastOfferedAt: asked(QUIET_DAYS_AFTER_AN_OFFER_30 + 1) }), now)).toEqual({ sampleOneIn: 5 });
+    expect(offerFor(record({ lastOfferedAt: asked(1) }), now)).toEqual([]);
+    expect(offerFor(record({ lastOfferedAt: asked(QUIET_DAYS_AFTER_AN_OFFER_30 - 1) }), now)).toEqual([]);
+    expect(offerFor(record({ lastOfferedAt: asked(QUIET_DAYS_AFTER_AN_OFFER_30 + 1) }), now)).toEqual([SAMPLE, STOP]);
   });
 
   it("lists the offer on the rule once the record earns it", async () => {
     const { functionId } = await theChannel();
     const rule = await writeHold(functionId);
     for (let i = 0; i < CLEAN_APPROVALS_BEFORE_AN_OFFER; i += 1) await ctx.services.ruleHolds.recordDecisionWithin(ctx.db, companyId, rule.id, "clean");
-    expect(await currentRule(functionId)).toMatchObject({ cleanInARow: CLEAN_APPROVALS_BEFORE_AN_OFFER, offer: { sampleOneIn: 5 } });
+    expect(await currentRule(functionId)).toMatchObject({ cleanInARow: CLEAN_APPROVALS_BEFORE_AN_OFFER, offers: [{ kind: "sample", setting: { sampleOneIn: 5 } }, { kind: "stop" }] });
   });
 });
 
@@ -296,7 +315,7 @@ describe("answering the offer", () => {
     const { functionId, typeId, rule } = await earnedTheOffer();
     const changed = await ctx.request("PATCH", `${base()}/rules/${rule.id}`, { text: "Hold one short video in five for my approval before it goes out.", setting: { sampleOneIn: 5 } });
     expect(changed.status, await changed.clone().text()).toBe(200);
-    expect(await changed.json()).toMatchObject({ setting: { sampleOneIn: 5 }, cleanInARow: CLEAN_APPROVALS_BEFORE_AN_OFFER, offer: null });
+    expect(await changed.json()).toMatchObject({ setting: { sampleOneIn: 5 }, cleanInARow: CLEAN_APPROVALS_BEFORE_AN_OFFER, offers: [{ kind: "stop" }] });
 
     // The first video task is one of the four in five that go. The agent sends it out.
     const video = await aVideoTask(typeId, "The first one after the change");
@@ -311,9 +330,9 @@ describe("answering the offer", () => {
     const declined = await ctx.request("POST", `${base()}/rules/${rule.id}/decline-offer`);
     expect(declined.status, await declined.clone().text()).toBe(200);
     const body = await declined.json();
-    expect(body).toMatchObject({ id: rule.id, setting: null, cleanInARow: CLEAN_APPROVALS_BEFORE_AN_OFFER, changesAsked: 0, offer: null });
+    expect(body).toMatchObject({ id: rule.id, setting: null, cleanInARow: CLEAN_APPROVALS_BEFORE_AN_OFFER, changesAsked: 0, offers: [] });
     expect(body.lastOfferedAt).not.toBeNull();
-    expect(await currentRule(functionId)).toMatchObject({ id: rule.id, cleanInARow: CLEAN_APPROVALS_BEFORE_AN_OFFER, offer: null });
+    expect(await currentRule(functionId)).toMatchObject({ id: rule.id, cleanInARow: CLEAN_APPROVALS_BEFORE_AN_OFFER, offers: [] });
   });
 
   /** A rule waits for a person, so a person answers the offer. */
@@ -321,7 +340,7 @@ describe("answering the offer", () => {
     const { functionId, rule } = await earnedTheOffer();
     const refused = await ctx.request("POST", `${base()}/rules/${rule.id}/decline-offer`, undefined, await aPublisher());
     expect(refused.status).toBe(403);
-    expect(await currentRule(functionId)).toMatchObject({ lastOfferedAt: null, offer: { sampleOneIn: 5 } });
+    expect(await currentRule(functionId)).toMatchObject({ lastOfferedAt: null, offers: [{ kind: "sample", setting: { sampleOneIn: 5 } }, { kind: "stop" }] });
   });
 
   it("refuses a decline of an offer it is not making", async () => {

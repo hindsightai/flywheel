@@ -24,6 +24,21 @@ const RuleText = z.string().trim().min(1).max(500);
 /** Why a row was written. A blank reason is no reason, so the server stores null. */
 const RuleReasonText = z.string().trim().max(1000);
 
+/**
+ * Part E2: what the product offers to change on a rule that a person trusts.
+ *
+ * `stop` drops the rule. `sample` changes the rule to the setting it names. `allow_tool` writes an allow rule with this
+ * text for the tool of the last approval. The person accepts each one. Nothing changes a rule on its own.
+ */
+export const RuleOffer = z
+  .discriminatedUnion("kind", [
+    z.object({ kind: z.literal("stop") }),
+    z.object({ kind: z.literal("sample"), setting: RuleSetting }),
+    z.object({ kind: z.literal("allow_tool"), tool: RuleTool, text: z.string() }),
+  ])
+  .meta({ id: "RuleOffer" });
+export type RuleOffer = z.infer<typeof RuleOffer>;
+
 export const Rule = z
   .object({
     id: Id,
@@ -49,11 +64,11 @@ export const Rule = z
     /** When the product last offered to change this rule to a sample. Null until a person declined once. */
     lastOfferedAt: z.iso.datetime().nullable(),
     /**
-     * The setting the product offers to change this rule to, or null when it offers nothing.
+     * What the product offers to change on this rule. Empty when it offers nothing.
      *
-     * The server works it out from the count. A person accepts by changing the rule. Nothing changes a rule on its own.
+     * The server works it out from the count. A person accepts each offer. Nothing changes a rule on its own.
      */
-    offer: RuleSetting.nullable(),
+    offers: z.array(RuleOffer),
     /** The row this row replaces. Null on the first row of a rule. */
     replacesRuleId: Id.nullable(),
     /** When a later row replaced this row. Null on the current row. */

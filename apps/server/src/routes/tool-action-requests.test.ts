@@ -413,6 +413,19 @@ describe("a rule holds an outside act", () => {
     expect(await counts()).toMatchObject({ cleanInARow: 0, changesAsked: 1 });
   });
 
+  it("after five clean yeses on a guardrail 3 hold, the rule offers to allow the tool of the last approval and to stop asking", async () => {
+    const { company, key, ruleOf, connection } = await aTeamWithGuardrails();
+    ctx.fakeMcp.answer("delete_page", { ok: true });
+    for (let i = 0; i < 5; i += 1) {
+      expect(await (await tool(key, "delete_page", { id: `page-${i}` })).json()).toMatchObject({ status: "awaiting_approval" });
+      expect((await approveOnly(company.id)).status).toBe(200);
+    }
+    const listed = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/rules`)).json()) as { items: Array<{ id: string; offers: unknown[] }> };
+    expect(listed.items.find((rule) => rule.id === ruleOf("delete_outside").id)).toMatchObject({
+      offers: [{ kind: "allow_tool", tool: { applicationKey: "notion", connectionId: connection.id, toolName: "delete_page" }, text: expect.stringContaining("without asking") }, { kind: "stop" }],
+    });
+  });
+
   it("a sample of one in two on guardrail 3 runs the first destructive call and holds the second", async () => {
     const { company, key, ruleOf } = await aTeamWithGuardrails();
     const by = { kind: "user" as const, id: ctx.operator.id };

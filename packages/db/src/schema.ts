@@ -4948,6 +4948,11 @@ export const rules = hos.table(
     changesAsked: integer("changes_asked").notNull().default(0),
     /** When the product last offered to loosen this rule. Null until it has offered once. */
     lastOfferedAt: tz("last_offered_at"),
+    /**
+     * Part E2: the allow rule that the last clean yes on a held tool call could write. The rule offers it. Null when
+     * the last yes was not on a tool call, or its call ran more than one tool.
+     */
+    lastApprovedTool: jsonb("last_approved_tool").$type<{ tool: RuleTool; text: string }>(),
     /** The row this row replaces. Null on the first row of a rule. */
     replacesRuleId: uuid("replaces_rule_id").references((): AnyPgColumn => rules.id, { onDelete: "cascade" }),
     /** When a later row replaced this row. Null on the current row. */

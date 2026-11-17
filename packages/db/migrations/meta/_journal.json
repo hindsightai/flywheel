@@ -484,6 +484,13 @@
       "when": 1794891242836,
       "tag": "0068_act_samples",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1794891725747,
+      "tag": "0069_rule_last_approved_tool",
+      "breakpoints": true
     }
   ]
 }

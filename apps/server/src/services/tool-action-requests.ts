@@ -263,6 +263,8 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
         // The card offers "Approve and stop asking for this tool" only when the yes can write the rules.
         const allow = await checkAllow(tx, input.companyId, payload, input.arguments);
         payload.call = { ...payload.call!, canAllow: allow.ok, allowRuleCount: allow.ok ? allow.plan.rules.length * allow.plan.businessFunctionIds.length : 0, allowToolCount: allow.ok ? allow.plan.rules.length : 0 };
+        // Part E2: a call that runs one tool names the allow rule a yes can write. The rule offers it after clean yeses.
+        if (allow.ok && allow.plan.rules.length === 1) payload.call.allowTool = { tool: allow.plan.rules[0]!.tool, text: allow.plan.rules[0]!.text };
         const made = await deps.requests.requestOnNewTaskWithin(tx, input.companyId, { title: payload.title, description: payload.detail ?? "", businessFunctionId: scope.businessFunctionId }, payload, { kind: "agent", id: input.agentId });
         const own = await findTask(tx, input.companyId, made.taskId);
         heldTask = own ? { id: own.id, identifier: own.identifier } : null;

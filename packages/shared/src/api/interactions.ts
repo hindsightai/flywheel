@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { RuleTool } from "../domain/guardrails";
 import { TaskPriority } from "../domain/priority";
 import { Id } from "../domain/slug";
 import { Actor } from "./actors";
@@ -180,6 +181,11 @@ export const HeldCall = z.object({
   allowRuleCount: z.number().int().nonnegative().optional(),
   /** How many tools those rules name. */
   allowToolCount: z.number().int().nonnegative().optional(),
+  /**
+   * Part E2: the one allow rule that a yes can write, when the call runs one tool. A clean yes keeps it on the rule
+   * that held the call, and the rule offers it after enough clean yeses.
+   */
+  allowTool: z.object({ tool: RuleTool, text: z.string() }).optional(),
 });
 export type HeldCall = z.infer<typeof HeldCall>;
 

@@ -99,7 +99,7 @@ export const PERMISSION_AS_HOLD =
   "This rule lets the team act without asking, but it holds the act. Propose it with effect allow and name the tool. Use effect hold only for a limit.";
 
 /** The row as the API shape, with the offer to hold a sample worked out. */
-const toRule = (row: repo.RuleRow): Rule => withOffer(repo.toRule(row));
+const toRule = (row: repo.RuleRow): Rule => withOffer(row);
 
 /** The most proposals one agent may have waiting for the person. */
 export const MAX_OPEN_PROPOSALS = 5;
@@ -187,6 +187,7 @@ export function createRuleService(deps: RuleServiceDeps) {
       cleanInARow: carry ? retired.cleanInARow : 0,
       changesAsked: carry ? retired.changesAsked : 0,
       lastOfferedAt: carry ? retired.lastOfferedAt : null,
+      lastApprovedTool: carry ? retired.lastApprovedTool : null,
       replacesRuleId: old.id,
       createdByKind: actor.kind,
       createdById: actor.id,
@@ -266,7 +267,8 @@ export function createRuleService(deps: RuleServiceDeps) {
         }
       } else if (now.kind === "tool_setting") {
         // A tool setting holds the call now, so no allow rule can pass it and the card offers no allow.
-        next = { ...unheld, detail: TOOL_SETTING_HOLDS, ...(payload.call ? { call: { ...payload.call, ruleAct: null, canAllow: false, allowRuleCount: 0, allowToolCount: 0 } } : {}) };
+        const { allowTool: _allowTool, ...call } = payload.call ?? { allowTool: undefined };
+        next = { ...unheld, detail: TOOL_SETTING_HOLDS, ...(payload.call ? { call: { ...(call as NonNullable<ApprovePayload["call"]>), ruleAct: null, canAllow: false, allowRuleCount: 0, allowToolCount: 0 } } : {}) };
       } else {
         if (now.rule.id === payload.ruleId) continue;
         const act = now.rule.act === "delete_outside" || now.rule.act === "new_kind_of_act" ? now.rule.act : null;

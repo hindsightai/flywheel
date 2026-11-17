@@ -1,6 +1,6 @@
 import { and, eq, exists, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
 import { deliverableTypes, pipelineStages, pullRequests, taskInteractions, tasks, workProductActivity, workProducts, type Database, type Executor } from "@hindsight-os/db";
-import { heldRequestTitle, SYSTEM_ACTOR, type Actor, type HoldDecision, type Rule, type RuleSetting, type ToolRiskLevel } from "@hindsight-os/shared";
+import { heldRequestTitle, SERVER_HELD_ACTS, SYSTEM_ACTOR, type ActKind, type Actor, type HoldDecision, type Rule, type RuleOffer, type ToolRiskLevel } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { ConflictError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
@@ -47,21 +47,34 @@ const AN_HOUR_IN_MS = 60 * 60 * 1000;
 /** How many overdue approvals one sweep reads. The next sweep, a minute later, takes the rest. */
 const SWEEP_BATCH_200 = 200;
 
+/** Part E2: the acts that come in a sequence. A sample of them holds one in N, so the product offers one. */
+const ACTS_IN_A_SEQUENCE: readonly ActKind[] = ["send_out_deliverable", "approve_preview", "merge_pull_request"];
+
+/** Part E2: the acts of a held tool call. A yes on one can allow its tool, so the product offers that. */
+const TOOL_CALL_ACTS: readonly ActKind[] = ["delete_outside", "new_kind_of_act"];
+
+/** What the offers read from a rule. `lastApprovedTool` is on the row only, so the API shape alone offers no allow. */
+export type OfferInput = Pick<repo.RuleRecord, "act" | "effect" | "status" | "retiredAt" | "setting" | "cleanInARow" | "lastOfferedAt"> & { lastApprovedTool?: repo.RuleRow["lastApprovedTool"] };
+
 /**
- * The setting the product offers to change this rule to, or null when it offers nothing.
+ * Part E2: what the product offers to change on this rule. Empty when it offers nothing.
  *
- * Only a current, active rule that holds every deliverable gets an offer. The count has to reach the threshold,
- * and the product has to be out of the quiet period that a decline starts. The offer is the same setting with a
- * sample of one in 5.
+ * Only a current, active rule that holds an act the server holds gets an offer. The count has to reach the threshold,
+ * and the product has to be out of the quiet period that a decline starts. Then every hold offers to stop asking. An
+ * act that comes in a sequence also offers the same setting with a sample of one in 5, while it holds no sample. A
+ * tool-call hold also offers to allow the tool of the last approval, when that yes could write one allow rule.
  *
- * This answers what to offer. It never writes anything. A person changes the rule, and nothing else does.
+ * This answers what to offer. It never writes anything. A person accepts an offer, and nothing else changes the rule.
  */
-export function offerFor(rule: repo.RuleRecord, now: Date = new Date()): RuleSetting | null {
-  if (rule.act !== "send_out_deliverable" || rule.status !== "active" || rule.retiredAt !== null) return null;
-  if (rule.setting?.sampleOneIn !== undefined) return null;
-  if (rule.cleanInARow < CLEAN_APPROVALS_BEFORE_AN_OFFER) return null;
-  if (rule.lastOfferedAt !== null && now.getTime() - Date.parse(rule.lastOfferedAt) < QUIET_DAYS_AFTER_AN_OFFER_30 * A_DAY_IN_MS) return null;
-  return { ...(rule.setting ?? {}), sampleOneIn: OFFERED_SAMPLE_ONE_IN_5 };
+export function offerFor(rule: OfferInput, now: Date = new Date()): RuleOffer[] {
+  if (rule.effect !== "hold" || rule.act === null || !SERVER_HELD_ACTS.includes(rule.act) || rule.status !== "active" || rule.retiredAt !== null) return [];
+  if (rule.cleanInARow < CLEAN_APPROVALS_BEFORE_AN_OFFER) return [];
+  if (rule.lastOfferedAt !== null && now.getTime() - Date.parse(rule.lastOfferedAt) < QUIET_DAYS_AFTER_AN_OFFER_30 * A_DAY_IN_MS) return [];
+  const offers: RuleOffer[] = [];
+  if (ACTS_IN_A_SEQUENCE.includes(rule.act) && rule.setting?.sampleOneIn === undefined) offers.push({ kind: "sample", setting: { ...(rule.setting ?? {}), sampleOneIn: OFFERED_SAMPLE_ONE_IN_5 } });
+  if (TOOL_CALL_ACTS.includes(rule.act) && rule.lastApprovedTool) offers.push({ kind: "allow_tool", tool: rule.lastApprovedTool.tool, text: rule.lastApprovedTool.text });
+  offers.push({ kind: "stop" });
+  return offers;
 }
 
 /** A deliverable task held at done: the sentence the agent reads, the rule, and the request the person decides. */
@@ -230,13 +243,13 @@ async function currentRuleOf(tx: Executor, companyId: string, id: string): Promi
  * The request carries the id of the row that held the act. A person may have changed the rule since, so the count
  * goes on the current row of the same rule. Null when the rule was dropped or no longer holds an act.
  */
-export async function recordDecisionWithin(tx: Executor, log: Logger, companyId: string, ruleId: string, decision: "clean" | "change"): Promise<Rule | null> {
+export async function recordDecisionWithin(tx: Executor, log: Logger, companyId: string, ruleId: string, decision: "clean" | "change", approvedTool?: repo.RuleRow["lastApprovedTool"]): Promise<Rule | null> {
   // A change may retire the row between the read and the count. Then the count finds no row, and reads again.
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const current = await currentRuleOf(tx, companyId, ruleId);
     if (!current || current.status !== "active" || current.effect !== "hold" || current.act === null) return null;
-    const updated = decision === "clean" ? await repo.countOneClean(tx, current.id) : await repo.countOneChange(tx, current.id);
-    if (updated) return withOffer(repo.toRule(updated));
+    const updated = decision === "clean" ? await repo.countOneClean(tx, current.id, approvedTool) : await repo.countOneChange(tx, current.id);
+    if (updated) return withOffer(updated);
   }
   log.warn("a decision was not counted, because the rule kept changing", { companyId, ruleId, decision });
   return null;
@@ -246,16 +259,17 @@ export async function recordDecisionWithin(tx: Executor, log: Logger, companyId:
  * Part E1: count a decision that an actor made. A person's decision counts. A system decision counts nothing: a rule
  * change released the request, or nobody answered in time. No person decided.
  */
-export async function countDecisionWithin(tx: Executor, log: Logger, companyId: string, ruleId: string | null | undefined, decision: "clean" | "change", by: Actor | null): Promise<Rule | null> {
+export async function countDecisionWithin(tx: Executor, log: Logger, companyId: string, ruleId: string | null | undefined, decision: "clean" | "change", by: Actor | null, approvedTool?: repo.RuleRow["lastApprovedTool"]): Promise<Rule | null> {
   if (!ruleId || !by || by.kind === "system") return null;
-  const counted = await recordDecisionWithin(tx, log, companyId, ruleId, decision);
+  const counted = await recordDecisionWithin(tx, log, companyId, ruleId, decision, approvedTool);
   if (counted) log.info("a decision counted on a rule", { companyId, ruleId: counted.id, cleanInARow: counted.cleanInARow, changesAsked: counted.changesAsked });
   return counted;
 }
 
-/** The row as the API shape, with the offer worked out. Every rule the server answers goes through here. */
-export function withOffer(record: repo.RuleRecord): Rule {
-  return { ...record, offer: offerFor(record) };
+/** The row as the API shape, with the offers worked out. Every rule the server answers goes through here. */
+export function withOffer(row: repo.RuleRow): Rule {
+  const record = repo.toRule(row);
+  return { ...record, offers: offerFor({ ...record, lastApprovedTool: row.lastApprovedTool }) };
 }
 
 /**
@@ -623,12 +637,12 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
       const row = await repo.findRule(tx, companyId, ruleId);
       if (!row) throw new NotFoundError("This organization has no rule with that id", { ruleId });
       if (row.retiredAt) throw new ConflictError("A later change replaced this rule. Change the current rule.", { ruleId });
-      const offered = offerFor(repo.toRule(row));
-      if (offered === null) throw new ConflictError("This rule has no offer to decline.", { code: "no_offer", ruleId, cleanInARow: row.cleanInARow });
+      const offered = offerFor({ ...repo.toRule(row), lastApprovedTool: row.lastApprovedTool });
+      if (offered.length === 0) throw new ConflictError("This rule has no offer to decline.", { code: "no_offer", ruleId, cleanInARow: row.cleanInARow });
       const updated = await repo.markOffered(tx, row.id, new Date());
       if (!updated) throw new ConflictError("A later change replaced this rule. Change the current rule.", { ruleId });
       log.info("a person declined an offer to hold a sample", { companyId, ruleId, cleanInARow: row.cleanInARow });
-      return withOffer(repo.toRule(updated));
+      return withOffer(updated);
     });
   }
 

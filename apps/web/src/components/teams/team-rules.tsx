@@ -58,7 +58,7 @@ export function useWaitingRuleCount(functions: readonly BusinessFunction[]): num
   const company = useCompany();
   const lists = useQueries({ queries: functions.map((fn) => rulesQuery(company.id, fn.id)) });
   const all = uniqueById(lists.flatMap((list) => list.data?.items ?? []).filter((rule) => rule.businessFunctionId !== null));
-  return all.filter((rule) => rule.status === "proposed" || rule.offer).length;
+  return all.filter((rule) => rule.status === "proposed" || sampleOfferOf(rule)).length;
 }
 
 /**
@@ -88,7 +88,7 @@ export function TeamRules({ functions, scope: where = "team" }: { functions: rea
   // What waits on the person comes first, apart from the rules in force: a rule an agent proposed, and an offer to
   // hold less often. The offer sat at row 7 of 16, and an owner reading a list of guardrails scrolled past it.
   const proposals = shown.filter((rule) => rule.status === "proposed");
-  const offers = shown.filter((rule) => rule.status !== "proposed" && rule.offer);
+  const offers = shown.filter((rule) => rule.status !== "proposed" && sampleOfferOf(rule));
   // The person reads first how many rules make the team ask, and can show only those, to remove them as trust grows.
   const [onlyAsking, setOnlyAsking] = useState(false);
   const asking = shown.filter((rule) => rule.status !== "proposed" && effectOf(rule) === "holds").length;
@@ -201,7 +201,7 @@ function OfferRow({ rule }: { rule: Rule }) {
   return (
     <div data-testid="rule-offer-row" className="border-t border-border py-3 first:border-t-0">
       <p className="text-[13.5px] font-semibold leading-snug text-foreground">{rule.text}</p>
-      {rule.offer ? <RuleOffer rule={rule} offer={rule.offer} /> : null}
+      {sampleOfferOf(rule) ? <RuleOffer rule={rule} offer={sampleOfferOf(rule)!} /> : null}
     </div>
   );
 }
@@ -399,6 +399,12 @@ function AllowedTool({ tool }: { tool: RuleTool }) {
 /** The catalog of one connection, or nothing while no connection is named. */
 function useToolCatalogOf(companyId: string, connectionId: string | null) {
   return useQuery({ queryKey: queryKeys.toolCatalog(companyId, connectionId ?? ""), queryFn: ({ signal }) => fetchToolCatalog(companyId, connectionId ?? "", signal), enabled: connectionId !== null });
+}
+
+/** The setting of the offer to hold a sample, or null. Each hold row already has its own "Stop asking". */
+export function sampleOfferOf(rule: Rule): RuleSetting | null {
+  const offer = rule.offers.find((candidate) => candidate.kind === "sample");
+  return offer?.kind === "sample" ? offer.setting : null;
 }
 
 /** The product offers to hold a sample after a run of clean approvals. Nothing changes until the person says yes. */

@@ -420,7 +420,9 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     // A rule change that released the call says so on the request and on the timeline.
     const released = note !== null ? { note, releasedByRule: true } : {};
     // Part E1: a person's yes counts clean, also when the call then failed upstream. A no counts a change.
-    if (outcome !== "expired") await countDecisionWithin(tx, deps.log, companyId, (row.payload as unknown as ApprovePayload).ruleId, outcome === "rejected" ? "change" : "clean", by);
+    // Part E2: a clean yes keeps the allow rule that this call could write, or none, so the rule can offer it.
+    const held = row.payload as unknown as ApprovePayload;
+    if (outcome !== "expired") await countDecisionWithin(tx, deps.log, companyId, held.ruleId, outcome === "rejected" ? "change" : "clean", by, outcome === "rejected" ? undefined : (held.call?.allowTool ?? null));
     await repo.updateInteraction(tx, row.id, { status, result: { ...result, ...(note !== null ? { note } : {}) }, resolvedByKind: by?.kind ?? null, resolvedById: by?.id ?? null, resolvedAt: new Date(), delivery: "not_applicable" });
     await insertActivity(tx, { id: newId(), companyId, taskId: row.taskId, actorKind: by?.kind ?? null, actorId: by?.id ?? null, kind: "approval_decided", data: { interactionId: row.id, status, ...released } });
     await deps.governance.release(tx, { companyId, taskId: row.taskId, codes: REQUEST_CODES, resolvedBy: outcome === "expired" ? "superseded" : "operator" });

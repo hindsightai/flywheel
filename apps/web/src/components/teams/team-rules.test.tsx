@@ -87,7 +87,7 @@ function ruleRoutes(start: Rule[], extra: MockRoute[] = []): MockRoute[] {
           act: body.act === undefined ? old.act : body.act,
           effect: body.effect ?? old.effect,
           tool: body.tool === undefined ? old.tool : body.tool,
-          offer: null,
+          offers: [],
         });
       },
     },
@@ -117,7 +117,7 @@ function ruleRoutes(start: Rule[], extra: MockRoute[] = []): MockRoute[] {
       status: 200,
       body: (_: unknown, url: string) => {
         const id = url.split("/").at(-2)!;
-        return replace(id, { ...store.find((candidate) => candidate.id === id)!, offer: null });
+        return replace(id, { ...store.find((candidate) => candidate.id === id)!, offers: [] });
       },
     },
     { path: api("/me"), body: me() },
@@ -705,7 +705,7 @@ describe("TeamRules", () => {
   });
 
   it("shows the offer, and Accept changes the rule to the setting it offers", async () => {
-    const calls = renderRules([rule({ cleanInARow: 20, offer: { sampleOneIn: 5 } })]);
+    const calls = renderRules([rule({ cleanInARow: 20, offers: [{ kind: "sample", setting: { sampleOneIn: 5 } }, { kind: "stop" }] })]);
     const offer = await screen.findByTestId("rule-offer");
     expect(offer).toHaveTextContent("20 approved in a row. Hold one in 5 from now?");
     fireEvent.click(within(offer).getByRole("button", { name: "Accept" }));
@@ -719,7 +719,7 @@ describe("TeamRules", () => {
   });
 
   it("shows the offer, and No declines it", async () => {
-    const calls = renderRules([rule({ cleanInARow: 20, offer: { sampleOneIn: 5 } })]);
+    const calls = renderRules([rule({ cleanInARow: 20, offers: [{ kind: "sample", setting: { sampleOneIn: 5 } }, { kind: "stop" }] })]);
     fireEvent.click(within(await screen.findByTestId("rule-offer")).getByRole("button", { name: "No" }));
     await waitFor(() => expect(screen.queryByTestId("rule-offer")).toBeNull());
     expect(calls.some((call) => call.method === "POST" && call.url === ruleUrl(ruleIds.person, "/decline-offer"))).toBe(true);
