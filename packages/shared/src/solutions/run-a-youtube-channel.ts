@@ -309,6 +309,8 @@ const definition: SolutionInput = {
   skills: [
     // Part 9, Task 9.2: the lead writes the plan from the answers and proposes rules.
     { slug: "writing-a-plan", roles: ["producer"] },
+    // PRD 4.9: the lead decides each hypothesis of the team.
+    { slug: "keeping-hypotheses", roles: ["producer"] },
     // Task 4.6: the Producer runs a test of one choice and writes the result. The Editor sets the choice on each video.
     { slug: "testing-a-strategy", roles: ["producer", "editor"] },
     ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),

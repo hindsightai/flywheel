@@ -218,6 +218,8 @@ const definition: SolutionInput = {
   skills: [
     // Part 9, Task 9.2: the lead writes the plan from the answers and proposes rules.
     { slug: "writing-a-plan", roles: ["ai-lead"] },
+    // PRD 4.9: the lead decides each hypothesis of the team.
+    { slug: "keeping-hypotheses", roles: ["ai-lead"] },
     ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
     ...LEAD_SKILLS.map((slug) => ({ slug, roles: ["ai-lead"] })),
     // Both roles that ask a question in an AI tool, in the browser this product runs.

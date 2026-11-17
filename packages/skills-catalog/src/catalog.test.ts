@@ -9,7 +9,7 @@ describe("the shipped skills", () => {
   /** Every one parses, every one teaches a method, and the set is the one the catalog ships. */
   it("are all present, each parsing and named by its directory", () => {
     const names = shippedSkills().map((skill) => skill.slug);
-    expect(names).toEqual(["accounts-and-vault", "asking-the-operator", "changing-a-repository", "channel-playbook", "delegation-and-handoffs", "hiring", "hosted-browser", "learning-from-results", "memory-protocol", "metrics-and-ledger", "operating-principles", "plans-to-tasks", "review-protocol", "suggesting-improvements", "supervising-the-company", "testing-a-strategy", "working-a-deliverable", "writing-a-plan"]);
+    expect(names).toEqual(["accounts-and-vault", "asking-the-operator", "changing-a-repository", "channel-playbook", "delegation-and-handoffs", "hiring", "hosted-browser", "keeping-hypotheses", "learning-from-results", "memory-protocol", "metrics-and-ledger", "operating-principles", "plans-to-tasks", "review-protocol", "suggesting-improvements", "supervising-the-company", "testing-a-strategy", "working-a-deliverable", "writing-a-plan"]);
     for (const skill of shippedSkills()) {
       expect(skill.files[0]?.path).toBe("SKILL.md");
       expect(skill.frontmatter.description.length).toBeGreaterThan(20);
@@ -200,6 +200,41 @@ describe("the shipped skills", () => {
       expect(declared.map((skill) => skill.roles), solution.key).toEqual([[lead]]);
       expect(solution.skills.some((skill) => skill.slug === "setting-the-mission"), solution.key).toBe(false);
     }
+  });
+
+  /** PRD 4.9 and 7: the lead decides each hypothesis, so the lead of every entry gets the skill. */
+  it("give keeping-hypotheses to the lead of every catalog entry, and to nobody else", () => {
+    for (const solution of Object.values(SOLUTIONS)) {
+      const lead = solution.roles.find((role) => role.lead)?.key;
+      const declared = solution.skills.filter((skill) => skill.slug === "keeping-hypotheses");
+      expect(declared.map((skill) => skill.roles), solution.key).toEqual([[lead]]);
+    }
+  });
+
+  describe("keeping-hypotheses", () => {
+    const body = () => shippedSkills().find((skill) => skill.slug === "keeping-hypotheses")!.files[0]!.body;
+
+    it("teaches each step of PRD section 7 with the tools of the loop", () => {
+      for (const tool of ["list_hypotheses", "propose_hypothesis", "decide_hypothesis", "start_experiment", "recall"]) expect(body(), tool).toContain(`\`${tool}\``);
+      expect(body()).toContain("Propose a hypothesis when the team is about to change how it works because of a belief.");
+      expect(body()).toContain("Give the direction of the measure: up or down.");
+      expect(body()).toContain("A goal tests one hypothesis.");
+      expect(body()).toContain("The evidence is enough when the change is larger than the noise of the measure.");
+      expect(body()).toContain("The lead decides.");
+      expect(body()).toContain("Record a failed hypothesis with the same care as a held one.");
+      expect(body()).toContain("The rules decide whether a person approves first.");
+    });
+
+    it("supplies no answer an agent can copy, and names no domain", () => {
+      expect(body()).not.toMatch(/```|example|for instance|such as|e\.g\.|https?:/im);
+      expect(body()).not.toMatch(/\b(video|channel|site|audience|profile|subscribers|followers|article|blog|seo|keyword|marketing|views)\b/i);
+    });
+
+    it("keeps each sentence under 20 words, with no em dash", () => {
+      expect(body()).not.toContain("\u2014");
+      const sentences = body().replace(/^---[\s\S]*?\n---\n/, "").replace(/^#.*$/gm, "").split(/(?<=[.!?])\s+/);
+      for (const sentence of sentences) expect(sentence.trim().split(/\s+/).length, sentence).toBeLessThan(20);
+    });
   });
 
   /** The skill teaches the method. It holds no plan, no domain and no sample an agent could copy. */
@@ -927,13 +962,13 @@ describe("every skill a solution declares", () => {
 
   /**
    * Task 4.6 gave the YouTube entry its thirteenth skill, testing-a-strategy. Part E3 gave every entry
-   * learning-from-results. The SEO entry got writing-a-page, so an entry declares fifteen at most. The schema allows
-   * forty.
+   * learning-from-results. The SEO entry got writing-a-page. Every lead got keeping-hypotheses, so an entry declares
+   * sixteen at most. The schema allows forty.
    */
-  it("goes to at least one role, and the twelve each declare between four and fifteen", () => {
+  it("goes to at least one role, and the twelve each declare between four and sixteen", () => {
     for (const solution of Object.values(SOLUTIONS)) {
       expect(solution.skills.length, solution.key).toBeGreaterThanOrEqual(4);
-      expect(solution.skills.length, solution.key).toBeLessThanOrEqual(15);
+      expect(solution.skills.length, solution.key).toBeLessThanOrEqual(16);
       const slugs = solution.skills.map((skill) => skill.slug);
       expect(new Set(slugs).size, `${solution.key} names a skill twice`).toBe(slugs.length);
       // Every role holds the operating principles. It is what the rest of the skills assume.

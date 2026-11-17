@@ -200,6 +200,8 @@ const definition: SolutionInput = {
   skills: [
     // Part 9, Task 9.2: the lead writes the plan from the answers and proposes rules.
     { slug: "writing-a-plan", roles: ["representative"] },
+    // PRD 4.9: the lead decides each hypothesis of the team.
+    { slug: "keeping-hypotheses", roles: ["representative"] },
     ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
     ...REPRESENTATIVE_SKILLS.map((slug) => ({ slug, roles: ["representative"] })),
     ...RESEARCHER_SKILLS.map((slug) => ({ slug, roles: ["researcher"] })),

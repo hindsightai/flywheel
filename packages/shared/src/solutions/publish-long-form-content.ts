@@ -240,6 +240,8 @@ const definition: SolutionInput = {
   skills: [
     // Part 9, Task 9.2: the lead writes the plan from the answers and proposes rules.
     { slug: "writing-a-plan", roles: ["content-lead"] },
+    // PRD 4.9: the lead decides each hypothesis of the team.
+    { slug: "keeping-hypotheses", roles: ["content-lead"] },
     ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
     ...LEAD_SKILLS.map((slug) => ({ slug, roles: ["content-lead"] })),
     // The lead reads Google Analytics in the browser this product runs, and records the reading there.

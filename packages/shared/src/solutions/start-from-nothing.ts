@@ -14,6 +14,7 @@ import { ANY_WORK_CATEGORY, Solution, type SolutionInput } from "../api/solution
 const LEAD_SKILLS = [
   "operating-principles",
   "writing-a-plan",
+  "keeping-hypotheses",
   "memory-protocol",
   "learning-from-results",
   "delegation-and-handoffs",

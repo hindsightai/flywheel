@@ -157,8 +157,8 @@ describe("picking a solution", () => {
    * teach the trade, so they are not in the catalog every company gets. Every instance of a named role holds
    * the skill.
    */
-  it("installs the fourteen skills it declares and gives each one to every instance of the roles it names", async () => {
-    expect(made.skillIds).toHaveLength(14);
+  it("installs the fifteen skills it declares and gives each one to every instance of the roles it names", async () => {
+    expect(made.skillIds).toHaveLength(15);
     await open(made);
     const held = await ctx.services.skills.audit(companyId);
     const bySlug = new Map(held.map((row) => [row.slug, row.agentIds]));
@@ -166,11 +166,13 @@ describe("picking a solution", () => {
     const holders = (slug: string) => (bySlug.get(slug) ?? []).map((id) => names.find((row) => row.id === id)?.name).sort();
 
     expect([...bySlug.keys()].sort()).toEqual([
-      "accounts-and-vault", "delegation-and-handoffs", "learning-from-results", "memory-protocol", "metrics-and-ledger", "motion-design",
+      "accounts-and-vault", "delegation-and-handoffs", "keeping-hypotheses", "learning-from-results", "memory-protocol", "metrics-and-ledger", "motion-design",
       "operating-principles", "review-protocol", "script-craft", "testing-a-strategy", "visual-review", "working-a-deliverable", "writing-a-plan", "youtube-channel-playbook",
     ]);
     // Part 9, Task 9.2: only the lead writes the plan, so only the lead holds the skill that teaches how.
     expect(holders("writing-a-plan")).toEqual(["Producer"]);
+    // PRD 4.9: the lead decides each hypothesis.
+    expect(holders("keeping-hypotheses")).toEqual(["Producer"]);
     // Task 4.6: the lead runs a test of one choice, and the Editor sets the choice on each video.
     expect(holders("testing-a-strategy")).toEqual(["Editor", "Producer"]);
     // The seven every role gets, including the playbook this solution ships.
@@ -644,9 +646,9 @@ describe("a case solution beside the video one", () => {
     expect(await ctx.db.select().from(pipelineTransitions).where(eq(pipelineTransitions.pipelineId, cash.pipelineId))).toHaveLength(5);
   });
 
-  /** Eleven skills, every one from the general catalog. This solution ships no trade skill of its own. */
-  it("installs the eleven general skills the case solution declares", async () => {
-    expect(cash.skillIds).toHaveLength(11);
+  /** Twelve skills, every one from the general catalog. This solution ships no trade skill of its own. */
+  it("installs the twelve general skills the case solution declares", async () => {
+    expect(cash.skillIds).toHaveLength(12);
     await open(cash, "order-to-cash");
     // Each team has its own copy of a skill, so the audit is read for the copies of this team only.
     const held = (await ctx.services.skills.audit(companyId)).filter((row) => cash.skillIds.includes(row.skillId));
@@ -656,6 +658,7 @@ describe("a case solution beside the video one", () => {
     expect(holders("working-a-deliverable")).toEqual(["CRM watcher", "Collector"]);
     expect(holders("hosted-browser")).toEqual(["Collector"]);
     expect(holders("metrics-and-ledger")).toEqual(["Collector"]);
+    expect(holders("keeping-hypotheses")).toEqual(["Collector"]);
   });
 
   /** Every number is a count over our own rows, so no measure names a page and none has a reading time. */
@@ -741,21 +744,21 @@ describe("the rules a pick writes", () => {
  * after the person accepts the plan. `tasks` is the setup tasks.
  */
 const TWELVE: [key: string, left: { agents: number; team: number; routines: number; tasks: number; documents: number; skills: number; measures: number; rules: number; holds: number; stages: number; types: number }][] = [
-  ["automate-seo-strategy", { agents: 1, team: 4, routines: 5, tasks: 2, documents: 7, skills: 15, measures: 4, rules: 18, holds: 1, stages: 6, types: 1 }],
-  ["get-recommended-in-ai-tools", { agents: 1, team: 3, routines: 4, tasks: 2, documents: 5, skills: 10, measures: 2, rules: 17, holds: 1, stages: 5, types: 1 }],
-  ["publish-long-form-content", { agents: 1, team: 3, routines: 4, tasks: 2, documents: 5, skills: 10, measures: 2, rules: 17, holds: 1, stages: 6, types: 1 }],
-  ["distribute-content-on-social", { agents: 1, team: 2, routines: 3, tasks: 4, documents: 5, skills: 12, measures: 1, rules: 18, holds: 1, stages: 5, types: 1 }],
-  ["turn-visitors-into-customers", { agents: 1, team: 3, routines: 3, tasks: 2, documents: 4, skills: 12, measures: 3, rules: 19, holds: 0, stages: 3, types: 1 }],
-  ["book-qualified-meetings", { agents: 1, team: 2, routines: 5, tasks: 3, documents: 5, skills: 12, measures: 3, rules: 18, holds: 0, stages: 6, types: 1 }],
-  ["run-social-media", { agents: 1, team: 5, routines: 4, tasks: 2, documents: 5, skills: 13, measures: 3, rules: 18, holds: 1, stages: 4, types: 1 }],
-  ["write-and-send-the-newsletter", { agents: 1, team: 3, routines: 3, tasks: 3, documents: 4, skills: 11, measures: 4, rules: 18, holds: 1, stages: 4, types: 1 }],
-  ["answer-support-tickets", { agents: 1, team: 4, routines: 4, tasks: 3, documents: 4, skills: 11, measures: 4, rules: 19, holds: 0, stages: 4, types: 1 }],
-  ["keep-documentation-up-to-date", { agents: 1, team: 4, routines: 4, tasks: 2, documents: 5, skills: 11, measures: 3, rules: 17, holds: 1, stages: 4, types: 1 }],
-  ["process-vendor-invoices", { agents: 1, team: 2, routines: 5, tasks: 5, documents: 5, skills: 11, measures: 4, rules: 19, holds: 0, stages: 6, types: 1 }],
-  ["screen-and-schedule-job-applicants", { agents: 1, team: 3, routines: 5, tasks: 5, documents: 5, skills: 11, measures: 3, rules: 19, holds: 0, stages: 5, types: 1 }],
-  ["onboard-new-employees", { agents: 1, team: 2, routines: 4, tasks: 4, documents: 4, skills: 11, measures: 3, rules: 18, holds: 0, stages: 5, types: 1 }],
-  ["watch-competitors", { agents: 1, team: 3, routines: 4, tasks: 2, documents: 5, skills: 11, measures: 1, rules: 17, holds: 1, stages: 4, types: 1 }],
-  ["look-for-investment-opportunities", { agents: 1, team: 3, routines: 4, tasks: 2, documents: 5, skills: 11, measures: 3, rules: 18, holds: 1, stages: 6, types: 2 }],
+  ["automate-seo-strategy", { agents: 1, team: 4, routines: 5, tasks: 2, documents: 7, skills: 16, measures: 4, rules: 18, holds: 1, stages: 6, types: 1 }],
+  ["get-recommended-in-ai-tools", { agents: 1, team: 3, routines: 4, tasks: 2, documents: 5, skills: 11, measures: 2, rules: 17, holds: 1, stages: 5, types: 1 }],
+  ["publish-long-form-content", { agents: 1, team: 3, routines: 4, tasks: 2, documents: 5, skills: 11, measures: 2, rules: 17, holds: 1, stages: 6, types: 1 }],
+  ["distribute-content-on-social", { agents: 1, team: 2, routines: 3, tasks: 4, documents: 5, skills: 13, measures: 1, rules: 18, holds: 1, stages: 5, types: 1 }],
+  ["turn-visitors-into-customers", { agents: 1, team: 3, routines: 3, tasks: 2, documents: 4, skills: 13, measures: 3, rules: 19, holds: 0, stages: 3, types: 1 }],
+  ["book-qualified-meetings", { agents: 1, team: 2, routines: 5, tasks: 3, documents: 5, skills: 13, measures: 3, rules: 18, holds: 0, stages: 6, types: 1 }],
+  ["run-social-media", { agents: 1, team: 5, routines: 4, tasks: 2, documents: 5, skills: 14, measures: 3, rules: 18, holds: 1, stages: 4, types: 1 }],
+  ["write-and-send-the-newsletter", { agents: 1, team: 3, routines: 3, tasks: 3, documents: 4, skills: 12, measures: 4, rules: 18, holds: 1, stages: 4, types: 1 }],
+  ["answer-support-tickets", { agents: 1, team: 4, routines: 4, tasks: 3, documents: 4, skills: 12, measures: 4, rules: 19, holds: 0, stages: 4, types: 1 }],
+  ["keep-documentation-up-to-date", { agents: 1, team: 4, routines: 4, tasks: 2, documents: 5, skills: 12, measures: 3, rules: 17, holds: 1, stages: 4, types: 1 }],
+  ["process-vendor-invoices", { agents: 1, team: 2, routines: 5, tasks: 5, documents: 5, skills: 12, measures: 4, rules: 19, holds: 0, stages: 6, types: 1 }],
+  ["screen-and-schedule-job-applicants", { agents: 1, team: 3, routines: 5, tasks: 5, documents: 5, skills: 12, measures: 3, rules: 19, holds: 0, stages: 5, types: 1 }],
+  ["onboard-new-employees", { agents: 1, team: 2, routines: 4, tasks: 4, documents: 4, skills: 12, measures: 3, rules: 18, holds: 0, stages: 5, types: 1 }],
+  ["watch-competitors", { agents: 1, team: 3, routines: 4, tasks: 2, documents: 5, skills: 12, measures: 1, rules: 17, holds: 1, stages: 4, types: 1 }],
+  ["look-for-investment-opportunities", { agents: 1, team: 3, routines: 4, tasks: 2, documents: 5, skills: 12, measures: 3, rules: 18, holds: 1, stages: 6, types: 2 }],
 ];
 
 /**

@@ -211,6 +211,8 @@ const definition: SolutionInput = {
   skills: [
     // Part 9, Task 9.2: the lead writes the plan from the answers and proposes rules.
     { slug: "writing-a-plan", roles: ["recruiter"] },
+    // PRD 4.9: the lead decides each hypothesis of the team.
+    { slug: "keeping-hypotheses", roles: ["recruiter"] },
     ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
     ...RECRUITER_SKILLS.map((slug) => ({ slug, roles: ["recruiter"] })),
     // Both roles that write to an applicant. The Screener never messages anybody.
