@@ -7,7 +7,7 @@ import { canonicalArgumentsHash } from "../crypto/tool-hashes";
 import { ConflictError, DomainError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
-import { scopeOfCall } from "../repos/function-of-task";
+import { holdScopeOfCall, scopeOfCall } from "../repos/function-of-task";
 import { findRequestOfToolAction } from "../repos/interactions";
 import { listAllowingRules } from "../repos/rules";
 import { insertActivity } from "../repos/task-activity";
@@ -44,7 +44,7 @@ export interface ToolActionRequestDeps {
    */
   requests: Pick<InteractionService, "requestOnNewTaskWithin" | "settleHeldCallWithin">;
   /** Where a remembered permission goes, and the only place a `trust_rule` is ever written. */
-  toolPolicies: Pick<ToolPoliciesService, "remember">;
+  toolPolicies: Pick<ToolPoliciesService, "remember" | "decide">;
   /** Steps 4–6 of the call, the same ones an allowed call runs through. */
   toolInvocations: Pick<ToolInvocationsService, "executeApproved">;
   /** Where "approve and stop asking for this tool" writes the person's allow rule. */
@@ -368,7 +368,7 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
     },
 
     /** No, and the agent is told so it stops waiting. Nothing is ever sent, and the sealed arguments go with it. */
-    async reject(companyId: string, id: string, by: Actor): Promise<ToolActionRequest> {
+    async reject(companyId: string, id: string, by: Actor, note: string | null = null): Promise<ToolActionRequest> {
       const row = await db.transaction(async (tx) => {
         const locked = await repo.lockActionRequest(tx, companyId, id);
         if (!locked) throw new NotFoundError("No such request", { toolActionRequestId: id });
@@ -379,8 +379,8 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
         return locked;
       });
       const v = (await repo.findActionRequest(db, companyId, id))!;
-      await settle(companyId, row, v, "rejected", by);
-      await audit({ companyId, type: "approval_resolved", outcome: "denied", by, connectionId: v.connectionId, toolName: v.toolName, invocationId: row.invocationId, details: { toolActionRequestId: id, result: "rejected" } });
+      await settle(companyId, row, v, "rejected", by, note, note);
+      await audit({ companyId, type: "approval_resolved", outcome: "denied", by, connectionId: v.connectionId, toolName: v.toolName, invocationId: row.invocationId, details: { toolActionRequestId: id, result: "rejected", ...(note !== null ? { releasedByRule: true, note } : {}) } });
       await updateInvocation(db, companyId, row.invocationId, { status: "denied", errorCode: "approval_rejected", completedAt: new Date() });
       return view((await repo.findActionRequest(db, companyId, id))!);
     },
@@ -391,14 +391,15 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
      */
     async decide(companyId: string, toolActionRequestId: string, next: "approved" | "rejected", by: Actor, body: ToolActionApprove & { note?: string }): Promise<void> {
       if (next === "approved") await service.approve(companyId, toolActionRequestId, by, body);
-      else await service.reject(companyId, toolActionRequestId, by);
+      else await service.reject(companyId, toolActionRequestId, by, body.note ?? null);
     },
 
     /**
-     * A rule changed. Which rule holds this waiting call now, by the check the call itself ran.
+     * A rule changed. Which rule holds this waiting call now, by the checks the call itself ran.
      *
-     * The scope is read again from the agent and its task. The arguments are opened, because an allow rule for a
-     * Composio call matches the tools its arguments name. No rule and a tool setting that asked: the call keeps waiting.
+     * The tool settings decide again first, with the settings as they are now. A setting that blocks the call refuses
+     * it. The scope is read again by the rule the hold used. The arguments are opened, because an allow rule for a
+     * Composio call matches the tools its arguments name. No rule and a setting that asks: the call keeps waiting.
      */
     async holdNowWithin(tx: Executor, companyId: string, toolActionRequestId: string): Promise<HoldNow> {
       const row = await repo.lockActionRequest(tx, companyId, toolActionRequestId);
@@ -410,16 +411,18 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
       if (!call || !riskLevel) return { kind: "unknown" };
       const entry = await findEntryWithApplication(tx, companyId, call.catalogEntryId);
       if (!entry) return { kind: "unknown" };
+      const { decision } = await deps.toolPolicies.decide(companyId, { agentId: call.agentId, catalogEntryId: call.catalogEntryId });
+      if (decision.decision === "deny") return { kind: "blocked" };
       const args = JSON.parse(box.open(row.sealedArguments, aad(row.id))) as Record<string, unknown>;
       const hold = await holdsToolCall(tx, {
         companyId,
-        scope: await scopeOfCall(tx, companyId, { agentId: call.agentId, taskId: row.taskId }),
+        scope: await holdScopeOfCall(tx, companyId, { agentId: call.agentId, taskId: row.taskId }, riskLevel),
         tool: { catalogEntryId: call.catalogEntryId, applicationKey: call.applicationKey ?? entry.applicationKey, connectionId: call.connectionId, toolName: entry.row.toolName, riskLevel },
         args,
-        personAllowed: call.personAllowed === true,
+        personAllowed: decision.reason === "policy_allow" || decision.reason === "trust_rule",
       });
       if (hold) return { kind: "rule", rule: { id: hold.ruleId, text: hold.text, act: hold.act } };
-      return call.ruleChangedDecision ? { kind: "none" } : { kind: "tool_setting" };
+      return decision.decision === "require_approval" ? { kind: "tool_setting" } : { kind: "none" };
     },
 
     /**

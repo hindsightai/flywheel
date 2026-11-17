@@ -809,6 +809,34 @@ describe("a rule change releases what the rule held", () => {
     expect((after.payload as { detail: string }).detail).not.toContain(HOLD_EVERY_ONE);
   });
 
+  it("two drops at the same time of both rules that hold one request release it", async () => {
+    const { functionId, typeId } = await theChannel();
+    const rule = await writeHold(functionId);
+    const other = await writeHold(null, null, "Hold every deliverable of every team for my approval.");
+    const { requestId } = await held(typeId, await aPublisher());
+    const drops = await Promise.all([rule.id, other.id].map((id) => ctx.request("POST", `${base()}/rules/${id}/drop`, {})));
+    expect(drops.map((res) => res.status)).toEqual([200, 200]);
+    expect(await requestOf(requestId)).toMatchObject({ status: "accepted", resolvedByKind: "system" });
+  });
+
+  it("a request that moves to another rule quotes that rule, after an earlier move too", async () => {
+    const { functionId, typeId } = await theChannel();
+    const first = await writeHold(functionId);
+    const { requestId } = await held(typeId, await aPublisher());
+    const second = await writeHold(null, null, "Hold every deliverable of every team for my approval.");
+    const third = await writeHold(functionId, null, "Hold every short video for me.");
+    await ctx.request("POST", `${base()}/rules/${first.id}/drop`, {});
+    const moved = (await requestOf(requestId)).payload as { ruleId: string; detail: string };
+    const keeping = moved.ruleId === second.id ? third : second;
+    const going = moved.ruleId === second.id ? second : third;
+    // The person rewrites the rule the request names now. The quote no longer matches it, and the next move still writes it.
+    await ctx.db.update(taskInteractions).set({ payload: { ...moved, detail: `${SEND_OUT} waits for a person. The rule says: an older sentence.` } }).where(eq(taskInteractions.id, requestId));
+    await ctx.request("POST", `${base()}/rules/${going.id}/drop`, {});
+    const after = (await requestOf(requestId)).payload as { ruleId: string; detail: string };
+    expect(after.ruleId).toBe(keeping.id);
+    expect(after.detail).toBe(`${SEND_OUT} waits for a person. The rule says: ${keeping.text}`);
+  });
+
   it("a change of text only keeps the request waiting", async () => {
     const { functionId, typeId } = await theChannel();
     const rule = await writeHold(functionId);

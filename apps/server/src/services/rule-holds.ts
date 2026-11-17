@@ -371,6 +371,22 @@ export function strictestOf(rows: repo.RuleRow[]): repo.RuleRow | null {
   return rows.reduce<repo.RuleRow | null>((best, row) => (best === null || sampleOf(row) < sampleOf(best) ? row : best), null);
 }
 
+/** Every request quotes the rule that holds it after these words. */
+export const RULE_SAYS = "The rule says: ";
+/** On a preview, the quote of the rule comes before these words. */
+export const AFTER_PREVIEW_APPROVAL = " After the approval, merge the pull request with merge_pull_request.";
+
+/**
+ * The detail of a request, with the quote of the rule written again from `text`. The quote runs from the last
+ * "The rule says: " to the end, or to the words after a preview quote. The old quote can be any text.
+ */
+export function quoteRule(detail: string, text: string): string {
+  const at = detail.lastIndexOf(RULE_SAYS);
+  if (at < 0) return `${detail}\n\n${RULE_SAYS}${text}`;
+  const tail = detail.indexOf(AFTER_PREVIEW_APPROVAL, at);
+  return `${detail.slice(0, at)}${RULE_SAYS}${text}${tail < 0 ? "" : detail.slice(tail)}`;
+}
+
 /** The words for the act a rule holds, from the deliverable type: `Send out the short video`. */
 const actWords = (label: string | null) => (label ? `Send out the ${label.toLowerCase()}` : "Send out the deliverable");
 
@@ -517,7 +533,7 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
     const act = approveWords(label);
     const link = await deps.workProducts.previewSentence(tx, task);
     const previewCommit = await deps.workProducts.previewCommit(tx, task);
-    const sentence = `${act} waits for a person. The rule says: ${rule.text} After the approval, merge the pull request with merge_pull_request. The rules decide whether a person approves the merge.${link ? ` ${link}` : ""}`;
+    const sentence = `${act} waits for a person. ${RULE_SAYS}${rule.text}${AFTER_PREVIEW_APPROVAL} The rules decide whether a person approves the merge.${link ? ` ${link}` : ""}`;
     const refusal = refusalOf(sentence);
     const payload = {
       title: `${act}: ${task.identifier}`,

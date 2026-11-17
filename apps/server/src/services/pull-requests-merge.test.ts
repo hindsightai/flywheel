@@ -1,13 +1,14 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { functionDeliveries, newId, pipelineStages, pullRequests, taskInteractions, tasks, workProducts } from "@hindsight-os/db";
 import { aCodeRepository, giveCodeAccess, type CodeRepository } from "../test/code-repository";
 import { asAgent, aWorkProduct, boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../test/fixtures";
 import type { FakePull } from "../test/fake-github";
 import { createTestContext, type TestContext } from "../test/harness";
 import { branchOf } from "./code-workspaces";
+import { RULE_GONE_WHILE_ACTING } from "./rules";
 
 /** Part C3: an agent merges or closes its work product's pull request. The stages are Draft, Preview, In pull request and Published. */
 
@@ -527,6 +528,32 @@ describe("a rule change releases a held act", () => {
     expect((await requestsOf(serverTask.id)).find((row) => row.id === request!.id)).toMatchObject({ status: "accepted", resolvedByKind: "system", result: { effectState: "done" } });
     expect(await workProductRow(workProductId)).toMatchObject({ stageId: stages.get("published") });
     expect((await taskRow(serverTask.id)).resolution).toBe("A rule change released the merge. The engineer merged the pull request.");
+  });
+
+  it("a release whose approval cannot run leaves the request with no rule, and says why it still waits", async () => {
+    const held = await rule(PREVIEW_RULE, "approve_preview");
+    const made = await inPreview();
+    expect((await ctx.request("PATCH", `${base()}/tasks/${made.previewTask.id}`, { status: "done" }, asAgent(engineer.apiKey.token))).status).toBe(409);
+    // The branch moved on GitHub after the hold, so the page the request names is not the page on the branch.
+    made.pull.headSha = NEWER;
+    await drop(held.id);
+    const [request] = await requestsOf(made.previewTask.id);
+    expect(request!.status).toBe("pending");
+    expect(request!.payload).not.toHaveProperty("ruleId");
+    expect((request!.payload as { detail: string }).detail).toMatch(/^The rule was removed, but the approval did not happen: The branch on GitHub holds another commit now.+ Approve or decline it\.$/);
+  });
+
+  it("a merge whose yes is being carried out keeps its act, and names no rule after the drop", async () => {
+    const held = await rule(MERGE_RULE, "merge_pull_request");
+    const { serverTask } = await inPullRequest();
+    await merge(serverTask.id);
+    await ctx.db.update(taskInteractions).set({ payload: sql`payload || jsonb_build_object('actingSince', ${new Date().toISOString()}::text)` }).where(eq(taskInteractions.taskId, serverTask.id));
+    await drop(held.id);
+    expect(ctx.fakeGithub.merges).toEqual([]);
+    const [request] = await requestsOf(serverTask.id);
+    expect(request!.status).toBe("pending");
+    expect(request!.payload).not.toHaveProperty("ruleId");
+    expect((request!.payload as { detail: string }).detail).toBe(RULE_GONE_WHILE_ACTING);
   });
 
   it("a merge that another rule still holds keeps waiting, and quotes that rule", async () => {

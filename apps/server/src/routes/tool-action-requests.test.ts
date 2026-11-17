@@ -5,6 +5,7 @@ import * as rulesRepo from "../repos/rules";
 import { STANDARD_GUARDRAILS, isNeedsYou, type BlockedReason } from "@hindsight-os/shared";
 import { RUN_RESOLVED_CODES } from "../services/governance-blockers";
 import { NO_TOOL_CALL, TEAM_HAS_NO_FUNCTION, TOOLS_NOT_READABLE } from "../services/tool-action-requests";
+import { TOOL_SETTING_BLOCKS } from "../services/rules";
 import { aGrantedCatalog, aPolicy, aProfile, boundAgent, createBusinessFunction, createTask, createTeam, onlyActionRequest, onlyInvocation, startRun, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -451,6 +452,32 @@ describe("a rule holds an outside act", () => {
     expect(request.status).toBe("pending");
     expect(request.payload).not.toHaveProperty("ruleId");
     expect(request.payload).toMatchObject({ call: { ruleAct: null } });
+  });
+
+  it("a tool setting that asks now keeps the call waiting after the rule goes, with no rule", async () => {
+    const { company, key, ruleOf } = await aTeamWithGuardrails();
+    ctx.fakeMcp.answer("create_page", { ok: true });
+    expect(await (await tool(key, "create_page", { title: "one" })).json()).toMatchObject({ status: "awaiting_approval" });
+    // The setting comes after the hold, so the request recorded that only the rule asked.
+    await aPolicy(ctx, company.id, { name: "Always ask", policyType: "require_approval", selector: { toolName: "create_page" } });
+    await ctx.services.rules.drop(company.id, ruleOf("new_kind_of_act").id, { kind: "user", id: ctx.operator.id });
+    expect(ctx.fakeMcp.calls).toHaveLength(0);
+    const { request } = await theHeldRequest(company.id);
+    expect(request.status).toBe("pending");
+    expect(request.payload).not.toHaveProperty("ruleId");
+  });
+
+  it("a tool setting that blocks now refuses the call after the rule goes, and names the setting", async () => {
+    const { company, key, ruleOf } = await aTeamWithGuardrails();
+    ctx.fakeMcp.answer("create_page", { ok: true });
+    expect(await (await tool(key, "create_page", { title: "one" })).json()).toMatchObject({ status: "awaiting_approval" });
+    await aPolicy(ctx, company.id, { name: "Never create pages", policyType: "block", selector: { toolName: "create_page" } });
+    await ctx.services.rules.drop(company.id, ruleOf("new_kind_of_act").id, { kind: "user", id: ctx.operator.id });
+    expect(ctx.fakeMcp.calls).toHaveLength(0);
+    const { request } = await theHeldRequest(company.id);
+    expect(request).toMatchObject({ status: "rejected", resolvedByKind: "system", result: { effectState: "failed", effectError: TOOL_SETTING_BLOCKS } });
+    const [row] = await ctx.db.select().from(toolActionRequests).where(eq(toolActionRequests.companyId, company.id));
+    expect(row!.status).toBe("rejected");
   });
 
   /** Part B, Task B2: a person's allow rule that names the tool, on the team's function. */

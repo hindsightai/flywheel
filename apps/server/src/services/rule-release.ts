@@ -10,13 +10,15 @@ import { skillChangeRule } from "./skills";
  * What holds a waiting request now, after a rule changed.
  *
  * `rule` names the rule that holds the act now. `none` says that nothing holds it, so the request can be approved.
- * `tool_setting` says that no rule holds a tool call, but a tool setting of the person still asks. `unknown` says that
- * the server cannot read the act again, so the request stays as it is.
+ * `tool_setting` says that no rule holds a tool call, but a tool setting of the person still asks. `blocked` says that
+ * a tool setting now blocks the call, so the call is refused. `unknown` says that the server cannot read the act
+ * again, so the request stays as it is.
  */
 export type HoldNow =
   | { kind: "rule"; rule: { id: string; text: string; act: string | null } }
   | { kind: "none" }
   | { kind: "tool_setting" }
+  | { kind: "blocked" }
   | { kind: "unknown" };
 
 /** The tool layer reads a held call again. It holds the sealed arguments, so only it can run the hold check. */

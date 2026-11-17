@@ -414,7 +414,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         : outcome === "failed"
           ? { effectState: "failed", effectError: effectError ?? "The call failed." }
           : outcome === "rejected"
-            ? { effectState: "failed", effectError: "A person refused it, so the call was not made." }
+            ? { effectState: "failed", effectError: by?.kind === "system" && effectError ? effectError : "A person refused it, so the call was not made." }
             : { effectState: "failed", effectError: "Nobody answered in a day, so the call was not made." };
     // A rule change that released the call says so on the request and on the timeline.
     const released = note !== null ? { note, releasedByRule: true } : {};
@@ -675,14 +675,15 @@ export function createInteractionService(deps: InteractionServiceDeps) {
      * A rule change left nothing that holds this request, so the system approves it. It takes the path of a person's
      * yes, so each act runs once, and a merge or a tool call runs outside the lock. The system approves the commit and
      * the head the request names. The note says that a rule change released it. No decision counts on a rule.
+     * `rejected` refuses a held tool call that a tool setting now blocks, with the note as the reason.
      */
-    async releaseByRule(companyId: string, id: string, note: string): Promise<TaskInteraction | null> {
+    async releaseByRule(companyId: string, id: string, note: string, next: "approved" | "rejected" = "approved"): Promise<TaskInteraction | null> {
       const found = await repo.findInteraction(db, companyId, id);
       if (!found || found.kind !== "approve" || found.status !== "pending") return null;
       const payload = found.payload as unknown as ApprovePayload;
       const effect = payload.effect;
       const shownHead = effect?.kind === "merge_pull_request" || effect?.kind === "close_pull_request" ? effect.headSha : undefined;
-      return decideApprove(companyId, id, "approved", note, SYSTEM_ACTOR, { onlyIfPending: true, releasedByRule: true, shownCommit: payload.previewCommit, shownHead });
+      return decideApprove(companyId, id, next, note, SYSTEM_ACTOR, { onlyIfPending: true, releasedByRule: true, shownCommit: payload.previewCommit, shownHead });
     },
     /** The person sends an `approve` request back with a note. The agent that asked is woken with the note. */
     requestChange: async (companyId: string, id: string, input: InteractionRequestChange, by: Actor) => (await decideApprove(companyId, id, "revision_requested", input.note, by))!,

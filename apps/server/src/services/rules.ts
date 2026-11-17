@@ -4,11 +4,11 @@ import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findFunction } from "../repos/business-functions";
 import { lockCompany } from "../repos/companies";
-import { actingNow, lockRequestsHeldBy, updateInteraction } from "../repos/interactions";
+import { actingNow, lockInteraction, lockRequestsHeldBy, updateInteraction } from "../repos/interactions";
 import * as repo from "../repos/rules";
 import type { InteractionService } from "./interactions";
 import type { HoldNowCheck } from "./rule-release";
-import { withOffer } from "./rule-holds";
+import { quoteRule, withOffer } from "./rule-holds";
 
 export interface RuleServiceDeps {
   db: Database;
@@ -19,12 +19,42 @@ export interface RuleServiceDeps {
   holdNow?: { current: HoldNowCheck | null } | undefined;
 }
 
+/** What a rule change hands its caller: the requests to approve, and the held calls to refuse, after the commit. */
+interface Release {
+  approve: string[];
+  refuse: string[];
+}
+
 /** The note on a request that a drop released. The task's timeline and the request say it. */
 export const RULE_REMOVED = "The rule was removed, so the request was approved.";
 /** The note on a request that a change of the rule released. */
 export const RULE_CHANGED = "The rule changed and no longer holds this act, so the request was approved.";
 /** The words on a held tool call that a tool setting still holds after the rule let it go. */
 export const TOOL_SETTING_HOLDS = "A tool setting asks a person before this call runs.";
+/** The reason on a held tool call that a tool setting blocks now, after the rule let it go. */
+export const TOOL_SETTING_BLOCKS = "The rule no longer holds this call, but a tool setting blocks the tool. The call was not made.";
+/** The words on a request whose yes was being carried out when its rule went. */
+export const RULE_GONE_WHILE_ACTING = "The rule was removed while a yes was being carried out. If the act did not happen, approve or decline it.";
+
+/** The act of a request in words, for the sentence that says why a release did not happen. */
+function actOf(payload: ApprovePayload): string {
+  switch (payload.effect?.kind) {
+    case "merge_pull_request":
+      return "the merge";
+    case "close_pull_request":
+      return "the close";
+    case "run_tool_call":
+      return "the call";
+    case "hire_agent":
+      return "the hire";
+    case "accept_plan":
+      return "the acceptance of the plan";
+    case "write_skill":
+      return "the skill change";
+    default:
+      return "the approval";
+  }
+}
 
 /** What a new rule holds. The install writes rules with the source `entry` or `guardrail` through `createWithin`. */
 export interface NewRule {
@@ -199,48 +229,65 @@ export function createRuleService(deps: RuleServiceDeps) {
    * A rule changed or went. Each open request that a row of this rule held is read again, on the caller's transaction.
    *
    * Another rule that holds the act now takes the request over, and the request quotes it. A request that no rule
-   * holds now is returned, and the caller approves it after the commit. A tool call that a tool setting still asks
-   * about keeps waiting, with no rule. A request whose yes is being carried out is left as it is.
+   * holds now is returned to approve, and a tool call that a tool setting blocks now is returned to refuse. The caller
+   * decides both after the commit. A tool call that a tool setting still asks about keeps waiting, with no rule. A
+   * request whose yes is being carried out keeps its act, and names no rule.
    */
-  async function releaseHeldWithin(tx: Executor, companyId: string, ruleId: string): Promise<string[]> {
+  async function releaseHeldWithin(tx: Executor, companyId: string, ruleId: string): Promise<Release> {
+    const out: Release = { approve: [], refuse: [] };
     const check = deps.holdNow?.current;
-    if (!check) return [];
+    if (!check) return out;
     const chain = await historyWithin(tx, companyId, ruleId);
-    const textOf = new Map(chain.map((row) => [row.id, row.text]));
-    const release: string[] = [];
     for (const row of await lockRequestsHeldBy(tx, companyId, chain.map((row) => row.id))) {
-      if (actingNow(row.payload)) continue;
       const payload = row.payload as unknown as ApprovePayload;
       const now = await check(tx, companyId, row);
       if (now.kind === "unknown") continue;
-      if (now.kind === "none") {
-        if (row.status === "pending") release.push(row.id);
-        continue;
-      }
-      const said = payload.ruleId ? textOf.get(payload.ruleId) : undefined;
-      const quote = (text: string) => (said !== undefined && payload.detail ? payload.detail.replace(`The rule says: ${said}`, text) : payload.detail);
+      const { ruleId: _ruleId, ...unheld } = payload;
       let next: ApprovePayload;
-      if (now.kind === "tool_setting") {
-        const { ruleId: _ruleId, ...rest } = payload;
-        next = { ...rest, detail: quote(TOOL_SETTING_HOLDS) ?? TOOL_SETTING_HOLDS, ...(payload.call ? { call: { ...payload.call, ruleAct: null } } : {}) };
+      if (now.kind === "none" || now.kind === "blocked") {
+        if (actingNow(row.payload)) next = { ...unheld, detail: RULE_GONE_WHILE_ACTING };
+        else {
+          if (row.status === "pending") out[now.kind === "none" ? "approve" : "refuse"].push(row.id);
+          continue;
+        }
+      } else if (now.kind === "tool_setting") {
+        next = { ...unheld, detail: TOOL_SETTING_HOLDS, ...(payload.call ? { call: { ...payload.call, ruleAct: null } } : {}) };
       } else {
         if (now.rule.id === payload.ruleId) continue;
         const act = now.rule.act === "delete_outside" || now.rule.act === "new_kind_of_act" ? now.rule.act : null;
-        next = { ...payload, ruleId: now.rule.id, ...(payload.detail !== undefined ? { detail: quote(`The rule says: ${now.rule.text}`) } : {}), ...(payload.call && act ? { call: { ...payload.call, ruleAct: act } } : {}) };
+        next = { ...payload, ruleId: now.rule.id, ...(payload.detail !== undefined ? { detail: quoteRule(payload.detail, now.rule.text) } : {}), ...(payload.call && act ? { call: { ...payload.call, ruleAct: act } } : {}) };
       }
       await updateInteraction(tx, row.id, { payload: next as unknown as Record<string, unknown> });
     }
-    return release;
+    return out;
   }
 
-  /** After the commit: each request that no rule holds now is approved by the system. A failure is logged, and the request waits. */
-  async function releaseAfter(companyId: string, ruleId: string, ids: string[], note: string): Promise<void> {
-    for (const id of ids) {
+  /**
+   * A release did not happen. The request still waits for a person, so it names no rule now, and its detail says why
+   * it waits. A request a person decided in the meantime, or whose yes is being carried out, is left as it is.
+   */
+  async function markReleaseFailed(companyId: string, id: string, gone: string, reason: string): Promise<void> {
+    await db.transaction(async (tx) => {
+      const row = await lockInteraction(tx, companyId, id);
+      if (!row || row.status !== "pending" || actingNow(row.payload)) return;
+      const { ruleId: _ruleId, ...payload } = row.payload as unknown as ApprovePayload;
+      const detail = `${gone}, but ${actOf(payload as ApprovePayload)} did not happen: ${reason.trim()} Approve or decline it.`;
+      await updateInteraction(tx, id, { payload: { ...payload, detail } as unknown as Record<string, unknown> }, "pending");
+    });
+  }
+
+  /** After the commit: the system approves each request that no rule holds now, and refuses each call a tool setting blocks. */
+  async function releaseAfter(companyId: string, ruleId: string, release: Release, note: string): Promise<void> {
+    const gone = note === RULE_REMOVED ? "The rule was removed" : "The rule changed";
+    const decisions = [...release.approve.map((id) => ({ id, next: "approved" as const, note })), ...release.refuse.map((id) => ({ id, next: "rejected" as const, note: TOOL_SETTING_BLOCKS }))];
+    for (const decision of decisions) {
       try {
-        await deps.requests?.releaseByRule(companyId, id, note);
-        log.info("a rule change released a request", { companyId, ruleId, interactionId: id });
+        await deps.requests?.releaseByRule(companyId, decision.id, decision.note, decision.next);
+        log.info("a rule change released a request", { companyId, ruleId, interactionId: decision.id, next: decision.next });
       } catch (err) {
-        log.warn("a rule change did not release a request", { companyId, ruleId, interactionId: id, error: err instanceof Error ? err.message : String(err) });
+        const reason = err instanceof Error && err.message ? err.message : "The server did not say why.";
+        log.warn("a rule change did not release a request", { companyId, ruleId, interactionId: decision.id, error: reason });
+        await markReleaseFailed(companyId, decision.id, gone, /[.!?]$/.test(reason.trim()) ? reason : `${reason}.`).catch((markErr: unknown) => log.warn("a failed release was not written on its request", { companyId, interactionId: decision.id, error: markErr instanceof Error ? markErr.message : String(markErr) }));
       }
     }
   }
@@ -304,9 +351,11 @@ export function createRuleService(deps: RuleServiceDeps) {
     /** A person changes a rule. A change of effect, act or setting releases each request that no rule holds now. */
     async change(companyId: string, id: string, change: RuleChange, actor: Actor): Promise<Rule> {
       const { rule, release } = await db.transaction(async (tx) => {
+        // The company lock makes two rule changes at once run one after the other, so each reads the other's rows.
+        if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
         const old = await repo.findRule(tx, companyId, id);
         const rule = await changeWithin(tx, companyId, id, change, actor);
-        return { rule, release: old && loosens(old, rule) ? await releaseHeldWithin(tx, companyId, rule.id) : [] };
+        return { rule, release: old && loosens(old, rule) ? await releaseHeldWithin(tx, companyId, rule.id) : { approve: [], refuse: [] } };
       });
       await releaseAfter(companyId, rule.id, release, RULE_CHANGED);
       return rule;
@@ -315,6 +364,7 @@ export function createRuleService(deps: RuleServiceDeps) {
     /** A person drops a rule. Each request that no rule holds now is released. */
     async drop(companyId: string, id: string, actor: Actor, reason?: string | null): Promise<Rule> {
       const { rule, release } = await db.transaction(async (tx) => {
+        if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
         const rule = await dropWithin(tx, companyId, id, actor, reason);
         return { rule, release: await releaseHeldWithin(tx, companyId, rule.id) };
       });
@@ -334,6 +384,7 @@ export function createRuleService(deps: RuleServiceDeps) {
      */
     async stopHolding(companyId: string, id: string, actor: Actor): Promise<Rule> {
       const { dropped, release } = await db.transaction(async (tx) => {
+        if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
         const row = ruleOr404(await repo.findRule(tx, companyId, id), id);
         if (row.retiredAt) throw new ConflictError("A later change replaced this rule. Change the current rule.", { ruleId: id });
         if (row.act !== "send_out_deliverable" || row.status !== "active") throw new ConflictError("This rule holds no deliverable, so there is nothing to stop.", { ruleId: id, act: row.act, status: row.status });

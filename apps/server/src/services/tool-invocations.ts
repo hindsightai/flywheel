@@ -8,7 +8,7 @@ import type { McpSession } from "../mcp/client";
 import { insertActivity } from "../repos/task-activity";
 import { insertAuditEvent, listAuditEvents, type NewToolAuditEventRow, type ToolAuditEventRow } from "../repos/tool-audit-events";
 import { insertCallEvent, listCallEvents, type ToolCallEventKind } from "../repos/tool-call-events";
-import { scopeOfCall } from "../repos/function-of-task";
+import { holdScopeOfCall } from "../repos/function-of-task";
 import { findEntryByNameWithApplication, findEntryWithApplication } from "../repos/tool-catalog-entries";
 import { findInvocation, insertInvocation, listInvocations, updateInvocation, type InvocationFilter, type NewToolInvocationRow, type ToolInvocationView } from "../repos/tool-invocations";
 import { applicationKeyOf, composioCallRisk, refusalOfCall, toolCallLabel } from "./connection-reach";
@@ -395,7 +395,7 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
         policyDecision.decision === "allow" || policyDecision.decision === "require_approval"
           ? await holdsToolCall(db, {
               companyId: input.companyId,
-              scope: riskLevel === "read" ? { functionIds: [], key: "organization", businessFunctionId: null } : await scopeOfCall(db, input.companyId, { agentId: input.agentId, taskId: input.taskId }),
+              scope: await holdScopeOfCall(db, input.companyId, { agentId: input.agentId, taskId: input.taskId }, riskLevel),
               tool: { catalogEntryId: found.row.id, applicationKey: found.applicationKey, connectionId: found.row.connectionId, toolName: found.row.toolName, riskLevel },
               args: input.arguments,
               personAllowed,
