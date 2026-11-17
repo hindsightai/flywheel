@@ -3926,7 +3926,7 @@
     "loading": "Loading the rules.",
     "none": "No rule here yet.",
     "everyTeam": "Every team",
-    "note": "Hindsight OS stops some acts itself. Each rule says whether Hindsight OS stops its act or the agents check it. Each review checks that the agents did. A rule wins over the plan.",
+    "note": "Hindsight OS acts on a rule when it can see the act. For example, it sees a deliverable that goes out, a merge and a call to a connected tool. Each rule says what Hindsight OS does with it. A rule that allows a tool wins over a rule that asks about a kind of act. A tool setting that blocks or asks first wins over every rule. The agents check every other rule, and each review checks that they did. A rule wins over the plan. You can remove any rule, also a standard guardrail.",
     "proposed": "Proposed",
     "serverHolds": "Hindsight OS stops it until you approve",
     "serverAllows": "Hindsight OS lets it run without asking",

@@ -216,6 +216,14 @@ describe("TeamRules", () => {
     });
   });
 
+  it("says which rule wins, and that the person can remove any rule", async () => {
+    renderRules([fromPerson]);
+    const block = await screen.findByTestId("team-rules");
+    expect(block).toHaveTextContent("A rule that allows a tool wins over a rule that asks about a kind of act.");
+    expect(block).toHaveTextContent("A tool setting that blocks or asks first wins over every rule.");
+    expect(block).toHaveTextContent("You can remove any rule, also a standard guardrail.");
+  });
+
   it("says a setting in words", async () => {
     renderRules([rule({ setting: { publishAfterHours: 12 } }), rule({ id: ruleIds.earlier, text: "Hold a sample.", setting: { sampleOneIn: 5 } })]);
     expect(await rowOf("Hold every video for my approval before it goes out.")).toHaveTextContent("If nobody answers in 12 hours, it goes out.");
