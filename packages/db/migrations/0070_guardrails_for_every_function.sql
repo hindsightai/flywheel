@@ -2,7 +2,8 @@
 -- got none, and so did each function a person made by hand. This file writes the new stops for every function.
 --
 -- A function gets no row of an act when it has a row of that act in any status, current or retired. A dropped row
--- means the person chose, so it stays as the person left it. A second run inserts nothing.
+-- means the person chose, so it stays as the person left it. An agent's proposal that waits or that the person
+-- declined is not a choice of the person, so it does not stop the insert. A second run inserts nothing.
 -- created_by copies the creator of the function's first rule, a guardrail first. A function with no rule gets the
 -- system actor. The table of functions has no creator column.
 -- Each text is the text of STANDARD_GUARDRAILS and ORGANIZATION_GUARDRAILS. A unit test keeps the two the same.
@@ -30,9 +31,11 @@ CROSS JOIN (VALUES
 WHERE NOT EXISTS (
   SELECT 1 FROM "hindsight_os"."rules" AS x
   WHERE x."company_id" = f."company_id" AND x."business_function_id" = f."id" AND x."act"::text = g."act"
+    AND NOT (x."source" = 'proposed' AND x."status" <> 'active')
 );
 --> statement-breakpoint
--- One organization guardrail for each organization that has no organization row of the act in any status.
+-- One organization guardrail for each organization that has no organization row of the act in any status. An agent's
+-- proposal that waits or that the person declined does not count.
 -- created_by copies the creator of the organization's first rule. An organization with no rule gets the system actor.
 INSERT INTO "hindsight_os"."rules" ("id", "company_id", "business_function_id", "text", "act", "effect", "source", "status", "created_by_kind", "created_by_id")
 SELECT gen_random_uuid(), o."id", NULL, g."text", g."act"::"hindsight_os"."act_kind", 'hold', 'guardrail', 'active',
@@ -51,6 +54,7 @@ CROSS JOIN (VALUES
 WHERE NOT EXISTS (
   SELECT 1 FROM "hindsight_os"."rules" AS x
   WHERE x."company_id" = o."id" AND x."business_function_id" IS NULL AND x."act"::text = g."act"
+    AND NOT (x."source" = 'proposed' AND x."status" <> 'active')
 );
 --> statement-breakpoint
 -- The repository guardrail said that the lead may change the repository. The lead cannot change it. A guardrail row

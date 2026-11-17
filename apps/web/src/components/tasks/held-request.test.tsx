@@ -133,7 +133,18 @@ describe("a held tool call", () => {
     const calls = open(held(unreadable));
     expect(await screen.findByTestId("held-allow")).toHaveTextContent("Hindsight OS adds a rule that lets the team use every tool of Composio without asking. You can remove it in the team's rules.");
     expect(screen.queryByRole("button", { name: "Approve and stop asking for this tool" })).toBeNull();
+    // The first click writes nothing. It asks once, and names the connection and what the rule lets run.
     await userEvent.click(screen.getByRole("button", { name: "Approve and allow every tool of this connection" }));
+    const question = "This rule lets every tool of Composio run without asking, including tools that write, delete or run code.";
+    expect(screen.getByRole("group", { name: question })).toBeInTheDocument();
+    expect(calls.some((call) => call.method === "POST")).toBe(false);
+    // Keep asking closes the question and writes nothing.
+    await userEvent.click(screen.getByRole("button", { name: "Keep asking" }));
+    expect(screen.queryByRole("group", { name: question })).toBeNull();
+    expect(calls.some((call) => call.method === "POST")).toBe(false);
+    // Allow every tool writes the rule with the yes.
+    await userEvent.click(screen.getByRole("button", { name: "Approve and allow every tool of this connection" }));
+    await userEvent.click(screen.getByRole("button", { name: "Allow every tool" }));
     await waitFor(() => expect(calls.find((call) => call.method === "POST" && call.url.endsWith("/accept"))?.body).toEqual({ allowConnection: true }));
   });
 

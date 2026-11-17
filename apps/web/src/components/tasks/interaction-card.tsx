@@ -9,6 +9,7 @@ import { useAcceptInteraction, useRejectInteraction, useRequestChange, useRespon
 import { useApiErrorMessage } from "@/lib/api/errors";
 import { useCreateRule } from "@/lib/api/rules";
 import { Disclosure } from "@/components/disclosure";
+import { AskOnce } from "@/components/teams/ask-once";
 import { Markdown } from "@/components/markdown";
 import { AnswerOutcomeBlock } from "@/components/tasks/answer-outcome";
 import { RequestSubject } from "@/components/tasks/request-subject";
@@ -105,6 +106,8 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
   const change = useRequestChange(companyId);
   const decline = useRejectInteraction(companyId);
   const [note, setNote] = useState<string | null>(null);
+  // A rule for every tool of a connection lets tools through that write, delete or run code. The card asks once first.
+  const [confirmEveryTool, setConfirmEveryTool] = useState(false);
   const parsed = ApprovePayload.safeParse(interaction.payload);
   const payload = parsed.success ? parsed.data : null;
   const busy = accept.isPending || change.isPending || decline.isPending;
@@ -156,6 +159,17 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
           <Textarea id={`interaction-${interaction.id}-note`} rows={3} autoFocus placeholder={t("changeNotePlaceholder")} value={note} onChange={(event) => setNote(event.target.value)} />
         </div>
       )}
+      {confirmEveryTool && held?.kind === "tool_call" ? (
+        <AskOnce
+          question={t("allowEveryTool.question", { connection: held.connectionName })}
+          act={t("allowEveryTool.act")}
+          keep={t("allowEveryTool.keep")}
+          danger
+          pending={busy}
+          onAct={() => accept.mutate({ interactionId: interaction.id, body: { allowConnection: true } })}
+          onKeep={() => setConfirmEveryTool(false)}
+        />
+      ) : null}
       <Actions>
         {note === null ? (
           <>
@@ -169,7 +183,7 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
               </Button>
             )}
             {answers?.canAllow ? (
-              <Button variant="outline" size="sm" className="h-auto min-h-8 max-w-full whitespace-normal py-1.5" disabled={busy} onClick={() => accept.mutate({ interactionId: interaction.id, body: answers.everyTool ? { allowConnection: true } : { allowTool: true } })}>
+              <Button variant="outline" size="sm" className="h-auto min-h-8 max-w-full whitespace-normal py-1.5" disabled={busy} onClick={() => (answers.everyTool ? setConfirmEveryTool(true) : accept.mutate({ interactionId: interaction.id, body: { allowTool: true } }))}>
                 {t(answers.everyTool ? "approveAndAllowConnection" : "approveAndAllow")}
               </Button>
             ) : null}

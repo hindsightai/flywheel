@@ -1158,6 +1158,11 @@
     "approveOnce": "Approve once",
     "approveAndAllow": "Approve and stop asking for this tool",
     "approveAndAllowConnection": "Approve and allow every tool of this connection",
+    "allowEveryTool": {
+      "question": "This rule lets every tool of {connection} run without asking, including tools that write, delete or run code.",
+      "act": "Allow every tool",
+      "keep": "Keep asking"
+    },
     "yourNote": "Your note",
     "chain": {
       "asked": "Sent for approval",

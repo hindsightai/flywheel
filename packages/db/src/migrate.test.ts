@@ -1132,6 +1132,25 @@ describe("0070 every function keeps every stop", () => {
     expect((await rowsOf(org.companyId, null)).map((row) => row.status)).toEqual(["dropped"]);
   });
 
+  it("0070 writes the guardrail when the only row of the act is an agent's proposal that the person declined", async () => {
+    await t.reset();
+    const org = await anOrganization();
+    const fn = await aFunction(org, "seo");
+    // The chain of a declined proposal: the proposal, retired, then the dropped row that replaced it.
+    const proposal = await aRule(org.companyId, fn, "approve_preview", "Ask me about each preview.", "proposed", "proposed");
+    await t.sql`update hindsight_os.rules set retired_at = now() where id = ${proposal}`;
+    await aRule(org.companyId, fn, "approve_preview", "Ask me about each preview.", "dropped", "proposed");
+    // An agent's proposal that still waits for the person.
+    await aRule(org.companyId, fn, "merge_pull_request", "Ask me before each merge.", "proposed", "proposed");
+
+    await run0070();
+
+    const rows = await rowsOf(org.companyId, fn);
+    for (const act of ["approve_preview", "merge_pull_request"]) {
+      expect(rows.filter((row) => row.act === act && row.source === "guardrail").map((row) => [row.status, row.text]), act).toEqual([["active", STANDARD_GUARDRAILS.find((g) => g.act === act)!.text]]);
+    }
+  });
+
   it("0070 gives the repository guardrail its new text, and keeps a person's text", async () => {
     await t.reset();
     const org = await anOrganization();

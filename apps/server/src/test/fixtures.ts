@@ -32,14 +32,14 @@ export const createBusinessFunction = (ctx: TestContext, companyId: string, body
  * A function made by hand gets the standard guardrails and the organization guardrails. A test that writes its own
  * rules and reads one hold at a time deletes them here, so no guardrail holds an act the test does not name.
  */
-export async function deleteGuardrails(ctx: TestContext, companyId: string, functionId: string): Promise<void> {
+export async function deleteFunctionAndOrganizationGuardrails(ctx: TestContext, companyId: string, functionId: string): Promise<void> {
   await ctx.db.delete(rules).where(and(eq(rules.companyId, companyId), eq(rules.source, "guardrail"), or(eq(rules.businessFunctionId, functionId), isNull(rules.businessFunctionId))));
 }
 
-/** A function made by hand, with no guardrail. See `deleteGuardrails`. */
+/** A function made by hand, with no guardrail. See `deleteFunctionAndOrganizationGuardrails`. */
 export async function createBusinessFunctionWithNoGuardrails(ctx: TestContext, companyId: string, body: Record<string, unknown>) {
   const made = await createBusinessFunction(ctx, companyId, body);
-  await deleteGuardrails(ctx, companyId, made.id);
+  await deleteFunctionAndOrganizationGuardrails(ctx, companyId, made.id);
   return made;
 }
 
