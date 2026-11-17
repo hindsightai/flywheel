@@ -108,7 +108,8 @@ export function createWaitingService(deps: WaitingServiceDeps) {
       .where(and(eq(rules.companyId, companyId), eq(rules.status, "proposed"), isNull(rules.retiredAt)))
       .orderBy(asc(rules.createdAt), asc(rules.id));
     // Part E3: a hold with a run of clean approvals can offer to stop asking. The offers decide whether it waits.
-    // Task B1: each function sets its own count. The read takes the lowest, and the offers check each rule.
+    // Task B1: the SQL keeps each hold at or above the lowest count of any function or the organization.
+    // Then `withOffer` checks each rule against the count of its own function.
     const counts = await offerCountsOf(db, companyId);
     const trusted = await db
       .select()

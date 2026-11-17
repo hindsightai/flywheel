@@ -323,6 +323,18 @@ describe("the offer to hold a sample", () => {
     expect(await currentRule(functionId)).toMatchObject({ cleanInARow: 3, offers: [SAMPLE, STOP] });
   });
 
+  /** The function's count wins over the organization's, also when the organization's is lower. */
+  it("offers nothing below the count the function sets, when the organization sets a lower count", async () => {
+    const { functionId } = await theChannel();
+    await ctx.db.update(companies).set({ pacing: { cleanApprovalsBeforeOffer: 3 } }).where(eq(companies.id, companyId));
+    await ctx.db.update(businessFunctions).set({ pacing: { cleanApprovalsBeforeOffer: 8 } }).where(eq(businessFunctions.id, functionId));
+    const rule = await writeHold(functionId);
+    for (let i = 0; i < 5; i += 1) await ctx.services.ruleHolds.recordDecisionWithin(ctx.db, companyId, rule.id, "clean");
+    expect(await currentRule(functionId)).toMatchObject({ cleanInARow: 5, offers: [] });
+    const waiting = (await ctx.services.waiting.list(companyId)).groups.flatMap((group) => group.rules);
+    expect(waiting.find((found) => found.id === rule.id)).toBeUndefined();
+  });
+
   /** A rule for every team has no function. The organization's settings give its count. */
   it("offers after the count the organization sets on a rule with no function", async () => {
     await ctx.db.update(companies).set({ pacing: { cleanApprovalsBeforeOffer: 3 } }).where(eq(companies.id, companyId));
