@@ -4,13 +4,15 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sql as raw } from "drizzle-orm";
-import { AGENT_ROLES, AGGREGATOR_PROVIDERS, CHAT_PROVIDERS, MEASURE_UNITS, PLAN_HEADINGS, REPORT_SOURCES, RULE_EFFECTS, RULE_SOURCES, RULE_STATUSES, ACT_KINDS, missingPlanHeadings } from "@hindsight-os/shared";
+import { AGENT_ROLES, AGGREGATOR_PROVIDERS, CHAT_PROVIDERS, MEASURE_UNITS, PLAN_HEADINGS, REPORT_SOURCES, RULE_EFFECTS, RULE_SOURCES, RULE_STATUSES, ACT_KINDS, STANDARD_GUARDRAILS, missingPlanHeadings } from "@hindsight-os/shared";
 import { agents, companies, companySecrets, tasks, users } from "./schema";
 import { migrate, MIGRATIONS_DIR, pendingMigrations } from "./migrate";
 import { seed, OPERATOR_DISPLAY_NAME } from "./seed";
 import { newId } from "./ids";
 import { EXPECTED_TABLES } from "./tables";
-import { createTestDatabase, type TestDatabase } from "./testing";
+import postgres from "postgres";
+import { createDatabase } from "./client";
+import { createTestDatabase, DEFAULT_DATABASE_URL, testDatabaseName, type TestDatabase } from "./testing";
 
 export { EXPECTED_TABLES };
 
@@ -982,5 +984,108 @@ describe("0042 a setup task that holds nothing", () => {
 
   it("the Drizzle schema and the applied migrations agree (no drift)", async () => {
     await expect(noPendingMigrations()).resolves.toBe(true);
+  });
+});
+
+describe("0067 existing functions keep every stop", () => {
+  const NEW_ACTS = ["accept_plan", "approve_preview", "cancel_task", "change_testing", "choose_repository", "close_pull_request", "merge_pull_request", "retire_agent"];
+  /** The six guardrails an install wrote before Part C. */
+  const SIX = STANDARD_GUARDRAILS.slice(0, 6);
+
+  async function anOrganization() {
+    const c = { id: newId(), slug: `acme-${newId().slice(-6)}`, name: "Acme", settings: { disposition: { skepticism: 3, literalism: 3, empathy: 3 } }, taskKey: "ACME" };
+    await t.db.insert(companies).values(c);
+    const teamId = newId();
+    await t.sql`insert into hindsight_os.teams (id, company_id, name, slug) values (${teamId}, ${c.id}, 'Marketing', 'marketing')`;
+    return { companyId: c.id, teamId };
+  }
+
+  /** A function with the six guardrails. `dropped` names the acts whose current row the person dropped. */
+  async function aFunction(org: { companyId: string; teamId: string }, slug: string, dropped: string[] = []) {
+    const functionId = newId();
+    await t.sql`insert into hindsight_os.business_functions (id, company_id, team_id, name, slug) values (${functionId}, ${org.companyId}, ${org.teamId}, ${slug}, ${slug})`;
+    for (const guardrail of SIX) {
+      const status = dropped.includes(guardrail.act) ? "dropped" : "active";
+      await t.sql`insert into hindsight_os.rules (id, company_id, business_function_id, text, act, source, status, created_by_kind, created_by_id) values (${newId()}, ${org.companyId}, ${functionId}, ${guardrail.text}, ${guardrail.act}, 'guardrail', ${status}, 'user', ${org.companyId})`;
+    }
+    return functionId;
+  }
+
+  async function actsOf(companyId: string, functionId: string | null) {
+    const rows = await t.sql<{ act: string; text: string; effect: string; source: string; status: string; created_by_kind: string; created_by_id: string }[]>`
+      select act, text, effect, source, status, created_by_kind, created_by_id from hindsight_os.rules
+      where company_id = ${companyId} and business_function_id is not distinct from ${functionId} and act::text <> all(${SIX.map((g) => g.act)})`;
+    return [...rows].sort((a, b) => (a.act < b.act ? -1 : a.act > b.act ? 1 : 0));
+  }
+
+  it("0067 writes one row of each new act for a function with guardrail 6, and a second run writes none", async () => {
+    await t.reset();
+    const org = await anOrganization();
+    const kept = await aFunction(org, "seo");
+    const noSix = await aFunction(org, "social", ["new_kind_of_act"]);
+    const other = await anOrganization();
+    const onlyNoSix = await aFunction(other, "ads", ["new_kind_of_act"]);
+    // A function that installed after Part C and whose person dropped the preview guardrail keeps it dropped.
+    const newer = await aFunction(org, "docs");
+    await t.sql`insert into hindsight_os.rules (id, company_id, business_function_id, text, act, source, status, created_by_kind, created_by_id) values (${newId()}, ${org.companyId}, ${newer}, 'Ask me to approve the preview of a pull request before it can be merged.', 'approve_preview', 'guardrail', 'dropped', 'user', ${org.companyId})`;
+
+    const statements = await customStatements("0067_guardrails_for_old_stops.sql");
+    expect(statements).toHaveLength(2);
+    for (let pass = 0; pass < 2; pass++) for (const statement of statements) await t.db.execute(raw.raw(statement));
+
+    const rows = await actsOf(org.companyId, kept);
+    expect(rows.map((r) => r.act)).toEqual(NEW_ACTS);
+    for (const row of rows) {
+      expect(row).toMatchObject({ effect: "hold", source: "guardrail", status: "active", created_by_kind: "user", created_by_id: org.companyId });
+      expect(row.text).toBe(STANDARD_GUARDRAILS.find((g) => g.act === row.act)!.text);
+    }
+    expect(await actsOf(org.companyId, noSix)).toEqual([]);
+    expect((await actsOf(org.companyId, newer)).map((r) => `${r.act}:${r.status}`)).toEqual(NEW_ACTS.map((act) => `${act}:${act === "approve_preview" ? "dropped" : "active"}`));
+    expect(await actsOf(other.companyId, onlyNoSix)).toEqual([]);
+
+    const organizationRows = await actsOf(org.companyId, null);
+    expect(organizationRows.map((r) => r.act)).toEqual(["create_function"]);
+    expect(organizationRows[0]).toMatchObject({ text: "Ask me before an agent creates a team, a function or installs a catalog entry.", source: "guardrail", status: "active" });
+    expect(await actsOf(other.companyId, null)).toEqual([]);
+  });
+});
+
+describe("migrate commits a file that adds an enum label before the next file", () => {
+  it("one migrate from 0065 applies 0066 and 0067 to a database with guardrails", async () => {
+    const baseUrl = process.env.HOS_DATABASE_URL ?? DEFAULT_DATABASE_URL;
+    const name = testDatabaseName(baseUrl, "upgrade");
+    const url = new URL(baseUrl);
+    const maintenance = postgres({ host: url.hostname, port: Number(url.port || 5432), user: decodeURIComponent(url.username), password: decodeURIComponent(url.password), database: "postgres", max: 1, onnotice: () => {} });
+    await maintenance.unsafe(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
+    await maintenance.unsafe(`CREATE DATABASE "${name}"`);
+    url.pathname = `/${name}`;
+    const sql = postgres(url.toString(), { max: 1, onnotice: () => {} });
+    const dir = await mkdtemp(join(tmpdir(), "hos-upgrade-"));
+    try {
+      // The migrations up to 0065, as a database had them before Part C.
+      await cp(MIGRATIONS_DIR, dir, { recursive: true });
+      const journalPath = join(dir, "meta", "_journal.json");
+      const journal = JSON.parse(await readFile(journalPath, "utf8")) as { entries: Array<{ idx: number }> };
+      await writeFile(journalPath, JSON.stringify({ ...journal, entries: journal.entries.filter((entry) => entry.idx <= 65) }));
+      const db = createDatabase(sql);
+      await migrate(db, { dir });
+      expect(await pendingMigrations(db)).toEqual(expect.arrayContaining(["0066_act_kinds", "0067_guardrails_for_old_stops"]));
+
+      const [companyId, teamId, functionId] = [newId(), newId(), newId()];
+      await sql`insert into hindsight_os.companies (id, slug, name, settings, task_key) values (${companyId}, 'acme', 'Acme', ${JSON.stringify({ disposition: { skepticism: 3, literalism: 3, empathy: 3 } })}::jsonb, 'ACME')`;
+      await sql`insert into hindsight_os.teams (id, company_id, name, slug) values (${teamId}, ${companyId}, 'Marketing', 'marketing')`;
+      await sql`insert into hindsight_os.business_functions (id, company_id, team_id, name, slug) values (${functionId}, ${companyId}, ${teamId}, 'SEO', 'seo')`;
+      await sql`insert into hindsight_os.rules (id, company_id, business_function_id, text, act, source, status, created_by_kind, created_by_id) values (${newId()}, ${companyId}, ${functionId}, 'Ask me the first time the team does a new kind of outside act.', 'new_kind_of_act', 'guardrail', 'active', 'user', ${companyId})`;
+
+      await migrate(db);
+      const rows = await sql<{ act: string }[]>`select act from hindsight_os.rules where company_id = ${companyId}`;
+      expect(rows.map((r) => r.act).sort()).toEqual(["accept_plan", "approve_preview", "cancel_task", "change_testing", "choose_repository", "create_function", "merge_pull_request", "new_kind_of_act", "retire_agent", "close_pull_request"].sort());
+      expect(await pendingMigrations(db)).toEqual([]);
+    } finally {
+      await sql.end({ timeout: 5 });
+      await maintenance.unsafe(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
+      await maintenance.end({ timeout: 2 });
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

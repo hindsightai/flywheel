@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
-import { migrate as runMigrations } from "drizzle-orm/postgres-js/migrator";
+import { readMigrationFiles, type MigrationMeta } from "drizzle-orm/migrator";
+import type { PgDialect, PgSession } from "drizzle-orm/pg-core";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,9 +13,30 @@ export interface MigrateOptions {
   dir?: string | undefined;
 }
 
-/** Applies every pending migration. Drizzle keeps its journal in `drizzle.__drizzle_migrations`. */
+/** A statement that adds a label to an enum. Postgres refuses to use the label before its transaction commits. */
+const ADDS_ENUM_LABEL = /ALTER\s+TYPE[\s\S]*?ADD\s+VALUE/i;
+
+/**
+ * The pending migrations in batches. A batch ends after each file that adds an enum label, so a later file can use
+ * that label. Returns the end index of each batch in `migrations`.
+ */
+export function batchEnds(migrations: readonly Pick<MigrationMeta, "sql">[]): number[] {
+  const ends = migrations.flatMap((migration, index) => (migration.sql.some((statement) => ADDS_ENUM_LABEL.test(statement)) ? [index + 1] : []));
+  return ends.at(-1) === migrations.length ? ends : [...ends, migrations.length];
+}
+
+/**
+ * Applies every pending migration. Drizzle keeps its journal in `drizzle.__drizzle_migrations`.
+ *
+ * Drizzle applies the pending files in one transaction. Then a file cannot use an enum label that an earlier pending
+ * file adds: Postgres fails with "unsafe use of new value". So each batch of `batchEnds` runs in its own transaction.
+ * Drizzle skips the files that a batch before applied.
+ */
 export async function migrate(db: Database, options: MigrateOptions = {}): Promise<void> {
-  await runMigrations(db, { migrationsFolder: options.dir ?? MIGRATIONS_DIR });
+  const config = { migrationsFolder: options.dir ?? MIGRATIONS_DIR };
+  const migrations = readMigrationFiles(config);
+  const internal = db as unknown as { dialect: PgDialect; session: PgSession };
+  for (const end of batchEnds(migrations)) await internal.dialect.migrate(migrations.slice(0, end), internal.session, config);
 }
 
 /**

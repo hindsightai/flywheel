@@ -470,6 +470,13 @@
       "when": 1794869200968,
       "tag": "0066_act_kinds",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1794886252389,
+      "tag": "0067_guardrails_for_old_stops",
+      "breakpoints": true
     }
   ]
 }
