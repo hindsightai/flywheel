@@ -508,6 +508,9 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         throw err;
       }
     }
+    // Part C5b: a read that the act needs, such as GitHub or a harness probe, runs here with no lock held. An agent can
+    // write the request again before the lock below. Then the read is dropped, and the act reads what it needs itself.
+    const prepared = next === "approved" && held && deps.effects.prepareBeforeDecision ? await deps.effects.prepareBeforeDecision(companyId, held) : null;
     let after: { row: repo.InteractionRow; round: number; sentOut: boolean; skillWritten: boolean } | null = null;
     // Part C5b: work the act left for after the commit. A new team gets its bank, and an install sets its memory.
     let afterAct: (() => Promise<void>) | null = null;
@@ -533,7 +536,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         const refusal = await deps.tasks.reviewRefusalWithin(tx, companyId, payload.effect.taskId);
         if (refusal) throw new ConflictError("This work needs the approval on its preview, or a merge. A review cannot close it.", { code: "review_not_here", interactionId: id });
       }
-      const settled = await deps.effects.settleRequestWithin(tx, companyId, { id, effect: payload.effect ?? null, ruleId: payload.ruleId ?? null, action: actionOf(payload), note: note || null, ...(acted ? { acted: { effectState: acted.effectState, effectError: acted.effectError } } : {}) }, next, by);
+      const settled = await deps.effects.settleRequestWithin(tx, companyId, { id, effect: payload.effect ?? null, ruleId: payload.ruleId ?? null, action: actionOf(payload), note: note || null, ...(acted ? { acted: { effectState: acted.effectState, effectError: acted.effectError } } : {}), prepared: JSON.stringify(payload.effect) === JSON.stringify(held) ? prepared : null }, next, by);
       if (next === "approved" && settled.effectState === "done" && payload.effect?.kind === "send_out" && payload.previewCommit) await deps.tasks.recordPreviewApprovalWithin(tx, companyId, payload.effect.taskId, payload.previewCommit);
       afterAct = settled.after ?? null;
       const status = next === "approved" ? "accepted" : next === "rejected" ? "rejected" : "change_requested";

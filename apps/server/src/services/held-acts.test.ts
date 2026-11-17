@@ -1,6 +1,8 @@
 import { eq } from "drizzle-orm";
 import { agents, businessFunctions, newId, routines, rules, taskInteractions, tasks, teams } from "@hindsight-os/db";
-import { ORGANIZATION_GUARDRAILS, STANDARD_GUARDRAILS, type ActKind } from "@hindsight-os/shared";
+import { defaultTeamName, ORGANIZATION_GUARDRAILS, STANDARD_GUARDRAILS, WATCH_COMPETITORS, type ActKind } from "@hindsight-os/shared";
+import { rowLocked } from "../test/locks";
+import { ONLY_THE_TEAM_LEAD_ADDS } from "./held-acts";
 import { asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -257,17 +259,33 @@ describe("create_function", () => {
   type Agent = { id: string; apiKey: { token: string } };
   const ask = async (agent: Agent, path: string, body: Record<string, unknown>) => ctx.request("POST", `/api/v1/agents/me/${path}`, body, await on(agent));
   const orgGuardrail = () => ctx.services.rules.create(companyId, { businessFunctionId: null, text: ORGANIZATION_GUARDRAILS[0]!.text, act: "create_function" }, person());
+  /** The person removed the organization guardrail, so nothing holds a creation. */
+  const noGuardrail = async () => ctx.services.rules.drop(companyId, (await orgGuardrail()).id, person());
   const teamBySlug = async (slug: string) => (await ctx.db.select().from(teams).where(eq(teams.companyId, companyId))).find((row) => row.slug === slug);
   const functionsOf = async () => ctx.db.select().from(businessFunctions).where(eq(businessFunctions.companyId, companyId));
   const orgRules = async () => (await ctx.db.select().from(rules).where(eq(rules.companyId, companyId))).filter((row) => row.act === "create_function" && row.businessFunctionId === null);
   const accept = async (id: string) => expect((await ctx.request("POST", `${base()}/interactions/${id}/accept`, {})).status).toBe(200);
+  const install = (agent: Agent, over: Record<string, unknown> = {}) => ask(agent, "solutions/install", { solutionKey: "watch-competitors", name: "Battlecards", variables: {}, reason, ...over });
   const reason = "The plan needs research that no team does now.";
 
-  it("the lead creates a team at once when no rule holds the creation", async () => {
+  it("an organization with functions and no organization guardrail gets it on the first ask, and it holds that ask", async () => {
+    expect(await orgRules()).toHaveLength(0);
+    const res = await ask(lead, "teams", { name: "Research", slug: "research", reason });
+    expect(res.status, await res.clone().text()).toBe(202);
+    const [written] = await orgRules();
+    expect(written).toMatchObject({ text: ORGANIZATION_GUARDRAILS[0]!.text, source: "guardrail", status: "active", effect: "hold" });
+    const [request] = await requestsFor("create_function");
+    expect(request).toMatchObject({ payload: { ruleId: written!.id } });
+    expect(await teamBySlug("research")).toBeUndefined();
+  });
+
+  it("the lead creates a team at once after the person removed the guardrail", async () => {
+    await noGuardrail();
     const res = await ask(lead, "teams", { name: "Research", slug: "research", reason });
     expect(res.status, await res.clone().text()).toBe(200);
     expect(await res.json()).toMatchObject({ held: false, request: null });
     expect(await teamBySlug("research")).toMatchObject({ name: "Research", leadAgentId: null });
+    expect((await orgRules()).filter((row) => row.status === "active" && row.retiredAt === null)).toHaveLength(0);
   });
 
   it("under the organization guardrail a new team waits for a person, quotes the rule, and a yes creates it", async () => {
@@ -285,6 +303,7 @@ describe("create_function", () => {
   });
 
   it("the lead creates a function in its team, and the function starts with the standard guardrails", async () => {
+    await noGuardrail();
     const res = await ask(lead, "business-functions", { teamId, name: "Docs", slug: "docs", reason });
     expect(res.status, await res.clone().text()).toBe(200);
     const made = (await functionsOf()).find((row) => row.slug === "docs");
@@ -303,22 +322,68 @@ describe("create_function", () => {
     expect((await ctx.services.rules.list(companyId, made!.id)).filter((r) => r.source === "guardrail" && r.businessFunctionId === made!.id)).toHaveLength(STANDARD_GUARDRAILS.length);
   });
 
-  it("the lead installs a catalog entry. The first install writes the organization guardrail, and it holds the next install", async () => {
-    const res = await ask(lead, "solutions/install", { solutionKey: "watch-competitors", name: "Battlecards", variables: {}, reason });
+  it("the lead installs a catalog entry at once when no rule holds it", async () => {
+    await noGuardrail();
+    const res = await install(lead);
     expect(res.status, await res.clone().text()).toBe(200);
     expect((await functionsOf()).find((row) => row.name === "Battlecards")).toMatchObject({ solutionKey: "watch-competitors" });
-    const [written] = await orgRules();
-    expect(written).toMatchObject({ text: ORGANIZATION_GUARDRAILS[0]!.text, source: "guardrail", status: "active", effect: "hold" });
-    const again = await ask(lead, "solutions/install", { solutionKey: "watch-competitors", name: "Battlecards two", variables: {}, reason });
-    expect(again.status, await again.clone().text()).toBe(202);
-    expect((await functionsOf()).some((row) => row.name === "Battlecards two")).toBe(false);
-    const [request] = await requestsFor("create_function");
-    expect(request).toMatchObject({ payload: { ruleId: written!.id, effect: { create: { what: "install", solutionKey: "watch-competitors" } } } });
-    await accept(request!.id);
-    const second = (await functionsOf()).find((row) => row.name === "Battlecards two");
+    expect((await orgRules()).filter((row) => row.status === "active" && row.retiredAt === null)).toHaveLength(0);
+  });
+
+  it("a held install does not probe the harness, repeat asks write one request, and a yes probes before the deciding transaction", async () => {
+    await orgGuardrail();
+    const original = ctx.services.solutions.prepareInstall;
+    const locked: boolean[] = [];
+    let requestId: string | null = null;
+    const spy = vi.spyOn(ctx.services.solutions, "prepareInstall").mockImplementation(async (...args) => {
+      locked.push(requestId ? await rowLocked(ctx.db, requestId) : false);
+      return original(...args);
+    });
+    try {
+      expect((await install(lead)).status).toBe(202);
+      expect((await install(lead, { name: "Battlecards for sales" })).status).toBe(202);
+      expect(spy).not.toHaveBeenCalled();
+      const held = await requestsFor("create_function");
+      expect(held).toHaveLength(1);
+      expect(held[0]).toMatchObject({ payload: { effect: { create: { what: "install", pick: { name: "Battlecards for sales" } } } } });
+      requestId = held[0]!.id;
+      await accept(requestId);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(locked).toEqual([false]);
+    const second = (await functionsOf()).find((row) => row.name === "Battlecards for sales");
     expect(second).toMatchObject({ solutionKey: "watch-competitors" });
     expect((await ctx.services.rules.list(companyId, second!.id)).filter((r) => r.source === "guardrail" && r.businessFunctionId === second!.id)).toHaveLength(STANDARD_GUARDRAILS.length);
     expect(await orgRules()).toHaveLength(1);
+  });
+
+  it("with no creation rule, a hire rule holds the whole install as one request, and a yes hires the team", async () => {
+    await noGuardrail();
+    const hireRule = await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Ask me before an agent hires.", act: "hire_agent" }, person());
+    const res = await install(lead);
+    expect(res.status, await res.clone().text()).toBe(202);
+    expect(((await res.json()) as { message: string }).message).toContain(`The rule says: ${hireRule.text}`);
+    expect((await functionsOf()).some((row) => row.name === "Battlecards")).toBe(false);
+    const [request] = await requestsFor("create_function");
+    expect(request).toMatchObject({ payload: { ruleId: hireRule.id } });
+    const before = (await ctx.db.select().from(agents).where(eq(agents.companyId, companyId))).length;
+    await accept(request!.id);
+    const made = (await functionsOf()).find((row) => row.name === "Battlecards");
+    expect(made).toBeDefined();
+    const hired = (await ctx.db.select().from(agents).where(eq(agents.companyId, companyId))).filter((row) => row.businessFunctionId === made!.id);
+    expect(hired.length).toBeGreaterThan(0);
+    expect(hired.every((row) => row.status !== "pending_approval")).toBe(true);
+    expect((await ctx.db.select().from(agents).where(eq(agents.companyId, companyId))).length).toBe(before + hired.length);
+  });
+
+  it("an install with no team names the default team, and a lead that leads no part of it is refused", async () => {
+    await noGuardrail();
+    await createTeam(ctx, companyId, { name: defaultTeamName(WATCH_COMPETITORS.identity.category), slug: "sales-team", agentIds: [] });
+    const res = await install(lead);
+    expect(res.status).toBe(403);
+    expect((await res.json()).error.message).toBe(ONLY_THE_TEAM_LEAD_ADDS);
+    expect((await functionsOf()).some((row) => row.name === "Battlecards")).toBe(false);
   });
 
   it("an install never writes the organization guardrail again after the person removed it", async () => {

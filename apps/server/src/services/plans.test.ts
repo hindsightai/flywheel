@@ -185,7 +185,7 @@ describe("the lead writes the plan first", () => {
   });
 
   it("tells the lead to pick a repository, only for a home that accepts one", async () => {
-    const sentence = "Pick the repository with choose_repository. The rules decide whether a person approves the pick. Do not wait for the pick.";
+    const sentence = "Pick the repository with choose_repository. The rules decide whether a person approves the pick. Do not wait for the approval.";
     const description = async (key: string, name: string, variables: Record<string, string>) => {
       const made = await ctx.services.solutions.instantiate(companyId, key, { name, variables, harness: { kind: "fake", model: null } }, { kind: "user", id: ctx.operator.id });
       await settleSetup(ctx, companyId, made.businessFunctionId);

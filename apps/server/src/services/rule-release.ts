@@ -2,7 +2,7 @@ import type { Executor } from "@hindsight-os/db";
 import type { ActKind, ApprovePayload, RequestEffect } from "@hindsight-os/shared";
 import type { InteractionRow } from "../repos/interactions";
 import { findTask } from "../repos/tasks";
-import { actHold, ASKER_NO_LONGER_LEADS, cancelHold, createHold, retireAskerLeads, retireHold } from "./held-acts";
+import { actHold, ASKER_NO_LONGER_LEADS, cancelHold, creationHold, retireAskerLeads, retireHold } from "./held-acts";
 import { findAgent } from "../repos/agents";
 import { planHold } from "./plans";
 import { holdsHire, pullActHold, taskHold } from "./rule-holds";
@@ -34,26 +34,78 @@ export type HoldNowCheck = (tx: Executor, companyId: string, row: InteractionRow
 
 const ruleNow = (rule: { id: string; text: string; act?: string | null } | null): HoldNow => (rule ? { kind: "rule", rule: { id: rule.id, text: rule.text, act: rule.act ?? null } } : { kind: "none" });
 
+type EffectOf<K extends RequestEffect["kind"]> = Extract<RequestEffect, { kind: K }>;
+
+/** One kind of held act: the act kinds its check reads, and the check. */
+interface HoldCheck<K extends RequestEffect["kind"]> {
+  acts: readonly ActKind[];
+  check(tx: Executor, companyId: string, row: InteractionRow, effect: EffectOf<K>, heldCalls: HeldCallCheck | null): Promise<HoldNow>;
+}
+
+/** The payload of a waiting request, as its hold wrote it. */
+const payloadOf = (row: InteractionRow) => row.payload as unknown as ApprovePayload;
+
 /**
- * Part C5b: the acts each case of `createHoldNow` reads. A held tool call reads the delete hold and the hold on a new
- * kind of act. `complete_task` is a review an agent asked for, so no rule holds it. A test keeps this list and
- * `SERVER_HELD_ACTS` the same.
+ * Part C5b: the hold check of each kind of request effect, with the act kinds it reads. Each check asks what its hold
+ * asked. Every effect kind must have an entry, so a new kind of hold fails the build until it has one. `SERVER_HELD_ACTS`
+ * must list the same acts, and a test keeps the two the same. A held tool call reads the delete hold and the hold on a
+ * new kind of act. `complete_task` is a review an agent asked for, so no rule holds it.
  */
-export const ACTS_HOLD_NOW_READS = {
-  send_out: ["send_out_deliverable", "approve_preview"],
-  complete_task: [],
-  run_tool_call: ["delete_outside", "new_kind_of_act"],
-  hire_agent: ["hire_agent"],
-  accept_plan: ["accept_plan"],
-  write_skill: ["change_skill"],
-  merge_pull_request: ["merge_pull_request"],
-  close_pull_request: ["close_pull_request"],
-  cancel_task: ["cancel_task"],
-  change_testing: ["change_testing"],
-  choose_repository: ["choose_repository"],
-  retire_agent: ["retire_agent"],
-  create_function: ["create_function"],
-} as const satisfies Record<RequestEffect["kind"], readonly ActKind[]>;
+export const HOLD_NOW_CHECKS: { [K in RequestEffect["kind"]]: HoldCheck<K> } = {
+  send_out: {
+    acts: ["send_out_deliverable", "approve_preview"],
+    async check(tx, companyId, row, effect) {
+      const task = await findTask(tx, companyId, effect.taskId);
+      if (!task) return { kind: "unknown" };
+      return ruleNow(await taskHold(tx, companyId, task, payloadOf(row).previewWorkProductId ? "approve_preview" : "send_out_deliverable"));
+    },
+  },
+  complete_task: { acts: [], check: async () => ({ kind: "unknown" }) },
+  run_tool_call: {
+    acts: ["delete_outside", "new_kind_of_act"],
+    check: async (tx, companyId, _row, effect, heldCalls) => (heldCalls ? heldCalls.holdNowWithin(tx, companyId, effect.toolActionRequestId) : { kind: "unknown" }),
+  },
+  hire_agent: {
+    acts: ["hire_agent"],
+    async check(tx, companyId, row) {
+      if (!row.requestedByAgentId) return { kind: "unknown" };
+      const hold = await holdsHire(tx, { companyId, agentId: row.requestedByAgentId, taskId: row.taskId });
+      return ruleNow(hold ? { id: hold.ruleId, text: hold.text } : null);
+    },
+  },
+  accept_plan: { acts: ["accept_plan"], check: async (tx, companyId, _row, effect) => ruleNow(await planHold(tx, companyId, effect.businessFunctionId)) },
+  write_skill: { acts: ["change_skill"], check: async (tx, companyId, _row, effect) => ruleNow((await skillChangeRule(tx, companyId, effect.teamId))?.rule ?? null) },
+  merge_pull_request: { acts: ["merge_pull_request"], check: (tx, companyId, _row, effect) => pullActNow(tx, companyId, effect.taskId, "merge_pull_request") },
+  close_pull_request: { acts: ["close_pull_request"], check: (tx, companyId, _row, effect) => pullActNow(tx, companyId, effect.taskId, "close_pull_request") },
+  cancel_task: {
+    acts: ["cancel_task"],
+    async check(tx, companyId, _row, effect) {
+      const task = await findTask(tx, companyId, effect.taskId);
+      if (!task) return { kind: "unknown" };
+      return ruleNow(await cancelHold(tx, companyId, task, effect.agentId));
+    },
+  },
+  change_testing: { acts: ["change_testing"], check: async (tx, companyId, _row, effect) => ruleNow(await actHold(tx, companyId, effect.businessFunctionId, "change_testing")) },
+  choose_repository: { acts: ["choose_repository"], check: async (tx, companyId, _row, effect) => ruleNow(await actHold(tx, companyId, effect.businessFunctionId, "choose_repository")) },
+  retire_agent: {
+    acts: ["retire_agent"],
+    async check(tx, companyId, _row, effect) {
+      const target = await findAgent(tx, companyId, effect.retireAgentId);
+      if (!target) return { kind: "unknown" };
+      if (!(await retireAskerLeads(tx, companyId, target, effect.agentId))) return { kind: "blocked", reason: ASKER_NO_LONGER_LEADS };
+      return ruleNow(await retireHold(tx, companyId, target));
+    },
+  },
+  // An install hires a team, so a hire rule holds it when no creation rule does.
+  create_function: { acts: ["create_function", "hire_agent"], check: async (tx, companyId, _row, effect) => ruleNow(await creationHold(tx, companyId, effect.agentId, effect.create.what)) },
+};
+
+/** The rule that holds a merge or a close of this task's pull request now. */
+async function pullActNow(tx: Executor, companyId: string, taskId: string, act: "merge_pull_request" | "close_pull_request"): Promise<HoldNow> {
+  const task = await findTask(tx, companyId, taskId);
+  if (!task) return { kind: "unknown" };
+  return ruleNow(await pullActHold(tx, companyId, task, act));
+}
 
 /**
  * Each act asks the same check its hold asked. The check reads the rules as they are on the caller's transaction, so a
@@ -61,50 +113,10 @@ export const ACTS_HOLD_NOW_READS = {
  */
 export function createHoldNow(deps: { heldCalls: { current: HeldCallCheck | null } }): HoldNowCheck {
   return async (tx, companyId, row) => {
-    const payload = row.payload as unknown as ApprovePayload;
-    const effect = payload.effect;
+    const effect = payloadOf(row).effect;
     if (!effect) return { kind: "unknown" };
-    switch (effect.kind) {
-      case "send_out": {
-        const task = await findTask(tx, companyId, effect.taskId);
-        if (!task) return { kind: "unknown" };
-        return ruleNow(await taskHold(tx, companyId, task, payload.previewWorkProductId ? "approve_preview" : "send_out_deliverable"));
-      }
-      case "merge_pull_request":
-      case "close_pull_request": {
-        const task = await findTask(tx, companyId, effect.taskId);
-        if (!task) return { kind: "unknown" };
-        return ruleNow(await pullActHold(tx, companyId, task, effect.kind));
-      }
-      case "accept_plan":
-        return ruleNow(await planHold(tx, companyId, effect.businessFunctionId));
-      case "hire_agent": {
-        if (!row.requestedByAgentId) return { kind: "unknown" };
-        const hold = await holdsHire(tx, { companyId, agentId: row.requestedByAgentId, taskId: row.taskId });
-        return ruleNow(hold ? { id: hold.ruleId, text: hold.text } : null);
-      }
-      case "write_skill":
-        return ruleNow((await skillChangeRule(tx, companyId, effect.teamId))?.rule ?? null);
-      case "cancel_task": {
-        const task = await findTask(tx, companyId, effect.taskId);
-        if (!task) return { kind: "unknown" };
-        return ruleNow(await cancelHold(tx, companyId, task, effect.agentId));
-      }
-      case "change_testing":
-      case "choose_repository":
-        return ruleNow(await actHold(tx, companyId, effect.businessFunctionId, effect.kind));
-      case "retire_agent": {
-        const target = await findAgent(tx, companyId, effect.retireAgentId);
-        if (!target) return { kind: "unknown" };
-        if (!(await retireAskerLeads(tx, companyId, target, effect.agentId))) return { kind: "blocked", reason: ASKER_NO_LONGER_LEADS };
-        return ruleNow(await retireHold(tx, companyId, target));
-      }
-      case "create_function":
-        return ruleNow(await createHold(tx, companyId, effect.agentId));
-      case "run_tool_call":
-        return deps.heldCalls.current ? deps.heldCalls.current.holdNowWithin(tx, companyId, effect.toolActionRequestId) : { kind: "unknown" };
-      default:
-        return { kind: "unknown" };
-    }
+    const entry = HOLD_NOW_CHECKS[effect.kind] as HoldCheck<typeof effect.kind> | undefined;
+    if (!entry) return { kind: "unknown" };
+    return (entry.check as (tx: Executor, companyId: string, row: InteractionRow, effect: RequestEffect, heldCalls: HeldCallCheck | null) => Promise<HoldNow>)(tx, companyId, row, effect, deps.heldCalls.current);
   };
 }

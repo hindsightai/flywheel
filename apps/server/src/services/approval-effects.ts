@@ -2,7 +2,7 @@ import type { Tx } from "@hindsight-os/db";
 import type { Actor, RequestEffect, RequestEffectState } from "@hindsight-os/shared";
 import type { Logger } from "../log";
 import type { AgentService } from "./agents";
-import type { HeldActService } from "./held-acts";
+import type { HeldActService, PreparedAct } from "./held-acts";
 import type { PlanService } from "./plans";
 import type { RuleHoldService } from "./rule-holds";
 import type { SkillService } from "./skills";
@@ -37,11 +37,18 @@ export interface RequestToSettle {
    * lock, so a slow GitHub holds no lock. The decision then records this.
    */
   acted?: EffectOutcome;
+  /** Part C5b: what `prepareBeforeDecision` read for this act, before the deciding transaction opened. */
+  prepared?: PreparedAct | null;
 }
 
 /** What the interaction service hands a decision to. Late-bound in `app.ts`, because the effect acts through services built after it. */
 export interface RequestEffectsSeam {
   settleRequestWithin(tx: Tx, companyId: string, request: RequestToSettle, next: ApprovalDecision, by: Actor): Promise<EffectOutcome>;
+  /**
+   * Part C5b: the read a yes needs before the deciding transaction opens, such as GitHub or a harness probe. It holds no
+   * lock. Null when the act needs no read.
+   */
+  prepareBeforeDecision?(companyId: string, effect: RequestEffect): Promise<PreparedAct | null>;
 }
 
 export interface ApprovalEffectsDeps {
@@ -56,7 +63,7 @@ export interface ApprovalEffectsDeps {
   /** Part C2: `write_skill` writes the skill change a rule held. */
   skills: Pick<SkillService, "applyHeldWriteWithin">;
   /** Part C5: the acts a lead asked for, which a rule held. */
-  heldActs: Pick<HeldActService, "applyHeldWithin">;
+  heldActs: Pick<HeldActService, "applyHeldWithin" | "prepareHeld">;
 }
 
 /** The effect as a log line reads it. A held skill change carries its files, and the log keeps only the slug. */
@@ -153,7 +160,7 @@ export function createApprovalEffects(deps: ApprovalEffectsDeps) {
           case "choose_repository":
           case "retire_agent":
           case "create_function":
-            after = await deps.heldActs.applyHeldWithin(inner, companyId, effect, by);
+            after = await deps.heldActs.applyHeldWithin(inner, companyId, effect, by, request.prepared ?? null);
             break;
           // The interaction service acts on GitHub before this transaction. It hands the outcome over before it gets here.
           case "merge_pull_request":
@@ -174,7 +181,10 @@ export function createApprovalEffects(deps: ApprovalEffectsDeps) {
     }
   }
 
-  return { settleRequestWithin };
+  /** Part C5b: the held acts read what they need before the deciding transaction. Every other act reads nothing. */
+  const prepareBeforeDecision = (companyId: string, effect: RequestEffect): Promise<PreparedAct | null> => deps.heldActs.prepareHeld(companyId, effect);
+
+  return { settleRequestWithin, prepareBeforeDecision };
 }
 
 export type ApprovalEffects = ReturnType<typeof createApprovalEffects>;

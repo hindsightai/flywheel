@@ -19,8 +19,8 @@ export async function writeStandardGuardrailsWithin(writer: RuleWriter, tx: Exec
  * Part C5b: the organization guardrails, once per organization, on the caller's transaction. Each one is a rule with
  * no business function.
  *
- * A guardrail is written only when the organization never had a guardrail row of its act. A row the person changed,
- * removed or declined still counts, so a removed guardrail never comes back. The caller holds the organization lock,
+ * A guardrail is written only when the organization never had a rule row of its act for every team. A row the person
+ * wrote, changed, removed or declined counts too, so a removed guardrail never comes back. The caller holds the organization lock,
  * so two installs at once write one row. Returns the ids it wrote.
  */
 export async function ensureOrganizationGuardrailsWithin(writer: RuleWriter, tx: Executor, companyId: string, actor: Actor): Promise<string[]> {
@@ -29,7 +29,7 @@ export async function ensureOrganizationGuardrailsWithin(writer: RuleWriter, tx:
     const [had] = await tx
       .select({ id: rules.id })
       .from(rules)
-      .where(and(eq(rules.companyId, companyId), isNull(rules.businessFunctionId), eq(rules.source, "guardrail"), eq(rules.act, guardrail.act)))
+      .where(and(eq(rules.companyId, companyId), isNull(rules.businessFunctionId), eq(rules.act, guardrail.act)))
       .limit(1);
     if (had) continue;
     const rule = await writer.createWithin(tx, companyId, { businessFunctionId: null, text: guardrail.text, reason: null, act: guardrail.act, setting: guardrail.setting ?? null, effect: "hold", tool: null, source: "guardrail", status: "active" }, actor);

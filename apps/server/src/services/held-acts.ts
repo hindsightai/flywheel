@@ -3,6 +3,7 @@ import { businessFunctions, routines, tasks, teams, type Database, type Executor
 import {
   BusinessFunctionCreate,
   SolutionInstantiate,
+  SYSTEM_ACTOR,
   type ActKind,
   type Actor,
   type AgentRetireByAgent,
@@ -33,9 +34,9 @@ import type { TeamService } from "./company-teams";
 import { ensureOrganizationGuardrailsWithin, writeStandardGuardrailsWithin } from "./guardrail-rules";
 import type { RuleService } from "./rules";
 import type { PreparedPick, SolutionService } from "./solutions";
-import type { CodeDeliveryService } from "./code-delivery";
+import type { CodeDeliveryService, ReachedRepository } from "./code-delivery";
 import type { InteractionService } from "./interactions";
-import { RULE_SAYS, strictestOf } from "./rule-holds";
+import { holdsHire, RULE_SAYS, strictestOf } from "./rule-holds";
 import type { TaskService } from "./tasks";
 import { requireLeadWhenAgent } from "./team-lead";
 
@@ -47,6 +48,15 @@ type Creation = Extract<RequestEffect, { kind: "create_function" }>["create"];
 
 /** Work that runs after the deciding transaction commits, because it reaches Hindsight. */
 export type AfterCommit = () => Promise<void>;
+
+/**
+ * Part C5b: what the yes to a held act reads before the deciding transaction opens. A read that waits on GitHub or on a
+ * harness must hold no lock. `failed` carries the sentence of a read that failed, and the yes keeps it as its error.
+ */
+export type PreparedAct = { kind: "install"; ready: PreparedPick } | { kind: "choose_repository"; reached: ReachedRepository } | { kind: "failed"; error: string };
+
+/** The rule a held request quotes. A hire rule can hold an install, so it is not always a `create_function` row. */
+type HoldingRule = Pick<RuleRow, "id" | "text">;
 
 /** The agent that asks, on its run. */
 export interface ActingAgent {
@@ -187,6 +197,24 @@ export async function createHold(db: Executor, companyId: string, agentId: strin
   return actHold(db, companyId, functionId, "create_function");
 }
 
+/**
+ * Part C5b: the rule that holds this creation now, or null. An install hires a team. So when no creation rule holds an
+ * install, a hire rule of the agent holds the whole install, as one request. The install never hires half a team.
+ */
+export async function creationHold(db: Executor, companyId: string, agentId: string, what: Creation["what"]): Promise<{ id: string; text: string; act: ActKind } | null> {
+  const rule = await createHold(db, companyId, agentId);
+  if (rule) return { id: rule.id, text: rule.text, act: "create_function" };
+  if (what !== "install") return null;
+  const hire = await holdsHire(db, { companyId, agentId, taskId: null });
+  return hire ? { id: hire.ruleId, text: hire.text, act: "hire_agent" } : null;
+}
+
+/** Part C5b: what names one held install, so a repeat ask writes the same request again. The name is left out. */
+function installTarget(solutionKey: string, team: SolutionInstantiate["team"]): string {
+  const where = team?.kind === "existing" ? `team:${team.teamId}` : team?.kind === "new" ? `new:${team.name}` : "default";
+  return `install:${solutionKey}:${where}`;
+}
+
 export interface HeldActServiceDeps {
   db: Database;
   log: Logger;
@@ -201,7 +229,7 @@ export interface HeldActServiceDeps {
   businessFunctions: Pick<BusinessFunctionService, "createWithin">;
   rules: Pick<RuleService, "createWithin">;
   /** Built after this service, so it is late-bound in `app.ts`. */
-  solutions: { current: Pick<SolutionService, "get" | "prepareInstall" | "installWithin"> | null };
+  solutions: { current: Pick<SolutionService, "get" | "prepareInstall" | "installWithin" | "teamOfInstall"> | null };
 }
 
 /**
@@ -217,7 +245,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
    * Opens the request for a held act, or writes again the one that waits. The request sits on a task of its own, as a
    * held hire does, so the work the act names does not wait on the person.
    */
-  async function openWithin(tx: Executor, companyId: string, agentId: string, input: { title: string; detail: string; businessFunctionId: string | null; effect: HeldActEffect; rule: RuleRow; subject?: ApprovePayload["subject"] }, open: InteractionRow | null): Promise<TaskInteraction> {
+  async function openWithin(tx: Executor, companyId: string, agentId: string, input: { title: string; detail: string; businessFunctionId: string | null; effect: HeldActEffect; rule: HoldingRule; subject?: ApprovePayload["subject"] }, open: InteractionRow | null): Promise<TaskInteraction> {
     const payload: ApprovePayload = { title: input.title.slice(0, 200), detail: `${input.detail}\n\n${RULE_SAYS}${input.rule.text}`, effect: input.effect, ruleId: input.rule.id, ...(input.subject ? { subject: input.subject } : {}) };
     if (open) {
       await deps.requests.refreshApprovalWithin(tx, companyId, open.id, { ...payload, closesTask: true });
@@ -232,7 +260,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
     await deps.agents.retireWithin(tx, companyId, agentId);
   }
 
-  function solutionsOrThrow(): Pick<SolutionService, "get" | "prepareInstall" | "installWithin"> {
+  function solutionsOrThrow(): Pick<SolutionService, "get" | "prepareInstall" | "installWithin" | "teamOfInstall"> {
     if (!deps.solutions.current) throw new ConflictError("The catalog is not ready on this server.", { code: "no_catalog" });
     return deps.solutions.current;
   }
@@ -243,7 +271,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
    * agent reads, and the work after the commit.
    */
   async function createWithin(tx: Executor, companyId: string, create: Creation, actor: Actor, ready?: PreparedPick): Promise<{ message: string; after: AfterCommit | null }> {
-    // The probe of the harness runs before the lock. With no `ready`, a person's yes probes on the deciding transaction.
+    // The caller probes the harness before its transaction opens, and passes `ready`. A caller with none probes here.
     const pick = create.what === "install" ? SolutionInstantiate.parse(create.pick) : null;
     const prepared = pick ? (ready ?? (await solutionsOrThrow().prepareInstall(pick))) : null;
     if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
@@ -265,22 +293,34 @@ export function createHeldActService(deps: HeldActServiceDeps) {
     }
   }
 
-  /** Part C5b: one creation by an agent. With no rule it is made at once. With a rule it waits for a person. */
+  /**
+   * Part C5b: one creation by an agent. With no rule it is made at once. With a rule it waits for a person.
+   *
+   * Each try takes the organization lock and writes the organization guardrails first, so an organization made before
+   * them gets them on its first ask. A held ask probes nothing. An install with no hold probes the harness with no lock
+   * held, then tries again, because a rule can come into force in between.
+   */
   async function createByAgent(agent: ActingAgent, create: Creation, reason: string, words: { act: string; title: string; detail: string }): Promise<HeldActResult> {
     const { companyId, agentId } = agent;
     const pick = create.what === "install" ? SolutionInstantiate.parse(create.pick) : null;
-    const target = create.what === "install" ? `install:${create.solutionKey}:${pick!.name}` : `${create.what}:${create.slug}`;
-    // Read before the transaction opens: a probe inside it would hold the organization lock while it ran.
-    const ready = pick ? await solutionsOrThrow().prepareInstall(pick) : undefined;
-    const outcome = await db.transaction(async (tx) => {
-      // The lock comes first, so a rule change waits for this check and its act.
-      if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
-      const open = await findOpenApproveForEffect(tx, companyId, "create_function", "target", target);
-      const rule = await createHold(tx, companyId, agentId);
-      if (!rule) return { kind: "done" as const, ...(await createWithin(tx, companyId, create, { kind: "agent", id: agentId }, ready)) };
-      const made = await openWithin(tx, companyId, agentId, { title: words.title, detail: `${words.detail} The reason: ${reason}`, businessFunctionId: null, effect: { kind: "create_function", agentId, reason, target, create }, rule }, open);
-      return { kind: "held" as const, made, rule };
-    });
+    const target = create.what === "install" ? installTarget(create.solutionKey, pick!.team) : `${create.what}:${create.slug}`;
+    const attempt = (ready?: PreparedPick) =>
+      db.transaction(async (tx) => {
+        // The lock comes first, so a rule change waits for this check and its act.
+        if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
+        await ensureOrganizationGuardrailsWithin(deps.rules, tx, companyId, SYSTEM_ACTOR);
+        const open = await findOpenApproveForEffect(tx, companyId, "create_function", "target", target);
+        const rule = await creationHold(tx, companyId, agentId, create.what);
+        if (rule) {
+          const made = await openWithin(tx, companyId, agentId, { title: words.title, detail: `${words.detail} The reason: ${reason}`, businessFunctionId: null, effect: { kind: "create_function", agentId, reason, target, create }, rule }, open);
+          return { kind: "held" as const, made, rule };
+        }
+        if (pick && !ready) return { kind: "probe" as const };
+        return { kind: "done" as const, ...(await createWithin(tx, companyId, create, { kind: "agent", id: agentId }, ready)) };
+      });
+    let outcome = await attempt();
+    if (outcome.kind === "probe") outcome = await attempt(await solutionsOrThrow().prepareInstall(pick!));
+    if (outcome.kind === "probe") throw new Error("The install probed the harness and did not run.");
     if (outcome.kind === "done") {
       log.info("an agent created a part of the organization", { companyId, agentId, target, reason });
       if (outcome.after) await outcome.after();
@@ -290,7 +330,26 @@ export function createHeldActService(deps: HeldActServiceDeps) {
     return { held: true, request: outcome.made, message: heldSentence(words.act, outcome.rule) };
   }
 
+  /** GitHub read again for a held pick of a repository. */
+  async function reachAgain(companyId: string, effect: Extract<RequestEffect, { kind: "choose_repository" }>): Promise<ReachedRepository> {
+    return deps.codeDelivery.reachRepository(companyId, effect.businessFunctionId, effect.deliveryKey, { endpointId: effect.endpointId, owner: effect.owner, name: effect.name });
+  }
+
+  /** Part C5b: the read before the deciding transaction for each held act that needs one. Null for the others. */
+  async function prepareHeld(companyId: string, effect: RequestEffect): Promise<PreparedAct | null> {
+    try {
+      if (effect.kind === "create_function" && effect.create.what === "install") return { kind: "install", ready: await solutionsOrThrow().prepareInstall(SolutionInstantiate.parse(effect.create.pick)) };
+      // GitHub is read again: the App's reach and the default branch can change while the request waits.
+      if (effect.kind === "choose_repository") return { kind: "choose_repository", reached: await reachAgain(companyId, effect) };
+      return null;
+    } catch (err) {
+      return { kind: "failed", error: err instanceof Error && err.message !== "" ? err.message : "The read before the act failed." };
+    }
+  }
+
   return {
+    prepareHeld,
+
     /** Part C5b: create_function, for a team. A lead or a supervisor asks. The new team has no lead and no members. */
     async createTeam(agent: ActingAgent, input: TeamCreateByAgent): Promise<HeldActResult> {
       const { companyId, agentId } = agent;
@@ -321,7 +380,8 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       const { companyId, agentId } = agent;
       const { solutionKey, reason, ...pick } = input;
       const solution = solutionsOrThrow().get(solutionKey);
-      await requireMayCreate(db, companyId, agentId, pick.team?.kind === "existing" ? pick.team.teamId : null);
+      // With no team, the pick can join the entry's default team. The agent must lead some part of the team it joins.
+      await requireMayCreate(db, companyId, agentId, await solutionsOrThrow().teamOfInstall(companyId, solutionKey, pick.team ?? null));
       return createByAgent(agent, { what: "install", solutionKey, pick }, reason.trim(), {
         act: "The install",
         title: `Install ${solution.identity.name}`,
@@ -498,10 +558,11 @@ export function createHeldActService(deps: HeldActServiceDeps) {
      * The yes to a held act, on the deciding transaction. A throw becomes the request's error. A creation returns the
      * work that runs after the commit.
      */
-    async applyHeldWithin(tx: Executor, companyId: string, effect: HeldActEffect, by: Actor): Promise<AfterCommit | null> {
+    async applyHeldWithin(tx: Executor, companyId: string, effect: HeldActEffect, by: Actor, prepared: PreparedAct | null = null): Promise<AfterCommit | null> {
+      if (prepared?.kind === "failed") throw new Error(prepared.error);
       switch (effect.kind) {
         case "create_function":
-          return (await createWithin(tx, companyId, effect.create, by)).after;
+          return (await createWithin(tx, companyId, effect.create, by, prepared?.kind === "install" ? prepared.ready : undefined)).after;
         case "cancel_task":
           if (!(await deps.tasks.cancelWithin(tx, companyId, effect.taskId, by, effect.reason))) throw new Error("That task is already closed, so it was not cancelled.");
           return null;
@@ -518,9 +579,9 @@ export function createHeldActService(deps: HeldActServiceDeps) {
           return null;
         }
         case "choose_repository": {
-          // GitHub is read again: the App's reach and the default branch can change while the request waits. A
-          // repository the App no longer reaches throws GitHub's words, and the request keeps them as its error.
-          const reached = await deps.codeDelivery.reachRepository(companyId, effect.businessFunctionId, effect.deliveryKey, { endpointId: effect.endpointId, owner: effect.owner, name: effect.name });
+          // `prepareHeld` read GitHub before this transaction. A repository the App no longer reaches is a failed read,
+          // and the request keeps GitHub's words as its error. A caller with no read reads GitHub here.
+          const reached = prepared?.kind === "choose_repository" ? prepared.reached : await reachAgain(companyId, effect);
           await deps.codeDelivery.deliverWithin(tx, companyId, effect.businessFunctionId, reached, by);
           return null;
         }

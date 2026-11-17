@@ -49,7 +49,7 @@ import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { functionSlugsTaken, updateFunction } from "../repos/business-functions";
 import { findCompanyById, lockCompany } from "../repos/companies";
-import { findTeam, listTeams, membersOfTeams } from "../repos/teams";
+import { findTeam, listTeams, membersOfTeams, type TeamRow } from "../repos/teams";
 import type { AccessRequestService } from "./access-requests";
 import type { AgentService } from "./agents";
 import type { BusinessFunctionService } from "./business-functions";
@@ -465,22 +465,31 @@ export function createSolutionService(deps: SolutionServiceDeps) {
    * from its own name, and the next free number when another team holds it.
    */
   async function teamOfPick(tx: Executor, companyId: string, solution: Solution, choice: SolutionInstantiate["team"]): Promise<{ id: string; slug: string; leadAgentId: string | null; made: boolean }> {
-    if (choice?.kind === "existing") {
-      const row = await findTeam(tx, companyId, choice.teamId);
-      if (!row) throw new ValidationError("Pick a team of this organization", { field: "team" });
-      return { id: row.id, slug: row.slug, leadAgentId: row.leadAgentId, made: false };
-    }
+    const found = await existingTeamOfPick(tx, companyId, solution, choice);
+    if (found) return { id: found.id, slug: found.slug, leadAgentId: found.leadAgentId, made: false };
     const category = solution.identity.category;
     const rows = await listTeams(tx, companyId);
     const name = choice?.kind === "new" ? choice.name : defaultTeamName(category);
-    if (!choice && category !== ANY_WORK_CATEGORY) {
-      const found = rows.find((row) => row.name === name);
-      if (found) return { id: found.id, slug: found.slug, leadAgentId: found.leadAgentId, made: false };
-    }
     // The name takes the slug's number, so a second "New team" is "New team 2".
     const { slug, ordinal } = freeSlug(slugFor(name, solution.key), new Set(rows.map((row) => row.slug)));
     const id = await deps.teams.createWithin(tx, companyId, { name: ordinal === 1 ? name : `${name} ${ordinal}`, slug, leadAgentId: null, agentIds: [] });
     return { id, slug, leadAgentId: null, made: true };
+  }
+
+  /**
+   * Part C5b: the existing team a pick joins, or null when the pick makes a new team. It writes nothing, so a check
+   * before the pick reads the same team the pick takes.
+   */
+  async function existingTeamOfPick(db: Executor, companyId: string, solution: Solution, choice: SolutionInstantiate["team"]): Promise<TeamRow | null> {
+    if (choice?.kind === "existing") {
+      const row = await findTeam(db, companyId, choice.teamId);
+      if (!row) throw new ValidationError("Pick a team of this organization", { field: "team" });
+      return row;
+    }
+    const category = solution.identity.category;
+    if (choice || category === ANY_WORK_CATEGORY) return null;
+    const name = defaultTeamName(category);
+    return (await listTeams(db, companyId)).find((row) => row.name === name) ?? null;
   }
 
   async function instantiateWithin(
@@ -991,6 +1000,11 @@ export function createSolutionService(deps: SolutionServiceDeps) {
 
     /** Part C5b: what the hires run on, read before the transaction of an install by an agent. */
     prepareInstall: prepare,
+
+    /** Part C5b: the id of the existing team this pick joins, or null when it makes a new team. */
+    async teamOfInstall(companyId: string, solutionKey: string, choice: SolutionInstantiate["team"]): Promise<string | null> {
+      return (await existingTeamOfPick(db, companyId, solutionOr404(solutionKey), choice))?.id ?? null;
+    },
 
     /**
      * Part C5b: the person's pick on the caller's transaction, for an install by an agent. The steps after the pick

@@ -74,7 +74,7 @@ const definition: SolutionInput = {
   steps: [
     { key: "closed", name: "Closed", ownerRole: "crm-watcher", description: "The CRM says the deal is won. Nothing has been billed.", next: ["details-gathered"] },
     { key: "details-gathered", name: "Details gathered", ownerRole: "collector", description: "The purchase order number, the accounts payable contact and the portal, if there is one.", next: ["invoice-drafted"] },
-    { key: "invoice-drafted", name: "Invoice drafted", ownerRole: "collector", description: "The invoice is written and waits to be sent.", next: ["submitted"] },
+    { key: "invoice-drafted", name: "Invoice drafted", ownerRole: "collector", description: "The Collector wrote the invoice. The Collector sends it next.", next: ["submitted"] },
     { key: "submitted", name: "Submitted", ownerRole: "collector", description: "The customer has it. The customer's accounts payable team now holds the work.", next: ["chasing"] },
     { key: "chasing", name: "Chasing", ownerRole: "collector", description: "Past the due date. One chase on the days the collection policy names.", next: ["paid"] },
     { key: "paid", name: "Paid", ownerRole: "collector", description: "The bank says the money arrived.", next: [] },

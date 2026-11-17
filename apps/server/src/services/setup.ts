@@ -79,7 +79,7 @@ function planTaskDescription(businessFunctionId: string, answers: string | null,
             "Raise suggest_connection for that kind. Then go on without it.",
           ].join(" "),
           // Part C5b: the lead picks the repository. The choose_repository guardrail holds the pick, because it hires an engineer.
-          ...(deliveries.some((delivery) => delivery.kinds.includes("code")) ? ["A home with the kind code can be a repository. Pick the repository with choose_repository. The rules decide whether a person approves the pick. Do not wait for the pick."] : []),
+          ...(deliveries.some((delivery) => delivery.kinds.includes("code")) ? ["A home with the kind code can be a repository. Pick the repository with choose_repository. The rules decide whether a person approves the pick. Do not wait for the approval."] : []),
         ]
       : []),
     `Save it with write_plan and businessFunctionId ${businessFunctionId}. Give the reason for the change.`,

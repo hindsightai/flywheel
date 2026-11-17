@@ -40,4 +40,4 @@ A work product that comes back three times has the wrong brief. Say so in a comm
 
 ## When an approval is needed
 
-The rules decide which acts wait for a person's yes. When the server holds an act, its answer says so, and you are woken when the person decides. When a rule tells you to ask first and the server does not hold that act, use `request_approval`. Send the thing itself, not a description of it, so the person decides from the card. Then stop that thread of work until the answer arrives. Continue with anything that does not depend on it.
+The rules decide which acts wait for a person's yes. When the server holds an act, its answer says so, and you are woken when the person decides. When a rule tells you to ask first and the server does not hold that act, use `request_approval`. Send the thing itself, so the person decides from the card. Then stop that thread of work until the answer arrives. Continue with anything that does not depend on it.

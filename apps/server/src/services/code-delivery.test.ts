@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
+import { rowLocked } from "../test/locks";
 import { agents, businessFunctions, chatEndpoints, functionDeliveries, pipelineStages, pipelineTransitions, pullRequests, repositories, taskInteractions, tasks, workProducts } from "@hindsight-os/db";
 import { aCodeRepository, git, type CodeRepository } from "../test/code-repository";
 import { asAgent, aWorkProduct, boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../test/fixtures";
@@ -329,6 +330,25 @@ describe("choose_repository", () => {
     const [after] = await requestsOf();
     expect(after).toMatchObject({ status: "accepted", result: { effectState: "failed", effectError: `The GitHub App cannot reach ${repository.owner}/${repository.name}. On GitHub, add that repository to the App's installation, and try again.` } });
     expect(await deliveries()).toHaveLength(0);
+  });
+
+  it("a yes reads GitHub before the deciding transaction, so no lock waits on GitHub", async () => {
+    await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: CHOOSE_RULE, act: "choose_repository" }, person());
+    expect((await choose(lead)).status).toBe(202);
+    const [request] = await requestsOf();
+    const original = ctx.services.codeDelivery.reachRepository;
+    const locked: boolean[] = [];
+    const spy = vi.spyOn(ctx.services.codeDelivery, "reachRepository").mockImplementation(async (...args) => {
+      locked.push(await rowLocked(ctx.db, request!.id));
+      return original(...args);
+    });
+    try {
+      expect((await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${request!.id}/accept`, {})).status).toBe(200);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(locked).toEqual([false]);
+    expect(await deliveries()).toMatchObject([{ kind: "code" }]);
   });
 
   it("a removed guardrail releases the pick it held", async () => {

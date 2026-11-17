@@ -68,7 +68,7 @@ const definition: SolutionInput = {
     { key: "received", name: "Received", ownerRole: "clerk", description: "The invoice is read: the vendor, the number, the amount and the dates.", next: ["matched"] },
     { key: "matched", name: "Matched", ownerRole: "clerk", description: "Matched to what was ordered and what arrived, or the difference is named.", next: ["approved", "queried"] },
     { key: "queried", name: "Queried", ownerRole: "controller", description: "We asked the vendor about a difference. The work waits on them.", next: ["matched"] },
-    { key: "approved", name: "Approved", ownerRole: "controller", description: "The invoice is approved for payment, inside the limits the person named.", next: ["scheduled"] },
+    { key: "approved", name: "Approved", ownerRole: "controller", description: "The Controller approved the invoice for payment, inside the limits the person named.", next: ["scheduled"] },
     { key: "scheduled", name: "Scheduled", ownerRole: "clerk", description: "In the payment run for the day the terms name.", next: ["paid"] },
     { key: "paid", name: "Paid", ownerRole: "clerk", description: "The bank or the accounting system says the money left.", next: [] },
   ],

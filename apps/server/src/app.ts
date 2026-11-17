@@ -697,6 +697,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const heldActs = createHeldActService({ db: deps.db, log: deps.log, tasks, requests: interactions, codeDelivery, agents, teams: companyTeams, businessFunctions, rules, solutions: heldSolutionsRef });
   const approvalEffects = createApprovalEffects({ log: deps.log, ruleHolds, tasks, agents, plans, skills: skillsService, heldActs });
   requestEffectsRef.settleRequestWithin = approvalEffects.settleRequestWithin;
+  requestEffectsRef.prepareBeforeDecision = approvalEffects.prepareBeforeDecision;
   engineerSkillRef.installForAgentsWithin = skillsService.installForAgentsWithin;
   /**
    * P2: picking a solution. Built on the eight services it writes through, because the whole pick is one
