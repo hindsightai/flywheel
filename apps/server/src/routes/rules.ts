@@ -1,6 +1,6 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import { z } from "@hono/zod-openapi";
-import { Rule, RuleChange, RuleCreate, RuleList, RuleProposal, RuleReason } from "@hindsight-os/shared";
+import { Rule, RuleChange, RuleCreate, RuleHolding, RuleList, RuleProposal, RuleReason } from "@hindsight-os/shared";
 import { requireAgentPrincipal, requireUser, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { RuleHoldService } from "../services/rule-holds";
@@ -9,7 +9,7 @@ import { errorResponse } from "./responses";
 
 export interface RuleRouteDeps {
   principal: PrincipalResolver;
-  rules: Pick<RuleService, "list" | "history" | "create" | "change" | "drop" | "accept" | "propose" | "stopHolding">;
+  rules: Pick<RuleService, "list" | "history" | "holding" | "create" | "change" | "drop" | "accept" | "propose" | "stopHolding">;
   ruleHolds: Pick<RuleHoldService, "declineOffer">;
 }
 
@@ -118,6 +118,19 @@ const stopHoldingRoute = createRoute({
 });
 
 /**
+ * What a stop of this rule lets go ahead now. The card and the rules screen read it before the person stops the rule.
+ * With `requestId`, the count splits by that request's function. With `businessFunctionId`, it splits by that function.
+ */
+const holdingRoute = createRoute({
+  method: "get",
+  path: "/api/v1/companies/{companyId}/rules/{id}/holding",
+  tags,
+  summary: "Where the rule applies, and the pending requests it holds now, here and in other functions",
+  request: { params: RuleParam, query: z.object({ requestId: z.uuid().optional(), businessFunctionId: z.uuid().optional() }) },
+  responses: { 200: json("What the rule holds now", RuleHolding), 400: errorResponse("Malformed id"), 404: notFound },
+});
+
+/**
  * An agent proposes a rule for its own organization, and says why.
  *
  * The proposal waits for a person. Only a person accepts it, and only then do the agents obey it.
@@ -142,6 +155,10 @@ export function ruleRoutes(deps: RuleRouteDeps) {
   app.openapi(historyRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
     return c.json({ items: await deps.rules.history(companyId, id) }, 200);
+  });
+  app.openapi(holdingRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await deps.rules.holding(companyId, id, c.req.valid("query")), 200);
   });
   app.openapi(createRuleRoute, async (c) => {
     const actor = await person(c);

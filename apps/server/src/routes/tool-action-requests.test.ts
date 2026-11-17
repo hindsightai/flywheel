@@ -577,7 +577,8 @@ describe("a rule holds an outside act", () => {
     ctx.fakeMcp.answer(EXECUTE, { ok: true });
     expect(await (await composio(key, EXECUTE, deleteMail)).json()).toMatchObject({ status: "awaiting_approval" });
     const { request: held } = await theHeldRequest(company.id);
-    expect(held.payload).toMatchObject({ call: { ruleAct: "delete_outside", applicationKey: "composio" } });
+    // The request says at once that a yes can allow the tool, and how many rules it writes.
+    expect(held.payload).toMatchObject({ call: { ruleAct: "delete_outside", applicationKey: "composio", canAllow: true, allowRuleCount: 1, allowToolCount: 1 } });
 
     const res = await acceptHeld(company.id, { allowTool: true });
     expect(res.status, await res.clone().text()).toBe(200);
@@ -649,6 +650,7 @@ describe("a rule holds an outside act", () => {
     const { company, key } = await aTeamWithGuardrails();
     await aPolicy(ctx, company.id, { name: "Always ask", policyType: "require_approval", selector: { toolName: "create_page" } });
     await tool(key, "create_page", { title: "one" });
+    expect((await theHeldRequest(company.id)).request.payload).toMatchObject({ call: { canAllow: false, allowRuleCount: 0 } });
     const res = await approveOnly(company.id, { allowTool: true });
     expect(res.status).toBe(400);
     expect((await res.json()).error.message).toBe("A tool setting asks first. Change it in Tools.");
@@ -670,7 +672,7 @@ describe("a rule holds an outside act", () => {
     ctx.fakeMcp.answer(EXECUTE, { ok: true });
     await composio(key, EXECUTE, deleteMail);
     const { request: held } = await theHeldRequest(company.id);
-    expect(held.payload).toMatchObject({ call: { scopeKey: expect.stringMatching(/^team:/), scopeFunctionIds: [...functionIds].sort() } });
+    expect(held.payload).toMatchObject({ call: { scopeKey: expect.stringMatching(/^team:/), scopeFunctionIds: [...functionIds].sort(), canAllow: true, allowRuleCount: 2, allowToolCount: 1 } });
     expect((await acceptHeld(company.id, { allowTool: true })).status).toBe(200);
     const written = await allowRules(company.id);
     expect(written.map((row) => row.businessFunctionId).sort()).toEqual([...functionIds].sort());
@@ -681,6 +683,7 @@ describe("a rule holds an outside act", () => {
     const { company, key } = await aComposioTeam();
     ctx.fakeMcp.answer(EXECUTE, { ok: true });
     await composio(key, EXECUTE, { tools: [{ tool_slug: "GMAIL_DELETE_MESSAGE" }, { tool_slug: "SLACK_DELETE_MESSAGE" }] });
+    expect((await theHeldRequest(company.id)).request.payload).toMatchObject({ call: { canAllow: true, allowRuleCount: 2, allowToolCount: 2 } });
     expect((await acceptHeld(company.id, { allowTool: true })).status).toBe(200);
     expect((await allowRules(company.id)).map((row) => (row.tool as { toolName: string }).toolName).sort()).toEqual(["GMAIL_DELETE_MESSAGE", "SLACK_DELETE_MESSAGE"]);
   });
@@ -738,6 +741,7 @@ describe("a rule holds an outside act", () => {
   it("refuses allow on an execute call whose tools the server cannot read, and runs nothing", async () => {
     const { company, key } = await aComposioTeam();
     expect(await (await composio(key, EXECUTE, { tools: [{ tool_slug: 5 }] })).json()).toMatchObject({ status: "awaiting_approval" });
+    expect((await theHeldRequest(company.id)).request.payload).toMatchObject({ call: { canAllow: false, allowRuleCount: 0, allowToolCount: 0 } });
     const res = await acceptHeld(company.id, { allowTool: true });
     expect(res.status).toBe(400);
     expect((await res.json()).error.message).toBe(TOOLS_NOT_READABLE);

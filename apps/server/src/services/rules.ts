@@ -1,10 +1,11 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
-import { EFFECT_MESSAGE, PREVIEW_HAS_NO_TIME_LIMIT, SERVER_HELD_ACTS, effectFits, readsAsPermission, settingFits, type ActKind, type Actor, type ApprovePayload, type Rule, type RuleChange, type RuleCreateInput, type RuleEffect, type RuleSetting, type RuleSource, type RuleStatus, type RuleTool } from "@hindsight-os/shared";
+import { EFFECT_MESSAGE, PREVIEW_HAS_NO_TIME_LIMIT, SERVER_HELD_ACTS, actsThatCannotBeUndone, effectFits, readsAsPermission, settingFits, type ActKind, type Actor, type ApprovePayload, type Rule, type RuleChange, type RuleHolding, type RuleCreateInput, type RuleEffect, type RuleSetting, type RuleSource, type RuleStatus, type RuleTool } from "@hindsight-os/shared";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findFunction } from "../repos/business-functions";
 import { lockCompany } from "../repos/companies";
-import { actingNow, lockInteraction, lockRequestsHeldBy, updateInteraction } from "../repos/interactions";
+import { actingNow, functionOfRequest, listPendingHeldBy, lockInteraction, lockRequestsHeldBy, updateInteraction } from "../repos/interactions";
+import { findTeam } from "../repos/teams";
 import * as repo from "../repos/rules";
 import type { InteractionService } from "./interactions";
 import type { HoldNowCheck } from "./rule-release";
@@ -264,7 +265,8 @@ export function createRuleService(deps: RuleServiceDeps) {
           continue;
         }
       } else if (now.kind === "tool_setting") {
-        next = { ...unheld, detail: TOOL_SETTING_HOLDS, ...(payload.call ? { call: { ...payload.call, ruleAct: null } } : {}) };
+        // A tool setting holds the call now, so no allow rule can pass it and the card offers no allow.
+        next = { ...unheld, detail: TOOL_SETTING_HOLDS, ...(payload.call ? { call: { ...payload.call, ruleAct: null, canAllow: false, allowRuleCount: 0, allowToolCount: 0 } } : {}) };
       } else {
         if (now.rule.id === payload.ruleId) continue;
         const act = now.rule.act === "delete_outside" || now.rule.act === "new_kind_of_act" ? now.rule.act : null;
@@ -319,6 +321,31 @@ export function createRuleService(deps: RuleServiceDeps) {
     /** The current rules that are active or proposed. With a function, its rules and the rules for every team. */
     async list(companyId: string, businessFunctionId?: string): Promise<Rule[]> {
       return (await repo.listCurrentRules(db, companyId, businessFunctionId)).map(toRule);
+    },
+
+    /**
+     * What a stop of this rule lets go ahead now: where the rule applies, and the pending requests its rows hold. With
+     * a request, the count splits into the requests of that request's function and the requests of other functions.
+     * With a function and no request, it splits by that function.
+     */
+    async holding(companyId: string, id: string, context: { requestId?: string | undefined; businessFunctionId?: string | undefined }): Promise<RuleHolding> {
+      const row = ruleOr404(await repo.findRule(db, companyId, id), id);
+      const chain = await historyWithin(db, companyId, id);
+      const held = await listPendingHeldBy(db, companyId, chain.map((link) => link.id));
+      const fn = row.businessFunctionId ? await findFunction(db, companyId, row.businessFunctionId) : null;
+      const team = fn?.teamId ? await findTeam(db, companyId, fn.teamId) : null;
+      const hereFunction = context.requestId ? await functionOfRequest(db, companyId, context.requestId) : context.businessFunctionId;
+      const here = hereFunction === undefined ? null : held.filter((request) => request.functionId === hereFunction).length;
+      return {
+        ruleId: row.id,
+        scope: row.businessFunctionId ? "function" : "organization",
+        functionName: fn?.name ?? null,
+        teamName: team?.name ?? null,
+        total: held.length,
+        here,
+        elsewhere: here === null ? null : held.length - here,
+        cannotUndo: actsThatCannotBeUndone(held.map((request) => request.payload)),
+      };
     },
 
     history(companyId: string, id: string): Promise<Rule[]> {

@@ -259,6 +259,9 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
         };
         const facts = heldRequestFacts(payload);
         if (facts) payload.title = heldRequestTitle(facts, agentName);
+        // The card offers "Approve and stop asking for this tool" only when the yes can write the rules.
+        const allow = await checkAllow(tx, input.companyId, payload, input.arguments);
+        payload.call = { ...payload.call!, canAllow: allow.ok, allowRuleCount: allow.ok ? allow.plan.rules.length * allow.plan.businessFunctionIds.length : 0, allowToolCount: allow.ok ? allow.plan.rules.length : 0 };
         const made = await deps.requests.requestOnNewTaskWithin(tx, input.companyId, { title: payload.title, description: payload.detail ?? "", businessFunctionId: scope.businessFunctionId }, payload, { kind: "agent", id: input.agentId });
         const own = await findTask(tx, input.companyId, made.taskId);
         heldTask = own ? { id: own.id, identifier: own.identifier } : null;
@@ -452,48 +455,59 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
   };
 
   /**
-   * The allow rules that make the same call pass `holdsToolCall` next time. A direct tool gets one rule for its own
-   * name. A Composio execute call gets one rule for each tool its arguments name. The connection is the call's.
+   * The allow rules that make the same call pass `holdsToolCall` next time, or why a yes cannot write them. A direct
+   * tool gets one rule for its own name. A Composio execute call gets one rule for each tool its arguments name. The
+   * connection is the call's. `open` runs it to tell the card whether the allow works. The yes runs it again.
    */
-  async function allowPlanOf(tx: Executor, companyId: string, actionRequestId: string, args: Record<string, unknown>): Promise<AllowPlan> {
-    const request = await findRequestOfToolAction(tx, companyId, actionRequestId);
-    const payload = request?.payload as unknown as ApprovePayload | undefined;
+  async function checkAllow(tx: Executor, companyId: string, payload: ApprovePayload | undefined, args: Record<string, unknown>): Promise<{ ok: true; plan: AllowPlan } | { ok: false; error: DomainError }> {
     const call = payload?.call;
     // Only a call that a rule alone held can pass on an allow rule. A tool setting that asks keeps asking.
-    if (!call) throw new ValidationError(NO_TOOL_CALL, { toolActionRequestId: actionRequestId });
-    if (call.ruleChangedDecision !== true) throw new ValidationError(TOOL_SETTING_ASKS, { toolActionRequestId: actionRequestId });
+    if (!call) return { ok: false, error: new ValidationError(NO_TOOL_CALL) };
+    if (call.ruleChangedDecision !== true) return { ok: false, error: new ValidationError(TOOL_SETTING_ASKS) };
     const entry = await findEntryWithApplication(tx, companyId, call.catalogEntryId);
-    if (!entry) throw new ConflictError("The tool of this call is gone from the catalog, so it cannot be allowed.", { toolActionRequestId: actionRequestId });
+    if (!entry) return { ok: false, error: new ConflictError("The tool of this call is gone from the catalog, so it cannot be allowed.") };
     const applicationKey = call.applicationKey ?? entry.applicationKey;
     const names = toolNamesAnAllowMustMatch(applicationKey, entry.row.toolName, args);
-    if (names.length === 0) throw new ValidationError(TOOLS_NOT_READABLE, { toolActionRequestId: actionRequestId });
+    if (names.length === 0) return { ok: false, error: new ValidationError(TOOLS_NOT_READABLE) };
+    const businessFunctionIds = await functionsOfScope(tx, companyId, call.scopeKey, call.scopeFunctionIds);
+    if (businessFunctionIds === null) return { ok: false, error: new ValidationError(TEAM_HAS_NO_FUNCTION, { scopeKey: call.scopeKey }) };
     const facts = heldRequestFacts(payload);
     const connectionName = facts?.kind === "tool_call" ? facts.connectionName : (payload?.subject?.kind === "tool_call" ? payload.subject.connectionName : "this connection");
     const runsCode = facts?.kind === "tool_call" && facts.runsCode;
     const labelOf = (name: string) => (name === entry.row.toolName ? toolDisplayName(name) : (composioToolLabel(name) ?? toolDisplayName(name)));
     return {
-      businessFunctionIds: await functionsOfScope(tx, companyId, call.scopeKey, call.scopeFunctionIds),
-      rules: names.map((toolName) => ({
-        text: runsCode ? `The team may run code in ${connectionName} without asking.` : `The team may use ${labelOf(toolName)} in ${connectionName} without asking.`,
-        tool: { applicationKey, connectionId: call.connectionId, toolName },
-      })),
+      ok: true,
+      plan: {
+        businessFunctionIds,
+        rules: names.map((toolName) => ({
+          text: runsCode ? `The team may run code in ${connectionName} without asking.` : `The team may use ${labelOf(toolName)} in ${connectionName} without asking.`,
+          tool: { applicationKey, connectionId: call.connectionId, toolName },
+        })),
+      },
     };
+  }
+
+  /** The plan of a yes with `allowTool`. A call the check refuses gets its sentence as the answer, and nothing runs. */
+  async function allowPlanOf(tx: Executor, companyId: string, actionRequestId: string, args: Record<string, unknown>): Promise<AllowPlan> {
+    const request = await findRequestOfToolAction(tx, companyId, actionRequestId);
+    const checked = await checkAllow(tx, companyId, request?.payload as unknown as ApprovePayload | undefined, args);
+    if (!checked.ok) throw checked.error;
+    return checked.plan;
   }
 
   /**
    * The functions an allow rule goes on. A function scope gives its function. A team scope gives each function of
    * the team, so the rule never reaches another team. An old payload with no list reads the team's functions now.
-   * A team with no function now gets no rule, and the allow is refused. The organization scope gives null: the
+   * A team with no function now gives null, and the allow is refused. The organization scope gives `[null]`: the
    * server knows no function, so the rule is for every team.
    */
-  async function functionsOfScope(tx: Executor, companyId: string, scopeKey: string | null, recorded: string[] | undefined): Promise<Array<string | null>> {
+  async function functionsOfScope(tx: Executor, companyId: string, scopeKey: string | null, recorded: string[] | undefined): Promise<Array<string | null> | null> {
     if (scopeKey?.startsWith("function:")) return [scopeKey.slice("function:".length)];
     if (!scopeKey?.startsWith("team:")) return [null];
     if (recorded && recorded.length > 0) return recorded;
     const teamId = scopeKey.slice("team:".length);
     const rows = await tx.select({ id: businessFunctions.id }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, teamId))).orderBy(asc(businessFunctions.id));
-    if (rows.length === 0) throw new ValidationError(TEAM_HAS_NO_FUNCTION, { teamId });
-    return rows.map((row) => row.id);
+    return rows.length === 0 ? null : rows.map((row) => row.id);
   }
 
   /** What `open` above recorded about the call, on the request it waits on. */

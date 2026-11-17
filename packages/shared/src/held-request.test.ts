@@ -1,4 +1,4 @@
-import { detailBeforeRule, explainHoldInstruction, heldActOf, heldRequestFacts, heldRequestTitle, isCodeArgument, ruleTextOf } from "./held-request";
+import { actsThatCannotBeUndone, detailBeforeRule, explainHoldInstruction, heldActOf, heldRequestFacts, heldRequestTitle, isCodeArgument, ruleTextOf } from "./held-request";
 
 /** The payload of WORKPR-46 on the local dev data, on 2026-11-06. The code is cut short here. */
 const WORKPR_46 = {
@@ -119,5 +119,15 @@ describe("the act a rule held", () => {
     expect(detailBeforeRule("Revision 2. Nobody is hired yet.\n\nThe rule says: Ask me before a plan.")).toBe("Revision 2. Nobody is hired yet.");
     expect(detailBeforeRule("The rule says: Ask me.")).toBeNull();
     expect(detailBeforeRule("No rule here.")).toBe("No rule here.");
+  });
+});
+
+describe("the acts nobody can undo", () => {
+  const id = "01a1a448-0524-7658-b8ac-63d55a0d46c6";
+  it("names each act among the held requests once, and leaves out the acts a person can undo", () => {
+    const merge = { title: "x", ruleId: id, effect: { kind: "merge_pull_request", taskId: id, workProductId: id, method: "squash" } };
+    const send = { title: "x", ruleId: id, effect: { kind: "send_out", taskId: id } };
+    expect(actsThatCannotBeUndone([merge, send, merge, WORKPR_46])).toEqual(["merge_pull_request", "delete_outside"]);
+    expect(actsThatCannotBeUndone([send, { nonsense: true }])).toEqual([]);
   });
 });

@@ -49,11 +49,11 @@ let maker: { id: string };
  * Spec 2026-11-03: the type has two stages. Make, owned by the Maker, then Published. The done of the Make task
  * sends the video out, so that done is the one a rule holds.
  */
-async function theChannel() {
+async function theChannel(name = "Example channel", slug = "example-channel") {
   const made = await createBusinessFunction(ctx, companyId, {
     teamId,
-    name: "Example channel",
-    slug: "example-channel",
+    name,
+    slug,
     traits: { reviewableOutput: true, hasStages: true, owedToAPerson: true },
     deliverableTypes: [{ key: "short-video", label: "Short video", completedBy: "publish", isDeliverable: true, fields: [] }],
   });
@@ -682,6 +682,36 @@ describe("an agent marking a deliverable task done", () => {
  * can undo with a new rule of the same text, act and setting.
  */
 describe("stop holding", () => {
+  it("counts what an organization rule holds in each function, and the stop releases both", async () => {
+    const one = await theChannel();
+    const two = await theChannel("Second channel", "second-channel");
+    const rule = await writeHold(null);
+    const publisher = await aPublisher();
+    const first = await aVideoTask(one.typeId, "Held in the first channel");
+    const second = await aVideoTask(two.typeId, "Held in the second channel");
+    expect((await done(first.id, publisher)).status).toBe(409);
+    expect((await done(second.id, publisher)).status).toBe(409);
+    const [request] = await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.taskId, first.id));
+    const read = await ctx.request("GET", `${base()}/rules/${rule.id}/holding?requestId=${request!.id}`);
+    expect(read.status, await read.clone().text()).toBe(200);
+    expect(await read.json()).toEqual({ ruleId: rule.id, scope: "organization", functionName: null, teamName: null, total: 2, here: 1, elsewhere: 1, cannotUndo: [] });
+    // With no request, the read gives the total alone.
+    expect(await (await ctx.request("GET", `${base()}/rules/${rule.id}/holding`)).json()).toMatchObject({ total: 2, here: null, elsewhere: null });
+    expect((await ctx.request("POST", `${base()}/rules/${rule.id}/stop-holding`)).status).toBe(200);
+    for (const task of [first, second]) {
+      const [released] = await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.taskId, task.id));
+      expect(released).toMatchObject({ status: "accepted", resolvedByKind: "system" });
+    }
+  });
+
+  it("names the function and the team of a rule for one function", async () => {
+    const { functionId } = await theChannel();
+    const rule = await writeHold(functionId);
+    const read = await (await ctx.request("GET", `${base()}/rules/${rule.id}/holding`)).json();
+    expect(read).toMatchObject({ scope: "function", functionName: "Example channel", total: 0 });
+    expect(typeof read.teamName).toBe("string");
+  });
+
   it("retires the hold, releases the request it held, and the next deliverable goes out", async () => {
     const { functionId, typeId } = await theChannel();
     const rule = await writeHold(functionId, { publishAfterHours: 48 });

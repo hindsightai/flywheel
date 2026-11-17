@@ -260,6 +260,40 @@ export async function lockRequestsHeldBy(tx: Executor, companyId: string, ruleId
 }
 
 /**
+ * The pending `approve` requests that these rule rows hold, each with the function of its task. It locks nothing:
+ * the card reads it to say what a stop lets go ahead. A stop reads the rows again under the lock.
+ */
+export async function listPendingHeldBy(db: Executor, companyId: string, ruleIds: string[]): Promise<Array<{ id: string; payload: Record<string, unknown>; functionId: string | null }>> {
+  if (ruleIds.length === 0) return [];
+  return db
+    .select({ id: taskInteractions.id, payload: taskInteractions.payload, functionId: tasks.businessFunctionId })
+    .from(taskInteractions)
+    .innerJoin(tasks, eq(tasks.id, taskInteractions.taskId))
+    .where(
+      and(
+        eq(taskInteractions.companyId, companyId),
+        eq(taskInteractions.kind, "approve"),
+        eq(taskInteractions.status, "pending"),
+        sql`${taskInteractions.payload}->>'ruleId' in (${sql.join(
+          ruleIds.map((id) => sql`${id}`),
+          sql`, `,
+        )})`,
+      ),
+    );
+}
+
+/** The function of the task one request waits on. Null for a request of a task with no function, or no such request. */
+export async function functionOfRequest(db: Executor, companyId: string, requestId: string): Promise<string | null | undefined> {
+  const [row] = await db
+    .select({ functionId: tasks.businessFunctionId })
+    .from(taskInteractions)
+    .innerJoin(tasks, eq(tasks.id, taskInteractions.taskId))
+    .where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.id, requestId)))
+    .limit(1);
+  return row ? row.functionId : undefined;
+}
+
+/**
  * Part C5: the open `approve` request whose effect has this kind and this value in one field, or null. A second ask of
  * a held act finds the request that waits.
  */

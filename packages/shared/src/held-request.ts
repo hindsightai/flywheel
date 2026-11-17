@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ApprovePayload, type RequestEffect } from "./api/interactions";
 import type { ActKind } from "./domain/guardrails";
+import { ACTS_THAT_CANNOT_BE_UNDONE } from "./api/rules";
 import { toolDisplayName } from "./tool-labels";
 
 /**
@@ -134,6 +135,16 @@ export function heldActOf(rawPayload: unknown): ActKind | null {
   if (effect.kind === "run_tool_call") return call?.ruleAct ?? null;
   if (effect.kind === "send_out") return previewWorkProductId ? "approve_preview" : "send_out_deliverable";
   return ACT_OF_EFFECT[effect.kind];
+}
+
+/** The acts among these held requests that nobody can undo, each once, in the order they first come. */
+export function actsThatCannotBeUndone(payloads: readonly unknown[]): ActKind[] {
+  const acts: ActKind[] = [];
+  for (const payload of payloads) {
+    const act = heldActOf(payload);
+    if (act && ACTS_THAT_CANNOT_BE_UNDONE.includes(act) && !acts.includes(act)) acts.push(act);
+  }
+  return acts;
 }
 
 /**

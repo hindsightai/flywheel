@@ -171,6 +171,15 @@ export const HeldCall = z.object({
   ruleChangedDecision: z.boolean(),
   /** True when a tool setting of the person allowed the call before the rule held it. Old payloads do not have it. */
   personAllowed: z.boolean().optional(),
+  /**
+   * True when a yes with `allowTool` can write allow rules for this call. The server decides it when the request
+   * opens, with the same check the yes runs. Old payloads do not have it, and the card then offers no allow.
+   */
+  canAllow: z.boolean().optional(),
+  /** How many allow rules that yes writes: one for each tool the call runs, in each function of its scope. */
+  allowRuleCount: z.number().int().nonnegative().optional(),
+  /** How many tools those rules name. */
+  allowToolCount: z.number().int().nonnegative().optional(),
 });
 export type HeldCall = z.infer<typeof HeldCall>;
 

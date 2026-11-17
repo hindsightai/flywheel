@@ -66,6 +66,30 @@ export const Rule = z
 export type Rule = z.infer<typeof Rule>;
 
 export const RuleList = z.object({ items: z.array(Rule) }).meta({ id: "RuleList" });
+
+/**
+ * What a stop of one rule lets go ahead now. The card and the rules screen show it before the person stops the rule.
+ *
+ * `scope` is where the rule applies: every team, or one function of one team. `total` counts the pending requests the
+ * rule holds now. `here` and `elsewhere` split them by the function of the request the person reads. Both are null
+ * when the read names no request and no function. `cannotUndo` names the acts among them that nobody can undo.
+ */
+export const RuleHolding = z
+  .object({
+    ruleId: Id,
+    scope: z.enum(["organization", "function"]),
+    functionName: z.string().nullable(),
+    teamName: z.string().nullable(),
+    total: z.number().int().nonnegative(),
+    here: z.number().int().nonnegative().nullable(),
+    elsewhere: z.number().int().nonnegative().nullable(),
+    cannotUndo: z.array(ActKind),
+  })
+  .meta({ id: "RuleHolding" });
+export type RuleHolding = z.infer<typeof RuleHolding>;
+
+/** The acts that nobody can undo once they happen. A stop names them before it lets them go ahead. */
+export const ACTS_THAT_CANNOT_BE_UNDONE: readonly ActKind[] = ["merge_pull_request", "retire_agent", "cancel_task", "delete_outside"];
 export type RuleList = z.infer<typeof RuleList>;
 
 /** The fields a person or an agent sends to write a rule. */
