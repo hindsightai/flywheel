@@ -987,11 +987,11 @@ export function createTaskService(deps: TaskServiceDeps) {
         const cancelsOwnConnect = cancelsOwn && asked.setupSlotKey !== null;
         if (cancelsOwnConnect && !patch.resolution?.trim()) throw new ValidationError("Say in resolution why the tool is not needed.", { field: "resolution" });
         if (cancelsOwn && !patch.resolution?.trim()) throw new ValidationError(SAY_WHY_YOU_CANCEL, { field: "resolution" });
-        if (agentCancels && !cancelsOwn) throw new ForbiddenError(CANCEL_WITH_THE_TOOL, { code: "cancel_not_allowed", taskId: id });
         // An agent cannot close a task while the person still owes an answer on it. The hold above keeps a held deliverable open.
         if (actor.kind === "agent" && !cancelsOwnConnect && patch.status !== undefined && isClosed(patch.status) && !isClosed(asked.status) && (await personOwesOnTask(tx, companyId, id))) {
           throw new ConflictError("This task waits on the person. You cannot close it.", { code: "waits_on_person", taskId: id });
         }
+        if (agentCancels && !cancelsOwn) throw new ForbiddenError(CANCEL_WITH_THE_TOOL, { code: "cancel_not_allowed", taskId: id });
         const changes: repo.TaskChanges = {};
         const events: ActivityEvent[] = [];
         if (patch.title !== undefined && patch.title !== current.title) changes.title = actor.kind === "agent" ? toolNamesInWords(patch.title) : patch.title;
