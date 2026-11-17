@@ -2390,7 +2390,10 @@
       "saved": "Organization saved",
       "cleanApprovalsBeforeOffer": "Approvals before Hindsight OS offers to stop asking",
       "cleanApprovalsBeforeOfferHint": "Default: {value}. This applies to a rule with no function. A function's own setting applies to its rules.",
-      "cleanApprovalsBeforeOfferRange": "Use a whole number from {min} to {max}."
+      "cleanApprovalsBeforeOfferRange": "Use a whole number from {min} to {max}.",
+      "cleanApprovalsBeforeOfferRangeAtLeast": "Use a whole number of {min} or more.",
+      "cleanApprovalsBeforeOfferRangeAtMost": "Use a whole number of {max} or less.",
+      "cleanApprovalsBeforeOfferRangeAny": "Use a whole number."
     },
     "browsers": {
       "heading": "Browsers",
@@ -4824,7 +4827,13 @@
     "pacingDefault": "Default: {value}",
     "pacingDefaultPercent": "Default: {value}%",
     "pacingRange": "Use a whole number from {min} to {max}.",
+    "pacingRangeAtLeast": "Use a whole number of {min} or more.",
+    "pacingRangeAtMost": "Use a whole number of {max} or less.",
+    "pacingRangeAny": "Use a number.",
     "pacingPercentRange": "Use a percent above {min} and under {max}.",
+    "pacingPercentRangeAtLeast": "Use a percent above {min}.",
+    "pacingPercentRangeAtMost": "Use a percent under {max}.",
+    "pacingPercentRangeAny": "Use a percent.",
     "pacingSave": "Save",
     "pacingSaved": "Hindsight OS saved the pacing of {name}.",
     "resultReader": "Who reads results",

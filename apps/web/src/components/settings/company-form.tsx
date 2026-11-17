@@ -10,6 +10,7 @@ import { usePatchCompany } from "@/lib/api/companies";
 import { formatCount } from "@/lib/format";
 import { Disclosure } from "@/components/disclosure";
 import { Field, fieldControlProps } from "@/components/field";
+import { boundsMessage, inputBound } from "@/components/teams/function-pacing";
 
 /** The page keys this on name, description and pacing, so a save resets the drafts. Slug and task key are immutable (spec §5) and shown read-only. */
 export function CompanyForm({ company }: { company: Company }) {
@@ -21,9 +22,10 @@ export function CompanyForm({ company }: { company: Company }) {
   const errors = fieldErrors(patch.error);
   // A rule with no function reads this setting. The range comes from the schema of the setting.
   const approvalsSchema = OrganizationPacing.shape.cleanApprovalsBeforeOffer;
-  const approvalsRange = { min: approvalsSchema.minValue ?? 0, max: approvalsSchema.maxValue ?? 0 };
+  const approvalsRange = { min: approvalsSchema.minValue ?? Number.NEGATIVE_INFINITY, max: approvalsSchema.maxValue ?? Number.POSITIVE_INFINITY };
+  const approvalsWords = boundsMessage(approvalsRange.min, approvalsRange.max);
   const approvalsValue = approvals.trim() === "" ? Number.NaN : Number(approvals);
-  const approvalsError = approvalsSchema.safeParse(approvalsValue).success ? undefined : t("cleanApprovalsBeforeOfferRange", { min: formatCount(approvalsRange.min), max: formatCount(approvalsRange.max) });
+  const approvalsError = approvalsSchema.safeParse(approvalsValue).success ? undefined : t(`cleanApprovalsBeforeOfferRange${approvalsWords.suffix}`, approvalsWords.values);
   const approvalsHint = t("cleanApprovalsBeforeOfferHint", { value: formatCount(PACING_DEFAULTS.cleanApprovalsBeforeOffer) });
 
   const changes: CompanyPatch = {};
@@ -56,8 +58,8 @@ export function CompanyForm({ company }: { company: Company }) {
               id="settings-clean-approvals"
               type="number"
               inputMode="numeric"
-              min={approvalsRange.min}
-              max={approvalsRange.max}
+              min={inputBound(approvalsRange.min)}
+              max={inputBound(approvalsRange.max)}
               step={1}
               value={approvals}
               onChange={(e) => setApprovals(e.target.value)}
