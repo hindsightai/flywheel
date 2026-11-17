@@ -195,9 +195,12 @@ export type InteractionRespond = z.infer<typeof InteractionRespond>;
  * `rememberForThisTool` is read only on a held tool call: the person stops being asked about this one tool.
  * `allowTool` is read only on a held tool call: the server writes a person's allow rule for the tool.
  */
-/** `previewCommit` is the commit of the page the person saw. The server refuses an approval of any other commit. */
+/**
+ * `previewCommit` is the commit of the page the person saw. The server refuses an approval of any other commit.
+ * `shownHead` is the commit a held merge or close named on the card. The server refuses the yes when the request names another.
+ */
 export const InteractionAccept = z
-  .object({ selectedOptionIds: z.array(Key).optional(), selectedClientKeys: z.array(Key).optional(), note: z.string().trim().max(4000).optional(), rememberForThisTool: z.boolean().optional(), allowTool: z.boolean().optional(), previewCommit: z.string().max(100).optional() })
+  .object({ selectedOptionIds: z.array(Key).optional(), selectedClientKeys: z.array(Key).optional(), note: z.string().trim().max(4000).optional(), rememberForThisTool: z.boolean().optional(), allowTool: z.boolean().optional(), previewCommit: z.string().max(100).optional(), shownHead: z.string().max(100).optional() })
   .meta({ id: "InteractionAccept" });
 export type InteractionAccept = z.infer<typeof InteractionAccept>;
 

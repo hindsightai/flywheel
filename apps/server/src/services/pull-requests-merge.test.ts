@@ -120,7 +120,13 @@ const engineerOn = async (taskId: string, agent = engineer) => boundAgent(agent.
 const merge = async (taskId: string, body: Record<string, unknown> = {}, agent = engineer) => ctx.request("POST", `/api/v1/agents/me/pull-requests/${taskId}/merge`, body, await engineerOn(taskId, agent));
 const close = async (taskId: string, agent = engineer) => ctx.request("POST", `/api/v1/agents/me/pull-requests/${taskId}/close`, {}, await engineerOn(taskId, agent));
 const errorOf = async (res: Response) => ((await res.json()) as { error: { message: string } }).error.message;
-const accept = (requestId: string) => ctx.request("POST", `${base()}/interactions/${requestId}/accept`, {});
+/** A person accepts the request, and sends the head the card showed. */
+const accept = async (requestId: string, shownHead?: string) => {
+  const [row] = await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.id, requestId));
+  const head = shownHead ?? (row!.payload as { effect?: { headSha?: string } }).effect?.headSha;
+  return ctx.request("POST", `${base()}/interactions/${requestId}/accept`, head ? { shownHead: head } : {});
+};
+const refuse = (requestId: string) => ctx.request("POST", `${base()}/interactions/${requestId}/reject`, { reason: "" });
 
 describe("merge_pull_request", () => {
   it("with no rule merges at once, and the poll moves the work product to Published", async () => {
@@ -145,7 +151,7 @@ describe("merge_pull_request", () => {
     expect((await requestsOf(serverTask.id))[0]!.result).toMatchObject({ effectState: "done" });
     expect(await workProductRow(workProductId)).toMatchObject({ stageId: stages.get("published") });
     expect((await rowOf(workProductId)).state).toBe("merged");
-    expect((await taskRow(serverTask.id)).resolution).toBe("A person approved; the engineer merged the pull request.");
+    expect((await taskRow(serverTask.id)).resolution).toBe("A person approved the merge. The engineer merged the pull request.");
   });
 
   it("held, the request names the pull request, the commit and the method, and a new commit updates the same request", async () => {
@@ -236,6 +242,83 @@ describe("merge_pull_request", () => {
     expect((await accept(request!.id)).status).toBe(200);
     expect((await requestsOf(serverTask.id))[0]!.result).toMatchObject({ effectState: "done" });
     expect((await workProductRow(workProductId)).stageId).toBe(stages.get("published"));
+  });
+
+  it("held, a refusal while GitHub merges gets 409, and the accept finishes", async () => {
+    await rule(MERGE_RULE, "merge_pull_request");
+    const { workProductId, serverTask } = await inPullRequest();
+    await merge(serverTask.id);
+    const [request] = await requestsOf(serverTask.id);
+    const release = ctx.fakeGithub.holdMerges();
+    const accepting = accept(request!.id);
+    await vi.waitFor(() => expect(ctx.fakeGithub.merges).toHaveLength(1));
+    expect((await refuse(request!.id)).status).toBe(409);
+    release();
+    expect((await accepting).status).toBe(200);
+    expect((await requestsOf(serverTask.id))[0]).toMatchObject({ status: "accepted", result: { effectState: "done" } });
+    expect((await workProductRow(workProductId)).stageId).toBe(stages.get("published"));
+  });
+
+  it("held, two accepts at the same time make one GitHub call and one move", async () => {
+    await rule(MERGE_RULE, "merge_pull_request");
+    const { workProductId, serverTask } = await inPullRequest();
+    await merge(serverTask.id);
+    const [request] = await requestsOf(serverTask.id);
+    const move = vi.spyOn(ctx.services.workProducts, "moveByServer");
+    const release = ctx.fakeGithub.holdMerges();
+    try {
+      const first = accept(request!.id);
+      await vi.waitFor(() => expect(ctx.fakeGithub.merges).toHaveLength(1));
+      const second = await accept(request!.id);
+      release();
+      expect([(await first).status, second.status].sort()).toEqual([200, 409]);
+      expect(ctx.fakeGithub.merges).toHaveLength(1);
+      expect(move).toHaveBeenCalledTimes(1);
+    } finally {
+      move.mockRestore();
+    }
+    expect((await workProductRow(workProductId)).stageId).toBe(stages.get("published"));
+  });
+
+  it("a poll during the move after a merge moves the work product once", async () => {
+    const { workProductId, serverTask } = await inPullRequest();
+    const original = ctx.services.workProducts.moveByServer.bind(ctx.services.workProducts);
+    const move = vi.spyOn(ctx.services.workProducts, "moveByServer").mockImplementationOnce(async (...args) => {
+      await poll();
+      return original(...args);
+    });
+    try {
+      expect((await merge(serverTask.id)).status).toBe(200);
+      expect(move).toHaveBeenCalledTimes(1);
+    } finally {
+      move.mockRestore();
+    }
+    expect((await workProductRow(workProductId)).stageId).toBe(stages.get("published"));
+    expect((await rowOf(workProductId)).state).toBe("merged");
+  });
+
+  it("a merge into another branch publishes nothing, as for a merge by hand", async () => {
+    const { workProductId, serverTask, pull } = await inPullRequest();
+    pull.baseRef = "release";
+    expect((await merge(serverTask.id)).status).toBe(200);
+    expect((await workProductRow(workProductId)).sentOutAt).toBeNull();
+    expect(await rowOf(workProductId)).toMatchObject({ state: "merged" });
+    expect((await rowOf(workProductId)).lastFailure).toContain("another branch");
+  });
+
+  it("held, an accept refuses a head the person did not see", async () => {
+    await rule(MERGE_RULE, "merge_pull_request");
+    const { workProductId, serverTask, pull } = await inPullRequest();
+    await merge(serverTask.id);
+    await commitAfter(workProductId, pull);
+    await merge(serverTask.id);
+    const [request] = await requestsOf(serverTask.id);
+    const res = await accept(request!.id, HEAD);
+    expect(res.status).toBe(409);
+    expect(ctx.fakeGithub.merges).toEqual([]);
+    expect((await requestsOf(serverTask.id))[0]!.status).toBe("pending");
+    expect((await accept(request!.id, NEWER)).status).toBe(200);
+    expect(pull.merged).toBe(true);
   });
 
   it("gives the App sentence for a 404 from GitHub", async () => {
@@ -339,7 +422,7 @@ describe("close_pull_request", () => {
     expect(request!.payload).toMatchObject({ effect: { pullNumber: pull.number, headSha: HEAD } });
     expect((await accept(request!.id)).status).toBe(200);
     expect((await workProductRow(workProductId)).stageId).toBe(stages.get("draft"));
-    expect((await openTaskOf(workProductId, "draft")).description).toContain("A person approved; the engineer closed the pull request with no merge.");
+    expect((await openTaskOf(workProductId, "draft")).description).toContain("A person approved the close. The engineer closed the pull request with no merge.");
   });
 
   it("with a sample of one in 2, closes the first at once and holds the second", async () => {

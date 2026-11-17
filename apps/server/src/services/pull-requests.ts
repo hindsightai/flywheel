@@ -136,8 +136,8 @@ const say = {
   mergedNow: "GitHub merged the pull request, and the server moved the work product on. End your run.",
   engineerMerged: "The engineer merged the pull request.",
   engineerClosed: "The engineer closed the pull request with no merge.",
-  personApprovedMerge: "A person approved; the engineer merged the pull request.",
-  personApprovedClose: "A person approved; the engineer closed the pull request with no merge.",
+  personApprovedMerge: "A person approved the merge. The engineer merged the pull request.",
+  personApprovedClose: "A person approved the close. The engineer closed the pull request with no merge.",
   commitAfterApproval: "A commit came after the person approved the preview. Open a new preview.",
   otherPullMerge: "This work has another pull request now, so the merge did not happen. The engineer asks again.",
   otherPullClose: "This work has another pull request now, so the close did not happen. The engineer asks again.",
@@ -567,11 +567,11 @@ export function createPullRequestService(deps: PullRequestServiceDeps) {
   const nothingAfter = async (): Promise<void> => {};
 
   /** The live pull request. A failed read is GitHub's refusal of the act. */
-  async function livePullOf(row: PullRequestRow & { number: number }, act: string): Promise<{ live: GithubPullRequest; call: ReturnType<typeof callOf> }> {
+  async function livePullOf(row: PullRequestRow & { number: number }, act: string): Promise<{ live: GithubPullRequest; call: ReturnType<typeof callOf>; repository: RepositoryRow }> {
     const repository = await repositoryOf(row.companyId, row.repositoryId);
     const call = callOf(repository, await appOf(repository));
     try {
-      return { live: await github.getPullRequest({ ...call, pullNumber: row.number }), call };
+      return { live: await github.getPullRequest({ ...call, pullNumber: row.number }), call, repository };
     } catch (err) {
       throw refusalFromGithub(err, act);
     }
@@ -596,36 +596,20 @@ export function createPullRequestService(deps: PullRequestServiceDeps) {
     return null;
   }
 
-  /** After a merge: the work product moves on at once with these words, and the poll skips the row. */
-  function finishMerge(row: PullRequestRow, headSha: string, resolution: string): () => Promise<void> {
-    return async () => {
-      try {
-        if (deps.workProducts) {
-          const [workProduct] = await db.select().from(workProducts).where(eq(workProducts.id, row.workProductId));
-          if (workProduct && !workProduct.sentOutAt && !workProduct.closedAt) await deps.workProducts.moveByServer(row.companyId, row.workProductId, { resolution, fromAnyStage: true });
-        }
-        await write(row.id, { state: "merged", headSha });
-        await dropClone(row.companyId, row.workProductId);
-      } catch (err) {
-        // The poll reads the merge and tries the move again.
-        await write(row.id, { lastPolledAt: null });
+  /** After the server's merge: the same path as a merge the poll reads, with words that name who merged. A failure is logged. */
+  function finishMerge(row: PullRequestRow, pull: Pick<GithubPullRequest, "headSha" | "baseRef">, repository: RepositoryRow, resolution: string): () => Promise<void> {
+    return () =>
+      settleMerged(row, pull, repository, resolution).catch((err: unknown) => {
         log.warn("a merge by the server did not move the work product", { companyId: row.companyId, workProductId: row.workProductId, kind: err instanceof Error ? err.constructor.name : "unknown" });
-      }
-    };
+      });
   }
 
-  /** After a close: the work product goes back at once with these words, and the poll reads the row only for a reopen. */
+  /** After the server's close: the same path as a close the poll reads, with words that name who closed. A failure is logged. */
   function finishClose(row: PullRequestRow, headSha: string, note: string): () => Promise<void> {
-    return async () => {
-      try {
-        if (deps.workProducts) await deps.workProducts.sendBackFromPullRequest(row.companyId, row.workProductId, note);
-        await write(row.id, { state: "closed", headSha, closedSeenAt: new Date() });
-        await dropClone(row.companyId, row.workProductId);
-      } catch (err) {
-        await write(row.id, { lastPolledAt: null });
+    return () =>
+      settleClosed(row, headSha, note, null, new Date()).catch((err: unknown) => {
         log.warn("a close by the server did not move the work product", { companyId: row.companyId, workProductId: row.workProductId, kind: err instanceof Error ? err.constructor.name : "unknown" });
-      }
-    };
+      });
   }
 
   /** The stored pull request the act names. A held act names its pull request, and another one refuses it. */
@@ -646,8 +630,8 @@ export function createPullRequestService(deps: PullRequestServiceDeps) {
     const { row } = found;
     if (running.has(act.workProductId)) return { error: refusal(say.callAgain), after: nothingAfter };
     try {
-      const { live, call } = await livePullOf(row, "merge");
-      if (live.merged) return { error: null, after: finishMerge(row, live.headSha, say.mergedResolution) };
+      const { live, call, repository } = await livePullOf(row, "merge");
+      if (live.merged) return { error: null, after: finishMerge(row, live, repository, say.mergedResolution) };
       if (live.state === "closed") return { error: refusal(say.closedAlready), after: nothingAfter };
       const refused = await mergeRefusalOf(companyId, task, row, live);
       if (refused) return refused;
@@ -657,7 +641,7 @@ export function createPullRequestService(deps: PullRequestServiceDeps) {
       await github.mergePullRequest({ ...call, pullNumber: row.number, method: act.method, sha });
       liveReads.delete(act.workProductId);
       log.info("the server merged a pull request", { companyId, workProductId: act.workProductId, number: row.number });
-      return { error: null, after: finishMerge(row, sha, resolution) };
+      return { error: null, after: finishMerge(row, { headSha: sha, baseRef: live.baseRef }, repository, resolution) };
     } catch (err) {
       log.warn("a merge failed", { companyId, workProductId: act.workProductId, ...(err instanceof GithubApiError ? { status: err.status } : {}) });
       const answer = refusalFromGithub(err, "merge");
@@ -733,43 +717,86 @@ export function createPullRequestService(deps: PullRequestServiceDeps) {
   }
 
   /**
-   * Merged. A merge into the default branch publishes. The move comes first: a failed move leaves the row open, so the next poll
-   * tries again. A merge into another branch publishes nothing, and the sentence shows on the pull request card.
+   * Merged. A merge into the default branch publishes. A merge into another branch publishes nothing, and the sentence shows
+   * on the pull request card. The poll and the server's own merge both come here.
+   *
+   * The row is claimed first: one conditional update from the state this read started from to `merged`. Only the caller whose
+   * claim returns the row moves the work product, so a poll during the server's move does not move it twice. A failed move
+   * gives the row back, so the next poll tries again.
    */
-  async function onMerged(row: PullRequestRow, pull: GithubPullRequest, repository: RepositoryRow): Promise<void> {
-    if (pull.baseRef && pull.baseRef !== repository.defaultBranch) {
-      await db.transaction(async (tx) => {
-        await tx.update(pullRequests).set({ state: "merged", headSha: pull.headSha, lastFailure: say.otherBase, updatedAt: new Date() }).where(eq(pullRequests.id, row.id));
-        await tellWithin(tx, row, await engineerTaskOf(tx, row.companyId, row.workProductId), say.otherBase, `merged_elsewhere:${row.id}`);
-      });
+  async function settleMerged(row: PullRequestRow, pull: Pick<GithubPullRequest, "headSha" | "baseRef">, repository: RepositoryRow, resolution: string): Promise<void> {
+    const otherBase = Boolean(pull.baseRef && pull.baseRef !== repository.defaultBranch);
+    const claimed = await db.transaction(async (tx) => {
+      const [hit] = await tx
+        .update(pullRequests)
+        .set({ state: "merged", headSha: pull.headSha, ...(otherBase ? { lastFailure: say.otherBase } : {}), updatedAt: new Date() })
+        .where(and(eq(pullRequests.id, row.id), eq(pullRequests.state, row.state)))
+        .returning({ id: pullRequests.id });
+      if (!hit) return false;
+      if (otherBase) await tellWithin(tx, row, await engineerTaskOf(tx, row.companyId, row.workProductId), say.otherBase, `merged_elsewhere:${row.id}`);
+      return true;
+    });
+    if (!claimed) return;
+    if (otherBase) {
       log.warn("a pull request merged into another branch", { companyId: row.companyId, workProductId: row.workProductId, number: row.number });
       return;
     }
-    if (deps.workProducts) {
-      const [workProduct] = await db.select().from(workProducts).where(eq(workProducts.id, row.workProductId));
-      if (workProduct && !workProduct.sentOutAt && !workProduct.closedAt) await deps.workProducts.moveByServer(row.companyId, row.workProductId, { resolution: say.mergedResolution, fromAnyStage: true });
+    try {
+      if (deps.workProducts) {
+        const [workProduct] = await db.select().from(workProducts).where(eq(workProducts.id, row.workProductId));
+        if (workProduct && !workProduct.sentOutAt && !workProduct.closedAt) await deps.workProducts.moveByServer(row.companyId, row.workProductId, { resolution, fromAnyStage: true });
+      }
+    } catch (err) {
+      await giveBack(row, "merged");
+      throw err;
     }
-    await write(row.id, { state: "merged", headSha: pull.headSha });
     await dropClone(row.companyId, row.workProductId);
     log.info("a pull request was merged", { companyId: row.companyId, workProductId: row.workProductId, number: row.number });
   }
 
-  /** Closed with no merge. The same order as a merge. A failed read of the comments costs only the person's last words. */
-  async function onClosedAsIs(row: PullRequestRow, headSha: string, endpoint: EndpointFilter, repository: RepositoryRow, call: ReturnType<typeof callOf>, now: Date): Promise<void> {
-    const pullNumber = row.number!;
-    const words = await readComments(call, pullNumber)
-      .then((all) => lastPersonWords(endpoint, repository.installationId, all))
-      .catch(() => null);
-    const moved = deps.workProducts ? await deps.workProducts.sendBackFromPullRequest(row.companyId, row.workProductId, say.closedNote) : null;
+  /** A move failed after a claim. The row goes back to the state it had, so the next poll reads it again. */
+  async function giveBack(row: PullRequestRow, claimedAs: "merged" | "closed"): Promise<void> {
+    await db
+      .update(pullRequests)
+      .set({ state: row.state, headSha: row.headSha, lastFailure: row.lastFailure, closedSeenAt: row.closedSeenAt, lastPolledAt: null, updatedAt: new Date() })
+      .where(and(eq(pullRequests.id, row.id), eq(pullRequests.state, claimedAs)));
+  }
+
+  async function onMerged(row: PullRequestRow, pull: GithubPullRequest, repository: RepositoryRow): Promise<void> {
+    return settleMerged(row, pull, repository, say.mergedResolution);
+  }
+
+  /** Closed with no merge. The same claim as a merge. The work product goes back, and the person's last words go with it. */
+  async function settleClosed(row: PullRequestRow, headSha: string, note: string, words: { body: string; userId: string } | null, now: Date): Promise<void> {
+    const [hit] = await db
+      .update(pullRequests)
+      .set({ state: "closed", headSha, closedSeenAt: now, updatedAt: new Date() })
+      .where(and(eq(pullRequests.id, row.id), eq(pullRequests.state, row.state)))
+      .returning({ id: pullRequests.id });
+    if (!hit) return;
+    let moved: Awaited<ReturnType<NonNullable<typeof deps.workProducts>["sendBackFromPullRequest"]>> = null;
+    try {
+      moved = deps.workProducts ? await deps.workProducts.sendBackFromPullRequest(row.companyId, row.workProductId, note) : null;
+    } catch (err) {
+      await giveBack(row, "closed");
+      throw err;
+    }
     const taskId = moved?.openedTask?.id;
     if (taskId && words && deps.comments) {
       const task = moved?.openedTask;
       const reader = task?.assignee?.kind === "agent" ? task.assignee.id : null;
       if (reader) await db.transaction((tx) => deps.comments!.addCommentInTx(tx, row.companyId, taskId, { body: words.body }, { kind: "user", id: words.userId }, { sourceTrust: externalTo(reader) }));
     }
-    await write(row.id, { state: "closed", headSha, closedSeenAt: now });
     await dropClone(row.companyId, row.workProductId);
     log.info("a pull request was closed with no merge", { companyId: row.companyId, workProductId: row.workProductId, number: row.number });
+  }
+
+  /** The poll read a close. A failed read of the comments costs only the person's last words. */
+  async function onClosedAsIs(row: PullRequestRow, headSha: string, endpoint: EndpointFilter, repository: RepositoryRow, call: ReturnType<typeof callOf>, now: Date): Promise<void> {
+    const words = await readComments(call, row.number!)
+      .then((all) => lastPersonWords(endpoint, repository.installationId, all))
+      .catch(() => null);
+    return settleClosed(row, headSha, say.closedNote, words, now);
   }
 
   /**

@@ -108,8 +108,11 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
   const payload = parsed.success ? parsed.data : null;
   const busy = accept.isPending || change.isPending || decline.isPending;
   const sendsOut = payload?.effect?.kind === "send_out";
-  // The server runs a held tool call or a hire as it was sealed. Nobody can change it, so the person declines it.
-  const sealed = payload?.effect?.kind === "run_tool_call" || payload?.effect?.kind === "hire_agent";
+  // The server runs a held tool call, a hire, a merge or a close as it was sealed. Nobody can change it, so the person declines it.
+  const effect = payload?.effect;
+  const sealed = effect?.kind === "run_tool_call" || effect?.kind === "hire_agent" || effect?.kind === "merge_pull_request" || effect?.kind === "close_pull_request";
+  // A held merge or close names a commit. The yes names the same one, so a newer commit the person did not see is refused.
+  const shownHead = (effect?.kind === "merge_pull_request" || effect?.kind === "close_pull_request") && effect.headSha ? { shownHead: effect.headSha } : null;
   const gate = usePreviewGate(companyId, payload, { unreadable: !parsed.success });
   const errorMessage = useApiErrorMessage();
   // A held tool call or a held hire reads from its payload: who asks, why, why it waits, and what each answer does.
@@ -153,7 +156,7 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
                 {t("askForAChange")}
               </Button>
             )}
-            <Button size="sm" disabled={busy || gate.block !== null} onClick={() => accept.mutate({ interactionId: interaction.id, body: gate.accept })}>
+            <Button size="sm" disabled={busy || gate.block !== null} onClick={() => accept.mutate({ interactionId: interaction.id, body: shownHead ?? gate.accept })}>
               {payload?.effect?.kind === "accept_plan" ? t("acceptThePlan") : t("approve")}
             </Button>
           </>

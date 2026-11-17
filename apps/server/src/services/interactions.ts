@@ -164,6 +164,11 @@ export function answerInWords(row: Pick<repo.InteractionRow, "kind" | "title" | 
 }
 
 /** The word for a decision on an `approve` request, in a memory. */
+/** Part C3: what a decision reads while a person's yes to a merge or a close is being carried out. */
+const ACTING_NOW = "A person's yes to this request is being carried out on GitHub now. Read the request again in a minute.";
+const HEAD_CHANGED = "The pull request has a newer commit than the one you saw. Open the request again, then approve.";
+const { actingNow, withoutActing } = repo;
+
 const VERDICT_WORDS = { approved: "approved", rejected: "refused", revision_requested: "sent back for a change" } as const;
 
 export function createInteractionService(deps: InteractionServiceDeps) {
@@ -380,7 +385,8 @@ export function createInteractionService(deps: InteractionServiceDeps) {
   /** Writes the words of a request that still waits, on the caller's transaction. Its wait does not start again. */
   async function refreshApprovalWithin(tx: Executor, companyId: string, id: string, payload: ApprovePayload): Promise<void> {
     const row = await repo.lockInteraction(tx, companyId, id);
-    if (row?.status === "pending") await repo.updateInteraction(tx, id, { title: payload.title, payload: payload as unknown as Record<string, unknown> }, "pending");
+    // A request whose yes is being carried out keeps what the person approved.
+    if (row?.status === "pending" && !actingNow(row.payload)) await repo.updateInteraction(tx, id, { title: payload.title, payload: payload as unknown as Record<string, unknown> }, "pending");
   }
 
   async function requestOnNewTaskWithin(tx: Executor, companyId: string, task: { title: string; description: string; businessFunctionId: string | null }, input: ApproveRequestInput, requestedBy: Actor): Promise<TaskInteraction> {
@@ -443,7 +449,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
    *
    * A held tool call goes to the tool layer whole, which checks the signature and makes the call.
    */
-  async function decideApprove(companyId: string, id: string, next: ApprovalDecision, note: string, by: Actor, options: { onlyIfPending?: boolean; rememberForThisTool?: boolean; allowTool?: boolean; shownCommit?: string | undefined } = {}): Promise<TaskInteraction | null> {
+  async function decideApprove(companyId: string, id: string, next: ApprovalDecision, note: string, by: Actor, options: { onlyIfPending?: boolean; rememberForThisTool?: boolean; allowTool?: boolean; shownCommit?: string | undefined; shownHead?: string | undefined } = {}): Promise<TaskInteraction | null> {
     const found = await repo.findInteraction(db, companyId, id);
     if (!found) throw new NotFoundError("Interaction not found", { interactionId: id });
     if (found.kind !== "approve") throw new ConflictError("Only a request to approve takes this answer.", { code: "not_an_approve_request" });
@@ -472,10 +478,26 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     }
     // A held merge or close acts on GitHub first, with no lock held. The decision below records where it got to.
     let acted: Awaited<ReturnType<NonNullable<InteractionServiceDeps["pullActs"]>["actHeld"]>> | null = null;
+    // True when this call claimed the request for its act. Every other decision waits until the act is recorded.
+    let claimed = false;
     if (next === "approved" && (held?.kind === "merge_pull_request" || held?.kind === "close_pull_request")) {
-      if (found.status !== "pending") throw new ConflictError(`This was already ${found.status}`, { status: found.status });
-      if (!deps.pullActs) throw new ConflictError("A merge or a close cannot be approved on this server.", { code: "no_pull_requests" });
-      acted = await deps.pullActs.actHeld(companyId, held);
+      const pullActs = deps.pullActs;
+      if (!pullActs) throw new ConflictError("A merge or a close cannot be approved on this server.", { code: "no_pull_requests" });
+      // The claim: under the lock, a pending request takes the acting mark. A second yes, a refusal or a withdraw then gets 409.
+      const act = await db.transaction(async (tx) => {
+        const row = await repo.lockInteraction(tx, companyId, id);
+        if (!row) throw new NotFoundError("Interaction not found", { interactionId: id });
+        if (row.status !== "pending") throw new ConflictError(`This was already ${row.status}`, { status: row.status });
+        if (actingNow(row.payload)) throw new ConflictError(ACTING_NOW, { code: "acting", interactionId: id });
+        const effect = (row.payload as unknown as ApprovePayload).effect;
+        if (effect?.kind !== "merge_pull_request" && effect?.kind !== "close_pull_request") throw new ConflictError("This request changed. Open it again.", { code: "request_changed", interactionId: id });
+        // The person approves the commit the card showed. The agent can write a newer one on the request while the card is open.
+        if (effect.headSha !== undefined && options.shownHead !== effect.headSha) throw new ConflictError(HEAD_CHANGED, { code: "head_changed", interactionId: id });
+        await repo.updateInteraction(tx, id, { payload: { ...row.payload, actingSince: new Date().toISOString() } }, "pending");
+        return effect;
+      });
+      claimed = true;
+      acted = await pullActs.actHeld(companyId, act);
     }
     let after: { row: repo.InteractionRow; round: number; sentOut: boolean; skillWritten: boolean } | null = null;
     const decided = await db.transaction(async (tx) => {
@@ -483,6 +505,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       if (!row) throw new NotFoundError("Interaction not found", { interactionId: id });
       if (options.onlyIfPending && row.status !== "pending") return null;
       if (row.status !== "pending" && row.status !== "change_requested") throw new ConflictError(`This was already ${row.status}`, { status: row.status });
+      if (!claimed && actingNow(row.payload)) throw new ConflictError(ACTING_NOW, { code: "acting", interactionId: id });
       const payload = row.payload as unknown as ApprovePayload;
       // A person approves the page the request names. The page can change while the request waits, and a throw here changes nothing.
       if (next === "approved" && payload.effect?.kind === "send_out") {
@@ -506,6 +529,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       // A change asked waits on the agent. The wake below carries the note, so nothing is owed a delivery.
       const delivery = next !== "revision_requested" && row.requestedByAgentId ? await deliver(tx, row, by) : "not_applicable";
       const updated = (await repo.updateInteraction(tx, id, {
+        ...(claimed ? { payload: withoutActing(row.payload) } : {}),
         status,
         result,
         resolvedByKind: by.kind,
@@ -574,6 +598,8 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       const done = acted;
       acted = null;
       if (done) await done.after().catch(() => undefined);
+      // The act is over, so the request takes decisions again.
+      if (claimed) await repo.clearActingMark(db, id).catch(() => undefined);
       throw err;
     });
     if (decided) deps.log.info("an approve request was decided", { companyId, interactionId: id, next });
@@ -719,7 +745,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       return resolve(companyId, id, "rejected", { reason: input.reason }, by);
     },
     async accept(companyId: string, id: string, input: InteractionAccept, by: Actor): Promise<TaskInteraction> {
-      if ((await repo.findInteraction(db, companyId, id))?.kind === "approve") return (await decideApprove(companyId, id, "approved", input.note ?? "", by, { rememberForThisTool: input.rememberForThisTool === true, allowTool: input.allowTool === true, shownCommit: input.previewCommit }))!;
+      if ((await repo.findInteraction(db, companyId, id))?.kind === "approve") return (await decideApprove(companyId, id, "approved", input.note ?? "", by, { rememberForThisTool: input.rememberForThisTool === true, allowTool: input.allowTool === true, shownCommit: input.previewCommit, shownHead: input.shownHead }))!;
       return resolve(
         companyId,
         id,
@@ -738,6 +764,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     async withdraw(companyId: string, id: string, agentId: string): Promise<TaskInteraction> {
       return db.transaction(async (tx) => {
         const row = await load(tx, companyId, id);
+        if (actingNow(row.payload)) throw new ConflictError(ACTING_NOW, { code: "acting", interactionId: id });
         if (row.requestedByAgentId !== agentId) {
           const asker = row.requestedByAgentId ? await findAgent(tx, companyId, row.requestedByAgentId) : null;
           throw new ForbiddenError(sentences.notTheAsker(asker?.name ?? "the agent that asked"), { code: "not_the_asker" });

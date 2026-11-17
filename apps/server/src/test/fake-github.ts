@@ -65,6 +65,8 @@ export function createFakeGithub() {
   let mergeFailure: { status: number; message: string } | null = null;
   /** Each merge the server asked for. */
   const merges: Array<{ pullNumber: number; method: string; sha: string | undefined }> = [];
+  /** A merge waits for this promise. A test holds it to keep a merge in flight. */
+  let mergeGate: Promise<void> | null = null;
   /** A create waits for this promise. A test holds it to make a slow call. */
   let createGate: Promise<void> | null = null;
   let nextPull = 1;
@@ -126,6 +128,7 @@ export function createFakeGithub() {
     },
     async mergePullRequest({ pullNumber, method, sha }) {
       merges.push({ pullNumber, method, sha });
+      if (mergeGate) await mergeGate;
       if (mergeFailure) throw new GithubApiError(mergeFailure.status, `http_${mergeFailure.status}`, null, mergeFailure.message);
       const pull = stored(pullNumber);
       if (pull.merged || pull.state === "closed") throw new GithubApiError(405, "http_405", null, "Pull Request is not mergeable");
@@ -198,6 +201,17 @@ export function createFakeGithub() {
     deploymentReads,
     markedReady,
     merges,
+    /** Hold every merge until the returned function runs. */
+    holdMerges(): () => void {
+      let release = (): void => {};
+      mergeGate = new Promise((resolve) => {
+        release = () => {
+          mergeGate = null;
+          resolve();
+        };
+      });
+      return release;
+    },
     /** Make each merge fail with a status and GitHub's message. Null lets merges through. */
     failMerges(next: { status: number; message: string } | null) {
       mergeFailure = next;
@@ -268,6 +282,7 @@ export function createFakeGithub() {
       protectedRepositories.clear();
       merges.length = 0;
       mergeFailure = null;
+      mergeGate = null;
       replies.length = 0;
       conversions.length = 0;
       pulls.length = 0;
