@@ -692,7 +692,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     ...(deps.skillCatalog ? { catalog: deps.skillCatalog } : {}),
   });
   // Part C5: the acts a lead asks for. Each waits for a person while a rule of its act holds it.
-  const heldActs = createHeldActService({ db: deps.db, log: deps.log, tasks, requests: interactions, codeDelivery });
+  const heldActs = createHeldActService({ db: deps.db, log: deps.log, tasks, requests: interactions, codeDelivery, agents });
   const approvalEffects = createApprovalEffects({ log: deps.log, ruleHolds, tasks, agents, plans, skills: skillsService, heldActs });
   requestEffectsRef.settleRequestWithin = approvalEffects.settleRequestWithin;
   engineerSkillRef.installForAgentsWithin = skillsService.installForAgentsWithin;

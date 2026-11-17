@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { HeldActResult, RepositoryChoose, TaskCancelByAgent, TestingChange } from "@hindsight-os/shared";
+import { AgentRetireByAgent, HeldActResult, RepositoryChoose, TaskCancelByAgent, TestingChange } from "@hindsight-os/shared";
 import { requireAgentPrincipal, requireRun, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { HeldActService } from "../services/held-acts";
@@ -64,6 +64,21 @@ const r = {
       409: errorResponse("The App cannot change code, the lead's harness cannot, the stages have no one end, or another repository holds this delivery"),
     },
   }),
+  retire: createRoute({
+    method: "post",
+    path: "/api/v1/agents/me/agents/{id}/retire",
+    tags: ["Agent (tasks)"],
+    summary: "retire_agent: the lead retires an agent of its function. A rule with the act retire_agent holds the retirement for a person",
+    request: { params: z.object({ id: z.uuid() }), ...body(AgentRetireByAgent) },
+    responses: {
+      200: json("The agent is retired, or it was retired already", HeldActResult),
+      202: json("A rule holds the retirement. The request waits for a person", HeldActResult),
+      400: errorResponse("No reason"),
+      401: errorResponse("No agent key or no run"),
+      403: errorResponse("Not the lead of the agent's function, or the agent itself"),
+      404: errorResponse("Agent not found"),
+    },
+  }),
 };
 
 export function heldActRoutes(deps: HeldActRouteDeps) {
@@ -83,6 +98,11 @@ export function heldActRoutes(deps: HeldActRouteDeps) {
   app.openapi(r.repository, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));
     const result = await deps.heldActs.chooseRepository({ companyId: p.companyId, agentId: p.agentId, runId: p.runId }, c.req.valid("json"));
+    return result.held ? c.json(result, 202) : c.json(result, 200);
+  });
+  app.openapi(r.retire, async (c) => {
+    const p = requireRun(await requireAgentPrincipal(deps.principal, c));
+    const result = await deps.heldActs.retireAgent({ companyId: p.companyId, agentId: p.agentId, runId: p.runId }, c.req.valid("param").id, c.req.valid("json"));
     return result.held ? c.json(result, 202) : c.json(result, 200);
   });
   return app;

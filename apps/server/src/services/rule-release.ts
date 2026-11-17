@@ -2,7 +2,8 @@ import type { Executor } from "@hindsight-os/db";
 import type { ApprovePayload } from "@hindsight-os/shared";
 import type { InteractionRow } from "../repos/interactions";
 import { findTask } from "../repos/tasks";
-import { actHold, cancelHold } from "./held-acts";
+import { actHold, cancelHold, retireHold } from "./held-acts";
+import { findAgent } from "../repos/agents";
 import { planHold } from "./plans";
 import { holdsHire, pullActHold, taskHold } from "./rule-holds";
 import { skillChangeRule } from "./skills";
@@ -70,6 +71,11 @@ export function createHoldNow(deps: { heldCalls: { current: HeldCallCheck | null
       case "change_testing":
       case "choose_repository":
         return ruleNow(await actHold(tx, companyId, effect.businessFunctionId, effect.kind));
+      case "retire_agent": {
+        const target = await findAgent(tx, companyId, effect.retireAgentId);
+        if (!target) return { kind: "unknown" };
+        return ruleNow(await retireHold(tx, companyId, target));
+      }
       case "run_tool_call":
         return deps.heldCalls.current ? deps.heldCalls.current.holdNowWithin(tx, companyId, effect.toolActionRequestId) : { kind: "unknown" };
       default:

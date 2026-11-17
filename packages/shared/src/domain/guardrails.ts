@@ -82,4 +82,5 @@ export const STANDARD_GUARDRAILS: readonly StandardGuardrail[] = [
   { key: "cancel-task", text: "Ask me before an agent cancels a task it did not create.", act: "cancel_task" },
   { key: "change-testing", text: "Ask me before the lead turns testing on or off.", act: "change_testing" },
   { key: "choose-repository", text: "Ask me before the lead picks or changes the repository.", act: "choose_repository" },
+  { key: "retire-agent", text: "Ask me before an agent retires another agent.", act: "retire_agent" },
 ] as const;

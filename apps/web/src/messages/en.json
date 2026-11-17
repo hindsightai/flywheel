@@ -2647,6 +2647,10 @@
         "done": "{agent} picked the repository, or asked you to approve the pick",
         "tried": "{agent} tried to pick the repository"
       },
+      "retireAgent": {
+        "done": "{agent} retired an agent, or asked you to approve the retirement",
+        "tried": "{agent} tried to retire an agent"
+      },
       "hireAgent": {
         "done": "{agent} asked to hire an agent",
         "tried": "{agent} tried to ask to hire an agent"

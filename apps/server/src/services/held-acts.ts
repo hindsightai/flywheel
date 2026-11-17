@@ -1,13 +1,16 @@
 import { and, eq } from "drizzle-orm";
-import { businessFunctions, type Database, type Executor } from "@hindsight-os/db";
-import type { ActKind, Actor, ApprovePayload, HeldActResult, RepositoryChoose, RequestEffect, TaskCancelByAgent, TaskInteraction, TestingChange } from "@hindsight-os/shared";
+import { businessFunctions, teams, type Database, type Executor } from "@hindsight-os/db";
+import type { ActKind, Actor, AgentRetireByAgent, ApprovePayload, HeldActResult, RepositoryChoose, RequestEffect, TaskCancelByAgent, TaskInteraction, TestingChange } from "@hindsight-os/shared";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
+import { findAgent, type AgentRow } from "../repos/agents";
 import { findFunction } from "../repos/business-functions";
+import { lockCompany } from "../repos/companies";
 import type { Logger } from "../log";
-import { functionOfTask, leadOfFunction } from "../repos/function-of-task";
+import { functionOfAgent, functionOfTask, leadOfFunction } from "../repos/function-of-task";
 import { findInteraction, findOpenApproveForEffect, personOwesOnTask, toTaskInteraction, type InteractionRow } from "../repos/interactions";
 import { listHoldingRules, type RuleRow } from "../repos/rules";
 import { findTask, type TaskRow } from "../repos/tasks";
+import type { AgentService } from "./agents";
 import type { CodeDeliveryService } from "./code-delivery";
 import type { InteractionService } from "./interactions";
 import { RULE_SAYS, strictestOf } from "./rule-holds";
@@ -15,7 +18,7 @@ import type { TaskService } from "./tasks";
 import { requireLeadWhenAgent } from "./team-lead";
 
 /** Part C5: the acts this service holds. Each one is an effect of an `approve` request. */
-export type HeldActEffect = Extract<RequestEffect, { kind: "cancel_task" | "change_testing" | "choose_repository" }>;
+export type HeldActEffect = Extract<RequestEffect, { kind: "cancel_task" | "change_testing" | "choose_repository" | "retire_agent" }>;
 
 /** The agent that asks, on its run. */
 export interface ActingAgent {
@@ -66,6 +69,28 @@ async function setTestingWithin(tx: Executor, companyId: string, businessFunctio
   await tx.update(businessFunctions).set({ hasArms: tests, testsAsked: null, updatedAt: new Date() }).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, businessFunctionId)));
 }
 
+export const ONLY_THE_LEAD_RETIRES = "Only the lead of the agent's function retires it. Ask the lead.";
+const NOT_YOURSELF = "An agent does not retire itself. Ask the lead of your function.";
+
+/**
+ * Part C5: the functions whose rules hold a retirement of this agent, and its lead. The function is the one the agent
+ * leads or works for. An agent with no function is read through its team: every function of the team, and the team's lead.
+ */
+async function retireScopeOf(db: Executor, companyId: string, target: Pick<AgentRow, "id" | "businessFunctionId" | "teamId">): Promise<{ functionIds: string[]; leadId: string | null }> {
+  const functionId = await functionOfAgent(db, companyId, target);
+  if (functionId) return { functionIds: [functionId], leadId: await leadOfFunction(db, companyId, functionId) };
+  if (!target.teamId) return { functionIds: [], leadId: null };
+  const [team] = await db.select({ leadAgentId: teams.leadAgentId }).from(teams).where(and(eq(teams.companyId, companyId), eq(teams.id, target.teamId))).limit(1);
+  const rows = await db.select({ id: businessFunctions.id }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, target.teamId)));
+  return { functionIds: rows.map((row) => row.id), leadId: team?.leadAgentId ?? null };
+}
+
+/** Part C5: the rule that holds a retirement of this agent now, or null. */
+export async function retireHold(db: Executor, companyId: string, target: Pick<AgentRow, "id" | "businessFunctionId" | "teamId">): Promise<RuleRow | null> {
+  const { functionIds } = await retireScopeOf(db, companyId, target);
+  return actHold(db, companyId, functionIds, "retire_agent");
+}
+
 export interface HeldActServiceDeps {
   db: Database;
   log: Logger;
@@ -73,6 +98,8 @@ export interface HeldActServiceDeps {
   requests: Pick<InteractionService, "requestOnNewTaskWithin" | "refreshApprovalWithin">;
   /** Part C5: the pick of a repository goes through the person's path. */
   codeDelivery: Pick<CodeDeliveryService, "reachForAgent" | "deliverWithin">;
+  /** Part C5: a retirement goes through the person's path. */
+  agents: Pick<AgentService, "retireWithin">;
 }
 
 /**
@@ -95,6 +122,12 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       return toTaskInteraction((await findInteraction(tx, companyId, open.id))!);
     }
     return deps.requests.requestOnNewTaskWithin(tx, companyId, { title: payload.title, description: payload.detail ?? "", businessFunctionId: input.businessFunctionId }, payload, { kind: "agent", id: agentId });
+  }
+
+  /** The person's retire path, on the caller's transaction: the organization lock, then the retirement. */
+  async function retireWithin(tx: Executor, companyId: string, agentId: string): Promise<void> {
+    if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
+    await deps.agents.retireWithin(tx, companyId, agentId);
   }
 
   return {
@@ -217,6 +250,49 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       return { held: true, request: outcome.made, message: heldSentence("The pick of the repository", outcome.rule) };
     },
 
+    /**
+     * retire_agent. The lead retires an agent of its function through the person's path. An active `retire_agent`
+     * rule holds the retirement for a person.
+     */
+    async retireAgent(agent: ActingAgent, targetId: string, input: AgentRetireByAgent): Promise<HeldActResult> {
+      const { companyId, agentId } = agent;
+      const reason = input.reason.trim();
+      if (targetId === agentId) throw new ForbiddenError(NOT_YOURSELF, { code: "forbidden" });
+      const target = await findAgent(db, companyId, targetId);
+      if (!target) throw new NotFoundError("Agent not found", { agentId: targetId });
+      if (target.status === "retired") return { held: false, request: null, message: `${target.name} is retired already. Nothing changed.` };
+      const scope = await retireScopeOf(db, companyId, target);
+      if (scope.leadId !== agentId) throw new ForbiddenError(ONLY_THE_LEAD_RETIRES, { code: "forbidden", agentId: targetId });
+      const outcome = await db.transaction(async (tx) => {
+        const open = await findOpenApproveForEffect(tx, companyId, "retire_agent", "retireAgentId", targetId);
+        const rule = await actHold(tx, companyId, scope.functionIds, "retire_agent");
+        if (!rule) {
+          await retireWithin(tx, companyId, targetId);
+          return { kind: "done" as const };
+        }
+        const made = await openWithin(
+          tx,
+          companyId,
+          agentId,
+          {
+            title: `Retire ${target.name}`,
+            detail: `The lead asks to retire ${target.name}, ${target.title}. A retired agent takes no more work and gives up its key. The reason: ${reason}`,
+            businessFunctionId: scope.functionIds.length === 1 ? scope.functionIds[0]! : null,
+            effect: { kind: "retire_agent", retireAgentId: targetId, agentId, reason },
+            rule,
+          },
+          open,
+        );
+        return { kind: "held" as const, made, rule };
+      });
+      if (outcome.kind === "done") {
+        log.info("the lead retired an agent", { companyId, agentId, retiredAgentId: targetId, reason });
+        return { held: false, request: null, message: `${target.name} is retired now. No rule holds the retirement.` };
+      }
+      log.info("a rule held a retirement", { companyId, agentId, retiredAgentId: targetId, ruleId: outcome.rule.id, requestId: outcome.made.id });
+      return { held: true, request: outcome.made, message: heldSentence("The retirement", outcome.rule) };
+    },
+
     /** The yes to a held act, on the deciding transaction. A throw becomes the request's error. */
     async applyHeldWithin(tx: Executor, companyId: string, effect: HeldActEffect, by: Actor): Promise<void> {
       switch (effect.kind) {
@@ -226,6 +302,9 @@ export function createHeldActService(deps: HeldActServiceDeps) {
         case "change_testing":
           if (!(await findFunction(tx, companyId, effect.businessFunctionId))) throw new Error("That business function no longer exists, so testing did not change.");
           await setTestingWithin(tx, companyId, effect.businessFunctionId, effect.tests);
+          return;
+        case "retire_agent":
+          await retireWithin(tx, companyId, effect.retireAgentId);
           return;
         case "choose_repository": {
           const { kind: _kind, businessFunctionId, agentId: _agentId, reason: _reason, ...reached } = effect;

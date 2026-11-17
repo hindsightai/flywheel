@@ -35,7 +35,7 @@ describe("tool catalog", () => {
   it("lists the P2 tool set with unique names, each with a declared claim set and a side-effect class", () => {
     expect(CATALOG.map((t) => t.name)).toEqual([
       "me", "inbox", "list_agents", "get_agent", "list_tasks", "get_task", "get_task_context", "list_comments", "list_documents", "get_document", "list_document_revisions", "list_projects", "get_project",
-      "create_task", "update_task", "cancel_task", "create_work_product", "move_work_product", "list_work_products", "get_work_product", "update_work_product", "read_deliverable", "write_deliverable", "checkout_task", "release_task", "add_comment", "report_progress", "upsert_document", "hand_over", "suggest_tasks", "request_review", "block_task", "set_dependencies", "schedule_wake", "reassign_task", "hire_agent", "ask_user_questions", "request_approval",
+      "create_task", "update_task", "cancel_task", "create_work_product", "move_work_product", "list_work_products", "get_work_product", "update_work_product", "read_deliverable", "write_deliverable", "checkout_task", "release_task", "add_comment", "report_progress", "upsert_document", "hand_over", "suggest_tasks", "request_review", "block_task", "set_dependencies", "schedule_wake", "reassign_task", "hire_agent", "retire_agent", "ask_user_questions", "request_approval",
       "request_credential", "request_access", "list_connections",
       "company_status", "task_history", "run_transcript", "plan_tree", "supervisor_log",
       "wake_agent", "pause_agent", "resume_agent", "clear_agent_error", "cancel_run", "retry_run", "force_release", "raise_budget", "raise_agent_budget", "record_finding",
@@ -230,6 +230,20 @@ describe("tool catalog", () => {
     const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof choose.call>[2];
     await choose.call({ businessFunctionId: "f1", owner: "acme", name: "site", reason: "The pages live here." }, api, env);
     expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/repository", body: { businessFunctionId: "f1", owner: "acme", name: "site", reason: "The pages live here." } }]);
+  });
+
+  it("retire_agent reaches the agent route with the reason, and says the rules decide", async () => {
+    const calls: Array<{ method: string; path: string; body?: unknown }> = [];
+    const retire = CATALOG.find((t) => t.name === "retire_agent")!;
+    const api = (async (method: string, path: string, body?: unknown) => {
+      calls.push({ method, path, body });
+      return {};
+    }) as Parameters<typeof retire.call>[1];
+    expect(retire.sideEffect).toBe("write");
+    expect(retire.description).toContain("The rules decide whether a person approves first.");
+    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof retire.call>[2];
+    await retire.call({ agentId: "a2", reason: "The plan no longer needs a writer." }, api, env);
+    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/agents/a2/retire", body: { reason: "The plan no longer needs a writer." } }]);
   });
 
   it("close_pull_request reaches the agent route, and needs code access", async () => {

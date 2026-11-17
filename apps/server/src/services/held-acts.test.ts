@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { businessFunctions, taskInteractions, tasks } from "@hindsight-os/db";
+import { agents, businessFunctions, taskInteractions, tasks } from "@hindsight-os/db";
 import { STANDARD_GUARDRAILS, type ActKind } from "@hindsight-os/shared";
 import { asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -159,5 +159,53 @@ describe("change_testing", () => {
     const res = await change(writer, true);
     expect(res.status).toBe(403);
     expect(await fnRow()).toMatchObject({ hasArms: false });
+  });
+});
+
+describe("retire_agent", () => {
+  const retire = async (agent: { id: string; apiKey: { token: string } }, targetId: string, reason = "The plan no longer needs a writer.") =>
+    ctx.request("POST", `/api/v1/agents/me/agents/${targetId}/retire`, { reason }, await on(agent));
+  const agentRow = async (id: string) => (await ctx.db.select().from(agents).where(eq(agents.id, id)))[0]!;
+  const ofFunction = async (id: string) => ctx.db.update(agents).set({ businessFunctionId: functionId, teamId }).where(eq(agents.id, id));
+
+  it("the lead retires an agent of its function at once when no rule holds the retirement", async () => {
+    await ofFunction(writer.id);
+    const res = await retire(lead, writer.id);
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await res.json()).toMatchObject({ held: false, request: null });
+    expect(await agentRow(writer.id)).toMatchObject({ status: "retired" });
+  });
+
+  it("under the guardrail the retirement waits for a person, quotes the rule, and a yes retires the agent", async () => {
+    await ofFunction(writer.id);
+    const rule = await guardrail("retire_agent");
+    const res = await retire(lead, writer.id);
+    expect(res.status, await res.clone().text()).toBe(202);
+    expect(((await res.json()) as { message: string }).message).toContain(`The rule says: ${rule.text}`);
+    expect(await agentRow(writer.id)).toMatchObject({ status: "active" });
+    const [request] = await requestsFor("retire_agent");
+    expect(request).toMatchObject({ status: "pending", payload: { ruleId: rule.id, effect: { kind: "retire_agent", retireAgentId: writer.id, agentId: lead.id } } });
+    expect((await retire(lead, writer.id)).status).toBe(202);
+    expect(await requestsFor("retire_agent")).toHaveLength(1);
+    expect((await ctx.request("POST", `${base()}/interactions/${request!.id}/accept`, {})).status).toBe(200);
+    expect(await agentRow(writer.id)).toMatchObject({ status: "retired" });
+  });
+
+  it("a removed guardrail releases the retirement it held", async () => {
+    await ofFunction(writer.id);
+    const rule = await guardrail("retire_agent");
+    expect((await retire(lead, writer.id)).status).toBe(202);
+    await ctx.services.rules.drop(companyId, rule.id, person());
+    expect(await agentRow(writer.id)).toMatchObject({ status: "retired" });
+  });
+
+  it("refuses an agent that is not the lead", async () => {
+    await ofFunction(lead.id);
+    const other = (await hireAgent(ctx, companyId, { name: "Researcher", title: "Researcher", harness: { kind: "fake", config: {} } })) as { id: string; apiKey: { token: string } };
+    await ofFunction(other.id);
+    const res = await retire(writer, other.id);
+    expect(res.status).toBe(403);
+    expect((await res.json()).error.message).toBe("Only the lead of the agent's function retires it. Ask the lead.");
+    expect(await agentRow(other.id)).toMatchObject({ status: "active" });
   });
 });

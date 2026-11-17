@@ -31,3 +31,7 @@ export const RepositoryChoose = z
   .strict()
   .meta({ id: "RepositoryChoose" });
 export type RepositoryChoose = z.infer<typeof RepositoryChoose>;
+
+/** Part C5: retire_agent. The lead says why the agent's work is no longer needed. */
+export const AgentRetireByAgent = z.object({ reason: Reason }).strict().meta({ id: "AgentRetireByAgent" });
+export type AgentRetireByAgent = z.infer<typeof AgentRetireByAgent>;

@@ -128,6 +128,8 @@ export const RequestEffect = z
       agentId: Id,
       reason: z.string().min(1).max(2000),
     }),
+    /** Part C5: a rule with the act `retire_agent` held this retirement. `agentId` is the lead that asked. The yes retires `retireAgentId`. */
+    z.object({ kind: z.literal("retire_agent"), retireAgentId: Id, agentId: Id, reason: z.string().min(1).max(2000) }),
   ])
   .meta({ id: "RequestEffect" });
 export type RequestEffect = z.infer<typeof RequestEffect>;
