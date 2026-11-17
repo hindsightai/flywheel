@@ -47,6 +47,44 @@ describe("InteractionCard", () => {
     await waitFor(() => expect(calls.find((c) => c.url === verb("respond"))?.body).toEqual({ answers: [{ questionId: "name", optionIds: ["acme"] }, { questionId: "channels", optionIds: ["li"] }] }));
   });
 
+  /** PRD 4.1: setup asks for the north star. The card takes the statement, one measure, and an optional done value. */
+  it("sets the north star with a statement, a measure from the list and a done value", async () => {
+    const calls = open(
+      interaction({
+        kind: "questions",
+        title: "Set the north star",
+        payload: {
+          setup: true,
+          northStar: true,
+          questions: [{ id: "answer", prompt: "Write the outcome you want.", selectionMode: "single", required: true, allowOther: false, options: [{ id: "readers", label: "Readers", description: "Each person who read a page" }, { id: "sign-ups", label: "Sign-ups" }] }],
+        },
+      }),
+    );
+    expect(screen.getByText("Each person who read a page")).toBeInTheDocument();
+    const submit = screen.getByRole("button", { name: "Set the north star" });
+    expect(submit).toBeDisabled();
+    await userEvent.type(screen.getByLabelText("The outcome you want"), "More readers each week");
+    await userEvent.click(screen.getByRole("radio", { name: "Readers" }));
+    expect(submit).toBeEnabled();
+    await userEvent.type(screen.getByLabelText("Done value (optional)"), "5000");
+    await userEvent.click(submit);
+    await waitFor(() => expect(calls.find((c) => c.url === verb("respond"))?.body).toEqual({ answers: [], northStar: { statement: "More readers each week", measureKey: "readers", doneValue: 5000 } }));
+  });
+
+  it("sends no done value when the person leaves it empty", async () => {
+    const calls = open(
+      interaction({
+        kind: "questions",
+        title: "Set the north star",
+        payload: { setup: true, northStar: true, questions: [{ id: "answer", prompt: "Write the outcome you want.", selectionMode: "single", required: true, allowOther: false, options: [{ id: "readers", label: "Readers" }] }] },
+      }),
+    );
+    await userEvent.type(screen.getByLabelText("The outcome you want"), "More readers");
+    await userEvent.click(screen.getByRole("radio", { name: "Readers" }));
+    await userEvent.click(screen.getByRole("button", { name: "Set the north star" }));
+    await waitFor(() => expect(calls.find((c) => c.url === verb("respond"))?.body).toEqual({ answers: [], northStar: { statement: "More readers", measureKey: "readers", doneValue: null } }));
+  });
+
   /**
    * WORKPR-14: a block's question had no options. The card showed one radio, "Something else", and its title was
    * the prompt cut at 200 characters, so the same words showed twice and the person had to pick the only choice.

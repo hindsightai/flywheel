@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
-import { tasks } from "@hindsight-os/db";
+import { northStars, tasks } from "@hindsight-os/db";
+import { MeasureDefine } from "@hindsight-os/shared";
 import type { AccessRequestView, BusinessFunction, Task, TaskInteraction } from "@hindsight-os/shared";
 import { setupRequestOf } from "../services/setup";
 import { createBusinessFunction, createCompany, createTask, createTeam } from "../test/fixtures";
@@ -39,9 +40,9 @@ const base = () => `/api/v1/companies/${companyId}`;
 const json = async <T>(method: string, path: string, body?: unknown) => (await (await ctx.request(method, `${base()}${path}`, body)).json()) as T;
 
 /** A setup task and its request, written the way the install writes them. An optional one holds nothing. */
-async function setupTask(title: string, ask: Parameters<typeof setupRequestOf>[2], under: string | null = functionId, optional = false): Promise<{ task: Task; request: TaskInteraction }> {
+async function setupTask(title: string, ask: Parameters<typeof setupRequestOf>[2], under: string | null = functionId, optional = false, northStar = false): Promise<{ task: Task; request: TaskInteraction }> {
   const task = (await createTask(ctx, companyId, { title, ...(under ? { businessFunctionId: under } : {}) })) as Task;
-  const request = await ctx.services.interactions.raiseSetupWithin(ctx.db, companyId, task.id, setupRequestOf(title, "", ask), { optional });
+  const request = await ctx.services.interactions.raiseSetupWithin(ctx.db, companyId, task.id, setupRequestOf(title, "", ask, { northStar }), { optional });
   return { task, request };
 }
 
@@ -63,6 +64,50 @@ const taskRow = async (id: string) => (await ctx.db.select().from(tasks).where(e
 const respond = (id: string, answer: { optionIds?: string[]; otherText?: string }) => ctx.request("POST", `${base()}/interactions/${id}/respond`, { answers: [{ questionId: "answer", ...answer }] });
 const accept = (id: string, note?: string) => ctx.request("POST", `${base()}/interactions/${id}/accept`, note === undefined ? {} : { note });
 const reject = (id: string, reason = "") => ctx.request("POST", `${base()}/interactions/${id}/reject`, { reason });
+
+/** PRD 4.1 and AC 1: the setup ask for the north star. The options are the measures the entry names. */
+const northStarAsk = async () => {
+  for (const [key, name] of [["readers", "Readers"], ["sign-ups", "Sign-ups"]] as const) await ctx.services.facts.define(companyId, functionId, MeasureDefine.parse({ key, name, source: "agent", from: "An agent of the team" }));
+  return setupTask(
+    "Set the north star",
+    { verb: "decide", options: [{ key: "readers", label: "Readers", detail: "Each person who read a page" }, { key: "sign-ups", label: "Sign-ups", detail: "" }] },
+    functionId,
+    false,
+    true,
+  );
+};
+const answerNorthStar = (id: string, northStar: Record<string, unknown> | undefined) => ctx.request("POST", `${base()}/interactions/${id}/respond`, northStar ? { northStar } : { answers: [{ questionId: "answer", optionIds: ["readers"] }] });
+
+describe("answering the north star in setup", () => {
+  it("creates the active north star with the statement, the measure and the done value", async () => {
+    const { task, request } = await northStarAsk();
+    expect(request).toMatchObject({ kind: "questions", payload: { northStar: true } });
+    const res = await answerNorthStar(request.id, { statement: "More readers each week", measureKey: "readers", doneValue: 5000 });
+    expect(res.status, await res.clone().text()).toBe(200);
+    const rows = await ctx.db.select().from(northStars).where(eq(northStars.businessFunctionId, functionId));
+    expect(rows).toEqual([expect.objectContaining({ statement: "More readers each week", measureKey: "readers", doneValue: 5000, status: "active" })]);
+    expect(await taskRow(task.id)).toMatchObject({ status: "done", resolution: "The north star: More readers each week. The measure: Readers. The done value: 5000." });
+  });
+
+  it("takes no done value", async () => {
+    const { request } = await northStarAsk();
+    expect((await answerNorthStar(request.id, { statement: "More sign-ups", measureKey: "sign-ups" })).status).toBe(200);
+    const rows = await ctx.db.select().from(northStars).where(eq(northStars.businessFunctionId, functionId));
+    expect(rows).toEqual([expect.objectContaining({ measureKey: "sign-ups", doneValue: null })]);
+  });
+
+  it("refuses a measure the ask does not offer, and an answer with no north star", async () => {
+    const { task, request } = await northStarAsk();
+    const wrong = await answerNorthStar(request.id, { statement: "More views", measureKey: "views" });
+    expect(wrong.status).toBe(400);
+    expect((await wrong.json()).error.details.field).toBe("measureKey");
+    const none = await answerNorthStar(request.id, undefined);
+    expect(none.status).toBe(400);
+    expect((await none.json()).error.details.field).toBe("northStar");
+    expect((await taskRow(task.id)).status).not.toBe("done");
+    expect(await ctx.db.select().from(northStars).where(eq(northStars.businessFunctionId, functionId))).toEqual([]);
+  });
+});
 
 describe("answering a setup task", () => {
   it("takes the option a question offers and closes the task with that option and the person's words", async () => {

@@ -908,6 +908,8 @@ describe("OpenAPI document", () => {
       "NorthStarChange",
       "NorthStarRead",
       "NorthStarValues",
+      "NorthStarAnswer",
+      "SolutionNorthStar",
       "RepositoryChoose",
       "AgentRetireByAgent",
       "TeamCreateByAgent",

@@ -740,6 +740,20 @@ export const SolutionStartingWork = z
 export type SolutionStartingWork = z.infer<typeof SolutionStartingWork>;
 
 /**
+ * PRD 4.1: the measures an entry can propose for the north star. Each key names a REPORTS line, so the install
+ * declares it. The definition says what counts, in words the person reads when setup asks for the north star.
+ */
+export const SolutionNorthStar = z
+  .object({
+    measures: z
+      .array(z.object({ key: Slug, definition: z.string().trim().min(1).max(1000) }))
+      .min(1)
+      .max(10),
+  })
+  .meta({ id: "SolutionNorthStar" });
+export type SolutionNorthStar = z.infer<typeof SolutionNorthStar>;
+
+/**
  * Part 5, Task 5.4: what the team's memory learns from its work.
  *
  * `observations` is the team's observations mission in the organization's bank. The install sets it as the
@@ -812,6 +826,8 @@ export const Solution = z
     /** What the team's memory learns from. Null: the bank-wide observations apply to the team. */
     memory: SolutionMemory.nullable().default(null),
     startingWork: SolutionStartingWork,
+    /** The measures setup offers for the north star. Null: setup does not ask for one. */
+    northStar: SolutionNorthStar.nullable().default(null),
     /** Where the team puts its work for people to read. The plan names each one by its key. */
     deliveries: z.array(SolutionDelivery).max(10).default([]),
   })
@@ -866,6 +882,11 @@ export const Solution = z
     });
     // A REPORTS line's key is the slug of its name, which is what a routine's `reads` names.
     const reportKeys = new Set(solution.reports.map((report) => slugify(report.name)));
+    // The install declares a measure for each REPORTS line. A north star measure is one of them.
+    const measureKeys = new Set(solution.reports.map((report, index) => measureKeyOf(report, index)));
+    solution.northStar?.measures.forEach((measure, index) => {
+      if (!measureKeys.has(measure.key)) at(["northStar", "measures", index, "key"], `No number called ${measure.key}`);
+    });
     solution.routines.forEach((routine, index) => {
       if (!roleKeys.has(routine.ownerRole)) at(["routines", index, "ownerRole"], `No role called ${routine.ownerRole}`);
       for (const key of routine.reads) if (!reportKeys.has(key)) at(["routines", index, "reads"], `No number called ${key}`);

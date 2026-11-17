@@ -1,7 +1,7 @@
 import { and, eq, notInArray, sql } from "drizzle-orm";
 import { businessFunctions, documentRevisions, documents, routineTriggers, routines, taskInteractions, tasks, type Executor } from "@hindsight-os/db";
 import type { Actor, InteractionStatus, Solution, SolutionAsk, SolutionDelivery, Task, TaskComment, TaskCommentCreate, TaskCreateArgs } from "@hindsight-os/shared";
-import { InteractionCreate, PLAN_HEADINGS, SYSTEM_ACTOR, findSolution, skippedResolution } from "@hindsight-os/shared";
+import { InteractionCreate, NorthStarAnswer, PLAN_HEADINGS, SYSTEM_ACTOR, findSolution, skippedResolution } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -10,6 +10,7 @@ import { findFunction, updateFunction } from "../repos/business-functions";
 import { leadOfFunction } from "../repos/function-of-task";
 import * as interactionRepo from "../repos/interactions";
 import { findTask, openTasksOfFunction } from "../repos/tasks";
+import { setNorthStarWithin } from "./north-stars";
 import { nextDueAt, oneDayBefore, type RoutineSchedule } from "./routine-schedule";
 
 /**
@@ -107,19 +108,22 @@ function strategyDocumentOf(solution: Pick<Solution, "plan" | "documents"> | nul
  * the person answers in words carries `inWords`, so the card shows a text field.
  * The interaction service adds `setup: true` to the payload. That mark is how the answer path and the start find it.
  */
-export function setupRequestOf(title: string, detail: string, ask: SolutionAsk["ask"]): InteractionCreate {
+export function setupRequestOf(title: string, detail: string, ask: SolutionAsk["ask"], mark: { northStar?: boolean } = {}): InteractionCreate {
   if (ask.verb === "decide") {
+    // The north star takes a measure from the list, so it has no free text in place of an option.
+    const northStar = mark.northStar === true;
     return InteractionCreate.parse({
       kind: "questions",
       title,
       payload: {
+        ...(northStar ? { northStar: true } : {}),
         questions: [
           {
             id: SETUP_QUESTION_ID,
             prompt: detail || title,
             selectionMode: "single",
             required: true,
-            allowOther: true,
+            allowOther: !northStar,
             options: ask.options.map((option) => ({ id: option.key, label: option.label, ...(option.detail ? { description: option.detail } : {}) })),
           },
         ],
@@ -146,6 +150,23 @@ export function isOptionalRequest(payload: Record<string, unknown> | null | unde
 
 interface QuestionPayload {
   questions: { id: string; options: { id: string; label: string }[] }[];
+  northStar?: boolean;
+}
+
+/** True for the setup question that sets the north star. */
+const isNorthStarQuestion = (row: Pick<interactionRepo.InteractionRow, "kind" | "payload">) => row.kind === "questions" && row.payload.northStar === true;
+
+/**
+ * The north star in the answer to the north star question. The measure must be one the question offers. Null for any
+ * other request.
+ */
+export function northStarOfAnswer(row: Pick<interactionRepo.InteractionRow, "kind" | "payload">, result: Record<string, unknown>): { fields: NorthStarAnswer; label: string } | null {
+  if (!isNorthStarQuestion(row)) return null;
+  const parsed = NorthStarAnswer.safeParse(result.northStar);
+  if (!parsed.success) throw new ValidationError("Write the north star, pick its measure, and give the done value if it has one.", { field: "northStar" });
+  const option = (row.payload as unknown as QuestionPayload).questions[0]?.options.find((candidate) => candidate.id === parsed.data.measureKey);
+  if (!option) throw new ValidationError("That is not one of the measures this setup question offers", { field: "measureKey", measureKey: parsed.data.measureKey });
+  return { fields: parsed.data, label: option.label };
 }
 
 /**
@@ -157,6 +178,12 @@ interface QuestionPayload {
 export function setupResolutionOf(row: Pick<interactionRepo.InteractionRow, "kind" | "payload">, status: InteractionStatus, result: Record<string, unknown>): string {
   if (row.kind === "questions") {
     if (status !== "answered") throw new ValidationError("Answer it with one of the options or your own words.", { field: "answers" });
+    const northStar = northStarOfAnswer(row, result);
+    if (northStar) {
+      const { statement, doneValue } = northStar.fields;
+      const said = /[.!?]$/.test(statement) ? statement : `${statement}.`;
+      return `The north star: ${said} The measure: ${northStar.label}. The done value: ${doneValue === null ? "none" : doneValue}.`;
+    }
     const payload = row.payload as unknown as QuestionPayload;
     const question = payload.questions[0];
     const answers = (result.answers ?? []) as { questionId: string; optionIds?: string[]; otherText?: string }[];
@@ -405,6 +432,9 @@ export function createSetupService(deps: SetupServiceDeps) {
     if (request && status === "rejected") await decideAccessRequest(tx, request.id, "declined", by, null);
     // Before the task update: the answers document takes the company lock, and the company row comes first.
     await recordAnswerWithin(tx, row.companyId, task, resolution, by);
+    // PRD 4.1: the answer to the north star question sets it. The function lock comes after the company lock and before the task update.
+    const northStar = northStarOfAnswer(row, result);
+    if (northStar && task.businessFunctionId) await setNorthStarWithin(tx, row.companyId, task.businessFunctionId, northStar.fields);
     await deps.tasks.doneWithin(tx, row.companyId, task.id, resolution, by);
     // An optional request is never the last thing owed, so its answer starts nothing. It also takes no lock on the
     // function: a blocking answer at the same moment may hold that lock and wait on this transaction.

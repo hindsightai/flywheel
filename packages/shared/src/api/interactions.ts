@@ -41,8 +41,12 @@ export const Question = z
     options: z.array(QuestionOption).max(20),
   })
   .refine((q) => q.options.length > 0 || q.allowOther, "A question needs options or free text");
-/** `fromBlock`: the server made this from an agent's block. The agent's next question on the task replaces it. */
-export const QuestionsPayload = z.object({ questions: z.array(Question).min(1).max(10), fromBlock: z.boolean().optional() });
+/**
+ * `fromBlock`: the server made this from an agent's block. The agent's next question on the task replaces it.
+ * `northStar`: the setup question that sets the north star. Its options are the measures, and the answer carries
+ * `northStar` with the statement, the measure and the done value.
+ */
+export const QuestionsPayload = z.object({ questions: z.array(Question).min(1).max(10), fromBlock: z.boolean().optional(), northStar: z.boolean().optional() });
 
 export const ConfirmationPayload = z.object({
   prompt: Prompt,
@@ -286,7 +290,15 @@ export type InteractionCreate = z.infer<typeof InteractionCreate>;
 export type InteractionCreateInput = z.input<typeof InteractionCreate>;
 
 export const Answer = z.object({ questionId: Key, optionIds: z.array(Key).default([]), otherText: z.string().trim().max(4000).optional() });
-export const InteractionRespond = z.object({ answers: z.array(Answer).min(1).max(10) }).meta({ id: "InteractionRespond" });
+/** The answer to the setup question that sets the north star. */
+export const NorthStarAnswer = NorthStarAsked.extend({ doneValue: z.number().nullable().default(null) }).meta({ id: "NorthStarAnswer" });
+export type NorthStarAnswer = z.infer<typeof NorthStarAnswer>;
+
+/** The answers to a questions request. The north star question takes `northStar` and no answers. */
+export const InteractionRespond = z
+  .object({ answers: z.array(Answer).max(10).default([]), northStar: NorthStarAnswer.optional() })
+  .refine((input) => input.answers.length > 0 || input.northStar !== undefined, { message: "Give an answer", path: ["answers"] })
+  .meta({ id: "InteractionRespond" });
 export type InteractionRespond = z.infer<typeof InteractionRespond>;
 
 /**

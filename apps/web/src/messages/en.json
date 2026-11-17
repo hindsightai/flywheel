@@ -1116,6 +1116,15 @@
     "other": "Something else",
     "otherAnswer": "Your answer",
     "otherPlaceholder": "Type your answer",
+    "northStar": {
+      "statement": "The outcome you want",
+      "statementPlaceholder": "One sentence the team works toward",
+      "measure": "The measure that shows it",
+      "doneValue": "Done value (optional)",
+      "doneValueHint": "The value of the measure at which the outcome is delivered. Leave it empty when the outcome has no end.",
+      "noDoneValue": "None",
+      "submit": "Set the north star"
+    },
     "reason": "Why?",
     "reasonFor": "{item}: Why?",
     "reasonPlaceholder": "One sentence the agent will read",

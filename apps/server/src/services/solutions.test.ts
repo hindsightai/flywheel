@@ -1200,6 +1200,37 @@ describe("work that reads the answers", () => {
   });
 });
 
+/** PRD 4.1: an entry names the measures it can propose for the north star. Setup asks the person to set it. */
+describe("setup asks for the north star", () => {
+  const actor = () => ({ kind: "user" as const, id: operatorId });
+  const install = () => ctx.services.solutions.instantiate(companyId, WATCH_COMPETITORS.key, { name: "Battlecards", variables: {} }, actor());
+  const northStarRequests = async (made: SolutionInstantiated) => (await setupRequestsOf(ctx, companyId, made.businessFunctionId)).filter(({ task }) => task.title === "Set the north star");
+
+  it("declares the entry's measures and asks the person to set the north star", async () => {
+    SOLUTIONS[WATCH_COMPETITORS.key] = Solution.parse({ ...WATCH_COMPETITORS, northStar: { measures: [{ key: "battlecards-published", definition: "Each card that went out to the sellers" }] } });
+    try {
+      const made = await install();
+      const measures = await ctx.services.facts.listMeasures(companyId, made.businessFunctionId);
+      expect(measures.map((measure) => measure.key)).toContain("battlecards-published");
+      const [asked, ...more] = await northStarRequests(made);
+      expect(more).toEqual([]);
+      expect(asked!.request).toMatchObject({ kind: "questions", payload: { northStar: true, questions: [{ id: "answer", allowOther: false, options: [{ id: "battlecards-published", label: "Battlecards published", description: "Each card that went out to the sellers" }] }] } });
+      expect(asked!.request.payload.optional).not.toBe(true);
+    } finally {
+      SOLUTIONS[WATCH_COMPETITORS.key] = WATCH_COMPETITORS;
+    }
+  });
+
+  it("installs as before when the entry names no north star", async () => {
+    const made = await install();
+    expect(await northStarRequests(made)).toEqual([]);
+  });
+
+  it("refuses an entry whose north star names a measure it does not report", () => {
+    expect(Solution.safeParse({ ...WATCH_COMPETITORS, northStar: { measures: [{ key: "views", definition: "Each view" }] } }).success).toBe(false);
+  });
+});
+
 /**
  * Part 1, Task 4: only what is required holds a function in setup.
  *

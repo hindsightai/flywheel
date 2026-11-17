@@ -23,8 +23,13 @@ export async function setupRequestsOf(ctx: TestContext, companyId: string, busin
 export const isConnectRequest = (row: { kind: string; payload: Record<string, unknown> }) => row.kind === "confirmation" && row.payload.acceptLabel === "I connected it";
 
 /** One answer to one setup request, through the service, as the person. A question takes the words as its answer. */
-export async function answerSetupRequest(ctx: TestContext, companyId: string, row: { id: string; kind: string }, words = "Settled.") {
+export async function answerSetupRequest(ctx: TestContext, companyId: string, row: { id: string; kind: string; payload?: Record<string, unknown> }, words = "Settled.") {
   const by = { kind: "user" as const, id: ctx.operator.id };
+  // The north star question takes the words as the statement and its first measure.
+  if (row.kind === "questions" && row.payload?.northStar === true) {
+    const measureKey = (row.payload as { questions: { options: { id: string }[] }[] }).questions[0]!.options[0]!.id;
+    return ctx.services.interactions.respond(companyId, row.id, { answers: [], northStar: { statement: words, measureKey, doneValue: null } }, by);
+  }
   if (row.kind === "questions") return ctx.services.interactions.respond(companyId, row.id, { answers: [{ questionId: "answer", optionIds: [], otherText: words }] }, by);
   return ctx.services.interactions.accept(companyId, row.id, { note: words }, by);
 }

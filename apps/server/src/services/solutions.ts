@@ -145,7 +145,14 @@ interface StartingItem {
   connection: SolutionConnection | null;
   /** True when the item holds nothing: a recommended slot, or an ask that does not block. */
   optional: boolean;
+  /** True for the ask that sets the north star. Its answer writes the north star. */
+  northStar?: boolean;
 }
+
+/** PRD 4.1: the title of the setup ask that sets the north star. */
+export const NORTH_STAR_ASK_TITLE = "Set the north star";
+const NORTH_STAR_ASK_DETAIL =
+  "Write the outcome you want from this team in one sentence. Pick the measure that shows it. Give the value at which the outcome is delivered, if it has one. The team plans how to move the measure.";
 
 /** The sign-in page of a tool, by identity. Read once from the catalogue. */
 const SIGN_IN_URLS = new Map((catalogue as { connectors: { identity: string; signInUrl?: string | null }[] }).connectors.flatMap((entry) => (entry.signInUrl ? [[entry.identity, entry.signInUrl] as const] : [])));
@@ -441,6 +448,12 @@ export function createSolutionService(deps: SolutionServiceDeps) {
           ? { verb: "decide", options: ask.ask.options.map((option) => ({ ...option, label: fillVariables(option.label, values), detail: fillVariables(option.detail, values) })) }
           : { verb: "do", instruction: fillVariables(ask.ask.instruction, values), confirmLabel: fillVariables(ask.ask.confirmLabel, values), inWords: ask.ask.inWords };
       items.push({ title: fillVariables(ask.title, values), description: fillVariables(ask.detail, values), ask: request, connection: null, optional: !ask.blocks });
+    }
+    // PRD 4.1: the person sets the north star in setup. It blocks the start, so the lead's plan names it.
+    if (solution.northStar) {
+      const reports = new Map(measuresOf(solution).map((measure) => [measure.key, measure.name]));
+      const options = solution.northStar.measures.map((measure) => ({ key: measure.key, label: reports.get(measure.key) ?? measure.key, detail: fillVariables(measure.definition, values) }));
+      items.push({ title: NORTH_STAR_ASK_TITLE, description: NORTH_STAR_ASK_DETAIL, ask: { verb: "decide", options }, connection: null, optional: false, northStar: true });
     }
     for (const connection of connections) {
       // A suggested slot is not asked for at setup. The lead raises it later with suggest_connection.
@@ -792,7 +805,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     const work = startingWork(solution, values);
     // Part 1: only what blocks is owed. A recommended tool and an ask that does not block are asked, and hold nothing.
     const owesThePerson = work.some((item) => !item.optional);
-    for (const { title, description, ask, connection, optional } of work) {
+    for (const { title, description, ask, connection, optional, northStar } of work) {
       // A setup task is owed to the person. Nobody is assigned: the request on it is what the person answers.
       // P24: the task carries no priority. On the task scale 1 means urgent, and nobody chose that.
       const task = await deps.tasks.createWithin(
@@ -804,7 +817,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         { silentAssign: false, createdBy: SYSTEM_ACTOR, setupOptional: optional, ...(connection ? { setupSlotKey: connection.key } : {}) },
       );
       taskIds.push(task.id);
-      await deps.interactions.raiseSetupWithin(tx, companyId, task.id, setupRequestOf(title, description, ask), { optional });
+      await deps.interactions.raiseSetupWithin(tx, companyId, task.id, setupRequestOf(title, description, ask, { northStar: northStar === true }), { optional });
       // P2.5: the sign-in beside the connect task. It names the task, so saving the login closes it.
       const origin = connection ? originOfSlot(connection) : null;
       if (connection && origin) {
