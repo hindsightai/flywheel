@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNotNull, isNull, lt, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, lt, ne, notInArray, or, sql } from "drizzle-orm";
 import { agents, chatEndpoints, newId, pipelineStages, pullRequests, repositories, taskInteractions, tasks, workProducts, type Database, type Executor } from "@hindsight-os/db";
 import { SYSTEM_ACTOR, type AgentPullRequest, type ApprovePayload, type PullRequestActResult, type PullRequestComment, type PullRequestMerge, type PullRequestOpen, type PullRequestState, type PullRequestSummary, type PullRequestView, type SourceTrust, type TaskInteraction } from "@hindsight-os/shared";
 import { DomainError, ConflictError, ForbiddenError, NotFoundError } from "../errors";
@@ -730,7 +730,8 @@ export function createPullRequestService(deps: PullRequestServiceDeps) {
       const [hit] = await tx
         .update(pullRequests)
         .set({ state: "merged", headSha: pull.headSha, ...(otherBase ? { lastFailure: say.otherBase } : {}), updatedAt: new Date() })
-        .where(and(eq(pullRequests.id, row.id), eq(pullRequests.state, row.state)))
+        // A row already merged is claimed by nobody, so a second yes or a late poll never moves the work product again.
+        .where(and(eq(pullRequests.id, row.id), eq(pullRequests.state, row.state), ne(pullRequests.state, "merged")))
         .returning({ id: pullRequests.id });
       if (!hit) return false;
       if (otherBase) await tellWithin(tx, row, await engineerTaskOf(tx, row.companyId, row.workProductId), say.otherBase, `merged_elsewhere:${row.id}`);
@@ -771,7 +772,7 @@ export function createPullRequestService(deps: PullRequestServiceDeps) {
     const [hit] = await db
       .update(pullRequests)
       .set({ state: "closed", headSha, closedSeenAt: now, updatedAt: new Date() })
-      .where(and(eq(pullRequests.id, row.id), eq(pullRequests.state, row.state)))
+      .where(and(eq(pullRequests.id, row.id), eq(pullRequests.state, row.state), notInArray(pullRequests.state, ["closed", "merged"])))
       .returning({ id: pullRequests.id });
     if (!hit) return;
     let moved: Awaited<ReturnType<NonNullable<typeof deps.workProducts>["sendBackFromPullRequest"]>> = null;

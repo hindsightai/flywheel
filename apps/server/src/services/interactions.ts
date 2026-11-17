@@ -163,12 +163,12 @@ export function answerInWords(row: Pick<repo.InteractionRow, "kind" | "title" | 
   return out.join("\n");
 }
 
-/** The word for a decision on an `approve` request, in a memory. */
 /** Part C3: what a decision reads while a person's yes to a merge or a close is being carried out. */
 const ACTING_NOW = "A person's yes to this request is being carried out on GitHub now. Read the request again in a minute.";
 const HEAD_CHANGED = "The pull request has a newer commit than the one you saw. Open the request again, then approve.";
 const { actingNow, withoutActing } = repo;
 
+/** The word for a decision on an `approve` request, in a memory. */
 const VERDICT_WORDS = { approved: "approved", rejected: "refused", revision_requested: "sent back for a change" } as const;
 
 export function createInteractionService(deps: InteractionServiceDeps) {
@@ -497,7 +497,13 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         return effect;
       });
       claimed = true;
-      acted = await pullActs.actHeld(companyId, act);
+      try {
+        acted = await pullActs.actHeld(companyId, act);
+      } catch (err) {
+        // The act stopped with no outcome, so the request takes decisions again.
+        await repo.clearActingMark(db, id).catch(() => undefined);
+        throw err;
+      }
     }
     let after: { row: repo.InteractionRow; round: number; sentOut: boolean; skillWritten: boolean } | null = null;
     const decided = await db.transaction(async (tx) => {
@@ -597,9 +603,9 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       // GitHub already did the act, so the work product moves even when the decision failed to write.
       const done = acted;
       acted = null;
-      if (done) await done.after().catch(() => undefined);
-      // The act is over, so the request takes decisions again.
+      // The mark goes first. The move then closes the task, and the task close withdraws the request it holds.
       if (claimed) await repo.clearActingMark(db, id).catch(() => undefined);
+      if (done) await done.after().catch(() => undefined);
       throw err;
     });
     if (decided) deps.log.info("an approve request was decided", { companyId, interactionId: id, next });

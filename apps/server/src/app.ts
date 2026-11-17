@@ -616,7 +616,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const pullRequests = createPullRequestService({ db: deps.db, log: deps.log, github, secrets, environments, wakes, comments: tasks, workProducts, requests: interactions, instanceDir: config.instanceDir, ...(deps.repositoryUrl ? { repositoryUrl: deps.repositoryUrl } : {}) });
   pullRequestsRef.closeForFunctions = pullRequests.closeForFunctions;
   previewHeadRef.liveHeadOf = pullRequests.liveHeadOf;
-  pullActsRef.actHeld = pullRequests.actHeld;
+  pullActsRef.actHeld = (companyId, act) => pullRequests.actHeld(companyId, act);
   // A person picks a repository for a delivery. The server hires the engineer and adds the stages.
   const codeDelivery = createCodeDeliveryService({ db: deps.db, log: deps.log, github, secrets, agents, pipelines, skills: engineerSkillRef });
   // Part 1: ways to do better, and the lead's suggest_connection.

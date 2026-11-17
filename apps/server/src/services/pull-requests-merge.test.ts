@@ -321,6 +321,69 @@ describe("merge_pull_request", () => {
     expect(pull.merged).toBe(true);
   });
 
+  it("held, a second yes after a recorded merge does not claim the row again", async () => {
+    await rule(MERGE_RULE, "merge_pull_request");
+    const { workProductId, serverTask } = await inPullRequest();
+    await merge(serverTask.id);
+    const [request] = await requestsOf(serverTask.id);
+    expect((await accept(request!.id)).status).toBe(200);
+    const recorded = await rowOf(workProductId);
+    expect(recorded.state).toBe("merged");
+    const effect = (request!.payload as { effect: Parameters<typeof ctx.services.pullRequests.actHeld>[1] }).effect;
+    const again = await ctx.services.pullRequests.actHeld(companyId, effect);
+    await again.after();
+    expect((await rowOf(workProductId)).updatedAt).toEqual(recorded.updatedAt);
+  });
+
+  it("held, a second yes after a recorded close does not claim the row again", async () => {
+    await rule(CLOSE_RULE, "close_pull_request");
+    const { workProductId, serverTask } = await inPullRequest();
+    await close(serverTask.id);
+    const [request] = await requestsOf(serverTask.id);
+    expect((await accept(request!.id)).status).toBe(200);
+    const recorded = await rowOf(workProductId);
+    expect(recorded.state).toBe("closed");
+    const effect = (request!.payload as { effect: Parameters<typeof ctx.services.pullRequests.actHeld>[1] }).effect;
+    const again = await ctx.services.pullRequests.actHeld(companyId, effect);
+    await again.after();
+    expect((await rowOf(workProductId)).updatedAt).toEqual(recorded.updatedAt);
+  });
+
+  it("held, when the decision fails to write after the merge, the request is not left pending on a closed task", async () => {
+    await rule(MERGE_RULE, "merge_pull_request");
+    const { workProductId, serverTask } = await inPullRequest();
+    await merge(serverTask.id);
+    const [request] = await requestsOf(serverTask.id);
+    const release = vi.spyOn(ctx.services.governance, "release").mockRejectedValueOnce(new Error("no database"));
+    try {
+      expect((await accept(request!.id)).status).toBe(500);
+    } finally {
+      release.mockRestore();
+    }
+    expect((await workProductRow(workProductId)).stageId).toBe(stages.get("published"));
+    expect((await taskRow(serverTask.id)).status).toBe("done");
+    const [after] = await requestsOf(serverTask.id);
+    expect(after!.status).not.toBe("pending");
+    expect(after!.payload).not.toHaveProperty("actingSince");
+  });
+
+  it("held, a yes whose act throws clears the acting mark", async () => {
+    await rule(MERGE_RULE, "merge_pull_request");
+    const { serverTask } = await inPullRequest();
+    await merge(serverTask.id);
+    const [request] = await requestsOf(serverTask.id);
+    const act = vi.spyOn(ctx.services.pullRequests, "actHeld").mockRejectedValueOnce(new Error("no database"));
+    try {
+      expect((await accept(request!.id)).status).toBe(500);
+    } finally {
+      act.mockRestore();
+    }
+    const [after] = await requestsOf(serverTask.id);
+    expect(after!.status).toBe("pending");
+    expect(after!.payload).not.toHaveProperty("actingSince");
+    expect((await accept(request!.id)).status).toBe(200);
+  });
+
   it("gives the App sentence for a 404 from GitHub", async () => {
     const { serverTask } = await inPullRequest();
     ctx.fakeGithub.failMerges({ status: 404, message: "Not Found" });
