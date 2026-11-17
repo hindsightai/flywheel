@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { agents, businessFunctions, newId, routines, rules, taskInteractions, tasks, teams } from "@hindsight-os/db";
+import { actSamples, agents, businessFunctions, newId, routines, rules, taskInteractions, tasks, teams } from "@hindsight-os/db";
 import { defaultTeamName, ORGANIZATION_GUARDRAILS, STANDARD_GUARDRAILS, WATCH_COMPETITORS, type ActKind } from "@hindsight-os/shared";
 import { rowLocked } from "../test/locks";
 import { ONLY_THE_TEAM_LEAD_ADDS } from "./held-acts";
@@ -175,6 +175,13 @@ describe("change_testing", () => {
     expect(held).toHaveLength(1);
     expect(held[0]!.payload).toMatchObject({ samplePlace: 3 });
     expect(await fnRow()).toMatchObject({ hasArms: false });
+  });
+
+  it("a hold with no sample writes no count of acts", async () => {
+    await guardrail("change_testing");
+    expect((await change(lead, true)).status).toBe(202);
+    expect(await ctx.db.select().from(actSamples).where(eq(actSamples.companyId, companyId))).toEqual([]);
+    expect((await requestsFor("change_testing"))[0]!.payload).not.toHaveProperty("samplePlace");
   });
 
   it("a looser sample releases a held change that the new sample does not pick, and counts nothing", async () => {

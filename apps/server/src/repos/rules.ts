@@ -186,6 +186,17 @@ export async function countOneAct(db: Executor, companyId: string, act: NonNulla
   return row.seen;
 }
 
+/**
+ * Part E1: an act that took a place did not happen, so its place goes back. Only the last place goes back: when a later
+ * act took the next place, the count stays, and the sample skips one place.
+ */
+export async function giveBackOneAct(db: Executor, companyId: string, act: NonNullable<RuleRow["act"]>, scope: string, place: number): Promise<void> {
+  await db
+    .update(actSamples)
+    .set({ seen: sql`${actSamples.seen} - 1`, updatedAt: new Date() })
+    .where(and(eq(actSamples.companyId, companyId), eq(actSamples.act, act), eq(actSamples.scope, scope), eq(actSamples.seen, place)));
+}
+
 /** A person declined the offer. The product waits before it asks again. Null when a later row replaced it. */
 export async function markOffered(db: Executor, id: string, at: Date): Promise<RuleRow | null> {
   const [row] = await db.update(rules).set({ lastOfferedAt: at, updatedAt: at }).where(and(eq(rules.id, id), isNull(rules.retiredAt))).returning();

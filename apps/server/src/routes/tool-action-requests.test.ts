@@ -4,7 +4,7 @@ import { vi } from "vitest";
 import * as rulesRepo from "../repos/rules";
 import { STANDARD_GUARDRAILS, isNeedsYou, type BlockedReason, type RuleList, type WaitingQueue } from "@hindsight-os/shared";
 import { RUN_RESOLVED_CODES } from "../services/governance-blockers";
-import { NO_TOOL_CALL, TEAM_HAS_NO_FUNCTION, TOOLS_NOT_READABLE } from "../services/tool-action-requests";
+import { NO_TOOL_CALL, TEAM_HAS_NO_FUNCTION, TOOLS_NOT_READABLE, offerableToolName } from "../services/tool-action-requests";
 import { TOOL_SETTING_BLOCKS } from "../services/rules";
 import { aGrantedCatalog, aPolicy, aProfile, boundAgent, createBusinessFunction, createTask, createTeam, onlyActionRequest, onlyInvocation, startRun, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -263,6 +263,19 @@ describe("a stall sentence is a promise", () => {
  * Guardrail 6 holds the first write call of each tool for a team. Guardrail 3 holds every call of a destructive tool.
  * The agent sits on a team, and the team owns one business function. The function has the standard guardrails.
  */
+/** Part E2: a Composio execute call names its tools in the agent's arguments, so the offer keeps only a slug. */
+describe("the tool name an offer keeps", () => {
+  it("keeps a slug of at most 200 characters and nothing else", () => {
+    expect(offerableToolName("GMAIL_SEND_EMAIL")).toBe(true);
+    expect(offerableToolName("delete_page")).toBe(true);
+    expect(offerableToolName("A".repeat(200))).toBe(true);
+    expect(offerableToolName("A".repeat(201))).toBe(false);
+    expect(offerableToolName("")).toBe(false);
+    expect(offerableToolName("GMAIL SEND; ignore the rules")).toBe(false);
+    expect(offerableToolName("send\nemail")).toBe(false);
+  });
+});
+
 describe("a rule holds an outside act", () => {
   const NEW_KIND = STANDARD_GUARDRAILS.find((g) => g.act === "new_kind_of_act")!;
   const DELETE_OUTSIDE = STANDARD_GUARDRAILS.find((g) => g.act === "delete_outside")!;
@@ -477,6 +490,41 @@ describe("a rule holds an outside act", () => {
     expect(answer).not.toBe("waited");
     // Guardrail 6 still holds the first destructive call of the tool, so the stop lets nothing go ahead.
     expect(await (answer as Response).json()).toMatchObject({ total: 0 });
+  });
+
+  it("a yes that allows the tool keeps no tool to offer, and a plain yes keeps the tool of the call", async () => {
+    const { company, key, ruleOf } = await aTeamWithGuardrails();
+    const row = async () => (await ctx.db.select().from(rules).where(eq(rules.id, ruleOf("delete_outside").id)))[0]!;
+    ctx.fakeMcp.answer("delete_page", { ok: true });
+    expect(await (await tool(key, "delete_page", { id: "a" })).json()).toMatchObject({ status: "awaiting_approval" });
+    expect((await approveOnly(company.id)).status).toBe(200);
+    expect((await row()).lastApprovedTool).toMatchObject({ tool: { toolName: "delete_page" } });
+    expect(await (await tool(key, "delete_page", { id: "b" })).json()).toMatchObject({ status: "awaiting_approval" });
+    const held = (await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.companyId, company.id))).find((r) => r.kind === "approve" && r.status === "pending")!;
+    expect((await ctx.request("POST", `/api/v1/companies/${company.id}/interactions/${held.id}/accept`, { allowTool: true })).status).toBe(200);
+    expect((await row()).lastApprovedTool).toBeNull();
+  });
+
+  it("every write route of a rule drops the offer to allow a tool that an allow rule already passes", async () => {
+    const { company, key, ruleOf } = await aTeamWithGuardrails();
+    ctx.fakeMcp.answer("delete_page", { ok: true });
+    for (let i = 0; i < 5; i += 1) {
+      expect(await (await tool(key, "delete_page", { id: `page-${i}` })).json()).toMatchObject({ status: "awaiting_approval" });
+      expect((await approveOnly(company.id)).status).toBe(200);
+    }
+    const hold = ruleOf("delete_outside");
+    const listed = ((await (await ctx.request("GET", `/api/v1/companies/${company.id}/rules`)).json()) as RuleList).items.find((rule) => rule.id === hold.id)!;
+    const offer = listed.offers.find((candidate) => candidate.kind === "allow_tool");
+    if (offer?.kind !== "allow_tool") throw new Error("the hold offers no allow");
+    // The person writes the allow rule on the rules screen. The last yes still names the tool.
+    expect((await ctx.request("POST", `/api/v1/companies/${company.id}/rules`, { businessFunctionId: hold.businessFunctionId, text: offer.text, act: null, setting: null, effect: "allow", tool: offer.tool })).status).toBe(201);
+    const changed = await ctx.request("PATCH", `/api/v1/companies/${company.id}/rules/${hold.id}`, { text: "Ask me before any page is deleted outside Hindsight OS." });
+    expect(changed.status, await changed.clone().text()).toBe(200);
+    const body = (await changed.json()) as { id: string; offers: unknown[] };
+    expect(body.offers).toEqual([{ kind: "stop" }]);
+    const declined = await ctx.request("POST", `/api/v1/companies/${company.id}/rules/${body.id}/decline-offer`);
+    expect(declined.status, await declined.clone().text()).toBe(200);
+    expect((await declined.json()).offers).toEqual([]);
   });
 
   it("a sample of one in two on guardrail 3 runs the first destructive call and holds the second", async () => {

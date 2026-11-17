@@ -60,6 +60,12 @@ export const TOOLS_NOT_READABLE = "The server cannot read which tools this call 
 /** The 400 for an allow on a team that has no function now. A rule for every team would reach other teams. */
 export const TEAM_HAS_NO_FUNCTION = "This team has no business function, so the tool cannot be allowed for it.";
 
+/**
+ * Part E2: true when a tool name may go into an offer. A Composio execute call names its tools in the agent's
+ * arguments, so the offer keeps only a slug of at most 200 characters: letters, digits, `_`, `-`, `.` and `:`.
+ */
+export const offerableToolName = (name: string): boolean => name.length <= 200 && /^[A-Za-z0-9][A-Za-z0-9_.:-]*$/.test(name);
+
 /** The allow rules a yes with `allowTool` writes: one for each tool name the next call must match. */
 interface AllowPlan {
   /** One rule for each function of the call's scope. Null alone when the server knows no function. */
@@ -158,10 +164,11 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
     by: Actor | null,
     failure: string | null = null,
     note: string | null = null,
+    allowsTool = false,
   ): Promise<void> {
     await db.transaction(async (tx) => {
       // Task 3.16: the request that holds the call records the same decision, and its task closes.
-      await deps.requests.settleHeldCallWithin(tx, companyId, row.id, status, by, failure, note);
+      await deps.requests.settleHeldCallWithin(tx, companyId, row.id, status, by, failure, note, allowsTool);
       // The sealed arguments go the moment the request stops being open: an approved call's arguments do not
       // outlive the call, and a rejected one's were never going anywhere.
       await repo.updateActionRequest(tx, row.id, { status, sealedArguments: null, decidedAt: new Date(), ...(status === "executed" || status === "failed" ? { executedAt: new Date() } : {}) });
@@ -264,7 +271,7 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
         const allow = await checkAllow(tx, input.companyId, payload, input.arguments);
         payload.call = { ...payload.call!, canAllow: allow.ok, allowRuleCount: allow.ok ? allow.plan.rules.length * allow.plan.businessFunctionIds.length : 0, allowToolCount: allow.ok ? allow.plan.rules.length : 0 };
         // Part E2: a call that runs one tool names the allow rule a yes can write. The rule offers it after clean yeses.
-        if (allow.ok && allow.plan.rules.length === 1) payload.call.allowTool = { tool: allow.plan.rules[0]!.tool, text: allow.plan.rules[0]!.text };
+        if (allow.ok && allow.plan.rules.length === 1 && offerableToolName(allow.plan.rules[0]!.tool.toolName)) payload.call.allowTool = { tool: allow.plan.rules[0]!.tool, text: allow.plan.rules[0]!.text };
         const made = await deps.requests.requestOnNewTaskWithin(tx, input.companyId, { title: payload.title, description: payload.detail ?? "", businessFunctionId: scope.businessFunctionId }, payload, { kind: "agent", id: input.agentId });
         const own = await findTask(tx, input.companyId, made.taskId);
         heldTask = own ? { id: own.id, identifier: own.identifier } : null;
@@ -317,7 +324,7 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
       const result = await deps.toolInvocations.executeApproved(companyId, prepared.row.invocationId, prepared.args);
       // A rule change that released the call carries a note. The request, the timeline and the audit say so.
       const released = body.note !== undefined;
-      await settle(companyId, prepared.row, v, result.status === "ok" ? "executed" : "failed", by, result.status === "ok" ? null : result.message, released ? (body.note ?? null) : null);
+      await settle(companyId, prepared.row, v, result.status === "ok" ? "executed" : "failed", by, result.status === "ok" ? null : result.message, released ? (body.note ?? null) : null, prepared.allow !== null);
       await audit({ companyId, type: "approval_resolved", outcome: "success", by, connectionId: v.connectionId, toolName: v.toolName, invocationId: prepared.row.invocationId, details: { toolActionRequestId: id, result: result.status, ...(released ? { releasedByRule: true, note: body.note } : {}) } });
 
       // "Approve and stop asking for this tool": the person's allow rule for the team. It is written even when the

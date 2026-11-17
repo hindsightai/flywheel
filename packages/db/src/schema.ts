@@ -4971,8 +4971,9 @@ export const rules = hos.table(
 
 /**
  * Part E1: how many acts of one kind the hold rules of one scope have seen. A rule with a sample of one in N holds the
- * Nth act. The acts with a sequence of their own, such as a deliverable or a plan, count from their own rows and use
- * no row here.
+ * Nth act. The count is per act and per scope, so the rules of one scope with that act share it. Only an act under a
+ * rule with a sample adds one. The acts with a sequence of their own, such as a deliverable or a plan, count from their
+ * own rows and use no row here.
  *
  * `scope` is the function id of the rule, or `organization` for a rule for every team. A rule change never writes
  * here, so a change and an act never wait on each other's row.

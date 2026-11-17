@@ -403,7 +403,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
    * `executed` and `failed` are a yes: the act was done or it failed upstream. `rejected` is a no. `expired` is
    * nobody answering in a day, so the request is withdrawn by nobody.
    */
-  async function settleHeldCallWithin(tx: Executor, companyId: string, toolActionRequestId: string, outcome: "executed" | "failed" | "rejected" | "expired", by: Actor | null, effectError: string | null, note: string | null = null): Promise<void> {
+  async function settleHeldCallWithin(tx: Executor, companyId: string, toolActionRequestId: string, outcome: "executed" | "failed" | "rejected" | "expired", by: Actor | null, effectError: string | null, note: string | null = null, allowsTool = false): Promise<void> {
     const found = await repo.findRequestOfToolAction(tx, companyId, toolActionRequestId);
     if (!found) return;
     const row = await repo.lockInteraction(tx, companyId, found.id);
@@ -420,9 +420,10 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     // A rule change that released the call says so on the request and on the timeline.
     const released = note !== null ? { note, releasedByRule: true } : {};
     // Part E1: a person's yes counts clean, also when the call then failed upstream. A no counts a change.
-    // Part E2: a clean yes keeps the allow rule that this call could write, or none, so the rule can offer it.
+    // Part E2: a clean yes keeps the allow rule that this call could write, or none, so the rule can offer it. A yes
+    // that writes the allow rule keeps none: the person took that offer already.
     const held = row.payload as unknown as ApprovePayload;
-    if (outcome !== "expired") await countDecisionWithin(tx, deps.log, companyId, held.ruleId, outcome === "rejected" ? "change" : "clean", by, outcome === "rejected" ? undefined : (held.call?.allowTool ?? null));
+    if (outcome !== "expired") await countDecisionWithin(tx, deps.log, companyId, held.ruleId, outcome === "rejected" ? "change" : "clean", by, outcome === "rejected" ? undefined : allowsTool ? null : (held.call?.allowTool ?? null));
     await repo.updateInteraction(tx, row.id, { status, result: { ...result, ...(note !== null ? { note } : {}) }, resolvedByKind: by?.kind ?? null, resolvedById: by?.id ?? null, resolvedAt: new Date(), delivery: "not_applicable" });
     await insertActivity(tx, { id: newId(), companyId, taskId: row.taskId, actorKind: by?.kind ?? null, actorId: by?.id ?? null, kind: "approval_decided", data: { interactionId: row.id, status, ...released } });
     await deps.governance.release(tx, { companyId, taskId: row.taskId, codes: REQUEST_CODES, resolvedBy: outcome === "expired" ? "superseded" : "operator" });

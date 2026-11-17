@@ -9,7 +9,7 @@ import { findTeam } from "../repos/teams";
 import * as repo from "../repos/rules";
 import type { InteractionService } from "./interactions";
 import type { HoldNowCheck } from "./rule-release";
-import { dropTakenAllows, quoteRule, withOffer } from "./rule-holds";
+import { quoteRule, withLiveOffers, withOffer } from "./rule-holds";
 
 export interface RuleServiceDeps {
   db: Database;
@@ -101,15 +101,8 @@ export const PERMISSION_AS_HOLD =
 /** The row as the API shape, with the offer to hold a sample worked out. */
 const toRule = (row: repo.RuleRow): Rule => withOffer(row);
 
-/**
- * Part E3: the rules with no offer to allow a tool that an allow rule already passes. The allow rules are read only
- * when a rule offers an allow.
- */
-export async function withLiveOffers(db: Executor, companyId: string, list: Rule[]): Promise<Rule[]> {
-  if (!list.some((rule) => rule.offers.some((offer) => offer.kind === "allow_tool"))) return list;
-  const allows = (await repo.listCurrentRules(db, companyId)).filter((row) => row.effect === "allow").map(repo.toRule);
-  return list.map((rule) => dropTakenAllows(rule, allows));
-}
+/** One rule as a route answers it, with live offers. See `withLiveOffers`. */
+const liveRule = async (db: Executor, companyId: string, rule: Rule): Promise<Rule> => (await withLiveOffers(db, companyId, [rule]))[0]!;
 
 /** The most proposals one agent may have waiting for the person. */
 export const MAX_OPEN_PROPOSALS = 5;
@@ -385,8 +378,8 @@ export function createRuleService(deps: RuleServiceDeps) {
     },
 
     /** A person writes a rule. It is active at once. */
-    create(companyId: string, body: RuleCreateInput, actor: Actor): Promise<Rule> {
-      return db.transaction(async (tx) => {
+    async create(companyId: string, body: RuleCreateInput, actor: Actor): Promise<Rule> {
+      const made = await db.transaction(async (tx) => {
         // The company lock makes two proposals at once count one after the other.
         if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
         // An agent that reads outside text could be steered into filling Waiting with proposals. So each agent has a limit.
@@ -398,15 +391,16 @@ export function createRuleService(deps: RuleServiceDeps) {
         log.info("a person wrote a rule", { companyId, ruleId: rule.id, businessFunctionId });
         return rule;
       });
+      return liveRule(db, companyId, made);
     },
 
     /** An agent proposes a rule. It waits for a person to accept it or drop it. */
-    propose(companyId: string, body: RuleCreateInput, actor: Actor): Promise<Rule> {
+    async propose(companyId: string, body: RuleCreateInput, actor: Actor): Promise<Rule> {
       const reason = reasonOf(body.reason);
       if (!reason) throw new ValidationError("Say why you propose this rule.", { field: "reason" });
       // An agent once proposed a permission with a destructive act, and the rule held every call it meant to allow.
       if (body.effect === "hold" && body.act && readsAsPermission(body.text)) throw new ValidationError(PERMISSION_AS_HOLD, { field: "effect" });
-      return db.transaction(async (tx) => {
+      const proposed = await db.transaction(async (tx) => {
         // The company lock makes two proposals at once count one after the other.
         if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
         // An agent that reads outside text could be steered into filling Waiting with proposals. So each agent has a limit.
@@ -418,6 +412,7 @@ export function createRuleService(deps: RuleServiceDeps) {
         log.info("an agent proposed a rule", { companyId, ruleId: rule.id, agentId: actor.id, businessFunctionId });
         return rule;
       });
+      return liveRule(db, companyId, proposed);
     },
 
     /** A person changes a rule. A change of effect, act or setting releases each request that no rule holds now. */
@@ -430,7 +425,7 @@ export function createRuleService(deps: RuleServiceDeps) {
         return { rule, release: old && loosens(old, rule) ? await releaseHeldWithin(tx, companyId, rule.id) : { approve: [], refuse: [] } };
       });
       await releaseAfter(companyId, rule.id, release, RULE_CHANGED);
-      return rule;
+      return liveRule(db, companyId, rule);
     },
 
     /** A person drops a rule. Each request that no rule holds now is released. */
@@ -441,11 +436,11 @@ export function createRuleService(deps: RuleServiceDeps) {
         return { rule, release: await releaseHeldWithin(tx, companyId, rule.id) };
       });
       await releaseAfter(companyId, rule.id, release, RULE_REMOVED);
-      return rule;
+      return liveRule(db, companyId, rule);
     },
 
-    accept(companyId: string, id: string, actor: Actor, reason?: string | null): Promise<Rule> {
-      return db.transaction((tx) => acceptWithin(tx, companyId, id, actor, reason));
+    async accept(companyId: string, id: string, actor: Actor, reason?: string | null): Promise<Rule> {
+      return liveRule(db, companyId, await db.transaction((tx) => acceptWithin(tx, companyId, id, actor, reason)));
     },
 
     /**
@@ -466,7 +461,7 @@ export function createRuleService(deps: RuleServiceDeps) {
         return { dropped, release: await releaseHeldWithin(tx, companyId, dropped.id) };
       });
       await releaseAfter(companyId, dropped.id, release, RULE_REMOVED);
-      return dropped;
+      return liveRule(db, companyId, dropped);
     },
   };
 }

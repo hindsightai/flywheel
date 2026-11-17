@@ -101,6 +101,16 @@ export function dropTakenAllows(rule: Rule, allows: readonly repo.RuleRecord[]):
   return offers.length === rule.offers.length ? rule : { ...rule, offers };
 }
 
+/**
+ * Part E3: the rules with no offer to allow a tool that an allow rule already passes. The allow rules are read only
+ * when a rule offers an allow. Every route that answers a rule calls it, so the read routes and the write routes agree.
+ */
+export async function withLiveOffers(db: Executor, companyId: string, list: Rule[]): Promise<Rule[]> {
+  if (!list.some((rule) => rule.offers.some((offer) => offer.kind === "allow_tool"))) return list;
+  const allows = (await repo.listCurrentRules(db, companyId)).filter((row) => row.effect === "allow").map(repo.toRule);
+  return list.map((rule) => dropTakenAllows(rule, allows));
+}
+
 /** A deliverable task held at done: the sentence the agent reads, the rule, and the request the person decides. */
 export interface TaskHold {
   refusal: string;
@@ -477,6 +487,19 @@ export function sampleWaits(rule: Pick<repo.RuleRow, "setting">, place: number |
   return place % sampleOneIn === 0;
 }
 
+/** The scope of the count of acts that a rule's sample reads: its function, or `organization`. */
+const sampleScopeOf = (rule: Pick<repo.RuleRow, "businessFunctionId">): string => rule.businessFunctionId ?? "organization";
+
+/**
+ * Part E1: a held act that took a place did not happen, so its place goes back. The rule row names the act and the
+ * scope. Nothing goes back for an act with no place.
+ */
+export async function giveBackPlace(db: Executor, companyId: string, ruleId: string, place: number | null): Promise<void> {
+  if (place === null) return;
+  const rule = await repo.findRule(db, companyId, ruleId);
+  if (rule?.act) await repo.giveBackOneAct(db, companyId, rule.act, sampleScopeOf(rule), place);
+}
+
 /** A rule that holds an act, with the place of the act in its sample. */
 export type SampledRule<R extends repo.RuleRow = repo.RuleRow> = R & { samplePlace: number | null };
 
@@ -489,7 +512,8 @@ export type SampledRule<R extends repo.RuleRow = repo.RuleRow> = R & { samplePla
  */
 export async function sampledHold<R extends repo.RuleRow>(tx: Executor, companyId: string, rule: R | null, place: SamplePlace): Promise<SampledRule<R> | null> {
   if (!rule || rule.act === null) return null;
-  const at = place.kind === "at" ? place.place : await repo.countOneAct(tx, companyId, rule.act, rule.businessFunctionId ?? "organization");
+  // Only a rule with a sample needs a place. A rule with no sample holds every act and writes no count.
+  const at = place.kind === "at" ? place.place : rule.setting?.sampleOneIn === undefined ? null : await repo.countOneAct(tx, companyId, rule.act, sampleScopeOf(rule));
   return sampleWaits(rule, at) ? { ...rule, samplePlace: at } : null;
 }
 
@@ -660,7 +684,7 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
    * The product waits 30 days before it offers again. A decline of an offer the product is not making gets 409.
    */
   async function declineOffer(companyId: string, ruleId: string): Promise<Rule> {
-    return db.transaction(async (tx) => {
+    const declined = await db.transaction(async (tx) => {
       const row = await repo.findRule(tx, companyId, ruleId);
       if (!row) throw new NotFoundError("This organization has no rule with that id", { ruleId });
       if (row.retiredAt) throw new ConflictError("A later change replaced this rule. Change the current rule.", { ruleId });
@@ -671,6 +695,7 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
       log.info("a person declined an offer to hold a sample", { companyId, ruleId, cleanInARow: row.cleanInARow });
       return withOffer(updated);
     });
+    return (await withLiveOffers(db, companyId, [declined]))[0]!;
   }
 
   /**

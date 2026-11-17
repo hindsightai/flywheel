@@ -7,7 +7,7 @@ import { createTestContext, silentLog, type TestContext } from "../test/harness"
 import * as rulesRepo from "../repos/rules";
 import { listOverdueRuleRequests } from "../repos/interactions";
 import { RULE_CHANGED, RULE_REMOVED } from "./rules";
-import { CLEAN_APPROVALS_BEFORE_AN_OFFER, NEW_ACT, QUIET_DAYS_AFTER_AN_OFFER_30, createRuleHoldService, dropTakenAllows, holdsToolCall, offerFor, positionOf } from "./rule-holds";
+import { CLEAN_APPROVALS_BEFORE_AN_OFFER, NEW_ACT, QUIET_DAYS_AFTER_AN_OFFER_30, createRuleHoldService, dropTakenAllows, giveBackPlace, holdsToolCall, offerFor, positionOf } from "./rule-holds";
 
 /**
  * A rule holds a deliverable.
@@ -315,6 +315,22 @@ describe("counting decisions", () => {
     const hold = await writeHold(functionId);
     await ctx.services.rules.drop(companyId, hold.id, person());
     expect(await ctx.services.ruleHolds.recordDecisionWithin(ctx.db, companyId, hold.id, "clean")).toBeNull();
+  });
+});
+
+describe("giving a place back", () => {
+  it("gives back the last place only, so the next act takes it again", async () => {
+    const { functionId } = await theChannel();
+    const rule = await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Ask me about one hire in three.", act: "hire_agent", setting: { sampleOneIn: 3 } }, person());
+    expect(await rulesRepo.countOneAct(ctx.db, companyId, "hire_agent", functionId)).toBe(1);
+    expect(await rulesRepo.countOneAct(ctx.db, companyId, "hire_agent", functionId)).toBe(2);
+    // A later act took place 2, so place 1 does not go back.
+    await giveBackPlace(ctx.db, companyId, rule.id, 1);
+    expect(await rulesRepo.countOneAct(ctx.db, companyId, "hire_agent", functionId)).toBe(3);
+    await giveBackPlace(ctx.db, companyId, rule.id, 3);
+    expect(await rulesRepo.countOneAct(ctx.db, companyId, "hire_agent", functionId)).toBe(3);
+    await giveBackPlace(ctx.db, companyId, rule.id, null);
+    expect(await rulesRepo.countOneAct(ctx.db, companyId, "hire_agent", functionId)).toBe(4);
   });
 });
 

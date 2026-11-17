@@ -7,8 +7,7 @@ import { listFunctions } from "../repos/business-functions";
 import { findCompanyById } from "../repos/companies";
 import { listChangeRequestedTaskIds, listPendingInteractions } from "../repos/interactions";
 import { isOptionalRequest } from "./setup";
-import { CLEAN_APPROVALS_BEFORE_AN_OFFER, withOffer } from "./rule-holds";
-import { withLiveOffers } from "./rules";
+import { CLEAN_APPROVALS_BEFORE_AN_OFFER, withLiveOffers, withOffer } from "./rule-holds";
 
 export interface WaitingServiceDeps {
   db: Database;

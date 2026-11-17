@@ -13,7 +13,7 @@ import { findEntryByNameWithApplication, findEntryWithApplication } from "../rep
 import { findInvocation, insertInvocation, listInvocations, updateInvocation, type InvocationFilter, type NewToolInvocationRow, type ToolInvocationView } from "../repos/tool-invocations";
 import { applicationKeyOf, composioCallRisk, refusalOfCall, toolCallLabel } from "./connection-reach";
 import { evidenceOf } from "./reading-evidence";
-import { holdsToolCall, NEW_ACT, type ToolCallHold } from "./rule-holds";
+import { giveBackPlace, holdsToolCall, NEW_ACT, type ToolCallHold } from "./rule-holds";
 import { sanitizeFailure, type ToolConnectionsService } from "./tool-connections";
 import type { ToolPoliciesService } from "./tool-policies";
 import type { ToolProfilesService } from "./tool-profiles";
@@ -453,6 +453,8 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
       if (decision === "require_approval") {
         // The call stops here and becomes one question in the operator's inbox. Nothing is sent, the arguments are
         // sealed so that what the operator read is what can later go out, and the task says so in one sentence.
+        // Part E1: a call that takes a place in a sample and is never asked about gives its place back.
+        const giveBack = () => (rule ? giveBackPlace(db, input.companyId, rule.ruleId, rule.samplePlace) : Promise.resolve());
         const opened = await deps.approvals.open({
           companyId: input.companyId,
           invocationId: invocation.id,
@@ -469,8 +471,12 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
           label: toolCallLabel(found.row.toolName, input.arguments, found.connectionName),
           arguments: input.arguments,
           rule: rule ? { ...rule, changedDecision: heldByRule, personAllowed } : undefined,
+        }).catch(async (err: unknown) => {
+          await giveBack();
+          throw err;
         });
         if (!opened.ok) {
+          await giveBack();
           // An instance with no key cannot sign an approval, and an unsigned approval is not one: the honest
           // answer is that this call cannot be asked about here, not that it quietly went out.
           await finish({ status: "failed", errorCode: "approvals_unconfigured" });
