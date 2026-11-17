@@ -14,6 +14,7 @@ import {
   type AgentRetireByAgent,
   type FunctionCreateByAgent,
   type HeldActResult,
+  type HypothesisDecide,
   type NorthStarChange,
   type PacingChangeByAgent,
   type RepositoryChoose,
@@ -42,13 +43,15 @@ import type { RuleService } from "./rules";
 import type { PreparedPick, SolutionService } from "./solutions";
 import type { CodeDeliveryService, ReachedRepository } from "./code-delivery";
 import type { InteractionService } from "./interactions";
+import { decideHypothesisWithin, dayOf, findHypothesis, requireDecisionFits, requireEvidenceRoom, sameDecision, type HypothesisChange } from "./hypotheses";
+import type { MemoryService } from "./memory";
 import { activeNorthStarOf, requireDeclaredMeasure, sameNorthStar, setNorthStarWithin, type NorthStarFields } from "./north-stars";
 import { holdsHire, NEW_ACT, newActForEveryTry, placeOfRequest, RULE_SAYS, sampledHold, strictestOf, type SampledRule, type SamplePlace } from "./rule-holds";
 import type { TaskService } from "./tasks";
 import { requireLeadWhenAgent, requireOnTeam } from "./team-lead";
 
 /** Part C5: the acts this service holds. Each one is an effect of an `approve` request. */
-type HeldActEffect = Extract<RequestEffect, { kind: "cancel_task" | "change_testing" | "change_pacing" | "change_north_star" | "choose_repository" | "retire_agent" | "create_function" }>;
+type HeldActEffect = Extract<RequestEffect, { kind: "cancel_task" | "change_testing" | "change_pacing" | "change_north_star" | "decide_hypothesis" | "choose_repository" | "retire_agent" | "create_function" }>;
 
 /** Part C5b: what a creation makes. It is the `create` field of a `create_function` effect. */
 type Creation = Extract<RequestEffect, { kind: "create_function" }>["create"];
@@ -157,6 +160,9 @@ export async function setPacingWithin(tx: Executor, companyId: string, businessF
  * so it cannot deadlock with them. The function lock makes two asks on one function run one after the other. Under it
  * the lookup of the open request runs again. When it finds another request than the one locked, the try starts again.
  * After three tries the agent gets a 409.
+ *
+ * `key` names the effect field that finds the open request. The default is the function, so one request waits for each
+ * function. An act on one record of the function, such as a hypothesis, names the record instead.
  */
 export async function withOpenRequestAndFunction<T>(
   db: Database,
@@ -164,15 +170,16 @@ export async function withOpenRequestAndFunction<T>(
   businessFunctionId: string,
   effectKind: RequestEffect["kind"],
   act: (tx: Executor, fn: BusinessFunctionRow, open: InteractionRow | null) => Promise<T>,
+  key: { field: string; value: string } = { field: "businessFunctionId", value: businessFunctionId },
 ): Promise<T> {
   const AGAIN = Symbol("again");
   for (let attempt = 0; attempt < TRIES; attempt++) {
     const result = await db.transaction(async (tx) => {
-      const seen = await findOpenApproveForEffect(tx, companyId, effectKind, "businessFunctionId", businessFunctionId);
+      const seen = await findOpenApproveForEffect(tx, companyId, effectKind, key.field, key.value);
       if (seen) await lockInteraction(tx, companyId, seen.id);
       const fn = await findFunctionForUpdate(tx, companyId, businessFunctionId);
       if (!fn) throw new NotFoundError("Business function not found", { businessFunctionId });
-      const open = await findOpenApproveForEffect(tx, companyId, effectKind, "businessFunctionId", businessFunctionId);
+      const open = await findOpenApproveForEffect(tx, companyId, effectKind, key.field, key.value);
       if ((open?.id ?? null) !== (seen?.id ?? null)) return AGAIN;
       return { value: await act(tx, fn, open) };
     });
@@ -201,6 +208,21 @@ async function northStarAsksInWords(tx: Executor, companyId: string, functionNam
   for (const id of new Set(asks.map((ask) => ask.agentId))) names.set(id, (await findAgent(tx, companyId, id))?.name ?? "An agent that left the team");
   const lines = asks.map((ask) => `- ${names.get(ask.agentId)} asks to set the north star to ${northStarWords(ask.change)}. The reason: ${ask.reason}`);
   return `Agents of the team ask to change the north star of ${functionName}. A yes sets the last ask.\n\n${lines.join("\n")}`.slice(0, 18_000);
+}
+
+const HYPOTHESIS_DECIDED = "The hypothesis has its new status. No rule holds the decision.";
+const HYPOTHESIS_SAME = "The hypothesis has these values already. Nothing changed.";
+
+/** A decision in words, such as "held, with the decision: ...". */
+const decisionWords = (change: HypothesisChange) =>
+  `${change.status}${change.decision ? `, with the decision: ${change.decision}` : ""}${change.evidence.length > 0 ? `, with ${change.evidence.length} new ${change.evidence.length === 1 ? "link" : "links"} of evidence` : ""}`;
+
+/** The detail of a held decision on a hypothesis: each ask that waits, with the agent's name, the decision and the reason. */
+async function hypothesisAsksInWords(tx: Executor, companyId: string, title: string, asks: ReadonlyArray<{ agentId: string; change: HypothesisChange; reason: string }>): Promise<string> {
+  const names = new Map<string, string>();
+  for (const id of new Set(asks.map((ask) => ask.agentId))) names.set(id, (await findAgent(tx, companyId, id))?.name ?? "An agent that left the team");
+  const lines = asks.map((ask) => `- ${names.get(ask.agentId)} asks to set the hypothesis to ${decisionWords(ask.change)}. The reason: ${ask.reason}`);
+  return `Agents of the team ask to decide the hypothesis "${title}". A yes writes the last ask.\n\n${lines.join("\n")}`.slice(0, 18_000);
 }
 
 const ONLY_THE_LEAD_RETIRES = "Only the lead of the agent's function retires it. Ask the lead.";
@@ -324,6 +346,8 @@ interface HeldActServiceDeps {
   teams: Pick<TeamService, "createWithin" | "ensureBankAfterCreate">;
   businessFunctions: Pick<BusinessFunctionService, "createWithin">;
   rules: Pick<RuleService, "createWithin">;
+  /** A decided hypothesis goes to the team's memory after the commit. */
+  memory?: Pick<MemoryService, "retainHypothesis">;
   /** Built after this service, so it is late-bound in `app.ts`. */
   solutions: { current: Pick<SolutionService, "get" | "prepareInstall" | "installWithin" | "teamOfInstall"> | null };
 }
@@ -638,6 +662,53 @@ export function createHeldActService(deps: HeldActServiceDeps) {
     },
 
     /**
+     * decide_hypothesis. An agent of the function's team changes the status of a hypothesis. Any agent of the team may
+     * do it. No standard guardrail holds it. A person's rule on `decide_hypothesis` holds it. A second ask on the same
+     * hypothesis while one waits replaces the decision of that request and adds its reason to the asks.
+     */
+    async decideHypothesis(agent: ActingAgent, hypothesisId: string, input: HypothesisDecide): Promise<HeldActResult> {
+      const { companyId, agentId } = agent;
+      const reason = input.reason.trim();
+      const change: HypothesisChange = { status: input.status, decision: input.decision?.trim() ?? null, evidence: (input.evidence ?? []).map((link) => ({ kind: link.kind, ref: link.ref, note: link.note ?? "" })) };
+      const found = await findHypothesis(db, companyId, hypothesisId);
+      if (!found) throw new NotFoundError("Hypothesis not found", { hypothesisId });
+      await requireOnTeam(db, companyId, found.businessFunctionId, agentId, () => new ForbiddenError(NOT_YOUR_TEAM, { businessFunctionId: found.businessFunctionId, agentId }));
+      requireEvidenceRoom(found.evidence as HypothesisChange["evidence"], change.evidence);
+      const today = dayOf(new Date());
+      const outcome = await withOpenRequestAndFunction(
+        db,
+        companyId,
+        found.businessFunctionId,
+        "decide_hypothesis",
+        async (tx, fn, open) => {
+          const row = await findHypothesis(tx, companyId, hypothesisId, true);
+          if (!row) throw new NotFoundError("Hypothesis not found", { hypothesisId });
+          if (!open && sameDecision(row, change)) return { kind: "same" as const };
+          await requireDecisionFits(tx, companyId, fn, row, change);
+          const rule = await actHold(tx, companyId, fn.id, "decide_hypothesis", placeOf(open));
+          if (!rule) {
+            const decided = await decideHypothesisWithin(tx, companyId, hypothesisId, change, today);
+            if (!decided) throw new NotFoundError("Hypothesis not found", { hypothesisId });
+            return { kind: "done" as const, decided };
+          }
+          const waiting = waitingEffectOf(open, "decide_hypothesis");
+          const asks = [...(waiting?.asks ?? []), { agentId, change, reason }];
+          const made = await openWithin(tx, companyId, agentId, { title: `Decide the hypothesis: ${row.title}`, detail: await hypothesisAsksInWords(tx, companyId, row.title, asks), businessFunctionId: fn.id, effect: { kind: "decide_hypothesis", businessFunctionId: fn.id, hypothesisId, change, agentId, reason, asks }, rule }, open);
+          return { kind: "held" as const, made, rule };
+        },
+        { field: "hypothesisId", value: hypothesisId },
+      );
+      if (outcome.kind === "same") return { held: false, request: null, message: HYPOTHESIS_SAME };
+      if (outcome.kind === "done") {
+        log.info("an agent decided a hypothesis", { companyId, businessFunctionId: found.businessFunctionId, agentId, hypothesisId, status: change.status, reason });
+        if (outcome.decided.changed) void deps.memory?.retainHypothesis({ companyId, agentId, hypothesis: outcome.decided.hypothesis, reason });
+        return { held: false, request: null, message: HYPOTHESIS_DECIDED };
+      }
+      log.info("a rule held a decision on a hypothesis", { companyId, businessFunctionId: found.businessFunctionId, agentId, hypothesisId, ruleId: outcome.rule.id, requestId: outcome.made.id });
+      return { held: true, request: outcome.made, message: heldSentence("The decision on the hypothesis", outcome.rule) };
+    },
+
+    /**
      * choose_repository. The lead picks the repository of its function through the person's path. GitHub is read
      * first, so a repository the App cannot reach is refused before any rule asks. An active `choose_repository` rule
      * holds the pick for a person. The person's path refuses a second repository, because open pull requests stay with
@@ -745,6 +816,12 @@ export function createHeldActService(deps: HeldActServiceDeps) {
         case "change_north_star":
           if (!(await setNorthStarWithin(tx, companyId, effect.businessFunctionId, effect.change))) throw new Error("That business function no longer exists, so the north star did not change.");
           return null;
+        case "decide_hypothesis": {
+          const decided = await decideHypothesisWithin(tx, companyId, effect.hypothesisId, effect.change, dayOf(new Date()));
+          if (!decided) throw new Error("That hypothesis no longer exists, so its status did not change.");
+          const memory = deps.memory;
+          return decided.changed && memory ? () => memory.retainHypothesis({ companyId, agentId: effect.agentId, hypothesis: decided.hypothesis, reason: effect.reason }) : null;
+        }
         case "retire_agent": {
           // The yes can come long after the ask, so the agent may lead something or hold work again.
           if (await leadsAny(tx, companyId, effect.retireAgentId)) throw new Error(LEADS_SOMETHING);

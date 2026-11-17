@@ -16,6 +16,11 @@ describe("the acts the server holds", () => {
   it("holds a change of the north star", () => {
     expect(SERVER_HELD_ACTS).toContain("change_north_star");
   });
+
+  it("holds a decision on a hypothesis, and no standard guardrail names it", () => {
+    expect(SERVER_HELD_ACTS).toContain("decide_hypothesis");
+    expect(STANDARD_GUARDRAILS.some((g) => g.act === "decide_hypothesis")).toBe(false);
+  });
 });
 
 describe("standard guardrails", () => {

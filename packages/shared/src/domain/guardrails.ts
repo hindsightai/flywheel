@@ -124,4 +124,5 @@ export const SERVER_HELD_ACTS: readonly ActKind[] = [
   "create_function",
   "change_pacing",
   "change_north_star",
+  "decide_hypothesis",
 ] as const;

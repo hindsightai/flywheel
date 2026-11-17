@@ -272,7 +272,9 @@ export const HypothesisEvidence = z
   .meta({ id: "HypothesisEvidence" });
 export type HypothesisEvidence = z.infer<typeof HypothesisEvidence>;
 
-const Evidence = z.array(HypothesisEvidence).max(200);
+/** The most links of evidence that one hypothesis keeps. It bounds the size of the row. */
+export const EVIDENCE_MAX = 200;
+const Evidence = z.array(HypothesisEvidence).max(EVIDENCE_MAX);
 
 export const Hypothesis = z
   .object({
@@ -328,6 +330,9 @@ export const HypothesisDecide = z
   })
   .meta({ id: "HypothesisDecide" });
 export type HypothesisDecide = z.infer<typeof HypothesisDecide>;
+
+export const HypothesisList = z.object({ items: z.array(Hypothesis) }).meta({ id: "HypothesisList" });
+export type HypothesisList = z.infer<typeof HypothesisList>;
 
 // ---- Team tests (PRD 4.10) ----
 

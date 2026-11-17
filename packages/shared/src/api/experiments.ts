@@ -35,6 +35,8 @@ export const Experiment = z
     keptValue: z.string().nullable(),
     reviewTaskId: Id.nullable(),
     createdByAgentId: Id.nullable(),
+    /** The hypothesis the test tests. Null for a test that names none. */
+    hypothesisId: Id.nullable(),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
   })
@@ -50,6 +52,8 @@ export const ExperimentStart = z
     measureKey: z.string().min(1),
     expected: z.string().min(1),
     reviewOn: CalendarDate,
+    /** The hypothesis of the function that the test tests. */
+    hypothesisId: Id.optional(),
   })
   .meta({ id: "ExperimentStart" });
 export type ExperimentStart = z.infer<typeof ExperimentStart>;

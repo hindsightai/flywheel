@@ -90,6 +90,17 @@ export type SuggestedTasksPayload = z.infer<typeof SuggestedTasksPayload>;
 const NorthStarAsked = z.object({ statement: z.string().trim().min(1).max(500), measureKey: Slug, doneValue: z.number().nullable() });
 
 /**
+ * The decision on a hypothesis that an agent asks for. The rules of each field are those of `HypothesisDecide` and
+ * `HypothesisEvidence` in `outcome.ts`. `outcome.ts` imports this file through `tasks.ts`, so the lists stay here.
+ * `evidence` holds the links the ask adds.
+ */
+const HypothesisAsked = z.object({
+  status: z.enum(["proposed", "testing", "held", "failed", "dropped"]),
+  decision: z.string().trim().min(1).max(2000).nullable(),
+  evidence: z.array(z.object({ kind: z.enum(["goal", "test", "team-test", "reading", "look-back", "finding", "change"]), ref: z.string().min(1).max(200), note: z.string().max(1000) })).max(200),
+});
+
+/**
  * What a yes to an `approve` request does.
  *
  * `send_out` marks a deliverable task done, which sends it out. `complete_task` marks a task done after a review.
@@ -145,6 +156,20 @@ export const RequestEffect = z
       agentId: Id,
       reason: z.string().min(1).max(2000),
       asks: z.array(z.object({ agentId: Id, change: NorthStarAsked, reason: z.string().min(1).max(2000) })).min(1),
+    }),
+    /**
+     * A rule with the act `decide_hypothesis` held this decision. `change` is the decision of the last ask, and the yes
+     * writes it on the hypothesis. `agentId` and `reason` are of the last ask. `asks` keeps each ask that waits in this
+     * request, oldest first.
+     */
+    z.object({
+      kind: z.literal("decide_hypothesis"),
+      businessFunctionId: Id,
+      hypothesisId: Id,
+      change: HypothesisAsked,
+      agentId: Id,
+      reason: z.string().min(1).max(2000),
+      asks: z.array(z.object({ agentId: Id, change: HypothesisAsked, reason: z.string().min(1).max(2000) })).min(1),
     }),
     /**
      * Part C5: a rule with the act `choose_repository` held this pick. The yes reads GitHub again, because the App and

@@ -22,6 +22,7 @@ export function toExperiment(row: ExperimentRow): Experiment {
     keptValue: row.keptValue,
     reviewTaskId: row.reviewTaskId,
     createdByAgentId: row.createdByAgentId,
+    hypothesisId: row.hypothesisId,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };

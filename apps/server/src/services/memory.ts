@@ -1,6 +1,6 @@
 import { agents, businessFunctions, deliverableTypes, facts, measures, newId, routineRevisions, routineRuns, routines, skillFiles, skillVersions, skills, taskActivity, tasks, teams, type Database, type Executor } from "@hindsight-os/db";
 import { HindsightError, type MentalModel, type MentalModelInput, type RetainItem } from "@hindsight-os/hindsight-client";
-import { CHARTER_DOCUMENT, ORGANIZATION_MISSION_DOCUMENT, PLAN_DOCUMENT, PROGRESS_DEFAULT_DAYS, betterOf, deriveAgentScope, findSolution, type AgentRecall, type AgentRecallResult, type ExperimentRead, type Lookback, type LookbackRecord } from "@hindsight-os/shared";
+import { CHARTER_DOCUMENT, ORGANIZATION_MISSION_DOCUMENT, PLAN_DOCUMENT, PROGRESS_DEFAULT_DAYS, betterOf, deriveAgentScope, findSolution, type AgentRecall, type AgentRecallResult, type ExperimentRead, type Hypothesis, type Lookback, type LookbackRecord } from "@hindsight-os/shared";
 import { and, asc, desc, eq, gte, inArray, isNotNull, ne, or } from "drizzle-orm";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -14,6 +14,7 @@ import { findUserById } from "../repos/users";
 import { findWorkProduct, type WorkProductRow } from "../repos/work-products";
 import type { OrganizationBank, OrganizationBanks } from "../slots/banks";
 import { identityFieldOf } from "./deliverable-fields";
+import { hypothesisEventTags, type HypothesisResult } from "./outcome-tags";
 import { median, newestPerDeliverable } from "./progress";
 import { createTeamBanks, purposeOfPlan } from "./team-banks";
 
@@ -29,7 +30,7 @@ export interface MemoryServiceDeps {
  *
  * A person writes a `correction` on the team page (Task 5.6).
  */
-export type EventKind = "feedback" | "answer" | "verdict" | "review" | "published" | "change" | "result" | "supervisor" | "correction" | "lookback" | "experiment";
+export type EventKind = "feedback" | "answer" | "verdict" | "review" | "published" | "change" | "result" | "supervisor" | "correction" | "lookback" | "experiment" | "hypothesis";
 
 /** One event, ready to retain. `retainEvent` adds `kind:<kind>`. */
 export interface EventInput {
@@ -894,6 +895,37 @@ export function createMemoryService(deps: MemoryServiceDeps) {
         await retainEvent({ company, teamId: fn.teamId, documentId: `experiment:${experiment.id}`, kind: "experiment", content, context: `test on ${experiment.choiceField} decided`, tags });
       } catch (err) {
         log.warn("retain experiment skipped", { companyId: input.companyId, experimentId: experiment.id, error: errorOf(err) });
+      }
+    },
+
+    /**
+     * PRD 4.9 and 4.15.1: a hypothesis that is proposed or changes status, `hypothesis:<id>:<status>`, in the bank of
+     * the function's team. The content holds the title, the statement, the measure, the expected effect, the status,
+     * the decision with its numbers, and the reason in the agent's words. The tags are the agent's read tags and
+     * `hypothesisEventTags`, with `result:<status>` for held, failed and dropped. The kind is `hypothesis`. This never
+     * throws.
+     */
+    async retainHypothesis(input: { companyId: string; agentId: string; hypothesis: Hypothesis; reason: string }): Promise<void> {
+      const { hypothesis } = input;
+      try {
+        const [company, fn] = await Promise.all([findCompanyById(db, input.companyId), findFunction(db, input.companyId, hypothesis.businessFunctionId)]);
+        if (!company || !fn) return;
+        const scope = await scopeFor(input.companyId, input.agentId);
+        const decided = hypothesis.status === "held" || hypothesis.status === "failed" || hypothesis.status === "dropped";
+        const { expected } = hypothesis;
+        const content = [
+          decided ? `The hypothesis "${hypothesis.title}" was decided: ${hypothesis.status}.` : `The hypothesis "${hypothesis.title}" is ${hypothesis.status}.`,
+          `Statement: ${cut(hypothesis.statement)}`,
+          `Number: ${hypothesis.measureKey}. Expected: ${expected.direction}, ${expected.size}, by ${expected.showsBy}. Scope: ${hypothesis.scope}.`,
+          ...(hypothesis.decision ? [`Decision: ${cut(hypothesis.decision)}`] : []),
+          ...(hypothesis.decidedOn ? [`Decided on ${hypothesis.decidedOn}.`] : []),
+          `Evidence links: ${hypothesis.evidence.length}.`,
+          `Reason: ${cut(input.reason)}`,
+        ].join("\n");
+        const tags = [...new Set([...scope.readTags, ...hypothesisEventTags(fn, hypothesis, decided ? (hypothesis.status as HypothesisResult) : undefined)])];
+        await retainEvent({ company, teamId: fn.teamId, documentId: `hypothesis:${hypothesis.id}:${hypothesis.status}`, kind: "hypothesis", content, context: `hypothesis ${hypothesis.slug} ${hypothesis.status}`, tags });
+      } catch (err) {
+        log.warn("retain hypothesis skipped", { companyId: input.companyId, hypothesisId: hypothesis.id, error: errorOf(err) });
       }
     },
 

@@ -47,6 +47,9 @@ describe("tool catalog", () => {
       "change_pacing",
       "read_north_star",
       "propose_north_star_change",
+      "list_hypotheses",
+      "propose_hypothesis",
+      "decide_hypothesis",
       "suggest_connection",
       "open_pull_request",
       "get_pull_request",
@@ -256,6 +259,35 @@ describe("tool catalog", () => {
     expect(calls).toEqual([
       { method: "GET", path: "/api/v1/agents/me/north-star?businessFunctionId=f1", body: undefined },
       { method: "POST", path: "/api/v1/agents/me/north-star/changes", body },
+    ]);
+  });
+
+  it("list_hypotheses, propose_hypothesis and decide_hypothesis reach the agent routes, take any agent of the team, and say the rules decide", async () => {
+    const calls: Array<{ method: string; path: string; body?: unknown }> = [];
+    const list = CATALOG.find((t) => t.name === "list_hypotheses")!;
+    const propose = CATALOG.find((t) => t.name === "propose_hypothesis")!;
+    const decide = CATALOG.find((t) => t.name === "decide_hypothesis")!;
+    const api = (async (method: string, path: string, body?: unknown) => {
+      calls.push({ method, path, body });
+      return {};
+    }) as Parameters<typeof list.call>[1];
+    expect(list.sideEffect).toBe("read");
+    expect(propose.sideEffect).toBe("write");
+    expect(decide.sideEffect).toBe("write");
+    expect(decide.description).toContain("The rules decide whether a person approves first.");
+    for (const tool of [propose, decide]) expect(tool.description).not.toContain("Only the team lead");
+    for (const name of ["list_hypotheses", "propose_hypothesis", "decide_hypothesis"]) expect(describeToolCall(name).known).toBe(true);
+    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof list.call>[2];
+    await list.call({ businessFunctionId: "f1" }, api, env);
+    await list.call({ businessFunctionId: "f1", status: "testing" }, api, env);
+    const body = { businessFunctionId: "f1", title: "A short title", statement: "What the team believes, and why it believes it.", measureKey: "readers", expected: { direction: "up" as const, size: "a tenth more", showsBy: "2026-12-15" }, scope: "piece" as const };
+    await propose.call(body, api, env);
+    await decide.call({ hypothesisId: "h1", status: "held", decision: "The numbers rose.", reason: "Above the spread." }, api, env);
+    expect(calls).toEqual([
+      { method: "GET", path: "/api/v1/agents/me/hypotheses?businessFunctionId=f1", body: undefined },
+      { method: "GET", path: "/api/v1/agents/me/hypotheses?businessFunctionId=f1&status=testing", body: undefined },
+      { method: "POST", path: "/api/v1/agents/me/hypotheses", body },
+      { method: "PATCH", path: "/api/v1/agents/me/hypotheses/h1", body: { status: "held", decision: "The numbers rose.", reason: "Above the spread." } },
     ]);
   });
 

@@ -157,6 +157,7 @@ export function createApprovalEffects(deps: ApprovalEffectsDeps) {
           case "change_testing":
           case "change_pacing":
           case "change_north_star":
+          case "decide_hypothesis":
           case "choose_repository":
           case "retire_agent":
           case "create_function":

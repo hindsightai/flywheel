@@ -2723,6 +2723,14 @@
         "done": "{agent} changed the north star, or asked you to approve the change",
         "tried": "{agent} tried to change the north star"
       },
+      "proposeHypothesis": {
+        "done": "{agent} proposed a hypothesis",
+        "tried": "{agent} tried to propose a hypothesis"
+      },
+      "decideHypothesis": {
+        "done": "{agent} decided a hypothesis, or asked you to approve the decision",
+        "tried": "{agent} tried to decide a hypothesis"
+      },
       "chooseRepository": {
         "done": "{agent} picked the repository, or asked you to approve the pick",
         "tried": "{agent} tried to pick the repository"

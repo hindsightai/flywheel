@@ -1,15 +1,17 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { HeldActResult, NorthStar, NorthStarChange, NorthStarRead, NorthStarSet } from "@hindsight-os/shared";
+import { HeldActResult, Hypothesis, HypothesisCreate, HypothesisDecide, HypothesisList, HypothesisStatus, NorthStar, NorthStarChange, NorthStarRead, NorthStarSet } from "@hindsight-os/shared";
 import { requireAgentPrincipal, requireRun, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { HeldActService } from "../services/held-acts";
+import type { HypothesisService } from "../services/hypotheses";
 import type { NorthStarService } from "../services/north-stars";
-import { CompanyScopedIdParam } from "./params";
+import { CompanyScopedIdParam, IdParam } from "./params";
 import { errorResponse } from "./responses";
 
 export interface OutcomeRouteDeps {
   northStars: NorthStarService;
-  heldActs: Pick<HeldActService, "changeNorthStar">;
+  hypotheses: HypothesisService;
+  heldActs: Pick<HeldActService, "changeNorthStar" | "decideHypothesis">;
   principal: PrincipalResolver;
 }
 
@@ -18,6 +20,7 @@ const body = <T extends z.ZodType>(schema: T) => ({ body: { required: true, cont
 
 /** The function goes in the query, so the route sits under `/agents/me`. */
 const FunctionQuery = z.object({ businessFunctionId: z.uuid() });
+const HypothesisQuery = FunctionQuery.extend({ status: HypothesisStatus.optional() });
 
 /** PRD 4.1 and 5.1: the north star of a function. */
 const r = {
@@ -62,6 +65,51 @@ const r = {
       409: errorResponse("Another ask changed the request at the same time"),
     },
   }),
+  // PRD 4.9 and 5.1: the hypotheses of a function.
+  listHypotheses: createRoute({
+    method: "get",
+    path: "/api/v1/agents/me/hypotheses",
+    tags: ["Agent (plan)"],
+    summary: "list_hypotheses: the hypotheses of a function, the oldest first. status keeps only that status",
+    request: { query: HypothesisQuery },
+    responses: {
+      200: json("The hypotheses", HypothesisList),
+      401: errorResponse("No agent key"),
+      403: errorResponse("The function is not the work of the agent's team"),
+      404: errorResponse("Business function not found"),
+    },
+  }),
+  proposeHypothesis: createRoute({
+    method: "post",
+    path: "/api/v1/agents/me/hypotheses",
+    tags: ["Agent (plan)"],
+    summary: "propose_hypothesis: an agent of the team proposes a hypothesis. The status is proposed. With no slug, the server takes one from the title",
+    request: body(HypothesisCreate),
+    responses: {
+      201: json("The hypothesis", Hypothesis),
+      400: errorResponse("Validation failed, or the function does not declare the measure"),
+      401: errorResponse("No agent key"),
+      403: errorResponse("The function is not the work of the agent's team"),
+      404: errorResponse("Business function not found"),
+      409: errorResponse("The team uses the slug, or the function has maxOpenHypotheses open hypotheses"),
+    },
+  }),
+  decideHypothesis: createRoute({
+    method: "patch",
+    path: "/api/v1/agents/me/hypotheses/{id}",
+    tags: ["Agent (plan)"],
+    summary: "decide_hypothesis: an agent of the team changes the status of a hypothesis. A rule with the act decide_hypothesis holds the decision for a person",
+    request: { params: IdParam, ...body(HypothesisDecide) },
+    responses: {
+      200: json("The hypothesis has the new status, or it had these values already", HeldActResult),
+      202: json("A rule holds the decision. The request waits for a person", HeldActResult),
+      400: errorResponse("No reason, no decision for held, failed or dropped, or too many links of evidence"),
+      401: errorResponse("No agent key or no run"),
+      403: errorResponse("The function is not the work of the agent's team"),
+      404: errorResponse("Hypothesis not found"),
+      409: errorResponse("The hypothesis would open past maxOpenHypotheses, or another ask changed the request at the same time"),
+    },
+  }),
 };
 
 export function outcomeRoutes(deps: OutcomeRouteDeps) {
@@ -77,6 +125,20 @@ export function outcomeRoutes(deps: OutcomeRouteDeps) {
   app.openapi(r.change, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));
     const result = await deps.heldActs.changeNorthStar({ companyId: p.companyId, agentId: p.agentId, runId: p.runId }, c.req.valid("json"));
+    return result.held ? c.json(result, 202) : c.json(result, 200);
+  });
+  app.openapi(r.listHypotheses, async (c) => {
+    const p = await requireAgentPrincipal(deps.principal, c);
+    const { businessFunctionId, status } = c.req.valid("query");
+    return c.json({ items: await deps.hypotheses.listForAgent(p.companyId, p.agentId, businessFunctionId, status) }, 200);
+  });
+  app.openapi(r.proposeHypothesis, async (c) => {
+    const p = await requireAgentPrincipal(deps.principal, c);
+    return c.json(await deps.hypotheses.propose(p.companyId, p.agentId, c.req.valid("json")), 201);
+  });
+  app.openapi(r.decideHypothesis, async (c) => {
+    const p = requireRun(await requireAgentPrincipal(deps.principal, c));
+    const result = await deps.heldActs.decideHypothesis({ companyId: p.companyId, agentId: p.agentId, runId: p.runId }, c.req.valid("param").id, c.req.valid("json"));
     return result.held ? c.json(result, 202) : c.json(result, 200);
   });
   return app;

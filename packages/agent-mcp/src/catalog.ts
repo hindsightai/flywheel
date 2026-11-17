@@ -1,4 +1,4 @@
-import { ACT_KINDS, AGENT_ROLES, CLAIMS, ClockTime, COMMITMENT_KINDS, CONNECTOR_KIND_KEYS, FIELD_KINDS, MEASURE_UNITS, PacingChange, PLAN_HEADINGS, RULE_EFFECTS, RuleTool, type Claim } from "@hindsight-os/shared";
+import { ACT_KINDS, AGENT_ROLES, CLAIMS, ClockTime, COMMITMENT_KINDS, CONNECTOR_KIND_KEYS, EVIDENCE_KINDS, FIELD_KINDS, HYPOTHESIS_SCOPES, HYPOTHESIS_STATUSES, MEASURE_UNITS, PacingChange, PLAN_HEADINGS, RULE_EFFECTS, RuleTool, type Claim } from "@hindsight-os/shared";
 import { z } from "zod";
 import { ApiCallError, type ApiCall } from "./client";
 import type { AgentMcpEnv } from "./env";
@@ -378,6 +378,54 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     sideEffect: "write",
     call: (a, api) => api("POST", "/api/v1/agents/me/north-star/changes", a),
   }),
+  // list_hypotheses: what the team believes moves a measure, with the status and the evidence of each.
+  define({
+    name: "list_hypotheses",
+    title: "List the hypotheses",
+    description:
+      "List the hypotheses of your business function, the oldest first. Each one gives its slug, title, statement, measureKey, expected effect, scope, status, evidence, and the decision with decidedOn when it is decided. Give status to keep only that status. The open statuses are proposed and testing.",
+    input: { businessFunctionId: Id, status: z.enum(HYPOTHESIS_STATUSES).optional() },
+    claims: [],
+    sideEffect: "read",
+    call: (a, api) => api("GET", `/api/v1/agents/me/hypotheses?businessFunctionId=${encodeURIComponent(a.businessFunctionId)}${a.status ? `&status=${encodeURIComponent(a.status)}` : ""}`),
+  }),
+  // propose_hypothesis: any agent of the team writes down what it believes moves a measure. No rule holds it.
+  define({
+    name: "propose_hypothesis",
+    title: "Propose a hypothesis",
+    description:
+      "Propose a hypothesis for your business function. Any agent of the function's team may do this. Give the title, the statement of what the team believes and why, the measureKey of a measure the function declares, and the expected effect: the direction, the size and the day by which it should show. Give the scope: piece for a choice on one piece of work, or team for a change to the whole team. The slug is optional. With no slug, the server takes one from the title. The status starts as proposed. The function keeps a limited number of open hypotheses. Past that limit the answer is 409, and you decide or drop an open one first.",
+    input: {
+      businessFunctionId: Id,
+      slug: z.string().min(2).max(64).optional(),
+      title: z.string().min(3).max(120),
+      statement: z.string().min(20).max(1000),
+      measureKey: z.string().min(1).max(64),
+      expected: z.object({ direction: z.enum(["up", "down"]), size: z.string().min(1).max(200), showsBy: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }),
+      scope: z.enum(HYPOTHESIS_SCOPES),
+      evidence: z.array(z.object({ kind: z.enum(EVIDENCE_KINDS), ref: z.string().min(1).max(200), note: z.string().max(1000).optional() })).max(200).optional(),
+    },
+    claims: [],
+    sideEffect: "write",
+    call: (a, api) => api("POST", "/api/v1/agents/me/hypotheses", a),
+  }),
+  // decide_hypothesis: an agent of the team changes the status of a hypothesis. The rules decide whether a person approves first.
+  define({
+    name: "decide_hypothesis",
+    title: "Decide a hypothesis",
+    description:
+      "Change the status of a hypothesis of your business function. Any agent of the function's team may do this. Give the hypothesisId, the status, and the reason in one sentence. For held, failed or dropped, give the decision with its numbers. Give evidence to add links to goals, tests, readings, look-backs, findings or changes. The server records each decision in the team's memory. The rules decide whether a person approves first. Then the answer says so, and you are woken when the person decides.",
+    input: {
+      hypothesisId: Id,
+      status: z.enum(HYPOTHESIS_STATUSES),
+      decision: z.string().min(1).max(2000).optional(),
+      evidence: z.array(z.object({ kind: z.enum(EVIDENCE_KINDS), ref: z.string().min(1).max(200), note: z.string().max(1000).optional() })).max(200).optional(),
+      reason: z.string().min(1).max(1000),
+    },
+    claims: [],
+    sideEffect: "write",
+    call: ({ hypothesisId, ...body }, api) => api("PATCH", `/api/v1/agents/me/hypotheses/${encodeURIComponent(hypothesisId)}`, body),
+  }),
   /*
    * Part 1, Task 6: a tool would make the work better. It becomes an optional connect task under "Ways to do
    * better". It holds nothing, so the agent goes on without it. Every role may say so.
@@ -711,7 +759,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "start_experiment",
     title: "Start a test",
     description:
-      "Start a test of one choice. Name the question from the plan, the choice field, its two values, the number that decides, what you expect, and the day you read it. Give half the new work each value. Leave everything else the same.",
+      "Start a test of one choice. Name the question from the plan, the choice field, its two values, the number that decides, what you expect, and the day you read it. Give hypothesisId when the test tests a hypothesis of the function. The decision of the test then adds a link to its evidence. Give half the new work each value. Leave everything else the same.",
     input: {
       businessFunctionId: Id,
       question: z.string().min(1).max(600),
@@ -720,6 +768,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
       measureKey: z.string().min(1).max(80),
       expected: z.string().min(1).max(600),
       reviewOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      hypothesisId: Id.optional(),
     },
     claims: [],
     sideEffect: "write",

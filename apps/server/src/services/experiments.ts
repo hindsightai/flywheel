@@ -9,6 +9,7 @@ import { measuresByKeys, listMeasures } from "../repos/facts";
 import { findAgent } from "../repos/agents";
 import { leadOfFunction, scopeOfCall } from "../repos/function-of-task";
 import { choiceFieldsOf } from "./deliverable-fields";
+import { addEvidenceWithin, findHypothesis } from "./hypotheses";
 import type { MemoryService } from "./memory";
 import type { ProgressService } from "./progress";
 import type { TaskService } from "./tasks";
@@ -28,6 +29,7 @@ const dayOf = (at: Date): string => at.toISOString().slice(0, 10);
 
 export const DOES_NOT_TEST = "This function does not test. The person turns testing on in the function's settings.";
 export const NOT_A_CHOICE = "Name a choice field of the deliverable type.";
+export const NOT_A_HYPOTHESIS = "Name a hypothesis of this function, or leave hypothesisId out.";
 
 /**
  * The tests a team runs.
@@ -108,6 +110,10 @@ export function createExperimentService(deps: ExperimentServiceDeps) {
         if ((await choiceFieldsOf(db, companyId, type)).includes(input.choiceField)) isChoice = true;
       }
       if (!isChoice) throw new ValidationError(NOT_A_CHOICE, { field: "choiceField", choiceField: input.choiceField });
+      // PRD 4.9: a test may name the hypothesis it tests. The hypothesis must be of this function.
+      if (input.hypothesisId !== undefined && (await findHypothesis(db, companyId, input.hypothesisId))?.businessFunctionId !== functionId) {
+        throw new ValidationError(NOT_A_HYPOTHESIS, { field: "hypothesisId", hypothesisId: input.hypothesisId });
+      }
 
       const row = await db.transaction(async (tx) => {
         // The lock on the function row makes two starts on one choice take turns.
@@ -127,6 +133,7 @@ export function createExperimentService(deps: ExperimentServiceDeps) {
           startedAt,
           reviewOn: input.reviewOn,
           createdByAgentId: agentId,
+          hypothesisId: input.hypothesisId ?? null,
         });
       });
       log.info("experiment started", { companyId, businessFunctionId: functionId, experimentId: row.id, choiceField: row.choiceField, reviewOn: row.reviewOn, agentId });
@@ -172,6 +179,11 @@ export function createExperimentService(deps: ExperimentServiceDeps) {
           throw new ValidationError(`Give the winning value with kept: ${current.values.join(" or ")}.`, { field: "value" });
         }
         if (current.reviewTaskId) await repo.closeOpenTask(tx, companyId, current.reviewTaskId, input.result);
+        // PRD 4.9: the decision of a test is evidence on the hypothesis it tests. An extension decides nothing.
+        if (current.hypothesisId && input.decision !== "extended") {
+          const linked = await addEvidenceWithin(tx, companyId, current.hypothesisId, { kind: "test", ref: current.id, note: `${input.decision}: ${input.result}`.slice(0, 1000) });
+          if (!linked) log.warn("the decided test was not linked to its hypothesis", { companyId, experimentId: id, hypothesisId: current.hypothesisId });
+        }
         return repo.updateExperiment(
           tx,
           id,
