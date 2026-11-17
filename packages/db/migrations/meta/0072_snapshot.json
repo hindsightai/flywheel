@@ -1,5 +1,5 @@
 {
-  "id": "578a9818-bf8f-4b5f-bc21-f0cb8654365a",
+  "id": "94710c68-dd59-4c3b-91c7-891b4d6f9001",
   "prevId": "09b71a02-e6cd-4e6a-9e91-fab070498f23",
   "version": "7",
   "dialect": "postgresql",
@@ -10438,9 +10438,21 @@
           "primaryKey": false,
           "notNull": false
         },
+        "needed_rate_kind": {
+          "name": "needed_rate_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "actual_rate": {
           "name": "actual_rate",
           "type": "double precision",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "actual_rate_kind": {
+          "name": "actual_rate_kind",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },
@@ -10486,7 +10498,16 @@
       },
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "goal_paces_needed_rate_kind": {
+          "name": "goal_paces_needed_rate_kind",
+          "value": "\"hindsight_os\".\"goal_paces\".\"needed_rate_kind\" in ('linear', 'compound')"
+        },
+        "goal_paces_actual_rate_kind": {
+          "name": "goal_paces_actual_rate_kind",
+          "value": "\"hindsight_os\".\"goal_paces\".\"actual_rate_kind\" in ('linear', 'compound')"
+        }
+      },
       "isRLSEnabled": false
     },
     "hindsight_os.goals": {
@@ -10672,7 +10693,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
+          "onDelete": "no action",
           "onUpdate": "no action"
         }
       },
@@ -22379,7 +22400,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
+          "onDelete": "no action",
           "onUpdate": "no action"
         },
         "team_tests_review_task_id_tasks_id_fk": {

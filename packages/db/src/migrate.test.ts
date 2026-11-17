@@ -1268,7 +1268,7 @@ describe("0072 the north star, goals, hypotheses and team tests", () => {
     expect(await columnNames("goals")).toEqual(
       ["approach", "business_function_id", "company_id", "created_at", "created_by_id", "created_by_kind", "decision", "end_on", "hypothesis_id", "id", "measure_key", "plan_quiet_since", "shape", "start_on", "start_value", "status", "target", "updated_at"],
     );
-    expect(await columnNames("goal_paces")).toEqual(["actual_rate", "current", "day", "expected_now", "goal_id", "needed_rate", "projected", "status"]);
+    expect(await columnNames("goal_paces")).toEqual(["actual_rate", "actual_rate_kind", "current", "day", "expected_now", "goal_id", "needed_rate", "needed_rate_kind", "projected", "status"]);
     expect(await columnNames("hypotheses")).toEqual(
       ["business_function_id", "company_id", "created_at", "created_by_id", "created_by_kind", "decided_on", "decision", "evidence", "expected", "id", "measure_key", "scope", "slug", "statement", "status", "team_id", "title", "updated_at"],
     );
@@ -1345,6 +1345,29 @@ describe("0072 the north star, goals, hypotheses and team tests", () => {
     const [task] = await t.sql<{ goal_id: string | null; status: string }[]>`select goal_id, status from hindsight_os.tasks where id = ${taskId}`;
     expect(task).toEqual({ goal_id: null, status: "scheduled" });
     expect(await t.sql`select goal_id from hindsight_os.goal_paces where goal_id = ${goalId}`).toHaveLength(0);
+  });
+
+  it("refuses to delete a hypothesis that a goal or a team test names, and refuses a rate kind it does not know", async () => {
+    const { companyId, teamId, functionId } = await aFunction();
+    const hypothesisId = await aHypothesis(companyId, teamId, functionId, "short-titles");
+    const goalId = newId();
+    await t.sql`
+      insert into hindsight_os.goals (id, company_id, business_function_id, hypothesis_id, measure_key, start_value, target, start_on, end_on, approach)
+      values (${goalId}, ${companyId}, ${functionId}, ${hypothesisId}, 'views', 100, 120, '2026-11-01', '2026-12-01', 'Write shorter titles.')`;
+    await expect(t.sql`delete from hindsight_os.hypotheses where id = ${hypothesisId}`).rejects.toSatisfy((err) => pgCode(err) === "23503");
+    expect(await t.sql`select id from hindsight_os.goals where id = ${goalId}`).toHaveLength(1);
+
+    const otherId = await aHypothesis(companyId, teamId, functionId, "weekly-review");
+    await t.sql`
+      insert into hindsight_os.team_tests (id, company_id, business_function_id, hypothesis_id, measure_key, change, start_on, period_days, review_on)
+      values (${newId()}, ${companyId}, ${functionId}, ${otherId}, 'views', 'Post twice a week.', '2026-11-01', 14, '2026-11-29')`;
+    await expect(t.sql`delete from hindsight_os.hypotheses where id = ${otherId}`).rejects.toSatisfy((err) => pgCode(err) === "23503");
+
+    const pace = (day: string, kind: string) => t.sql`
+      insert into hindsight_os.goal_paces (goal_id, day, expected_now, needed_rate, needed_rate_kind, status)
+      values (${goalId}, ${day}, 106, 0.5, ${kind}, 'behind')`;
+    await expect(pace("2026-11-11", "linear")).resolves.toBeDefined();
+    await expect(pace("2026-11-12", "steep")).rejects.toSatisfy((err) => pgCode(err) === "23514");
   });
 
   it("the Drizzle schema and the applied migrations agree (no drift)", async () => {

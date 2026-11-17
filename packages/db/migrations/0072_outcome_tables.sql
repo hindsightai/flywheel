@@ -53,7 +53,7 @@ CREATE TABLE "hindsight_os"."goals" (
 	"id" uuid PRIMARY KEY NOT NULL,
 	"company_id" uuid NOT NULL REFERENCES "hindsight_os"."companies"("id") ON DELETE cascade,
 	"business_function_id" uuid NOT NULL REFERENCES "hindsight_os"."business_functions"("id") ON DELETE cascade,
-	"hypothesis_id" uuid NOT NULL REFERENCES "hindsight_os"."hypotheses"("id") ON DELETE cascade,
+	"hypothesis_id" uuid NOT NULL REFERENCES "hindsight_os"."hypotheses"("id"),
 	"measure_key" text NOT NULL,
 	"start_value" double precision NOT NULL,
 	"target" double precision NOT NULL,
@@ -77,17 +77,21 @@ CREATE TABLE "hindsight_os"."goal_paces" (
 	"current" double precision,
 	"expected_now" double precision NOT NULL,
 	"needed_rate" double precision,
+	"needed_rate_kind" text,
 	"actual_rate" double precision,
+	"actual_rate_kind" text,
 	"projected" double precision,
 	"status" "hindsight_os"."pace_status" NOT NULL,
-	CONSTRAINT "goal_paces_goal_id_day_pk" PRIMARY KEY("goal_id","day")
+	CONSTRAINT "goal_paces_goal_id_day_pk" PRIMARY KEY("goal_id","day"),
+	CONSTRAINT "goal_paces_needed_rate_kind" CHECK ("hindsight_os"."goal_paces"."needed_rate_kind" in ('linear', 'compound')),
+	CONSTRAINT "goal_paces_actual_rate_kind" CHECK ("hindsight_os"."goal_paces"."actual_rate_kind" in ('linear', 'compound'))
 );
 --> statement-breakpoint
 CREATE TABLE "hindsight_os"."team_tests" (
 	"id" uuid PRIMARY KEY NOT NULL,
 	"company_id" uuid NOT NULL REFERENCES "hindsight_os"."companies"("id") ON DELETE cascade,
 	"business_function_id" uuid NOT NULL REFERENCES "hindsight_os"."business_functions"("id") ON DELETE cascade,
-	"hypothesis_id" uuid NOT NULL REFERENCES "hindsight_os"."hypotheses"("id") ON DELETE cascade,
+	"hypothesis_id" uuid NOT NULL REFERENCES "hindsight_os"."hypotheses"("id"),
 	"measure_key" text NOT NULL,
 	"change" text NOT NULL,
 	"start_on" date NOT NULL,

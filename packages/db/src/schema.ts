@@ -5031,7 +5031,8 @@ export const goals = hos.table(
     id: uuid("id").primaryKey(),
     companyId: companyId(),
     businessFunctionId: uuid("business_function_id").notNull().references(() => businessFunctions.id, { onDelete: "cascade" }),
-    hypothesisId: uuid("hypothesis_id").notNull().references(() => hypotheses.id, { onDelete: "cascade" }),
+    /** No cascade: a hypothesis is dropped by its status, and a delete must not erase the history that names it. */
+    hypothesisId: uuid("hypothesis_id").notNull().references(() => hypotheses.id),
     measureKey: text("measure_key").notNull(),
     startValue: doublePrecision("start_value").notNull(),
     target: doublePrecision("target").notNull(),
@@ -5063,13 +5064,20 @@ export const goalPaces = hos.table(
     day: date("day", { mode: "string" }).notNull(),
     current: doublePrecision("current"),
     expectedNow: doublePrecision("expected_now").notNull(),
-    /** A rate in the goal's shape: per day for linear, the daily growth for compound. Null with no data. */
+    /** A rate: per day for linear, the daily growth for compound. Null with no data. */
     neededRate: doublePrecision("needed_rate"),
+    /** The shape of the needed rate. A compound goal falls back to linear when a value is 0 or below. */
+    neededRateKind: text("needed_rate_kind").$type<"linear" | "compound">(),
     actualRate: doublePrecision("actual_rate"),
+    actualRateKind: text("actual_rate_kind").$type<"linear" | "compound">(),
     projected: doublePrecision("projected"),
     status: paceStatus("status").notNull(),
   },
-  (t) => [primaryKey({ columns: [t.goalId, t.day] })],
+  (t) => [
+    primaryKey({ columns: [t.goalId, t.day] }),
+    check("goal_paces_needed_rate_kind", sql`${t.neededRateKind} in ('linear', 'compound')`),
+    check("goal_paces_actual_rate_kind", sql`${t.actualRateKind} in ('linear', 'compound')`),
+  ],
 );
 
 /** A team test: it compares periods with a change against periods without it, to test a hypothesis of scope team. */
@@ -5079,7 +5087,8 @@ export const teamTests = hos.table(
     id: uuid("id").primaryKey(),
     companyId: companyId(),
     businessFunctionId: uuid("business_function_id").notNull().references(() => businessFunctions.id, { onDelete: "cascade" }),
-    hypothesisId: uuid("hypothesis_id").notNull().references(() => hypotheses.id, { onDelete: "cascade" }),
+    /** No cascade: a hypothesis is dropped by its status, and a delete must not erase the history that names it. */
+    hypothesisId: uuid("hypothesis_id").notNull().references(() => hypotheses.id),
     measureKey: text("measure_key").notNull(),
     change: text("change").notNull(),
     startOn: date("start_on", { mode: "string" }).notNull(),
