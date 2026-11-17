@@ -184,7 +184,7 @@ const definition: SolutionInput = {
         "The person's answer in \"What the person told the team\" names the site.",
         "",
         "Read the site and the funnel to find the step that counts as becoming a customer.",
-        "Name that step and its event in the plan. The person accepts it before any test starts.",
+        "Name that step and its event in the plan. It is accepted with the plan, before any test starts.",
         "",
         "Every test carries four things before it starts: the question, the two arms, the one number that decides",
         "it, and how long it runs. A test with two numbers has no answer, because the arms can win one each.",

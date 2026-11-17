@@ -255,7 +255,7 @@ const definition: SolutionInput = {
         "reason and never made up. Stop starting new videos while the finished ones wait.",
         "",
         "The person's answer to \"How often should the channel publish, and when?\" sets the cadence. Before you",
-        "ask the person to accept the plan, set the promise with set_cadence from that answer. Then set the",
+        "call request_plan_approval, set the promise with set_cadence from that answer. Then set the",
         "schedule of each routine with update_routine, so that each routine fits the cadence. When the person gave",
         "no cadence, propose one in the plan and set it the same way.",
       ].join("\n"),

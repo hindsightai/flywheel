@@ -84,8 +84,8 @@ function planTaskDescription(businessFunctionId: string, answers: string | null,
       : []),
     `Save it with write_plan and businessFunctionId ${businessFunctionId}. Give the reason for the change.`,
     `Then propose a rule with propose_rule for each limit the person stated. Give businessFunctionId ${businessFunctionId} and a reason for each one.`,
-    "Then ask the person to accept the plan with request_plan_approval. Nobody is hired before the person accepts it.",
-    "When the person accepts it, hire the agents the plan names, each with a charter you write for this job. Give hire_agent the roleKey of a role the plan's team suggests. The hire then gets that role's skills, stages and routines.",
+    "Then ask to accept the plan with request_plan_approval. The rules decide whether a person accepts the plan. While a rule holds the plan, nobody is hired before the plan is accepted.",
+    "When the plan is accepted, hire the agents the plan names, each with a charter you write for this job. Give hire_agent the roleKey of a role the plan's team suggests. The hire then gets that role's skills, stages and routines.",
     "Then file the first task of each process that needs no other result. File the rest when the results come back. Write each task for its subject: what to find out, from which sources, and which inputs to use.",
     "When new research or a new reading comes back, read your open work against it. Stop the work it does not support, and say why.",
     "Follow the skill writing-a-plan.",
@@ -335,7 +335,7 @@ export function createSetupService(deps: SetupServiceDeps) {
   }
 
   /**
-   * Part 9, Task 9.2: the lead writes the plan, proposes rules and asks the person to accept the plan.
+   * Part 9, Task 9.2: the lead writes the plan, proposes rules and asks to accept the plan.
    *
    * It runs once per function. The last answer calls it as the function starts, and a later answer finds the
    * function running and does not come here. A function that asks the person nothing gets it at install.

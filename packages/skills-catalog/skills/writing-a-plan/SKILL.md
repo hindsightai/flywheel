@@ -1,14 +1,14 @@
 ---
 name: writing-a-plan
-description: "How a team lead writes the plan of its business function: the measure, the measures that multiply into it, a process for each, the team, what is not known, what good looks like and where the work is delivered. Then the rules, the person's acceptance, the hires and the first tasks."
-version: 15
+description: "How a team lead writes the plan of its business function: the measure, the measures that multiply into it, a process for each, the team, what is not known, what good looks like and where the work is delivered. Then the rules, the acceptance of the plan, the hires and the first tasks."
+version: 16
 tags: [doctrine, plan, rules]
 requires: [operating-principles]
 ---
 
 # Writing a plan
 
-You are the team lead. You write the plan. The person accepts it. Nobody is hired before the person accepts the plan.
+You are the team lead. You write the plan. The rules decide whether a person accepts the plan. While a rule holds the plan, nobody is hired before the plan is accepted.
 
 The plan says what the function must achieve and how the team will achieve it. Every run of every agent on the team reads it, right after the rules. You keep it current.
 
@@ -93,7 +93,7 @@ Decide whether the team tests what it tries. Say yes only when all four hold:
 3. The number moves within weeks, and the team makes enough pieces of work to compare one choice with another.
 4. No correct answer exists to look up. When one does, each piece of work is a matter to resolve, and the team learns from corrections.
 
-Give `write_plan` the answer in `tests`, with the reason in the plan. The person accepts it with the plan.
+Give `write_plan` the answer in `tests`, with the reason in the plan. The answer is accepted with the plan.
 
 ## 6. Say what good looks like
 
@@ -111,7 +111,7 @@ Each work product goes to a place where people read it. Name that place for each
 6. For each home that is handed over, call `suggest_connection` with its kind. Say what the tool would change. Then go on without it.
 7. A home can be a repository, when your plan task lists the kind `code` for it. A person picks the repository. Do not pick one, and do not wait for the pick. Until the person picks it, treat that home as any other.
 
-Do not wait for a home to connect. File the first task of each process that needs no other result when the person accepts the plan. When a tool of the kind connects later, deliver there from the next piece on.
+Do not wait for a home to connect. File the first task of each process that needs no other result when the plan is accepted. When a tool of the kind connects later, deliver there from the next piece on.
 
 ## 8. Propose the rules
 
@@ -126,17 +126,19 @@ Put a preference or a method in the plan. Do not propose it as a rule.
 
 Use `propose_rule` for each one. Write the rule as one sentence an agent can obey. Give the reason. Give your function's id. Propose each rule once.
 
-## 9. Ask the person to accept the plan
+## 9. Ask to accept the plan
 
-Write every section before you ask. Then call `request_plan_approval` with your function's id. The request waits on your task and shows the plan.
+Write every section before you ask. Then call `request_plan_approval` with your function's id. The rules decide whether a person accepts the plan.
 
-Say on the task what the plan says in three sentences or fewer. Then wait. Do not hire and do not file the work of a process while you wait.
+When no rule holds the plan, `write_plan` accepts a complete plan at once. Then `request_plan_approval` says that the plan is accepted. Go on to section 10.
+
+When a rule holds the plan, the request waits on your task and shows the plan. Say on the task what the plan says in three sentences or fewer. Then wait. Do not hire and do not file the work of a process while you wait.
 
 When the person asks for a change, you are woken with the note. Revise the plan with `write_plan`. Give the note as the reason. Then call `request_plan_approval` again.
 
 ## 10. Open the work
 
-When the person accepts the plan, you are woken.
+Open the work when the plan is accepted. A person's yes on the plan wakes you.
 
 Hire each agent the plan names with `hire_agent`. Write each charter for this job. Put in it what the agent owns, the rule that decides whether its work is good, and the sources it trusts first. Keep each charter under 2,000 characters. Give the sentence from the plan as the rationale.
 

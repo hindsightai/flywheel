@@ -215,7 +215,7 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
         status: input.status,
         pipelineId: input.pipelineId,
         ...input.traits,
-        // Part 9, Task 9.3: an install waits for the person to accept the lead's plan. A function made by hand has no plan task.
+        // Part 9, Task 9.3: an install waits until the lead's plan is accepted. A function made by hand has no plan task.
         planAcceptedAt: options.awaitsPlan ? null : new Date(),
         // The install names the lead it hired. A function made by hand has no lead until somebody names one.
         leadAgentId: options.leadAgentId ?? null,

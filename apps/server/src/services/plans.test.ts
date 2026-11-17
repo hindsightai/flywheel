@@ -245,7 +245,7 @@ describe("accepting the plan opens the work", () => {
     await writePlan({ body: aPlan(), reason: "First version." });
     const early = await requestApproval();
     expect(early.status).toBe(400);
-    expect((await early.json()).error.message).toBe("Write the Content strategy document before you ask. The person accepts it with the plan.");
+    expect((await early.json()).error.message).toBe("Write the Content strategy document before you ask. It is accepted with the plan.");
     const strategy = "# Content strategy\n\n## Current state\n\nTwo pages win non-brand clicks.\n";
     expect((await writeDocument("content-strategy", "Content strategy", strategy)).status).toBe(200);
     const res = await requestApproval();

@@ -427,7 +427,7 @@ export interface PlanOfRun {
   functionName: string;
   byLead: boolean;
   accepted: boolean;
-  /** True when the run is on the function's plan task. Only that run can ask the person to accept the plan. */
+  /** True when the run is on the function's plan task. Only that run can ask to accept the plan. */
   onPlanTask: boolean;
 }
 
@@ -438,11 +438,11 @@ export const PLAN_LEAD = (functionName: string) =>
 /** The line the Plan section opens with, for every other agent of the team. */
 export const PLAN_LEAD_OTHERS = (functionName: string) => `The lead of ${functionName} owns this.`;
 
-/** The line for every agent while the person has not accepted the plan. */
-export const PLAN_NOT_ACCEPTED = "The person has not accepted the plan yet. Nobody is hired before they do.";
+/** The line for every agent while the plan is not accepted. */
+export const PLAN_NOT_ACCEPTED = "The plan is not accepted yet. The rules decide whether a person accepts the plan. While a rule holds the plan, nobody is hired before the plan is accepted.";
 
-/** The line for the lead once the person accepted the plan. */
-export const PLAN_ACCEPTED = "The person accepted the plan. A revision needs no approval. Give the reason for each one.";
+/** The line for the lead once the plan is accepted. */
+export const PLAN_ACCEPTED = "The plan is accepted. A revision needs no approval. Give the reason for each one.";
 
 /** What the lead reads when the person accepts the plan. */
 export const PLAN_OPENS_THE_WORK = "The person accepted the plan. Open the work now. Hire each agent the plan names with hire_agent: write its charter for this job, and give the reason. Give the roleKey of a role the plan's team suggests. Then file the first task of each process that needs no other result with create_task. File the rest when the results come back. Write each task for its subject: what to find out, from which sources, and which inputs to use. When new research or a new reading comes back, read your open work against it. Stop the work it does not support, and say why.";
@@ -649,7 +649,7 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
       else {
         const ask = input.tools === "mcp" ? "request_plan_approval" : "POST /api/v1/agents/me/plan/approval";
         lines.push(PLAN_NOT_ACCEPTED);
-        if (p.onPlanTask) lines.push(`When the plan is complete, ask the person to accept it with ${ask} and businessFunctionId ${p.businessFunctionId}.`);
+        if (p.onPlanTask) lines.push(`When the plan is complete, ask to accept it with ${ask} and businessFunctionId ${p.businessFunctionId}.`);
       }
     } else {
       if (!p.accepted) lines.push(PLAN_NOT_ACCEPTED);

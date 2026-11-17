@@ -19,11 +19,11 @@ export const PlanWrite = z
     body: z.string().max(PLAN_MAX_CHARS * 25),
     reason: z.string().max(500),
     /**
-     * The name of the function, from its work. The function and its team take it when the person accepts the plan.
+     * The name of the function, from its work. The function and its team take it when the plan is accepted.
      * A team the person renamed keeps its name. A write with no name keeps the name an earlier write gave.
      */
     name: z.string().trim().min(1).max(120).optional(),
-    /** Does the team test what it tries? The person accepts the answer with the plan. It cannot change after that. */
+    /** Does the team test what it tries? The answer is accepted with the plan. It cannot change after that. */
     tests: z.boolean().optional(),
   })
   .meta({ id: "PlanWrite" });

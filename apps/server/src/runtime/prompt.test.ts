@@ -735,7 +735,7 @@ describe("the plan in the prompt", () => {
     expect(sectionOf(buildRunPrompt({ ...base, plan: { ...emptyDelivery, byLead: false } }).prompt)).not.toContain(`Fill "${last}"`);
   });
 
-  it("tells the lead to ask the person to accept a plan nobody accepted, and that nobody is hired before", () => {
+  it("tells the lead to ask to accept a plan that is not accepted, and that the rules decide whether a person accepts it", () => {
     const section = sectionOf(buildRunPrompt({ ...base, plan: { ...plan, accepted: false } }).prompt);
     expect(section).toContain(PLAN_NOT_ACCEPTED);
     expect(section).toContain("request_plan_approval and businessFunctionId 01a1-fn");
@@ -744,7 +744,7 @@ describe("the plan in the prompt", () => {
 
   it("asks for approval only on a run on the plan task", () => {
     const open = { ...plan, accepted: false };
-    expect(sectionOf(buildRunPrompt({ ...base, plan: open }).prompt)).toContain("ask the person to accept it with request_plan_approval");
+    expect(sectionOf(buildRunPrompt({ ...base, plan: open }).prompt)).toContain("ask to accept it with request_plan_approval");
     const elsewhere = sectionOf(buildRunPrompt({ ...base, plan: { ...open, onPlanTask: false } }).prompt);
     expect(elsewhere).not.toContain("request_plan_approval");
     expect(elsewhere).toContain(PLAN_NOT_ACCEPTED);

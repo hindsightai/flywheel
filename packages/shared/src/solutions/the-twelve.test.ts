@@ -642,7 +642,9 @@ describe("the entry that starts from nothing", () => {
     for (const tool of ["write_plan", "request_plan_approval", "propose_rule", "hire_agent", "declare_deliverable_type", "create_routine", "declare_measure", "record_reading"]) expect(charter, tool).toContain(tool);
     // Part 9, Task 9.2: the plan decides who the work needs. The charter no longer forbids a team for one job.
     expect(charter).not.toMatch(/work that repeats|single piece of work|Do the work yourself when you can|Do not wait for a/i);
-    expect(charter).toContain("Nobody is hired before the person accepts the plan.");
+    expect(charter).toContain("The rules decide whether a person accepts the plan.");
+    expect(charter).toContain("While a rule holds the plan, nobody is hired before the plan is accepted.");
+    expect(charter).not.toMatch(/ask the person to accept/i);
     expect(charter).not.toMatch(/\bmission\b/i);
     expect(charter).toMatch(/moves/);
     expect(charter).toMatch(/reason/);

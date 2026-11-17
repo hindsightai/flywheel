@@ -193,7 +193,7 @@ export function createPlanService(deps: PlanServiceDeps) {
     if (!key || !fn.pipelineId) return null;
     const doc = await documentRepo.findDocumentByOwnerKey(ex, companyId, "pipeline", fn.pipelineId, key);
     const current = doc?.currentRevisionId ? await documentRepo.findRevisionById(ex, companyId, doc.currentRevisionId) : null;
-    if (!doc || !current || current.revisionNumber < 2) throw new ValidationError(`Write the ${doc?.title ?? key} document before you ask. The person accepts it with the plan.`, { field: "strategy", document: key });
+    if (!doc || !current || current.revisionNumber < 2) throw new ValidationError(`Write the ${doc?.title ?? key} document before you ask. It is accepted with the plan.`, { field: "strategy", document: key });
     return { documentId: doc.id, title: doc.title, body: current.body };
   }
 
@@ -280,7 +280,7 @@ export function createPlanService(deps: PlanServiceDeps) {
       if (fn.planAcceptedAt && input.tests !== undefined && input.tests !== fn.hasArms) throw new ConflictError(TESTING_IS_SET, { code: "testing_set", businessFunctionId: fn.id });
       // The document write commits on its own. If the refresh below fails, the next write or the next ask repairs the card.
       const written = await deps.agentApi.upsertDocument(p, { ownerKind: "pipeline", ownerId: fn.pipelineId, key: PLAN_DOCUMENT.key, title: PLAN_DOCUMENT.title, body: input.body, summary: input.reason.trim() });
-      // UX fixes, Task 5: the lead's name for the function waits for the person to accept the plan.
+      // UX fixes, Task 5: the lead's name for the function waits until the plan is accepted.
       // Teams that test, Task E3: the lead's answer waits here. The person's yes on the plan turns testing on.
       const saveTests = !fn.planAcceptedAt && input.tests !== undefined;
       if (input.name || saveTests) await db.update(businessFunctions).set({ ...(input.name ? { planName: input.name } : {}), ...(saveTests ? { testsAsked: input.tests! } : {}), updatedAt: new Date() }).where(and(eq(businessFunctions.companyId, p.companyId), eq(businessFunctions.id, fn.id)));

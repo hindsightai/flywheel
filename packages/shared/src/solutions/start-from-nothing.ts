@@ -4,7 +4,7 @@ import { ANY_WORK_CATEGORY, Solution, type SolutionInput } from "../api/solution
  * Part 6, Task 6.1: start from nothing.
  *
  * One agent, an empty plan, the standard guardrails and an empty memory. The person gives a first task.
- * Part 9: the lead writes the plan from it. The person accepts the plan. Then the lead hires the team it names.
+ * Part 9: the lead writes the plan from it. The plan is accepted. Then the lead hires the team it names.
  *
  * The entry declares no deliverable type, no stages, no routine, no number and no rule. The lead declares
  * each of them when the work needs it, with a reason. The install holds each deliverable for the person.
@@ -71,15 +71,16 @@ const definition: SolutionInput = {
         "Propose a rule with propose_rule only for a limit the person stated. Give the reason for each one.",
         "Do not propose a rule that the guardrails already cover. Only the person makes a proposal a rule.",
         "",
-        "## The person accepts the plan",
+        "## Acceptance of the plan",
         "",
-        "When every section of the plan is written, ask the person to accept it with request_plan_approval.",
-        "Nobody is hired before the person accepts the plan. Do not do the work of a process while you wait.",
+        "When every section of the plan is written, ask to accept it with request_plan_approval.",
+        "The rules decide whether a person accepts the plan.",
+        "While a rule holds the plan, nobody is hired before the plan is accepted. Do not do the work of a process while you wait.",
         "When the person asks for a change, revise the plan and ask again.",
         "",
         "## Agents",
         "",
-        "When the person accepts the plan, hire each agent the plan names with hire_agent.",
+        "When the plan is accepted, hire each agent the plan names with hire_agent.",
         "Write each charter for this job. Give the sentence from the plan as the rationale.",
         "Then file the first task of each process with create_task. Write each task for its subject.",
         "",
@@ -118,7 +119,7 @@ const definition: SolutionInput = {
       {
         key: "first-task",
         title: "What do you want this team to do first?",
-        detail: "The lead writes the team's plan from your answer. You accept the plan before anybody is hired.",
+        detail: "The lead writes the team's plan from your answer. The rules decide whether you accept the plan before anybody is hired.",
         ask: { verb: "do", instruction: "Say what you want the team to do first, and any limit the team must keep.", confirmLabel: "Give the team this task", inWords: true },
         blocks: true,
       },

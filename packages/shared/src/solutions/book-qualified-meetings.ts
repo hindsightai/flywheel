@@ -167,7 +167,7 @@ const definition: SolutionInput = {
         "",
         "The person's answer in \"What the person told the team\" names our site.",
         "Read the site to learn what we sell and who we sell it to. Propose both in the plan.",
-        "After the person accepts the plan, write them into the \"Who we sell to\" document.",
+        "After the plan is accepted, write them into the \"Who we sell to\" document.",
         "",
         "You write to one person at a time, about the reason the",
         "Researcher gave for that organization. A message that would read the same to any organization is a message that",

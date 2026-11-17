@@ -128,7 +128,8 @@ describe("tool catalog", () => {
     expect(z.object(write.input).safeParse({ businessFunctionId: fn, body: "# Plan", reason: "x", name: "" }).success).toBe(false);
     await write.call(z.object(write.input).parse({ businessFunctionId: fn, body: "# Plan", reason: "Named.", name: "Field sales" }), api, env);
     const ask = CATALOG.find((t) => t.name === "request_plan_approval")!;
-    expect(ask.description).toContain("Nobody is hired before the person accepts it.");
+    expect(ask.description).toContain("The rules decide whether a person accepts the plan.");
+    expect(ask.description).not.toMatch(/Ask the person to accept/);
     await ask.call(z.object(ask.input).parse({ businessFunctionId: fn }), api, env);
     const hire = CATALOG.find((t) => t.name === "hire_agent")!;
     expect(hire.description).toContain("Write the charter for this job");

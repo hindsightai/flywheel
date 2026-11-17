@@ -699,7 +699,7 @@ export function createAgentService(deps: AgentServiceDeps) {
         const rule = deps.hireHolds?.current ? await deps.hireHolds.current.ruleFor(tx, companyId, { agentId: requester.id, taskId: input.taskId }) : null;
         // Part 6: the hire joins the hiring agent's team, so the lead can give the new agent a routine of the team's function.
         const hirer = await repo.findAgent(tx, companyId, requester.id);
-        // Part 9, Task 9.3: the plan decides who the work needs, so nobody is hired before the person accepts it.
+        // Part 9, Task 9.3: the plan decides who the work needs. Part C4: a hire waits for the plan only while a rule holds the plan.
         await assertMayHire(tx, companyId, hirer ? { id: hirer.id, teamId: hirer.teamId, businessFunctionId: hirer.businessFunctionId } : null);
         // Functional teams, Task 10: the hire belongs to the function of the plan role, else to the hirer's function.
         const businessFunctionId = fromPlan?.businessFunctionId ?? (hirer ? await functionOfAgent(tx, companyId, hirer) : null);
