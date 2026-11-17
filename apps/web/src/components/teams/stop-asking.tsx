@@ -1,8 +1,12 @@
 "use client";
 
+import { useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import type { Rule, RuleHolding } from "@hindsight-os/shared";
-import { useRuleHolding, useStopHolding } from "@/lib/api/rules";
+import type { Rule, RuleHolding, RuleOffer } from "@hindsight-os/shared";
+import { Button, cn } from "@hindsight-os/ui";
+import { useCreateRule, useDeclineRuleOffer, useRuleHolding, useStopHolding, useTakeRuleOffer } from "@/lib/api/rules";
+import { useApiErrorMessage } from "@/lib/api/errors";
+import { useCompany } from "@/components/company-context";
 import { AskOnce } from "@/components/teams/ask-once";
 
 type T = ReturnType<typeof useTranslations<"rules">>;
@@ -40,6 +44,118 @@ export function StopAskingConfirm({ companyId, ruleId, requestId, onStopped, onK
   return (
     <div data-testid="stop-asking-confirm" className={className}>
       <AskOnce question={question} act={t("stop.act")} keep={t("stop.keep")} danger={(holding.data?.cannotUndo.length ?? 0) > 0} pending={stop.isPending || holding.isPending} onAct={() => stop.mutate(ruleId, { onSuccess: onStopped })} onKeep={onKeep} />
+    </div>
+  );
+}
+
+/** What an offer reads from its rule. A rule from the rules list and a rule from Waiting on you both carry it. */
+export type OfferedRule = Pick<Rule, "id" | "businessFunctionId" | "cleanInARow" | "offers">;
+
+/** "Approved 5 in a row with no change." Every surface that counts approvals says it in these words. */
+export function useApprovedInARow(): (count: number) => string {
+  const t = useTranslations("rules");
+  return (count) => t("offer.earned", { count });
+}
+
+/**
+ * The one "Stop asking" pattern. A hold that the person approved 5 times in a row with no change offers to ask less.
+ * The rules screen, the request card and Waiting on you all draw this component, with the same words.
+ *
+ * Each offer leads to one act, and each act asks once before it changes the rule:
+ * - `stop` drops the rule, through the stop confirm, which counts what goes ahead now.
+ * - `sample` changes the rule to the setting the server offers.
+ * - `allow_tool` writes the allow rule the server names, for the function of the hold.
+ * "Not now" declines every offer of the rule. The server offers again after 30 days.
+ *
+ * `requestId` is the request the person reads, so the stop confirm counts it apart. `hideAllow` is for the card of a
+ * held call, whose own answer approves the call and allows the tool. `onStopped` takes the dropped rule.
+ */
+export function TrustOffer({ rule, requestId, hideAllow = false, onStopped, className }: { rule: OfferedRule; requestId: string | null; hideAllow?: boolean; onStopped?: (rule: Rule) => void; className?: string }) {
+  const company = useCompany();
+  const t = useTranslations("rules");
+  const approvedInARow = useApprovedInARow();
+  const take = useTakeRuleOffer(company.id);
+  const allow = useCreateRule(company.id);
+  const decline = useDeclineRuleOffer(company.id);
+  const errorMessage = useApiErrorMessage();
+  const [asking, setAsking] = useState<RuleOffer["kind"] | null>(null);
+  const opener = useRef<HTMLButtonElement | null>(null);
+  const offers = rule.offers.filter((offer) => !(hideAllow && offer.kind === "allow_tool"));
+  if (offers.length === 0) return null;
+  const sample = offers.find((offer) => offer.kind === "sample");
+  const allowTool = offers.find((offer) => offer.kind === "allow_tool");
+  const busy = take.isPending || allow.isPending || decline.isPending;
+  const keep = () => {
+    setAsking(null);
+    // Focus goes back to the button that asked, so a keyboard user does not land at the top of the page.
+    requestAnimationFrame(() => opener.current?.focus());
+  };
+  const ask = (kind: RuleOffer["kind"]) => (event: React.MouseEvent<HTMLButtonElement>) => {
+    opener.current = event.currentTarget;
+    setAsking(kind);
+  };
+
+  return (
+    <div data-testid="rule-offer" className={cn("flex flex-col gap-2 rounded-md border border-primary/20 bg-primary/5 px-3 py-2", className)}>
+      <p className="text-[12.5px] font-medium text-foreground">
+        {approvedInARow(rule.cleanInARow)} {t("offer.lead")}
+      </p>
+      {asking === "stop" ? (
+        <StopAskingConfirm
+          companyId={company.id}
+          ruleId={rule.id}
+          requestId={requestId}
+          onStopped={(stopped) => {
+            setAsking(null);
+            onStopped?.(stopped);
+          }}
+          onKeep={keep}
+        />
+      ) : asking === "sample" && sample?.kind === "sample" && sample.setting.sampleOneIn !== undefined ? (
+        <AskOnce
+          question={t("offer.askSample", { count: sample.setting.sampleOneIn, rest: sample.setting.sampleOneIn - 1 })}
+          act={t("offer.sample", { count: sample.setting.sampleOneIn })}
+          keep={t("offer.keepAsIs")}
+          pending={take.isPending}
+          onAct={() => take.mutate({ ruleId: rule.id, setting: sample.setting }, { onSettled: () => setAsking(null) })}
+          onKeep={keep}
+        />
+      ) : asking === "allow_tool" && allowTool?.kind === "allow_tool" ? (
+        <AskOnce
+          question={t("offer.askAllow", { rule: allowTool.text })}
+          act={t("offer.allowAct")}
+          keep={t("offer.keepAsIs")}
+          pending={allow.isPending}
+          onAct={() => allow.mutate({ businessFunctionId: rule.businessFunctionId, text: allowTool.text, act: null, setting: null, effect: "allow", tool: allowTool.tool }, { onSettled: () => setAsking(null) })}
+          onKeep={keep}
+        />
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          {offers.some((offer) => offer.kind === "stop") ? (
+            <Button size="sm" disabled={busy} onClick={ask("stop")}>
+              {t("stopAsking")}
+            </Button>
+          ) : null}
+          {sample?.kind === "sample" && sample.setting.sampleOneIn !== undefined ? (
+            <Button size="sm" variant="outline" disabled={busy} onClick={ask("sample")}>
+              {t("offer.sample", { count: sample.setting.sampleOneIn })}
+            </Button>
+          ) : null}
+          {allowTool ? (
+            <Button size="sm" variant="outline" disabled={busy} onClick={ask("allow_tool")}>
+              {t("offer.allowTool")}
+            </Button>
+          ) : null}
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => decline.mutate(rule.id)}>
+            {t("offer.no")}
+          </Button>
+        </div>
+      )}
+      {allow.error ? (
+        <p role="alert" className="text-[12px] text-danger-text">
+          {errorMessage(allow.error)}
+        </p>
+      ) : null}
     </div>
   );
 }

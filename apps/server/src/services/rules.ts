@@ -9,7 +9,7 @@ import { findTeam } from "../repos/teams";
 import * as repo from "../repos/rules";
 import type { InteractionService } from "./interactions";
 import type { HoldNowCheck } from "./rule-release";
-import { quoteRule, withOffer } from "./rule-holds";
+import { dropTakenAllows, quoteRule, withOffer } from "./rule-holds";
 
 export interface RuleServiceDeps {
   db: Database;
@@ -100,6 +100,16 @@ export const PERMISSION_AS_HOLD =
 
 /** The row as the API shape, with the offer to hold a sample worked out. */
 const toRule = (row: repo.RuleRow): Rule => withOffer(row);
+
+/**
+ * Part E3: the rules with no offer to allow a tool that an allow rule already passes. The allow rules are read only
+ * when a rule offers an allow.
+ */
+export async function withLiveOffers(db: Executor, companyId: string, list: Rule[]): Promise<Rule[]> {
+  if (!list.some((rule) => rule.offers.some((offer) => offer.kind === "allow_tool"))) return list;
+  const allows = (await repo.listCurrentRules(db, companyId)).filter((row) => row.effect === "allow").map(repo.toRule);
+  return list.map((rule) => dropTakenAllows(rule, allows));
+}
 
 /** The most proposals one agent may have waiting for the person. */
 export const MAX_OPEN_PROPOSALS = 5;
@@ -356,7 +366,7 @@ export function createRuleService(deps: RuleServiceDeps) {
 
     /** The current rules that are active or proposed. With a function, its rules and the rules for every team. */
     async list(companyId: string, businessFunctionId?: string): Promise<Rule[]> {
-      return (await repo.listCurrentRules(db, companyId, businessFunctionId)).map(toRule);
+      return withLiveOffers(db, companyId, (await repo.listCurrentRules(db, companyId, businessFunctionId)).map(toRule));
     },
 
     /**
@@ -387,8 +397,8 @@ export function createRuleService(deps: RuleServiceDeps) {
       };
     },
 
-    history(companyId: string, id: string): Promise<Rule[]> {
-      return historyWithin(db, companyId, id);
+    async history(companyId: string, id: string): Promise<Rule[]> {
+      return withLiveOffers(db, companyId, await historyWithin(db, companyId, id));
     },
 
     /** A person writes a rule. It is active at once. */

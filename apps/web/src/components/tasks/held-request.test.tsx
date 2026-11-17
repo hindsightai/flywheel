@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { heldRequestFacts, heldRequestTitle, type TaskComment, type TaskInteraction } from "@hindsight-os/shared";
 import messages from "@/messages/en.json";
@@ -77,7 +77,19 @@ describe("a held tool call", () => {
     expect(screen.getByRole("button", { name: "Approve and stop asking for this tool" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Decline" })).toBeInTheDocument();
     // The answer that allows the tool stops the rule asking for this tool, so the card offers no drop of the whole rule.
-    expect(screen.queryByRole("button", { name: /^Stop asking me for this/u })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Stop asking for this/u })).toBeNull();
+  });
+
+  /** Part E3: a hold the person trusts offers to stop asking on the card too. The allow stays in its own answer. */
+  it("shows the offer of a trusted hold, and leaves the allow to Approve and stop asking for this tool", async () => {
+    const tool = { applicationKey: "composio", connectionId: ids.connection, toolName: "COMPOSIO_REMOTE_WORKBENCH" };
+    const trusted = rule({ id: ids.relation, text: "Ask me before you delete or overwrite anything outside Hindsight OS.", act: "delete_outside", cleanInARow: 6, offers: [{ kind: "allow_tool", tool, text: "The team may run code in Composio without asking." }, { kind: "stop" }] });
+    open(held(), [], [{ path: `${base}/rules/${ids.relation}/history`, body: { items: [trusted] } }]);
+    const offer = await screen.findByTestId("rule-offer");
+    expect(offer).toHaveTextContent("Approved 6 in a row with no change.");
+    expect(within(offer).getByRole("button", { name: "Stop asking for this" })).toBeInTheDocument();
+    expect(within(offer).queryByRole("button", { name: "Allow this tool" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Approve and stop asking for this tool" })).toBeInTheDocument();
   });
 
   it("sends allowTool on Approve and stop asking for this tool", async () => {
@@ -230,7 +242,7 @@ describe("a held hire", () => {
       { path: `${base}/rules/${ids.relation}/holding?requestId=${ids.interaction}`, body: { ruleId: ids.relation, scope: "function", functionName: "Example channel", teamName: "Video production", total: 1, here: 1, elsewhere: 0, cannotUndo: [] } },
       { method: "POST", path: `${base}/rules/${ids.relation}/stop-holding`, status: 200, body: rule({ id: ids.relation, text: "Ask me before you hire.", act: "hire_agent", status: "dropped" }) },
     ]);
-    await userEvent.click(await screen.findByRole("button", { name: "Stop asking me for this" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Stop asking for this" }));
     expect(await screen.findByText("Stop asking for this in Example channel? This one goes ahead now too.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Stop asking" }));
     expect(await screen.findByText("From now on, the team does this without asking you.")).toBeInTheDocument();

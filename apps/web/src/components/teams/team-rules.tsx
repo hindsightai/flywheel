@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import { ACT_KINDS, SERVER_HELD_ACTS, readsAsPermission, toolDisplayName, type ActKind, type BusinessFunction, type Rule, type RuleCreateInput, type RuleSetting, type RuleTool, type ToolConnection } from "@hindsight-os/shared";
 import { Badge, Button, Label, RadioGroup, RadioGroupItem, SectionLabel, Textarea, cn } from "@hindsight-os/ui";
 import { useApiErrorMessage } from "@/lib/api/errors";
-import { rulesQuery, useAcceptRule, useChangeRule, useCreateRule, useDeclineRuleOffer, useRemoveRule, useRuleHistory, useTakeRuleOffer } from "@/lib/api/rules";
+import { rulesQuery, useAcceptRule, useChangeRule, useCreateRule, useRemoveRule, useRuleHistory } from "@/lib/api/rules";
 import { useSolution } from "@/lib/api/solutions";
 import { fetchToolCatalog, useComposioToolkits, useToolApplications, useToolCatalog, useToolConnections } from "@/lib/api/tool-access";
 import { queryKeys } from "@/lib/api/keys";
@@ -16,7 +16,7 @@ import { useActorLabel } from "@/components/actor-chip";
 import { useCompany } from "@/components/company-context";
 import { Link } from "@/i18n/navigation";
 import { AskOnce } from "@/components/teams/ask-once";
-import { StopAskingConfirm } from "@/components/teams/stop-asking";
+import { StopAskingConfirm, TrustOffer, useApprovedInARow } from "@/components/teams/stop-asking";
 
 /**
  * The acts the server holds itself, from `SERVER_HELD_ACTS`. UX spec section 6 rule 5. The agents check every other
@@ -58,7 +58,7 @@ export function useWaitingRuleCount(functions: readonly BusinessFunction[]): num
   const company = useCompany();
   const lists = useQueries({ queries: functions.map((fn) => rulesQuery(company.id, fn.id)) });
   const all = uniqueById(lists.flatMap((list) => list.data?.items ?? []).filter((rule) => rule.businessFunctionId !== null));
-  return all.filter((rule) => rule.status === "proposed" || sampleOfferOf(rule)).length;
+  return all.filter((rule) => rule.status === "proposed" || hasOffer(rule)).length;
 }
 
 /**
@@ -86,9 +86,9 @@ export function TeamRules({ functions, scope: where = "team" }: { functions: rea
   const shown = organization ? everyTeam : functions.flatMap(ofFunction);
   const proposed = shown.filter((rule) => rule.status === "proposed").length;
   // What waits on the person comes first, apart from the rules in force: a rule an agent proposed, and an offer to
-  // hold less often. The offer sat at row 7 of 16, and an owner reading a list of guardrails scrolled past it.
+  // ask less. The offer sat at row 7 of 16, and an owner reading a list of guardrails scrolled past it.
   const proposals = shown.filter((rule) => rule.status === "proposed");
-  const offers = shown.filter((rule) => rule.status !== "proposed" && sampleOfferOf(rule));
+  const offers = shown.filter((rule) => rule.status !== "proposed" && hasOffer(rule));
   // The person reads first how many rules make the team ask, and can show only those, to remove them as trust grows.
   const [onlyAsking, setOnlyAsking] = useState(false);
   const asking = shown.filter((rule) => rule.status !== "proposed" && effectOf(rule) === "holds").length;
@@ -196,12 +196,12 @@ function FunctionRules({ fn, rules, functions }: { fn: BusinessFunction; rules: 
   );
 }
 
-/** A rule in force with an offer to hold less often: the rule, then the offer and its two answers. */
+/** A rule in force with an offer to ask less: the rule, then the offer and its answers. */
 function OfferRow({ rule }: { rule: Rule }) {
   return (
     <div data-testid="rule-offer-row" className="border-t border-border py-3 first:border-t-0">
       <p className="text-[13.5px] font-semibold leading-snug text-foreground">{rule.text}</p>
-      {sampleOfferOf(rule) ? <RuleOffer rule={rule} offer={sampleOfferOf(rule)!} /> : null}
+      <TrustOffer className="mt-2" rule={rule} requestId={null} />
     </div>
   );
 }
@@ -223,6 +223,7 @@ function RuleRow({ rule, fn }: { rule: Rule; fn: BusinessFunction | null }) {
   const company = useCompany();
   const t = useTranslations("rules");
   const actorLabel = useActorLabel(company.id);
+  const approvedInARow = useApprovedInARow();
   const solution = useSolution(rule.source === "entry" ? (fn?.solutionKey ?? null) : null);
   // The change form opens as the rule is, or with allow chosen when the person takes the fix for a permission saved as a hold.
   const [changing, setChanging] = useState<"as-is" | "allow" | null>(null);
@@ -291,6 +292,11 @@ function RuleRow({ rule, fn }: { rule: Rule; fn: BusinessFunction | null }) {
               {source} {isProposal && rule.reason ? `${rule.reason} ` : null}
               {details.join(" ")}
             </p>
+            {effect === "holds" && !isProposal && rule.cleanInARow > 0 ? (
+              <p data-testid="rule-clean-count" className="mt-0.5 text-[12px] leading-[17px] text-foreground">
+                {approvedInARow(rule.cleanInARow)}
+              </p>
+            ) : null}
             {effect === "allows" && rule.tool ? <AllowedTool tool={rule.tool} /> : null}
             {permissionAsHold ? (
               <div data-testid="permission-as-hold" className="mt-2 flex flex-wrap items-center gap-3 rounded-md border border-warning/30 bg-warning/10 px-3 py-2">
@@ -401,51 +407,9 @@ function useToolCatalogOf(companyId: string, connectionId: string | null) {
   return useQuery({ queryKey: queryKeys.toolCatalog(companyId, connectionId ?? ""), queryFn: ({ signal }) => fetchToolCatalog(companyId, connectionId ?? "", signal), enabled: connectionId !== null });
 }
 
-/** The setting of the offer to hold a sample, or null. Each hold row already has its own "Stop asking". */
-export function sampleOfferOf(rule: Rule): RuleSetting | null {
-  const offer = rule.offers.find((candidate) => candidate.kind === "sample");
-  return offer?.kind === "sample" ? offer.setting : null;
-}
-
-/** The product offers to hold a sample after a run of clean approvals. Nothing changes until the person says yes. */
-function RuleOffer({ rule, offer }: { rule: Rule; offer: RuleSetting }) {
-  const company = useCompany();
-  const t = useTranslations("rules");
-  const take = useTakeRuleOffer(company.id);
-  const decline = useDeclineRuleOffer(company.id);
-  const sentence = offer.sampleOneIn !== undefined ? t("offer.sample", { clean: rule.cleanInARow, count: offer.sampleOneIn }) : t("offer.other", { clean: rule.cleanInARow, setting: settingWords(t, offer).join(" ") });
-  const [asking, setAsking] = useState(false);
-  const opener = useRef<HTMLButtonElement>(null);
-  // Accept lets work go out without the person. It says what changes before it changes it.
-  if (asking) {
-    return (
-      <AskOnce
-        className="mt-2"
-        question={offer.sampleOneIn !== undefined ? t("offer.askSample", { count: offer.sampleOneIn, rest: offer.sampleOneIn - 1 }) : t("offer.askOther", { setting: settingWords(t, offer).join(" ") })}
-        act={t("accept")}
-        keep={t("offer.keepAsIs")}
-        pending={take.isPending}
-        onAct={() => take.mutate({ ruleId: rule.id, setting: offer })}
-        onKeep={() => {
-          setAsking(false);
-          requestAnimationFrame(() => opener.current?.focus());
-        }}
-      />
-    );
-  }
-  return (
-    <div data-testid="rule-offer" className="mt-2 flex flex-wrap items-center gap-3 rounded-md border border-primary/20 bg-primary/5 px-3 py-2">
-      <p className="text-[12px] text-foreground">{sentence}</p>
-      <div className="flex gap-2">
-        <Button ref={opener} size="sm" onClick={() => setAsking(true)} disabled={take.isPending || decline.isPending}>
-          {t("accept")}
-        </Button>
-        <Button size="sm" variant="outline" onClick={() => decline.mutate(rule.id)} disabled={take.isPending || decline.isPending}>
-          {t("offer.no")}
-        </Button>
-      </div>
-    </div>
-  );
+/** True when the server offers to change this rule: to stop asking, to hold a sample, or to allow a tool. */
+export function hasOffer(rule: Pick<Rule, "offers">): boolean {
+  return rule.offers.length > 0;
 }
 
 /** The earlier versions of one rule, newest first: who wrote each, when, and why. */

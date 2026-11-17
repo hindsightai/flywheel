@@ -5,7 +5,8 @@ import { useTranslations } from "next-intl";
 import type { TaskWorkProduct, WaitingGroup, WaitingQuestion, WaitingRule } from "@hindsight-os/shared";
 import { Button } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
-import { useWaitingWords, waitingAction, waitingHref } from "@/components/teams/waiting-card";
+import { useWaitingWords, waitingAction, waitingHref, waitingRuleHref } from "@/components/teams/waiting-card";
+import { useApprovedInARow } from "@/components/teams/stop-asking";
 
 /** One thing that waits on the person: a request on a task, or a rule an agent proposed. */
 export type WaitingRow =
@@ -63,6 +64,7 @@ export function NextAction({
   const t = useTranslations("teams");
   const age = ageText(t, row.since);
   const tw = useTranslations("waiting");
+  const approvedInARow = useApprovedInARow();
   // What the person must do comes first. The task's name follows in the line under it.
   // A held tool call or a held hire reads from its payload. The line under it is the agent's reason.
   const words = useWaitingWords(row.kind === "request" ? row.request : { title: "", taskTitle: "", taskIdentifier: "", held: null, agentName: null, reads: null }, null, workProduct);
@@ -71,7 +73,9 @@ export function NextAction({
   const task = words.namesWork ? null : ((workProduct?.title ?? words.line)?.replace(/[.\s]+$/u, "") ?? null);
   const sub =
     row.kind === "rule"
-      ? row.rule.agentName
+      ? row.rule.offers.length > 0
+        ? approvedInARow(row.rule.cleanInARow)
+        : row.rule.agentName
         ? t("nextRuleSub", { agent: row.rule.agentName, age })
         : t("nextRuleSubNoAgent", { age })
       : task === null
@@ -81,13 +85,8 @@ export function NextAction({
         : row.functionName
           ? t("nextSub", { task, fn: row.functionName, age })
           : t("nextSubNoFunction", { task, age });
-  const href =
-    row.kind === "request"
-      ? waitingHref(slug, row.request)
-      : row.rule.teamSlug
-        ? `/c/${slug}/teams/${row.rule.teamSlug}/settings/rules`
-        : `/c/${slug}/teams`;
-  const action = row.kind === "rule" ? t("nextDecide") : waitingAction(tw, row.request, workProduct);
+  const href = row.kind === "request" ? waitingHref(slug, row.request) : waitingRuleHref(slug, row.rule);
+  const action = row.kind === "rule" ? (row.rule.offers.length > 0 ? tw("seeRule") : t("nextDecide")) : waitingAction(tw, row.request, workProduct);
   return (
     <div data-testid="next-action" className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-primary/20 bg-primary/5 p-4">
       <div className="flex min-w-0 items-center gap-4">

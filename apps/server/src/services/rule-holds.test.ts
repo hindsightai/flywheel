@@ -7,7 +7,7 @@ import { createTestContext, silentLog, type TestContext } from "../test/harness"
 import * as rulesRepo from "../repos/rules";
 import { listOverdueRuleRequests } from "../repos/interactions";
 import { RULE_CHANGED, RULE_REMOVED } from "./rules";
-import { CLEAN_APPROVALS_BEFORE_AN_OFFER, NEW_ACT, QUIET_DAYS_AFTER_AN_OFFER_30, createRuleHoldService, holdsToolCall, offerFor, positionOf } from "./rule-holds";
+import { CLEAN_APPROVALS_BEFORE_AN_OFFER, NEW_ACT, QUIET_DAYS_AFTER_AN_OFFER_30, createRuleHoldService, dropTakenAllows, holdsToolCall, offerFor, positionOf } from "./rule-holds";
 
 /**
  * A rule holds a deliverable.
@@ -247,6 +247,27 @@ describe("the offer to hold a sample", () => {
     expect(offerFor({ ...record({ act: "new_kind_of_act" }), lastApprovedTool })).toEqual([{ kind: "allow_tool", ...lastApprovedTool }, STOP]);
     // The last approval named no tool a rule can allow.
     expect(offerFor({ ...record({ act: "delete_outside" }), lastApprovedTool: null })).toEqual([STOP]);
+  });
+
+  /** Part E3: a person who already allows the tool is not asked to allow it again. */
+  it("drops the offer to allow a tool that an active allow rule in the scope of the hold already passes", () => {
+    const tool = { applicationKey: "notion", connectionId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8f05", toolName: "delete_page" };
+    const hold: Rule = { ...record({ act: "delete_outside" }), offers: [{ kind: "allow_tool", tool, text: "The team may use Delete page in Notion without asking." }, { kind: "stop" }] };
+    const allow = (over: Partial<rulesRepo.RuleRecord>) => record({ act: null, effect: "allow", source: "person", tool, ...over });
+    expect(dropTakenAllows(hold, []).offers).toEqual(hold.offers);
+    expect(dropTakenAllows(hold, [allow({})]).offers).toEqual([STOP]);
+    // A rule for every team and a rule for every tool of the connection pass the tool too.
+    expect(dropTakenAllows(hold, [allow({ businessFunctionId: null })]).offers).toEqual([STOP]);
+    expect(dropTakenAllows(hold, [allow({ tool: { ...tool, toolName: null } })]).offers).toEqual([STOP]);
+    // A rule of another function, another tool, a proposal or a hold does not pass it.
+    expect(dropTakenAllows(hold, [allow({ businessFunctionId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8f09" })]).offers).toEqual(hold.offers);
+    expect(dropTakenAllows(hold, [allow({ tool: { ...tool, toolName: "create_page" } })]).offers).toEqual(hold.offers);
+    expect(dropTakenAllows(hold, [allow({ status: "proposed" })]).offers).toEqual(hold.offers);
+    expect(dropTakenAllows(hold, [record({ act: "delete_outside", tool })]).offers).toEqual(hold.offers);
+    // A Composio slug matches in any case.
+    const composio = { applicationKey: "composio", connectionId: tool.connectionId, toolName: "GMAIL_SEND_EMAIL" };
+    const held: Rule = { ...hold, offers: [{ kind: "allow_tool", tool: composio, text: "x" }, { kind: "stop" }] };
+    expect(dropTakenAllows(held, [allow({ tool: { ...composio, toolName: "gmail_send_email" } })]).offers).toEqual([STOP]);
   });
 
   it("offers nothing on a rule the server does not hold, an allow rule, or a rule that is not active", () => {

@@ -1152,7 +1152,6 @@
     "sendTheChange": "Send it back",
     "seeTheDeliverable": "See the deliverable",
     "readTheDocument": "Read it",
-    "stopAsking": "Stop asking me for this",
     "stoppedAsking": "The team publishes without asking from now on.",
     "askAgain": "Ask me again from now on",
     "stoppedAskingAct": "From now on, the team does this without asking you.",
@@ -3891,7 +3890,9 @@
     "toAnswer": "To answer",
     "toApprove": "To approve",
     "waiting": "Waiting",
-    "inStage": "in {stage}"
+    "inStage": "in {stage}",
+    "verbOffer": "Ask less",
+    "seeRule": "See the rule"
   },
   "publishedWork": {
     "title": "Published work",
@@ -3992,11 +3993,14 @@
       "recipientsOver": "It holds a message to more than {count} people."
     },
     "offer": {
-      "sample": "{clean} approved in a row. Hold one in {count} from now?",
-      "other": "{clean} approved in a row. Change the rule to this? {setting}",
-      "no": "No",
+      "earned": "{count, plural, one {Approved 1 in a row with no change.} other {Approved # in a row with no change.}}",
+      "lead": "You can ask less from now on.",
+      "sample": "Hold one in {count}",
       "askSample": "Hold one in {count}? Then {rest} in {count} go out without your approval.",
-      "askOther": "Change the rule? {setting}",
+      "allowTool": "Allow this tool",
+      "askAllow": "Add this rule? \"{rule}\" Calls of this tool no longer wait for your approval.",
+      "allowAct": "Add the rule",
+      "no": "Not now",
       "keepAsIs": "Keep the rule as it is"
     },
     "noEarlier": "This rule has no earlier version.",
@@ -4048,7 +4052,7 @@
     "askingCount": "{count, plural, =0 {No rule makes the team ask you.} one {1 rule makes the team ask you.} other {# rules make the team ask you.}}",
     "showOnlyAsking": "Show only these",
     "showEvery": "Show every rule",
-    "stopAsking": "Stop asking",
+    "stopAsking": "Stop asking for this",
     "stopAskingLabel": "Stop asking: {rule}",
     "stop": {
       "act": "Stop asking",

@@ -77,6 +77,30 @@ export function offerFor(rule: OfferInput, now: Date = new Date()): RuleOffer[] 
   return offers;
 }
 
+/**
+ * True when this allow rule lets the tool through in the scope of the hold. The match is the one `listAllowingRules`
+ * reads: the same application, a connection and a tool name that are null or equal. A Composio slug matches in any case.
+ * A rule for every team passes in every function. A rule of one function passes only in that function.
+ */
+function allowPasses(allow: repo.RuleRecord, hold: Pick<Rule, "businessFunctionId">, tool: Extract<RuleOffer, { kind: "allow_tool" }>["tool"]): boolean {
+  if (allow.effect !== "allow" || allow.status !== "active" || allow.retiredAt !== null || allow.tool === null) return false;
+  if (allow.businessFunctionId !== null && allow.businessFunctionId !== hold.businessFunctionId) return false;
+  if (allow.tool.applicationKey !== tool.applicationKey) return false;
+  if (allow.tool.connectionId !== null && allow.tool.connectionId !== tool.connectionId) return false;
+  if (allow.tool.toolName === null) return true;
+  if (tool.toolName === null) return false;
+  return tool.applicationKey === "composio" ? allow.tool.toolName.toUpperCase() === tool.toolName.toUpperCase() : allow.tool.toolName === tool.toolName;
+}
+
+/**
+ * Part E3: the rule without an offer to allow a tool that an allow rule already passes. The person took that offer, or
+ * wrote the allow rule on the rules screen. The other offers stay. `allows` are the current rules of the organization.
+ */
+export function dropTakenAllows(rule: Rule, allows: readonly repo.RuleRecord[]): Rule {
+  const offers = rule.offers.filter((offer) => offer.kind !== "allow_tool" || !allows.some((allow) => allowPasses(allow, rule, offer.tool)));
+  return offers.length === rule.offers.length ? rule : { ...rule, offers };
+}
+
 /** A deliverable task held at done: the sentence the agent reads, the rule, and the request the person decides. */
 export interface TaskHold {
   refusal: string;

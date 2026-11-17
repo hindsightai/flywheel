@@ -14,7 +14,7 @@ import { AnswerOutcomeBlock } from "@/components/tasks/answer-outcome";
 import { RequestSubject } from "@/components/tasks/request-subject";
 import { HeldRequestBody, RuleSection, isYours, stillHolds, toolCallAnswers, useHoldingRule, useRequestWords } from "@/components/tasks/held-request";
 import { ApprovalChain } from "@/components/teams/approval-chain";
-import { StopAskingConfirm } from "@/components/teams/stop-asking";
+import { StopAskingConfirm, TrustOffer, type OfferedRule } from "@/components/teams/stop-asking";
 import { BlockedRequest, PreviewLead, usePreviewGate } from "@/components/work-products/pull-request-card";
 
 type Verdict = "approve" | "reject" | "defer";
@@ -145,8 +145,11 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
           {errorMessage(accept.error)}
         </p>
       ) : null}
-      {/* A held tool call allows its one tool from now on, in the answers below. Every other hold stops its rule here. */}
-      {act && payload?.ruleId && effect?.kind !== "run_tool_call" ? <StopAsking companyId={companyId} ruleId={rule.current?.id ?? payload.ruleId} requestId={interaction.id} act={act} holds={stillHolds(rule)} /> : null}
+      {/*
+        Every held request can stop its rule here. A held call allows its one tool in the answers below, so it shows the
+        stop of the whole rule only once the rule offers it.
+      */}
+      {act && payload?.ruleId ? <StopAsking companyId={companyId} ruleId={rule.current?.id ?? payload.ruleId} requestId={interaction.id} act={act} holds={stillHolds(rule)} offered={rule.current} hideAllow={answers?.canAllow === true} onlyOffered={effect?.kind === "run_tool_call"} /> : null}
       {note === null ? null : (
         <div className="flex flex-col gap-1.5">
           <Label htmlFor={`interaction-${interaction.id}-note`}>{t("changeNote")}</Label>
@@ -190,13 +193,14 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
 }
 
 /**
- * "Stop asking me for this" on a held request. The rules screen uses the same confirm. The server drops the rule and
+ * "Stop asking for this" on a held request. The rules screen uses the same confirm. The server drops the rule and
  * lets go ahead each request that no rule holds now, in every function the rule covers, this one too. So the confirm
  * counts them first, and nothing can be undone. "Ask me again from now on" writes the rule again with the same text,
  * act and setting. A deliverable says that the team publishes. Every other act says that the team acts.
  */
-function StopAsking({ companyId, ruleId, requestId, act, holds }: { companyId: string; ruleId: string; requestId: string; act: ActKind; holds: boolean }) {
+function StopAsking({ companyId, ruleId, requestId, act, holds, offered, hideAllow, onlyOffered }: { companyId: string; ruleId: string; requestId: string; act: ActKind; holds: boolean; offered: OfferedRule | null; hideAllow: boolean; onlyOffered: boolean }) {
   const t = useTranslations("interactions");
+  const tr = useTranslations("rules");
   const deliverable = act === "send_out_deliverable";
   const restore = useCreateRule(companyId);
   const [asking, setAsking] = useState(false);
@@ -224,6 +228,9 @@ function StopAsking({ companyId, ruleId, requestId, act, holds }: { companyId: s
   }
   // A rule that a later change replaced or removed holds nothing now, so there is nothing to stop.
   if (!restored && !holds) return null;
+  // A rule the person trusts shows its offers, with the same answers as the rules screen and Waiting on you.
+  if (!restored && offered && offered.offers.some((offer) => offer.kind !== "allow_tool" || !hideAllow)) return <TrustOffer rule={offered} requestId={requestId} hideAllow={hideAllow} onStopped={setStopped} />;
+  if (!restored && onlyOffered) return null;
   if (asking) {
     return (
       <StopAskingConfirm
@@ -244,7 +251,7 @@ function StopAsking({ companyId, ruleId, requestId, act, holds }: { companyId: s
   return (
     <div>
       <Button ref={opener} variant="link" size="sm" className="h-auto p-0 text-muted-foreground" disabled={busy} onClick={() => setAsking(true)}>
-        {t("stopAsking")}
+        {tr("stopAsking")}
       </Button>
     </div>
   );

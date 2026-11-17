@@ -704,25 +704,59 @@ describe("TeamRules", () => {
     await waitFor(() => expect(row).toHaveTextContent("Casey Morgan"));
   });
 
-  it("shows the offer, and Accept changes the rule to the setting it offers", async () => {
+  /** Part E3: one offer, with the same answers on the rules screen, the card and Waiting on you. */
+  it("shows the offer with its count, and Hold one in 5 changes the rule to the setting it offers", async () => {
     const calls = renderRules([rule({ cleanInARow: 20, offers: [{ kind: "sample", setting: { sampleOneIn: 5 } }, { kind: "stop" }] })]);
     const offer = await screen.findByTestId("rule-offer");
-    expect(offer).toHaveTextContent("20 approved in a row. Hold one in 5 from now?");
-    fireEvent.click(within(offer).getByRole("button", { name: "Accept" }));
+    expect(offer).toHaveTextContent("Approved 20 in a row with no change. You can ask less from now on.");
+    expect(within(offer).getByRole("button", { name: "Stop asking for this" })).toBeInTheDocument();
+    fireEvent.click(within(offer).getByRole("button", { name: "Hold one in 5" }));
     // It says what changes before it changes it.
     const ask = screen.getByRole("group", { name: "Hold one in 5? Then 4 in 5 go out without your approval." });
     expect(calls.some((call) => call.method === "PATCH")).toBe(false);
-    fireEvent.click(within(ask).getByRole("button", { name: "Accept" }));
+    fireEvent.click(within(ask).getByRole("button", { name: "Hold one in 5" }));
     await waitFor(() => expect(screen.queryByTestId("rule-offer")).toBeNull());
     expect(calls.find((call) => call.method === "PATCH")).toEqual({ method: "PATCH", url: ruleUrl(ruleIds.person), body: { setting: { sampleOneIn: 5 } } });
     expect(await rowOf("Hold every video for my approval before it goes out.")).toHaveTextContent("One in 5 waits for you.");
   });
 
-  it("shows the offer, and No declines it", async () => {
+  it("shows the offer, and Not now declines it", async () => {
     const calls = renderRules([rule({ cleanInARow: 20, offers: [{ kind: "sample", setting: { sampleOneIn: 5 } }, { kind: "stop" }] })]);
-    fireEvent.click(within(await screen.findByTestId("rule-offer")).getByRole("button", { name: "No" }));
+    fireEvent.click(within(await screen.findByTestId("rule-offer")).getByRole("button", { name: "Not now" }));
     await waitFor(() => expect(screen.queryByTestId("rule-offer")).toBeNull());
     expect(calls.some((call) => call.method === "POST" && call.url === ruleUrl(ruleIds.person, "/decline-offer"))).toBe(true);
     expect(calls.some((call) => call.method === "PATCH")).toBe(false);
+  });
+
+  it("allows the tool of the last approval from the offer, with the rule the server names", async () => {
+    const tool = { applicationKey: "github", connectionId: github.id, toolName: "delete_branch" };
+    const hold = rule({ text: "Ask me before you delete or overwrite anything outside Hindsight OS.", act: "delete_outside", source: "guardrail", cleanInARow: 5, offers: [{ kind: "allow_tool", tool, text: "The team may use Delete a branch in GitHub without asking." }, { kind: "stop" }] });
+    const calls = renderRules([hold], [businessFunction()], toolRoutes);
+    const offer = await screen.findByTestId("rule-offer");
+    fireEvent.click(within(offer).getByRole("button", { name: "Allow this tool" }));
+    const ask = screen.getByRole("group", { name: 'Add this rule? "The team may use Delete a branch in GitHub without asking." Calls of this tool no longer wait for your approval.' });
+    fireEvent.click(within(ask).getByRole("button", { name: "Add the rule" }));
+    await waitFor(() =>
+      expect(calls.find((call) => call.method === "POST" && call.url === rulesUrl)?.body).toEqual({ businessFunctionId: functionIds.shorts, text: "The team may use Delete a branch in GitHub without asking.", act: null, setting: null, effect: "allow", tool }),
+    );
+  });
+
+  it("stops asking from the offer with the same confirm as the row", async () => {
+    const trusted = rule({ cleanInARow: 5, offers: [{ kind: "stop" }] });
+    const calls = renderRules([trusted], [businessFunction()], [
+      { path: ruleUrl(trusted.id, "/holding"), body: { ruleId: trusted.id, scope: "function", functionName: "Example channel", teamName: "Video production", total: 0, here: null, elsewhere: null, cannotUndo: [] } },
+      { method: "POST", path: ruleUrl(trusted.id, "/stop-holding"), status: 200, body: { ...trusted, status: "dropped" } },
+    ]);
+    const offer = await screen.findByTestId("rule-offer");
+    fireEvent.click(within(offer).getByRole("button", { name: "Stop asking for this" }));
+    const ask = await within(offer).findByRole("group", { name: "Stop asking for this in Example channel? Nothing waits on this rule now." });
+    fireEvent.click(within(ask).getByRole("button", { name: "Stop asking" }));
+    await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url === ruleUrl(trusted.id, "/stop-holding"))).toBe(true));
+  });
+
+  it("counts the clean approvals on a hold row, and says nothing at zero", async () => {
+    renderRules([rule({ cleanInARow: 3 }), fromPerson]);
+    expect(within(await rowOf("Hold every video for my approval before it goes out.")).getByTestId("rule-clean-count")).toHaveTextContent("Approved 3 in a row with no change.");
+    expect(within(await rowOf("Never name a competing memory product in a post.")).queryByTestId("rule-clean-count")).toBeNull();
   });
 });

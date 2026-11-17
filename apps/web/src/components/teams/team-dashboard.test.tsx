@@ -96,7 +96,7 @@ describe("TeamDashboard", () => {
 
   /** Run six: the tile said 1 and the panel said nothing waits, because the panel left out the proposed rule. */
   it("names a proposed rule as the next thing to do when it waited longest", async () => {
-    const rule = { id: "01a19270-0000-7000-8000-0000000000a1", kind: "rule" as const, text: "Never name a customer in a card.", reason: "The person said so in the setup answers.", agentId: ids.writer, agentName: "Wren Ito", teamSlug: "video-production", since: "2026-10-01T03:08:00.000Z" };
+    const rule = { id: "01a19270-0000-7000-8000-0000000000a1", kind: "rule" as const, text: "Never name a customer in a card.", reason: "The person said so in the setup answers.", agentId: ids.writer, agentName: "Wren Ito", businessFunctionId: null, teamSlug: "video-production", cleanInARow: 0, offers: [], since: "2026-10-01T03:08:00.000Z" };
     render({ groups: [waitingGroup({ questions: [ask(1)], rules: [rule] })] });
     const next = await screen.findByTestId("next-action");
     expect(next).toHaveTextContent("Never name a customer in a card.");

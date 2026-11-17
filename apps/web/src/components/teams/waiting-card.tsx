@@ -11,6 +11,7 @@ import { reviewHref } from "@/components/nav-items";
 import { TypeChip } from "@/components/work-products/part-of-chip";
 import { heldTitle } from "@/lib/held-request";
 import { AgentAvatar } from "@/components/agent-character/agent-avatar";
+import { TrustOffer } from "@/components/teams/stop-asking";
 
 /**
  * Where a request opens.
@@ -162,7 +163,42 @@ export function WaitingCard({
 }
 
 /**
- * One rule an agent proposed, which waits for you.
+ * Where a waiting rule is decided: its row on the team's rules screen, or on the organization's for a rule for every
+ * team. An offer opens at its own row.
+ */
+export function waitingRuleHref(slug: string, rule: Pick<WaitingRule, "id" | "teamSlug" | "businessFunctionId" | "offers">): string {
+  const anchor = rule.offers.length > 0 ? `#rule-${rule.id}` : "";
+  if (rule.teamSlug) return `/c/${slug}/teams/${rule.teamSlug}/settings/rules${anchor}`;
+  return rule.offers.length > 0 && rule.businessFunctionId === null ? `/c/${slug}/settings${anchor}` : `/c/${slug}/teams`;
+}
+
+/**
+ * Part E3: a rule in force that offers to ask less. The person takes the offer here, with the same answers as on the
+ * rules screen and on the card of a held request.
+ */
+function WaitingOfferCard({ slug, rule, functionName }: { slug: string; rule: WaitingRule; functionName: string | null }) {
+  const t = useTranslations("waiting");
+  return (
+    <article data-testid="waiting-offer" className="flex min-w-0 flex-col gap-2 rounded-lg border border-primary/30 bg-card p-3">
+      <div className="flex items-start justify-between gap-2">
+        <p className="line-clamp-3 min-w-0 break-words text-[13px] font-medium text-foreground">{rule.text}</p>
+        <Badge variant="default" className="shrink-0">
+          {t("verbOffer")}
+        </Badge>
+      </div>
+      <p className="truncate text-[12px] text-muted-foreground">
+        {functionName ?? t("noFunction")} · <RelativeTime at={rule.since} /> ·{" "}
+        <Link href={waitingRuleHref(slug, rule)} className="text-primary hover:underline">
+          {t("seeRule")}
+        </Link>
+      </p>
+      <TrustOffer rule={rule} requestId={null} />
+    </article>
+  );
+}
+
+/**
+ * One rule that waits for you: a rule an agent proposed, or a rule in force that offers to ask less.
  *
  * Task 2.5: the lead proposes rules from the setup answers. Only the person makes a proposal a rule. The card shows the
  * rule, the agent's reason and who proposed it. The person accepts or removes it in the Rules block of the team's
@@ -183,12 +219,11 @@ export function WaitingRuleCard({
 }) {
   const t = useTranslations("waiting");
   const label = useAgentLabel(useCompany().id);
+  if (rule.offers.length > 0) return <WaitingOfferCard slug={slug} rule={rule} functionName={functionName} />;
   const agentName = rule.agentId
     ? label({ id: rule.agentId, name: rule.agentName })
     : null;
-  const href = rule.teamSlug
-    ? `/c/${slug}/teams/${rule.teamSlug}/settings/rules`
-    : `/c/${slug}/teams`;
+  const href = waitingRuleHref(slug, rule);
   return (
     <article
       data-testid="waiting-rule"

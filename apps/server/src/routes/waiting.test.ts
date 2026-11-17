@@ -162,11 +162,26 @@ describe("waiting on you", () => {
     const group = (await ctx.services.waiting.list(companyId)).groups.find((g) => g.businessFunctionId === channel.id);
     expect(group?.rules).toEqual([
       expect.objectContaining({ id: first.id, kind: "rule", text: "Never name a customer in a card.", reason: "The person said it in their answer.", agentId: agent.id, agentName: agent.name, teamSlug: "media-network" }),
-      expect.objectContaining({ id: second.id, kind: "rule", text: "Send no card before 09:00." }),
+      expect.objectContaining({ id: second.id, kind: "rule", text: "Send no card before 09:00.", offers: [] }),
     ]);
 
     expect((await ctx.request("POST", `${base()}/rules/${first.id}/accept`)).status).toBe(200);
     expect((await ctx.request("POST", `${base()}/rules/${second.id}/drop`)).status).toBe(200);
+    expect(await queue()).toEqual({ groups: [], changeRequestedTaskIds: [] });
+  });
+
+  /** Part E3: a hold the person trusts offers to stop asking. The offer waits on the person beside the proposals. */
+  it("lists a rule in force that offers to stop asking, with its count and offers, until the person declines the offer", async () => {
+    const channel = await makeFunction("Example channel", "example-channel");
+    const rule = await ctx.services.rules.create(companyId, { businessFunctionId: channel.id, text: "Ask me before a battlecard goes out.", act: "send_out_deliverable" }, person());
+    for (let i = 0; i < 4; i += 1) await ctx.services.ruleHolds.recordDecisionWithin(ctx.db, companyId, rule.id, "clean");
+    expect(await queue()).toEqual({ groups: [], changeRequestedTaskIds: [] });
+    await ctx.services.ruleHolds.recordDecisionWithin(ctx.db, companyId, rule.id, "clean");
+    const group = (await queue()).groups.find((g) => g.businessFunctionId === channel.id);
+    expect(group?.rules).toEqual([
+      expect.objectContaining({ id: rule.id, kind: "rule", text: "Ask me before a battlecard goes out.", reason: null, agentId: null, businessFunctionId: channel.id, teamSlug: "media-network", cleanInARow: 5, offers: [{ kind: "sample", setting: { sampleOneIn: 5 } }, { kind: "stop" }] }),
+    ]);
+    expect((await ctx.request("POST", `${base()}/rules/${rule.id}/decline-offer`)).status).toBe(200);
     expect(await queue()).toEqual({ groups: [], changeRequestedTaskIds: [] });
   });
 

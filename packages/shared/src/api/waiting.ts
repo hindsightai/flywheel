@@ -3,6 +3,7 @@ import { Id, Slug } from "../domain/slug";
 import { BusinessFunctionStatus } from "./business-functions";
 import { HeldRequestFacts } from "../held-request";
 import { InteractionKind } from "./interactions";
+import { RuleOffer } from "./rules";
 
 /**
  * Waiting on you: every pending request, grouped by the function its task works for.
@@ -65,23 +66,33 @@ export const WaitingQuestion = z
 export type WaitingQuestion = z.infer<typeof WaitingQuestion>;
 
 /**
- * A rule an agent proposed, which waits for the person to accept it or drop it.
+ * A rule that waits for the person: a rule an agent proposed, or a rule in force that offers to stop asking.
  *
  * Task 2.5: the lead proposes rules from the setup answers. Only the person makes a proposal a rule. The person
  * decides it in the Rules block of the team page, so the row carries the team's slug.
+ *
+ * Part E3: a hold that the person approved 5 times in a row with no change offers to stop asking. The row carries
+ * the offers, so the person takes one here, with the same answers as on the rules screen.
  */
 export const WaitingRule = z
   .object({
-    /** The id of the proposed rule. */
+    /** The id of the rule. */
     id: Id,
     kind: z.literal("rule"),
     text: z.string(),
-    /** Why the agent proposed it. The server refuses a proposal with no reason. */
+    /** Why the agent proposed it. The server refuses a proposal with no reason. Null on an offer. */
     reason: z.string().nullable(),
+    /** The agent that proposed it. Null on an offer. */
     agentId: Id.nullable(),
     agentName: z.string().nullable(),
-    /** The team page that holds the Rules block. Null for a rule proposed for every team. */
+    /** The function of the rule. Null for a rule for every team. */
+    businessFunctionId: Id.nullable(),
+    /** The team page that holds the Rules block. Null for a rule for every team. */
     teamSlug: Slug.nullable(),
+    /** Approvals with no change asked, in a row. The offers rest on it. */
+    cleanInARow: z.number().int(),
+    /** What the product offers to change on the rule. Empty on a proposal. */
+    offers: z.array(RuleOffer),
     since: z.iso.datetime(),
   })
   .meta({ id: "WaitingRule" });

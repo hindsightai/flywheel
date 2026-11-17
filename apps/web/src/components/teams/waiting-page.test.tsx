@@ -4,7 +4,7 @@ import { api, company, ids, interaction, me } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import type { TaskListItem } from "@hindsight-os/shared";
-import { approvalId, deliverable, functionIds, outputTaskId, teamIds, teamRoutes, waitingGroup, waitingQuestion } from "@/components/teams/test-fixtures";
+import { approvalId, deliverable, functionIds, outputTaskId, rule, teamIds, teamRoutes, waitingGroup, waitingQuestion } from "@/components/teams/test-fixtures";
 import { WaitingPage } from "./waiting-page";
 
 const fordRequestTitle = waitingGroup().questions[0]!.title;
@@ -182,7 +182,10 @@ describe("WaitingPage", () => {
                 reason: "The person said so in the setup answers.",
                 agentId: ids.writer,
                 agentName: "Wren Ito",
+                businessFunctionId: null,
                 teamSlug: "video-production",
+                cleanInARow: 0,
+                offers: [],
                 since: "2026-10-31T03:08:00.000Z",
               },
             ],
@@ -198,6 +201,33 @@ describe("WaitingPage", () => {
     expect(within(card).getByRole("link", { name: /Accept or remove it/ })).toHaveAttribute("href", "/c/acme/teams/video-production/settings/rules");
     expect(within(screen.getByRole("region", { name: "To answer" })).getByTestId("waiting-rule")).toBe(card);
     expect(screen.getByText("1 thing waits on you")).toBeInTheDocument();
+  });
+
+  /** Part E3: a hold the person trusts offers to ask less, here as on the rules screen and the card. */
+  it("shows the offer of a trusted hold, with its count and the same answers, and links to the rule's row", async () => {
+    const RULE = "01a19270-0000-7000-8000-0000000000b1";
+    const calls = mockFetch([
+      { path: api(`/companies/${ids.company}/rules/${RULE}/holding`), body: { ruleId: RULE, scope: "function", functionName: "Shorts", teamName: "Video production", total: 0, here: null, elsewhere: null, cannotUndo: [] } },
+      { method: "POST", path: api(`/companies/${ids.company}/rules/${RULE}/stop-holding`), status: 200, body: rule({ id: RULE, status: "dropped" }) },
+      ...routes({
+        groups: [
+          waitingGroup({
+            questions: [],
+            rules: [{ id: RULE, kind: "rule", text: "Hold every video for my approval before it goes out.", reason: null, agentId: null, agentName: null, businessFunctionId: functionIds.shorts, teamSlug: "video-production", cleanInARow: 5, offers: [{ kind: "sample", setting: { sampleOneIn: 5 } }, { kind: "stop" }], since: "2026-10-31T03:08:00.000Z" }],
+          }),
+        ],
+      }),
+    ]);
+    renderWithProviders(<WaitingPage teamSlug="video-production" />, { company: company() });
+    const card = await screen.findByTestId("waiting-offer");
+    expect(within(card).getByText("Hold every video for my approval before it goes out.")).toBeInTheDocument();
+    expect(within(card).getByTestId("rule-offer")).toHaveTextContent("Approved 5 in a row with no change.");
+    expect(within(card).getByRole("link", { name: "See the rule" })).toHaveAttribute("href", `/c/acme/teams/video-production/settings/rules#rule-${RULE}`);
+    expect(within(card).getByRole("button", { name: "Hold one in 5" })).toBeInTheDocument();
+    await userEvent.click(within(card).getByRole("button", { name: "Stop asking for this" }));
+    const ask = await within(card).findByRole("group", { name: "Stop asking for this in Shorts? Nothing waits on this rule now." });
+    await userEvent.click(within(ask).getByRole("button", { name: "Stop asking" }));
+    await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url.endsWith(`/rules/${RULE}/stop-holding`))).toBe(true));
   });
 
   /** A person approves work on a preview by opening the finished page, so one click for all leaves it out. */

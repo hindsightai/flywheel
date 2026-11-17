@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull } from "drizzle-orm";
 import { rules, tasks, teams, type Database } from "@hindsight-os/db";
 import { ApprovePayload, heldRequestFacts, type InteractionKind, type WaitingGroup, type WaitingQuestion, type WaitingQueue, type WaitingReads, type WaitingRule } from "@hindsight-os/shared";
 import { NotFoundError } from "../errors";
@@ -7,6 +7,8 @@ import { listFunctions } from "../repos/business-functions";
 import { findCompanyById } from "../repos/companies";
 import { listChangeRequestedTaskIds, listPendingInteractions } from "../repos/interactions";
 import { isOptionalRequest } from "./setup";
+import { CLEAN_APPROVALS_BEFORE_AN_OFFER, withOffer } from "./rule-holds";
+import { withLiveOffers } from "./rules";
 
 export interface WaitingServiceDeps {
   db: Database;
@@ -94,24 +96,34 @@ export function createWaitingService(deps: WaitingServiceDeps) {
   }
 
   /**
-   * The rules agents proposed, by function, oldest first.
+   * The rules agents proposed, then the rules in force that offer to stop asking, by function, oldest first.
    *
    * Task 2.5: a proposal is a rule only when the person accepts it. Until then the person owes a decision. The
    * current row of a proposal has status `proposed`. An accept or a drop retires that row, so it leaves the list.
    */
   async function proposedRules(companyId: string, functions: Array<{ id: string; teamId: string | null }>): Promise<Map<string | null, WaitingRule[]>> {
     const byFunction = new Map<string | null, WaitingRule[]>();
-    const rows = await db
+    const proposals = await db
       .select()
       .from(rules)
       .where(and(eq(rules.companyId, companyId), eq(rules.status, "proposed"), isNull(rules.retiredAt)))
       .orderBy(asc(rules.createdAt), asc(rules.id));
+    // Part E3: a hold with a run of clean approvals can offer to stop asking. The offers decide whether it waits.
+    const trusted = await db
+      .select()
+      .from(rules)
+      .where(and(eq(rules.companyId, companyId), eq(rules.status, "active"), eq(rules.effect, "hold"), isNull(rules.retiredAt), gte(rules.cleanInARow, CLEAN_APPROVALS_BEFORE_AN_OFFER)))
+      .orderBy(asc(rules.createdAt), asc(rules.id));
+    const offered = (await withLiveOffers(db, companyId, trusted.map(withOffer))).filter((rule) => rule.offers.length > 0);
+    const offersOf = new Map(offered.map((rule) => [rule.id, rule.offers]));
+    const rows = [...proposals, ...trusted.filter((row) => offersOf.has(row.id))];
     if (rows.length === 0) return byFunction;
     const agentName = new Map((await listAgents(db, companyId)).map((agent) => [agent.id, agent.name]));
     const teamSlug = new Map((await db.select({ id: teams.id, slug: teams.slug }).from(teams).where(eq(teams.companyId, companyId))).map((team) => [team.id, team.slug]));
     const teamOf = new Map(functions.map((fn) => [fn.id, fn.teamId]));
     for (const row of rows) {
-      const agentId = row.createdByKind === "agent" ? row.createdById : null;
+      const offers = offersOf.get(row.id) ?? null;
+      const agentId = offers === null && row.createdByKind === "agent" ? row.createdById : null;
       const teamId = row.businessFunctionId ? (teamOf.get(row.businessFunctionId) ?? null) : null;
       const key = row.businessFunctionId ?? null;
       const list = byFunction.get(key) ?? [];
@@ -119,11 +131,15 @@ export function createWaitingService(deps: WaitingServiceDeps) {
         id: row.id,
         kind: "rule",
         text: row.text,
-        reason: row.reason,
+        reason: offers === null ? row.reason : null,
         agentId,
         agentName: agentId ? (agentName.get(agentId) ?? null) : null,
+        businessFunctionId: row.businessFunctionId,
         teamSlug: teamId ? (teamSlug.get(teamId) ?? null) : null,
-        since: row.createdAt.toISOString(),
+        cleanInARow: row.cleanInARow,
+        offers: offers ?? [],
+        // An offer waits from the last approval that counted.
+        since: (offers === null ? row.createdAt : row.updatedAt).toISOString(),
       });
       byFunction.set(key, list);
     }

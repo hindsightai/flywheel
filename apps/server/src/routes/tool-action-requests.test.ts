@@ -2,7 +2,7 @@ import { eq, sql } from "drizzle-orm";
 import { agents, businessFunctions, connectionGrants, newId, rules, taskInteractions, tasks, toolActionRequests, toolAuditEvents, toolCatalogEntries, toolConnections, toolInvocations } from "@hindsight-os/db";
 import { vi } from "vitest";
 import * as rulesRepo from "../repos/rules";
-import { STANDARD_GUARDRAILS, isNeedsYou, type BlockedReason } from "@hindsight-os/shared";
+import { STANDARD_GUARDRAILS, isNeedsYou, type BlockedReason, type RuleList, type WaitingQueue } from "@hindsight-os/shared";
 import { RUN_RESOLVED_CODES } from "../services/governance-blockers";
 import { NO_TOOL_CALL, TEAM_HAS_NO_FUNCTION, TOOLS_NOT_READABLE } from "../services/tool-action-requests";
 import { TOOL_SETTING_BLOCKS } from "../services/rules";
@@ -424,6 +424,35 @@ describe("a rule holds an outside act", () => {
     expect(listed.items.find((rule) => rule.id === ruleOf("delete_outside").id)).toMatchObject({
       offers: [{ kind: "allow_tool", tool: { applicationKey: "notion", connectionId: connection.id, toolName: "delete_page" }, text: expect.stringContaining("without asking") }, { kind: "stop" }],
     });
+    // Part E3: Waiting on you lists the offer under the function of the rule, with the count it rests on.
+    const hold = ruleOf("delete_outside");
+    const queue = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/waiting`)).json()) as WaitingQueue;
+    const offered = queue.groups.find((group) => group.businessFunctionId === hold.businessFunctionId)?.rules.find((rule) => rule.id === hold.id);
+    expect(offered).toMatchObject({ kind: "rule", text: hold.text, businessFunctionId: hold.businessFunctionId, cleanInARow: 5, offers: [{ kind: "allow_tool" }, { kind: "stop" }] });
+  });
+
+  /** Part E3: once the person allows the tool, the hold offers only the stop, on the rules list, the history and Waiting on you. */
+  it("after the person takes the offer to allow the tool, the hold no longer offers it", async () => {
+    const { company, key, ruleOf } = await aTeamWithGuardrails();
+    ctx.fakeMcp.answer("delete_page", { ok: true });
+    for (let i = 0; i < 5; i += 1) {
+      expect(await (await tool(key, "delete_page", { id: `page-${i}` })).json()).toMatchObject({ status: "awaiting_approval" });
+      expect((await approveOnly(company.id)).status).toBe(200);
+    }
+    const hold = ruleOf("delete_outside");
+    const current = async () => ((await (await ctx.request("GET", `/api/v1/companies/${company.id}/rules`)).json()) as RuleList).items.find((rule) => rule.id === hold.id)!;
+    const offer = (await current()).offers.find((candidate) => candidate.kind === "allow_tool");
+    if (offer?.kind !== "allow_tool") throw new Error("the hold offers no allow");
+    // The web takes the offer with the rule the offer names, on the function of the hold.
+    const taken = await ctx.request("POST", `/api/v1/companies/${company.id}/rules`, { businessFunctionId: hold.businessFunctionId, text: offer.text, act: null, setting: null, effect: "allow", tool: offer.tool });
+    expect(taken.status, await taken.clone().text()).toBe(201);
+    expect((await current()).offers).toEqual([{ kind: "stop" }]);
+    const history = ((await (await ctx.request("GET", `/api/v1/companies/${company.id}/rules/${hold.id}/history`)).json()) as RuleList).items;
+    expect(history.at(-1)?.offers).toEqual([{ kind: "stop" }]);
+    const queue = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/waiting`)).json()) as WaitingQueue;
+    expect(queue.groups.flatMap((group) => group.rules).find((rule) => rule.id === hold.id)?.offers).toEqual([{ kind: "stop" }]);
+    // The next call of the tool runs.
+    expect(await (await tool(key, "delete_page", { id: "page-6" })).json()).toMatchObject({ status: "ok" });
   });
 
   it("a sample of one in two on guardrail 3 runs the first destructive call and holds the second", async () => {

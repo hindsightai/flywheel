@@ -272,7 +272,7 @@ describe("saying whose move it is after an answer", () => {
 
 /** What the server says a stop of the rule lets go ahead, as `GET …/rules/{id}/holding` answers it. */
 const holding = (ruleId: string, over: Record<string, unknown> = {}) => ({ path: `${base}/rules/${ruleId}/holding?requestId=${ids.interaction}`, body: { ruleId, scope: "function", functionName: "Example channel", teamName: "Video production", total: 1, here: 1, elsewhere: 0, cannotUndo: [], ...over } });
-const STOP = "Stop asking me for this";
+const STOP = "Stop asking for this";
 
 /** The person opens the stop, reads the confirm, and stops. */
 async function confirmStop(question: string) {
@@ -282,7 +282,7 @@ async function confirmStop(question: string) {
 }
 
 /**
- * "Stop asking me for this" on the card of a held deliverable. One confirm says what goes ahead. The card sends no
+ * "Stop asking for this" on the card of a held deliverable. One confirm says what goes ahead. The card sends no
  * approval: the server releases the request it held. The card then says the team publishes without asking. "Ask me
  * again from now on" writes the rule again and takes nothing back.
  */
@@ -407,5 +407,45 @@ describe("the rule on every held request", () => {
     mockFetch([{ path: `${base}/rules/${RULE_ID}/history`, body: { items: [rule({ id: RULE_ID, text: TEXT, act: "merge_pull_request", status: "dropped" })] } }]);
     renderWithProviders(<InteractionCard interaction={merge} companyId={ids.company} />, { company: company() });
     await waitFor(() => expect(screen.queryByRole("button", { name: STOP })).toBeNull());
+  });
+});
+
+/**
+ * Part E3: a hold the person approved 5 times in a row with no change shows its offers on the card, with the same
+ * answers as the rules screen and Waiting on you.
+ */
+describe("the offer on the card of a trusted hold", () => {
+  const RULE_ID = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3eac71";
+  const TEXT = "Hold every article for my approval before it goes out.";
+  const held = interaction({ kind: "approve", title: "Send out the article: ACME-9", payload: { title: "Send out the article: ACME-9", detail: "Send out the article waits for a person.", effect: { kind: "send_out", taskId: ids.task1 }, ruleId: RULE_ID } });
+  const trusted = rule({ id: RULE_ID, text: TEXT, cleanInARow: 5, offers: [{ kind: "sample", setting: { sampleOneIn: 5 } }, { kind: "stop" }] });
+
+  it("counts the approvals and offers to stop asking or to hold a sample", async () => {
+    const calls = mockFetch([
+      { path: `${base}/rules/${RULE_ID}/history`, body: { items: [trusted] } },
+      { method: "PATCH", path: `${base}/rules/${RULE_ID}`, body: { ...trusted, setting: { sampleOneIn: 5 }, offers: [{ kind: "stop" }] } },
+    ]);
+    renderWithProviders(<InteractionCard interaction={held} companyId={ids.company} />, { company: company() });
+    const offer = await screen.findByTestId("rule-offer");
+    expect(offer).toHaveTextContent("Approved 5 in a row with no change.");
+    expect(screen.getByRole("button", { name: STOP })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Hold one in 5" }));
+    expect(screen.getByRole("group", { name: "Hold one in 5? Then 4 in 5 go out without your approval." })).toBeInTheDocument();
+    await userEvent.click(screen.getAllByRole("button", { name: "Hold one in 5" })[0]!);
+    await waitFor(() => expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ setting: { sampleOneIn: 5 } }));
+    expect(calls.some((c) => c.url === verb("accept"))).toBe(false);
+  });
+
+  it("stops the rule from the offer with the same confirm, and can ask again", async () => {
+    mockFetch([
+      { path: `${base}/rules/${RULE_ID}/history`, body: { items: [trusted] } },
+      holding(RULE_ID),
+      { method: "POST", path: `${base}/rules/${RULE_ID}/stop-holding`, status: 200, body: { ...trusted, status: "dropped" } },
+    ]);
+    renderWithProviders(<InteractionCard interaction={held} companyId={ids.company} />, { company: company() });
+    await screen.findByTestId("rule-offer");
+    await confirmStop("Stop asking for this in Example channel? This one goes ahead now too.");
+    expect(await screen.findByText("The team publishes without asking from now on.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ask me again from now on" })).toBeInTheDocument();
   });
 });
