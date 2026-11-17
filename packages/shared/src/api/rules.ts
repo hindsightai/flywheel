@@ -86,7 +86,7 @@ export const RuleList = z.object({ items: z.array(Rule) }).meta({ id: "RuleList"
  * What a stop of one rule lets go ahead now. The card and the rules screen show it before the person stops the rule.
  *
  * `scope` is where the rule applies: every team, or one function of one team. `total` counts the pending requests the
- * rule holds now. `here` and `elsewhere` split them by the function of the request the person reads. Both are null
+ * rule holds now that go ahead after the stop. A request that another rule also holds still waits, so it is left out. `here` and `elsewhere` split them by the function of the request the person reads. Both are null
  * when the read names no request and no function. `cannotUndo` names the acts among them that nobody can undo.
  */
 export const RuleHolding = z

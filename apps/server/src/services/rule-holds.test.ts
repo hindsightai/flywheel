@@ -747,6 +747,22 @@ describe("stop holding", () => {
     }
   });
 
+  it("counts only the requests that go ahead after the stop, and leaves out one that another rule still holds", async () => {
+    const one = await theChannel();
+    const two = await theChannel("Second channel", "second-channel");
+    const rule = await writeHold(null);
+    // A second rule holds the videos of the second channel. A stop of the first rule leaves that video waiting.
+    await writeHold(two.functionId, null, "Ask me before a video of the second channel goes out.");
+    const publisher = await aPublisher();
+    expect((await done((await aVideoTask(one.typeId, "Goes ahead")).id, publisher)).status).toBe(409);
+    expect((await done((await aVideoTask(two.typeId, "Still waits")).id, publisher)).status).toBe(409);
+    const read = await (await ctx.request("GET", `${base()}/rules/${rule.id}/holding?businessFunctionId=${one.functionId}`)).json();
+    expect(read).toMatchObject({ total: 1, here: 1, elsewhere: 0 });
+    // The read changes nothing.
+    expect(await rulesRepo.findRule(ctx.db, companyId, rule.id)).toMatchObject({ status: "active", retiredAt: null });
+    expect((await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.companyId, companyId))).every((row) => row.status === "pending")).toBe(true);
+  });
+
   it("names the function and the team of a rule for one function", async () => {
     const { functionId } = await theChannel();
     const rule = await writeHold(functionId);
