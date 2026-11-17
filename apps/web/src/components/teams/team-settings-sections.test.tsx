@@ -107,4 +107,54 @@ describe("The pacing of a function", () => {
     expect(within(group).queryByRole("button", { name: "Save" })).toBeNull();
     expect(calls.some((call) => call.method === "PATCH")).toBe(false);
   });
+
+  /** The screen shows a share as a percent. A share that the percent cannot show exactly is still no change. */
+  it("keeps a stored share that the percent rounds, and sends the share of a typed percent", async () => {
+    const calls = renderPacing(businessFunction({ pacing: { ...PACING_DEFAULTS, farBehindShare: 0.333 } }));
+    const group = await screen.findByRole("region", { name: "Pacing of Example channel" });
+    const share = within(group).getByLabelText("Share of the gap under which a goal is far behind");
+    expect(share).toHaveValue(33.3);
+    expect(share).toHaveAttribute("step", "any");
+    expect(within(group).queryByRole("button", { name: "Save" })).toBeNull();
+    await userEvent.clear(share);
+    await userEvent.type(share, "40.5");
+    await userEvent.click(within(group).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(patchBody(calls)).toEqual({ pacing: { farBehindShare: 0.405 } }));
+  });
+
+  it("sends 0.333 for a typed 33.3", async () => {
+    const calls = renderPacing();
+    const group = await screen.findByRole("region", { name: "Pacing of Example channel" });
+    const share = within(group).getByLabelText("Share of the gap under which a goal is far behind");
+    await userEvent.clear(share);
+    await userEvent.type(share, "33.3");
+    await userEvent.click(within(group).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(patchBody(calls)).toEqual({ pacing: { farBehindShare: 0.333 } }));
+  });
+
+  it("shows no Save on load for a share with more digits than the percent shows", async () => {
+    renderPacing(businessFunction({ pacing: { ...PACING_DEFAULTS, farBehindShare: 0.12345 } }));
+    const group = await screen.findByRole("region", { name: "Pacing of Example channel" });
+    expect(within(group).getByLabelText("Share of the gap under which a goal is far behind")).toBeInTheDocument();
+    expect(within(group).queryByRole("button", { name: "Save" })).toBeNull();
+  });
+
+  /** A reader can leave the team after the person chose it. The choice still names it, and says that it left. */
+  it("shows a stored reader that is no longer on the team, with a note", async () => {
+    const gone = agent({ id: ids.ceo, name: "Ari Gone" });
+    mockFetch([
+      { path: api("/me"), body: me() },
+      { path: api(`/companies/${ids.company}/routines`), body: { items: [] } },
+      ...teamRoutes({ functions: [businessFunction({ resultReaderAgentId: ids.ceo })], teams: [team({ agentIds: [ids.cmo, ids.writer], leadAgentId: ids.cmo })], agents: [lead, writer, gone] }),
+    ]);
+    renderWithProviders(<TeamSettings teamSlug="video-production" section="functions" />, { company: company() });
+    const group = await screen.findByRole("region", { name: "Pacing of Example channel" });
+    const reader = within(group).getByRole("combobox", { name: "Who reads results" });
+    await waitFor(() => expect(reader).toHaveTextContent("Ari Gone"));
+    expect(within(group).getByText("This agent is no longer on the team.")).toBeInTheDocument();
+    expect(within(group).queryByRole("button", { name: "Save" })).toBeNull();
+    await userEvent.click(reader);
+    const options = await screen.findAllByRole("option");
+    expect(options.map((option) => option.textContent)).toEqual(["The lead", "Wren Ito", "Ari Gone"]);
+  });
 });

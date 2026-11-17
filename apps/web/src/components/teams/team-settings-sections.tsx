@@ -188,12 +188,20 @@ const THE_LEAD = "lead";
 const toPercent = (share: number) => Math.round(share * 10_000) / 100;
 const shown = (key: PacingKey, value: number) => (PERCENT_KEYS.has(key) ? toPercent(value) : value);
 
-/** The value a draft stands for, in the unit of the setting. Null when the draft is not a number. */
+/**
+ * The value a draft stands for, in the unit of the setting. Null when the draft is not a number. A percent goes back
+ * to a share at the precision `toPercent` shows, so 33.3 is 0.333 and not 0.33299999999999996.
+ */
 function valueOf(key: PacingKey, draft: string): number | null {
   if (draft.trim() === "") return null;
   const value = Number(draft);
   if (!Number.isFinite(value)) return null;
-  return PERCENT_KEYS.has(key) ? value / 100 : value;
+  return PERCENT_KEYS.has(key) ? Math.round(value * 100) / 10_000 : value;
+}
+
+/** Whether a draft differs from the stored value, compared in the unit the screen shows. */
+function changed(key: PacingKey, draft: string, stored: number): boolean {
+  return Number(draft) !== shown(key, stored);
 }
 
 /** The range of one setting, read from its schema, in the unit the screen shows. */
@@ -216,6 +224,9 @@ function FunctionPacing({ fn, members, leadAgentId }: { fn: BusinessFunction; me
   const [drafts, setDrafts] = useState<Record<PacingKey, string>>(() => Object.fromEntries(PACING_KEYS.map((key) => [key, String(shown(key, fn.pacing[key]))])) as Record<PacingKey, string>);
   // The lead is chosen only as "The lead". A reader stored as the lead's own id reads as "The lead" too.
   const storedReader = fn.resultReaderAgentId === leadAgentId ? null : fn.resultReaderAgentId;
+  // A stored reader can leave the team. The choice still names it, with a note, until the person picks another.
+  const agentLabel = useAgentLabel(company.id);
+  const goneReader = storedReader !== null && !members.some((agent) => agent.id === storedReader) ? storedReader : null;
   const [reader, setReader] = useState(storedReader ?? THE_LEAD);
   const headingId = `pacing-${fn.id}`;
 
@@ -227,7 +238,7 @@ function FunctionPacing({ fn, members, leadAgentId }: { fn: BusinessFunction; me
     if (value === null || !PacingSettings.shape[key].safeParse(value).success) {
       const words = { min: formatCount(range.min), max: formatCount(range.max) };
       errors[key] = PERCENT_KEYS.has(key) ? t("pacingPercentRange", words) : t("pacingRange", words);
-    } else if (value !== fn.pacing[key]) {
+    } else if (changed(key, drafts[key], fn.pacing[key])) {
       pacing[key] = value;
     }
   }
@@ -259,8 +270,10 @@ function FunctionPacing({ fn, members, leadAgentId }: { fn: BusinessFunction; me
                     {agent.name}
                   </SelectItem>
                 ))}
+              {goneReader ? <SelectItem value={goneReader}>{agentLabel({ id: goneReader }) ?? t("resultReaderGoneName")}</SelectItem> : null}
             </SelectContent>
           </Select>
+          {goneReader && reader === goneReader ? <p className="text-[12px] text-warning-text">{t("resultReaderGone")}</p> : null}
           <p className="text-[12px] text-muted-foreground">{t("resultReaderHint")}</p>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
@@ -277,7 +290,7 @@ function FunctionPacing({ fn, members, leadAgentId }: { fn: BusinessFunction; me
                   inputMode={range.whole ? "numeric" : "decimal"}
                   min={range.min}
                   max={range.max}
-                  step={1}
+                  step={PERCENT_KEYS.has(key) ? "any" : 1}
                   value={drafts[key]}
                   onChange={(e) => setDrafts((current) => ({ ...current, [key]: e.target.value }))}
                   {...fieldControlProps(id, { error: errors[key], hint })}

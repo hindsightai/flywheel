@@ -4826,9 +4826,11 @@
     "pacingRange": "Use a whole number from {min} to {max}.",
     "pacingPercentRange": "Use a percent above {min} and under {max}.",
     "pacingSave": "Save",
-    "pacingSaved": "The pacing of {name} is saved.",
+    "pacingSaved": "Hindsight OS saved the pacing of {name}.",
     "resultReader": "Who reads results",
     "resultReaderLead": "The lead",
+    "resultReaderGone": "This agent is no longer on the team.",
+    "resultReaderGoneName": "An agent no longer on the team",
     "resultReaderHint": "This agent gets the task to read the result of each work product after it goes out."
   }
 }
