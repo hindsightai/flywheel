@@ -123,10 +123,15 @@ describe("TeamRules", () => {
   });
 
   it("says the server holds an act it holds, and that the agents check every other", async () => {
+    // Part C5b: the server holds no write to an outside tool by its act alone, so the agents check it.
     const outsideWrite = rule({ id: ruleIds.earlier, text: "Ask me before any write to the CRM.", act: "outside_tool_write" });
-    renderRules([fromEntry, guardrail, fromPerson, outsideWrite]);
+    const merge = rule({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8ae1", text: "Ask me before a pull request is merged.", act: "merge_pull_request" });
+    const plan = rule({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8ae2", text: "Ask me before the team's plan is accepted.", act: "accept_plan" });
+    renderRules([fromEntry, guardrail, fromPerson, outsideWrite, merge, plan]);
     expect(within(await rowOf("Hold every video for my approval before it goes out.")).getByText("Hindsight OS stops it until you approve")).toBeInTheDocument();
-    expect(within(await rowOf("Ask me before any write to the CRM.")).getByText("Hindsight OS stops it until you approve")).toBeInTheDocument();
+    expect(within(await rowOf("Ask me before a pull request is merged.")).getByText("Hindsight OS stops it until you approve")).toBeInTheDocument();
+    expect(within(await rowOf("Ask me before the team's plan is accepted.")).getByText("Hindsight OS stops it until you approve")).toBeInTheDocument();
+    expect(within(await rowOf("Ask me before any write to the CRM.")).getByText("The agents check this")).toBeInTheDocument();
     expect(within(await rowOf("Never name a competing memory product in a post.")).getByText("The agents check this")).toBeInTheDocument();
   });
 

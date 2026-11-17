@@ -1,5 +1,5 @@
 import type { Executor } from "@hindsight-os/db";
-import type { ApprovePayload } from "@hindsight-os/shared";
+import type { ActKind, ApprovePayload, RequestEffect } from "@hindsight-os/shared";
 import type { InteractionRow } from "../repos/interactions";
 import { findTask } from "../repos/tasks";
 import { actHold, cancelHold, createHold, retireHold } from "./held-acts";
@@ -32,6 +32,27 @@ export interface HeldCallCheck {
 export type HoldNowCheck = (tx: Executor, companyId: string, row: InteractionRow) => Promise<HoldNow>;
 
 const ruleNow = (rule: { id: string; text: string; act?: string | null } | null): HoldNow => (rule ? { kind: "rule", rule: { id: rule.id, text: rule.text, act: rule.act ?? null } } : { kind: "none" });
+
+/**
+ * Part C5b: the acts each case of `createHoldNow` reads. A held tool call reads the delete hold and the hold on a new
+ * kind of act. `complete_task` is a review an agent asked for, so no rule holds it. A test keeps this list and
+ * `SERVER_HELD_ACTS` the same.
+ */
+export const ACTS_HOLD_NOW_READS = {
+  send_out: ["send_out_deliverable", "approve_preview"],
+  complete_task: [],
+  run_tool_call: ["delete_outside", "new_kind_of_act"],
+  hire_agent: ["hire_agent"],
+  accept_plan: ["accept_plan"],
+  write_skill: ["change_skill"],
+  merge_pull_request: ["merge_pull_request"],
+  close_pull_request: ["close_pull_request"],
+  cancel_task: ["cancel_task"],
+  change_testing: ["change_testing"],
+  choose_repository: ["choose_repository"],
+  retire_agent: ["retire_agent"],
+  create_function: ["create_function"],
+} as const satisfies Record<RequestEffect["kind"], readonly ActKind[]>;
 
 /**
  * Each act asks the same check its hold asked. The check reads the rules as they are on the caller's transaction, so a

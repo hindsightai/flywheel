@@ -92,3 +92,25 @@ export const STANDARD_GUARDRAILS: readonly StandardGuardrail[] = [
 export const ORGANIZATION_GUARDRAILS: readonly StandardGuardrail[] = [
   { key: "create-function", text: "Ask me before an agent creates a team, a function or installs a catalog entry.", act: "create_function" },
 ] as const;
+
+/**
+ * Part C5b: the act kinds Hindsight OS holds itself. A rule with one of these acts stops the act at the server until a
+ * person approves. The agents check a rule with any other act, or with no act. `createHoldNow` in the server reads each
+ * of these acts again when a rule changes, and a test keeps the two lists the same.
+ */
+export const SERVER_HELD_ACTS: readonly ActKind[] = [
+  "send_out_deliverable",
+  "approve_preview",
+  "delete_outside",
+  "new_kind_of_act",
+  "hire_agent",
+  "change_skill",
+  "merge_pull_request",
+  "close_pull_request",
+  "accept_plan",
+  "cancel_task",
+  "change_testing",
+  "choose_repository",
+  "retire_agent",
+  "create_function",
+] as const;

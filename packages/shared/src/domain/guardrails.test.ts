@@ -1,6 +1,14 @@
-import { ACT_KINDS, ActKind, ORGANIZATION_GUARDRAILS, RuleSetting, STANDARD_GUARDRAILS } from "./guardrails";
+import { ACT_KINDS, ActKind, ORGANIZATION_GUARDRAILS, RuleSetting, SERVER_HELD_ACTS, STANDARD_GUARDRAILS } from "./guardrails";
 
 const BANNED = ["objective", "key result", "assumption", "org proposal", "workstream", "chief of staff", "company"];
+
+describe("the acts the server holds", () => {
+  it("lists act kinds only, once each, and leaves out the acts only the agents check", () => {
+    for (const act of SERVER_HELD_ACTS) expect(ACT_KINDS).toContain(act);
+    expect(new Set(SERVER_HELD_ACTS).size).toBe(SERVER_HELD_ACTS.length);
+    for (const act of ["outside_tool_write", "message_many", "spend", "account_change", "accept_terms"] as const) expect(SERVER_HELD_ACTS).not.toContain(act);
+  });
+});
 
 describe("standard guardrails", () => {
   it("has fourteen entries", () => {

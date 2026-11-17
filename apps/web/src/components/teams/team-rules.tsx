@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { ACT_KINDS, type ActKind, type BusinessFunction, type Rule, type RuleSetting } from "@hindsight-os/shared";
+import { ACT_KINDS, SERVER_HELD_ACTS, type ActKind, type BusinessFunction, type Rule, type RuleSetting } from "@hindsight-os/shared";
 import { Badge, Button, Label, SectionLabel, Textarea, cn } from "@hindsight-os/ui";
 import { useApiErrorMessage } from "@/lib/api/errors";
 import { rulesQuery, useAcceptRule, useChangeRule, useCreateRule, useDeclineRuleOffer, useRemoveRule, useRuleHistory, useTakeRuleOffer } from "@/lib/api/rules";
@@ -15,11 +15,10 @@ import { Link } from "@/i18n/navigation";
 import { AskOnce } from "@/components/teams/ask-once";
 
 /**
- * The acts the server sees, and so holds, today: a deliverable that goes out, a call to a connector tool, and a
- * skill change by an agent. UX spec section 6 rule 5. The agents check every other rule, and each review checks
- * that they did.
+ * The acts the server holds itself, from `SERVER_HELD_ACTS`. UX spec section 6 rule 5. The agents check every other
+ * rule, and each review checks that they did.
  */
-const SERVER_HOLDS: ReadonlySet<ActKind> = new Set<ActKind>(["send_out_deliverable", "outside_tool_write", "delete_outside", "new_kind_of_act", "change_skill"]);
+const SERVER_HOLDS: ReadonlySet<ActKind> = new Set<ActKind>(SERVER_HELD_ACTS);
 
 /** True when the server holds the act this rule names. */
 export function serverHolds(rule: Pick<Rule, "act">): boolean {

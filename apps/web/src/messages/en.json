@@ -3926,7 +3926,7 @@
     "loading": "Loading the rules.",
     "none": "No rule here yet.",
     "everyTeam": "Every team",
-    "note": "Hindsight OS stops an act itself when it can see it: a deliverable that goes out, and a call to a connected tool. The agents check every other rule, and each review checks that they did. A rule wins over the plan.",
+    "note": "Hindsight OS stops some acts itself. Each rule says whether Hindsight OS stops its act or the agents check it. Each review checks that the agents did. A rule wins over the plan.",
     "proposed": "Proposed",
     "serverHolds": "Hindsight OS stops it until you approve",
     "agentsCheck": "The agents check this",
