@@ -27,10 +27,10 @@ export const ACT_KINDS = [
   "close_pull_request", // An agent closes a pull request with no merge.
   "change_north_star", // An agent changes the north star of its function.
   "set_goal", // An agent sets a goal for its function.
-  "decide_goal", // An agent marks a goal as met or missed.
+  "decide_goal", // An agent marks a goal as met, missed or dropped.
   "change_pacing", // An agent changes the pacing settings of its function.
   "schedule_work", // An agent puts work on the schedule of its function.
-  "decide_hypothesis", // An agent marks a hypothesis as kept or dropped.
+  "decide_hypothesis", // An agent marks a hypothesis as held, failed or dropped.
   "keep_page", // An agent writes or changes a team page.
 ] as const;
 export const ActKind = z.enum(ACT_KINDS);

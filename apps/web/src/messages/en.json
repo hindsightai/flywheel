@@ -524,7 +524,11 @@
       "question_answered": "Answered",
       "task_closed_by_other": "Task closed",
       "supervision": "Supervisor sweep",
-      "look_back": "Look-back"
+      "look_back": "Look-back",
+      "scheduled_start": "Planned start",
+      "plan_ahead": "Plan ahead",
+      "goal_ended": "Goal ended",
+      "strategy_review": "Strategy review"
     },
     "loadMoreRuns": "Load more runs",
     "loadingMore": "Loading…",
@@ -1226,10 +1230,10 @@
         "change_north_star": "{owner, select, yours {Your rule} other {A rule}} holds every change to the north star by an agent.",
         "set_goal": "{owner, select, yours {Your rule} other {A rule}} holds every new goal and every change to a goal by an agent.",
         "decide_goal": "{owner, select, yours {Your rule} other {A rule}} holds every end of a goal by an agent.",
-        "change_pacing": "{owner, select, yours {Your rule} other {A rule}} holds every change to how often the team plans and reviews.",
-        "schedule_work": "{owner, select, yours {Your rule} other {A rule}} holds the work that an agent puts on the schedule.",
+        "change_pacing": "{owner, select, yours {Your rule} other {A rule}} holds every change by an agent to how often the team plans and reviews.",
+        "schedule_work": "{owner, select, yours {Your rule} other {A rule}} holds every change to the schedule by an agent.",
         "decide_hypothesis": "{owner, select, yours {Your rule} other {A rule}} holds every decision on a hypothesis by an agent.",
-        "keep_page": "{owner, select, yours {Your rule} other {A rule}} holds every change to a team page by an agent."
+        "keep_page": "{owner, select, yours {Your rule} other {A rule}} holds every new, changed or retired team page by an agent."
       },
       "permissionAsHold": "This rule reads as a permission, but it is saved as a hold. That is why you are asked.",
       "fixRule": "Fix the rule",
@@ -4117,9 +4121,9 @@
       "set_goal": "A new goal or a change to a goal",
       "decide_goal": "The end of a goal",
       "change_pacing": "A change to how often the team plans and reviews",
-      "schedule_work": "Work on the schedule",
+      "schedule_work": "A change to the schedule",
       "decide_hypothesis": "A decision on a hypothesis",
-      "keep_page": "A change to a team page"
+      "keep_page": "A new, changed or retired team page"
     },
     "fromOrganization": "{count, plural, one {1 rule from the organization also holds here} other {# rules from the organization also hold here}}",
     "changeInOrganization": "Change in organization settings",
