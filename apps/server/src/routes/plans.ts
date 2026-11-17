@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, type z } from "@hono/zod-openapi";
-import { BusinessFunctionPlan, DocumentDetail, PlanAcceptedNow, PlanApprovalCreate, PlanWrite, TaskInteraction } from "@hindsight-os/shared";
+import { BusinessFunctionPlan, PlanAcceptedNow, PlanApprovalCreate, PlanWrite, PlanWritten, TaskInteraction } from "@hindsight-os/shared";
 import { requireAgentPrincipal, requireRun, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { PlanService } from "../services/plans";
@@ -38,7 +38,7 @@ const r = {
     summary: "write_plan: the team lead writes the whole plan under its seven headings, with the reason",
     request: body(PlanWrite),
     responses: {
-      200: json("Current revision", DocumentDetail),
+      200: json("Current revision. accepted is true when no rule held the plan and this write accepted it", PlanWritten),
       400: errorResponse("No reason, a missing heading, or too long"),
       401: errorResponse("No agent key or no run"),
       403: errorResponse("Not the lead of the function's team"),

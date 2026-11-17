@@ -33,6 +33,13 @@ export type PlanWrite = z.infer<typeof PlanWrite>;
 export const PlanApprovalCreate = z.object({ businessFunctionId: Id }).meta({ id: "PlanApprovalCreate" });
 export type PlanApprovalCreate = z.infer<typeof PlanApprovalCreate>;
 
+/**
+ * What `write_plan` answers: the current revision. Part C4: when no rule holds the plan and this write accepted it,
+ * `accepted` is true and `message` says what the lead does next.
+ */
+export const PlanWritten = DocumentDetail.extend({ accepted: z.literal(true).optional(), message: z.string().optional() }).meta({ id: "PlanWritten" });
+export type PlanWritten = z.infer<typeof PlanWritten>;
+
 /** What `request_plan_approval` answers when no rule holds the plan: the server accepted it at once. */
 export const PlanAcceptedNow = z
   .object({ accepted: z.literal(true), revisionNumber: z.number().int(), message: z.string() })

@@ -130,7 +130,7 @@ Use `propose_rule` for each one. Write the rule as one sentence an agent can obe
 
 Write every section before you ask. Then call `request_plan_approval` with your function's id. The rules decide whether a person accepts the plan.
 
-When no rule holds the plan, `write_plan` accepts a complete plan at once. Then `request_plan_approval` says that the plan is accepted. Go on to section 10.
+When no rule holds the plan, `write_plan` accepts a complete plan at once, and its answer says so. `request_plan_approval` then says that the plan is accepted too. Go on to section 10.
 
 When a rule holds the plan, the request waits on your task and shows the plan. Say on the task what the plan says in three sentences or fewer. Then wait. Do not hire and do not file the work of a process while you wait.
 

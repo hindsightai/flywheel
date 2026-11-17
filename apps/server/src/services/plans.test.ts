@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { agentApiKeys, agentWakeupRequests, agents, businessFunctions, documents, rules, taskInteractions, tasks, teams } from "@hindsight-os/db";
+import { agentApiKeys, agentWakeupRequests, agents, businessFunctions, documents, rules, taskActivity, taskInteractions, tasks, teams } from "@hindsight-os/db";
 import { AGENT_ROLE_CHARTERS, PLAN_HEADINGS, START_FROM_NOTHING, WATCH_COMPETITORS, draftPlanOf } from "@hindsight-os/shared";
 import { generateAgentKey } from "../auth/agent-keys";
 import { leadOfPipeline } from "../repos/function-of-task";
@@ -7,7 +7,7 @@ import { boundAgent, createCompany, hireAgent, startRun } from "../test/fixtures
 import { createTestContext, type TestContext } from "../test/harness";
 import { leadOfInstall, openThePlan } from "../test/open-the-plan";
 import { settleSetup } from "../test/setup-requests";
-import { ONLY_THE_LEAD_WRITES_THE_PLAN } from "./plans";
+import { ONLY_THE_LEAD_WRITES_THE_PLAN, PLAN_ACCEPTED_NOW } from "./plans";
 import { PLAN_TASK_TITLE } from "./setup";
 import { ONLY_THE_LEAD, requireLeadWhenAgent } from "./team-lead";
 
@@ -437,13 +437,20 @@ describe("the rules decide whether a person accepts the plan", () => {
     expect(res.status).toBe(201);
     const request = await res.json();
     expect(request.payload.ruleId).toBe(rule!.id);
+    expect(request.payload.detail).toContain("Nobody is hired before you accept it, because a rule holds the plan.");
     expect(request.payload.detail).toContain("The rule says: Ask me before the team's plan is accepted.");
   });
 
   it("accepts a complete plan at once when no rule holds it, and the function takes the plan's name and testing", async () => {
-    const { made, writePlan, plan } = await aTeamFromNothing();
+    const { made, writePlan, plan, planTask } = await aTeamFromNothing();
     await removeTheGuardrail(made.businessFunctionId);
-    expect((await writePlan({ body: aPlan(), reason: "First version.", name: "Battlecards", tests: true })).status).toBe(200);
+    const written = await writePlan({ body: aPlan(), reason: "First version.", name: "Battlecards", tests: true });
+    expect(written.status).toBe(200);
+    // The lead learns at once that the plan is accepted, and the plan task records it.
+    expect(await written.json()).toMatchObject({ accepted: true, message: PLAN_ACCEPTED_NOW });
+    const activity = await ctx.db.select().from(taskActivity).where(and(eq(taskActivity.taskId, planTask.id), eq(taskActivity.kind, "approval_decided")));
+    expect(activity).toHaveLength(1);
+    expect(activity[0]!.data).toMatchObject({ status: "accepted", note: "The plan was accepted. No rule holds it." });
     const after = await plan();
     expect(after.acceptedAt).not.toBeNull();
     expect(after.acceptedRevisionNumber).toBe(2);
@@ -453,6 +460,35 @@ describe("the rules decide whether a person accepts the plan", () => {
     expect(fn.traits.hasArms).toBe(true);
     const pending = await ctx.db.select().from(taskInteractions).where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.status, "pending")));
     expect(pending).toHaveLength(0);
+  });
+
+  it("answers request_plan_approval with the accepted plan when the write accepted it, and says nothing of acceptance on a held write", async () => {
+    const { made, writePlan, requestApproval } = await aTeamFromNothing();
+    const held = await (await writePlan({ body: aPlan(), reason: "First version." })).json();
+    expect(held.accepted).toBeUndefined();
+    await removeTheGuardrail(made.businessFunctionId);
+    await writePlan({ body: aPlan("again"), reason: "Second version." });
+    const res = await requestApproval();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ accepted: true, revisionNumber: 3, message: PLAN_ACCEPTED_NOW });
+  });
+
+  it("keeps the place of a function in the sample when a later function is accepted first", async () => {
+    // Both functions start from nothing. An organization rule holds one plan in 2. Function A was made first.
+    const install = (name: string) => ctx.services.solutions.instantiate(companyId, START_FROM_NOTHING.key, { name, variables: {}, harness: { kind: "fake", model: null } }, by());
+    const first = await install("First Desk");
+    const second = await install("Second Desk");
+    for (const made of [first, second]) await removeTheGuardrail(made.businessFunctionId);
+    await ctx.services.rules.create(companyId, { businessFunctionId: null, text: "Ask me before a plan is accepted.", act: "accept_plan", setting: { sampleOneIn: 2 } }, by());
+    const leadOne = await leadOfInstall(ctx, companyId, first);
+    const leadTwo = await leadOfInstall(ctx, companyId, second);
+    // B is first in the sample only while A is not asked or accepted, so B is accepted at once.
+    await leadTwo.writePlan(aPlan());
+    const planOf = async (id: string) => (await ctx.request("GET", `/api/v1/companies/${companyId}/business-functions/${id}/plan`)).json();
+    expect((await planOf(second.businessFunctionId)).acceptedAt).not.toBeNull();
+    // A was made first, so B does not move it. A stays first and is accepted at once too.
+    await leadOne.writePlan(aPlan());
+    expect((await planOf(first.businessFunctionId)).acceptedAt).not.toBeNull();
   });
 
   it("accepts nothing before the strategy is written, then accepts the plan on request_plan_approval", async () => {

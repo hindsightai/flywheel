@@ -1,6 +1,6 @@
-import { and, desc, eq, isNotNull, ne, or, sql } from "drizzle-orm";
-import { businessFunctions, taskInteractions, teams, type Database, type Executor } from "@hindsight-os/db";
-import { ANY_WORK_CATEGORY, START_FROM_NOTHING, PLAN_DOCUMENT, findSolution, defaultTeamName, PLAN_HEADINGS, PLAN_MAX_CHARS, emptyPlanSections, missingPlanHeadings, type ApprovePayload, type BusinessFunctionPlan, type DocumentDetail, type PlanAcceptedNow, type PlanApprovalCreate, type PlanWrite, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
+import { and, desc, eq, isNotNull, lt, ne, or, sql } from "drizzle-orm";
+import { businessFunctions, newId, taskInteractions, tasks, teams, type Database, type Executor } from "@hindsight-os/db";
+import { ANY_WORK_CATEGORY, START_FROM_NOTHING, PLAN_DOCUMENT, findSolution, defaultTeamName, PLAN_HEADINGS, PLAN_MAX_CHARS, emptyPlanSections, missingPlanHeadings, type ApprovePayload, type BusinessFunctionPlan, type PlanAcceptedNow, type PlanApprovalCreate, type PlanWrite, type PlanWritten, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { reach } from "./milestones";
@@ -8,11 +8,13 @@ import { findFunction } from "../repos/business-functions";
 import { functionOfAgent, leadOfFunction } from "../repos/function-of-task";
 import * as documentRepo from "../repos/documents";
 import { toTaskInteraction } from "../repos/interactions";
+import { insertActivity } from "../repos/task-activity";
 import { listHoldingRules, type RuleRow } from "../repos/rules";
 import { strictestOf } from "./rule-holds";
 import type { AgentApiService, BoundAgent } from "./agent-api";
 import type { DocumentService } from "./documents";
 import type { InteractionService } from "./interactions";
+import { PLAN_TASK_TITLE } from "./setup";
 import { freeSlug, slugFor, teamSlugFor } from "./solutions";
 
 /** "New team", or "New team 2" and on: the name of a "Build your own" team before its plan names it. */
@@ -32,6 +34,8 @@ export const PLAN_TOO_LONG = "The plan is too long. Keep it under 20,000 charact
 /** Part C4: the refusal of a hire while a rule holds the plan of the hiring agent's function. */
 export const HIRE_BEFORE_PLAN = (ruleText: string) => `A rule holds every hire until the plan is accepted. The rule says: ${ruleText} Write the plan with write_plan, then ask for approval with request_plan_approval.`;
 /** Part C4: what the lead reads when no rule holds the plan, and the server accepts it at once. */
+/** Part C4: the note on the plan task when the server accepts the plan at once. */
+export const ACCEPTED_WITH_NO_RULE = "The plan was accepted. No rule holds it.";
 export const PLAN_ACCEPTED_NOW = "No rule holds the plan, so the plan is accepted. Open the work now. Hire each agent the plan names with hire_agent. Then file the first task of each process with create_task.";
 
 /** The sentence for a plan that lacks some of the seven headings. */
@@ -67,19 +71,23 @@ export interface Hirer {
 }
 
 /**
- * Part C4: where this function's plan sits among the plans of the organization. The count is the other functions
- * whose plan was accepted, or that had a request to accept it, then this one. A function made by hand has no plan
- * revision, so it does not count.
+ * Part C4: where this function's plan sits among the plans of the organization. The count is the functions made
+ * before this one whose plan was accepted, or that had a request to accept it, then this one. A later function never
+ * moves the place of an earlier one. A function made by hand has no plan revision, so it does not count.
  */
 async function planPositionOf(db: Executor, companyId: string, businessFunctionId: string): Promise<number> {
+  const [own] = await db.select({ createdAt: businessFunctions.createdAt }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, businessFunctionId))).limit(1);
+  if (!own) return 1;
   const asked = db
     .select({ id: taskInteractions.id })
     .from(taskInteractions)
     .where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.kind, "approve"), sql`${taskInteractions.payload}->'effect'->>'kind' = 'accept_plan'`, sql`${taskInteractions.payload}->'effect'->>'businessFunctionId' = ${businessFunctions.id}::text`));
+  // Rows made at the same instant are ordered by id, which is time-ordered.
+  const earlier = or(lt(businessFunctions.createdAt, own.createdAt), and(eq(businessFunctions.createdAt, own.createdAt), lt(businessFunctions.id, businessFunctionId)));
   const [row] = await db
     .select({ count: sql<number>`count(*)::int` })
     .from(businessFunctions)
-    .where(and(eq(businessFunctions.companyId, companyId), ne(businessFunctions.id, businessFunctionId), or(isNotNull(businessFunctions.planAcceptedRevisionId), sql`exists (${asked})`)));
+    .where(and(eq(businessFunctions.companyId, companyId), earlier, or(isNotNull(businessFunctions.planAcceptedRevisionId), sql`exists (${asked})`)));
   return (row?.count ?? 0) + 1;
 }
 
@@ -177,7 +185,9 @@ export function createPlanService(deps: PlanServiceDeps) {
     return {
       // The speed check of 2026-11-02, F3: the person accepts the name in the plan, so the request uses it.
       title: `Accept the plan of ${fn.planName ?? fn.name}`,
-      detail: `Revision ${revision.revisionNumber}. Nobody is hired before you accept it. Ask for a change to send it back to the team lead with your note.${rule ? ` The rule says: ${rule.text}` : ""}`,
+      detail: rule
+        ? `Revision ${revision.revisionNumber}. Nobody is hired before you accept it, because a rule holds the plan. Ask for a change to send it back to the team lead with your note.\n\nThe rule says: ${rule.text}`
+        : `Revision ${revision.revisionNumber}.`,
       effect,
       ...(rule ? { ruleId: rule.id } : {}),
       subject: { kind: "plan", businessFunctionId: fn.id, documentId: doc.id, revisionNumber: revision.revisionNumber, title: doc.title, body: revision.body, previousBody: previous?.body ?? null, strategy },
@@ -208,6 +218,9 @@ export function createPlanService(deps: PlanServiceDeps) {
       const payload = await approvalPayloadOf(companyId, fn, tx);
       if (payload.effect?.kind !== "accept_plan") return null;
       await acceptWithin(tx, companyId, payload.effect);
+      // The plan task shows the acceptance as it shows a person's yes. No person decided, so the row names no actor.
+      const [planTask] = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.businessFunctionId, businessFunctionId), eq(tasks.title, PLAN_TASK_TITLE))).limit(1);
+      if (planTask) await insertActivity(tx, { id: newId(), companyId, taskId: planTask.id, actorKind: null, actorId: null, kind: "approval_decided", data: { status: "accepted", note: ACCEPTED_WITH_NO_RULE } });
       const revisionNumber = payload.subject?.kind === "plan" ? payload.subject.revisionNumber : null;
       log.info("no rule held the plan, so the server accepted it", { companyId, businessFunctionId, revisionNumber });
       return revisionNumber;
@@ -267,7 +280,7 @@ export function createPlanService(deps: PlanServiceDeps) {
     },
 
     /** Task 9.1: the lead writes the whole plan, with the reason. A revision after acceptance asks for nothing. */
-    async write(p: BoundAgent, input: PlanWrite): Promise<DocumentDetail> {
+    async write(p: BoundAgent, input: PlanWrite): Promise<PlanWritten> {
       const fn = await requireFunction(p.companyId, input.businessFunctionId);
       if (!fn.pipelineId) throw new ConflictError("This business function has no pipeline, so it has no plan.", { businessFunctionId: fn.id });
       await assertPlanWrite(db, p.companyId, p.agentId, fn.pipelineId, input.body, input.reason);
@@ -286,12 +299,13 @@ export function createPlanService(deps: PlanServiceDeps) {
       if (input.name || saveTests) await db.update(businessFunctions).set({ ...(input.name ? { planName: input.name } : {}), ...(saveTests ? { testsAsked: input.tests! } : {}), updatedAt: new Date() }).where(and(eq(businessFunctions.companyId, p.companyId), eq(businessFunctions.id, fn.id)));
       const rule = fn.planAcceptedAt ? null : await planHold(db, p.companyId, fn.id);
       // Part C4: with no rule, a complete plan is accepted at once. A plan with an empty section waits for the next write or ask.
-      if (!fn.planAcceptedAt && !rule) {
-        await acceptAtOnce(p.companyId, fn.id).catch((error: unknown) => {
-          if (error instanceof ValidationError) return null;
-          throw error;
-        });
-      }
+      const acceptedNow =
+        !fn.planAcceptedAt && !rule
+          ? await acceptAtOnce(p.companyId, fn.id).catch((error: unknown) => {
+              if (error instanceof ValidationError) return null;
+              throw error;
+            })
+          : null;
       if (rule) {
         const named = { ...fn, planName: input.name ?? fn.planName, testsAsked: input.tests ?? fn.testsAsked };
         // One transaction: the lock on the card holds until the update, so a yes cannot land between them.
@@ -307,7 +321,7 @@ export function createPlanService(deps: PlanServiceDeps) {
         });
       }
       await reach(db, log, p.companyId, fn.id, "plan_written", { revisionNumber: written.currentRevision?.revisionNumber ?? null });
-      return written;
+      return acceptedNow === null ? written : { ...written, accepted: true, message: PLAN_ACCEPTED_NOW };
     },
 
     /**
@@ -321,6 +335,11 @@ export function createPlanService(deps: PlanServiceDeps) {
     async requestApproval(p: BoundAgent, input: PlanApprovalCreate): Promise<TaskInteraction | PlanAcceptedNow> {
       const fn = await requireFunction(p.companyId, input.businessFunctionId);
       if ((await leadOfFunction(db, p.companyId, fn.id)) !== p.agentId) throw new ForbiddenError(ONLY_THE_LEAD_WRITES_THE_PLAN, { code: "forbidden" });
+      // Part C4: a plan the server accepted has no request. The lead learns that it is accepted.
+      if (fn.planAcceptedAt && !(await newestRequest(db, p.companyId, fn.id))) {
+        const accepted = fn.planAcceptedRevisionId ? await documentRepo.findRevisionById(db, p.companyId, fn.planAcceptedRevisionId) : null;
+        return { accepted: true, revisionNumber: accepted?.revisionNumber ?? 0, message: PLAN_ACCEPTED_NOW };
+      }
       if (fn.planAcceptedAt) throw new ConflictError(`The plan was accepted on ${fn.planAcceptedAt.toISOString().slice(0, 10)}. A revision needs no approval. Revise it with write_plan and give the reason.`, { code: "plan_accepted" });
       const rule = await planHold(db, p.companyId, fn.id);
       if (!rule) {
