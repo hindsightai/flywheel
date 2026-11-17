@@ -1231,10 +1231,10 @@ describe("migrate commits a file that adds an enum label before the next file", 
       await sql`insert into hindsight_os.business_functions (id, company_id, team_id, name, slug) values (${functionId}, ${companyId}, ${teamId}, 'SEO', 'seo')`;
       await sql`insert into hindsight_os.rules (id, company_id, business_function_id, text, act, source, status, created_by_kind, created_by_id) values (${newId()}, ${companyId}, ${functionId}, 'Ask me the first time the team does a new kind of outside act.', 'new_kind_of_act', 'guardrail', 'active', 'user', ${companyId})`;
 
-      // The full migrate also applies 0073, which writes the change_pacing guardrail.
+      // The full migrate also applies 0073 and 0074, which write the change_pacing and change_north_star guardrails.
       await migrate(db);
       const rows = await sql<{ act: string }[]>`select act from hindsight_os.rules where company_id = ${companyId}`;
-      expect(rows.map((r) => r.act).sort()).toEqual(["accept_plan", "approve_preview", "cancel_task", "change_pacing", "change_testing", "choose_repository", "create_function", "merge_pull_request", "new_kind_of_act", "retire_agent", "close_pull_request"].sort());
+      expect(rows.map((r) => r.act).sort()).toEqual(["accept_plan", "approve_preview", "cancel_task", "change_north_star", "change_pacing", "change_testing", "choose_repository", "create_function", "merge_pull_request", "new_kind_of_act", "retire_agent", "close_pull_request"].sort());
       expect(await pendingMigrations(db)).toEqual([]);
     } finally {
       await sql.end({ timeout: 5 });

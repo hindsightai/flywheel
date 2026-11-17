@@ -1,0 +1,156 @@
+import { and, eq } from "drizzle-orm";
+import { businessFunctions, facts, newId, northStars, rules, taskInteractions } from "@hindsight-os/db";
+import { MeasureDefine, STANDARD_GUARDRAILS } from "@hindsight-os/shared";
+import { boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent, startRun } from "../test/fixtures";
+import { createTestContext, type TestContext } from "../test/harness";
+
+/** PRD 4.1, AC 1 and 2: the north star of a function, set by the person and changed by an agent of the team. */
+
+let ctx: TestContext;
+let companyId: string;
+let functionId: string;
+let measureId: string;
+let lead: { id: string; apiKey: { token: string } };
+let writer: { id: string; apiKey: { token: string } };
+
+const DAY_MS = 86_400_000;
+
+beforeAll(async () => {
+  ctx = await createTestContext({}, { runtime: "manual", databaseSuffix: "outcomeroutes" });
+}, 120_000);
+beforeEach(async () => {
+  await ctx.reset();
+  companyId = ((await createCompany(ctx)) as { id: string }).id;
+  const hire = async (name: string) => (await hireAgent(ctx, companyId, { name, title: name, harness: { kind: "fake", config: {} } })) as { id: string; apiKey: { token: string } };
+  [lead, writer] = [await hire("Editor"), await hire("Writer")];
+  const team = await createTeam(ctx, companyId, { name: "Site", slug: "site-team", agentIds: [lead.id, writer.id] });
+  functionId = (await createBusinessFunctionWithNoGuardrails(ctx, companyId, { teamId: team.id, name: "Site", slug: "site", deliverableTypes: [{ key: "page", label: "Page", isDeliverable: true, fields: [] }] })).id;
+  await ctx.db.update(businessFunctions).set({ leadAgentId: lead.id }).where(eq(businessFunctions.id, functionId));
+  measureId = (await ctx.services.facts.define(companyId, functionId, MeasureDefine.parse({ key: "readers", name: "Readers", source: "agent", from: "An agent of the team" }))).id;
+  await ctx.services.facts.define(companyId, functionId, MeasureDefine.parse({ key: "sign-ups", name: "Sign-ups", source: "agent", from: "An agent of the team" }));
+});
+afterAll(() => ctx.close());
+
+const northStarUrl = () => `/api/v1/companies/${companyId}/business-functions/${functionId}/north-star`;
+const person = () => ({ kind: "user" as const, id: ctx.operator.id });
+const guardrail = () => {
+  const standard = STANDARD_GUARDRAILS.find((g) => g.act === "change_north_star")!;
+  return ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: standard.text, act: "change_north_star" }, person());
+};
+const on = async (agent: { id: string; apiKey: { token: string } }) => boundAgent(agent.apiKey.token, (await startRun(ctx, companyId, agent.id, null)).id);
+const rowsOf = () => ctx.db.select().from(northStars).where(eq(northStars.businessFunctionId, functionId));
+const active = async () => (await rowsOf()).find((row) => row.status === "active") ?? null;
+const requests = async () => (await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.companyId, companyId))).filter((row) => (row.payload as { effect?: { kind: string } }).effect?.kind === "change_north_star");
+const utcDay = (at: Date) => at.toISOString().slice(0, 10);
+
+describe("PUT .../business-functions/{id}/north-star", () => {
+  it("creates the active north star, and a second PUT ends the first one", async () => {
+    const first = await ctx.request("PUT", northStarUrl(), { statement: "More readers each week", measureKey: "readers", doneValue: 5000 });
+    expect(first.status, await first.clone().text()).toBe(200);
+    expect(await first.json()).toMatchObject({ statement: "More readers each week", measureKey: "readers", doneValue: 5000, status: "active" });
+    const second = await ctx.request("PUT", northStarUrl(), { statement: "More sign-ups", measureKey: "sign-ups" });
+    expect(second.status, await second.clone().text()).toBe(200);
+    expect(await second.json()).toMatchObject({ statement: "More sign-ups", measureKey: "sign-ups", doneValue: null, status: "active" });
+    const rows = await rowsOf();
+    expect(rows.map((row) => [row.measureKey, row.status]).sort()).toEqual([["readers", "ended"], ["sign-ups", "active"]]);
+  });
+
+  it("refuses a measure the function has not declared, and names the field", async () => {
+    const res = await ctx.request("PUT", northStarUrl(), { statement: "More readers each week", measureKey: "views" });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.details).toMatchObject({ field: "measureKey" });
+    expect(await rowsOf()).toEqual([]);
+  });
+});
+
+describe("GET /agents/me/north-star", () => {
+  it("returns the north star with current, trend and the day it reaches the done value", async () => {
+    await ctx.request("PUT", northStarUrl(), { statement: "More readers each week", measureKey: "readers", doneValue: 500 });
+    const now = Date.now();
+    const reading = (value: number, daysAgo: number) => ({ id: newId(), companyId, measureId, businessFunctionId: functionId, value: String(value), source: "agent" as const, readAt: new Date(now - daysAgo * DAY_MS) });
+    await ctx.db.insert(facts).values([reading(100, 20), reading(200, 10), reading(290, 1)]);
+    const res = await ctx.request("GET", `/api/v1/agents/me/north-star?businessFunctionId=${functionId}`, undefined, await on(writer));
+    expect(res.status, await res.clone().text()).toBe(200);
+    const body = (await res.json()) as { northStar: { measureKey: string }; values: { current: number; trend: number; projectedDoneOn: string } };
+    expect(body.northStar).toMatchObject({ measureKey: "readers", doneValue: 500 });
+    expect(body.values.current).toBe(290);
+    // The window starts 28 days back, so its first point is the reading of 20 days ago.
+    expect(body.values.trend).toBeCloseTo(190 / 20, 6);
+    expect(body.values.projectedDoneOn).toBe(utcDay(new Date(now + Math.ceil(210 / (190 / 20)) * DAY_MS)));
+  });
+
+  it("answers null for a function with no north star", async () => {
+    const res = await ctx.request("GET", `/api/v1/agents/me/north-star?businessFunctionId=${functionId}`, undefined, await on(lead));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ northStar: null, values: null });
+  });
+
+  it("refuses an agent of another team", async () => {
+    const outsider = (await hireAgent(ctx, companyId, { name: "Scout", title: "Scout", harness: { kind: "fake", config: {} } })) as { id: string; apiKey: { token: string } };
+    await createTeam(ctx, companyId, { name: "Other", slug: "other-team", agentIds: [outsider.id] });
+    const res = await ctx.request("GET", `/api/v1/agents/me/north-star?businessFunctionId=${functionId}`, undefined, await on(outsider));
+    expect(res.status).toBe(403);
+  });
+});
+
+describe("POST /agents/me/north-star/changes", () => {
+  const change = async (agent: { id: string; apiKey: { token: string } }, body: Record<string, unknown> = {}) =>
+    ctx.request("POST", "/api/v1/agents/me/north-star/changes", { businessFunctionId: functionId, statement: "More sign-ups", measureKey: "sign-ups", doneValue: 300, reason: "Sign-ups pay. Readers do not.", ...body }, await on(agent));
+
+  beforeEach(async () => {
+    expect((await ctx.request("PUT", northStarUrl(), { statement: "More readers each week", measureKey: "readers" })).status).toBe(200);
+  });
+
+  it("under the guardrail the change waits for a person, and a yes changes the north star", async () => {
+    const rule = await guardrail();
+    const res = await change(lead);
+    expect(res.status, await res.clone().text()).toBe(202);
+    expect(await res.json()).toMatchObject({ held: true, message: expect.stringContaining(`The rule says: ${rule.text}`) });
+    expect(await active()).toMatchObject({ measureKey: "readers" });
+    const [request] = await requests();
+    expect(request).toMatchObject({ status: "pending", payload: { ruleId: rule.id, effect: { kind: "change_north_star", businessFunctionId: functionId, change: { statement: "More sign-ups", measureKey: "sign-ups", doneValue: 300 }, agentId: lead.id } } });
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${request!.id}/accept`, {})).status).toBe(200);
+    expect(await active()).toMatchObject({ statement: "More sign-ups", measureKey: "sign-ups", doneValue: 300 });
+  });
+
+  it("a second ask while one waits keeps both asks in the one request", async () => {
+    await guardrail();
+    expect((await change(lead)).status).toBe(202);
+    expect((await change(writer, { doneValue: 400, reason: "Three hundred is too low." })).status).toBe(202);
+    const held = await requests();
+    expect(held).toHaveLength(1);
+    expect(held[0]!.payload).toMatchObject({ effect: { change: { doneValue: 400 }, asks: [{ agentId: lead.id, change: { doneValue: 300 } }, { agentId: writer.id, change: { doneValue: 400 } }] } });
+  });
+
+  it("with the guardrail dropped the change happens at once, and no request opens", async () => {
+    const rule = await guardrail();
+    await ctx.services.rules.drop(companyId, rule.id, person());
+    const res = await change(lead);
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await res.json()).toMatchObject({ held: false, request: null });
+    expect(await active()).toMatchObject({ statement: "More sign-ups", measureKey: "sign-ups", doneValue: 300 });
+    expect(await requests()).toHaveLength(0);
+  });
+
+  it("an agent of the team that is not the lead gets the same answers as the lead", async () => {
+    await guardrail();
+    expect((await change(writer)).status).toBe(202);
+    expect(await requests()).toHaveLength(1);
+    const rule = (await ctx.db.select().from(rules).where(and(eq(rules.companyId, companyId), eq(rules.act, "change_north_star"))))[0]!;
+    await ctx.services.rules.drop(companyId, rule.id, person());
+    // The drop releases the held change, so this ask changes it again.
+    const res = await change(writer, { doneValue: 350 });
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await active()).toMatchObject({ measureKey: "sign-ups", doneValue: 350 });
+  });
+
+  it("refuses an agent of another team and a measure the function has not declared", async () => {
+    const outsider = (await hireAgent(ctx, companyId, { name: "Scout", title: "Scout", harness: { kind: "fake", config: {} } })) as { id: string; apiKey: { token: string } };
+    await createTeam(ctx, companyId, { name: "Other", slug: "other-team", agentIds: [outsider.id] });
+    expect((await change(outsider)).status).toBe(403);
+    const unknown = await change(lead, { measureKey: "views" });
+    expect(unknown.status).toBe(400);
+    expect((await unknown.json()).error.details).toMatchObject({ field: "measureKey" });
+    expect(await active()).toMatchObject({ measureKey: "readers" });
+  });
+});

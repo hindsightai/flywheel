@@ -45,6 +45,8 @@ describe("tool catalog", () => {
       "request_plan_approval",
       "change_testing",
       "change_pacing",
+      "read_north_star",
+      "propose_north_star_change",
       "suggest_connection",
       "open_pull_request",
       "get_pull_request",
@@ -231,6 +233,30 @@ describe("tool catalog", () => {
     const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof change.call>[2];
     await change.call({ businessFunctionId: "f1", planAheadDays: 21, reason: "The review needs three weeks." }, api, env);
     expect(calls).toEqual([{ method: "PATCH", path: "/api/v1/agents/me/pacing", body: { businessFunctionId: "f1", planAheadDays: 21, reason: "The review needs three weeks." } }]);
+  });
+
+  it("read_north_star and propose_north_star_change reach the agent routes, take any agent of the team, and say the rules decide", async () => {
+    const calls: Array<{ method: string; path: string; body?: unknown }> = [];
+    const read = CATALOG.find((t) => t.name === "read_north_star")!;
+    const propose = CATALOG.find((t) => t.name === "propose_north_star_change")!;
+    const api = (async (method: string, path: string, body?: unknown) => {
+      calls.push({ method, path, body });
+      return {};
+    }) as Parameters<typeof read.call>[1];
+    expect(read.sideEffect).toBe("read");
+    expect(propose.sideEffect).toBe("write");
+    expect(propose.description).toContain("The rules decide whether a person approves first.");
+    expect(propose.description).not.toContain("Only the team lead");
+    expect(describeToolCall("read_north_star").known).toBe(true);
+    expect(describeToolCall("propose_north_star_change").known).toBe(true);
+    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof read.call>[2];
+    await read.call({ businessFunctionId: "f1" }, api, env);
+    const body = { businessFunctionId: "f1", statement: "More readers each week", measureKey: "readers", doneValue: 5000, reason: "Readers say more than views." };
+    await propose.call(body, api, env);
+    expect(calls).toEqual([
+      { method: "GET", path: "/api/v1/agents/me/north-star?businessFunctionId=f1", body: undefined },
+      { method: "POST", path: "/api/v1/agents/me/north-star/changes", body },
+    ]);
   });
 
   it("choose_repository reaches the agent route, and says the rules decide", async () => {

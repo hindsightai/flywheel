@@ -91,6 +91,7 @@ export const STANDARD_GUARDRAILS: readonly StandardGuardrail[] = [
   { key: "choose-repository", text: "Ask me before the lead picks the repository.", act: "choose_repository" },
   { key: "retire-agent", text: "Ask me before an agent retires another agent.", act: "retire_agent" },
   { key: "change-pacing", text: "Ask me before the lead changes how often the team plans and reviews.", act: "change_pacing" },
+  { key: "change-north-star", text: "Ask me before the lead changes the north star.", act: "change_north_star" },
 ] as const;
 
 /**
@@ -122,4 +123,5 @@ export const SERVER_HELD_ACTS: readonly ActKind[] = [
   "retire_agent",
   "create_function",
   "change_pacing",
+  "change_north_star",
 ] as const;

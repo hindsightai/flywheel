@@ -39,6 +39,8 @@ const COMPANY: Record<string, string> = {
   request_plan_approval: "Asked to accept the plan",
   change_testing: "Turned testing on or off, or asked to",
   change_pacing: "Changed the pacing, or asked to",
+  read_north_star: "Read the north star",
+  propose_north_star_change: "Changed the north star, or asked to",
   suggest_connection: "Suggested a tool",
   open_pull_request: "Opened or updated the pull request",
   get_pull_request: "Read the pull request",

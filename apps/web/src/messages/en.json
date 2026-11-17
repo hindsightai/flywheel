@@ -2710,6 +2710,10 @@
         "done": "{agent} changed how often the team plans and reviews, or asked you to approve the change",
         "tried": "{agent} tried to change how often the team plans and reviews"
       },
+      "changeNorthStar": {
+        "done": "{agent} changed the north star, or asked you to approve the change",
+        "tried": "{agent} tried to change the north star"
+      },
       "chooseRepository": {
         "done": "{agent} picked the repository, or asked you to approve the pick",
         "tried": "{agent} tried to pick the repository"

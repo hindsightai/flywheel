@@ -1,0 +1,83 @@
+import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
+import { HeldActResult, NorthStar, NorthStarChange, NorthStarRead, NorthStarSet } from "@hindsight-os/shared";
+import { requireAgentPrincipal, requireRun, type PrincipalResolver } from "../auth/current-actor";
+import type { AppEnv } from "../env";
+import type { HeldActService } from "../services/held-acts";
+import type { NorthStarService } from "../services/north-stars";
+import { CompanyScopedIdParam } from "./params";
+import { errorResponse } from "./responses";
+
+export interface OutcomeRouteDeps {
+  northStars: NorthStarService;
+  heldActs: Pick<HeldActService, "changeNorthStar">;
+  principal: PrincipalResolver;
+}
+
+const json = <T extends z.ZodType>(description: string, schema: T) => ({ description, content: { "application/json": { schema } } });
+const body = <T extends z.ZodType>(schema: T) => ({ body: { required: true, content: { "application/json": { schema } } } });
+
+/** The function goes in the query, so the route sits under `/agents/me`. */
+const FunctionQuery = z.object({ businessFunctionId: z.uuid() });
+
+/** PRD 4.1 and 5.1: the north star of a function. */
+const r = {
+  set: createRoute({
+    method: "put",
+    path: "/api/v1/companies/{companyId}/business-functions/{id}/north-star",
+    tags: ["Business functions"],
+    summary: "The person sets the north star of a function. It ends the active north star and writes the new one",
+    request: { params: CompanyScopedIdParam, ...body(NorthStarSet) },
+    responses: {
+      200: json("The active north star", NorthStar),
+      400: errorResponse("Validation failed, or the function does not declare the measure"),
+      404: errorResponse("Company or business function not found"),
+    },
+  }),
+  read: createRoute({
+    method: "get",
+    path: "/api/v1/agents/me/north-star",
+    tags: ["Agent (plan)"],
+    summary: "read_north_star: the north star of a function, with current, trend and projectedDoneOn from settled readings",
+    request: { query: FunctionQuery },
+    responses: {
+      200: json("The north star and its values. Both are null for a function with no north star", NorthStarRead),
+      401: errorResponse("No agent key"),
+      403: errorResponse("The function is not the work of the agent's team"),
+      404: errorResponse("Business function not found"),
+    },
+  }),
+  change: createRoute({
+    method: "post",
+    path: "/api/v1/agents/me/north-star/changes",
+    tags: ["Agent (plan)"],
+    summary: "propose_north_star_change: an agent of the team changes the north star. A rule with the act change_north_star holds the change for a person",
+    request: body(NorthStarChange),
+    responses: {
+      200: json("The north star changed, or it had these values already", HeldActResult),
+      202: json("A rule holds the change. The request waits for a person", HeldActResult),
+      400: errorResponse("No reason, or the function does not declare the measure"),
+      401: errorResponse("No agent key or no run"),
+      403: errorResponse("The function is not the work of the agent's team"),
+      404: errorResponse("Business function not found"),
+      409: errorResponse("Another ask changed the request at the same time"),
+    },
+  }),
+};
+
+export function outcomeRoutes(deps: OutcomeRouteDeps) {
+  const app = new OpenAPIHono<AppEnv>();
+  app.openapi(r.set, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await deps.northStars.set(companyId, id, c.req.valid("json")), 200);
+  });
+  app.openapi(r.read, async (c) => {
+    const p = await requireAgentPrincipal(deps.principal, c);
+    return c.json(await deps.northStars.readForAgent(p.companyId, p.agentId, c.req.valid("query").businessFunctionId), 200);
+  });
+  app.openapi(r.change, async (c) => {
+    const p = requireRun(await requireAgentPrincipal(deps.principal, c));
+    const result = await deps.heldActs.changeNorthStar({ companyId: p.companyId, agentId: p.agentId, runId: p.runId }, c.req.valid("json"));
+    return result.held ? c.json(result, 202) : c.json(result, 200);
+  });
+  return app;
+}

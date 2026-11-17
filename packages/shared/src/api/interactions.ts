@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { ActKind, RuleTool } from "../domain/guardrails";
 import { TaskPriority } from "../domain/priority";
-import { Id } from "../domain/slug";
+import { Id, Slug } from "../domain/slug";
 import { Actor } from "./actors";
 import { ApprovalSubject } from "./approval-subject";
 import { PacingChange } from "./pacing";
@@ -82,6 +82,9 @@ export const SuggestedTasksPayload = z.object({ prompt: Prompt.default("Create t
 /** The one payload the server reads back field by field: an accepted suggestion becomes a real task. */
 export type SuggestedTasksPayload = z.infer<typeof SuggestedTasksPayload>;
 
+/** The north star an agent asks for. The rules of each field are those of `NorthStarSet` in `outcome.ts`. */
+const NorthStarAsked = z.object({ statement: z.string().trim().min(1).max(500), measureKey: Slug, doneValue: z.number().nullable() });
+
 /**
  * What a yes to an `approve` request does.
  *
@@ -125,6 +128,19 @@ export const RequestEffect = z
       agentId: Id,
       reason: z.string().min(1).max(2000),
       asks: z.array(z.object({ agentId: Id, change: PacingChange, reason: z.string().min(1).max(2000) })).min(1).optional(),
+    }),
+    /**
+     * A rule with the act `change_north_star` held this change. `change` is the north star of the last ask, and the yes
+     * ends the active north star and writes it. `agentId` and `reason` are of the last ask. `asks` keeps each ask that
+     * waits in this request, oldest first.
+     */
+    z.object({
+      kind: z.literal("change_north_star"),
+      businessFunctionId: Id,
+      change: NorthStarAsked,
+      agentId: Id,
+      reason: z.string().min(1).max(2000),
+      asks: z.array(z.object({ agentId: Id, change: NorthStarAsked, reason: z.string().min(1).max(2000) })).min(1),
     }),
     /**
      * Part C5: a rule with the act `choose_repository` held this pick. The yes reads GitHub again, because the App and

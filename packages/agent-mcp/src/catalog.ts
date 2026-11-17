@@ -350,6 +350,34 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     sideEffect: "write",
     call: (a, api) => api("PATCH", "/api/v1/agents/me/pacing", a),
   }),
+  // read_north_star: the outcome the person gave the team, with its values today.
+  define({
+    name: "read_north_star",
+    title: "Read the north star",
+    description:
+      "Read the north star of your business function: the outcome the person gave the team, the measure that shows it, and the done value. The answer also gives current, the value of the measure today from settled readings, trend, its change per day, and projectedDoneOn, the day current reaches the done value at that trend. A null north star means the function has none yet.",
+    input: { businessFunctionId: Id },
+    claims: [],
+    sideEffect: "read",
+    call: (a, api) => api("GET", `/api/v1/agents/me/north-star?businessFunctionId=${encodeURIComponent(a.businessFunctionId)}`),
+  }),
+  // propose_north_star_change: an agent of the team changes the north star. The rules decide whether a person approves first.
+  define({
+    name: "propose_north_star_change",
+    title: "Change the north star",
+    description:
+      "Change the north star of your business function. Any agent of the function's team may do this. Give businessFunctionId, the statement, the measureKey of a measure the function declares, the doneValue or null, and the reason in one sentence. The change ends the north star of today and sets the new one. The rules decide whether a person approves first. Then the answer says so, and you are woken when the person decides.",
+    input: {
+      businessFunctionId: Id,
+      statement: z.string().min(1).max(500),
+      measureKey: z.string().min(1).max(64),
+      doneValue: z.number().nullable().optional(),
+      reason: z.string().min(1).max(1000),
+    },
+    claims: [],
+    sideEffect: "write",
+    call: (a, api) => api("POST", "/api/v1/agents/me/north-star/changes", a),
+  }),
   /*
    * Part 1, Task 6: a tool would make the work better. It becomes an optional connect task under "Ways to do
    * better". It holds nothing, so the agent goes on without it. Every role may say so.

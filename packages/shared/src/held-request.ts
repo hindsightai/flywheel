@@ -120,6 +120,7 @@ const ACT_OF_EFFECT: Record<Exclude<RequestEffect["kind"], "run_tool_call" | "se
   cancel_task: "cancel_task",
   change_testing: "change_testing",
   change_pacing: "change_pacing",
+  change_north_star: "change_north_star",
   choose_repository: "choose_repository",
   retire_agent: "retire_agent",
   create_function: "create_function",

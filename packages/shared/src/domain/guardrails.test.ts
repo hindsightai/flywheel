@@ -12,11 +12,19 @@ describe("the acts the server holds", () => {
   it("holds a change of the pacing", () => {
     expect(SERVER_HELD_ACTS).toContain("change_pacing");
   });
+
+  it("holds a change of the north star", () => {
+    expect(SERVER_HELD_ACTS).toContain("change_north_star");
+  });
 });
 
 describe("standard guardrails", () => {
-  it("has fifteen entries", () => {
-    expect(STANDARD_GUARDRAILS).toHaveLength(15);
+  it("has sixteen entries", () => {
+    expect(STANDARD_GUARDRAILS).toHaveLength(16);
+  });
+
+  it("holds a change of the north star", () => {
+    expect(STANDARD_GUARDRAILS.find((g) => g.act === "change_north_star")).toMatchObject({ key: "change-north-star", text: "Ask me before the lead changes the north star." });
   });
 
   it("holds a change of the pacing", () => {

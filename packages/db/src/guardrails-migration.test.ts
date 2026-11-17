@@ -111,6 +111,54 @@ describe("0073 every existing function gets the change_pacing guardrail", () => 
   });
 });
 
+describe("0074 every existing function gets the change_north_star guardrail", () => {
+  const FILE = "0074_change_north_star_guardrail.sql";
+  const SYSTEM = "00000000-0000-0000-0000-000000000000";
+  let t: TestDatabase;
+  beforeAll(async () => {
+    t = await createTestDatabase({ suffix: "guardrails" });
+  }, 120_000);
+  afterAll(async () => {
+    await t?.close();
+  });
+
+  it("writes the text of the guardrail", async () => {
+    const code = await codeOf(FILE);
+    const pairs = [...code.matchAll(/\(\s*'([a-z_]+)',\s*'((?:[^']|'')*)'\s*\)/g)].map((m) => ({ act: m[1]!, text: unquote(m[2]!) }));
+    expect(pairs).toEqual([{ act: "change_north_star", text: STANDARD_GUARDRAILS.find((g) => g.act === "change_north_star")!.text }]);
+    expect(STANDARD_GUARDRAILS.find((g) => g.act === "change_north_star")!.setting).toBeUndefined();
+  });
+
+  it("writes the guardrail once for each function, and not again where the person dropped it", async () => {
+    await t.reset();
+    const sql = await readFile(join(MIGRATIONS_DIR, FILE), "utf8");
+    const [org, team, plain, dropped, proposed, bare, person] = Array.from({ length: 7 }, () => crypto.randomUUID());
+    await t.sql.begin(async (tx) => {
+      // The foreign keys are off, because only the rules matter here.
+      await tx.unsafe("set local session_replication_role = replica");
+      for (const fn of [plain, dropped, proposed, bare]) await tx.unsafe(`insert into hindsight_os.business_functions (id, company_id, team_id, name, slug) values ('${fn}', '${org}', '${team}', 'Site', 'site-${fn!.slice(0, 8)}')`);
+      // The function's first guardrail names its creator. The new row copies it.
+      await tx.unsafe(`insert into hindsight_os.rules (id, company_id, business_function_id, text, act, source, status, created_by_kind, created_by_id) values (gen_random_uuid(), '${org}', '${plain}', 'Ask me before you spend money or start a paid plan.', 'spend', 'guardrail', 'active', 'user', '${person}')`);
+      await tx.unsafe(`insert into hindsight_os.rules (id, company_id, business_function_id, text, act, source, status, created_by_kind, created_by_id) values (gen_random_uuid(), '${org}', '${dropped}', 'Old text.', 'change_north_star', 'guardrail', 'dropped', 'user', '${person}')`);
+      // An agent's proposal the person did not accept is no choice of the person.
+      await tx.unsafe(`insert into hindsight_os.rules (id, company_id, business_function_id, text, act, source, status, created_by_kind, created_by_id) values (gen_random_uuid(), '${org}', '${proposed}', 'Hold my north star.', 'change_north_star', 'proposed', 'dropped', 'agent', '${person}')`);
+      for (const statement of sql.split("--> statement-breakpoint")) await tx.unsafe(statement);
+      // A second run inserts nothing.
+      for (const statement of sql.split("--> statement-breakpoint")) await tx.unsafe(statement);
+      const rows = await tx.unsafe<{ business_function_id: string; status: string; source: string; created_by_kind: string; created_by_id: string }[]>(
+        `select business_function_id, status, source, created_by_kind, created_by_id from hindsight_os.rules where company_id = '${org}' and act = 'change_north_star' and source = 'guardrail' order by status`,
+      );
+      expect(rows.filter((r) => r.business_function_id === plain)).toEqual([{ business_function_id: plain, status: "active", source: "guardrail", created_by_kind: "user", created_by_id: person }]);
+      expect(rows.filter((r) => r.business_function_id === dropped).map((r) => r.status)).toEqual(["dropped"]);
+      expect(rows.filter((r) => r.business_function_id === proposed).map((r) => r.status)).toEqual(["active"]);
+      // A function with no rule gets the system actor.
+      expect(rows.filter((r) => r.business_function_id === bare)).toEqual([{ business_function_id: bare, status: "active", source: "guardrail", created_by_kind: "system", created_by_id: SYSTEM }]);
+      await tx.unsafe(`delete from hindsight_os.rules where company_id = '${org}'`);
+      await tx.unsafe(`delete from hindsight_os.business_functions where company_id = '${org}'`);
+    });
+  });
+});
+
 describe("batchEnds", () => {
   it("ends a batch after each file that adds an enum label", () => {
     const files = [{ sql: ["CREATE TABLE a ()"] }, { sql: [`ALTER TYPE "s"."k" ADD VALUE 'b';`] }, { sql: ["INSERT INTO a VALUES ('b')"] }];

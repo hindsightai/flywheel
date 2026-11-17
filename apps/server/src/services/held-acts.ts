@@ -14,6 +14,7 @@ import {
   type AgentRetireByAgent,
   type FunctionCreateByAgent,
   type HeldActResult,
+  type NorthStarChange,
   type PacingChangeByAgent,
   type RepositoryChoose,
   type RequestEffect,
@@ -41,12 +42,13 @@ import type { RuleService } from "./rules";
 import type { PreparedPick, SolutionService } from "./solutions";
 import type { CodeDeliveryService, ReachedRepository } from "./code-delivery";
 import type { InteractionService } from "./interactions";
+import { activeNorthStarOf, requireDeclaredMeasure, sameNorthStar, setNorthStarWithin, type NorthStarFields } from "./north-stars";
 import { holdsHire, NEW_ACT, newActForEveryTry, placeOfRequest, RULE_SAYS, sampledHold, strictestOf, type SampledRule, type SamplePlace } from "./rule-holds";
 import type { TaskService } from "./tasks";
 import { requireLeadWhenAgent, requireOnTeam } from "./team-lead";
 
 /** Part C5: the acts this service holds. Each one is an effect of an `approve` request. */
-type HeldActEffect = Extract<RequestEffect, { kind: "cancel_task" | "change_testing" | "change_pacing" | "choose_repository" | "retire_agent" | "create_function" }>;
+type HeldActEffect = Extract<RequestEffect, { kind: "cancel_task" | "change_testing" | "change_pacing" | "change_north_star" | "choose_repository" | "retire_agent" | "create_function" }>;
 
 /** Part C5b: what a creation makes. It is the `create` field of a `create_function` effect. */
 type Creation = Extract<RequestEffect, { kind: "create_function" }>["create"];
@@ -185,6 +187,20 @@ async function asksInWords(tx: Executor, companyId: string, functionName: string
   for (const id of new Set(asks.map((ask) => ask.agentId))) names.set(id, (await findAgent(tx, companyId, id))?.name ?? "An agent that left the team");
   const lines = asks.map((ask) => `- ${names.get(ask.agentId)} asks to set ${pacingWords(ask.change)}. The reason: ${ask.reason}`);
   return `Agents of the team ask to change the pacing of ${functionName}.\n\n${lines.join("\n")}`.slice(0, 18_000);
+}
+
+const NORTH_STAR_CHANGED = "The north star is changed. No rule holds the change.";
+const NORTH_STAR_SAME = "The north star has these values already. Nothing changed.";
+
+/** The north star in words, such as "More sign-ups, read on sign-ups, done at 300". */
+const northStarWords = (fields: NorthStarFields) => `"${fields.statement}", read on ${fields.measureKey}${fields.doneValue === null ? ", with no done value" : `, done at ${fields.doneValue}`}`;
+
+/** The detail of a held change of the north star: each ask that waits, with the agent's name, the north star and the reason. */
+async function northStarAsksInWords(tx: Executor, companyId: string, functionName: string, asks: ReadonlyArray<{ agentId: string; change: NorthStarFields; reason: string }>): Promise<string> {
+  const names = new Map<string, string>();
+  for (const id of new Set(asks.map((ask) => ask.agentId))) names.set(id, (await findAgent(tx, companyId, id))?.name ?? "An agent that left the team");
+  const lines = asks.map((ask) => `- ${names.get(ask.agentId)} asks to set the north star to ${northStarWords(ask.change)}. The reason: ${ask.reason}`);
+  return `Agents of the team ask to change the north star of ${functionName}. A yes sets the last ask.\n\n${lines.join("\n")}`.slice(0, 18_000);
 }
 
 const ONLY_THE_LEAD_RETIRES = "Only the lead of the agent's function retires it. Ask the lead.";
@@ -588,6 +604,40 @@ export function createHeldActService(deps: HeldActServiceDeps) {
     },
 
     /**
+     * change_north_star. An agent of the function's team changes its north star. Any agent of the team may ask. An
+     * active `change_north_star` rule holds the change for a person. A second ask while one waits replaces the north
+     * star of that request and adds its reason to the asks.
+     */
+    async changeNorthStar(agent: ActingAgent, input: NorthStarChange): Promise<HeldActResult> {
+      const { companyId, agentId } = agent;
+      const reason = input.reason.trim();
+      const change: NorthStarFields = { statement: input.statement.trim(), measureKey: input.measureKey, doneValue: input.doneValue ?? null };
+      const found = await findFunction(db, companyId, input.businessFunctionId);
+      if (!found) throw new NotFoundError("Business function not found", { businessFunctionId: input.businessFunctionId });
+      await requireOnTeam(db, companyId, found.id, agentId, () => new ForbiddenError(NOT_YOUR_TEAM, { businessFunctionId: found.id, agentId }));
+      await requireDeclaredMeasure(db, companyId, found.id, change.measureKey);
+      const outcome = await withOpenRequestAndFunction(db, companyId, found.id, "change_north_star", async (tx, fn, open) => {
+        if (!open && sameNorthStar(await activeNorthStarOf(tx, companyId, fn.id), change)) return { kind: "same" as const };
+        const rule = await actHold(tx, companyId, fn.id, "change_north_star", placeOf(open));
+        if (!rule) {
+          await setNorthStarWithin(tx, companyId, fn.id, change);
+          return { kind: "done" as const };
+        }
+        const waiting = waitingEffectOf(open, "change_north_star");
+        const asks = [...(waiting?.asks ?? []), { agentId, change, reason }];
+        const made = await openWithin(tx, companyId, agentId, { title: `Change the north star: ${fn.name}`, detail: await northStarAsksInWords(tx, companyId, fn.name, asks), businessFunctionId: fn.id, effect: { kind: "change_north_star", businessFunctionId: fn.id, change, agentId, reason, asks }, rule }, open);
+        return { kind: "held" as const, made, rule };
+      });
+      if (outcome.kind === "same") return { held: false, request: null, message: NORTH_STAR_SAME };
+      if (outcome.kind === "done") {
+        log.info("an agent changed the north star", { companyId, businessFunctionId: found.id, agentId, measureKey: change.measureKey, reason });
+        return { held: false, request: null, message: NORTH_STAR_CHANGED };
+      }
+      log.info("a rule held a change of the north star", { companyId, businessFunctionId: found.id, agentId, ruleId: outcome.rule.id, requestId: outcome.made.id });
+      return { held: true, request: outcome.made, message: heldSentence("The change of the north star", outcome.rule) };
+    },
+
+    /**
      * choose_repository. The lead picks the repository of its function through the person's path. GitHub is read
      * first, so a repository the App cannot reach is refused before any rule asks. An active `choose_repository` rule
      * holds the pick for a person. The person's path refuses a second repository, because open pull requests stay with
@@ -691,6 +741,9 @@ export function createHeldActService(deps: HeldActServiceDeps) {
           return null;
         case "change_pacing":
           if (!(await setPacingWithin(tx, companyId, effect.businessFunctionId, effect.change))) throw new Error("That business function no longer exists, so the pacing did not change.");
+          return null;
+        case "change_north_star":
+          if (!(await setNorthStarWithin(tx, companyId, effect.businessFunctionId, effect.change))) throw new Error("That business function no longer exists, so the north star did not change.");
           return null;
         case "retire_agent": {
           // The yes can come long after the ask, so the agent may lead something or hold work again.

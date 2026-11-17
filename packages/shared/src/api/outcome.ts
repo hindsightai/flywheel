@@ -75,6 +75,15 @@ export const NorthStarChange = z
   .meta({ id: "NorthStarChange" });
 export type NorthStarChange = z.infer<typeof NorthStarChange>;
 
+/** What an agent reads: the active north star and its values today. Both are null for a function with no north star. */
+export const NorthStarRead = z
+  .object({
+    northStar: NorthStar.nullable(),
+    values: NorthStarValues.nullable(),
+  })
+  .meta({ id: "NorthStarRead" });
+export type NorthStarRead = z.infer<typeof NorthStarRead>;
+
 // ---- Goals and their pace (PRD 4.2, 4.3) ----
 
 export const GOAL_STATUSES = ["proposed", "active", "declined", "met", "missed", "dropped"] as const;
