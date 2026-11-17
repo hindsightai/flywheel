@@ -38,6 +38,16 @@ describe("an agent hiring an agent", () => {
     expect((await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.companyId, c.id))).filter((row) => row.kind === "approve")).toEqual([]);
   });
 
+  /** Audit row 5: a hire by an agent with no word on waiting reads the rule. No fixed default holds it. */
+  it("a hire by an agent that says nothing on waiting is active with no rule, and waits with a rule", async () => {
+    const c = (await createCompany(ctx)) as { id: string };
+    const ceo = (await hireAgent(ctx, c.id, { role: "ceo" })) as { id: string };
+    const hireAs = (name: string) => ctx.db.transaction((tx) => ctx.services.agents.hireWithin(tx, c.id, { role: "engineer", name, status: "active" }, { kind: "agent", id: ceo.id }));
+    expect(await hireAs("Free")).toMatchObject({ status: "active" });
+    await holdHires(c.id);
+    expect(await hireAs("Held")).toMatchObject({ status: "pending_approval" });
+  });
+
   it("with a rule that holds hires, the agent waits on a task \"<hirer> wants to hire <name> as <title>\" with an approve request", async () => {
     const c = (await createCompany(ctx)) as { id: string };
     const rule = await holdHires(c.id);

@@ -304,6 +304,8 @@ export function createAgentService(deps: AgentServiceDeps) {
         throw new NotFoundError("Project not found in this company", { field: "hiredForProjectId", projectId: input.hiredForProjectId });
       }
     }
+    // Audit row 5: a caller that does not say whether the hire waits gets the answer of the hire_agent rule. No fixed default holds it.
+    const waits = actor.kind !== "agent" ? false : (options.waits ?? (deps.hireHolds?.current ? (await deps.hireHolds.current.ruleFor(tx, companyId, { agentId: actor.id, taskId: null })) !== null : false));
     const requested = input.harness ? validateHarness(input.harness, options.codingKinds) : await deps.defaultHarness();
     // Only the keys this harness advertises: a capability written into an adapter that has no such option is a
     // stray key, and a stray key is indistinguishable from an agent having configured something.
@@ -321,8 +323,8 @@ export function createAgentService(deps: AgentServiceDeps) {
         role: input.role,
         title: input.title ?? AGENT_ROLE_TITLES[input.role],
         charter: input.charter ?? AGENT_ROLE_CHARTERS[input.role],
-        // Task 3.16: an agent's hire waits only when the caller says a rule holds it.
-        status: actor.kind === "agent" && options.waits !== false ? "pending_approval" : input.status,
+        // Task 3.16: an agent's hire waits only when a rule holds it.
+        status: waits ? "pending_approval" : input.status,
         reportsToAgentId: managerId,
         hiredByAgentId: actor.kind === "agent" ? actor.id : null,
         harness,
