@@ -3,15 +3,16 @@
 import { useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { Agent, BusinessFunction, Routine, Team } from "@hindsight-os/shared";
-import { Badge, Button, SectionLabel, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch } from "@hindsight-os/ui";
+import { PACING_DEFAULTS, PACING_LABELS, PacingSettings, type Agent, type BusinessFunction, type BusinessFunctionPatch, type PacingChange, type Routine, type Team } from "@hindsight-os/shared";
+import { Badge, Button, Input, Label, SectionLabel, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useCostBreakdown } from "@/lib/api/costs";
 import { useTeamSkills } from "@/lib/api/skills";
-import { usePatchTeam, useSetFunctionStatus, useSetFunctionTraits } from "@/lib/api/teams";
-import { formatMoney } from "@/lib/format";
+import { useChangeFunctionPacing, usePatchTeam, useSetFunctionStatus, useSetFunctionTraits } from "@/lib/api/teams";
+import { formatCount, formatMoney } from "@/lib/format";
 import { useActorLabel, useAgentLabel } from "@/components/actor-chip";
 import { AgentAvatar } from "@/components/agent-character/agent-avatar";
+import { Field, fieldControlProps } from "@/components/field";
 import { useCompany } from "@/components/company-context";
 import { agentsHref, functionHref } from "@/components/nav-items";
 import { AskOnce } from "@/components/teams/ask-once";
@@ -95,8 +96,8 @@ export function TeamMembers({ team, members }: { team: Team; members: readonly A
   );
 }
 
-/** The team's business functions, each with its status and the one switch that stops or starts its work. */
-export function TeamFunctions({ functions }: { functions: readonly BusinessFunction[] }) {
+/** The team's business functions, each with its status, the one switch that stops or starts its work, and its pacing. */
+export function TeamFunctions({ functions, members }: { functions: readonly BusinessFunction[]; members: readonly Agent[] }) {
   const company = useCompany();
   const t = useTranslations("teamSettings");
   const setStatus = useSetFunctionStatus(company.id);
@@ -169,6 +170,129 @@ export function TeamFunctions({ functions }: { functions: readonly BusinessFunct
       </ul>
       <p className="text-[12px] text-muted-foreground">{t("pauseHint")}</p>
       <p className="text-[12px] text-muted-foreground">{t("testingHint")}</p>
+      {/* A save brings back new settings. The key then starts the drafts again from them. */}
+      {functions.map((fn) => (
+        <FunctionPacing key={`${fn.id}-${JSON.stringify(fn.pacing)}-${fn.resultReaderAgentId ?? ""}`} fn={fn} members={members} />
+      ))}
+    </section>
+  );
+}
+
+type PacingKey = keyof typeof PACING_LABELS;
+const PACING_KEYS = Object.keys(PACING_LABELS) as PacingKey[];
+/** The settings that are a share. The screen shows them as a percent. */
+const PERCENT_KEYS: ReadonlySet<PacingKey> = new Set(["farBehindShare"]);
+/** The value of "Who reads results" that means the lead. An agent id is a UUID, so it never matches. */
+const THE_LEAD = "lead";
+
+const toPercent = (share: number) => Math.round(share * 10_000) / 100;
+const shown = (key: PacingKey, value: number) => (PERCENT_KEYS.has(key) ? toPercent(value) : value);
+
+/** The value a draft stands for, in the unit of the setting. Null when the draft is not a number. */
+function valueOf(key: PacingKey, draft: string): number | null {
+  if (draft.trim() === "") return null;
+  const value = Number(draft);
+  if (!Number.isFinite(value)) return null;
+  return PERCENT_KEYS.has(key) ? value / 100 : value;
+}
+
+/** The range of one setting, read from its schema, in the unit the screen shows. */
+function rangeOf(key: PacingKey) {
+  const schema = PacingSettings.shape[key];
+  const min = schema.minValue ?? 0;
+  const max = schema.maxValue ?? 0;
+  return { min: shown(key, min), max: shown(key, max), whole: schema.isInt };
+}
+
+/**
+ * The pacing of one function: each setting with its value and its default, and who reads results. The settings in
+ * effect come from the server. Save sends only the keys the person changed. A key set back to its default sends the
+ * default, so the function keeps it when the organization's value changes.
+ */
+function FunctionPacing({ fn, members }: { fn: BusinessFunction; members: readonly Agent[] }) {
+  const company = useCompany();
+  const t = useTranslations("teamSettings");
+  const change = useChangeFunctionPacing(company.id);
+  const [drafts, setDrafts] = useState<Record<PacingKey, string>>(() => Object.fromEntries(PACING_KEYS.map((key) => [key, String(shown(key, fn.pacing[key]))])) as Record<PacingKey, string>);
+  const [reader, setReader] = useState(fn.resultReaderAgentId ?? THE_LEAD);
+  const headingId = `pacing-${fn.id}`;
+
+  const pacing: PacingChange = {};
+  const errors: Partial<Record<PacingKey, string>> = {};
+  for (const key of PACING_KEYS) {
+    const value = valueOf(key, drafts[key]);
+    const range = rangeOf(key);
+    if (value === null || !PacingSettings.shape[key].safeParse(value).success) {
+      const words = { min: formatCount(range.min), max: formatCount(range.max) };
+      errors[key] = PERCENT_KEYS.has(key) ? t("pacingPercentRange", words) : t("pacingRange", words);
+    } else if (value !== fn.pacing[key]) {
+      pacing[key] = value;
+    }
+  }
+  const readerId = reader === THE_LEAD ? null : reader;
+  const body: Pick<BusinessFunctionPatch, "pacing" | "resultReaderAgentId"> = {};
+  if (Object.keys(pacing).length > 0) body.pacing = pacing;
+  if (readerId !== fn.resultReaderAgentId) body.resultReaderAgentId = readerId;
+  const invalid = Object.keys(errors).length > 0;
+  const dirty = invalid || Object.keys(body).length > 0;
+
+  return (
+    <section aria-labelledby={headingId} className="flex flex-col gap-3">
+      <SectionLabel id={headingId}>{t("pacingOf", { name: fn.name })}</SectionLabel>
+      <div className="flex flex-col gap-4 rounded-lg border border-border bg-card p-4">
+        <div className="flex max-w-[480px] flex-col gap-1.5">
+          <Label htmlFor={`${headingId}-reader`} className="text-[13px]">
+            {t("resultReader")}
+          </Label>
+          <Select value={reader} onValueChange={setReader}>
+            <SelectTrigger id={`${headingId}-reader`} aria-label={t("resultReader")} className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={THE_LEAD}>{t("resultReaderLead")}</SelectItem>
+              {members.map((agent) => (
+                <SelectItem key={agent.id} value={agent.id}>
+                  {agent.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <p className="text-[12px] text-muted-foreground">{t("resultReaderHint")}</p>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          {PACING_KEYS.map((key) => {
+            const id = `${headingId}-${key}`;
+            const range = rangeOf(key);
+            const value = formatCount(shown(key, PACING_DEFAULTS[key]));
+            const hint = t(PERCENT_KEYS.has(key) ? "pacingDefaultPercent" : "pacingDefault", { value });
+            return (
+              <Field key={key} id={id} label={t(`pacing.${key}`)} hint={hint} error={errors[key]}>
+                <Input
+                  id={id}
+                  type="number"
+                  inputMode={range.whole ? "numeric" : "decimal"}
+                  min={range.min}
+                  max={range.max}
+                  step={1}
+                  value={drafts[key]}
+                  onChange={(e) => setDrafts((current) => ({ ...current, [key]: e.target.value }))}
+                  {...fieldControlProps(id, { error: errors[key], hint })}
+                />
+              </Field>
+            );
+          })}
+        </div>
+        {dirty ? (
+          <div className="flex justify-end">
+            <Button
+              disabled={invalid || change.isPending}
+              onClick={() => change.mutate({ functionId: fn.id, change: body }, { onSuccess: () => toast.success(t("pacingSaved", { name: fn.name })) })}
+            >
+              {t("pacingSave")}
+            </Button>
+          </div>
+        ) : null}
+      </div>
     </section>
   );
 }

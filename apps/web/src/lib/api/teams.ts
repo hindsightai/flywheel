@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BusinessFunction, BusinessFunctionList, TaskList, Team, TeamList, WaitingQueue, type BusinessFunctionStatus, type FunctionTraits, type TaskListItem, type TeamPatch } from "@hindsight-os/shared";
+import { BusinessFunction, BusinessFunctionList, TaskList, Team, TeamList, WaitingQueue, type BusinessFunctionPatch, type BusinessFunctionStatus, type FunctionTraits, type TaskListItem, type TeamPatch } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";
@@ -62,6 +62,21 @@ export function useSetFunctionTraits(companyId: string) {
   return useMutation({
     mutationFn: ({ functionId, traits }: { functionId: string; traits: FunctionTraits }) =>
       apiFetch(`/companies/${companyId}/business-functions/${functionId}`, { method: "PATCH", body: { traits }, schema: BusinessFunction }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.businessFunctions(companyId) }),
+    onError: (err) => toastError(err),
+  });
+}
+
+/**
+ * Change the pacing of a business function, and who reads its results. The body holds only the keys the person
+ * changed. The server writes each key over the stored values. Null for the reader gives the job back to the lead.
+ */
+export function useChangeFunctionPacing(companyId: string) {
+  const queryClient = useQueryClient();
+  const toastError = useErrorToast();
+  return useMutation({
+    mutationFn: ({ functionId, change }: { functionId: string; change: Pick<BusinessFunctionPatch, "pacing" | "resultReaderAgentId"> }) =>
+      apiFetch(`/companies/${companyId}/business-functions/${functionId}`, { method: "PATCH", body: change, schema: BusinessFunction }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.businessFunctions(companyId) }),
     onError: (err) => toastError(err),
   });

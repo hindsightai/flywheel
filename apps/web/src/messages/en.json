@@ -2387,7 +2387,10 @@
       "advanced": "Advanced",
       "save": "Save changes",
       "saving": "Saving…",
-      "saved": "Organization saved"
+      "saved": "Organization saved",
+      "cleanApprovalsBeforeOffer": "Approvals before Hindsight OS offers to stop asking",
+      "cleanApprovalsBeforeOfferHint": "Default: {value}. This applies to a rule with no function. A function's own setting applies to its rules.",
+      "cleanApprovalsBeforeOfferRange": "Use a whole number from {min} to {max}."
     },
     "browsers": {
       "heading": "Browsers",
@@ -4796,6 +4799,36 @@
     "noSkills": "This team has no skills yet.",
     "skillVersion": "Version {n}",
     "skillNoAgents": "Given to no agent",
-    "skillChange": "{who}: {reason}"
+    "skillChange": "{who}: {reason}",
+    "pacingOf": "Pacing of {name}",
+    "pacing": {
+      "maxActiveGoals": "Most active goals at once",
+      "cleanApprovalsBeforeOffer": "Approvals before Hindsight OS offers to stop asking",
+      "maxOpenHypotheses": "Most open hypotheses",
+      "maxTeamTests": "Most team tests at once",
+      "planAheadDays": "Days the team plans ahead",
+      "maxPlanTasksPerDay": "Most planned tasks in one day",
+      "measureWindowDays": "Days in the window of a measure",
+      "minReadingsForPace": "Readings before a goal has a pace",
+      "trendDays": "Days of the trend",
+      "farBehindShare": "Share of the gap under which a goal is far behind",
+      "behindDays": "Days a goal is behind before a strategy review",
+      "reviewEveryDays": "Days between strategy reviews",
+      "reviewGapDays": "Fewest days between two strategy reviews",
+      "decisionWindowDays": "Days before and after a decision that the server compares",
+      "maxTeamPages": "Most team pages",
+      "outcomePagesChars": "Most characters of outcome pages in a prompt",
+      "learnedPromptChars": "Most characters of what the team learned in a prompt",
+      "pageMaxTokens": "Most tokens in one page"
+    },
+    "pacingDefault": "Default: {value}",
+    "pacingDefaultPercent": "Default: {value}%",
+    "pacingRange": "Use a whole number from {min} to {max}.",
+    "pacingPercentRange": "Use a percent above {min} and under {max}.",
+    "pacingSave": "Save",
+    "pacingSaved": "The pacing of {name} is saved.",
+    "resultReader": "Who reads results",
+    "resultReaderLead": "The lead",
+    "resultReaderHint": "This agent gets the task to read the result of each work product after it goes out."
   }
 }

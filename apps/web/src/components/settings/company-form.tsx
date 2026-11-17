@@ -3,25 +3,34 @@
 import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { Company, CompanyPatch } from "@hindsight-os/shared";
+import { OrganizationPacing, PACING_DEFAULTS, type Company, type CompanyPatch } from "@hindsight-os/shared";
 import { Button, Card, CardContent, CardHeader, CardTitle, Input, Textarea } from "@hindsight-os/ui";
 import { fieldErrors } from "@/lib/api/client";
 import { usePatchCompany } from "@/lib/api/companies";
+import { formatCount } from "@/lib/format";
 import { Disclosure } from "@/components/disclosure";
 import { Field, fieldControlProps } from "@/components/field";
 
-/** The page keys this on name and description, so a save resets the drafts. Slug and task key are immutable (spec §5) and shown read-only. */
+/** The page keys this on name, description and pacing, so a save resets the drafts. Slug and task key are immutable (spec §5) and shown read-only. */
 export function CompanyForm({ company }: { company: Company }) {
   const t = useTranslations("settings.company");
   const patch = usePatchCompany(company.id);
   const [name, setName] = useState(company.name);
   const [description, setDescription] = useState(company.description);
+  const [approvals, setApprovals] = useState(String(company.pacing.cleanApprovalsBeforeOffer));
   const errors = fieldErrors(patch.error);
+  // A rule with no function reads this setting. The range comes from the schema of the setting.
+  const approvalsSchema = OrganizationPacing.shape.cleanApprovalsBeforeOffer;
+  const approvalsRange = { min: approvalsSchema.minValue ?? 0, max: approvalsSchema.maxValue ?? 0 };
+  const approvalsValue = approvals.trim() === "" ? Number.NaN : Number(approvals);
+  const approvalsError = approvalsSchema.safeParse(approvalsValue).success ? undefined : t("cleanApprovalsBeforeOfferRange", { min: formatCount(approvalsRange.min), max: formatCount(approvalsRange.max) });
+  const approvalsHint = t("cleanApprovalsBeforeOfferHint", { value: formatCount(PACING_DEFAULTS.cleanApprovalsBeforeOffer) });
 
   const changes: CompanyPatch = {};
   if (name.trim() !== company.name) changes.name = name.trim();
   if (description !== company.description) changes.description = description;
-  const dirty = Object.keys(changes).length > 0 && name.trim().length > 0;
+  if (!approvalsError && approvalsValue !== company.pacing.cleanApprovalsBeforeOffer) changes.pacing = { cleanApprovalsBeforeOffer: approvalsValue };
+  const dirty = Object.keys(changes).length > 0 && name.trim().length > 0 && !approvalsError;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -41,6 +50,20 @@ export function CompanyForm({ company }: { company: Company }) {
           </Field>
           <Field id="settings-description" label={t("description")} error={errors.description}>
             <Textarea id="settings-description" value={description} onChange={(e) => setDescription(e.target.value)} rows={2} maxLength={2000} {...fieldControlProps("settings-description", { error: errors.description })} />
+          </Field>
+          <Field id="settings-clean-approvals" label={t("cleanApprovalsBeforeOffer")} hint={approvalsHint} error={approvalsError ?? errors["pacing.cleanApprovalsBeforeOffer"]}>
+            <Input
+              id="settings-clean-approvals"
+              type="number"
+              inputMode="numeric"
+              min={approvalsRange.min}
+              max={approvalsRange.max}
+              step={1}
+              value={approvals}
+              onChange={(e) => setApprovals(e.target.value)}
+              className="max-w-[160px]"
+              {...fieldControlProps("settings-clean-approvals", { error: approvalsError, hint: approvalsHint })}
+            />
           </Field>
           <Disclosure label={t("advanced")}>
             <div className="grid gap-4 sm:grid-cols-2">

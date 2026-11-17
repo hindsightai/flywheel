@@ -148,7 +148,7 @@ function SettingsBody({ section, team }: { section: TeamSettingsPage; team: NonN
         </section>
       );
     case "functions":
-      return <TeamFunctions functions={team.functions} />;
+      return <TeamFunctions functions={team.functions} members={members} />;
     case "rules":
       return <TeamRules functions={team.functions} />;
     case "plans":

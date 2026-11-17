@@ -30,4 +30,18 @@ describe("CompanyForm", () => {
     renderWithProviders(<CompanyForm company={company()} />);
     expect(screen.queryByLabelText("Mission")).toBeNull();
   });
+
+  /** A rule with no function, such as the guardrail on a new function, reads this setting of the organization. */
+  it("saves the approvals before the offer with the organization patch", async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch([{ method: "PATCH", path: api(`/companies/${ids.company}`), body: (body: unknown) => company(body as Partial<ReturnType<typeof company>>) }]);
+    renderWithProviders(<CompanyForm company={company()} />);
+    const field = screen.getByLabelText("Approvals before Hindsight OS offers to stop asking");
+    expect(field).toHaveValue(5);
+    expect(screen.getByText(/Default: 5\./)).toBeInTheDocument();
+    await user.clear(field);
+    await user.type(field, "8");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(calls[0]?.body).toEqual({ pacing: { cleanApprovalsBeforeOffer: 8 } }));
+  });
 });

@@ -20,7 +20,7 @@ export function SettingsPage() {
   return (
     <PageContainer>
       <PageHeader title={t("title")} />
-      <CompanyForm key={`company-${JSON.stringify([company.name, company.description])}`} company={company} />
+      <CompanyForm key={`company-${JSON.stringify([company.name, company.description, company.pacing])}`} company={company} />
       {/* The company scope: the one limit that covers everything, wherever the spending happens. */}
       <BudgetSection companyId={company.id} scopeKind="company" scopeId={company.id} />
       {/* The rules that hold for every team. A team's settings show them and link here. */}
