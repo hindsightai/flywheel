@@ -235,6 +235,30 @@ export async function findOpenApproveForTaskEffect(db: Executor, companyId: stri
   return row ?? null;
 }
 
+/**
+ * The open `approve` requests that one of these rule rows held, oldest first, locked. A rule change reads each one
+ * again. The ids are every row of one rule, because a request names the row that held it.
+ */
+export async function lockRequestsHeldBy(tx: Executor, companyId: string, ruleIds: string[]): Promise<InteractionRow[]> {
+  if (ruleIds.length === 0) return [];
+  return tx
+    .select()
+    .from(taskInteractions)
+    .where(
+      and(
+        eq(taskInteractions.companyId, companyId),
+        eq(taskInteractions.kind, "approve"),
+        inArray(taskInteractions.status, [...OPEN_APPROVE_STATUSES]),
+        sql`${taskInteractions.payload}->>'ruleId' in (${sql.join(
+          ruleIds.map((id) => sql`${id}`),
+          sql`, `,
+        )})`,
+      ),
+    )
+    .orderBy(asc(taskInteractions.createdAt), asc(taskInteractions.id))
+    .for("update");
+}
+
 /** Part C2: the open `approve` request that holds a write of one skill of a team. A second write reuses it. */
 export async function findOpenSkillWrite(db: Executor, companyId: string, teamId: string, slug: string): Promise<InteractionRow | null> {
   const [row] = await db

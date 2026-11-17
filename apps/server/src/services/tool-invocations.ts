@@ -48,8 +48,9 @@ export interface OpenApprovalInput {
    * The rule that holds the call, when a rule holds it. The approval names it.
    * `changedDecision` is true when the policies allowed the call and only the rule asks. Then a yes to guardrail 6
    * earns trust. When a policy already asks, the person's choice to remember decides, so a rule never weakens it.
+   * `personAllowed` is true when a tool setting of the person allowed the call. A rule change reads the hold again with it.
    */
-  rule?: (ToolCallHold & { changedDecision: boolean }) | undefined;
+  rule?: (ToolCallHold & { changedDecision: boolean; personAllowed: boolean }) | undefined;
 }
 
 /**
@@ -389,6 +390,7 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
       //      write call of each tool for the team.
       //   4. Else the policy decision stands.
       // A policy that asks first still asks, with or without an allow rule. A hold rule goes on the same approval.
+      const personAllowed = policyDecision.reason === "policy_allow" || policyDecision.reason === "trust_rule";
       const rule =
         policyDecision.decision === "allow" || policyDecision.decision === "require_approval"
           ? await holdsToolCall(db, {
@@ -396,7 +398,7 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
               scope: riskLevel === "read" ? { functionIds: [], key: "organization", businessFunctionId: null } : await scopeOfCall(db, input.companyId, { agentId: input.agentId, taskId: input.taskId }),
               tool: { catalogEntryId: found.row.id, applicationKey: found.applicationKey, connectionId: found.row.connectionId, toolName: found.row.toolName, riskLevel },
               args: input.arguments,
-              personAllowed: policyDecision.reason === "policy_allow" || policyDecision.reason === "trust_rule",
+              personAllowed,
             })
           : null;
       const heldByRule = rule !== null && policyDecision.decision === "allow";
@@ -465,7 +467,7 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
           riskLevel,
           label: toolCallLabel(found.row.toolName, input.arguments, found.connectionName),
           arguments: input.arguments,
-          rule: rule ? { ...rule, changedDecision: heldByRule } : undefined,
+          rule: rule ? { ...rule, changedDecision: heldByRule, personAllowed } : undefined,
         });
         if (!opened.ok) {
           // An instance with no key cannot sign an approval, and an unsigned approval is not one: the honest

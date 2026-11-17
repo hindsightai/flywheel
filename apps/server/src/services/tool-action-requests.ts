@@ -19,6 +19,8 @@ import { findInvocation, updateInvocation } from "../repos/tool-invocations";
 import { composioToolLabel, toolNamesAnAllowMustMatch } from "./connection-reach";
 import type { GovernanceBlockers } from "./governance-blockers";
 import type { InteractionService } from "./interactions";
+import { holdsToolCall } from "./rule-holds";
+import type { HoldNow } from "./rule-release";
 import type { RuleService } from "./rules";
 import { sentences } from "./sentences";
 import type { OpenApprovalInput, ToolInvocationsService } from "./tool-invocations";
@@ -155,10 +157,11 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
     status: "executed" | "failed" | "rejected" | "expired",
     by: Actor | null,
     failure: string | null = null,
+    note: string | null = null,
   ): Promise<void> {
     await db.transaction(async (tx) => {
       // Task 3.16: the request that holds the call records the same decision, and its task closes.
-      await deps.requests.settleHeldCallWithin(tx, companyId, row.id, status, by, failure);
+      await deps.requests.settleHeldCallWithin(tx, companyId, row.id, status, by, failure, note);
       // The sealed arguments go the moment the request stops being open: an approved call's arguments do not
       // outlive the call, and a rejected one's were never going anywhere.
       await repo.updateActionRequest(tx, row.id, { status, sealedArguments: null, decidedAt: new Date(), ...(status === "executed" || status === "failed" ? { executedAt: new Date() } : {}) });
@@ -170,7 +173,7 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
           actorKind: by?.kind ?? null,
           actorId: by?.id ?? null,
           kind: "approval_decided",
-          data: { ...(v.requestId ? { interactionId: v.requestId } : {}), toolName: v.toolName, status },
+          data: { ...(v.requestId ? { interactionId: v.requestId } : {}), toolName: v.toolName, status, ...(note !== null ? { note, releasedByRule: true } : {}) },
         });
         // `superseded` rather than `operator` when the deadline decided: nobody answered, the clock did.
         await deps.governance.release(tx, { companyId, taskId: row.taskId, codes: ["tool_approval_pending"], resolvedBy: status === "expired" ? "superseded" : "operator" });
@@ -251,6 +254,7 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
             scopeKey: input.rule?.scopeKey ?? null,
             ...(input.rule ? { scopeFunctionIds: input.rule.functionIds } : {}),
             ruleChangedDecision: input.rule?.changedDecision ?? false,
+            ...(input.rule ? { personAllowed: input.rule.personAllowed } : {}),
           },
         };
         const facts = heldRequestFacts(payload);
@@ -279,7 +283,7 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
      * The signature is then written and verified against the recomputed hash — not against the hash stored beside
      * it, which would make the check circular.
      */
-    async approve(companyId: string, id: string, by: Actor, body: ToolActionApprove): Promise<ToolActionRequest> {
+    async approve(companyId: string, id: string, by: Actor, body: ToolActionApprove & { note?: string }): Promise<ToolActionRequest> {
       if (!box || !deps.instanceKey) throw new DomainError("secrets_unavailable", 503, "This instance has no secrets key, so an approval cannot be signed");
       const instanceKey = deps.instanceKey;
       const prepared = await db.transaction(async (tx) => {
@@ -305,8 +309,10 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
 
       const v = (await repo.findActionRequest(db, companyId, id))!;
       const result = await deps.toolInvocations.executeApproved(companyId, prepared.row.invocationId, prepared.args);
-      await settle(companyId, prepared.row, v, result.status === "ok" ? "executed" : "failed", by, result.status === "ok" ? null : result.message);
-      await audit({ companyId, type: "approval_resolved", outcome: "success", by, connectionId: v.connectionId, toolName: v.toolName, invocationId: prepared.row.invocationId, details: { toolActionRequestId: id, result: result.status } });
+      // A rule change that released the call carries a note. The request, the timeline and the audit say so.
+      const released = body.note !== undefined;
+      await settle(companyId, prepared.row, v, result.status === "ok" ? "executed" : "failed", by, result.status === "ok" ? null : result.message, released ? (body.note ?? null) : null);
+      await audit({ companyId, type: "approval_resolved", outcome: "success", by, connectionId: v.connectionId, toolName: v.toolName, invocationId: prepared.row.invocationId, details: { toolActionRequestId: id, result: result.status, ...(released ? { releasedByRule: true, note: body.note } : {}) } });
 
       // "Approve and stop asking for this tool": the person's allow rule for the team. It is written even when the
       // call failed upstream, because the person said yes to the tool. It wins over a remembered permission.
@@ -340,6 +346,8 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
       // pinned to the shape the tool has now. Anything wider would widen what the agent may do without asking.
       // A yes to a guardrail 3 hold never remembers, even when ticked. A yes to a guardrail 6 hold remembers only
       // when the rule alone asked. When a policy also asks, the person's tick decides, so the policy keeps asking.
+      // A release by a rule change is no person's yes, so it remembers nothing.
+      if (by.kind === "system") return view((await repo.findActionRequest(db, companyId, id))!);
       const held = await ruleOf(companyId, v);
       const remember = held.act === "delete_outside" ? false : held.act === "new_kind_of_act" && held.changedDecision ? true : body.rememberForThisTool === true;
       if (remember && v.agentId && v.connectionId && v.upstreamToolName) {
@@ -381,9 +389,37 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
      * Task 3.16: the request door. A person approved or refused the `approve` request a held call made. It
      * reaches the same two methods, so the signature check, the call and the trust rule are the same.
      */
-    async decide(companyId: string, toolActionRequestId: string, next: "approved" | "rejected", by: Actor, body: ToolActionApprove): Promise<void> {
+    async decide(companyId: string, toolActionRequestId: string, next: "approved" | "rejected", by: Actor, body: ToolActionApprove & { note?: string }): Promise<void> {
       if (next === "approved") await service.approve(companyId, toolActionRequestId, by, body);
       else await service.reject(companyId, toolActionRequestId, by);
+    },
+
+    /**
+     * A rule changed. Which rule holds this waiting call now, by the check the call itself ran.
+     *
+     * The scope is read again from the agent and its task. The arguments are opened, because an allow rule for a
+     * Composio call matches the tools its arguments name. No rule and a tool setting that asked: the call keeps waiting.
+     */
+    async holdNowWithin(tx: Executor, companyId: string, toolActionRequestId: string): Promise<HoldNow> {
+      const row = await repo.lockActionRequest(tx, companyId, toolActionRequestId);
+      if (!row || row.status !== "pending" || !row.sealedArguments || !box) return { kind: "unknown" };
+      const request = await findRequestOfToolAction(tx, companyId, row.id);
+      const payload = request?.payload as unknown as ApprovePayload | undefined;
+      const call = payload?.call;
+      const riskLevel = payload?.subject?.kind === "tool_call" ? payload.subject.riskLevel : undefined;
+      if (!call || !riskLevel) return { kind: "unknown" };
+      const entry = await findEntryWithApplication(tx, companyId, call.catalogEntryId);
+      if (!entry) return { kind: "unknown" };
+      const args = JSON.parse(box.open(row.sealedArguments, aad(row.id))) as Record<string, unknown>;
+      const hold = await holdsToolCall(tx, {
+        companyId,
+        scope: await scopeOfCall(tx, companyId, { agentId: call.agentId, taskId: row.taskId }),
+        tool: { catalogEntryId: call.catalogEntryId, applicationKey: call.applicationKey ?? entry.applicationKey, connectionId: call.connectionId, toolName: entry.row.toolName, riskLevel },
+        args,
+        personAllowed: call.personAllowed === true,
+      });
+      if (hold) return { kind: "rule", rule: { id: hold.ruleId, text: hold.text, act: hold.act } };
+      return call.ruleChangedDecision ? { kind: "none" } : { kind: "tool_setting" };
     },
 
     /**

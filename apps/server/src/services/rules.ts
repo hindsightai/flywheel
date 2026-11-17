@@ -1,16 +1,30 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
-import { EFFECT_MESSAGE, PREVIEW_HAS_NO_TIME_LIMIT, effectFits, readsAsPermission, settingFits, type ActKind, type Actor, type Rule, type RuleChange, type RuleCreateInput, type RuleEffect, type RuleSetting, type RuleSource, type RuleStatus, type RuleTool } from "@hindsight-os/shared";
+import { EFFECT_MESSAGE, PREVIEW_HAS_NO_TIME_LIMIT, effectFits, readsAsPermission, settingFits, type ActKind, type Actor, type ApprovePayload, type Rule, type RuleChange, type RuleCreateInput, type RuleEffect, type RuleSetting, type RuleSource, type RuleStatus, type RuleTool } from "@hindsight-os/shared";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findFunction } from "../repos/business-functions";
 import { lockCompany } from "../repos/companies";
+import { actingNow, lockRequestsHeldBy, updateInteraction } from "../repos/interactions";
 import * as repo from "../repos/rules";
+import type { InteractionService } from "./interactions";
+import type { HoldNowCheck } from "./rule-release";
 import { withOffer } from "./rule-holds";
 
 export interface RuleServiceDeps {
   db: Database;
   log: Logger;
+  /** A request that no rule holds after a change is approved through the same path as a person's yes. */
+  requests?: Pick<InteractionService, "releaseByRule"> | undefined;
+  /** Reads the hold of a waiting request again. The checks act through services built after this one, so `app.ts` fills it in. */
+  holdNow?: { current: HoldNowCheck | null } | undefined;
 }
+
+/** The note on a request that a drop released. The task's timeline and the request say it. */
+export const RULE_REMOVED = "The rule was removed, so the request was approved.";
+/** The note on a request that a change of the rule released. */
+export const RULE_CHANGED = "The rule changed and no longer holds this act, so the request was approved.";
+/** The words on a held tool call that a tool setting still holds after the rule let it go. */
+export const TOOL_SETTING_HOLDS = "A tool setting asks a person before this call runs.";
 
 /** What a new rule holds. The install writes rules with the source `entry` or `guardrail` through `createWithin`. */
 export interface NewRule {
@@ -181,10 +195,64 @@ export function createRuleService(deps: RuleServiceDeps) {
     return chain.map(toRule);
   }
 
+  /**
+   * A rule changed or went. Each open request that a row of this rule held is read again, on the caller's transaction.
+   *
+   * Another rule that holds the act now takes the request over, and the request quotes it. A request that no rule
+   * holds now is returned, and the caller approves it after the commit. A tool call that a tool setting still asks
+   * about keeps waiting, with no rule. A request whose yes is being carried out is left as it is.
+   */
+  async function releaseHeldWithin(tx: Executor, companyId: string, ruleId: string): Promise<string[]> {
+    const check = deps.holdNow?.current;
+    if (!check) return [];
+    const chain = await historyWithin(tx, companyId, ruleId);
+    const textOf = new Map(chain.map((row) => [row.id, row.text]));
+    const release: string[] = [];
+    for (const row of await lockRequestsHeldBy(tx, companyId, chain.map((row) => row.id))) {
+      if (actingNow(row.payload)) continue;
+      const payload = row.payload as unknown as ApprovePayload;
+      const now = await check(tx, companyId, row);
+      if (now.kind === "unknown") continue;
+      if (now.kind === "none") {
+        if (row.status === "pending") release.push(row.id);
+        continue;
+      }
+      const said = payload.ruleId ? textOf.get(payload.ruleId) : undefined;
+      const quote = (text: string) => (said !== undefined && payload.detail ? payload.detail.replace(`The rule says: ${said}`, text) : payload.detail);
+      let next: ApprovePayload;
+      if (now.kind === "tool_setting") {
+        const { ruleId: _ruleId, ...rest } = payload;
+        next = { ...rest, detail: quote(TOOL_SETTING_HOLDS) ?? TOOL_SETTING_HOLDS, ...(payload.call ? { call: { ...payload.call, ruleAct: null } } : {}) };
+      } else {
+        if (now.rule.id === payload.ruleId) continue;
+        const act = now.rule.act === "delete_outside" || now.rule.act === "new_kind_of_act" ? now.rule.act : null;
+        next = { ...payload, ruleId: now.rule.id, ...(payload.detail !== undefined ? { detail: quote(`The rule says: ${now.rule.text}`) } : {}), ...(payload.call && act ? { call: { ...payload.call, ruleAct: act } } : {}) };
+      }
+      await updateInteraction(tx, row.id, { payload: next as unknown as Record<string, unknown> });
+    }
+    return release;
+  }
+
+  /** After the commit: each request that no rule holds now is approved by the system. A failure is logged, and the request waits. */
+  async function releaseAfter(companyId: string, ruleId: string, ids: string[], note: string): Promise<void> {
+    for (const id of ids) {
+      try {
+        await deps.requests?.releaseByRule(companyId, id, note);
+        log.info("a rule change released a request", { companyId, ruleId, interactionId: id });
+      } catch (err) {
+        log.warn("a rule change did not release a request", { companyId, ruleId, interactionId: id, error: err instanceof Error ? err.message : String(err) });
+      }
+    }
+  }
+
+  /** True when the change can let go of what the rule held: a new effect, a new act or a new setting. */
+  const loosens = (old: repo.RuleRow, next: Rule): boolean => next.effect !== old.effect || next.act !== old.act || !sameSetting(next.setting, old.setting);
+
   return {
     createWithin,
     changeWithin,
     dropWithin,
+    releaseHeldWithin,
     acceptWithin,
     historyWithin,
 
@@ -233,12 +301,25 @@ export function createRuleService(deps: RuleServiceDeps) {
       });
     },
 
-    change(companyId: string, id: string, change: RuleChange, actor: Actor): Promise<Rule> {
-      return db.transaction((tx) => changeWithin(tx, companyId, id, change, actor));
+    /** A person changes a rule. A change of effect, act or setting releases each request that no rule holds now. */
+    async change(companyId: string, id: string, change: RuleChange, actor: Actor): Promise<Rule> {
+      const { rule, release } = await db.transaction(async (tx) => {
+        const old = await repo.findRule(tx, companyId, id);
+        const rule = await changeWithin(tx, companyId, id, change, actor);
+        return { rule, release: old && loosens(old, rule) ? await releaseHeldWithin(tx, companyId, rule.id) : [] };
+      });
+      await releaseAfter(companyId, rule.id, release, RULE_CHANGED);
+      return rule;
     },
 
-    drop(companyId: string, id: string, actor: Actor, reason?: string | null): Promise<Rule> {
-      return db.transaction((tx) => dropWithin(tx, companyId, id, actor, reason));
+    /** A person drops a rule. Each request that no rule holds now is released. */
+    async drop(companyId: string, id: string, actor: Actor, reason?: string | null): Promise<Rule> {
+      const { rule, release } = await db.transaction(async (tx) => {
+        const rule = await dropWithin(tx, companyId, id, actor, reason);
+        return { rule, release: await releaseHeldWithin(tx, companyId, rule.id) };
+      });
+      await releaseAfter(companyId, rule.id, release, RULE_REMOVED);
+      return rule;
     },
 
     accept(companyId: string, id: string, actor: Actor, reason?: string | null): Promise<Rule> {
@@ -248,18 +329,20 @@ export function createRuleService(deps: RuleServiceDeps) {
     /**
      * Part 1, Task 9: "Stop asking me for this". A person retires a rule that holds a deliverable.
      *
-     * It drops the rule and approves nothing: a request that waits on the rule still waits for the person. It
-     * returns the dropped row, so the card can undo with a new rule of the same text, act and setting.
+     * It drops the rule, as a drop does. A request that no rule holds now is released. It returns the dropped row, so
+     * the card can undo with a new rule of the same text, act and setting.
      */
-    stopHolding(companyId: string, id: string, actor: Actor): Promise<Rule> {
-      return db.transaction(async (tx) => {
+    async stopHolding(companyId: string, id: string, actor: Actor): Promise<Rule> {
+      const { dropped, release } = await db.transaction(async (tx) => {
         const row = ruleOr404(await repo.findRule(tx, companyId, id), id);
         if (row.retiredAt) throw new ConflictError("A later change replaced this rule. Change the current rule.", { ruleId: id });
         if (row.act !== "send_out_deliverable" || row.status !== "active") throw new ConflictError("This rule holds no deliverable, so there is nothing to stop.", { ruleId: id, act: row.act, status: row.status });
         const dropped = await dropWithin(tx, companyId, id, actor, "The person asked the team to stop asking.");
         log.info("a person stopped a publish hold", { companyId, ruleId: id, businessFunctionId: row.businessFunctionId });
-        return dropped;
+        return { dropped, release: await releaseHeldWithin(tx, companyId, dropped.id) };
       });
+      await releaseAfter(companyId, dropped.id, release, RULE_REMOVED);
+      return dropped;
     },
   };
 }

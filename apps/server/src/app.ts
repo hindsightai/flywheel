@@ -140,6 +140,7 @@ import { createProgressService } from "./services/progress";
 import { createKpiService } from "./services/kpis";
 import { createHireHolds, createRuleHoldService } from "./services/rule-holds";
 import { createRuleService } from "./services/rules";
+import { createHoldNow, type HeldCallCheck } from "./services/rule-release";
 import { createApprovalEffects, type RequestEffectsSeam } from "./services/approval-effects";
 import { createRoutineService } from "./services/routines";
 import { createGitRunner, createSkillGit, type SkillGit } from "./services/skill-git";
@@ -579,7 +580,10 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // A call the rulebook will not make on its own: it stops, the operator reads the call itself, and approving it
   // runs exactly what they read — verified by a signature over the arguments, which is why the request seals them.
   // Built here, between the invocation path and the inbox, because it needs the first and is read by the second.
-  const rules = createRuleService({ db: deps.db, log: deps.log });
+  // A rule change reads each request the rule held again, and approves what nothing holds now. The tool layer reads a
+  // held call again, and it is built below.
+  const heldCallsCheckRef: { current: HeldCallCheck | null } = { current: null };
+  const rules = createRuleService({ db: deps.db, log: deps.log, requests: interactions, holdNow: { current: createHoldNow({ heldCalls: heldCallsCheckRef }) } });
   const toolActionRequests = createToolActionRequestService({
     db: deps.db,
     log: deps.log,
@@ -592,6 +596,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     rules,
   });
   heldCallsRef.decide = toolActionRequests.decide;
+  heldCallsCheckRef.current = toolActionRequests;
   // P5b: the outbound door. It owns a token, a session and a refusal, and not one access rule — every call it
   // makes goes through `toolInvocations`, as the agent the gateway speaks as. See the comment at the top of
   // `services/tool-gateways.ts` for why that mapping is the only one that does not fork the rulebook.
@@ -616,7 +621,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const pullRequests = createPullRequestService({ db: deps.db, log: deps.log, github, secrets, environments, wakes, comments: tasks, workProducts, requests: interactions, instanceDir: config.instanceDir, ...(deps.repositoryUrl ? { repositoryUrl: deps.repositoryUrl } : {}) });
   pullRequestsRef.closeForFunctions = pullRequests.closeForFunctions;
   previewHeadRef.liveHeadOf = pullRequests.liveHeadOf;
-  pullActsRef.actHeld = (companyId, act) => pullRequests.actHeld(companyId, act);
+  pullActsRef.actHeld = (companyId, act, by) => pullRequests.actHeld(companyId, act, by);
   // A person picks a repository for a delivery. The server hires the engineer and adds the stages.
   const codeDelivery = createCodeDeliveryService({ db: deps.db, log: deps.log, github, secrets, agents, pipelines, skills: engineerSkillRef });
   // Part 1: ways to do better, and the lead's suggest_connection.

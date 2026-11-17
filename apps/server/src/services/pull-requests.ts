@@ -1,12 +1,12 @@
 import { and, asc, eq, inArray, isNotNull, isNull, lt, ne, notInArray, or, sql } from "drizzle-orm";
 import { agents, chatEndpoints, newId, pipelineStages, pullRequests, repositories, taskInteractions, tasks, workProducts, type Database, type Executor } from "@hindsight-os/db";
-import { SYSTEM_ACTOR, type AgentPullRequest, type ApprovePayload, type PullRequestActResult, type PullRequestComment, type PullRequestMerge, type PullRequestOpen, type PullRequestState, type PullRequestSummary, type PullRequestView, type SourceTrust, type TaskInteraction } from "@hindsight-os/shared";
+import { SYSTEM_ACTOR, type Actor, type AgentPullRequest, type ApprovePayload, type PullRequestActResult, type PullRequestComment, type PullRequestMerge, type PullRequestOpen, type PullRequestState, type PullRequestSummary, type PullRequestView, type SourceTrust, type TaskInteraction } from "@hindsight-os/shared";
 import { DomainError, ConflictError, ForbiddenError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import { mergeMarks } from "../repos/runs";
 import { listHoldingRules, type RuleRow } from "../repos/rules";
 import type { InteractionService } from "./interactions";
-import { sampleHoldsPullAct, strictestOf } from "./rule-holds";
+import { pullActHold, strictestOf } from "./rule-holds";
 import { findOpenApproveForTaskEffect, toTaskInteraction } from "../repos/interactions";
 import { findTask, type TaskRow } from "../repos/tasks";
 import { findWorkProduct } from "../repos/work-products";
@@ -138,6 +138,8 @@ const say = {
   engineerClosed: "The engineer closed the pull request with no merge.",
   personApprovedMerge: "A person approved the merge. The engineer merged the pull request.",
   personApprovedClose: "A person approved the close. The engineer closed the pull request with no merge.",
+  ruleReleasedMerge: "A rule change released the merge. The engineer merged the pull request.",
+  ruleReleasedClose: "A rule change released the close. The engineer closed the pull request with no merge.",
   commitAfterApproval: "A commit came after the person approved the preview. Open a new preview.",
   otherPullMerge: "This work has another pull request now, so the merge did not happen. The engineer asks again.",
   otherPullClose: "This work has another pull request now, so the close did not happen. The engineer asks again.",
@@ -680,11 +682,9 @@ export function createPullRequestService(deps: PullRequestServiceDeps) {
 
   /** True when a rule holds this act: a request already waits, or the rule's sample picks this work product. */
   async function holds(companyId: string, task: TaskRow, kind: "merge_pull_request" | "close_pull_request"): Promise<RuleRow | null> {
-    const rule = strictestOf(await listHoldingRules(db, companyId, task.businessFunctionId, kind));
-    if (!rule) return null;
     // A request that waits is read before the sample, because later acts move the count.
-    if (await findOpenApproveForTaskEffect(db, companyId, kind, task.id)) return rule;
-    return (await sampleHoldsPullAct(db, companyId, rule, task, kind)) ? rule : null;
+    if (await findOpenApproveForTaskEffect(db, companyId, kind, task.id)) return strictestOf(await listHoldingRules(db, companyId, task.businessFunctionId, kind));
+    return pullActHold(db, companyId, task, kind);
   }
 
   /**
@@ -1190,15 +1190,17 @@ export function createPullRequestService(deps: PullRequestServiceDeps) {
 
     /**
      * Part C3: a person said yes to a held merge or close. This acts on GitHub, outside the request's lock. It answers where
-     * the act got to, and `after` moves the work product once the request records the decision.
+     * the act got to, and `after` moves the work product once the request records the decision. A yes from the system
+     * comes from a rule change that released the act, and the words say so.
      */
-    async actHeld(companyId: string, act: HeldMerge | HeldClose): Promise<{ effectState: "done" | "failed"; effectError: string | null; after: () => Promise<void> }> {
+    async actHeld(companyId: string, act: HeldMerge | HeldClose, by?: Actor): Promise<{ effectState: "done" | "failed"; effectError: string | null; after: () => Promise<void> }> {
+      const released = by?.kind === "system";
       let outcome: PullActOutcome;
       try {
-        if (act.kind === "close_pull_request") outcome = await performClose(companyId, act, say.personApprovedClose);
+        if (act.kind === "close_pull_request") outcome = await performClose(companyId, act, released ? say.ruleReleasedClose : say.personApprovedClose);
         else {
           const task = await findTask(db, companyId, act.taskId);
-          outcome = task ? await performMerge(companyId, task, act, say.personApprovedMerge) : { error: new NotFoundError("Task not found", { taskId: act.taskId }), after: nothingAfter };
+          outcome = task ? await performMerge(companyId, task, act, released ? say.ruleReleasedMerge : say.personApprovedMerge) : { error: new NotFoundError("Task not found", { taskId: act.taskId }), after: nothingAfter };
         }
       } catch (err) {
         return { effectState: "failed", effectError: err instanceof Error && err.message ? err.message : say.unreachable, after: nothingAfter };

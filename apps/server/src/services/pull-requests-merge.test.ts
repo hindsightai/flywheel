@@ -512,3 +512,52 @@ describe("close_pull_request", () => {
     expect((await rowOf(workProductId)).state).toBe("closed");
   });
 });
+
+/** A rule change releases a merge, a close or a preview that the rule held. The system approves it, and GitHub acts once. */
+describe("a rule change releases a held act", () => {
+  const drop = (ruleId: string) => ctx.services.rules.drop(companyId, ruleId, person());
+
+  it("a drop of the merge rule merges the held commit once, and says that a rule change released it", async () => {
+    const held = await rule(MERGE_RULE, "merge_pull_request");
+    const { workProductId, serverTask, pull } = await inPullRequest();
+    expect((await merge(serverTask.id, { method: "squash" })).status).toBe(202);
+    const [request] = await requestsOf(serverTask.id);
+    await drop(held.id);
+    expect(ctx.fakeGithub.merges).toEqual([{ pullNumber: pull.number, method: "squash", sha: HEAD }]);
+    expect((await requestsOf(serverTask.id)).find((row) => row.id === request!.id)).toMatchObject({ status: "accepted", resolvedByKind: "system", result: { effectState: "done" } });
+    expect(await workProductRow(workProductId)).toMatchObject({ stageId: stages.get("published") });
+    expect((await taskRow(serverTask.id)).resolution).toBe("A rule change released the merge. The engineer merged the pull request.");
+  });
+
+  it("a merge that another rule still holds keeps waiting, and quotes that rule", async () => {
+    const held = await rule(MERGE_RULE, "merge_pull_request");
+    const other = await ctx.services.rules.create(companyId, { businessFunctionId: null, text: "Ask me before any team merges a pull request.", act: "merge_pull_request", setting: null }, person());
+    const { serverTask } = await inPullRequest();
+    await merge(serverTask.id);
+    await drop(held.id);
+    expect(ctx.fakeGithub.merges).toEqual([]);
+    const [request] = await requestsOf(serverTask.id);
+    expect(request).toMatchObject({ status: "pending", payload: { ruleId: other.id } });
+    expect((request!.payload as { detail: string }).detail).toContain(`The rule says: ${other.text}`);
+  });
+
+  it("a change of the close rule to another act closes the held pull request", async () => {
+    const held = await rule(CLOSE_RULE, "close_pull_request");
+    const { workProductId, serverTask, pull } = await inPullRequest();
+    await close(serverTask.id);
+    await ctx.services.rules.change(companyId, held.id, { act: "merge_pull_request" }, person());
+    expect(pull.state).toBe("closed");
+    expect((await requestsOf(serverTask.id))[0]).toMatchObject({ status: "accepted", resolvedByKind: "system" });
+    expect((await openTaskOf(workProductId, "draft")).description).toContain("A rule change released the close.");
+  });
+
+  it("a drop of the preview rule approves the preview the request names", async () => {
+    const held = await rule(PREVIEW_RULE, "approve_preview");
+    const made = await inPreview();
+    expect((await ctx.request("PATCH", `${base()}/tasks/${made.previewTask.id}`, { status: "done" }, asAgent(engineer.apiKey.token))).status).toBe(409);
+    await drop(held.id);
+    const [request] = await requestsOf(made.previewTask.id);
+    expect(request).toMatchObject({ status: "accepted", resolvedByKind: "system", result: { effectState: "done" } });
+    expect((await workProductRow(made.workProductId)).stageId).toBe(stages.get("in-pull-request"));
+  });
+});

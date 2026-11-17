@@ -75,6 +75,35 @@ describe("an agent hiring an agent", () => {
     expect(String(request.payload.detail)).toContain("The rule says: Ask me before any agent hires.");
   });
 
+  it("a drop of the rule that held the hire starts the hire, and the task says that no person approved it", async () => {
+    const c = (await createCompany(ctx)) as { id: string };
+    const rule = await holdHires(c.id);
+    const ceo = (await hireAgent(ctx, c.id, { role: "ceo" })) as { id: string; apiKey: { token: string } };
+    const res = await ctx.request("POST", "/api/v1/agents/me/hires", { role: "engineer", name: "Intern", rationale: "We need a second pair of hands." }, asAgent(ceo.apiKey.token));
+    const body = (await res.json()) as { agent: { id: string } };
+    await ctx.services.rules.drop(c.id, rule.id, { kind: "user", id: ctx.operator.id });
+    const { request, task } = await theHireRequest(c.id);
+    expect(request).toMatchObject({ status: "accepted", resolvedByKind: "system" });
+    expect(task).toMatchObject({ status: "done", resolution: "The rule was removed, so the request was approved." });
+    const [hired] = await ctx.db.select().from(agents).where(eq(agents.id, body.agent.id));
+    expect(hired!.status).toBe("active");
+  });
+
+  it("a hire that another rule still holds keeps waiting, and quotes that rule", async () => {
+    const c = (await createCompany(ctx)) as { id: string };
+    const rule = await holdHires(c.id);
+    const other = await ctx.services.rules.create(c.id, { businessFunctionId: null, text: "Ask me before a new agent joins.", act: "hire_agent" }, { kind: "user", id: ctx.operator.id });
+    const ceo = (await hireAgent(ctx, c.id, { role: "ceo" })) as { id: string; apiKey: { token: string } };
+    await ctx.request("POST", "/api/v1/agents/me/hires", { role: "engineer", name: "Intern", rationale: "We need a second pair of hands." }, asAgent(ceo.apiKey.token));
+    const before = (await theHireRequest(c.id)).request;
+    const dropping = (before.payload as { ruleId: string }).ruleId === rule.id ? rule : other;
+    const keeping = dropping === rule ? other : rule;
+    await ctx.services.rules.drop(c.id, dropping.id, { kind: "user", id: ctx.operator.id });
+    const { request } = await theHireRequest(c.id);
+    expect(request).toMatchObject({ status: "pending", payload: { ruleId: keeping.id } });
+    expect(String(request.payload.detail)).toContain(`The rule says: ${keeping.text}`);
+  });
+
   it("approving the request starts the hire, closes its task and wakes the agent that asked", async () => {
     const c = (await createCompany(ctx)) as { id: string };
     await holdHires(c.id);

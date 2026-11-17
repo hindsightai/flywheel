@@ -1,11 +1,12 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { newId } from "@hindsight-os/db";
-import { agentWakeupRequests, deliverableTypes, taskInteractions } from "@hindsight-os/db";
+import { agentWakeupRequests, deliverableTypes, taskActivity, taskInteractions } from "@hindsight-os/db";
 import type { Rule, RuleSetting, Task } from "@hindsight-os/shared";
 import { aWorkProduct, asAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType } from "../test/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../test/harness";
 import * as rulesRepo from "../repos/rules";
 import { listOverdueRuleRequests } from "../repos/interactions";
+import { RULE_CHANGED, RULE_REMOVED } from "./rules";
 import { CLEAN_APPROVALS_BEFORE_AN_OFFER, QUIET_DAYS_AFTER_AN_OFFER_30, createRuleHoldService, holdsToolCall, offerFor, positionOf } from "./rule-holds";
 
 /**
@@ -681,7 +682,7 @@ describe("an agent marking a deliverable task done", () => {
  * can undo with a new rule of the same text, act and setting.
  */
 describe("stop holding", () => {
-  it("retires the hold, approves nothing, and the next deliverable goes out", async () => {
+  it("retires the hold, releases the request it held, and the next deliverable goes out", async () => {
     const { functionId, typeId } = await theChannel();
     const rule = await writeHold(functionId, { publishAfterHours: 48 });
     const publisher = await aPublisher();
@@ -690,9 +691,9 @@ describe("stop holding", () => {
     const stopped = await ctx.request("POST", `${base()}/rules/${rule.id}/stop-holding`);
     expect(stopped.status, await stopped.clone().text()).toBe(200);
     expect(await stopped.json()).toMatchObject({ status: "dropped", text: HOLD_EVERY_ONE, act: "send_out_deliverable", setting: { publishAfterHours: 48 }, businessFunctionId: functionId });
-    // The approval that waits stays pending. The person still decides it.
+    // No rule holds the video now, so the request it held is approved.
     const [request] = await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.taskId, held.id));
-    expect(request!.status).toBe("pending");
+    expect(request).toMatchObject({ status: "accepted", resolvedByKind: "system" });
     expect(await ctx.services.ruleHolds.check(companyId, functionId, null)).toBe("allow");
     const next = await aVideoTask(typeId, "After the stop");
     expect((await done(next.id, publisher)).status).toBe(200);
@@ -723,6 +724,97 @@ describe("stop holding", () => {
     const rule = await writeHold(functionId);
     await ctx.services.rules.change(companyId, rule.id, { text: "Hold every short video for my approval." }, person());
     expect((await ctx.request("POST", `${base()}/rules/${rule.id}/stop-holding`)).status).toBe(409);
+  });
+});
+
+/**
+ * A rule change releases what the rule held. A drop, a change of act, a change to allow and a looser sample each
+ * read the hold again. A request that no rule holds now is approved by the system. Another rule that holds the act
+ * keeps the request waiting, and the request quotes that rule.
+ */
+describe("a rule change releases what the rule held", () => {
+  const requestOf = async (id: string) => (await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.id, id)))[0]!;
+  const taskOf = async (taskId: string) => (await (await ctx.request("GET", `${base()}/tasks/${taskId}`)).json()) as Task;
+  const decisionsOn = (taskId: string) => ctx.db.select().from(taskActivity).where(and(eq(taskActivity.taskId, taskId), eq(taskActivity.kind, "approval_decided")));
+  const held = async (typeId: string, key: Record<string, string>, title?: string) => {
+    const video = await aVideoTask(typeId, title);
+    const res = await done(video.id, key);
+    expect(res.status).toBe(409);
+    return { video, requestId: String((await res.json()).error.details.requestId) };
+  };
+
+  it("a drop approves the request as the system, sends the video out, and says that a rule change released it", async () => {
+    const { functionId, typeId } = await theChannel();
+    const rule = await writeHold(functionId);
+    const { video, requestId } = await held(typeId, await aPublisher());
+    const dropped = await ctx.request("POST", `${base()}/rules/${rule.id}/drop`, {});
+    expect(dropped.status, await dropped.clone().text()).toBe(200);
+    expect(await requestOf(requestId)).toMatchObject({ status: "accepted", resolvedByKind: "system", result: { note: RULE_REMOVED, effectState: "done" } });
+    const after = await taskOf(video.id);
+    expect(after.status).toBe("done");
+    expect(after.resolution).toBe(`${SEND_OUT}. ${RULE_REMOVED}`);
+    const [decision] = await decisionsOn(video.id);
+    expect(decision).toMatchObject({ actorKind: "system", data: { status: "accepted", note: RULE_REMOVED, releasedByRule: true } });
+  });
+
+  it("a change of act releases the request", async () => {
+    const { functionId, typeId } = await theChannel();
+    const rule = await writeHold(functionId);
+    const { requestId } = await held(typeId, await aPublisher());
+    expect((await ctx.request("PATCH", `${base()}/rules/${rule.id}`, { act: "spend" })).status).toBe(200);
+    expect(await requestOf(requestId)).toMatchObject({ status: "accepted", resolvedByKind: "system", result: { note: RULE_CHANGED } });
+  });
+
+  it("a change to allow releases the request", async () => {
+    const { functionId, typeId } = await theChannel();
+    const rule = await writeHold(functionId);
+    const { requestId } = await held(typeId, await aPublisher());
+    const change = { effect: "allow", act: null, text: "The team may use create_page without asking.", tool: { applicationKey: "notion", connectionId: newId(), toolName: "create_page" } };
+    const res = await ctx.request("PATCH", `${base()}/rules/${rule.id}`, change);
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await requestOf(requestId)).toMatchObject({ status: "accepted", resolvedByKind: "system", result: { note: RULE_CHANGED } });
+  });
+
+  it("a looser sample releases a request that the new sample does not hold, and counts nothing", async () => {
+    const { functionId, typeId } = await theChannel();
+    const rule = await writeHold(functionId);
+    const { requestId } = await held(typeId, await aPublisher());
+    // The video is the first of its type, and a sample of one in 5 holds the fifth.
+    expect((await ctx.request("PATCH", `${base()}/rules/${rule.id}`, { setting: { sampleOneIn: 5 } })).status).toBe(200);
+    expect(await requestOf(requestId)).toMatchObject({ status: "accepted", resolvedByKind: "system" });
+    expect(await currentRule(functionId)).toMatchObject({ cleanInARow: 0, changesAsked: 0 });
+  });
+
+  it("a looser sample keeps a request that the new sample still holds, and the request names the new row", async () => {
+    const { functionId, typeId } = await theChannel();
+    const key = await aPublisher();
+    // The first video goes out with no rule. The second is the second of its type.
+    expect((await done((await aVideoTask(typeId, "Video 1")).id, key)).status).toBe(200);
+    const rule = await writeHold(functionId);
+    const { requestId } = await held(typeId, key, "Video 2");
+    const changed = (await (await ctx.request("PATCH", `${base()}/rules/${rule.id}`, { setting: { sampleOneIn: 2 } })).json()) as Rule;
+    expect(await requestOf(requestId)).toMatchObject({ status: "pending", payload: { ruleId: changed.id } });
+  });
+
+  it("another rule that holds the act keeps the request waiting, and the request quotes that rule", async () => {
+    const { functionId, typeId } = await theChannel();
+    const rule = await writeHold(functionId);
+    const other = await writeHold(null, null, "Hold every deliverable of every team for my approval.");
+    const { requestId } = await held(typeId, await aPublisher());
+    expect((await requestOf(requestId)).payload).toMatchObject({ ruleId: rule.id });
+    expect((await ctx.request("POST", `${base()}/rules/${rule.id}/drop`, {})).status).toBe(200);
+    const after = await requestOf(requestId);
+    expect(after).toMatchObject({ status: "pending", payload: { ruleId: other.id } });
+    expect((after.payload as { detail: string }).detail).toContain(`The rule says: ${other.text}`);
+    expect((after.payload as { detail: string }).detail).not.toContain(HOLD_EVERY_ONE);
+  });
+
+  it("a change of text only keeps the request waiting", async () => {
+    const { functionId, typeId } = await theChannel();
+    const rule = await writeHold(functionId);
+    const { requestId } = await held(typeId, await aPublisher());
+    expect((await ctx.request("PATCH", `${base()}/rules/${rule.id}`, { text: "Hold every short video for me." })).status).toBe(200);
+    expect(await requestOf(requestId)).toMatchObject({ status: "pending" });
   });
 });
 

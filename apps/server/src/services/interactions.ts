@@ -47,7 +47,7 @@ export interface InteractionServiceDeps {
    * Part C3: a held merge or close acts on GitHub before the decision takes the request's lock, as a held tool call does.
    * `after` moves the work product once the decision is written.
    */
-  pullActs?: { actHeld(companyId: string, act: Extract<NonNullable<ApprovePayload["effect"]>, { kind: "merge_pull_request" | "close_pull_request" }>): Promise<{ effectState: "done" | "failed"; effectError: string | null; after: () => Promise<void> }> } | undefined;
+  pullActs?: { actHeld(companyId: string, act: Extract<NonNullable<ApprovePayload["effect"]>, { kind: "merge_pull_request" | "close_pull_request" }>, by: Actor): Promise<{ effectState: "done" | "failed"; effectError: string | null; after: () => Promise<void> }> } | undefined;
   governance: GovernanceBlockers;
   /**
    * Part 3: an answer to a setup request closes its task and may start the function. The setup service is built
@@ -70,7 +70,7 @@ export interface InteractionServiceDeps {
 
 /** Where a decision on a held tool call goes. The tool layer marks the request when it has made or refused the call. */
 export interface HeldCallSeam {
-  decide(companyId: string, toolActionRequestId: string, next: "approved" | "rejected", by: Actor, body: { rememberForThisTool: boolean; allowTool: boolean }): Promise<void>;
+  decide(companyId: string, toolActionRequestId: string, next: "approved" | "rejected", by: Actor, body: { rememberForThisTool: boolean; allowTool: boolean; note?: string }): Promise<void>;
 }
 
 /** What the server writes to open an `approve` request. */
@@ -372,10 +372,11 @@ export function createInteractionService(deps: InteractionServiceDeps) {
    * A yes whose act was done marks it done. A refusal cancels it. A yes whose act failed leaves it open, so the
    * person sees the reason on the task.
    */
-  async function closeOwnTaskWithin(tx: Executor, row: repo.InteractionRow, outcome: "done" | "failed" | "pending" | "refused", by: Actor): Promise<void> {
+  async function closeOwnTaskWithin(tx: Executor, row: repo.InteractionRow, outcome: "done" | "failed" | "pending" | "refused", by: Actor, note: string | null = null): Promise<void> {
     if ((row.payload as unknown as ApprovePayload).closesTask !== true) return;
     if (outcome === "refused") await deps.tasks.cancelWithin(tx, row.companyId, row.taskId, by);
-    else if (outcome !== "failed") await deps.tasks.doneWithin(tx, row.companyId, row.taskId, "A person approved it.", by);
+    // A system decision carries its reason in the note. No person approved it.
+    else if (outcome !== "failed") await deps.tasks.doneWithin(tx, row.companyId, row.taskId, by.kind === "system" && note ? note : "A person approved it.", by);
   }
 
   /**
@@ -401,7 +402,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
    * `executed` and `failed` are a yes: the act was done or it failed upstream. `rejected` is a no. `expired` is
    * nobody answering in a day, so the request is withdrawn by nobody.
    */
-  async function settleHeldCallWithin(tx: Executor, companyId: string, toolActionRequestId: string, outcome: "executed" | "failed" | "rejected" | "expired", by: Actor | null, effectError: string | null): Promise<void> {
+  async function settleHeldCallWithin(tx: Executor, companyId: string, toolActionRequestId: string, outcome: "executed" | "failed" | "rejected" | "expired", by: Actor | null, effectError: string | null, note: string | null = null): Promise<void> {
     const found = await repo.findRequestOfToolAction(tx, companyId, toolActionRequestId);
     if (!found) return;
     const row = await repo.lockInteraction(tx, companyId, found.id);
@@ -415,11 +416,13 @@ export function createInteractionService(deps: InteractionServiceDeps) {
           : outcome === "rejected"
             ? { effectState: "failed", effectError: "A person refused it, so the call was not made." }
             : { effectState: "failed", effectError: "Nobody answered in a day, so the call was not made." };
-    await repo.updateInteraction(tx, row.id, { status, result, resolvedByKind: by?.kind ?? null, resolvedById: by?.id ?? null, resolvedAt: new Date(), delivery: "not_applicable" });
-    await insertActivity(tx, { id: newId(), companyId, taskId: row.taskId, actorKind: by?.kind ?? null, actorId: by?.id ?? null, kind: "approval_decided", data: { interactionId: row.id, status } });
+    // A rule change that released the call says so on the request and on the timeline.
+    const released = note !== null ? { note, releasedByRule: true } : {};
+    await repo.updateInteraction(tx, row.id, { status, result: { ...result, ...(note !== null ? { note } : {}) }, resolvedByKind: by?.kind ?? null, resolvedById: by?.id ?? null, resolvedAt: new Date(), delivery: "not_applicable" });
+    await insertActivity(tx, { id: newId(), companyId, taskId: row.taskId, actorKind: by?.kind ?? null, actorId: by?.id ?? null, kind: "approval_decided", data: { interactionId: row.id, status, ...released } });
     await deps.governance.release(tx, { companyId, taskId: row.taskId, codes: REQUEST_CODES, resolvedBy: outcome === "expired" ? "superseded" : "operator" });
     const closer = by ?? SYSTEM_ACTOR;
-    await closeOwnTaskWithin(tx, row, outcome === "executed" ? "done" : outcome === "failed" ? "failed" : "refused", closer);
+    await closeOwnTaskWithin(tx, row, outcome === "executed" ? "done" : outcome === "failed" ? "failed" : "refused", closer, note);
   }
 
   /**
@@ -449,7 +452,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
    *
    * A held tool call goes to the tool layer whole, which checks the signature and makes the call.
    */
-  async function decideApprove(companyId: string, id: string, next: ApprovalDecision, note: string, by: Actor, options: { onlyIfPending?: boolean; rememberForThisTool?: boolean; allowTool?: boolean; shownCommit?: string | undefined; shownHead?: string | undefined } = {}): Promise<TaskInteraction | null> {
+  async function decideApprove(companyId: string, id: string, next: ApprovalDecision, note: string, by: Actor, options: { onlyIfPending?: boolean; rememberForThisTool?: boolean; allowTool?: boolean; shownCommit?: string | undefined; shownHead?: string | undefined; releasedByRule?: boolean } = {}): Promise<TaskInteraction | null> {
     const found = await repo.findInteraction(db, companyId, id);
     if (!found) throw new NotFoundError("Interaction not found", { interactionId: id });
     if (found.kind !== "approve") throw new ConflictError("Only a request to approve takes this answer.", { code: "not_an_approve_request" });
@@ -471,7 +474,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     if (held?.kind === "run_tool_call") {
       if (!deps.toolCalls) throw new ConflictError("Tool calls cannot be approved on this server.", { code: "no_tool_layer" });
       if (found.status !== "pending") throw new ConflictError(`This was already ${found.status}`, { status: found.status });
-      await deps.toolCalls.decide(companyId, held.toolActionRequestId, next === "approved" ? "approved" : "rejected", by, { rememberForThisTool: options.rememberForThisTool === true, allowTool: options.allowTool === true });
+      await deps.toolCalls.decide(companyId, held.toolActionRequestId, next === "approved" ? "approved" : "rejected", by, { rememberForThisTool: options.rememberForThisTool === true, allowTool: options.allowTool === true, ...(options.releasedByRule ? { note } : {}) });
       const after = await repo.findInteraction(db, companyId, id);
       if (!after) throw new NotFoundError("Interaction not found", { interactionId: id });
       return repo.toTaskInteraction(after);
@@ -498,7 +501,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       });
       claimed = true;
       try {
-        acted = await pullActs.actHeld(companyId, act);
+        acted = await pullActs.actHeld(companyId, act, by);
       } catch (err) {
         // The act stopped with no outcome, so the request takes decisions again.
         await repo.clearActingMark(db, id).catch(() => undefined);
@@ -546,7 +549,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         deliveryAttempts: delivery === "not_applicable" ? 0 : 1,
         ...(delivery === "pending" ? { deliveredAt: new Date() } : {}),
       }))!;
-      await insertActivity(tx, { id: newId(), companyId, taskId: row.taskId, actorKind: by.kind, actorId: by.id, kind: "approval_decided", data: { interactionId: id, status, ...(note ? { note } : {}) } });
+      await insertActivity(tx, { id: newId(), companyId, taskId: row.taskId, actorKind: by.kind, actorId: by.id, kind: "approval_decided", data: { interactionId: id, status, ...(note ? { note } : {}), ...(options.releasedByRule ? { releasedByRule: true } : {}) } });
       // Part 5: a round counts every decision on the task's approve requests. A request sent back and asked again is decided twice.
       after = {
         row,
@@ -555,7 +558,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         skillWritten: next === "approved" && payload.effect?.kind === "write_skill" && settled.effectState === "done",
       };
       await deps.governance.release(tx, { companyId, taskId: row.taskId, codes: REQUEST_CODES, resolvedBy: "operator" });
-      if (next !== "revision_requested") await closeOwnTaskWithin(tx, row, next === "approved" ? settled.effectState : "refused", by);
+      if (next !== "revision_requested") await closeOwnTaskWithin(tx, row, next === "approved" ? settled.effectState : "refused", by, note || null);
       /*
        * A request sent back wakes the agent that reworks the card, with the person's note.
        *
@@ -667,6 +670,20 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     },
     /** Approve only when the row is still pending under its lock. Null when it is not, and nothing changes. */
     approveIfStillPending: (companyId: string, id: string, note: string, by: Actor) => decideApprove(companyId, id, "approved", note, by, { onlyIfPending: true }),
+
+    /**
+     * A rule change left nothing that holds this request, so the system approves it. It takes the path of a person's
+     * yes, so each act runs once, and a merge or a tool call runs outside the lock. The system approves the commit and
+     * the head the request names. The note says that a rule change released it. No decision counts on a rule.
+     */
+    async releaseByRule(companyId: string, id: string, note: string): Promise<TaskInteraction | null> {
+      const found = await repo.findInteraction(db, companyId, id);
+      if (!found || found.kind !== "approve" || found.status !== "pending") return null;
+      const payload = found.payload as unknown as ApprovePayload;
+      const effect = payload.effect;
+      const shownHead = effect?.kind === "merge_pull_request" || effect?.kind === "close_pull_request" ? effect.headSha : undefined;
+      return decideApprove(companyId, id, "approved", note, SYSTEM_ACTOR, { onlyIfPending: true, releasedByRule: true, shownCommit: payload.previewCommit, shownHead });
+    },
     /** The person sends an `approve` request back with a note. The agent that asked is woken with the note. */
     requestChange: async (companyId: string, id: string, input: InteractionRequestChange, by: Actor) => (await decideApprove(companyId, id, "revision_requested", input.note, by))!,
     provider,

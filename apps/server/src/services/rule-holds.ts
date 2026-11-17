@@ -331,6 +331,37 @@ export async function sampleHoldsPullAct(tx: Executor, companyId: string, rule: 
 }
 
 /**
+ * Part C3: the rule that holds this merge or close, or null. It is the strictest active rule of the act, when its sample
+ * picks this work product.
+ */
+export async function pullActHold(tx: Executor, companyId: string, task: { id: string; businessFunctionId: string | null; workProductId: string | null }, act: "merge_pull_request" | "close_pull_request"): Promise<repo.RuleRow | null> {
+  const rule = strictestOf(await repo.listHoldingRules(tx, companyId, task.businessFunctionId, act));
+  if (!rule) return null;
+  return (await sampleHoldsPullAct(tx, companyId, rule, task, act)) ? rule : null;
+}
+
+/** What one rule answers for this task. `place` says where the task sits in the sequence a sample counts. */
+export async function decideFor(tx: Executor, companyId: string, rule: repo.RuleRow | null, task: { id: string; businessFunctionId: string | null; workProductId: string | null } | null, place: typeof positionOf = positionOf): Promise<HoldDecision> {
+  if (!rule) return "allow";
+  const sampleOneIn = rule.setting?.sampleOneIn;
+  if (sampleOneIn === undefined) return "wait";
+  const position = task === null ? null : await place(tx, companyId, task);
+  // A sample that cannot say which one in five this is has to ask. The alternative lets every act through.
+  if (position === null) return "wait";
+  return position % sampleOneIn === 0 ? "wait" : "sample_allow";
+}
+
+/**
+ * The rule that holds this deliverable task now, or null. A task of a stage before a preview reads `approve_preview`,
+ * and the last task before a terminal stage reads `send_out_deliverable`. The sample places the task as the hold did.
+ */
+export async function taskHold(tx: Executor, companyId: string, task: { id: string; businessFunctionId: string | null; workProductId: string | null }, act: "send_out_deliverable" | "approve_preview"): Promise<repo.RuleRow | null> {
+  if (act === "send_out_deliverable" && !task.businessFunctionId) return null;
+  const rule = strictestOf(await repo.listHoldingRules(tx, companyId, task.businessFunctionId, act));
+  return (await decideFor(tx, companyId, rule, task, act === "approve_preview" ? previewPositionOf : positionOf)) === "wait" ? rule : null;
+}
+
+/**
  * Of the rules that hold one act, the one that holds the most.
  *
  * A rule with no sample holds every one, so it wins. Between two samples, the smaller one holds more.
@@ -380,17 +411,6 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
     if (rule.setting?.sampleOneIn === undefined) return "wait";
     const [task] = taskId === null ? [] : await tx.select({ id: tasks.id, businessFunctionId: tasks.businessFunctionId, workProductId: tasks.workProductId }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, taskId))).limit(1);
     return decideFor(tx, companyId, rule, task ?? null);
-  }
-
-  /** What one rule answers for this task. `place` says where the task sits in the sequence a sample counts. */
-  async function decideFor(tx: Executor, companyId: string, rule: repo.RuleRow | null, task: { id: string; businessFunctionId: string | null; workProductId: string | null } | null, place: typeof positionOf = positionOf): Promise<HoldDecision> {
-    if (!rule) return "allow";
-    const sampleOneIn = rule.setting?.sampleOneIn;
-    if (sampleOneIn === undefined) return "wait";
-    const position = task === null ? null : await place(tx, companyId, task);
-    // A sample that cannot say which one in five this is has to ask. The alternative lets every act through.
-    if (position === null) return "wait";
-    return position % sampleOneIn === 0 ? "wait" : "sample_allow";
   }
 
   /**

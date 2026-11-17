@@ -406,6 +406,53 @@ describe("a rule holds an outside act", () => {
     expect(await (await tool(key, "create_page")).json()).toMatchObject({ status: "ok" });
   });
 
+  it("a drop of guardrail 6 runs the held call once, remembers nothing, and says that a rule change released it", async () => {
+    const { company, key, ruleOf } = await aTeamWithGuardrails();
+    ctx.fakeMcp.answer("create_page", { id: "page-1" });
+    expect(await (await tool(key, "create_page", { title: "one" })).json()).toMatchObject({ status: "awaiting_approval" });
+    const { request } = await theHeldRequest(company.id);
+    await ctx.services.rules.drop(company.id, ruleOf("new_kind_of_act").id, { kind: "user", id: ctx.operator.id });
+    expect(ctx.fakeMcp.calls).toHaveLength(1);
+    expect(ctx.fakeMcp.calls[0]).toMatchObject({ name: "create_page", args: { title: "one" } });
+    const [after] = await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.id, request.id));
+    expect(after).toMatchObject({ status: "accepted", resolvedByKind: "system", result: { effectState: "done", note: "The rule was removed, so the request was approved." } });
+    const [own] = await ctx.db.select().from(tasks).where(eq(tasks.id, request.taskId));
+    expect(own).toMatchObject({ status: "done", resolution: "The rule was removed, so the request was approved." });
+    expect((await trustRules(company.id)).items).toHaveLength(0);
+    const resolved = (await ctx.db.select().from(toolAuditEvents).where(eq(toolAuditEvents.companyId, company.id))).filter((row) => row.type === "approval_resolved");
+    expect(resolved).toHaveLength(1);
+    expect(resolved[0]).toMatchObject({ actorKind: "system", details: { releasedByRule: true } });
+  });
+
+  it("a destructive call that a person's delete rule still holds keeps waiting after the guardrail goes, and quotes that rule", async () => {
+    const { company, key, ruleOf, functionId } = await aTeamWithGuardrails();
+    ctx.fakeMcp.answer("delete_page", { ok: true });
+    await tool(key, "delete_page", { id: "a" });
+    const own = await ctx.services.rules.create(company.id, { businessFunctionId: functionId, text: "Ask me before any page is deleted.", act: "delete_outside" }, { kind: "user", id: ctx.operator.id });
+    const guardrail = ruleOf("delete_outside");
+    const { request: before } = await theHeldRequest(company.id);
+    const dropping = (before.payload as { ruleId: string }).ruleId === guardrail.id ? guardrail : own;
+    const keeping = dropping === guardrail ? own : guardrail;
+    await ctx.services.rules.drop(company.id, dropping.id, { kind: "user", id: ctx.operator.id });
+    expect(ctx.fakeMcp.calls).toHaveLength(0);
+    const { request } = await theHeldRequest(company.id);
+    expect(request).toMatchObject({ status: "pending", payload: { ruleId: keeping.id, call: { ruleAct: "delete_outside" } } });
+    expect(String(request.payload.detail)).toContain(`The rule says: ${keeping.text}`);
+  });
+
+  it("a call that a tool setting also asks about keeps waiting after the rule goes, and names no rule", async () => {
+    const { company, key, ruleOf } = await aTeamWithGuardrails();
+    await aPolicy(ctx, company.id, { name: "Always ask", policyType: "require_approval", selector: { toolName: "create_page" } });
+    ctx.fakeMcp.answer("create_page", { ok: true });
+    expect(await (await tool(key, "create_page", { title: "one" })).json()).toMatchObject({ status: "awaiting_approval" });
+    await ctx.services.rules.drop(company.id, ruleOf("new_kind_of_act").id, { kind: "user", id: ctx.operator.id });
+    expect(ctx.fakeMcp.calls).toHaveLength(0);
+    const { request } = await theHeldRequest(company.id);
+    expect(request.status).toBe("pending");
+    expect(request.payload).not.toHaveProperty("ruleId");
+    expect(request.payload).toMatchObject({ call: { ruleAct: null } });
+  });
+
   /** Part B, Task B2: a person's allow rule that names the tool, on the team's function. */
   const allowRule = (companyId: string, functionId: string, connectionId: string, toolName: string) =>
     rulesRepo.insertRule(ctx.db, {

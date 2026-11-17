@@ -522,6 +522,18 @@ describe("the rules decide whether a person accepts the plan", () => {
     expect((await res.json()).payload.ruleId).toBe(rule.id);
   });
 
+  it("accepts the plan the request names when the person drops the rule that held it, and no person approved it", async () => {
+    const { made, writePlan, requestApproval, plan } = await aTeamFromNothing();
+    await writePlan({ body: aPlan(), reason: "First version." });
+    const request = await (await requestApproval()).json();
+    const [rule] = await acceptRules(made.businessFunctionId);
+    expect(request.payload.ruleId).toBe(rule!.id);
+    await ctx.services.rules.drop(companyId, rule!.id, by());
+    const [after] = await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.id, request.id));
+    expect(after).toMatchObject({ status: "accepted", resolvedByKind: "system", result: { note: "The rule was removed, so the request was approved.", effectState: "done" } });
+    expect((await plan()).acceptedAt).not.toBeNull();
+  });
+
   it("honours a sample: a rule that holds one plan in 2 lets the first plan of the organization through", async () => {
     const { made, writePlan, plan } = await aTeamFromNothing();
     for (const row of await acceptRules(made.businessFunctionId)) await ctx.db.update(rules).set({ setting: { sampleOneIn: 2 } }).where(eq(rules.id, row.id));

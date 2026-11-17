@@ -133,6 +133,8 @@ export const HeldCall = z.object({
   scopeFunctionIds: z.array(Id).optional(),
   /** True when only the rule asked. Then a yes to guardrail 6 remembers the tool. */
   ruleChangedDecision: z.boolean(),
+  /** True when a tool setting of the person allowed the call before the rule held it. Old payloads do not have it. */
+  personAllowed: z.boolean().optional(),
 });
 export type HeldCall = z.infer<typeof HeldCall>;
 

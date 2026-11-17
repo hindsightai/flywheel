@@ -152,6 +152,16 @@ function checkSummary(summary: string | undefined): void {
 /** Thrown inside an update's transaction when a person or an agent edited the skill after the caller looked. */
 class EditedMeanwhile extends Error {}
 
+/**
+ * Part C2: an active rule with the act `change_skill` that holds a write of this team. A rule of any function of the
+ * team holds it, and a rule for every team holds it too.
+ */
+export async function skillChangeRule(exec: Executor, companyId: string, teamId: string) {
+  const fns = await exec.select({ id: businessFunctions.id }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, teamId))).orderBy(asc(businessFunctions.id));
+  const [rule] = await listHoldingRules(exec, companyId, fns.map((fn) => fn.id), "change_skill");
+  return rule ? { rule, functionIds: fns.map((fn) => fn.id) } : null;
+}
+
 export function createSkillService(deps: SkillServiceDeps) {
   const { db, log } = deps;
   const now = deps.now ?? (() => new Date());
@@ -443,16 +453,6 @@ export function createSkillService(deps: SkillServiceDeps) {
     }
     const [version] = await tx.select({ n: skillVersions.versionNumber }).from(skillVersions).where(eq(skillVersions.id, versionId)).limit(1);
     return { skillId, versionNumber: version?.n ?? 1 };
-  }
-
-  /**
-   * Part C2: an active rule with the act `change_skill` that holds a write of this team. A rule of any function of the
-   * team holds it, and a rule for every team holds it too.
-   */
-  async function skillChangeRule(exec: Executor, companyId: string, teamId: string) {
-    const fns = await exec.select({ id: businessFunctions.id }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, teamId))).orderBy(asc(businessFunctions.id));
-    const [rule] = await listHoldingRules(exec, companyId, fns.map((fn) => fn.id), "change_skill");
-    return rule ? { rule, functionIds: fns.map((fn) => fn.id) } : null;
   }
 
   const service = {
