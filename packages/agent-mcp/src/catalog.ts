@@ -1,4 +1,4 @@
-import { ACT_KINDS, AGENT_ROLES, CLAIMS, ClockTime, COMMITMENT_KINDS, CONNECTOR_KIND_KEYS, FIELD_KINDS, MEASURE_UNITS, PLAN_HEADINGS, RULE_EFFECTS, RuleTool, type Claim } from "@hindsight-os/shared";
+import { ACT_KINDS, AGENT_ROLES, CLAIMS, ClockTime, COMMITMENT_KINDS, CONNECTOR_KIND_KEYS, FIELD_KINDS, MEASURE_UNITS, PacingChange, PLAN_HEADINGS, RULE_EFFECTS, RuleTool, type Claim } from "@hindsight-os/shared";
 import { z } from "zod";
 import { ApiCallError, type ApiCall } from "./client";
 import type { AgentMcpEnv } from "./env";
@@ -338,6 +338,17 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     claims: [],
     sideEffect: "write",
     call: (a, api) => api("POST", "/api/v1/agents/me/testing", a),
+  }),
+  // change_pacing: an agent of the team changes some pacing settings of its function. The rules decide whether a person approves first.
+  define({
+    name: "change_pacing",
+    title: "Change the pacing",
+    description:
+      "Change some pacing settings of your business function: the limits, counts and lengths of time the team works by. Any agent of the function's team may do this. Give businessFunctionId, only the settings you change, and the reason in one sentence. A setting you leave out keeps its value. The rules decide whether a person approves first. Then the answer says so, and you are woken when the person decides.",
+    input: { businessFunctionId: Id, ...PacingChange.shape, reason: z.string().min(1).max(2000) },
+    claims: [],
+    sideEffect: "write",
+    call: (a, api) => api("PATCH", "/api/v1/agents/me/pacing", a),
   }),
   /*
    * Part 1, Task 6: a tool would make the work better. It becomes an optional connect task under "Ways to do

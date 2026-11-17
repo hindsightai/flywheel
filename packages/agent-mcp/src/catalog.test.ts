@@ -44,6 +44,7 @@ describe("tool catalog", () => {
       "write_plan",
       "request_plan_approval",
       "change_testing",
+      "change_pacing",
       "suggest_connection",
       "open_pull_request",
       "get_pull_request",
@@ -215,6 +216,21 @@ describe("tool catalog", () => {
     const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof change.call>[2];
     await change.call({ businessFunctionId: "f1", tests: true, reason: "Compare two openings." }, api, env);
     expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/testing", body: { businessFunctionId: "f1", tests: true, reason: "Compare two openings." } }]);
+  });
+
+  it("change_pacing reaches the agent route with only the keys given, takes any agent of the team, and says the rules decide", async () => {
+    const calls: Array<{ method: string; path: string; body?: unknown }> = [];
+    const change = CATALOG.find((t) => t.name === "change_pacing")!;
+    const api = (async (method: string, path: string, body?: unknown) => {
+      calls.push({ method, path, body });
+      return {};
+    }) as Parameters<typeof change.call>[1];
+    expect(change.sideEffect).toBe("write");
+    expect(change.description).toContain("The rules decide whether a person approves first.");
+    expect(change.description).not.toContain("Only the team lead");
+    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof change.call>[2];
+    await change.call({ businessFunctionId: "f1", planAheadDays: 21, reason: "The review needs three weeks." }, api, env);
+    expect(calls).toEqual([{ method: "PATCH", path: "/api/v1/agents/me/pacing", body: { businessFunctionId: "f1", planAheadDays: 21, reason: "The review needs three weeks." } }]);
   });
 
   it("choose_repository reaches the agent route, and says the rules decide", async () => {
