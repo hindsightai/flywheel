@@ -146,6 +146,7 @@
      it is the one state that is neither "moving" (info) nor "finished" (success) nor "stuck" (danger). */
   --status-triage: #6C7586;
   --status-backlog: #8A94A6;
+  --status-scheduled: #8A94A6;
   --status-todo: #525866;
   --status-in-progress: #0074D9;
   --status-in-review: #7C5CE6;
@@ -257,6 +258,7 @@
   /* P9 status vocabulary, lifted for the dark surface. */
   --status-triage: #8B8B94;
   --status-backlog: #85858E;
+  --status-scheduled: #85858E;
   --status-todo: #A1A1AA;
   --status-in-progress: #5BB0FF;
   --status-in-review: #A78BFA;
@@ -381,6 +383,7 @@
   /* P9: status and identity colours as utilities (bg-status-done, text-status-run-failed, from-identity-3a …). */
   --color-status-triage: var(--status-triage);
   --color-status-backlog: var(--status-backlog);
+  --color-status-scheduled: var(--status-scheduled);
   --color-status-todo: var(--status-todo);
   --color-status-in-progress: var(--status-in-progress);
   --color-status-in-review: var(--status-in-review);

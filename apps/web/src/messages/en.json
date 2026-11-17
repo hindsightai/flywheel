@@ -678,6 +678,7 @@
     "status": {
       "triage": "Triage",
       "backlog": "Backlog",
+      "scheduled": "Scheduled",
       "todo": "Todo",
       "in_progress": "In progress",
       "in_review": "In review",
@@ -1221,7 +1222,14 @@
         "change_testing": "{owner, select, yours {Your rule} other {A rule}} holds every change to testing by an agent.",
         "choose_repository": "{owner, select, yours {Your rule} other {A rule}} holds every choice of a repository by an agent.",
         "retire_agent": "{owner, select, yours {Your rule} other {A rule}} holds every retirement of an agent by an agent.",
-        "create_function": "{owner, select, yours {Your rule} other {A rule}} holds every new team, new function and catalog install by an agent."
+        "create_function": "{owner, select, yours {Your rule} other {A rule}} holds every new team, new function and catalog install by an agent.",
+        "change_north_star": "{owner, select, yours {Your rule} other {A rule}} holds every change to the north star by an agent.",
+        "set_goal": "{owner, select, yours {Your rule} other {A rule}} holds every new goal and every change to a goal by an agent.",
+        "decide_goal": "{owner, select, yours {Your rule} other {A rule}} holds every end of a goal by an agent.",
+        "change_pacing": "{owner, select, yours {Your rule} other {A rule}} holds every change to how often the team plans and reviews.",
+        "schedule_work": "{owner, select, yours {Your rule} other {A rule}} holds the work that an agent puts on the schedule.",
+        "decide_hypothesis": "{owner, select, yours {Your rule} other {A rule}} holds every decision on a hypothesis by an agent.",
+        "keep_page": "{owner, select, yours {Your rule} other {A rule}} holds every change to a team page by an agent."
       },
       "permissionAsHold": "This rule reads as a permission, but it is saved as a hold. That is why you are asked.",
       "fixRule": "Fix the rule",
@@ -2903,6 +2911,7 @@
     "status": {
       "triage": "Triage",
       "backlog": "Backlog",
+      "scheduled": "Scheduled",
       "todo": "To do",
       "in_progress": "In progress",
       "in_review": "In review",
@@ -4103,7 +4112,14 @@
       "choose_repository": "The choice of a repository",
       "create_function": "A new team or function by an agent",
       "retire_agent": "A retirement of an agent",
-      "close_pull_request": "A close of a pull request with no merge"
+      "close_pull_request": "A close of a pull request with no merge",
+      "change_north_star": "A change to the north star",
+      "set_goal": "A new goal or a change to a goal",
+      "decide_goal": "The end of a goal",
+      "change_pacing": "A change to how often the team plans and reviews",
+      "schedule_work": "Work on the schedule",
+      "decide_hypothesis": "A decision on a hypothesis",
+      "keep_page": "A change to a team page"
     },
     "fromOrganization": "{count, plural, one {1 rule from the organization also holds here} other {# rules from the organization also hold here}}",
     "changeInOrganization": "Change in organization settings",

@@ -17,6 +17,7 @@ const DRAG_TYPE = "application/x-hos-task";
 const TONE: Record<TaskStatus, { header: string; body: string; over: string }> = {
   triage: { header: "text-status-triage", body: "bg-status-triage/[0.04]", over: "bg-status-triage/[0.10] ring-status-triage/30" },
   backlog: { header: "text-status-backlog", body: "bg-status-backlog/[0.05]", over: "bg-status-backlog/[0.12] ring-status-backlog/30" },
+  scheduled: { header: "text-status-scheduled", body: "bg-status-scheduled/[0.05]", over: "bg-status-scheduled/[0.12] ring-status-scheduled/30" },
   todo: { header: "text-status-todo", body: "bg-status-todo/[0.04]", over: "bg-status-todo/[0.10] ring-status-todo/30" },
   in_progress: { header: "text-status-in-progress", body: "bg-status-in-progress/[0.05]", over: "bg-status-in-progress/[0.12] ring-status-in-progress/30" },
   in_review: { header: "text-status-in-review", body: "bg-status-in-review/[0.05]", over: "bg-status-in-review/[0.12] ring-status-in-review/30" },

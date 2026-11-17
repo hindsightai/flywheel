@@ -25,6 +25,13 @@ export const ACT_KINDS = [
   "create_function", // An agent creates a team or a function, or installs a catalog entry.
   "retire_agent", // An agent retires another agent.
   "close_pull_request", // An agent closes a pull request with no merge.
+  "change_north_star", // An agent changes the north star of its function.
+  "set_goal", // An agent sets a goal for its function.
+  "decide_goal", // An agent marks a goal as met or missed.
+  "change_pacing", // An agent changes the pacing settings of its function.
+  "schedule_work", // An agent puts work on the schedule of its function.
+  "decide_hypothesis", // An agent marks a hypothesis as kept or dropped.
+  "keep_page", // An agent writes or changes a team page.
 ] as const;
 export const ActKind = z.enum(ACT_KINDS);
 export type ActKind = z.infer<typeof ActKind>;

@@ -268,6 +268,10 @@ const WAKE_WORDS: Record<WakeReason, string> = {
   // Nothing enqueues this reason any more. The database enum keeps it, so the words stay plain.
   task_closed_by_other: "Someone else closed this task.",
   look_back: "This deliverable is done. It was sent back or failed a review first. Look back on it.",
+  scheduled_start: "Planned work starts now.",
+  plan_ahead: "Plan the schedule.",
+  goal_ended: "A goal reached its end day. Review the goal.",
+  strategy_review: "Review the strategy against the north star.",
 };
 
 const LEAD_PAGE_WORDS =

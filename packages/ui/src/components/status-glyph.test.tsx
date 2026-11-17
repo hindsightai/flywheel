@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { RunStatusGlyph, TaskStatusGlyph, type RunGlyphStatus, type TaskGlyphStatus } from "./status-glyph";
 
-const TASK: TaskGlyphStatus[] = ["triage", "backlog", "todo", "in_progress", "in_review", "blocked", "done", "cancelled"];
+const TASK: TaskGlyphStatus[] = ["triage", "backlog", "scheduled", "todo", "in_progress", "in_review", "blocked", "done", "cancelled"];
 const RUN: RunGlyphStatus[] = ["queued", "running", "completed", "failed", "cancelled", "scheduled_retry"];
 
 describe("status glyphs", () => {

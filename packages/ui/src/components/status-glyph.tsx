@@ -1,12 +1,13 @@
 import * as React from "react";
 import { cn } from "../lib/utils";
 
-export type TaskGlyphStatus = "triage" | "backlog" | "todo" | "in_progress" | "in_review" | "blocked" | "done" | "cancelled";
+export type TaskGlyphStatus = "triage" | "backlog" | "scheduled" | "todo" | "in_progress" | "in_review" | "blocked" | "done" | "cancelled";
 export type RunGlyphStatus = "queued" | "running" | "completed" | "failed" | "cancelled" | "scheduled_retry";
 
 const TASK_COLOR: Record<TaskGlyphStatus, string> = {
   triage: "text-status-triage",
   backlog: "text-status-backlog",
+  scheduled: "text-status-scheduled",
   todo: "text-status-todo",
   in_progress: "text-status-in-progress",
   in_review: "text-status-in-review",
@@ -36,6 +37,7 @@ function Mark({ kind, live }: { kind: TaskGlyphStatus | RunGlyphStatus; live: bo
     case "triage":
       return <Ring dotted />;
     case "backlog":
+    case "scheduled":
     case "queued":
       return <Ring dashed />;
     case "todo":

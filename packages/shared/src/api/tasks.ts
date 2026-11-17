@@ -7,8 +7,8 @@ import { BlockedReason } from "./blockers";
 import { TaskInteraction } from "./interactions";
 import { SourceTrust } from "./trust";
 
-/** The eight, as a list as well as an enum: a filter row renders them and needs to iterate. */
-export const TASK_STATUSES = ["triage", "backlog", "todo", "in_progress", "in_review", "blocked", "done", "cancelled"] as const;
+/** The nine, as a list as well as an enum: a filter row renders them and needs to iterate. */
+export const TASK_STATUSES = ["triage", "backlog", "scheduled", "todo", "in_progress", "in_review", "blocked", "done", "cancelled"] as const;
 export const TaskStatus = z.enum(TASK_STATUSES);
 export type TaskStatus = z.infer<typeof TaskStatus>;
 

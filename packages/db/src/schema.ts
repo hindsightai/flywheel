@@ -32,7 +32,7 @@ export const documentFormat = hos.enum("document_format", ["markdown"]);
 export const projectStatus = hos.enum("project_status", ["planned", "active", "completed", "cancelled"]);
 /** D5: how a project is scheduled. `asap` is the default; `by_date` holds a day the world fixed; `recurring` repeats. */
 export const projectScheduleKind = hos.enum("project_schedule_kind", ["asap", "by_date", "recurring"]);
-export const taskStatus = hos.enum("task_status", ["triage", "backlog", "todo", "in_progress", "in_review", "blocked", "done", "cancelled"]);
+export const taskStatus = hos.enum("task_status", ["triage", "backlog", "scheduled", "todo", "in_progress", "in_review", "blocked", "done", "cancelled"]);
 export const taskRelationKind = hos.enum("task_relation_kind", ["blocks", "relates_to", "duplicates"]);
 export const taskActivityKind = hos.enum("task_activity_kind", [
   "created",
@@ -88,6 +88,8 @@ export const wakeReason = hos.enum("wake_reason", [
   "task_closed_by_other",
   /** Part 5: a deliverable closed after a send-back or a failed review. Its agent looks back. Added by wake_look_back. */
   "look_back",
+  /** The outcome wakes. Added by 0071. */
+  "scheduled_start", "plan_ahead", "goal_ended", "strategy_review",
 ]);
 export const wakeStatus = hos.enum("wake_status", ["pending", "claimed", "coalesced", "deferred", "refused", "done"]);
 export const runStatus = hos.enum("run_status", ["queued", "running", "completed", "failed", "cancelled", "scheduled_retry"]);
@@ -239,6 +241,13 @@ export const actKind = hos.enum("act_kind", [
   "create_function",
   "retire_agent",
   "close_pull_request",
+  "change_north_star",
+  "set_goal",
+  "decide_goal",
+  "change_pacing",
+  "schedule_work",
+  "decide_hypothesis",
+  "keep_page",
 ]);
 /** Kept in step with RULE_EFFECTS in packages/shared/src/domain/guardrails.ts. The migrate test checks it. */
 export const ruleEffect = hos.enum("rule_effect", ["hold", "allow"]);

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sql as raw } from "drizzle-orm";
-import { AGENT_ROLES, AGGREGATOR_PROVIDERS, CHAT_PROVIDERS, MEASURE_UNITS, PLAN_HEADINGS, REPORT_SOURCES, RULE_EFFECTS, RULE_SOURCES, RULE_STATUSES, ACT_KINDS, STANDARD_GUARDRAILS, missingPlanHeadings } from "@hindsight-os/shared";
+import { AGENT_ROLES, AGGREGATOR_PROVIDERS, CHAT_PROVIDERS, MEASURE_UNITS, PLAN_HEADINGS, REPORT_SOURCES, RULE_EFFECTS, RULE_SOURCES, RULE_STATUSES, ACT_KINDS, STANDARD_GUARDRAILS, TASK_STATUSES, WakeReason, missingPlanHeadings } from "@hindsight-os/shared";
 import { agents, companies, companySecrets, tasks, users } from "./schema";
 import { migrate, MIGRATIONS_DIR, pendingMigrations } from "./migrate";
 import { seed, OPERATOR_DISPLAY_NAME } from "./seed";
@@ -154,8 +154,9 @@ describe("migrate", () => {
     const [col] = await t.sql<{ column_default: string }[]>`select column_default from information_schema.columns where table_schema = 'hindsight_os' and table_name = 'agents' and column_name = 'heartbeat'`;
     // Postgres re-serializes the jsonb default with spaces after the colons.
     expect(col?.column_default).toMatch(/"maxConcurrentRuns":\s*1/);
-    const labels = await t.sql<{ enumlabel: string }[]>`select e.enumlabel from pg_enum e join pg_type ty on ty.oid = e.enumtypid join pg_namespace n on n.oid = ty.typnamespace where n.nspname = 'hindsight_os' and ty.typname = 'task_status'`;
+    const labels = await t.sql<{ enumlabel: string }[]>`select e.enumlabel from pg_enum e join pg_type ty on ty.oid = e.enumtypid join pg_namespace n on n.oid = ty.typnamespace where n.nspname = 'hindsight_os' and ty.typname = 'task_status' order by e.enumsortorder`;
     expect(labels.map((l) => l.enumlabel)).toContain("blocked");
+    expect(labels.map((l) => l.enumlabel)).toEqual([...TASK_STATUSES]);
   });
 
   it("creates the governance and money tables, the partial unique index, and the pause and permission columns", async () => {
@@ -175,6 +176,7 @@ describe("migrate", () => {
     expect(labels.map((l) => l.enumlabel)).toEqual(expect.arrayContaining(["approval_requested", "approval_decided", "question_asked", "question_answered", "budget_incident", "supervisor_action", "promoted"]));
     const wakeLabels = await t.sql<{ enumlabel: string }[]>`select e.enumlabel from pg_enum e join pg_type ty on ty.oid = e.enumtypid join pg_namespace n on n.oid = ty.typnamespace where n.nspname = 'hindsight_os' and ty.typname = 'wake_reason'`;
     expect(wakeLabels.map((l) => l.enumlabel)).toContain("question_answered");
+    expect(wakeLabels.map((l) => l.enumlabel).sort()).toEqual([...WakeReason.options].sort());
   });
 
   it("seeds exactly one operator user and leaves it alone afterwards", async () => {

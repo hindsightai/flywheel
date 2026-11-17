@@ -90,6 +90,14 @@ export const WakeReason = z.enum([
    * Admission lets it run on the closed task.
    */
   "look_back",
+  /** A scheduled task reached its start time. */
+  "scheduled_start",
+  /** The lead plans the schedule ahead. */
+  "plan_ahead",
+  /** A goal reached its end day. */
+  "goal_ended",
+  /** The lead reviews the strategy against the north star. */
+  "strategy_review",
 ]);
 export type WakeReason = z.infer<typeof WakeReason>;
 
