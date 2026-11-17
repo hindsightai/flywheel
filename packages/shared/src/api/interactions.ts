@@ -4,6 +4,7 @@ import { TaskPriority } from "../domain/priority";
 import { Id } from "../domain/slug";
 import { Actor } from "./actors";
 import { ApprovalSubject } from "./approval-subject";
+import { PacingChange } from "./pacing";
 import { SkillFile } from "./skills";
 
 /**
@@ -112,6 +113,8 @@ export const RequestEffect = z
     z.object({ kind: z.literal("cancel_task"), taskId: Id, agentId: Id, reason: z.string().min(1).max(2000) }),
     /** Part C5: a rule with the act `change_testing` held this change. The yes turns testing of the function on or off. */
     z.object({ kind: z.literal("change_testing"), businessFunctionId: Id, tests: z.boolean(), agentId: Id, reason: z.string().min(1).max(2000) }),
+    /** A rule with the act `change_pacing` held this change. `agentId` is the agent that asked. The yes writes `change` over the function's stored values. */
+    z.object({ kind: z.literal("change_pacing"), businessFunctionId: Id, change: PacingChange, agentId: Id, reason: z.string().min(1).max(2000) }),
     /**
      * Part C5: a rule with the act `choose_repository` held this pick. The yes reads GitHub again, because the App and
      * the default branch can change while the request waits.

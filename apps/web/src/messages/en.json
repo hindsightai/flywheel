@@ -2700,6 +2700,10 @@
         "done": "{agent} turned testing on or off, or asked you to approve the change",
         "tried": "{agent} tried to turn testing on or off"
       },
+      "changePacing": {
+        "done": "{agent} changed how often the team plans and reviews, or asked you to approve the change",
+        "tried": "{agent} tried to change how often the team plans and reviews"
+      },
       "chooseRepository": {
         "done": "{agent} picked the repository, or asked you to approve the pick",
         "tried": "{agent} tried to pick the repository"

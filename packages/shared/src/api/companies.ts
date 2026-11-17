@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { Id, Slug, TaskKey } from "../domain/slug";
+import { OrganizationPacing, OrganizationPacingChange } from "./pacing";
 
 const DispositionLevel = z.number().int().min(1).max(5);
 
@@ -58,6 +59,8 @@ export const Company = z
     description: Description,
     mission: Mission,
     settings: CompanySettings,
+    /** The settings in effect for a rule with no function: the organization's stored values over the defaults. */
+    pacing: OrganizationPacing,
     /** P3: why the company is paused — the operator's hand, or a budget that ran out. Null when it is not paused. */
     pauseReason: z.enum(["manual", "budget", "supervisor"]).nullable(),
     taskKey: TaskKey,
@@ -90,6 +93,8 @@ export const CompanyPatch = z
     description: Description.optional(),
     mission: Mission.optional(),
     settings: CompanySettings.optional(),
+    /** The settings for a rule with no function. Each one is written over the stored values. */
+    pacing: OrganizationPacingChange.optional(),
   })
   .strict()
   .refine((patch) => Object.keys(patch).length > 0, "Provide at least one field")

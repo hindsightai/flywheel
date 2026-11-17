@@ -12,7 +12,7 @@ import type {
   CommitmentUpsert,
   DeliverableTypeCreate,
 } from "@hindsight-os/shared";
-import { pacingOf } from "@hindsight-os/shared";
+import { mergePacing, PacingChange, pacingOf } from "@hindsight-os/shared";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -23,7 +23,7 @@ import type { RequestActor } from "../auth/current-actor";
 import { writeGuardrailsOfNewFunctionWithin } from "./guardrail-rules";
 import { milestonesOf } from "./milestones";
 import type { RuleService } from "./rules";
-import { requireLeadWhenAgent } from "./team-lead";
+import { requireLeadWhenAgent, requireOnTeam } from "./team-lead";
 
 export interface BusinessFunctionServiceDeps {
   db: Database;
@@ -145,6 +145,7 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
       leadAgentId: row.leadAgentId,
       milestones: milestones.get(row.id) ?? [],
       pacing: pacingOf(row.pacing, organization?.pacing),
+      resultReaderAgentId: row.resultReaderAgentId,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     }));
@@ -263,7 +264,15 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
       if (patch.traits !== undefined) Object.assign(changes, patch.traits);
       // The person's switch settles testing. A lead's choice from the plan must not override it at acceptance.
       if (patch.traits?.hasArms !== undefined) changes.testsAsked = null;
+      // The person's change goes over the stored values with no request. No rule holds the person.
+      if (patch.pacing !== undefined) changes.pacing = mergePacing(PacingChange, current.pacing, patch.pacing);
+      if (patch.resultReaderAgentId !== undefined) changes.resultReaderAgentId = patch.resultReaderAgentId;
       await repo.updateFunction(tx, companyId, id, changes);
+      // After the write, so a new team in the same patch is the team the reader must work on.
+      if (patch.resultReaderAgentId) {
+        const readerId = patch.resultReaderAgentId;
+        await requireOnTeam(tx, companyId, id, readerId, () => new ValidationError("Give the job of reading results to an agent of the function's team.", { field: "resultReaderAgentId", agentId: readerId }));
+      }
       if (patch.commitment !== undefined) {
         if (patch.commitment === null) await repo.deleteCommitment(tx, companyId, id);
         else await setCommitment(tx, companyId, id, patch.commitment);

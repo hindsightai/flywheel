@@ -1,7 +1,7 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
 import { HindsightError } from "@hindsight-os/hindsight-client";
 import type { OrganizationBanks } from "../slots/banks";
-import { BudgetPolicyUpsert, CompanyCreate, deriveTaskKey, MANAGER_MONTHLY_BUDGET_CENTS, ORGANIZATION_MISSION_DOCUMENT, ORGANIZATION_MISSION_TEMPLATE, type Company, type CompanyMemory, type CompanyPatch, type DocumentCreate, type TenancySlot, type User } from "@hindsight-os/shared";
+import { BudgetPolicyUpsert, CompanyCreate, mergePacing, OrganizationPacingChange, deriveTaskKey, MANAGER_MONTHLY_BUDGET_CENTS, ORGANIZATION_MISSION_DOCUMENT, ORGANIZATION_MISSION_TEMPLATE, type Company, type CompanyMemory, type CompanyPatch, type DocumentCreate, type TenancySlot, type User } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
@@ -157,6 +157,8 @@ export function createCompanyService(deps: CompanyServiceDeps) {
       const dispositionChanged = changes.settings !== undefined && JSON.stringify(changes.settings.disposition) !== JSON.stringify(current.settings.disposition);
       if (dispositionChanged && changes.settings) await teamBanks.syncDisposition(current, changes.settings.disposition);
       const row = await db.transaction(async (tx) => {
+        // The change goes over the stored values. The schema refuses a setting that belongs only to a function.
+        if (patch.pacing !== undefined) changes.pacing = mergePacing(OrganizationPacingChange, (await repo.findCompanyById(tx, id))?.pacing, patch.pacing);
         const written = mission !== undefined && (await deps.documents.reviseOrganizationMissionWithin(tx, id, mission, MISSION_CHANGED_IN_SETTINGS, actor));
         const updated = Object.keys(changes).length > 0 ? await repo.updateCompany(tx, id, changes) : await repo.findCompanyById(tx, id);
         if (!updated) throw new NotFoundError("Company not found", { companyId: id });

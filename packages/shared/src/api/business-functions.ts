@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { Id, Slug } from "../domain/slug";
-import { PacingSettings } from "./pacing";
+import { PacingChange, PacingSettings } from "./pacing";
 
 export const BUSINESS_FUNCTION_STATUSES = ["setting_up", "running", "paused"] as const;
 export const BusinessFunctionStatus = z.enum(BUSINESS_FUNCTION_STATUSES);
@@ -284,6 +284,8 @@ export const BusinessFunction = z
     milestones: z.array(FunctionMilestone),
     /** The pacing settings in effect: the function's values over the organization's over the defaults. */
     pacing: PacingSettings,
+    /** The agent that reads the results of the function's work. Null means the lead reads them. */
+    resultReaderAgentId: Id.nullable(),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
   })
@@ -325,6 +327,10 @@ export const BusinessFunctionPatch = z
     traits: FunctionTraits.optional(),
     /** The promise, replaced. Null takes it away. */
     commitment: CommitmentUpsert.nullable().optional(),
+    /** Some of the pacing settings. Each one is written over the stored values. The others stay. */
+    pacing: PacingChange.optional(),
+    /** The agent of the function's team that reads results. Null gives the job back to the lead. */
+    resultReaderAgentId: Id.nullable().optional(),
   })
   .strict()
   .refine((patch) => Object.keys(patch).length > 0, "Provide at least one field")

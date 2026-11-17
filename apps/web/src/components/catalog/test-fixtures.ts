@@ -108,6 +108,7 @@ export const runningFunction = (overrides: Partial<BusinessFunction> = {}): Busi
     leadAgentId: null,
     milestones: [],
     pacing: { ...PACING_DEFAULTS },
+    resultReaderAgentId: null,
     createdAt: at,
     updatedAt: at,
     ...overrides,

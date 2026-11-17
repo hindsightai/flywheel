@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { AgentRetireByAgent, FunctionCreateByAgent, HeldActResult, RepositoryChoose, SolutionInstallByAgent, TaskCancelByAgent, TeamCreateByAgent, TestingChange } from "@hindsight-os/shared";
+import { AgentRetireByAgent, FunctionCreateByAgent, HeldActResult, PacingChangeByAgent, RepositoryChoose, SolutionInstallByAgent, TaskCancelByAgent, TeamCreateByAgent, TestingChange } from "@hindsight-os/shared";
 import { requireAgentPrincipal, requireRun, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { HeldActService } from "../services/held-acts";
@@ -45,6 +45,21 @@ const r = {
       400: errorResponse("No reason"),
       401: errorResponse("No agent key or no run"),
       403: errorResponse("Not the lead of the function"),
+      404: errorResponse("Business function not found"),
+    },
+  }),
+  pacing: createRoute({
+    method: "patch",
+    path: "/api/v1/agents/me/pacing",
+    tags: ["Agent (plan)"],
+    summary: "change_pacing: an agent of the team changes some pacing settings of its function. A rule with the act change_pacing holds the change for a person",
+    request: body(PacingChangeByAgent),
+    responses: {
+      200: json("The pacing changed, or it had those values already", HeldActResult),
+      202: json("A rule holds the change. The request waits for a person", HeldActResult),
+      400: errorResponse("No reason, a key that is not a setting, or a value out of range"),
+      401: errorResponse("No agent key or no run"),
+      403: errorResponse("The function is not the work of the agent's team"),
       404: errorResponse("Business function not found"),
     },
   }),
@@ -140,6 +155,11 @@ export function heldActRoutes(deps: HeldActRouteDeps) {
   app.openapi(r.testing, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));
     const result = await deps.heldActs.changeTesting({ companyId: p.companyId, agentId: p.agentId, runId: p.runId }, c.req.valid("json"));
+    return result.held ? c.json(result, 202) : c.json(result, 200);
+  });
+  app.openapi(r.pacing, async (c) => {
+    const p = requireRun(await requireAgentPrincipal(deps.principal, c));
+    const result = await deps.heldActs.changePacing({ companyId: p.companyId, agentId: p.agentId, runId: p.runId }, c.req.valid("json"));
     return result.held ? c.json(result, 202) : c.json(result, 200);
   });
   app.openapi(r.repository, async (c) => {

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { Id, Slug } from "../domain/slug";
+import { PacingChange } from "./pacing";
 import { RepositoryDeliver } from "./repositories";
 import { SolutionInstantiate } from "./solutions";
 import { TaskInteraction } from "./interactions";
@@ -21,6 +22,13 @@ export type TaskCancelByAgent = z.infer<typeof TaskCancelByAgent>;
 /** Part C5: change_testing. The lead turns testing of its function on or off. */
 export const TestingChange = z.object({ businessFunctionId: Id, tests: z.boolean(), reason: Reason }).strict().meta({ id: "TestingChange" });
 export type TestingChange = z.infer<typeof TestingChange>;
+
+/**
+ * change_pacing. An agent of the team changes some of the pacing settings of its function. The keys and their
+ * ranges are those of `PacingChange`. The rules decide whether a person approves first.
+ */
+export const PacingChangeByAgent = PacingChange.extend({ businessFunctionId: Id, reason: Reason }).strict().meta({ id: "PacingChangeByAgent" });
+export type PacingChangeByAgent = z.infer<typeof PacingChangeByAgent>;
 
 /**
  * Part C5: choose_repository. The lead picks the repository of its function among those a GitHub App of the

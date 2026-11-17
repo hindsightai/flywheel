@@ -476,7 +476,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         throw new ConflictError("GitHub did not answer, so the server cannot say which page you approve. Try again in a minute.", { code: "preview_changed", interactionId: id });
       }
     }
-    if (held?.kind === "run_tool_call" || held?.kind === "hire_agent" || held?.kind === "merge_pull_request" || held?.kind === "close_pull_request" || held?.kind === "cancel_task" || held?.kind === "change_testing" || held?.kind === "choose_repository" || held?.kind === "retire_agent" || held?.kind === "create_function") {
+    if (held?.kind === "run_tool_call" || held?.kind === "hire_agent" || held?.kind === "merge_pull_request" || held?.kind === "close_pull_request" || held?.kind === "cancel_task" || held?.kind === "change_testing" || held?.kind === "change_pacing" || held?.kind === "choose_repository" || held?.kind === "retire_agent" || held?.kind === "create_function") {
       if (next === "revision_requested") throw new ConflictError("This request can only be approved or refused. Write a comment on the task to ask for something else.", { code: "no_change_here" });
     }
     if (held?.kind === "run_tool_call") {

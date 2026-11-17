@@ -56,6 +56,8 @@ function actOf(payload: ApprovePayload): string {
       return "the cancel";
     case "change_testing":
       return "the change of testing";
+    case "change_pacing":
+      return "the change of the pacing";
     case "choose_repository":
       return "the pick of the repository";
     case "retire_agent":

@@ -1,6 +1,7 @@
-import { documentRevisions, newId } from "@hindsight-os/db";
+import { eq } from "drizzle-orm";
+import { companies, documentRevisions, newId } from "@hindsight-os/db";
 import { HindsightError } from "@hindsight-os/hindsight-client";
-import { BANK_RETAIN_MISSION, MANAGER_MONTHLY_BUDGET_CENTS } from "@hindsight-os/shared";
+import { BANK_RETAIN_MISSION, MANAGER_MONTHLY_BUDGET_CENTS, PACING_DEFAULTS } from "@hindsight-os/shared";
 import { createTeam, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -294,6 +295,18 @@ describe("PATCH /api/v1/companies/{id}", () => {
     expect(res.status).toBe(200);
     expect((await res.json()).name).toBe("Acme Studios");
     expect(ctx.hindsight.calls.filter((c) => c.operation === "ensureBank")).toHaveLength(1);
+  });
+
+  it("sets the organization's pacing for rules with no function, and refuses a setting that belongs to a function", async () => {
+    const { body: created } = await create();
+    expect(created.pacing).toEqual({ cleanApprovalsBeforeOffer: PACING_DEFAULTS.cleanApprovalsBeforeOffer });
+    const res = await ctx.request("PATCH", `/api/v1/companies/${created.id}`, { pacing: { cleanApprovalsBeforeOffer: 8 } });
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect((await res.json()).pacing).toEqual({ cleanApprovalsBeforeOffer: 8 });
+    expect((await ctx.db.select().from(companies).where(eq(companies.id, created.id)))[0]!.pacing).toEqual({ cleanApprovalsBeforeOffer: 8 });
+    expect((await ctx.request("PATCH", `/api/v1/companies/${created.id}`, { pacing: { planAheadDays: 21 } })).status).toBe(400);
+    expect((await ctx.request("PATCH", `/api/v1/companies/${created.id}`, { pacing: { cleanApprovalsBeforeOffer: 0 } })).status).toBe(400);
+    expect((await ctx.db.select().from(companies).where(eq(companies.id, created.id)))[0]!.pacing).toEqual({ cleanApprovalsBeforeOffer: 8 });
   });
 
   it("rejects an empty patch, an immutable field, and an unknown company", async () => {

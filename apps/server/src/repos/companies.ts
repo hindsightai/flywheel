@@ -1,6 +1,6 @@
 import { asc, eq, sql } from "drizzle-orm";
 import { companies, type Executor } from "@hindsight-os/db";
-import { CompanySettings, type Company } from "@hindsight-os/shared";
+import { CompanySettings, organizationPacingOf, type Company, type OrganizationPacingChange } from "@hindsight-os/shared";
 
 export type CompanyRow = typeof companies.$inferSelect;
 export type NewCompanyRow = typeof companies.$inferInsert;
@@ -11,6 +11,8 @@ export interface CompanyChanges {
   description?: string;
   mission?: string;
   settings?: CompanySettings;
+  /** The stored overrides of the organization's pacing settings, checked before the write. */
+  pacing?: OrganizationPacingChange;
 }
 
 /**
@@ -28,6 +30,7 @@ export function toCompany(row: CompanyRow): Company {
     description: row.description,
     mission: row.mission,
     settings: settingsOf(row),
+    pacing: organizationPacingOf(row.pacing),
     taskKey: row.taskKey,
     nextTaskNumber: row.nextTaskNumber,
     pauseReason: row.pauseReason,

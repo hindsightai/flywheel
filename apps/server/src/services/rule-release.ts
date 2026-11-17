@@ -104,6 +104,7 @@ export const HOLD_NOW_CHECKS: { [K in RequestEffect["kind"]]: HoldCheck<K> } = {
     },
   },
   change_testing: { acts: ["change_testing"], check: async (tx, companyId, row, effect, _heldCalls, read) => ruleNow(await actHold(tx, companyId, effect.businessFunctionId, "change_testing", placeIn(row, read), read.ignoreRuleIds)) },
+  change_pacing: { acts: ["change_pacing"], check: async (tx, companyId, row, effect, _heldCalls, read) => ruleNow(await actHold(tx, companyId, effect.businessFunctionId, "change_pacing", placeIn(row, read), read.ignoreRuleIds)) },
   choose_repository: { acts: ["choose_repository"], check: async (tx, companyId, row, effect, _heldCalls, read) => ruleNow(await actHold(tx, companyId, effect.businessFunctionId, "choose_repository", placeIn(row, read), read.ignoreRuleIds)) },
   retire_agent: {
     acts: ["retire_agent"],

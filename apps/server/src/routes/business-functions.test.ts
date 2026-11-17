@@ -1,6 +1,6 @@
-import { ORGANIZATION_GUARDRAILS, STANDARD_GUARDRAILS, type CommitmentSlotRecord } from "@hindsight-os/shared";
+import { ORGANIZATION_GUARDRAILS, PACING_DEFAULTS, STANDARD_GUARDRAILS, type CommitmentSlotRecord } from "@hindsight-os/shared";
 import { eq } from "drizzle-orm";
-import { deliverableTypes, pipelineStages, pipelineTransitions, pipelines, teams } from "@hindsight-os/db";
+import { agents, businessFunctions, deliverableTypes, pipelineStages, pipelineTransitions, pipelines, taskInteractions, teams } from "@hindsight-os/db";
 import { aWorkProduct, asAgent, createBusinessFunction, createCompany, createTeam, hireAgent, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -151,6 +151,33 @@ describe("GET and PATCH .../business-functions", () => {
     expect((await ctx.request("PATCH", url, {})).status).toBe(400);
     expect((await ctx.request("PATCH", url, { slug: "new-slug" })).status).toBe(400);
     expect((await ctx.request("PATCH", `${base()}/${UNKNOWN_ID}`, { status: "paused" })).status).toBe(404);
+  });
+
+  it("sets the pacing at once with no request, keeps other stored values, and refuses a value out of range", async () => {
+    const made = await createBusinessFunction(ctx, companyId, theChannel());
+    const url = `${base()}/${made.id}`;
+    const first = await ctx.request("PATCH", url, { pacing: { planAheadDays: 21 } });
+    expect(first.status, await first.clone().text()).toBe(200);
+    expect((await first.json()).pacing).toMatchObject({ planAheadDays: 21, reviewEveryDays: PACING_DEFAULTS.reviewEveryDays });
+    expect((await (await ctx.request("PATCH", url, { pacing: { reviewEveryDays: 14 } })).json()).pacing).toMatchObject({ planAheadDays: 21, reviewEveryDays: 14 });
+    expect((await ctx.request("PATCH", url, { pacing: { planAheadDays: 0 } })).status).toBe(400);
+    expect((await ctx.request("PATCH", url, { pacing: { notASetting: 3 } })).status).toBe(400);
+    expect((await ctx.db.select().from(businessFunctions).where(eq(businessFunctions.id, made.id)))[0]!.pacing).toEqual({ planAheadDays: 21, reviewEveryDays: 14 });
+    expect(await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.companyId, companyId))).toEqual([]);
+  });
+
+  it("sets the result reader to an agent of the team, and refuses an agent of another team", async () => {
+    const made = await createBusinessFunction(ctx, companyId, theChannel());
+    const url = `${base()}/${made.id}`;
+    const reader = await hireAgent(ctx, companyId, { name: "Reader", title: "Reader" });
+    const outsider = await hireAgent(ctx, companyId, { name: "Scout", title: "Scout" });
+    await ctx.db.update(agents).set({ teamId }).where(eq(agents.id, reader.id));
+    await createTeam(ctx, companyId, { name: "Other", slug: "other-team", agentIds: [outsider.id] });
+    const set = await ctx.request("PATCH", url, { resultReaderAgentId: reader.id });
+    expect(set.status, await set.clone().text()).toBe(200);
+    expect((await set.json()).resultReaderAgentId).toBe(reader.id);
+    expect((await ctx.request("PATCH", url, { resultReaderAgentId: outsider.id })).status).toBe(400);
+    expect((await (await ctx.request("PATCH", url, { resultReaderAgentId: null })).json()).resultReaderAgentId).toBeNull();
   });
 
   /** steady-state.html#bf: the day's four slots in the function's own timezone, and the record since the first one. */

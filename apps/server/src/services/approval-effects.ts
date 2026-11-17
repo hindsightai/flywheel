@@ -155,6 +155,7 @@ export function createApprovalEffects(deps: ApprovalEffectsDeps) {
             break;
           case "cancel_task":
           case "change_testing":
+          case "change_pacing":
           case "choose_repository":
           case "retire_agent":
           case "create_function":

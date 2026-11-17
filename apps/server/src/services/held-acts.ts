@@ -2,6 +2,9 @@ import { and, asc, eq, notInArray } from "drizzle-orm";
 import { businessFunctions, routines, tasks, teams, type Database, type Executor } from "@hindsight-os/db";
 import {
   BusinessFunctionCreate,
+  mergePacing,
+  PacingChange,
+  pacingOf,
   SolutionInstantiate,
   SYSTEM_ACTOR,
   type ActKind,
@@ -10,6 +13,7 @@ import {
   type ApprovePayload,
   type FunctionCreateByAgent,
   type HeldActResult,
+  type PacingChangeByAgent,
   type RepositoryChoose,
   type RequestEffect,
   type SolutionInstallByAgent,
@@ -22,7 +26,7 @@ import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
 import { findAgent, type AgentRow } from "../repos/agents";
 import { findFunction, functionSlugsTaken } from "../repos/business-functions";
 import { findTeam, findTeamBySlug } from "../repos/teams";
-import { lockCompany } from "../repos/companies";
+import { findCompanyById, lockCompany } from "../repos/companies";
 import type { Logger } from "../log";
 import { functionOfAgent, functionOfTask, leadOfFunction } from "../repos/function-of-task";
 import { findInteraction, findOpenApproveForEffect, personOwesOnTask, toTaskInteraction, type InteractionRow } from "../repos/interactions";
@@ -38,10 +42,10 @@ import type { CodeDeliveryService, ReachedRepository } from "./code-delivery";
 import type { InteractionService } from "./interactions";
 import { holdsHire, NEW_ACT, newActForEveryTry, placeOfRequest, RULE_SAYS, sampledHold, strictestOf, type SampledRule, type SamplePlace } from "./rule-holds";
 import type { TaskService } from "./tasks";
-import { requireLeadWhenAgent } from "./team-lead";
+import { requireLeadWhenAgent, requireOnTeam } from "./team-lead";
 
 /** Part C5: the acts this service holds. Each one is an effect of an `approve` request. */
-type HeldActEffect = Extract<RequestEffect, { kind: "cancel_task" | "change_testing" | "choose_repository" | "retire_agent" | "create_function" }>;
+type HeldActEffect = Extract<RequestEffect, { kind: "cancel_task" | "change_testing" | "change_pacing" | "choose_repository" | "retire_agent" | "create_function" }>;
 
 /** Part C5b: what a creation makes. It is the `create` field of a `create_function` effect. */
 type Creation = Extract<RequestEffect, { kind: "create_function" }>["create"];
@@ -113,6 +117,26 @@ export async function cancelHold(db: Executor, companyId: string, task: Pick<Tas
  */
 async function setTestingWithin(tx: Executor, companyId: string, businessFunctionId: string, tests: boolean): Promise<void> {
   await tx.update(businessFunctions).set({ hasArms: tests, testsAsked: null, updatedAt: new Date() }).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, businessFunctionId)));
+}
+
+const NOT_YOUR_TEAM = "This function is not the work of your team.";
+const PACING_CHANGED = "The pacing is changed. No rule holds the change.";
+const PACING_SAME = "The pacing has these values already. Nothing changed.";
+/** The change in words, such as "planAheadDays to 21, reviewEveryDays to 14". */
+const pacingWords = (change: PacingChange) =>
+  Object.entries(change)
+    .map(([key, value]) => `${key} to ${value}`)
+    .join(", ");
+
+/**
+ * What the person's settings write. The change goes over the function's stored values. `mergePacing` checks the result,
+ * so a value out of range is never written.
+ */
+export async function setPacingWithin(tx: Executor, companyId: string, businessFunctionId: string, change: PacingChange): Promise<boolean> {
+  const fn = await findFunction(tx, companyId, businessFunctionId);
+  if (!fn) return false;
+  await tx.update(businessFunctions).set({ pacing: mergePacing(PacingChange, fn.pacing, change), updatedAt: new Date() }).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, businessFunctionId)));
+  return true;
 }
 
 const ONLY_THE_LEAD_RETIRES = "Only the lead of the agent's function retires it. Ask the lead.";
@@ -479,6 +503,41 @@ export function createHeldActService(deps: HeldActServiceDeps) {
     },
 
     /**
+     * change_pacing. An agent of the function's team changes some of its pacing settings. Any agent of the team may ask.
+     * An active `change_pacing` rule holds the change for a person. A second ask while one waits adds its keys to it.
+     */
+    async changePacing(agent: ActingAgent, input: PacingChangeByAgent): Promise<HeldActResult> {
+      const { companyId, agentId } = agent;
+      const { businessFunctionId, reason: rawReason, ...change } = input;
+      const reason = rawReason.trim();
+      const fn = await findFunction(db, companyId, businessFunctionId);
+      if (!fn) throw new NotFoundError("Business function not found", { businessFunctionId });
+      await requireOnTeam(db, companyId, fn.id, agentId, () => new ForbiddenError(NOT_YOUR_TEAM, { businessFunctionId: fn.id, agentId }));
+      const organization = await findCompanyById(db, companyId);
+      const outcome = await db.transaction(async (tx) => {
+        const open = await findOpenApproveForEffect(tx, companyId, "change_pacing", "businessFunctionId", fn.id);
+        const now = pacingOf(fn.pacing, organization?.pacing) as Record<string, number>;
+        if (!open && Object.entries(change).every(([key, value]) => now[key] === value)) return { kind: "same" as const };
+        const rule = await actHold(tx, companyId, fn.id, "change_pacing", placeOf(open));
+        if (!rule) {
+          await setPacingWithin(tx, companyId, fn.id, change);
+          return { kind: "done" as const };
+        }
+        const waiting = open ? (open.payload as { effect?: { change?: unknown } }).effect?.change : undefined;
+        const asked = PacingChange.parse({ ...(PacingChange.safeParse(waiting).data ?? {}), ...change });
+        const made = await openWithin(tx, companyId, agentId, { title: `Change the pacing: ${fn.name}`, detail: `An agent of the team asks to set ${pacingWords(asked)} for ${fn.name}. The reason: ${reason}`, businessFunctionId: fn.id, effect: { kind: "change_pacing", businessFunctionId: fn.id, change: asked, agentId, reason }, rule }, open);
+        return { kind: "held" as const, made, rule };
+      });
+      if (outcome.kind === "same") return { held: false, request: null, message: PACING_SAME };
+      if (outcome.kind === "done") {
+        log.info("an agent changed the pacing", { companyId, businessFunctionId: fn.id, agentId, change, reason });
+        return { held: false, request: null, message: PACING_CHANGED };
+      }
+      log.info("a rule held a change of the pacing", { companyId, businessFunctionId: fn.id, agentId, ruleId: outcome.rule.id, requestId: outcome.made.id });
+      return { held: true, request: outcome.made, message: heldSentence("The change of the pacing", outcome.rule) };
+    },
+
+    /**
      * choose_repository. The lead picks the repository of its function through the person's path. GitHub is read
      * first, so a repository the App cannot reach is refused before any rule asks. An active `choose_repository` rule
      * holds the pick for a person. The person's path refuses a second repository, because open pull requests stay with
@@ -579,6 +638,9 @@ export function createHeldActService(deps: HeldActServiceDeps) {
         case "change_testing":
           if (!(await findFunction(tx, companyId, effect.businessFunctionId))) throw new Error("That business function no longer exists, so testing did not change.");
           await setTestingWithin(tx, companyId, effect.businessFunctionId, effect.tests);
+          return null;
+        case "change_pacing":
+          if (!(await setPacingWithin(tx, companyId, effect.businessFunctionId, effect.change))) throw new Error("That business function no longer exists, so the pacing did not change.");
           return null;
         case "retire_agent": {
           // The yes can come long after the ask, so the agent may lead something or hold work again.

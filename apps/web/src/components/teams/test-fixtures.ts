@@ -99,6 +99,7 @@ export const businessFunction = (overrides: Partial<BusinessFunction> = {}): Bus
   leadAgentId: null,
   milestones: [],
   pacing: { ...PACING_DEFAULTS },
+  resultReaderAgentId: null,
   createdAt: at,
   updatedAt: at,
   ...overrides,

@@ -68,3 +68,32 @@ export function pacingOf(fn: unknown, organization: unknown = {}): PacingSetting
   }
   return out as PacingSettings;
 }
+
+/** The settings of the organization. They apply to a rule with no function. A function's own value wins over it. */
+export const OrganizationPacing = PacingSettings.pick({ cleanApprovalsBeforeOffer: true }).meta({ id: "OrganizationPacing" });
+export type OrganizationPacing = z.infer<typeof OrganizationPacing>;
+
+/** A change to the organization's settings. A key that applies only to a function is refused. */
+export const OrganizationPacingChange = OrganizationPacing.partial().strict().meta({ id: "OrganizationPacingChange" });
+export type OrganizationPacingChange = z.infer<typeof OrganizationPacingChange>;
+
+/** The organization's settings in effect: its stored values over the defaults. */
+export function organizationPacingOf(organization: unknown): OrganizationPacing {
+  return { cleanApprovalsBeforeOffer: pacingOf({}, organization).cleanApprovalsBeforeOffer };
+}
+
+/**
+ * The stored overrides after a change, checked by `schema` before the caller writes them. A stored value that fails
+ * its schema is dropped, and so is a stored key that `schema` does not take. So a value out of range is never written.
+ */
+export function mergePacing<S extends z.ZodObject>(schema: S, stored: unknown, change: Partial<Record<string, number>>): z.infer<S> {
+  const kept: Record<string, number> = {};
+  if (stored && typeof stored === "object") {
+    for (const key of Object.keys(schema.shape)) {
+      const field = (PacingSettings.shape as Record<string, z.ZodType<number>>)[key];
+      const parsed = field?.safeParse((stored as Record<string, unknown>)[key]);
+      if (parsed?.success) kept[key] = parsed.data;
+    }
+  }
+  return schema.parse({ ...kept, ...change });
+}

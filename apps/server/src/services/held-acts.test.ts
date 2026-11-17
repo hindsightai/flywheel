@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { actSamples, agents, businessFunctions, newId, routines, rules, taskInteractions, tasks, teams } from "@hindsight-os/db";
-import { defaultTeamName, ORGANIZATION_GUARDRAILS, STANDARD_GUARDRAILS, WATCH_COMPETITORS, type ActKind } from "@hindsight-os/shared";
+import { defaultTeamName, ORGANIZATION_GUARDRAILS, PACING_DEFAULTS, pacingOf, STANDARD_GUARDRAILS, WATCH_COMPETITORS, type ActKind } from "@hindsight-os/shared";
 import { rowLocked } from "../test/locks";
 import { ONLY_THE_TEAM_LEAD_ADDS } from "./held-acts";
 import { asAgent, boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTask, createTeam, hireAgent, startRun } from "../test/fixtures";
@@ -229,6 +229,71 @@ describe("change_testing", () => {
     const res = await change(writer, true);
     expect(res.status).toBe(403);
     expect(await fnRow()).toMatchObject({ hasArms: false });
+  });
+});
+
+describe("change_pacing", () => {
+  const change = async (agent: { id: string; apiKey: { token: string } }, body: Record<string, unknown>, reason = "The team plans three weeks ahead to fit the review.") =>
+    ctx.request("PATCH", "/api/v1/agents/me/pacing", { businessFunctionId: functionId, ...body, reason }, await on(agent));
+  const pacingRow = async () => (await ctx.db.select().from(businessFunctions).where(eq(businessFunctions.id, functionId)))[0]!.pacing;
+  const planAhead = async () => pacingOf(await pacingRow()).planAheadDays;
+
+  it("under the guardrail the change waits for a person, and a yes sets the value", async () => {
+    const rule = await guardrail("change_pacing");
+    const res = await change(lead, { planAheadDays: 21 });
+    expect(res.status, await res.clone().text()).toBe(202);
+    expect((await res.json()) as { message: string }).toMatchObject({ held: true, message: expect.stringContaining(`The rule says: ${rule.text}`) });
+    expect(await planAhead()).toBe(PACING_DEFAULTS.planAheadDays);
+    const [request] = await requestsFor("change_pacing");
+    expect(request).toMatchObject({ status: "pending", payload: { ruleId: rule.id, effect: { kind: "change_pacing", businessFunctionId: functionId, change: { planAheadDays: 21 }, agentId: lead.id } } });
+    expect((await ctx.request("POST", `${base()}/interactions/${request!.id}/accept`, {})).status).toBe(200);
+    expect(await planAhead()).toBe(21);
+  });
+
+  it("a second ask while one waits writes both changes into the one request", async () => {
+    await guardrail("change_pacing");
+    expect((await change(lead, { planAheadDays: 21 })).status).toBe(202);
+    expect((await change(lead, { reviewEveryDays: 14 })).status).toBe(202);
+    const held = await requestsFor("change_pacing");
+    expect(held).toHaveLength(1);
+    expect(held[0]!.payload).toMatchObject({ effect: { change: { planAheadDays: 21, reviewEveryDays: 14 } } });
+  });
+
+  it("with the guardrail dropped the change happens at once, and other stored values stay", async () => {
+    await ctx.db.update(businessFunctions).set({ pacing: { maxActiveGoals: 2 } }).where(eq(businessFunctions.id, functionId));
+    const rule = await guardrail("change_pacing");
+    await ctx.services.rules.drop(companyId, rule.id, person());
+    const res = await change(lead, { planAheadDays: 21 });
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await res.json()).toMatchObject({ held: false, request: null });
+    expect(await pacingRow()).toEqual({ maxActiveGoals: 2, planAheadDays: 21 });
+  });
+
+  it("a removed guardrail releases the change it held", async () => {
+    const rule = await guardrail("change_pacing");
+    expect((await change(lead, { planAheadDays: 21 })).status).toBe(202);
+    await ctx.services.rules.drop(companyId, rule.id, person());
+    expect(await planAhead()).toBe(21);
+  });
+
+  it("an agent of the team that is not the lead gets the same answer as the lead", async () => {
+    await guardrail("change_pacing");
+    expect((await change(writer, { planAheadDays: 21 })).status).toBe(202);
+    expect(await requestsFor("change_pacing")).toHaveLength(1);
+    const rule = (await ctx.db.select().from(rules).where(eq(rules.companyId, companyId))).find((r) => r.act === "change_pacing")!;
+    await ctx.services.rules.drop(companyId, rule.id, person());
+    const res = await change(writer, { reviewEveryDays: 14 });
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(pacingOf(await pacingRow())).toMatchObject({ planAheadDays: 21, reviewEveryDays: 14 });
+  });
+
+  it("refuses an agent of another team, and a value out of range", async () => {
+    const outsider = (await hireAgent(ctx, companyId, { name: "Scout", title: "Scout", harness: { kind: "fake", config: {} } })) as { id: string; apiKey: { token: string } };
+    await createTeam(ctx, companyId, { name: "Other", slug: "other-team", agentIds: [outsider.id] });
+    expect((await change(outsider, { planAheadDays: 21 })).status).toBe(403);
+    expect((await change(lead, { planAheadDays: 0 })).status).toBe(400);
+    expect((await change(lead, { notASetting: 3 })).status).toBe(400);
+    expect(await pacingRow()).toEqual({});
   });
 });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PACING_DEFAULTS, PacingChange, PacingSettings, pacingOf } from "./pacing";
+import { mergePacing, OrganizationPacingChange, organizationPacingOf, PACING_DEFAULTS, PacingChange, PacingSettings, pacingOf } from "./pacing";
 
 describe("pacingOf", () => {
   it("a stored value wins over the default, and an unknown key is dropped", () => {
@@ -26,5 +26,23 @@ describe("PacingChange", () => {
   it("takes one setting and refuses an unknown key", () => {
     expect(PacingChange.safeParse({ planAheadDays: 7 }).success).toBe(true);
     expect(PacingChange.safeParse({ nonsense: 7 }).success).toBe(false);
+  });
+});
+
+describe("mergePacing", () => {
+  it("lays the change over the stored values, and drops a stored value out of range or a key the schema does not take", () => {
+    expect(mergePacing(PacingChange, { maxActiveGoals: 2, farBehindShare: 7, nonsense: 1 }, { planAheadDays: 21 })).toEqual({ maxActiveGoals: 2, planAheadDays: 21 });
+    expect(mergePacing(OrganizationPacingChange, { cleanApprovalsBeforeOffer: 3, planAheadDays: 21 }, { cleanApprovalsBeforeOffer: 8 })).toEqual({ cleanApprovalsBeforeOffer: 8 });
+  });
+  it("refuses a change out of range", () => {
+    expect(() => mergePacing(PacingChange, {}, { planAheadDays: 0 })).toThrow();
+  });
+});
+
+describe("the organization's settings", () => {
+  it("hold only the count of clean approvals, with its default", () => {
+    expect(organizationPacingOf({})).toEqual({ cleanApprovalsBeforeOffer: PACING_DEFAULTS.cleanApprovalsBeforeOffer });
+    expect(organizationPacingOf({ cleanApprovalsBeforeOffer: 8, planAheadDays: 21 })).toEqual({ cleanApprovalsBeforeOffer: 8 });
+    expect(OrganizationPacingChange.safeParse({ planAheadDays: 21 }).success).toBe(false);
   });
 });

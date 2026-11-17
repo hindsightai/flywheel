@@ -8,11 +8,19 @@ describe("the acts the server holds", () => {
     expect(new Set(SERVER_HELD_ACTS).size).toBe(SERVER_HELD_ACTS.length);
     for (const act of ["outside_tool_write", "message_many", "spend", "account_change", "accept_terms"] as const) expect(SERVER_HELD_ACTS).not.toContain(act);
   });
+
+  it("holds a change of the pacing", () => {
+    expect(SERVER_HELD_ACTS).toContain("change_pacing");
+  });
 });
 
 describe("standard guardrails", () => {
-  it("has fourteen entries", () => {
-    expect(STANDARD_GUARDRAILS).toHaveLength(14);
+  it("has fifteen entries", () => {
+    expect(STANDARD_GUARDRAILS).toHaveLength(15);
+  });
+
+  it("holds a change of the pacing", () => {
+    expect(STANDARD_GUARDRAILS.find((g) => g.act === "change_pacing")).toMatchObject({ key: "change-pacing", text: "Ask me before the lead changes how often the team plans and reviews." });
   });
 
   it("holds no new team or function for each function. The organization guardrail holds it once", () => {
