@@ -32,12 +32,34 @@ const render = (slug: string, extra: Parameters<typeof teamRoutes>[0] = {}) => {
 
 describe("BusinessFunctionPage", () => {
   it("leads with the platform, the name and who approves its work", async () => {
-    render("example-channel");
+    render("example-channel", { rules: [rule()] });
     expect(await screen.findByRole("heading", { name: "Example channel" })).toBeInTheDocument();
     expect(await screen.findAllByText("YouTube")).not.toHaveLength(0);
     // The guide of 2026-11-02: the status above the name, and who approves beside it.
     expect(screen.getByText("Function running")).toBeInTheDocument();
     expect(screen.getByText("Local Operator approves all work")).toBeInTheDocument();
+  });
+
+  /** A rule change can remove the hold. The page then says that no rule holds the work, and names no approver of it. */
+  it("says that no rule holds the work when no rule holds a deliverable", async () => {
+    render("example-channel", { rules: [rule({ act: "spend", text: "Ask me before you spend money." })] });
+    expect(await screen.findByText("No rule holds the work")).toBeInTheDocument();
+    expect(screen.queryByText("Local Operator approves all work")).not.toBeInTheDocument();
+    await waitFor(async () => expect(await screen.findByTestId("who-approves")).toHaveTextContent("No rule holds a deliverable of this function. The team sends each one out."));
+    expect(await screen.findByText("A deliverable appears here when it goes out.")).toBeInTheDocument();
+  });
+
+  it("names the sample when a rule holds one deliverable in some", async () => {
+    render("example-channel", { rules: [rule({ setting: { sampleOneIn: 5 } })] });
+    expect(await screen.findByText("Local Operator approves 1 in 5")).toBeInTheDocument();
+    await waitFor(async () => expect(await screen.findByTestId("who-approves")).toHaveTextContent("Local Operator approves 1 deliverable in 5 that this function produces."));
+    expect(await screen.findByText("A deliverable appears here when it goes out.")).toBeInTheDocument();
+  });
+
+  it("says that a deliverable waits for the approver while a rule holds every one", async () => {
+    render("example-channel", { rules: [rule()] });
+    await waitFor(async () => expect(await screen.findByTestId("who-approves")).toHaveTextContent("Local Operator approves every deliverable this function produces."));
+    expect(await screen.findByText("A deliverable appears here after you approve it.")).toBeInTheDocument();
   });
 
   /** The guide of 2026-11-02: one strip names each agent of the team, with its title and whether it runs. */

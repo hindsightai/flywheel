@@ -171,7 +171,7 @@ describe("The plan on the business function page", () => {
   it("names the accepted revision when the lead revised the plan after it", async () => {
     renderPage(planRoutes({ plan: { acceptedRevisionNumber: 2 } }).routes);
     const state = await screen.findByTestId("plan-state");
-    expect(state).toHaveTextContent("Changed 1 time since you accepted it on Oct 23, 2026.");
+    expect(state).toHaveTextContent("Changed 1 time since it was accepted on Oct 23, 2026.");
     // The team works to a plan the person has not read, so the line is a warning with the way to the changes.
     expect(state).toHaveAttribute("data-state", "changed");
     expect(within(state).getByRole("link", { name: "See what changed" })).toHaveAttribute("href", "/c/acme/f/example-channel/plan?changes=accepted");
@@ -203,7 +203,7 @@ describe("PlanPage", () => {
     try {
       renderPlan({ plan: { acceptedRevisionNumber: 2 } });
       const since = await screen.findByTestId("plan-since-accepted");
-      expect(within(since).getByRole("heading", { name: "What changed since you accepted revision 2" })).toBeInTheDocument();
+      expect(within(since).getByRole("heading", { name: "What changed since revision 2 was accepted" })).toBeInTheDocument();
       const diff = await within(since).findByTestId("plan-since-diff");
       expect(within(diff).getByText("3.").tagName).toBe("INS");
       expect(within(diff).getByText("2.").tagName).toBe("DEL");
@@ -308,6 +308,8 @@ describe("PlanPage", () => {
     mockFetch(withTeam([{ path: api("/me"), body: me() }]));
     renderWithProviders(<PlanPage functionSlug="example-channel" />, { company: company() });
     expect(await screen.findByText("The team lead is writing the plan.")).toBeInTheDocument();
+    // A rule decides whether the person accepts the plan, and the person can remove that rule.
+    expect(screen.getByText("The plan comes to you for approval only while a rule holds it.")).toBeInTheDocument();
     expect(screen.queryByTestId("plan-history")).toBeNull();
   });
 });

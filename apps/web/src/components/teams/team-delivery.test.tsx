@@ -61,6 +61,8 @@ describe("TeamDelivery", () => {
       { method: "PUT", path: `${deliveriesPath}/repository/repository`, body: { delivery: { deliveryKey: "repository", kind: "code", repository: repositoryRow, protected: true }, engineerAgentId: null, protected: true, changed: true } },
     ]);
     await userEvent.click(await screen.findByRole("combobox", { name: "Repository" }));
+    // A rule decides whether a person approves the page and the merge. The person can remove it.
+    expect(screen.getByText(/The rules decide whether a person approves the finished page and the merge\./)).toBeInTheDocument();
     await userEvent.click(await screen.findByRole("option", { name: "acme/site (Private)" }));
     await userEvent.click(screen.getByRole("button", { name: "Deliver to this repository" }));
     await waitFor(() => expect(calls.find((call) => call.method === "PUT")?.body).toEqual({ endpointId, owner: "acme", name: "site" }));

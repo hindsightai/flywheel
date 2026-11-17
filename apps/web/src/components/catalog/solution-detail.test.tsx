@@ -120,7 +120,7 @@ describe("SolutionDetail", () => {
 
   it("says under the button that nobody is hired until the plan is accepted", async () => {
     render();
-    expect(await screen.findByText("Nobody is hired until you accept the plan.")).toBeInTheDocument();
+    expect(await screen.findByText("The rules decide whether you accept the plan before anyone is hired.")).toBeInTheDocument();
   });
 
   it("does not count a question that does not block, or a recommended tool, as setup", async () => {

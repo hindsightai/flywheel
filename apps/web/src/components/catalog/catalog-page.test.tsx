@@ -70,6 +70,7 @@ describe("CatalogPage", () => {
     render();
     expect(await screen.findByRole("heading", { level: 1, name: "Pick the work a team of agents will run." })).toBeInTheDocument();
     expect(await screen.findByRole("heading", { level: 2, name: "Every entry" })).toBeInTheDocument();
+    expect(screen.getByText(/The rules decide whether you approve the plan before anyone is hired\./)).toBeInTheDocument();
   });
 
   /** The featured entries come first, and only on the whole catalog. */

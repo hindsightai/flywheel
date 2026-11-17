@@ -2,7 +2,7 @@
 
 import { Check, Send, ShieldCheck, Workflow } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { Agent, BusinessFunction, Task, WorkProductListItem } from "@hindsight-os/shared";
+import type { Agent, BusinessFunction, Rule, Task, WorkProductListItem } from "@hindsight-os/shared";
 import { Badge, cn, SectionLabel } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
@@ -112,6 +112,9 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
     .reduce((total, group) => total + group.questions.length + group.rules.length, 0);
   const sentBack = items.filter((item: Task) => team?.changingTaskIds.has(item.id)).length;
   const ruleItems = rules.data?.items ?? [];
+  // The approver lines say what the rules hold now. A rule change can remove the hold, or hold one deliverable in some.
+  // Undefined while the rules load, so no line says something the rules may not hold.
+  const sendOutHold = rules.data ? deliverableHoldOf(ruleItems) : undefined;
   const status = fn.status === "paused" ? t("statusPaused") : fn.status === "setting_up" ? t("statusSettingUp") : t("statusRunning");
   const agentHref = (agent: Agent) => (team ? teamHref(company.slug, team.team.slug, `agents/${agent.id}`) : `/c/${company.slug}/agents/${agent.id}`);
 
@@ -156,7 +159,7 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
           </div>
           <div>
             <div className="text-[11px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">{t("agentCount", { count: teamAgents.length })}</div>
-            <div className="text-[12.5px] font-medium text-foreground">{t("approvesAll", { approver })}</div>
+            <div className="text-[12.5px] font-medium text-foreground">{sendOutHold === undefined ? null : sendOutHold === null ? t("noRuleHoldsWork") : sendOutHold.sampleOneIn === null ? t("approvesAll", { approver }) : t("approvesSample", { approver, count: sendOutHold.sampleOneIn })}</div>
           </div>
         </div>
       </header>
@@ -248,7 +251,9 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
                 <div className="truncate text-[16px] font-medium text-foreground">{approver}</div>
               </div>
             </div>
-            <p data-testid="who-approves" className="text-[12px] text-muted-foreground">{t("approverLine", { approver })}</p>
+            <p data-testid="who-approves" className="text-[12px] text-muted-foreground">
+              {sendOutHold === undefined ? null : sendOutHold === null ? t("noApproverLine") : sendOutHold.sampleOneIn === null ? t("approverLine", { approver }) : t("approverSampleLine", { approver, count: sendOutHold.sampleOneIn })}
+            </p>
             <dl className="grid grid-cols-3 divide-x divide-border border-t border-border pt-4 text-center">
               <Stat testId="stat-approved" label={t("statApproved")} value={published.length} />
               <Stat testId="stat-sent-back" label={t("statSentBack")} value={sentBack} />
@@ -309,7 +314,7 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
             {t("publishedWork")}
           </SectionLabel>
           {published.length === 0 ? (
-            <EmptyState icon={Send} title={t("nothingPublished")} description={t("nothingPublishedDetail")} />
+            <EmptyState icon={Send} title={t("nothingPublished")} description={sendOutHold && sendOutHold.sampleOneIn === null ? t("nothingPublishedDetail") : t("nothingPublishedWhenOut")} />
           ) : /* Hundreds, all alike, are one row each. */
           listsAsRows(fn) ? (
             <WorkTable
@@ -347,6 +352,18 @@ const initialsOf = (name: string): string =>
     .slice(0, 2)
     .map((word) => word.charAt(0).toUpperCase())
     .join("");
+
+/**
+ * What the active rules hold of this function's deliverables: every one, one in N, or nothing (null). Of two rules,
+ * the one that holds more decides, as on the server.
+ */
+export function deliverableHoldOf(rules: readonly Rule[]): { sampleOneIn: number | null } | null {
+  const holds = rules.filter((rule) => rule.status === "active" && rule.retiredAt === null && rule.effect === "hold" && rule.act === "send_out_deliverable");
+  if (holds.length === 0) return null;
+  const samples = holds.map((rule) => rule.setting?.sampleOneIn ?? null);
+  if (samples.includes(null)) return { sampleOneIn: null };
+  return { sampleOneIn: Math.min(...(samples as number[])) };
+}
 
 /** One figure of the approver card: the number over its name. */
 function Stat({ testId, label, value }: { testId: string; label: string; value: number }) {
