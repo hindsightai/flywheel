@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Rule } from "@hindsight-os/shared";
 import { agent, api, company, ids, me, toolCatalogEntry, toolConnection } from "@/test/fixtures";
@@ -251,12 +251,12 @@ describe("TeamRules", () => {
     const calls = renderRules([fromPerson]);
     await screen.findByText("Never name a competing memory product in a post.");
     fireEvent.click(screen.getByRole("button", { name: "Add rule" }));
-    fireEvent.change(screen.getByLabelText("The rule"), { target: { value: "Never post on a Sunday." } });
     await userEvent.click(screen.getByRole("radio", { name: "Ask me first" }));
     fireEvent.change(screen.getByLabelText("The act it holds"), { target: { value: "send_out_deliverable" } });
+    fireEvent.change(screen.getByLabelText("The rule"), { target: { value: "Ask me before a video goes out on a Sunday." } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(await rowOf("Never post on a Sunday.")).toHaveTextContent("Hindsight OS stops it until you approve");
-    expect(calls.find((call) => call.method === "POST" && call.url === rulesUrl)?.body).toEqual({ text: "Never post on a Sunday.", businessFunctionId: functionIds.shorts, effect: "hold", act: "send_out_deliverable" });
+    expect(await rowOf("Ask me before a video goes out on a Sunday.")).toHaveTextContent("Hindsight OS stops it until you approve");
+    expect(calls.find((call) => call.method === "POST" && call.url === rulesUrl)?.body).toEqual({ text: "Ask me before a video goes out on a Sunday.", businessFunctionId: functionIds.shorts, effect: "hold", act: "send_out_deliverable" });
     expect(screen.queryByTestId("add-rule")).toBeNull();
   });
 
@@ -268,45 +268,113 @@ describe("TeamRules", () => {
     };
     const saveButton = () => screen.getByRole("button", { name: "Save" });
 
-    it("asks what the rule does, with no choice made, and Save stays off until the person makes one", async () => {
-      await openAdd();
-      const group = screen.getByRole("radiogroup", { name: "What the rule does" });
-      expect(within(group).getAllByRole("radio").map((radio) => radio.getAttribute("aria-label") ?? radio.textContent)).toHaveLength(3);
-      for (const name of ["Ask me first", "Let the team do it without asking", "The agents follow it"]) {
-        expect(within(group).getByRole("radio", { name })).toHaveAttribute("aria-checked", "false");
-      }
-      fireEvent.change(screen.getByLabelText("The rule"), { target: { value: "Write in plain words." } });
-      expect(saveButton()).toBeDisabled();
-      await userEvent.click(screen.getByRole("radio", { name: "The agents follow it" }));
-      expect(saveButton()).toBeEnabled();
-    });
-
-    it("shows the act for Ask me first, and no act and no tool for The agents follow it", async () => {
-      await openAdd();
-      await userEvent.click(screen.getByRole("radio", { name: "Ask me first" }));
-      expect(screen.getByLabelText("The act it holds")).toBeInTheDocument();
-      expect(screen.queryByLabelText("The connection")).toBeNull();
-      await userEvent.click(screen.getByRole("radio", { name: "The agents follow it" }));
-      expect(screen.queryByLabelText("The act it holds")).toBeNull();
-      expect(screen.queryByLabelText("The connection")).toBeNull();
-      expect(screen.queryByLabelText("The tool")).toBeNull();
-    });
-
-    it("allows one tool of a connection, and Save sends the tool", async () => {
-      const calls = await openAdd();
-      fireEvent.change(screen.getByLabelText("The rule"), { target: { value: "The Editor may merge the pull request of an approved article." } });
-      await userEvent.click(screen.getByRole("radio", { name: "Let the team do it without asking" }));
-      expect(screen.queryByLabelText("The act it holds")).toBeNull();
+    const sentence = () => screen.getByRole("textbox", { name: "The rule" }) as HTMLTextAreaElement;
+    const pickTool = async (toolName: string) => {
+      await userEvent.click(screen.getByRole("radio", { name: "Let the team do it" }));
       const connection = await screen.findByLabelText("The connection");
       await within(connection).findByRole("option", { name: "GitHub (team)" });
       fireEvent.change(connection, { target: { value: github.id } });
       const tool = screen.getByLabelText("The tool");
       await within(tool).findByRole("option", { name: "Merge a pull request" });
+      fireEvent.change(tool, { target: { value: toolName } });
+      return tool;
+    };
+
+    it("asks first what the rule does, as three cards with no choice made, and shows no other field yet", async () => {
+      await openAdd();
+      const group = screen.getByRole("radiogroup", { name: "What the rule does" });
+      expect(within(group).getAllByRole("radio")).toHaveLength(3);
+      const lines = {
+        "Ask me first": "The team stops and asks you before it does this.",
+        "Let the team do it": "A tool runs without asking you.",
+        Guidance: "The agents read it and follow it. Nothing stops them.",
+      };
+      for (const [name, line] of Object.entries(lines)) {
+        const radio = within(group).getByRole("radio", { name });
+        expect(radio).toHaveAttribute("aria-checked", "false");
+        expect(radio).toHaveAccessibleDescription(line);
+      }
+      // The person makes the choice first. The sentence and the fields come after it.
+      expect(screen.queryByRole("textbox", { name: "The rule" })).toBeNull();
+      expect(screen.queryByText("Write the rule.")).toBeNull();
+      await userEvent.click(screen.getByRole("radio", { name: "Guidance" }));
+      expect(group.compareDocumentPosition(sentence()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it("selects a card with the keyboard", async () => {
+      await openAdd();
+      act(() => screen.getByRole("radio", { name: "Let the team do it" }).focus());
+      await userEvent.keyboard(" ");
+      expect(screen.getByRole("radio", { name: "Let the team do it" })).toHaveAttribute("aria-checked", "true");
+    });
+
+    it("shows the act for Ask me first, the connection for Let the team do it, and no field for Guidance", async () => {
+      await openAdd();
+      await userEvent.click(screen.getByRole("radio", { name: "Ask me first" }));
+      expect(screen.getByLabelText("The act it holds")).toBeInTheDocument();
+      expect(screen.queryByLabelText("The connection")).toBeNull();
+      await userEvent.click(screen.getByRole("radio", { name: "Let the team do it" }));
+      expect(screen.queryByLabelText("The act it holds")).toBeNull();
+      expect(await screen.findByLabelText("The connection")).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("radio", { name: "Guidance" }));
+      expect(screen.queryByLabelText("The act it holds")).toBeNull();
+      expect(screen.queryByLabelText("The connection")).toBeNull();
+      expect(screen.queryByLabelText("The tool")).toBeNull();
+      expect(screen.queryByRole("combobox")).toBeNull();
+    });
+
+    it("writes the sentence from the act, and writes it again while the person has not typed in it", async () => {
+      await openAdd();
+      await userEvent.click(screen.getByRole("radio", { name: "Ask me first" }));
+      expect(sentence()).toHaveValue("");
+      fireEvent.change(screen.getByLabelText("The act it holds"), { target: { value: "send_out_deliverable" } });
+      expect(sentence()).toHaveValue("Ask me before a deliverable that goes out.");
+      expect(screen.getByText("Hindsight OS wrote this from your choice. You can change it.")).toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText("The act it holds"), { target: { value: "merge_pull_request" } });
+      expect(sentence()).toHaveValue("Ask me before a merge of a pull request.");
+      // Guidance is the sentence alone, so it starts empty.
+      await userEvent.click(screen.getByRole("radio", { name: "Guidance" }));
+      expect(sentence()).toHaveValue("");
+    });
+
+    it("writes the sentence from the tool and the connection", async () => {
+      await openAdd();
+      const tool = await pickTool("merge_pr");
+      expect(sentence()).toHaveValue("The team may use Merge a pull request on GitHub (team) without asking.");
+      fireEvent.change(tool, { target: { value: "*" } });
+      expect(sentence()).toHaveValue("The team may use every tool of GitHub (team) without asking.");
+    });
+
+    it("never writes over a sentence the person typed, even an empty one", async () => {
+      await openAdd();
+      await userEvent.click(screen.getByRole("radio", { name: "Ask me first" }));
+      fireEvent.change(screen.getByLabelText("The act it holds"), { target: { value: "send_out_deliverable" } });
+      fireEvent.change(sentence(), { target: { value: "Ask me before a video goes out." } });
+      fireEvent.change(screen.getByLabelText("The act it holds"), { target: { value: "merge_pull_request" } });
+      expect(sentence()).toHaveValue("Ask me before a video goes out.");
+      expect(screen.queryByText(/wrote this from your choice/)).toBeNull();
+      fireEvent.change(sentence(), { target: { value: "" } });
+      fireEvent.change(screen.getByLabelText("The act it holds"), { target: { value: "send_out_deliverable" } });
+      expect(sentence()).toHaveValue("");
+    });
+
+    it("never writes over the sentence of a rule in the change form", async () => {
+      renderRules([fromEntry], [businessFunction()], toolRoutes);
+      const row = await rowOf("Hold every video for my approval before it goes out.");
+      fireEvent.click(within(row).getByRole("button", { name: /^Change the rule/ }));
+      fireEvent.change(within(row).getByLabelText("The act it holds"), { target: { value: "merge_pull_request" } });
+      expect(within(row).getByRole("textbox", { name: "The rule" })).toHaveValue("Hold every video for my approval before it goes out.");
+      // The change form also puts what the rule does first.
+      expect(within(row).getByRole("radiogroup", { name: "What the rule does" }).compareDocumentPosition(within(row).getByRole("textbox", { name: "The rule" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it("allows one tool of a connection, and Save sends the tool", async () => {
+      const calls = await openAdd();
+      const tool = await pickTool("merge_pr");
       const names = within(tool).getAllByRole("option").map((option) => option.textContent);
       expect(names.at(-1)).toBe("Every tool of this connection");
       expect(names).toContain("Delete a branch");
-      expect(saveButton()).toBeDisabled();
-      fireEvent.change(tool, { target: { value: "merge_pr" } });
+      fireEvent.change(sentence(), { target: { value: "The Editor may merge the pull request of an approved article." } });
       fireEvent.click(saveButton());
       await waitFor(() =>
         expect(calls.find((call) => call.method === "POST" && call.url === rulesUrl)?.body).toEqual({
@@ -321,25 +389,26 @@ describe("TeamRules", () => {
 
     it("says how wide a rule for every tool of a connection is", async () => {
       const calls = await openAdd();
-      fireEvent.change(screen.getByLabelText("The rule"), { target: { value: "The team may use GitHub." } });
-      await userEvent.click(screen.getByRole("radio", { name: "Let the team do it without asking" }));
-      const connection = await screen.findByLabelText("The connection");
-      await within(connection).findByRole("option", { name: "GitHub (team)" });
-      fireEvent.change(connection, { target: { value: github.id } });
-      const tool = screen.getByLabelText("The tool");
-      await within(tool).findByRole("option", { name: "Merge a pull request" });
-      fireEvent.change(tool, { target: { value: "*" } });
+      await pickTool("*");
       expect(screen.getByText("This lets every tool of GitHub (team) run without asking, including tools that delete.")).toBeInTheDocument();
       fireEvent.click(saveButton());
-      await waitFor(() => expect((calls.find((call) => call.method === "POST" && call.url === rulesUrl)?.body as { tool: unknown }).tool).toEqual({ applicationKey: "github", connectionId: github.id, toolName: null }));
+      await waitFor(() =>
+        expect(calls.find((call) => call.method === "POST" && call.url === rulesUrl)?.body).toEqual({
+          text: "The team may use every tool of GitHub (team) without asking.",
+          businessFunctionId: functionIds.shorts,
+          effect: "allow",
+          act: null,
+          tool: { applicationKey: "github", connectionId: github.id, toolName: null },
+        }),
+      );
     });
 
     it("says to choose allow when the sentence gives permission and Ask me first is chosen", async () => {
       await openAdd();
-      fireEvent.change(screen.getByLabelText("The rule"), { target: { value: "The team may run code in Composio that is read-only." } });
       await userEvent.click(screen.getByRole("radio", { name: "Ask me first" }));
-      expect(screen.getByText('This sentence gives permission. Choose "Let the team do it without asking".')).toBeInTheDocument();
-      await userEvent.click(screen.getByRole("radio", { name: "The agents follow it" }));
+      fireEvent.change(sentence(), { target: { value: "The team may run code in Composio that is read-only." } });
+      expect(screen.getByText('This sentence gives permission. Choose "Let the team do it".')).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("radio", { name: "Guidance" }));
       expect(screen.queryByText(/This sentence gives permission/)).toBeNull();
     });
 
@@ -348,7 +417,7 @@ describe("TeamRules", () => {
       const calls = renderRules([permissionAsHold], [businessFunction()], toolRoutes);
       const row = await rowOf("The team may merge its own pull requests.");
       fireEvent.click(within(row).getByRole("button", { name: "Change it to allow" }));
-      expect(within(row).getByRole("radio", { name: "Let the team do it without asking" })).toHaveAttribute("aria-checked", "true");
+      expect(within(row).getByRole("radio", { name: "Let the team do it" })).toHaveAttribute("aria-checked", "true");
       const connection = await within(row).findByLabelText("The connection");
       await within(connection).findByRole("option", { name: "GitHub (team)" });
       fireEvent.change(connection, { target: { value: github.id } });
@@ -375,7 +444,7 @@ describe("TeamRules", () => {
       fireEvent.click(within(row).getByRole("button", { name: /^Change the rule/ }));
       expect(within(row).getByRole("radio", { name: "Ask me first" })).toHaveAttribute("aria-checked", "true");
       expect(within(row).getByLabelText("The act it holds")).toHaveValue("send_out_deliverable");
-      await userEvent.click(within(row).getByRole("radio", { name: "The agents follow it" }));
+      await userEvent.click(within(row).getByRole("radio", { name: "Guidance" }));
       fireEvent.click(within(row).getByRole("button", { name: "Save" }));
       await waitFor(() => expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ text: "Hold every video for my approval before it goes out.", reason: null, effect: "hold", act: null, setting: null, tool: null }));
     });
@@ -383,7 +452,7 @@ describe("TeamRules", () => {
 
   describe("a Composio connection", () => {
     const pickComposio = async () => {
-      await userEvent.click(screen.getByRole("radio", { name: "Let the team do it without asking" }));
+      await userEvent.click(screen.getByRole("radio", { name: "Let the team do it" }));
       const connection = await screen.findByLabelText("The connection");
       await within(connection).findByRole("option", { name: "Composio (writer)" });
       fireEvent.change(connection, { target: { value: composio.id } });
@@ -406,18 +475,20 @@ describe("TeamRules", () => {
     it("takes a tool slug, names it, and refuses a meta-tool slug", async () => {
       const calls = renderRules([fromPerson], [businessFunction()], toolRoutes);
       fireEvent.click(await screen.findByRole("button", { name: "Add rule" }));
-      fireEvent.change(screen.getByLabelText("The rule", { selector: "textarea" }), { target: { value: "The team may delete spam in Gmail." } });
       const tool = await pickComposio();
       fireEvent.change(tool, { target: { value: "+slug" } });
       expect(screen.getByText("This connection reaches Gmail and Google Search Console.", { exact: false })).toBeInTheDocument();
       const slug = screen.getByLabelText("The tool slug");
       fireEvent.change(slug, { target: { value: "COMPOSIO_MULTI_EXECUTE_TOOL" } });
-      expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
-      // The field's hint says how to write a slug, and the reason Save is off does not say it again.
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect(calls.some((call) => call.method === "POST" && call.url === rulesUrl)).toBe(false);
+      // The field's hint says how to write a slug, and the reason Save did not save does not say it again.
       expect(screen.getAllByText(/Write the slug of one tool, with its toolkit first\./u)).toHaveLength(1);
       expect(screen.getByText("Write the slug of the tool.")).toBeInTheDocument();
       fireEvent.change(slug, { target: { value: "gmail_delete_message" } });
       expect(screen.getByText("Hindsight OS reads this as Gmail: delete message.")).toBeInTheDocument();
+      expect(screen.getByRole("textbox", { name: "The rule" })).toHaveValue("The team may use Gmail: delete message on Composio (writer) without asking.");
+      fireEvent.change(screen.getByRole("textbox", { name: "The rule" }), { target: { value: "The team may delete spam in Gmail." } });
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
       await waitFor(() => expect((calls.find((call) => call.method === "POST" && call.url === rulesUrl)?.body as { tool: unknown }).tool).toEqual({ applicationKey: "composio", connectionId: composio.id, toolName: "GMAIL_DELETE_MESSAGE" }));
     });
@@ -437,31 +508,30 @@ describe("TeamRules", () => {
   });
 
   describe("what the agents check and what Hindsight OS stops", () => {
-    it("offers only the acts Hindsight OS stops under Ask me first, and the other acts under The agents follow it", async () => {
+    it("offers only the acts Hindsight OS stops under Ask me first, and saves Guidance with no act", async () => {
       const calls = renderRules([fromPerson], [businessFunction()], toolRoutes);
       fireEvent.click(await screen.findByRole("button", { name: "Add rule" }));
-      fireEvent.change(screen.getByLabelText("The rule", { selector: "textarea" }), { target: { value: "Ask me before a paid plan." } });
       await userEvent.click(screen.getByRole("radio", { name: "Ask me first" }));
       const held = within(screen.getByLabelText("The act it holds")).getAllByRole("option").map((option) => option.textContent);
       expect(held).toContain("A merge of a pull request");
       expect(held).not.toContain("A payment or a paid plan");
-      await userEvent.click(screen.getByRole("radio", { name: "The agents follow it" }));
-      expect(screen.getByText("The agents check this. Hindsight OS does not stop it.")).toBeInTheDocument();
-      const about = screen.getByLabelText("What the rule is about");
-      expect(within(about).getAllByRole("option").map((option) => option.textContent)).not.toContain("A merge of a pull request");
-      fireEvent.change(about, { target: { value: "spend" } });
+      await userEvent.click(screen.getByRole("radio", { name: "Guidance" }));
+      fireEvent.change(screen.getByRole("textbox", { name: "The rule" }), { target: { value: "Ask me before a paid plan." } });
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
-      await waitFor(() => expect(calls.find((call) => call.method === "POST" && call.url === rulesUrl)?.body).toEqual({ text: "Ask me before a paid plan.", businessFunctionId: functionIds.shorts, effect: "hold", act: "spend" }));
+      await waitFor(() => expect(calls.find((call) => call.method === "POST" && call.url === rulesUrl)?.body).toEqual({ text: "Ask me before a paid plan.", businessFunctionId: functionIds.shorts, effect: "hold", act: null }));
     });
 
-    it("opens a rule on an act the agents check with The agents follow it chosen", async () => {
+    it("opens a rule on an act the agents check with Guidance chosen, and keeps its act", async () => {
       const spend = rule({ text: "Ask me before you spend money or start a paid plan.", act: "spend" });
-      renderRules([spend], [businessFunction()], toolRoutes);
+      const calls = renderRules([spend], [businessFunction()], toolRoutes);
       const row = await rowOf("Ask me before you spend money or start a paid plan.");
       expect(within(row).getByText("The agents check this")).toBeInTheDocument();
       fireEvent.click(within(row).getByRole("button", { name: /^Change the rule/ }));
-      expect(within(row).getByRole("radio", { name: "The agents follow it" })).toHaveAttribute("aria-checked", "true");
-      expect(within(row).getByLabelText("What the rule is about")).toHaveValue("spend");
+      expect(within(row).getByRole("radio", { name: "Guidance" })).toHaveAttribute("aria-checked", "true");
+      fireEvent.change(within(row).getByRole("textbox", { name: "The rule" }), { target: { value: "Ask me before you spend money." } });
+      fireEvent.click(within(row).getByRole("button", { name: "Save" }));
+      // The change sends the sentence alone, so the server keeps the act.
+      await waitFor(() => expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ text: "Ask me before you spend money.", reason: null }));
     });
 
     it("sends no setting when the act changes", async () => {
@@ -491,24 +561,36 @@ describe("TeamRules", () => {
   });
 
   describe("access", () => {
-    it("says why Save is off, and links the reason to the button", async () => {
-      renderRules([fromPerson], [businessFunction()], toolRoutes);
+    it("says why Save did not save only after the person tries, links the reason to the button, and moves focus to the field", async () => {
+      const calls = renderRules([fromPerson], [businessFunction()], toolRoutes);
       fireEvent.click(await screen.findByRole("button", { name: "Add rule" }));
-      fireEvent.change(screen.getByLabelText("The rule", { selector: "textarea" }), { target: { value: "Write in plain words." } });
       const save = screen.getByRole("button", { name: "Save" });
-      expect(save).toBeDisabled();
+      expect(save).toBeEnabled();
+      expect(save).not.toHaveAccessibleDescription();
+      expect(screen.queryByText("Choose what the rule does.")).toBeNull();
+      await userEvent.click(save);
       expect(save).toHaveAccessibleDescription("Choose what the rule does.");
+      expect(screen.getByRole("radio", { name: "Ask me first" })).toHaveFocus();
       await userEvent.click(screen.getByRole("radio", { name: "Ask me first" }));
       expect(save).toHaveAccessibleDescription("Choose the act.");
-      await userEvent.click(screen.getByRole("radio", { name: "Let the team do it without asking" }));
+      await userEvent.click(save);
+      expect(screen.getByLabelText("The act it holds")).toHaveFocus();
+      await userEvent.click(screen.getByRole("radio", { name: "Let the team do it" }));
       expect(save).toHaveAccessibleDescription("Choose the connection.");
+      await userEvent.click(screen.getByRole("radio", { name: "Guidance" }));
+      expect(save).toHaveAccessibleDescription("Write the rule.");
+      await userEvent.click(save);
+      expect(screen.getByRole("textbox", { name: "The rule" })).toHaveFocus();
+      fireEvent.change(screen.getByRole("textbox", { name: "The rule" }), { target: { value: "Write in plain words." } });
+      expect(save).not.toHaveAccessibleDescription();
+      expect(calls.some((call) => call.method === "POST" && call.url === rulesUrl)).toBe(false);
     });
 
     it("moves focus into the change form when it opens, and back to Change when it closes", async () => {
       renderRules([fromPerson], [businessFunction()], toolRoutes);
       const row = await rowOf("Never name a competing memory product in a post.");
       fireEvent.click(within(row).getByRole("button", { name: /^Change the rule/ }));
-      await waitFor(() => expect(within(row).getByRole("radio", { name: "The agents follow it" })).toHaveFocus());
+      await waitFor(() => expect(within(row).getByRole("radio", { name: "Guidance" })).toHaveFocus());
       fireEvent.click(within(row).getByRole("button", { name: "Cancel" }));
       await waitFor(() => expect(within(row).getByRole("button", { name: /^Change the rule/ })).toHaveFocus());
     });
@@ -548,7 +630,17 @@ describe("TeamRules", () => {
   it("adds a rule for every team only in the organization settings", async () => {
     renderRules([], [businessFunction(), sreFunction()]);
     fireEvent.click(await screen.findByRole("button", { name: "Add rule" }));
-    expect(within(screen.getByLabelText("Where it applies")).queryByRole("option", { name: "Every team" })).toBeNull();
+    const where = screen.getByRole("combobox", { name: "Business function" });
+    expect(within(where).getAllByRole("option").map((option) => option.textContent)).toEqual(["Example channel", "Keep the site up"]);
+  });
+
+  it("names the one business function as text, with no select", async () => {
+    renderRules([]);
+    fireEvent.click(await screen.findByRole("button", { name: "Add rule" }));
+    const form = screen.getByTestId("add-rule");
+    expect(within(form).queryByRole("combobox", { name: "Business function" })).toBeNull();
+    expect(within(form).getByText("Business function")).toBeInTheDocument();
+    expect(within(form).getByText("Example channel")).toBeInTheDocument();
   });
 
   it("adds a rule for every team in the organization settings, and lists its rules there", async () => {
@@ -558,8 +650,12 @@ describe("TeamRules", () => {
     // The server does not see a payment, so the agents check it.
     expect(within(await rowOf("Ask me before you spend money or start a paid plan.")).getByText("The agents check this")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Add rule" }));
+    const form = screen.getByTestId("add-rule");
+    // The organization adds for every team, so the form says so and offers no select.
+    expect(within(form).getByText("Every team")).toBeInTheDocument();
+    expect(within(form).queryByRole("combobox")).toBeNull();
+    await userEvent.click(screen.getByRole("radio", { name: "Guidance" }));
     fireEvent.change(screen.getByLabelText("The rule"), { target: { value: "Write in plain words." } });
-    await userEvent.click(screen.getByRole("radio", { name: "The agents follow it" }));
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(calls.find((call) => call.method === "POST" && call.url === rulesUrl)?.body).toEqual({ text: "Write in plain words.", businessFunctionId: null, effect: "hold", act: null }));
   });

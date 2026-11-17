@@ -4019,15 +4019,26 @@
     "why": "Reason for the change (optional)",
     "save": "Save",
     "cancel": "Cancel",
-    "appliesToLabel": "Where it applies",
+    "appliesToLabel": "Business function",
     "actLabel": "The act it holds",
     "chooseAct": "Choose the act",
     "effectLabel": "What the rule does",
     "effect": {
       "hold": "Ask me first",
-      "allow": "Let the team do it without asking",
-      "agents": "The agents follow it"
+      "allow": "Let the team do it",
+      "agents": "Guidance"
     },
+    "effectLine": {
+      "hold": "The team stops and asks you before it does this.",
+      "allow": "A tool runs without asking you.",
+      "agents": "The agents read it and follow it. Nothing stops them."
+    },
+    "written": {
+      "hold": "Ask me before {act}.",
+      "allow": "The team may use {tool} on {connection} without asking.",
+      "allowEvery": "The team may use every tool of {connection} without asking."
+    },
+    "writtenHint": "Hindsight OS wrote this from your choice. You can change it.",
     "connectionLabel": "The connection",
     "chooseConnection": "Choose the connection",
     "everyConnection": "Every connection",
@@ -4036,11 +4047,8 @@
     "chooseTool": "Choose the tool",
     "everyToolOf": "Every tool of this connection",
     "everyToolWarning": "This lets every tool of {connection} run without asking, including tools that delete.",
-    "permissionHint": "This sentence gives permission. Choose \"Let the team do it without asking\".",
+    "permissionHint": "This sentence gives permission. Choose \"Let the team do it\".",
     "everyToolEveryConnectionWarning": "This lets every tool of {application} on every connection run without asking, including tools that delete.",
-    "agentsLine": "The agents check this. Hindsight OS does not stop it.",
-    "aboutLabel": "What the rule is about",
-    "aboutNone": "No act in particular",
     "writeSlug": "Write the slug of a tool",
     "slugLabel": "The tool slug",
     "slugHint": "Write the slug of one tool, with its toolkit first. A Composio tool that runs other tools cannot be named.",

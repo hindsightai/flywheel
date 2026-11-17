@@ -116,10 +116,14 @@ test.describe.serial("allow rules: a person lets a team use a tool without askin
     await expect(block.getByText(HOLD_TEXT)).toBeVisible();
     await block.getByRole("button", { name: "Add rule" }).click();
     const form = page.getByTestId("add-rule");
-    await form.getByRole("textbox", { name: "The rule" }).fill("The team may run code in the sandbox.");
-    await form.getByRole("radio", { name: "Let the team do it without asking" }).click();
+    // The person chooses what the rule does first. The form writes the sentence from the tool and the connection.
+    await form.getByRole("radio", { name: "Let the team do it" }).click();
     await form.getByRole("combobox", { name: "The connection" }).selectOption({ label: "Sandbox" });
     await form.getByRole("combobox", { name: "The tool" }).selectOption("run_code");
+    const sentence = form.getByRole("textbox", { name: "The rule" });
+    await expect(sentence).toHaveValue(/^The team may use .+ on Sandbox without asking\.$/u);
+    await shot(page, "rules-allow-form");
+    await sentence.fill("The team may run code in the sandbox.");
     await form.getByRole("button", { name: "Save" }).click();
     await expect(form).toHaveCount(0);
 
