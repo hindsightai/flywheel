@@ -4,6 +4,7 @@ import {
   boolean,
   check,
   date,
+  doublePrecision,
   index,
   integer,
   jsonb,
@@ -249,6 +250,14 @@ export const actKind = hos.enum("act_kind", [
   "decide_hypothesis",
   "keep_page",
 ]);
+// ---- A team that owns an outcome: the north star, goals, hypotheses and team tests ----
+export const goalStatus = hos.enum("goal_status", ["proposed", "active", "declined", "met", "missed", "dropped"]);
+export const goalShape = hos.enum("goal_shape", ["linear", "compound"]);
+export const hypothesisStatus = hos.enum("hypothesis_status", ["proposed", "testing", "held", "failed", "dropped"]);
+export const hypothesisScope = hos.enum("hypothesis_scope", ["piece", "team"]);
+export const paceStatus = hos.enum("pace_status", ["no-data", "on-pace", "behind", "far-behind"]);
+export const northStarStatus = hos.enum("north_star_status", ["active", "ended"]);
+export const teamTestStatus = hos.enum("team_test_status", ["running", "due", "decided"]);
 /** Kept in step with RULE_EFFECTS in packages/shared/src/domain/guardrails.ts. The migrate test checks it. */
 export const ruleEffect = hos.enum("rule_effect", ["hold", "allow"]);
 /** Kept in step with RULE_SOURCES in packages/shared/src/api/rules.ts. The migrate test checks it. */
@@ -318,6 +327,8 @@ export const companies = hos.table(
     nextTaskNumber: integer("next_task_number").notNull().default(1),
     hindsightBankId: text("hindsight_bank_id"),
     pauseReason: pauseReason("pause_reason"),
+    /** The organization's overrides of the pacing settings. `pacingOf` merges them over the defaults in code. */
+    pacing: jsonb("pacing").$type<Record<string, unknown>>().notNull().default({}),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -551,6 +562,10 @@ export const tasks = hos.table(
     workProductStageId: uuid("work_product_stage_id").references((): AnyPgColumn => pipelineStages.id, { onDelete: "set null" }),
     /** The repository this task changes. Null for a task that changes no code. */
     repositoryId: uuid("repository_id").references((): AnyPgColumn => repositories.id, { onDelete: "set null" }),
+    /** When a scheduled task starts. Null for a task with no planned start. */
+    startsAt: tz("starts_at"),
+    /** The goal this work serves. Null for work under no goal. */
+    goalId: uuid("goal_id").references((): AnyPgColumn => goals.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -564,6 +579,8 @@ export const tasks = hos.table(
     index("tasks_company_project_idx").on(t.companyId, t.projectId),
     index("tasks_parent_idx").on(t.parentTaskId),
     index("tasks_company_blocked_idx").on(t.companyId, t.blockedReasonCode),
+    /** The start phase reads the scheduled tasks that are due. */
+    index("tasks_scheduled_starts_idx").on(t.status, t.startsAt).where(sql`${t.status} = 'scheduled'`),
     /**
      * One conversation per person per agent. Without this a double-click on "chat" makes two threads and the
      * person's history is split between them with no way to tell which is which.
@@ -4523,6 +4540,12 @@ export const businessFunctions = hos.table(
      * acceptance of the plan turns `has_arms` on from it. After that the person changes testing in the settings.
      */
     testsAsked: boolean("tests_asked"),
+    /** The function's overrides of the pacing settings. They win over the organization's. */
+    pacing: jsonb("pacing").$type<Record<string, unknown>>().notNull().default({}),
+    /** The agent that reads the results of the function's work. Null means the lead reads them. */
+    resultReaderAgentId: uuid("result_reader_agent_id").references((): AnyPgColumn => agents.id, { onDelete: "set null" }),
+    /** The last day the daily job ran for the function. Null until it runs once. */
+    outcomeDailyOn: date("outcome_daily_on", { mode: "string" }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -4588,6 +4611,8 @@ export const deliverableTypes = hos.table(
     reason: text("reason"),
     /** The stages one of this type moves through. Null for a type with no stages, such as one the install did not give a lifecycle. */
     pipelineId: uuid("pipeline_id").references((): AnyPgColumn => pipelines.id, { onDelete: "set null" }),
+    /** How many hours after one goes out its result can be read. Null for a type with no result to read. */
+    resultAfterHours: integer("result_after_hours"),
     createdByKind: actorKind("created_by_kind"),
     createdById: uuid("created_by_id"),
     createdAt: createdAt(),
@@ -4777,6 +4802,8 @@ export const measures = hos.table(
     timezone: text("timezone").notNull().default("UTC"),
     /** Part 6, Task 6.2: why the measure was declared after the install. Null for a measure the install wrote. */
     reason: text("reason"),
+    /** How many days a reading with no work product waits before it is settled. */
+    settleDays: integer("settle_days").notNull().default(0),
     createdByKind: actorKind("created_by_kind"),
     createdById: uuid("created_by_id"),
     createdAt: createdAt(),
@@ -4917,10 +4944,196 @@ export const experiments = hos.table(
     keptValue: text("kept_value"),
     reviewTaskId: uuid("review_task_id").references((): AnyPgColumn => tasks.id, { onDelete: "set null" }),
     createdByAgentId: uuid("created_by_agent_id").references(() => agents.id, { onDelete: "set null" }),
+    /** The hypothesis the test tests. Null for a test that names none. */
+    hypothesisId: uuid("hypothesis_id").references((): AnyPgColumn => hypotheses.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [index("experiments_function_idx").on(t.businessFunctionId), index("experiments_review_idx").on(t.status, t.reviewOn)],
+);
+
+/**
+ * The north star: the one outcome a function works toward. A function has at most one active north star. A change
+ * ends the old row and writes a new one, so the history stays.
+ */
+export const northStars = hos.table(
+  "north_stars",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    businessFunctionId: uuid("business_function_id").notNull().references(() => businessFunctions.id, { onDelete: "cascade" }),
+    statement: text("statement").notNull(),
+    /** The key of the function's measure. A key, so the row survives a measure that is declared again. */
+    measureKey: text("measure_key").notNull(),
+    /** The value at which the north star is reached. Null for a north star with no end. */
+    doneValue: doublePrecision("done_value"),
+    status: northStarStatus("status").notNull().default("active"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("north_stars_function_active_uq").on(t.businessFunctionId).where(sql`${t.status} = 'active'`)],
+);
+
+/** The values of a north star on one day. The daily job writes one row each day. */
+export const northStarDays = hos.table(
+  "north_star_days",
+  {
+    northStarId: uuid("north_star_id").notNull().references(() => northStars.id, { onDelete: "cascade" }),
+    day: date("day", { mode: "string" }).notNull(),
+    /** Null when the measure has no settled reading on the day. */
+    current: doublePrecision("current"),
+    trend: doublePrecision("trend"),
+    projectedDoneOn: date("projected_done_on", { mode: "string" }),
+  },
+  (t) => [primaryKey({ columns: [t.northStarId, t.day] })],
+);
+
+/**
+ * A hypothesis: what the team believes moves a measure, and why. A goal or a test tests one. The slug is the key of
+ * the memory tag `hypothesis:<slug>`, so it is unique in the team.
+ */
+export const hypotheses = hos.table(
+  "hypotheses",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    teamId: uuid("team_id").notNull().references(() => teams.id, { onDelete: "cascade" }),
+    businessFunctionId: uuid("business_function_id").notNull().references(() => businessFunctions.id, { onDelete: "cascade" }),
+    slug: text("slug").notNull(),
+    title: text("title").notNull(),
+    statement: text("statement").notNull(),
+    measureKey: text("measure_key").notNull(),
+    /** The direction and the size of the effect, and the day by which it should show. */
+    expected: jsonb("expected").$type<Record<string, unknown>>().notNull(),
+    scope: hypothesisScope("scope").notNull(),
+    status: hypothesisStatus("status").notNull().default("proposed"),
+    /** Links to goals, tests, readings, look-backs, findings and changes. */
+    evidence: jsonb("evidence").$type<Record<string, unknown>[]>().notNull().default([]),
+    /** Set when the status becomes held, failed or dropped. */
+    decision: text("decision"),
+    decidedOn: date("decided_on", { mode: "string" }),
+    createdByKind: actorKind("created_by_kind"),
+    createdById: uuid("created_by_id"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("hypotheses_team_slug_uq").on(t.teamId, t.slug),
+    index("hypotheses_function_idx").on(t.businessFunctionId),
+    actorPair("hypotheses_created_by_pair", t.createdByKind, t.createdById),
+  ],
+);
+
+/** A goal: a short target that moves the north star. Each goal tests one hypothesis. */
+export const goals = hos.table(
+  "goals",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    businessFunctionId: uuid("business_function_id").notNull().references(() => businessFunctions.id, { onDelete: "cascade" }),
+    hypothesisId: uuid("hypothesis_id").notNull().references(() => hypotheses.id, { onDelete: "cascade" }),
+    measureKey: text("measure_key").notNull(),
+    startValue: doublePrecision("start_value").notNull(),
+    target: doublePrecision("target").notNull(),
+    startOn: date("start_on", { mode: "string" }).notNull(),
+    endOn: date("end_on", { mode: "string" }).notNull(),
+    shape: goalShape("shape").notNull().default("linear"),
+    approach: text("approach").notNull(),
+    status: goalStatus("status").notNull().default("proposed"),
+    /** The reason given when the goal ends. Null while it runs. */
+    decision: text("decision"),
+    /** Since when the goal has no planned work ahead. Null while it has some. */
+    planQuietSince: tz("plan_quiet_since"),
+    createdByKind: actorKind("created_by_kind"),
+    createdById: uuid("created_by_id"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("goals_function_status_idx").on(t.businessFunctionId, t.status),
+    actorPair("goals_created_by_pair", t.createdByKind, t.createdById),
+  ],
+);
+
+/** The pace of a goal on one day. The daily job writes one row each day for each active goal. */
+export const goalPaces = hos.table(
+  "goal_paces",
+  {
+    goalId: uuid("goal_id").notNull().references(() => goals.id, { onDelete: "cascade" }),
+    day: date("day", { mode: "string" }).notNull(),
+    current: doublePrecision("current"),
+    expectedNow: doublePrecision("expected_now").notNull(),
+    /** A rate in the goal's shape: per day for linear, the daily growth for compound. Null with no data. */
+    neededRate: doublePrecision("needed_rate"),
+    actualRate: doublePrecision("actual_rate"),
+    projected: doublePrecision("projected"),
+    status: paceStatus("status").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.goalId, t.day] })],
+);
+
+/** A team test: it compares periods with a change against periods without it, to test a hypothesis of scope team. */
+export const teamTests = hos.table(
+  "team_tests",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    businessFunctionId: uuid("business_function_id").notNull().references(() => businessFunctions.id, { onDelete: "cascade" }),
+    hypothesisId: uuid("hypothesis_id").notNull().references(() => hypotheses.id, { onDelete: "cascade" }),
+    measureKey: text("measure_key").notNull(),
+    change: text("change").notNull(),
+    startOn: date("start_on", { mode: "string" }).notNull(),
+    periodDays: integer("period_days").notNull(),
+    /** True for alternate periods: change, revert, change. */
+    alternate: boolean("alternate").notNull().default(false),
+    reviewOn: date("review_on", { mode: "string" }).notNull(),
+    reviewTaskId: uuid("review_task_id").references((): AnyPgColumn => tasks.id, { onDelete: "set null" }),
+    status: teamTestStatus("status").notNull().default("running"),
+    /** The median, the spread and the count of each period. Null until the review day. */
+    result: jsonb("result").$type<Record<string, unknown>>(),
+    decision: text("decision"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("team_tests_function_idx").on(t.businessFunctionId), index("team_tests_review_idx").on(t.status, t.reviewOn)],
+);
+
+/**
+ * A memory page of a function: a Hindsight knowledge page. The server holds the recipe of the page and who made it.
+ * Hindsight holds the body.
+ */
+export const memoryPages = hos.table(
+  "memory_pages",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    teamId: uuid("team_id").notNull().references(() => teams.id, { onDelete: "cascade" }),
+    businessFunctionId: uuid("business_function_id").notNull().references(() => businessFunctions.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<"north-star" | "tried" | "effects" | "hypothesis" | "goal" | "team">().notNull(),
+    /** The hypothesis or the goal of the page. No foreign key, because it names either table. Null for the other kinds. */
+    ownerId: uuid("owner_id"),
+    slug: text("slug").notNull(),
+    /** Hindsight's ids. Null until Hindsight makes the page. */
+    pageId: text("page_id"),
+    modelId: text("model_id"),
+    name: text("name").notNull(),
+    sourceQuery: text("source_query").notNull(),
+    tags: jsonb("tags").$type<string[]>().notNull().default([]),
+    /** Which runs read the page. */
+    readBy: jsonb("read_by").$type<Record<string, unknown>>().notNull().default({}),
+    createdByKind: actorKind("created_by_kind"),
+    createdById: uuid("created_by_id"),
+    reason: text("reason"),
+    /** When the page stopped its refresh. */
+    frozenAt: tz("frozen_at"),
+    retiredAt: tz("retired_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("memory_pages_function_slug_uq").on(t.businessFunctionId, t.slug),
+    check("memory_pages_kind", sql`${t.kind} in ('north-star', 'tried', 'effects', 'hypothesis', 'goal', 'team')`),
+    actorPair("memory_pages_created_by_pair", t.createdByKind, t.createdById),
+  ],
 );
 
 /**

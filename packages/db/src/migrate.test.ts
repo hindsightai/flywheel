@@ -1243,3 +1243,111 @@ describe("migrate commits a file that adds an enum label before the next file", 
     }
   });
 });
+
+describe("0072 the north star, goals, hypotheses and team tests", () => {
+  async function aFunction(): Promise<{ companyId: string; teamId: string; functionId: string }> {
+    await t.reset();
+    const [companyId, teamId, functionId] = [newId(), newId(), newId()];
+    await t.sql`insert into hindsight_os.companies (id, slug, name, settings, task_key) values (${companyId}, ${`acme-${companyId.slice(-6)}`}, 'Acme', ${JSON.stringify({ disposition: { skepticism: 3, literalism: 3, empathy: 3 } })}::jsonb, 'ACME')`;
+    await t.sql`insert into hindsight_os.teams (id, company_id, name, slug) values (${teamId}, ${companyId}, 'Marketing', 'marketing')`;
+    await t.sql`insert into hindsight_os.business_functions (id, company_id, team_id, name, slug) values (${functionId}, ${companyId}, ${teamId}, 'SEO', 'seo')`;
+    return { companyId, teamId, functionId };
+  }
+
+  async function aHypothesis(companyId: string, teamId: string, functionId: string, slug: string): Promise<string> {
+    const id = newId();
+    await t.sql`
+      insert into hindsight_os.hypotheses (id, company_id, team_id, business_function_id, slug, title, statement, measure_key, expected, scope)
+      values (${id}, ${companyId}, ${teamId}, ${functionId}, ${slug}, 'Shorter titles', 'Shorter titles get more clicks because they fit the screen.', 'views', ${JSON.stringify({ direction: "up" })}::jsonb, 'piece')`;
+    return id;
+  }
+
+  it("creates the seven tables with the columns of PRD section 6", async () => {
+    expect(await columnNames("north_stars")).toEqual(["business_function_id", "company_id", "created_at", "done_value", "id", "measure_key", "statement", "status", "updated_at"]);
+    expect(await columnNames("north_star_days")).toEqual(["current", "day", "north_star_id", "projected_done_on", "trend"]);
+    expect(await columnNames("goals")).toEqual(
+      ["approach", "business_function_id", "company_id", "created_at", "created_by_id", "created_by_kind", "decision", "end_on", "hypothesis_id", "id", "measure_key", "plan_quiet_since", "shape", "start_on", "start_value", "status", "target", "updated_at"],
+    );
+    expect(await columnNames("goal_paces")).toEqual(["actual_rate", "current", "day", "expected_now", "goal_id", "needed_rate", "projected", "status"]);
+    expect(await columnNames("hypotheses")).toEqual(
+      ["business_function_id", "company_id", "created_at", "created_by_id", "created_by_kind", "decided_on", "decision", "evidence", "expected", "id", "measure_key", "scope", "slug", "statement", "status", "team_id", "title", "updated_at"],
+    );
+    expect(await columnNames("team_tests")).toEqual(
+      ["alternate", "business_function_id", "change", "company_id", "created_at", "decision", "hypothesis_id", "id", "measure_key", "period_days", "result", "review_on", "review_task_id", "start_on", "status"],
+    );
+    expect(await columnNames("memory_pages")).toEqual(
+      ["business_function_id", "company_id", "created_at", "created_by_id", "created_by_kind", "frozen_at", "id", "kind", "model_id", "name", "owner_id", "page_id", "read_by", "reason", "retired_at", "slug", "source_query", "tags", "team_id", "updated_at"],
+    );
+  });
+
+  it("adds the new columns, with the defaults that keep old rows valid", async () => {
+    expect(await columnNames("tasks")).toEqual(expect.arrayContaining(["starts_at", "goal_id"]));
+    expect(await columnNames("deliverable_types")).toContain("result_after_hours");
+    expect(await columnNames("experiments")).toContain("hypothesis_id");
+    expect(await columnNames("business_functions")).toEqual(expect.arrayContaining(["pacing", "result_reader_agent_id", "outcome_daily_on"]));
+    const { companyId, functionId } = await aFunction();
+    const [fn] = await t.sql<{ pacing: unknown }[]>`select pacing from hindsight_os.business_functions where id = ${functionId}`;
+    expect(fn!.pacing).toEqual({});
+    const [org] = await t.sql<{ pacing: unknown }[]>`select pacing from hindsight_os.companies where id = ${companyId}`;
+    expect(org!.pacing).toEqual({});
+    const measureId = newId();
+    await t.sql`insert into hindsight_os.measures (id, company_id, business_function_id, key, name, source) values (${measureId}, ${companyId}, ${functionId}, 'views', 'Views', 'agent')`;
+    const [measure] = await t.sql<{ settle_days: number }[]>`select settle_days from hindsight_os.measures where id = ${measureId}`;
+    expect(measure!.settle_days).toBe(0);
+    expect(await indexNames()).toEqual(expect.arrayContaining(["tasks_scheduled_starts_idx", "north_stars_function_active_uq", "hypotheses_team_slug_uq", "memory_pages_function_slug_uq"]));
+  });
+
+  it("keeps one active north star per function, and any number of ended ones", async () => {
+    const { companyId, functionId } = await aFunction();
+    const star = (status: string) => t.sql`
+      insert into hindsight_os.north_stars (id, company_id, business_function_id, statement, measure_key, status)
+      values (${newId()}, ${companyId}, ${functionId}, 'Reach many readers', 'views', ${status})`;
+    await star("ended");
+    await star("ended");
+    await star("active");
+    await expect(star("active")).rejects.toSatisfy((err) => pgCode(err) === "23505");
+  });
+
+  it("names a hypothesis once per team, and the same slug in another team is fine", async () => {
+    const { companyId, teamId, functionId } = await aFunction();
+    await aHypothesis(companyId, teamId, functionId, "short-titles");
+    await expect(aHypothesis(companyId, teamId, functionId, "short-titles")).rejects.toSatisfy((err) => pgCode(err) === "23505");
+    const [otherTeam, otherFunction] = [newId(), newId()];
+    await t.sql`insert into hindsight_os.teams (id, company_id, name, slug) values (${otherTeam}, ${companyId}, 'Sales', 'sales')`;
+    await t.sql`insert into hindsight_os.business_functions (id, company_id, team_id, name, slug) values (${otherFunction}, ${companyId}, ${otherTeam}, 'Outreach', 'outreach')`;
+    await expect(aHypothesis(companyId, otherTeam, otherFunction, "short-titles")).resolves.toBeDefined();
+  });
+
+  it("keeps a page slug once per function, a pace row once per goal and day, and clears a task's goal when the goal goes", async () => {
+    const { companyId, teamId, functionId } = await aFunction();
+    const page = () => t.sql`
+      insert into hindsight_os.memory_pages (id, company_id, team_id, business_function_id, kind, slug, name, source_query)
+      values (${newId()}, ${companyId}, ${teamId}, ${functionId}, 'tried', 'tried', 'What we tried', 'What did the team try?')`;
+    await page();
+    await expect(page()).rejects.toSatisfy((err) => pgCode(err) === "23505");
+
+    const hypothesisId = await aHypothesis(companyId, teamId, functionId, "short-titles");
+    const goalId = newId();
+    await t.sql`
+      insert into hindsight_os.goals (id, company_id, business_function_id, hypothesis_id, measure_key, start_value, target, start_on, end_on, shape, approach, status)
+      values (${goalId}, ${companyId}, ${functionId}, ${hypothesisId}, 'views', 100, 120, '2026-11-01', '2026-12-01', 'linear', 'Write shorter titles.', 'active')`;
+    const pace = () => t.sql`
+      insert into hindsight_os.goal_paces (goal_id, day, current, expected_now, status)
+      values (${goalId}, '2026-11-10', 104.5, 106, 'behind')`;
+    await pace();
+    await expect(pace()).rejects.toSatisfy((err) => pgCode(err) === "23505");
+
+    const taskId = newId();
+    await t.sql`
+      insert into hindsight_os.tasks (id, company_id, identifier, title, status, starts_at, goal_id)
+      values (${taskId}, ${companyId}, 'ACME-1', 'Write a post', 'scheduled', '2026-11-12T09:00:00Z', ${goalId})`;
+    await t.sql`delete from hindsight_os.goals where id = ${goalId}`;
+    const [task] = await t.sql<{ goal_id: string | null; status: string }[]>`select goal_id, status from hindsight_os.tasks where id = ${taskId}`;
+    expect(task).toEqual({ goal_id: null, status: "scheduled" });
+    expect(await t.sql`select goal_id from hindsight_os.goal_paces where goal_id = ${goalId}`).toHaveLength(0);
+  });
+
+  it("the Drizzle schema and the applied migrations agree (no drift)", async () => {
+    await expect(noPendingMigrations()).resolves.toBe(true);
+  });
+});

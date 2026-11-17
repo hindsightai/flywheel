@@ -81,7 +81,13 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   /** The delivery a function chose. It points at a repository bound to this instance, so it stays. */
   function_deliveries: "runtime",
   function_milestones: "runtime",
+  /** A function's daily pace of each goal. Classed as goals are. */
+  goal_paces: "exported",
+  /** A short target that tests a hypothesis. Part of how the function works, so it travels, as a test does. */
+  goals: "exported",
   hindsight_links: "runtime",
+  /** What the team believes moves a measure. Part of how the function works, so it travels, as a test does. */
+  hypotheses: "exported",
   instance_database_backups: "instance",
   instance_settings: "instance",
   /** Which facts a number reads, over what period. Part of the function's definition, so it travels. */
@@ -89,6 +95,12 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   labels: "exported",
   /** What the function reports and what reads it. A declaration, like a deliverable type. */
   measures: "exported",
+  /** The recipe of a memory page. Classed as a test is. */
+  memory_pages: "exported",
+  /** A north star's daily values. Classed as the north star is. */
+  north_star_days: "exported",
+  /** The outcome the function works toward. Part of its definition, so it travels. */
+  north_stars: "exported",
   /** A connect that waits for its aggregator. An hour of state; it does not travel. */
   pending_connects: "runtime",
   pipeline_stages: "exported",
@@ -164,6 +176,8 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   task_read_states: "runtime",
   task_relations: "runtime",
   tasks: "exported",
+  /** A test that compares periods. Part of how the function works, so it travels, as a test does. */
+  team_tests: "exported",
   /** The company's own structure: a team it set up, and the agent leading it. Agents are exported too. */
   teams: "exported",
   tool_access_audit_events: "runtime",

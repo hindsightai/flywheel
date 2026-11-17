@@ -505,6 +505,13 @@
       "when": 1794948842349,
       "tag": "0071_outcome_labels",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1794950159601,
+      "tag": "0072_outcome_tables",
+      "breakpoints": true
     }
   ]
 }
