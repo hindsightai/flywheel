@@ -50,6 +50,7 @@ export const queryKeys = {
   toolConnections: (companyId: string) => ["company", companyId, "tool-connections"] as const,
   toolConnection: (companyId: string, connectionId: string) => ["company", companyId, "tool-connections", connectionId] as const,
   toolCatalog: (companyId: string, connectionId: string) => ["company", companyId, "tool-connections", connectionId, "catalog"] as const,
+  composioToolkits: (companyId: string, connectionId: string) => ["company", companyId, "tool-connections", connectionId, "composio-toolkits"] as const,
   toolGrants: (companyId: string, connectionId: string) => ["company", companyId, "tool-connections", connectionId, "grants"] as const,
   toolApplications: (companyId: string) => ["company", companyId, "tool-applications"] as const,
   toolProfiles: (companyId: string) => ["company", companyId, "tool-profiles"] as const,

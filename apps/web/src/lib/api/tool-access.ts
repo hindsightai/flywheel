@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AgentToolSwitch,
   AgentToolSwitchList,
+  ComposioToolkitList,
   ConnectionGrant,
   ConnectionGrantList,
   ToolApplicationList,
@@ -81,6 +82,15 @@ export function useToolConnection(companyId: string, connectionId: string) {
 
 export function useToolCatalog(companyId: string, connectionId: string) {
   return useQuery({ queryKey: queryKeys.toolCatalog(companyId, connectionId), queryFn: ({ signal }) => fetchToolCatalog(companyId, connectionId, signal) });
+}
+
+/** The Composio toolkits a connection reaches, each with the prefix of its tool slugs. Empty for any other connection. */
+export function useComposioToolkits(companyId: string, connectionId: string | null) {
+  return useQuery({
+    queryKey: queryKeys.composioToolkits(companyId, connectionId ?? ""),
+    queryFn: async ({ signal }) => (await apiFetch(`${connectionPath(companyId, connectionId ?? "")}/composio-toolkits`, { schema: ComposioToolkitList, signal })).items,
+    enabled: connectionId !== null,
+  });
 }
 
 export function useConnectionGrants(companyId: string, connectionId: string) {

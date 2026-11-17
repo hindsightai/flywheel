@@ -40,9 +40,16 @@ const githubTools = [
   toolCatalogEntry({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8c01", connectionId: github.id, name: "github__merge_pr", toolName: "merge_pr", title: "Merge a pull request", riskLevel: "write" }),
   toolCatalogEntry({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8c02", connectionId: github.id, name: "github__delete_branch", toolName: "delete_branch", title: "Delete a branch", riskLevel: "destructive" }),
 ];
-/** The connected tools: two connections, their applications, and the tools of the GitHub connection. */
+const composioTools = [
+  toolCatalogEntry({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8c11", connectionId: composio.id, name: "composio__COMPOSIO_MULTI_EXECUTE_TOOL", toolName: "COMPOSIO_MULTI_EXECUTE_TOOL", title: null, riskLevel: "destructive" }),
+  toolCatalogEntry({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8c12", connectionId: composio.id, name: "composio__COMPOSIO_SEARCH_TOOLS", toolName: "COMPOSIO_SEARCH_TOOLS", title: null, riskLevel: "read" }),
+  toolCatalogEntry({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8c13", connectionId: composio.id, name: "composio__GMAIL_SEND_EMAIL", toolName: "GMAIL_SEND_EMAIL", title: null, riskLevel: "write" }),
+];
+/** The connected tools: two connections, their applications, the tools of each, and the toolkits Composio reaches. */
 const toolRoutes: MockRoute[] = [
   { path: api(`/companies/${ids.company}/tool-connections`), body: { items: [github, composio] } },
+  { path: api(`/companies/${ids.company}/tool-connections/${composio.id}/catalog`), body: { items: composioTools } },
+  { path: api(`/companies/${ids.company}/tool-connections/${composio.id}/composio-toolkits`), body: { items: [{ prefix: "GMAIL_", name: "Gmail", connected: true }, { prefix: "GOOGLE_SEARCH_CONSOLE_", name: "Google Search Console", connected: true }] } },
   { path: api(`/companies/${ids.company}/tool-applications`), body: { items: [application(github.applicationId, "github", "GitHub"), application(composio.applicationId, "composio", "Composio")] } },
   { path: api(`/companies/${ids.company}/tool-connections/${github.id}/catalog`), body: { items: githubTools } },
 ];
@@ -231,7 +238,7 @@ describe("TeamRules", () => {
     const block = await screen.findByTestId("team-rules");
     expect(block).toHaveTextContent("A rule that allows a tool wins over a rule that asks about a kind of act.");
     expect(block).toHaveTextContent("A tool setting that blocks or asks first wins over every rule.");
-    expect(block).toHaveTextContent("You can remove any rule, also a standard guardrail.");
+    expect(block).toHaveTextContent("You can remove any rule, including a standard guardrail.");
   });
 
   it("says a setting in words", async () => {
@@ -331,7 +338,7 @@ describe("TeamRules", () => {
       await openAdd();
       fireEvent.change(screen.getByLabelText("The rule"), { target: { value: "The team may run code in Composio that is read-only." } });
       await userEvent.click(screen.getByRole("radio", { name: "Ask me first" }));
-      expect(screen.getByText("This sentence gives permission. Choose Let the team do it without asking.")).toBeInTheDocument();
+      expect(screen.getByText('This sentence gives permission. Choose "Let the team do it without asking".')).toBeInTheDocument();
       await userEvent.click(screen.getByRole("radio", { name: "The agents follow it" }));
       expect(screen.queryByText(/This sentence gives permission/)).toBeNull();
     });
@@ -371,6 +378,163 @@ describe("TeamRules", () => {
       await userEvent.click(within(row).getByRole("radio", { name: "The agents follow it" }));
       fireEvent.click(within(row).getByRole("button", { name: "Save" }));
       await waitFor(() => expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ text: "Hold every video for my approval before it goes out.", reason: null, effect: "hold", act: null, setting: null, tool: null }));
+    });
+  });
+
+  describe("a Composio connection", () => {
+    const pickComposio = async () => {
+      await userEvent.click(screen.getByRole("radio", { name: "Let the team do it without asking" }));
+      const connection = await screen.findByLabelText("The connection");
+      await within(connection).findByRole("option", { name: "Composio (writer)" });
+      fireEvent.change(connection, { target: { value: composio.id } });
+      const tool = screen.getByLabelText("The tool");
+      await within(tool).findByRole("option", { name: "Gmail: send email" });
+      return tool;
+    };
+
+    /** An allow rule that names a meta-tool never matches a run of Composio tools. The server matches the tools a run names. */
+    it("offers no meta-tool, and names each Composio tool as the card does", async () => {
+      renderRules([fromPerson], [businessFunction()], toolRoutes);
+      fireEvent.click(await screen.findByRole("button", { name: "Add rule" }));
+      const tool = await pickComposio();
+      const names = within(tool).getAllByRole("option").map((option) => option.textContent ?? "");
+      expect(names.some((name) => /COMPOSIO|Composio tool/i.test(name))).toBe(false);
+      expect(names.at(-2)).toBe("Write the slug of a tool");
+      expect(names.at(-1)).toBe("Every tool of this connection");
+    });
+
+    it("takes a tool slug, names it, and refuses a meta-tool slug", async () => {
+      const calls = renderRules([fromPerson], [businessFunction()], toolRoutes);
+      fireEvent.click(await screen.findByRole("button", { name: "Add rule" }));
+      fireEvent.change(screen.getByLabelText("The rule", { selector: "textarea" }), { target: { value: "The team may delete spam in Gmail." } });
+      const tool = await pickComposio();
+      fireEvent.change(tool, { target: { value: "+slug" } });
+      expect(screen.getByText("This connection reaches Gmail and Google Search Console.", { exact: false })).toBeInTheDocument();
+      const slug = screen.getByLabelText("The tool slug");
+      fireEvent.change(slug, { target: { value: "COMPOSIO_MULTI_EXECUTE_TOOL" } });
+      expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+      expect(screen.getByText("Write the slug of one tool, with its toolkit first. A Composio tool that runs other tools cannot be named.")).toBeInTheDocument();
+      fireEvent.change(slug, { target: { value: "gmail_delete_message" } });
+      expect(screen.getByText("Hindsight OS reads this as Gmail: delete message.")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect((calls.find((call) => call.method === "POST" && call.url === rulesUrl)?.body as { tool: unknown }).tool).toEqual({ applicationKey: "composio", connectionId: composio.id, toolName: "GMAIL_DELETE_MESSAGE" }));
+    });
+
+    it("names a Composio tool on the row as the card does", async () => {
+      const gmail = rule({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b31", text: "The team may send mail.", act: null, effect: "allow", tool: { applicationKey: "composio", connectionId: composio.id, toolName: "GMAIL_SEND_EMAIL" } });
+      renderRules([gmail], [businessFunction()], toolRoutes);
+      expect(await within(await rowOf("The team may send mail.")).findByText("Tool: Composio, Gmail: send email, on Composio (writer)")).toBeInTheDocument();
+    });
+
+    it("warns on a saved rule that names a Composio tool that runs other tools", async () => {
+      const meta = rule({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b32", text: "The team may run Composio tools.", act: null, effect: "allow", tool: { applicationKey: "composio", connectionId: composio.id, toolName: "COMPOSIO_MULTI_EXECUTE_TOOL" } });
+      renderRules([meta], [businessFunction()], toolRoutes);
+      const row = await rowOf("The team may run Composio tools.");
+      expect(within(row).getByText("This rule names a Composio tool that runs other tools. Hindsight OS matches each run by the tools it runs, so this rule lets no call through. Change it to name each tool.")).toBeInTheDocument();
+    });
+  });
+
+  describe("what the agents check and what Hindsight OS stops", () => {
+    it("offers only the acts Hindsight OS stops under Ask me first, and the other acts under The agents follow it", async () => {
+      const calls = renderRules([fromPerson], [businessFunction()], toolRoutes);
+      fireEvent.click(await screen.findByRole("button", { name: "Add rule" }));
+      fireEvent.change(screen.getByLabelText("The rule", { selector: "textarea" }), { target: { value: "Ask me before a paid plan." } });
+      await userEvent.click(screen.getByRole("radio", { name: "Ask me first" }));
+      const held = within(screen.getByLabelText("The act it holds")).getAllByRole("option").map((option) => option.textContent);
+      expect(held).toContain("A merge of a pull request");
+      expect(held).not.toContain("A payment or a paid plan");
+      await userEvent.click(screen.getByRole("radio", { name: "The agents follow it" }));
+      expect(screen.getByText("The agents check this. Hindsight OS does not stop it.")).toBeInTheDocument();
+      const about = screen.getByLabelText("What the rule is about");
+      expect(within(about).getAllByRole("option").map((option) => option.textContent)).not.toContain("A merge of a pull request");
+      fireEvent.change(about, { target: { value: "spend" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(calls.find((call) => call.method === "POST" && call.url === rulesUrl)?.body).toEqual({ text: "Ask me before a paid plan.", businessFunctionId: functionIds.shorts, effect: "hold", act: "spend" }));
+    });
+
+    it("opens a rule on an act the agents check with The agents follow it chosen", async () => {
+      const spend = rule({ text: "Ask me before you spend money or start a paid plan.", act: "spend" });
+      renderRules([spend], [businessFunction()], toolRoutes);
+      const row = await rowOf("Ask me before you spend money or start a paid plan.");
+      expect(within(row).getByText("The agents check this")).toBeInTheDocument();
+      fireEvent.click(within(row).getByRole("button", { name: /^Change the rule/ }));
+      expect(within(row).getByRole("radio", { name: "The agents follow it" })).toHaveAttribute("aria-checked", "true");
+      expect(within(row).getByLabelText("What the rule is about")).toHaveValue("spend");
+    });
+
+    it("sends no setting when the act changes", async () => {
+      const calls = renderRules([rule({ setting: { publishAfterHours: 12 } })], [businessFunction()], toolRoutes);
+      const row = await rowOf("Hold every video for my approval before it goes out.");
+      fireEvent.click(within(row).getByRole("button", { name: /^Change the rule/ }));
+      fireEvent.change(within(row).getByLabelText("The act it holds"), { target: { value: "approve_preview" } });
+      fireEvent.click(within(row).getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(calls.find((call) => call.method === "PATCH")?.body).toMatchObject({ effect: "hold", act: "approve_preview", setting: null }));
+    });
+  });
+
+  describe("tool names on the row", () => {
+    it("names a tool by its catalog title, as the picker does", async () => {
+      const merge = rule({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b33", text: "The team may merge.", act: null, effect: "allow", tool: { applicationKey: "github", connectionId: github.id, toolName: "merge_pr" } });
+      renderRules([merge], [businessFunction()], toolRoutes);
+      expect(await within(await rowOf("The team may merge.")).findByText("Tool: GitHub, Merge a pull request, on GitHub (team)")).toBeInTheDocument();
+    });
+
+    it("says how wide a rule for every tool on every connection is", async () => {
+      const wide = rule({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b34", text: "The team may use GitHub.", act: null, effect: "allow", tool: { applicationKey: "github", connectionId: null, toolName: null } });
+      renderRules([wide], [businessFunction()], toolRoutes);
+      const row = await rowOf("The team may use GitHub.");
+      fireEvent.click(within(row).getByRole("button", { name: /^Change the rule/ }));
+      expect(await within(row).findByText("This lets every tool of GitHub on every connection run without asking, including tools that delete.")).toBeInTheDocument();
+    });
+  });
+
+  describe("access", () => {
+    it("says why Save is off, and links the reason to the button", async () => {
+      renderRules([fromPerson], [businessFunction()], toolRoutes);
+      fireEvent.click(await screen.findByRole("button", { name: "Add rule" }));
+      fireEvent.change(screen.getByLabelText("The rule", { selector: "textarea" }), { target: { value: "Write in plain words." } });
+      const save = screen.getByRole("button", { name: "Save" });
+      expect(save).toBeDisabled();
+      expect(save).toHaveAccessibleDescription("Choose what the rule does.");
+      await userEvent.click(screen.getByRole("radio", { name: "Ask me first" }));
+      expect(save).toHaveAccessibleDescription("Choose the act.");
+      await userEvent.click(screen.getByRole("radio", { name: "Let the team do it without asking" }));
+      expect(save).toHaveAccessibleDescription("Choose the connection.");
+    });
+
+    it("moves focus into the change form when it opens, and back to Change when it closes", async () => {
+      renderRules([fromPerson], [businessFunction()], toolRoutes);
+      const row = await rowOf("Never name a competing memory product in a post.");
+      fireEvent.click(within(row).getByRole("button", { name: /^Change the rule/ }));
+      await waitFor(() => expect(within(row).getByRole("radio", { name: "The agents follow it" })).toHaveFocus());
+      fireEvent.click(within(row).getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(within(row).getByRole("button", { name: /^Change the rule/ })).toHaveFocus());
+    });
+  });
+
+  describe("the rules that make the team ask", () => {
+    const merge = rule({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b35", text: "Ask me before a pull request is merged.", act: "merge_pull_request" });
+
+    it("counts the rules that make the team ask, and shows only them on request", async () => {
+      renderRules([fromEntry, merge, fromPerson]);
+      const block = await screen.findByTestId("team-rules");
+      expect(await within(block).findByText("2 rules make the team ask you.")).toBeInTheDocument();
+      fireEvent.click(within(block).getByRole("button", { name: "Show only these" }));
+      expect(screen.queryByText("Never name a competing memory product in a post.", { selector: "p" })).toBeNull();
+      expect(await rowOf("Ask me before a pull request is merged.")).toBeInTheDocument();
+      fireEvent.click(within(block).getByRole("button", { name: "Show every rule" }));
+      expect(await rowOf("Never name a competing memory product in a post.")).toBeInTheDocument();
+    });
+
+    it("stops asking in one confirm, and the agents still follow the rule", async () => {
+      const calls = renderRules([merge]);
+      const row = await rowOf("Ask me before a pull request is merged.");
+      fireEvent.click(within(row).getByRole("button", { name: "Stop asking: Ask me before a pull request is merged." }));
+      expect(calls.some((call) => call.method === "PATCH")).toBe(false);
+      const ask = within(row).getByRole("group", { name: "Stop asking? Hindsight OS no longer stops this act. The agents still follow the rule." });
+      fireEvent.click(within(ask).getByRole("button", { name: "Stop asking" }));
+      await waitFor(() => expect(calls.find((call) => call.method === "PATCH")).toEqual({ method: "PATCH", url: ruleUrl(merge.id), body: { effect: "hold", act: null, setting: null } }));
+      expect(within(await rowOf("Ask me before a pull request is merged.")).getByText("The agents check this")).toBeInTheDocument();
     });
   });
 
