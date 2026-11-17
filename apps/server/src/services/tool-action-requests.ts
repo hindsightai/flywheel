@@ -20,7 +20,7 @@ import { composioToolLabel, toolNamesAnAllowMustMatch } from "./connection-reach
 import type { GovernanceBlockers } from "./governance-blockers";
 import type { InteractionService } from "./interactions";
 import { holdsToolCall, placeOfRequest } from "./rule-holds";
-import type { HoldNow } from "./rule-release";
+import type { HoldNow, HoldRead } from "./rule-release";
 import type { RuleService } from "./rules";
 import { sentences } from "./sentences";
 import type { OpenApprovalInput, ToolInvocationsService } from "./tool-invocations";
@@ -409,8 +409,9 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
      * it. The scope is read again by the rule the hold used. The arguments are opened, because an allow rule for a
      * Composio call matches the tools its arguments name. No rule and a setting that asks: the call keeps waiting.
      */
-    async holdNowWithin(tx: Executor, companyId: string, toolActionRequestId: string): Promise<HoldNow> {
-      const row = await repo.lockActionRequest(tx, companyId, toolActionRequestId);
+    async holdNowWithin(tx: Executor, companyId: string, toolActionRequestId: string, read?: HoldRead): Promise<HoldNow> {
+      // A read-only check takes no lock. It opens the sealed arguments in memory only.
+      const row = read?.readOnly ? ((await repo.findActionRequest(tx, companyId, toolActionRequestId))?.row ?? null) : await repo.lockActionRequest(tx, companyId, toolActionRequestId);
       if (!row || row.status !== "pending" || !row.sealedArguments || !box) return { kind: "unknown" };
       const request = await findRequestOfToolAction(tx, companyId, row.id);
       const payload = request?.payload as unknown as ApprovePayload | undefined;
@@ -429,6 +430,7 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
         args,
         personAllowed: decision.reason === "policy_allow" || decision.reason === "trust_rule",
         place: placeOfRequest(payload),
+        ...(read ? { ignore: read.ignoreRuleIds } : {}),
       });
       if (hold) return { kind: "rule", rule: { id: hold.ruleId, text: hold.text, act: hold.act } };
       return decision.decision === "require_approval" ? { kind: "tool_setting" } : { kind: "none" };

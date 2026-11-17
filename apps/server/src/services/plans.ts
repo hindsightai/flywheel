@@ -9,7 +9,7 @@ import { functionOfAgent, leadOfFunction } from "../repos/function-of-task";
 import * as documentRepo from "../repos/documents";
 import { toTaskInteraction } from "../repos/interactions";
 import { insertActivity } from "../repos/task-activity";
-import { listHoldingRules, type RuleRow } from "../repos/rules";
+import { listHoldingRules, NO_RULES, type RuleRow } from "../repos/rules";
 import { sampleWaits, strictestOf } from "./rule-holds";
 import type { AgentApiService, BoundAgent } from "./agent-api";
 import type { DocumentService } from "./documents";
@@ -97,8 +97,8 @@ async function planPositionOf(db: Executor, companyId: string, businessFunctionI
  * It is the strictest active rule with the act `accept_plan`. A rule with a sample of one in N holds the Nth plan of
  * the organization. With no rule, the server accepts the first complete plan at once.
  */
-export async function planHold(db: Executor, companyId: string, businessFunctionId: string): Promise<RuleRow | null> {
-  const rule = strictestOf(await listHoldingRules(db, companyId, businessFunctionId, "accept_plan"));
+export async function planHold(db: Executor, companyId: string, businessFunctionId: string, ignore: ReadonlySet<string> = NO_RULES): Promise<RuleRow | null> {
+  const rule = strictestOf(await listHoldingRules(db, companyId, businessFunctionId, "accept_plan", ignore));
   if (!rule || rule.setting?.sampleOneIn === undefined) return rule;
   return sampleWaits(rule, await planPositionOf(db, companyId, businessFunctionId)) ? rule : null;
 }

@@ -455,6 +455,30 @@ describe("a rule holds an outside act", () => {
     expect(await (await tool(key, "delete_page", { id: "page-6" })).json()).toMatchObject({ status: "ok" });
   });
 
+  it("the stop count reads a held call with no lock, so a decision that holds the call does not make it wait", async () => {
+    const { company, key, ruleOf } = await aTeamWithGuardrails();
+    ctx.fakeMcp.answer("delete_page", { ok: true });
+    expect(await (await tool(key, "delete_page", { id: "a" })).json()).toMatchObject({ status: "awaiting_approval" });
+    const pending = await onlyActionRequest(ctx, company.id);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let locked!: () => void;
+    const lockTaken = new Promise<void>((resolve) => (locked = resolve));
+    const decision = ctx.db.transaction(async (tx) => {
+      await tx.select({ id: toolActionRequests.id }).from(toolActionRequests).where(eq(toolActionRequests.id, pending.id)).for("update");
+      locked();
+      await held;
+    });
+    await lockTaken;
+    const read = ctx.request("GET", `/api/v1/companies/${company.id}/rules/${ruleOf("delete_outside").id}/holding`);
+    const answer = await Promise.race([read, new Promise<"waited">((resolve) => setTimeout(() => resolve("waited"), 3000))]);
+    release();
+    await decision;
+    expect(answer).not.toBe("waited");
+    // Guardrail 6 still holds the first destructive call of the tool, so the stop lets nothing go ahead.
+    expect(await (answer as Response).json()).toMatchObject({ total: 0 });
+  });
+
   it("a sample of one in two on guardrail 3 runs the first destructive call and holds the second", async () => {
     const { company, key, ruleOf } = await aTeamWithGuardrails();
     const by = { kind: "user" as const, id: ctx.operator.id };

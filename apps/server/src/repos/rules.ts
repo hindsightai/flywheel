@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { actSamples, rules, type Executor } from "@hindsight-os/db";
 import type { Rule } from "@hindsight-os/shared";
 
@@ -89,7 +89,13 @@ export async function retireRule(db: Executor, companyId: string, id: string, at
  * A list of functions gives the rules of each of them, so a caller can hold an act when any of them holds it.
  * With no function, only the rules for every team.
  */
-export async function listHoldingRules(db: Executor, companyId: string, businessFunctionIds: string | readonly string[] | null, act: NonNullable<RuleRow["act"]>): Promise<RuleRow[]> {
+/** No rule ignored. A read of what a stop lets go ahead ignores the rows of the rule it would stop. */
+export const NO_RULES: ReadonlySet<string> = new Set();
+
+/** Leaves out the rows a read ignores. */
+const notIgnored = (ignore: ReadonlySet<string>): SQL | undefined => (ignore.size === 0 ? undefined : notInArray(rules.id, [...ignore]));
+
+export async function listHoldingRules(db: Executor, companyId: string, businessFunctionIds: string | readonly string[] | null, act: NonNullable<RuleRow["act"]>, ignore: ReadonlySet<string> = NO_RULES): Promise<RuleRow[]> {
   const ids = businessFunctionIds === null ? [] : typeof businessFunctionIds === "string" ? [businessFunctionIds] : [...businessFunctionIds];
   return db
     .select()
@@ -102,6 +108,7 @@ export async function listHoldingRules(db: Executor, companyId: string, business
         eq(rules.effect, "hold"),
         eq(rules.act, act),
         ids.length === 0 ? isNull(rules.businessFunctionId) : or(isNull(rules.businessFunctionId), inArray(rules.businessFunctionId, ids)),
+        notIgnored(ignore),
       ),
     )
     .orderBy(asc(rules.createdAt), asc(rules.id));
@@ -120,6 +127,7 @@ export async function listAllowingRules(
   companyId: string,
   businessFunctionIds: readonly string[],
   tool: { applicationKey: string; connectionId: string; toolName: string | null },
+  ignore: ReadonlySet<string> = NO_RULES,
 ): Promise<RuleRow[]> {
   return db
     .select()
@@ -138,6 +146,7 @@ export async function listAllowingRules(
             ? sql`(${rules.tool}->>'toolName' IS NULL OR upper(${rules.tool}->>'toolName') = upper(${tool.toolName}))`
             : sql`(${rules.tool}->>'toolName' IS NULL OR ${rules.tool}->>'toolName' = ${tool.toolName})`,
         businessFunctionIds.length === 0 ? isNull(rules.businessFunctionId) : or(isNull(rules.businessFunctionId), inArray(rules.businessFunctionId, [...businessFunctionIds])),
+        notIgnored(ignore),
       ),
     )
     .orderBy(asc(rules.createdAt), asc(rules.id));

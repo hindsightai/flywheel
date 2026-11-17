@@ -54,7 +54,7 @@ import { isUniqueViolation } from "../db/errors";
 import { ConflictError, DomainError, NotFoundError, ValidationError } from "../errors";
 import { findCompanyById } from "../repos/companies";
 import { findOpenSkillWrite, findInteraction, toTaskInteraction } from "../repos/interactions";
-import { listHoldingRules } from "../repos/rules";
+import { listHoldingRules, NO_RULES } from "../repos/rules";
 import { NEW_ACT, placeOfRequest, sampledHold, strictestOf, type SamplePlace } from "./rule-holds";
 import type { Logger } from "../log";
 import type { InteractionService } from "./interactions";
@@ -157,9 +157,9 @@ class EditedMeanwhile extends Error {}
  * Part C2: an active rule with the act `change_skill` that holds a write of this team. A rule of any function of the
  * team holds it, and a rule for every team holds it too.
  */
-export async function skillChangeRule(exec: Executor, companyId: string, teamId: string, place: SamplePlace) {
+export async function skillChangeRule(exec: Executor, companyId: string, teamId: string, place: SamplePlace, ignore: ReadonlySet<string> = NO_RULES) {
   const fns = await exec.select({ id: businessFunctions.id }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, teamId))).orderBy(asc(businessFunctions.id));
-  const rule = await sampledHold(exec, companyId, strictestOf(await listHoldingRules(exec, companyId, fns.map((fn) => fn.id), "change_skill")), place);
+  const rule = await sampledHold(exec, companyId, strictestOf(await listHoldingRules(exec, companyId, fns.map((fn) => fn.id), "change_skill", ignore)), place);
   return rule ? { rule, functionIds: fns.map((fn) => fn.id) } : null;
 }
 

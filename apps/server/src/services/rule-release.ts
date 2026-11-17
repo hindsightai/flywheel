@@ -4,6 +4,7 @@ import type { InteractionRow } from "../repos/interactions";
 import { findTask } from "../repos/tasks";
 import { actHold, ASKER_NO_LONGER_LEADS, cancelHold, creationHold, retireAskerLeads, retireHold } from "./held-acts";
 import { findAgent } from "../repos/agents";
+import { NO_RULES } from "../repos/rules";
 import { planHold } from "./plans";
 import { holdsHire, placeOfRequest, pullActHold, taskHold } from "./rule-holds";
 import { skillChangeRule } from "./skills";
@@ -26,11 +27,23 @@ export type HoldNow =
 
 /** The tool layer reads a held call again. It holds the sealed arguments, so only it can run the hold check. */
 export interface HeldCallCheck {
-  holdNowWithin(tx: Executor, companyId: string, toolActionRequestId: string): Promise<HoldNow>;
+  holdNowWithin(tx: Executor, companyId: string, toolActionRequestId: string, read?: HoldRead): Promise<HoldNow>;
 }
 
+/**
+ * How a check reads the hold. `ignoreRuleIds` names the rule rows it leaves out: a read of what a stop lets go ahead
+ * leaves out the rule it would stop. `readOnly` takes no lock, so a read never waits on a decision or a rule change.
+ */
+export interface HoldRead {
+  ignoreRuleIds: ReadonlySet<string>;
+  readOnly: boolean;
+}
+
+/** The read a release makes: every rule as it is now, with the locks it needs. */
+export const RELEASE_READ: HoldRead = { ignoreRuleIds: NO_RULES, readOnly: false };
+
 /** Reads the hold of one waiting request again, on the caller's transaction. */
-export type HoldNowCheck = (tx: Executor, companyId: string, row: InteractionRow) => Promise<HoldNow>;
+export type HoldNowCheck = (tx: Executor, companyId: string, row: InteractionRow, read?: HoldRead) => Promise<HoldNow>;
 
 const ruleNow = (rule: { id: string; text: string; act?: string | null } | null): HoldNow => (rule ? { kind: "rule", rule: { id: rule.id, text: rule.text, act: rule.act ?? null } } : { kind: "none" });
 
@@ -39,7 +52,7 @@ type EffectOf<K extends RequestEffect["kind"]> = Extract<RequestEffect, { kind: 
 /** One kind of held act: the act kinds its check reads, and the check. */
 interface HoldCheck<K extends RequestEffect["kind"]> {
   acts: readonly ActKind[];
-  check(tx: Executor, companyId: string, row: InteractionRow, effect: EffectOf<K>, heldCalls: HeldCallCheck | null): Promise<HoldNow>;
+  check(tx: Executor, companyId: string, row: InteractionRow, effect: EffectOf<K>, heldCalls: HeldCallCheck | null, read: HoldRead): Promise<HoldNow>;
 }
 
 /** The payload of a waiting request, as its hold wrote it. */
@@ -54,57 +67,57 @@ const payloadOf = (row: InteractionRow) => row.payload as unknown as ApprovePayl
 export const HOLD_NOW_CHECKS: { [K in RequestEffect["kind"]]: HoldCheck<K> } = {
   send_out: {
     acts: ["send_out_deliverable", "approve_preview"],
-    async check(tx, companyId, row, effect) {
+    async check(tx, companyId, row, effect, _heldCalls, read) {
       const task = await findTask(tx, companyId, effect.taskId);
       if (!task) return { kind: "unknown" };
-      return ruleNow(await taskHold(tx, companyId, task, payloadOf(row).previewWorkProductId ? "approve_preview" : "send_out_deliverable"));
+      return ruleNow(await taskHold(tx, companyId, task, payloadOf(row).previewWorkProductId ? "approve_preview" : "send_out_deliverable", read.ignoreRuleIds));
     },
   },
   complete_task: { acts: [], check: async () => ({ kind: "unknown" }) },
   run_tool_call: {
     acts: ["delete_outside", "new_kind_of_act"],
-    check: async (tx, companyId, _row, effect, heldCalls) => (heldCalls ? heldCalls.holdNowWithin(tx, companyId, effect.toolActionRequestId) : { kind: "unknown" }),
+    check: async (tx, companyId, _row, effect, heldCalls, read) => (heldCalls ? heldCalls.holdNowWithin(tx, companyId, effect.toolActionRequestId, read) : { kind: "unknown" }),
   },
   hire_agent: {
     acts: ["hire_agent"],
-    async check(tx, companyId, row) {
+    async check(tx, companyId, row, _effect, _heldCalls, read) {
       if (!row.requestedByAgentId) return { kind: "unknown" };
-      const hold = await holdsHire(tx, { companyId, agentId: row.requestedByAgentId, taskId: row.taskId, place: placeOfRequest(row.payload) });
+      const hold = await holdsHire(tx, { companyId, agentId: row.requestedByAgentId, taskId: row.taskId, place: placeOfRequest(row.payload), ignore: read.ignoreRuleIds });
       return ruleNow(hold ? { id: hold.ruleId, text: hold.text } : null);
     },
   },
-  accept_plan: { acts: ["accept_plan"], check: async (tx, companyId, _row, effect) => ruleNow(await planHold(tx, companyId, effect.businessFunctionId)) },
-  write_skill: { acts: ["change_skill"], check: async (tx, companyId, row, effect) => ruleNow((await skillChangeRule(tx, companyId, effect.teamId, placeOfRequest(row.payload)))?.rule ?? null) },
-  merge_pull_request: { acts: ["merge_pull_request"], check: (tx, companyId, _row, effect) => pullActNow(tx, companyId, effect.taskId, "merge_pull_request") },
-  close_pull_request: { acts: ["close_pull_request"], check: (tx, companyId, _row, effect) => pullActNow(tx, companyId, effect.taskId, "close_pull_request") },
+  accept_plan: { acts: ["accept_plan"], check: async (tx, companyId, _row, effect, _heldCalls, read) => ruleNow(await planHold(tx, companyId, effect.businessFunctionId, read.ignoreRuleIds)) },
+  write_skill: { acts: ["change_skill"], check: async (tx, companyId, row, effect, _heldCalls, read) => ruleNow((await skillChangeRule(tx, companyId, effect.teamId, placeOfRequest(row.payload), read.ignoreRuleIds))?.rule ?? null) },
+  merge_pull_request: { acts: ["merge_pull_request"], check: (tx, companyId, _row, effect, _heldCalls, read) => pullActNow(tx, companyId, effect.taskId, "merge_pull_request", read) },
+  close_pull_request: { acts: ["close_pull_request"], check: (tx, companyId, _row, effect, _heldCalls, read) => pullActNow(tx, companyId, effect.taskId, "close_pull_request", read) },
   cancel_task: {
     acts: ["cancel_task"],
-    async check(tx, companyId, row, effect) {
+    async check(tx, companyId, row, effect, _heldCalls, read) {
       const task = await findTask(tx, companyId, effect.taskId);
       if (!task) return { kind: "unknown" };
-      return ruleNow(await cancelHold(tx, companyId, task, effect.agentId, placeOfRequest(row.payload)));
+      return ruleNow(await cancelHold(tx, companyId, task, effect.agentId, placeOfRequest(row.payload), read.ignoreRuleIds));
     },
   },
-  change_testing: { acts: ["change_testing"], check: async (tx, companyId, row, effect) => ruleNow(await actHold(tx, companyId, effect.businessFunctionId, "change_testing", placeOfRequest(row.payload))) },
-  choose_repository: { acts: ["choose_repository"], check: async (tx, companyId, row, effect) => ruleNow(await actHold(tx, companyId, effect.businessFunctionId, "choose_repository", placeOfRequest(row.payload))) },
+  change_testing: { acts: ["change_testing"], check: async (tx, companyId, row, effect, _heldCalls, read) => ruleNow(await actHold(tx, companyId, effect.businessFunctionId, "change_testing", placeOfRequest(row.payload), read.ignoreRuleIds)) },
+  choose_repository: { acts: ["choose_repository"], check: async (tx, companyId, row, effect, _heldCalls, read) => ruleNow(await actHold(tx, companyId, effect.businessFunctionId, "choose_repository", placeOfRequest(row.payload), read.ignoreRuleIds)) },
   retire_agent: {
     acts: ["retire_agent"],
-    async check(tx, companyId, row, effect) {
+    async check(tx, companyId, row, effect, _heldCalls, read) {
       const target = await findAgent(tx, companyId, effect.retireAgentId);
       if (!target) return { kind: "unknown" };
       if (!(await retireAskerLeads(tx, companyId, target, effect.agentId))) return { kind: "blocked", reason: ASKER_NO_LONGER_LEADS };
-      return ruleNow(await retireHold(tx, companyId, target, placeOfRequest(row.payload)));
+      return ruleNow(await retireHold(tx, companyId, target, placeOfRequest(row.payload), read.ignoreRuleIds));
     },
   },
   // An install hires a team, so a hire rule holds it when no creation rule does.
-  create_function: { acts: ["create_function", "hire_agent"], check: async (tx, companyId, row, effect) => ruleNow(await creationHold(tx, companyId, effect.agentId, effect.create.what, placeOfRequest(row.payload))) },
+  create_function: { acts: ["create_function", "hire_agent"], check: async (tx, companyId, row, effect, _heldCalls, read) => ruleNow(await creationHold(tx, companyId, effect.agentId, effect.create.what, placeOfRequest(row.payload), read.ignoreRuleIds)) },
 };
 
 /** The rule that holds a merge or a close of this task's pull request now. */
-async function pullActNow(tx: Executor, companyId: string, taskId: string, act: "merge_pull_request" | "close_pull_request"): Promise<HoldNow> {
+async function pullActNow(tx: Executor, companyId: string, taskId: string, act: "merge_pull_request" | "close_pull_request", read: HoldRead): Promise<HoldNow> {
   const task = await findTask(tx, companyId, taskId);
   if (!task) return { kind: "unknown" };
-  return ruleNow(await pullActHold(tx, companyId, task, act));
+  return ruleNow(await pullActHold(tx, companyId, task, act, read.ignoreRuleIds));
 }
 
 /**
@@ -112,11 +125,11 @@ async function pullActNow(tx: Executor, companyId: string, taskId: string, act: 
  * rule change sees its own new row.
  */
 export function createHoldNow(deps: { heldCalls: { current: HeldCallCheck | null } }): HoldNowCheck {
-  return async (tx, companyId, row) => {
+  return async (tx, companyId, row, read = RELEASE_READ) => {
     const effect = payloadOf(row).effect;
     if (!effect) return { kind: "unknown" };
     const entry = HOLD_NOW_CHECKS[effect.kind] as HoldCheck<typeof effect.kind> | undefined;
     if (!entry) return { kind: "unknown" };
-    return (entry.check as (tx: Executor, companyId: string, row: InteractionRow, effect: RequestEffect, heldCalls: HeldCallCheck | null) => Promise<HoldNow>)(tx, companyId, row, effect, deps.heldCalls.current);
+    return (entry.check as (tx: Executor, companyId: string, row: InteractionRow, effect: RequestEffect, heldCalls: HeldCallCheck | null, read: HoldRead) => Promise<HoldNow>)(tx, companyId, row, effect, deps.heldCalls.current, read);
   };
 }

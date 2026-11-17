@@ -1,5 +1,5 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
-import { EFFECT_MESSAGE, PREVIEW_HAS_NO_TIME_LIMIT, SERVER_HELD_ACTS, SYSTEM_ACTOR, actsThatCannotBeUndone, effectFits, readsAsPermission, settingFits, type ActKind, type Actor, type ApprovePayload, type Rule, type RuleChange, type RuleHolding, type RuleCreateInput, type RuleEffect, type RuleSetting, type RuleSource, type RuleStatus, type RuleTool } from "@hindsight-os/shared";
+import { EFFECT_MESSAGE, PREVIEW_HAS_NO_TIME_LIMIT, SERVER_HELD_ACTS, actsThatCannotBeUndone, effectFits, readsAsPermission, settingFits, type ActKind, type Actor, type ApprovePayload, type Rule, type RuleChange, type RuleHolding, type RuleCreateInput, type RuleEffect, type RuleSetting, type RuleSource, type RuleStatus, type RuleTool } from "@hindsight-os/shared";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findFunction } from "../repos/business-functions";
@@ -129,13 +129,6 @@ const reasonOf = (reason: string | null | undefined): string | null => (reason?.
  * A change never edits a row. It writes a new row that names the old one, and it retires the old one. A drop
  * and an accept are changes too. So the history of a rule is its chain of rows, oldest first.
  */
-/** Rolls back the transaction of a read that wrote rows to see what follows. It carries what the read found. */
-class ReadOnly extends Error {
-  constructor(readonly ahead: Set<string>) {
-    super("a read rolls back what it wrote");
-  }
-}
-
 export function createRuleService(deps: RuleServiceDeps) {
   const { db, log } = deps;
 
@@ -327,30 +320,20 @@ export function createRuleService(deps: RuleServiceDeps) {
   }
 
   /**
-   * The ids of the pending requests that a stop of this rule lets go ahead. It drops the rule on a transaction that it
-   * then rolls back, and reads each request again with the check a release runs. A request that another rule holds, or
-   * that a tool setting still asks about, stays out. Null when the server has no check.
+   * The ids of the pending requests that a stop of this rule lets go ahead. Each request is read again with the check a
+   * release runs, with the rows of this rule left out. A request that another rule holds, or that a tool setting still
+   * asks about, stays out. The read takes no lock and writes nothing. Null when the server has no check.
    */
-  async function goesAheadAfterStop(companyId: string, id: string, held: Array<{ id: string }>): Promise<Set<string> | null> {
+  async function goesAheadAfterStop(companyId: string, chainIds: readonly string[], held: Array<{ id: string }>): Promise<Set<string> | null> {
     const check = deps.holdNow?.current;
     if (!check) return null;
-    try {
-      await db.transaction(async (tx) => {
-        const chain = await historyWithin(tx, companyId, id);
-        const current = chain[chain.length - 1]!;
-        if (current.status !== "dropped") await dropWithin(tx, companyId, current.id, SYSTEM_ACTOR, null);
-        const ahead = new Set<string>();
-        for (const request of held) {
-          const row = await findInteraction(tx, companyId, request.id);
-          if (row?.status === "pending" && !actingNow(row.payload) && (await check(tx, companyId, row)).kind === "none") ahead.add(row.id);
-        }
-        throw new ReadOnly(ahead);
-      });
-    } catch (err) {
-      if (err instanceof ReadOnly) return err.ahead;
-      throw err;
+    const read = { ignoreRuleIds: new Set(chainIds), readOnly: true };
+    const ahead = new Set<string>();
+    for (const request of held) {
+      const row = await findInteraction(db, companyId, request.id);
+      if (row?.status === "pending" && !actingNow(row.payload) && (await check(db, companyId, row, read)).kind === "none") ahead.add(row.id);
     }
-    return null;
+    return ahead;
   }
 
   /** True when the change can let go of what the rule held: a new effect, a new act or a new setting. */
@@ -379,7 +362,7 @@ export function createRuleService(deps: RuleServiceDeps) {
       const chain = await historyWithin(db, companyId, id);
       const pending = await listPendingHeldBy(db, companyId, chain.map((link) => link.id));
       // Part E: the count is exact. A request that another rule holds still waits after the stop, so it is left out.
-      const ahead = await goesAheadAfterStop(companyId, id, pending);
+      const ahead = await goesAheadAfterStop(companyId, chain.map((link) => link.id), pending);
       const held = ahead ? pending.filter((request) => ahead.has(request.id)) : pending;
       const fn = row.businessFunctionId ? await findFunction(db, companyId, row.businessFunctionId) : null;
       const team = fn?.teamId ? await findTeam(db, companyId, fn.teamId) : null;

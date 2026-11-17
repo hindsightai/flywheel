@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { newId } from "@hindsight-os/db";
-import { agentWakeupRequests, deliverableTypes, taskActivity, taskInteractions } from "@hindsight-os/db";
+import { agentWakeupRequests, deliverableTypes, rules, taskActivity, taskInteractions } from "@hindsight-os/db";
 import { SERVER_HELD_ACTS, type Rule, type RuleSetting, type Task } from "@hindsight-os/shared";
 import { aWorkProduct, asAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType } from "../test/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../test/harness";
@@ -782,6 +782,31 @@ describe("stop holding", () => {
     // The read changes nothing.
     expect(await rulesRepo.findRule(ctx.db, companyId, rule.id)).toMatchObject({ status: "active", retiredAt: null });
     expect((await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.companyId, companyId))).every((row) => row.status === "pending")).toBe(true);
+  });
+
+  it("reads with no lock: a rule change that holds the rule row does not make the read wait or fail", async () => {
+    const { functionId, typeId } = await theChannel();
+    const rule = await writeHold(functionId);
+    expect((await done((await aVideoTask(typeId, "Waits")).id, await aPublisher())).status).toBe(409);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let locked!: () => void;
+    const lockTaken = new Promise<void>((resolve) => (locked = resolve));
+    // A change of the rule in another transaction holds the row lock while the read runs.
+    const change = ctx.db.transaction(async (tx) => {
+      await tx.select({ id: rules.id }).from(rules).where(eq(rules.id, rule.id)).for("update");
+      locked();
+      await held;
+    });
+    await lockTaken;
+    const read = ctx.request("GET", `${base()}/rules/${rule.id}/holding`);
+    const answer = await Promise.race([read, new Promise<"waited">((resolve) => setTimeout(() => resolve("waited"), 3000))]);
+    release();
+    await change;
+    expect(answer).not.toBe("waited");
+    const res = answer as Response;
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await res.json()).toMatchObject({ total: 1 });
   });
 
   it("names the function and the team of a rule for one function", async () => {

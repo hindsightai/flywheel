@@ -155,9 +155,12 @@ export async function holdsToolCall(
     personAllowed: boolean;
     /** Part E1: `NEW_ACT` for a new call. A rule change reads a waiting call at the place it holds. */
     place: SamplePlace;
+    /** The rule rows the read leaves out. A read of what a stop lets go ahead leaves out the rule it would stop. */
+    ignore?: ReadonlySet<string>;
   },
 ): Promise<ToolCallHold | null> {
   const { companyId, scope, tool } = input;
+  const ignore = input.ignore ?? repo.NO_RULES;
   if (tool.riskLevel === "read") return null;
   // A person's allow rule names this tool, so the person has said yes to it.
   // An allow rule that names the tool comes before a hold rule that names a kind of act.
@@ -165,7 +168,7 @@ export async function holdsToolCall(
   if (names.length > 0) {
     let everyNameAllowed = true;
     for (const toolName of names) {
-      const [allowing] = await repo.listAllowingRules(db, companyId, scope.functionIds, { applicationKey: tool.applicationKey, connectionId: tool.connectionId, toolName });
+      const [allowing] = await repo.listAllowingRules(db, companyId, scope.functionIds, { applicationKey: tool.applicationKey, connectionId: tool.connectionId, toolName }, ignore);
       if (!allowing) {
         everyNameAllowed = false;
         break;
@@ -175,16 +178,16 @@ export async function holdsToolCall(
   } else {
     // The server cannot read which tools a Composio execute call runs. Only a rule for every tool of the
     // connection passes it. A rule that names a tool never does.
-    const [everyTool] = await repo.listAllowingRules(db, companyId, scope.functionIds, { applicationKey: tool.applicationKey, connectionId: tool.connectionId, toolName: null });
+    const [everyTool] = await repo.listAllowingRules(db, companyId, scope.functionIds, { applicationKey: tool.applicationKey, connectionId: tool.connectionId, toolName: null }, ignore);
     if (everyTool) return null;
   }
   const holdOf = (row: SampledRule, act: ToolCallHold["act"]): ToolCallHold => ({ ruleId: row.id, act, text: row.text, businessFunctionId: scope.businessFunctionId, scopeKey: scope.key, functionIds: scope.functionIds, samplePlace: row.samplePlace });
   if (tool.riskLevel === "destructive") {
-    const deleting = await sampledHold(db, companyId, strictestOf(await repo.listHoldingRules(db, companyId, scope.functionIds, "delete_outside")), input.place);
+    const deleting = await sampledHold(db, companyId, strictestOf(await repo.listHoldingRules(db, companyId, scope.functionIds, "delete_outside", ignore)), input.place);
     if (deleting) return holdOf(deleting, "delete_outside");
   }
   if (input.personAllowed) return null;
-  const newKind = strictestOf(await repo.listHoldingRules(db, companyId, scope.functionIds, "new_kind_of_act"));
+  const newKind = strictestOf(await repo.listHoldingRules(db, companyId, scope.functionIds, "new_kind_of_act", ignore));
   if (!newKind) return null;
   // Task 3.16: the record is an approved `approve` request of a held call, in the request store.
   const [done] = await db
@@ -223,9 +226,9 @@ export interface HireHold {
  * Agents may hire unless a rule forbids it. Only a rule from the person holds `hire_agent`; no guardrail does. The
  * scope is the hiring agent's, read the way a tool call's is: its task's function, then its team's functions.
  */
-export async function holdsHire(db: Executor, input: { companyId: string; agentId: string; taskId: string | null; place: SamplePlace }): Promise<HireHold | null> {
+export async function holdsHire(db: Executor, input: { companyId: string; agentId: string; taskId: string | null; place: SamplePlace; ignore?: ReadonlySet<string> }): Promise<HireHold | null> {
   const scope = await scopeOfCall(db, input.companyId, { agentId: input.agentId, taskId: input.taskId });
-  const rule = await sampledHold(db, input.companyId, strictestOf(await repo.listHoldingRules(db, input.companyId, scope.functionIds, "hire_agent")), input.place);
+  const rule = await sampledHold(db, input.companyId, strictestOf(await repo.listHoldingRules(db, input.companyId, scope.functionIds, "hire_agent", input.ignore)), input.place);
   return rule ? { ruleId: rule.id, text: rule.text, businessFunctionId: scope.businessFunctionId, samplePlace: rule.samplePlace } : null;
 }
 
@@ -415,8 +418,8 @@ export async function sampleHoldsPullAct(tx: Executor, companyId: string, rule: 
  * Part C3: the rule that holds this merge or close, or null. It is the strictest active rule of the act, when its sample
  * picks this work product.
  */
-export async function pullActHold(tx: Executor, companyId: string, task: { id: string; businessFunctionId: string | null; workProductId: string | null }, act: "merge_pull_request" | "close_pull_request"): Promise<repo.RuleRow | null> {
-  const rule = strictestOf(await repo.listHoldingRules(tx, companyId, task.businessFunctionId, act));
+export async function pullActHold(tx: Executor, companyId: string, task: { id: string; businessFunctionId: string | null; workProductId: string | null }, act: "merge_pull_request" | "close_pull_request", ignore: ReadonlySet<string> = repo.NO_RULES): Promise<repo.RuleRow | null> {
+  const rule = strictestOf(await repo.listHoldingRules(tx, companyId, task.businessFunctionId, act, ignore));
   if (!rule) return null;
   return (await sampleHoldsPullAct(tx, companyId, rule, task, act)) ? rule : null;
 }
@@ -433,9 +436,9 @@ export async function decideFor(tx: Executor, companyId: string, rule: repo.Rule
  * The rule that holds this deliverable task now, or null. A task of a stage before a preview reads `approve_preview`,
  * and the last task before a terminal stage reads `send_out_deliverable`. The sample places the task as the hold did.
  */
-export async function taskHold(tx: Executor, companyId: string, task: { id: string; businessFunctionId: string | null; workProductId: string | null }, act: "send_out_deliverable" | "approve_preview"): Promise<repo.RuleRow | null> {
+export async function taskHold(tx: Executor, companyId: string, task: { id: string; businessFunctionId: string | null; workProductId: string | null }, act: "send_out_deliverable" | "approve_preview", ignore: ReadonlySet<string> = repo.NO_RULES): Promise<repo.RuleRow | null> {
   if (act === "send_out_deliverable" && !task.businessFunctionId) return null;
-  const rule = strictestOf(await repo.listHoldingRules(tx, companyId, task.businessFunctionId, act));
+  const rule = strictestOf(await repo.listHoldingRules(tx, companyId, task.businessFunctionId, act, ignore));
   return (await decideFor(tx, companyId, rule, task, act === "approve_preview" ? previewPositionOf : positionOf)) === "wait" ? rule : null;
 }
 
