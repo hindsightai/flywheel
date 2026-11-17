@@ -6,7 +6,8 @@ import { slugify } from "@hindsight-os/shared";
 // Task D5: a person lets a team use a tool without asking. The first flow writes the rule on the team's rules
 // screen. The second flow approves a held call from its card and stops the asking there. The connector is the
 // in-process stub (`HOS_STUB_MCP=1`). Its `run_code` tool runs code and reads as destructive, so the delete rule
-// holds every call of it.
+// holds every call of it. The function starts with the standard guardrails, so guardrail 3 is that delete rule. The
+// tool setting allows the sandbox, so guardrail 6 does not hold the first call.
 const apiUrl = `http://localhost:${process.env.HOS_E2E_SERVER_PORT ?? "4810"}`;
 const stamp = Date.now().toString(36);
 const name = `E2E allow ${stamp}`;
@@ -64,11 +65,20 @@ async function runCode(request: APIRequestContext, ctx: { token: string; runId: 
   return (await res.json()) as { status: string };
 }
 
+/** The guardrail row of a function that holds this act. A function made by hand starts with the standard guardrails. */
+async function guardrailOf(request: APIRequestContext, companyId: string, functionId: string, act: string): Promise<{ id: string; text: string }> {
+  const rules = await json<{ items: { id: string; text: string; act: string | null; source: string; businessFunctionId: string | null }[] }>(request.get(`${apiUrl}/api/v1/companies/${companyId}/rules?businessFunctionId=${functionId}`));
+  const found = rules.items.find((rule) => rule.businessFunctionId === functionId && rule.source === "guardrail" && rule.act === act);
+  if (!found) throw new Error(`the function has no guardrail of the act ${act}`);
+  return found;
+}
+
 test.describe.serial("allow rules: a person lets a team use a tool without asking", () => {
   let companyId = "";
   let functionId = "";
   let writer: Hired;
   let runId = "";
+  let holdRuleId = "";
   const rulesScreen = () => `/c/${company.slug}/teams/${team.slug}/settings/rules`;
 
   test.beforeAll(async ({ request }) => {
@@ -79,8 +89,10 @@ test.describe.serial("allow rules: a person lets a team use a tool without askin
     // The Writer works on a team with one function, so its calls read the rules of that function.
     const made = await json<{ id: string }>(request.post(`${apiUrl}/api/v1/companies/${companyId}/teams`, { data: { ...team, agentIds: [writer.id] } }));
     functionId = (await json<{ id: string }>(request.post(`${apiUrl}/api/v1/companies/${companyId}/business-functions`, { data: { teamId: made.id, name: "Sandbox work", slug: `sandbox-work-${stamp}` } }))).id;
-    // The person's rule that holds every call of a tool that can delete or overwrite data.
-    await json(request.post(`${apiUrl}/api/v1/companies/${companyId}/rules`, { data: { businessFunctionId: functionId, text: HOLD_TEXT, act: "delete_outside", setting: null, effect: "hold", tool: null } }));
+    // The function starts with the standard guardrails. Guardrail 3 holds every call of a tool that can delete or overwrite data.
+    const hold = await guardrailOf(request, companyId, functionId, "delete_outside");
+    expect(hold.text).toBe(HOLD_TEXT);
+    holdRuleId = hold.id;
     // The sandbox: a connection on the stub, its catalog read, turned on, and given to the Writer.
     const application = await json<{ id: string }>(request.post(`${apiUrl}/api/v1/companies/${companyId}/tool-applications`, { data: { key: "sandbox", name: "Sandbox", type: "mcp_http" } }));
     const connection = await json<{ id: string }>(
@@ -133,8 +145,9 @@ test.describe.serial("allow rules: a person lets a team use a tool without askin
     await page.getByTestId("waiting-card").getByRole("link", { name: "Writer wants to run code in Sandbox" }).click();
     const card = page.getByRole("article").filter({ has: page.getByRole("button", { name: "Decline" }) });
     // The card names the kind of rule, quotes it, and links to it on the team's rules screen.
-    await expect(card.getByTestId("held-rule-words")).toHaveText(`Your rule holds every call of a tool that can delete or overwrite data. It says: "${HOLD_TEXT}"`);
-    await expect(card.getByRole("link", { name: "See the rule" })).toHaveAttribute("href", new RegExp(`/teams/${team.slug}/settings/rules#rule-`, "u"));
+    // A standard guardrail holds the call, so the card says "A rule", where a rule the person wrote says "Your rule".
+    await expect(card.getByTestId("held-rule-words")).toHaveText(`A rule holds every call of a tool that can delete or overwrite data. It says: "${HOLD_TEXT}"`);
+    await expect(card.getByRole("link", { name: "See the rule" })).toHaveAttribute("href", new RegExp(`/teams/${team.slug}/settings/rules#rule-${holdRuleId}$`, "u"));
     await expect(card.getByTestId("held-allow")).toContainText("Hindsight OS adds a rule that lets the team run code in Sandbox without asking. You can remove it in the team's rules.");
     await expect(card.getByRole("button", { name: "Approve once" })).toBeVisible();
     await shot(page, "card-held-call");

@@ -6,7 +6,8 @@ import { slugify, type WaitingQueue } from "@hindsight-os/shared";
 // Part E4: a person removes stops as trust grows. The person approves the same kind of act 5 times with no change.
 // Then the rule offers to ask less. The person takes the offer, and the next act of that kind does not ask.
 // The first flow is a held tool call on the in-process stub (`HOS_STUB_MCP=1`). Its `run_code` tool reads as
-// destructive, so the delete rule holds every call of it. The second flow is a hire by an agent.
+// destructive, so the delete rule holds every call of it. The function starts with the standard guardrails, so
+// guardrail 3 is that delete rule. The tool setting allows the sandbox, so guardrail 6 does not hold the first call. The second flow is a hire by an agent.
 const apiUrl = `http://localhost:${process.env.HOS_E2E_SERVER_PORT ?? "4810"}`;
 const stamp = Date.now().toString(36);
 const name = `E2E trust ${stamp}`;
@@ -86,6 +87,14 @@ async function approve(request: APIRequestContext, companyId: string, requestId:
   await json(request.post(`${apiUrl}/api/v1/companies/${companyId}/interactions/${requestId}/accept`, { data: {} }));
 }
 
+/** The guardrail row of a function that holds this act. A function made by hand starts with the standard guardrails. */
+async function guardrailOf(request: APIRequestContext, companyId: string, functionId: string, act: string): Promise<{ id: string; text: string }> {
+  const rules = await json<{ items: { id: string; text: string; act: string | null; source: string; businessFunctionId: string | null }[] }>(request.get(`${apiUrl}/api/v1/companies/${companyId}/rules?businessFunctionId=${functionId}`));
+  const found = rules.items.find((rule) => rule.businessFunctionId === functionId && rule.source === "guardrail" && rule.act === act);
+  if (!found) throw new Error(`the function has no guardrail of the act ${act}`);
+  return found;
+}
+
 test.describe.serial("trust grows: a person approves the same act until the rule offers to ask less, then takes the offer", () => {
   let companyId = "";
   let writer: Hired;
@@ -100,8 +109,8 @@ test.describe.serial("trust grows: a person approves the same act until the rule
     // The Writer works on a team with one function, so its calls read the rules of that function.
     const made = await json<{ id: string }>(request.post(`${apiUrl}/api/v1/companies/${companyId}/teams`, { data: { ...team, agentIds: [writer.id] } }));
     const functionId = (await json<{ id: string }>(request.post(`${apiUrl}/api/v1/companies/${companyId}/business-functions`, { data: { teamId: made.id, name: "Sandbox work", slug: `sandbox-work-${stamp}` } }))).id;
-    // The person's rule that holds every call of a tool that can delete or overwrite data.
-    await json(request.post(`${apiUrl}/api/v1/companies/${companyId}/rules`, { data: { businessFunctionId: functionId, text: HOLD_TEXT, act: "delete_outside", setting: null, effect: "hold", tool: null } }));
+    // The function starts with the standard guardrails. Guardrail 3 holds every call of a tool that can delete or overwrite data.
+    expect((await guardrailOf(request, companyId, functionId, "delete_outside")).text).toBe(HOLD_TEXT);
     // The person's rule that holds every hire by an agent, in every team.
     await json(request.post(`${apiUrl}/api/v1/companies/${companyId}/rules`, { data: { businessFunctionId: null, text: HIRE_TEXT, act: "hire_agent", setting: null, effect: "hold", tool: null } }));
     // The sandbox: a connection on the stub, its catalog read, turned on, and given to the Writer.
