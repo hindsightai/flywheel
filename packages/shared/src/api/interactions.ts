@@ -112,19 +112,16 @@ export const RequestEffect = z
     /** Part C5: a rule with the act `change_testing` held this change. The yes turns testing of the function on or off. */
     z.object({ kind: z.literal("change_testing"), businessFunctionId: Id, tests: z.boolean(), agentId: Id, reason: z.string().min(1).max(2000) }),
     /**
-     * Part C5: a rule with the act `choose_repository` held this pick. The fields are what GitHub said at the pick, so
-     * the yes delivers to the repository with no second read of GitHub.
+     * Part C5: a rule with the act `choose_repository` held this pick. The yes reads GitHub again, because the App and
+     * the default branch can change while the request waits.
      */
     z.object({
       kind: z.literal("choose_repository"),
       businessFunctionId: Id,
       deliveryKey: z.string().min(1).max(64),
       endpointId: Id,
-      installationId: z.string().min(1).max(100),
       owner: z.string().min(1).max(100),
       name: z.string().min(1).max(100),
-      defaultBranch: z.string().min(1).max(255),
-      protected: z.boolean(),
       agentId: Id,
       reason: z.string().min(1).max(2000),
     }),

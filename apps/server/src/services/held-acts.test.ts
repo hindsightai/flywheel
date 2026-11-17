@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { agents, businessFunctions, rules, taskInteractions, tasks, teams } from "@hindsight-os/db";
+import { agents, businessFunctions, newId, routines, rules, taskInteractions, tasks, teams } from "@hindsight-os/db";
 import { ORGANIZATION_GUARDRAILS, STANDARD_GUARDRAILS, type ActKind } from "@hindsight-os/shared";
 import { asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -207,6 +207,49 @@ describe("retire_agent", () => {
     expect(res.status).toBe(403);
     expect((await res.json()).error.message).toBe("Only the lead of the agent's function retires it. Ask the lead.");
     expect(await agentRow(other.id)).toMatchObject({ status: "active" });
+  });
+
+  it("refuses to retire the lead of a team, even when its function names another lead", async () => {
+    await ofFunction(writer.id);
+    await ctx.db.update(teams).set({ leadAgentId: writer.id }).where(eq(teams.id, teamId));
+    const res = await retire(lead, writer.id);
+    expect(res.status).toBe(403);
+    expect((await res.json()).error.message).toBe("This agent leads a team or a function. Name another lead first, then retire it.");
+    expect(await agentRow(writer.id)).toMatchObject({ status: "active" });
+  });
+
+  it("refuses at the ask while the agent holds open tasks or routines, and names them", async () => {
+    await ofFunction(writer.id);
+    await aTaskBy(person(), writer.id);
+    await ctx.db.insert(routines).values({ id: newId(), companyId, name: "Weekly digest", taskTitle: "Digest {date}", agentId: writer.id });
+    const res = await retire(lead, writer.id);
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.message).toBe('Hand these on first: the task "Write the old page", the routine "Weekly digest".');
+    expect(await agentRow(writer.id)).toMatchObject({ status: "active" });
+  });
+
+  it("refuses at the yes when the agent got a task after the ask", async () => {
+    await ofFunction(writer.id);
+    await guardrail("retire_agent");
+    expect((await retire(lead, writer.id)).status).toBe(202);
+    await aTaskBy(person(), writer.id);
+    const [request] = await requestsFor("retire_agent");
+    expect((await ctx.request("POST", `${base()}/interactions/${request!.id}/accept`, {})).status).toBe(200);
+    const [after] = await requestsFor("retire_agent");
+    expect(after).toMatchObject({ status: "accepted", result: { effectState: "failed", effectError: 'Hand these on first: the task "Write the old page".' } });
+    expect(await agentRow(writer.id)).toMatchObject({ status: "active" });
+  });
+
+  it("a rule change refuses a held retirement when the asker no longer leads the function", async () => {
+    await ofFunction(writer.id);
+    const rule = await guardrail("retire_agent");
+    expect((await retire(lead, writer.id)).status).toBe(202);
+    const other = (await hireAgent(ctx, companyId, { name: "Researcher", title: "Researcher", harness: { kind: "fake", config: {} } })) as { id: string };
+    await ctx.db.update(businessFunctions).set({ leadAgentId: other.id }).where(eq(businessFunctions.id, functionId));
+    await ctx.services.rules.drop(companyId, rule.id, person());
+    const [after] = await requestsFor("retire_agent");
+    expect(after).toMatchObject({ status: "rejected", result: { note: "The agent that asked no longer leads this agent's function, so the retirement was refused." } });
+    expect(await agentRow(writer.id)).toMatchObject({ status: "active" });
   });
 });
 

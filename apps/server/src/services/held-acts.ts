@@ -1,5 +1,5 @@
-import { and, eq } from "drizzle-orm";
-import { businessFunctions, teams, type Database, type Executor } from "@hindsight-os/db";
+import { and, asc, eq, notInArray } from "drizzle-orm";
+import { businessFunctions, routines, tasks, teams, type Database, type Executor } from "@hindsight-os/db";
 import {
   BusinessFunctionCreate,
   SolutionInstantiate,
@@ -113,6 +113,35 @@ async function retireScopeOf(db: Executor, companyId: string, target: Pick<Agent
   return { functionIds: rows.map((row) => row.id), leadId: team?.leadAgentId ?? null };
 }
 
+export const LEADS_SOMETHING = "This agent leads a team or a function. Name another lead first, then retire it.";
+/** Part C5: the reason a rule change gives when it refuses a held retirement. */
+export const ASKER_NO_LONGER_LEADS = "The agent that asked no longer leads this agent's function, so the retirement was refused.";
+
+/** Part C5: true while the asker is the lead of the agent's function, and the agent leads nothing. */
+export async function retireAskerLeads(db: Executor, companyId: string, target: Pick<AgentRow, "id" | "businessFunctionId" | "teamId">, askerId: string): Promise<boolean> {
+  if (await leadsAny(db, companyId, target.id)) return false;
+  return (await retireScopeOf(db, companyId, target)).leadId === askerId;
+}
+
+/**
+ * Part C5: the work a retirement would leave with nobody: the agent's open tasks and its routines that are on. The
+ * person's retire path expects them handed on first. Null when there is none.
+ */
+async function workToHandOn(db: Executor, companyId: string, agentId: string): Promise<string | null> {
+  const open = await db
+    .select({ title: tasks.title })
+    .from(tasks)
+    .where(and(eq(tasks.companyId, companyId), eq(tasks.assigneeKind, "agent"), eq(tasks.assigneeId, agentId), notInArray(tasks.status, ["done", "cancelled"])))
+    .orderBy(asc(tasks.createdAt));
+  const on = await db
+    .select({ name: routines.name })
+    .from(routines)
+    .where(and(eq(routines.companyId, companyId), eq(routines.agentId, agentId), eq(routines.enabled, true)))
+    .orderBy(asc(routines.name));
+  const names = [...open.map((row) => `the task "${row.title}"`), ...on.map((row) => `the routine "${row.name}"`)];
+  return names.length === 0 ? null : `Hand these on first: ${names.join(", ")}.`;
+}
+
 /** Part C5: the rule that holds a retirement of this agent now, or null. */
 export async function retireHold(db: Executor, companyId: string, target: Pick<AgentRow, "id" | "businessFunctionId" | "teamId">): Promise<RuleRow | null> {
   const { functionIds } = await retireScopeOf(db, companyId, target);
@@ -164,7 +193,7 @@ export interface HeldActServiceDeps {
   tasks: Pick<TaskService, "patch" | "cancelWithin">;
   requests: Pick<InteractionService, "requestOnNewTaskWithin" | "refreshApprovalWithin">;
   /** Part C5: the pick of a repository goes through the person's path. */
-  codeDelivery: Pick<CodeDeliveryService, "reachForAgent" | "deliverWithin">;
+  codeDelivery: Pick<CodeDeliveryService, "reachForAgent" | "reachRepository" | "deliverWithin">;
   /** Part C5: a retirement goes through the person's path. */
   agents: Pick<AgentService, "retireWithin">;
   /** Part C5b: a new team, a new function and an install go through the person's paths. */
@@ -404,7 +433,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
             title: `Deliver to ${full}: ${fn?.name ?? "the function"}`,
             detail: `The lead asks to deliver the work of ${fn?.name ?? "the function"} to ${full}. The server then hires an engineer and adds the Preview and In pull request stages. The reason: ${reason}`,
             businessFunctionId: input.businessFunctionId,
-            effect: { kind: "choose_repository", businessFunctionId: input.businessFunctionId, ...reached, agentId, reason },
+            effect: { kind: "choose_repository", businessFunctionId: input.businessFunctionId, deliveryKey: reached.deliveryKey, endpointId: reached.endpointId, owner: reached.owner, name: reached.name, agentId, reason },
             rule,
           },
           open,
@@ -430,8 +459,11 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       const target = await findAgent(db, companyId, targetId);
       if (!target) throw new NotFoundError("Agent not found", { agentId: targetId });
       if (target.status === "retired") return { held: false, request: null, message: `${target.name} is retired already. Nothing changed.` };
+      if (await leadsAny(db, companyId, targetId)) throw new ForbiddenError(LEADS_SOMETHING, { code: "forbidden", agentId: targetId });
       const scope = await retireScopeOf(db, companyId, target);
       if (scope.leadId !== agentId) throw new ForbiddenError(ONLY_THE_LEAD_RETIRES, { code: "forbidden", agentId: targetId });
+      const work = await workToHandOn(db, companyId, targetId);
+      if (work) throw new ConflictError(work, { code: "work_to_hand_on", agentId: targetId });
       const outcome = await db.transaction(async (tx) => {
         const open = await findOpenApproveForEffect(tx, companyId, "retire_agent", "retireAgentId", targetId);
         const rule = await actHold(tx, companyId, scope.functionIds, "retire_agent");
@@ -477,12 +509,19 @@ export function createHeldActService(deps: HeldActServiceDeps) {
           if (!(await findFunction(tx, companyId, effect.businessFunctionId))) throw new Error("That business function no longer exists, so testing did not change.");
           await setTestingWithin(tx, companyId, effect.businessFunctionId, effect.tests);
           return null;
-        case "retire_agent":
+        case "retire_agent": {
+          // The yes can come long after the ask, so the agent may lead something or hold work again.
+          if (await leadsAny(tx, companyId, effect.retireAgentId)) throw new Error(LEADS_SOMETHING);
+          const work = await workToHandOn(tx, companyId, effect.retireAgentId);
+          if (work) throw new Error(work);
           await retireWithin(tx, companyId, effect.retireAgentId);
           return null;
+        }
         case "choose_repository": {
-          const { kind: _kind, businessFunctionId, agentId: _agentId, reason: _reason, ...reached } = effect;
-          await deps.codeDelivery.deliverWithin(tx, companyId, businessFunctionId, reached, by);
+          // GitHub is read again: the App's reach and the default branch can change while the request waits. A
+          // repository the App no longer reaches throws GitHub's words, and the request keeps them as its error.
+          const reached = await deps.codeDelivery.reachRepository(companyId, effect.businessFunctionId, effect.deliveryKey, { endpointId: effect.endpointId, owner: effect.owner, name: effect.name });
+          await deps.codeDelivery.deliverWithin(tx, companyId, effect.businessFunctionId, reached, by);
           return null;
         }
       }

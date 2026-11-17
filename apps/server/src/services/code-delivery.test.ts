@@ -319,6 +319,18 @@ describe("choose_repository", () => {
     expect(engineers).toMatchObject([{ status: "active", businessFunctionId: functionId }]);
   });
 
+  it("a yes reads GitHub again, and says so when the App no longer reaches the repository", async () => {
+    await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: CHOOSE_RULE, act: "choose_repository" }, person());
+    expect((await choose(lead)).status).toBe(202);
+    const [request] = await requestsOf();
+    expect((request!.payload as { effect: Record<string, unknown> }).effect).not.toHaveProperty("installationId");
+    ctx.fakeGithub.failReads(404);
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${request!.id}/accept`, {})).status).toBe(200);
+    const [after] = await requestsOf();
+    expect(after).toMatchObject({ status: "accepted", result: { effectState: "failed", effectError: `The GitHub App cannot reach ${repository.owner}/${repository.name}. On GitHub, add that repository to the App's installation, and try again.` } });
+    expect(await deliveries()).toHaveLength(0);
+  });
+
   it("a removed guardrail releases the pick it held", async () => {
     const rule = await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: CHOOSE_RULE, act: "choose_repository" }, person());
     expect((await choose(lead)).status).toBe(202);

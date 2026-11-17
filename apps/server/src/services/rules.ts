@@ -19,10 +19,10 @@ export interface RuleServiceDeps {
   holdNow?: { current: HoldNowCheck | null } | undefined;
 }
 
-/** What a rule change hands its caller: the requests to approve, and the held calls to refuse, after the commit. */
+/** What a rule change hands its caller: the requests to approve, and the requests to refuse with the reason, after the commit. */
 interface Release {
   approve: string[];
-  refuse: string[];
+  refuse: Array<{ id: string; reason: string }>;
 }
 
 /** The note on a request that a drop released. The task's timeline and the request say it. */
@@ -239,8 +239,8 @@ export function createRuleService(deps: RuleServiceDeps) {
    * A rule changed or went. Each open request that a row of this rule held is read again, on the caller's transaction.
    *
    * Another rule that holds the act now takes the request over, and the request quotes it. A request that no rule
-   * holds now is returned to approve, and a tool call that a tool setting blocks now is returned to refuse. The caller
-   * decides both after the commit. A tool call that a tool setting still asks about keeps waiting, with no rule. A
+   * holds now is returned to approve. A request that cannot happen now, such as a call a tool setting blocks, is
+   * returned to refuse with its reason. The caller decides both after the commit. A tool call that a tool setting still asks about keeps waiting, with no rule. A
    * request whose yes is being carried out keeps its act, and names no rule.
    */
   async function releaseHeldWithin(tx: Executor, companyId: string, ruleId: string): Promise<Release> {
@@ -257,7 +257,10 @@ export function createRuleService(deps: RuleServiceDeps) {
       if (now.kind === "none" || now.kind === "blocked") {
         if (actingNow(row.payload)) next = { ...unheld, detail: RULE_GONE_WHILE_ACTING };
         else {
-          if (row.status === "pending") out[now.kind === "none" ? "approve" : "refuse"].push(row.id);
+          if (row.status === "pending") {
+            if (now.kind === "none") out.approve.push(row.id);
+            else out.refuse.push({ id: row.id, reason: now.reason ?? TOOL_SETTING_BLOCKS });
+          }
           continue;
         }
       } else if (now.kind === "tool_setting") {
@@ -286,10 +289,10 @@ export function createRuleService(deps: RuleServiceDeps) {
     });
   }
 
-  /** After the commit: the system approves each request that no rule holds now, and refuses each call a tool setting blocks. */
+  /** After the commit: the system approves each request that no rule holds now, and refuses each request that cannot happen now. */
   async function releaseAfter(companyId: string, ruleId: string, release: Release, note: string): Promise<void> {
     const gone = note === RULE_REMOVED ? "The rule was removed" : "The rule changed";
-    const decisions = [...release.approve.map((id) => ({ id, next: "approved" as const, note })), ...release.refuse.map((id) => ({ id, next: "rejected" as const, note: TOOL_SETTING_BLOCKS }))];
+    const decisions = [...release.approve.map((id) => ({ id, next: "approved" as const, note })), ...release.refuse.map(({ id, reason }) => ({ id, next: "rejected" as const, note: reason }))];
     for (const decision of decisions) {
       try {
         await deps.requests?.releaseByRule(companyId, decision.id, decision.note, decision.next);

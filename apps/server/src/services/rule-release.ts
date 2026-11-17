@@ -2,7 +2,7 @@ import type { Executor } from "@hindsight-os/db";
 import type { ActKind, ApprovePayload, RequestEffect } from "@hindsight-os/shared";
 import type { InteractionRow } from "../repos/interactions";
 import { findTask } from "../repos/tasks";
-import { actHold, cancelHold, createHold, retireHold } from "./held-acts";
+import { actHold, ASKER_NO_LONGER_LEADS, cancelHold, createHold, retireAskerLeads, retireHold } from "./held-acts";
 import { findAgent } from "../repos/agents";
 import { planHold } from "./plans";
 import { holdsHire, pullActHold, taskHold } from "./rule-holds";
@@ -13,14 +13,15 @@ import { skillChangeRule } from "./skills";
  *
  * `rule` names the rule that holds the act now. `none` says that nothing holds it, so the request can be approved.
  * `tool_setting` says that no rule holds a tool call, but a tool setting of the person still asks. `blocked` says that
- * a tool setting now blocks the call, so the call is refused. `unknown` says that the server cannot read the act
+ * a tool setting now blocks the call, or that the act cannot happen now, so the request is refused. `reason` says why,
+ * when it is not a tool setting. `unknown` says that the server cannot read the act
  * again, so the request stays as it is.
  */
 export type HoldNow =
   | { kind: "rule"; rule: { id: string; text: string; act: string | null } }
   | { kind: "none" }
   | { kind: "tool_setting" }
-  | { kind: "blocked" }
+  | { kind: "blocked"; reason?: string }
   | { kind: "unknown" };
 
 /** The tool layer reads a held call again. It holds the sealed arguments, so only it can run the hold check. */
@@ -95,6 +96,7 @@ export function createHoldNow(deps: { heldCalls: { current: HeldCallCheck | null
       case "retire_agent": {
         const target = await findAgent(tx, companyId, effect.retireAgentId);
         if (!target) return { kind: "unknown" };
+        if (!(await retireAskerLeads(tx, companyId, target, effect.agentId))) return { kind: "blocked", reason: ASKER_NO_LONGER_LEADS };
         return ruleNow(await retireHold(tx, companyId, target));
       }
       case "create_function":
