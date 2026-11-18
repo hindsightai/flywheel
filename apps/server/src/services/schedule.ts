@@ -4,13 +4,14 @@ import { SYSTEM_ACTOR, type Actor, type GoalStatus, type GoalWarning, type Sched
 import { ConflictError, ValidationError } from "../errors";
 import { findAgent } from "../repos/agents";
 import type { Logger } from "../log";
-import { findFunction, type BusinessFunctionRow } from "../repos/business-functions";
+import { commitmentsOfFunctions, findFunction, type BusinessFunctionRow } from "../repos/business-functions";
 import { listMeasures } from "../repos/facts";
 import { leadOfFunction } from "../repos/function-of-task";
 import { insertActivity } from "../repos/task-activity";
 import { lockTask, type TaskRow } from "../repos/tasks";
 import type { PlanHook } from "./outcome-loop";
 import type { TaskService } from "./tasks";
+import { instantOf } from "./routine-schedule";
 import { isOnTeam } from "./team-lead";
 
 /**
@@ -36,16 +37,25 @@ export interface PlannedResult {
   typeId: string | null;
 }
 
-/** The end of a goal: the end of its `endOn` day, in UTC. */
-export const endOfDay = (day: string): number => Date.parse(`${day}T00:00:00Z`) + DAY_MS;
+/** The end of a day in a timezone: the first instant of the next day there. A goal ends at the end of its `endOn` day. */
+export function endOfDay(day: string, timezone = "UTC"): number {
+  const next = new Date(Date.parse(`${day}T00:00:00Z`) + DAY_MS);
+  return instantOf({ year: next.getUTCFullYear(), month: next.getUTCMonth() + 1, day: next.getUTCDate(), hour: 0, minute: 0 }, timezone).getTime();
+}
+
+/** The day of a function: the day in its commitment's timezone, else UTC. */
+export async function zoneOf(db: Executor, businessFunctionId: string): Promise<string> {
+  const [commitment] = await commitmentsOfFunctions(db, [businessFunctionId]);
+  return commitment?.timezone ?? "UTC";
+}
 
 /**
  * True when the goal ends before the result of its last item can be read (PRD 4.2 and 4.5). The result of an item
  * shows `resultAfterHours` of its deliverable type after it starts. An item with no type, or a type with no wait, shows
- * its result at its start. Items of other goals do not count.
+ * its result at its start. Items of other goals do not count. The end day is a day of the function's timezone.
  */
-export function endsBeforeResults(goal: { id: string; endOn: string }, items: readonly PlannedResult[], typesById: ReadonlyMap<string, { resultAfterHours: number | null }>): boolean {
-  const end = endOfDay(goal.endOn);
+export function endsBeforeResults(goal: { id: string; endOn: string }, items: readonly PlannedResult[], typesById: ReadonlyMap<string, { resultAfterHours: number | null }>, timezone = "UTC"): boolean {
+  const end = endOfDay(goal.endOn, timezone);
   return items.some((item) => item.goalId === goal.id && item.startsAt.getTime() + (item.typeId ? (typesById.get(item.typeId)?.resultAfterHours ?? 0) : 0) * HOUR_MS > end);
 }
 
@@ -67,7 +77,9 @@ export async function scheduleWarningsOf(db: Executor, companyId: string, goal: 
   const typeIds = [...new Set(planned.map((row) => row.plannedTypeId).filter((id): id is string => id !== null))];
   const types = typeIds.length > 0 ? await db.select({ id: deliverableTypes.id, resultAfterHours: deliverableTypes.resultAfterHours }).from(deliverableTypes).where(inArray(deliverableTypes.id, typeIds)) : [];
   const items = planned.map((row) => ({ goalId: row.goalId, startsAt: row.startsAt!, typeId: row.plannedTypeId }));
-  return endsBeforeResults(goal, items, new Map(types.map((type) => [type.id, type]))) ? ["ends-before-results"] : [];
+  const functionId = planned[0]?.businessFunctionId ?? null;
+  const zone = functionId ? await zoneOf(db, functionId) : "UTC";
+  return endsBeforeResults(goal, items, new Map(types.map((type) => [type.id, type])), zone) ? ["ends-before-results"] : [];
 }
 
 /** The scheduled work of a goal in words, for the request of the goal. */
@@ -147,7 +159,7 @@ export async function requireScheduled(tx: Executor, companyId: string, taskId: 
  *
  * A goal that becomes active from proposed moves its scheduled work later by the time the work waited: the time since
  * the earliest start that passed. Each item moves by the same time, so the items keep their spacing and do not all
- * start at once. Work that has not come due does not move.
+ * start at once. When the earliest start has not passed, no item moves.
  *
  * A goal that becomes declined or dropped moves its scheduled work to backlog. Then `plan` opens "Plan the schedule"
  * for the lead with that reason (PRD 4.6), so the lead keeps, moves or cancels the work.

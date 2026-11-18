@@ -33,6 +33,9 @@ describe("needsPlan", () => {
   });
   it("a goal past its end day needs no plan: its review plans it", () => {
     expect(needsPlan(goal({ endOn: "2026-11-16" }), [], "2026-11-17", { planAheadDays: 14 })).toBe(false);
+    // The last day of the cover window ends at midnight in the function's timezone. 2026-12-02 05:00 UTC is still 2026-12-01 in Chicago.
+    expect(needsPlan(goal(), [task({ status: "scheduled", startsAt: "2026-12-02T05:00:00Z" })], "2026-11-17", { planAheadDays: 14 }, "America/Chicago")).toBe(false);
+    expect(needsPlan(goal(), [task({ status: "scheduled", startsAt: "2026-12-02T05:00:00Z" })], "2026-11-17", { planAheadDays: 14 })).toBe(true);
   });
 });
 

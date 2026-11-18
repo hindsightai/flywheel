@@ -3,7 +3,7 @@ import { businessFunctions, facts, goalPaces, goals, measures, northStarDays, ru
 import { pacingOf, SYSTEM_ACTOR, type Goal, type GoalPace, type GoalStatus, type PacingSettings, type Task, type TaskStatus, type WakeReason } from "@hindsight-os/shared";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
-import { commitmentsOfFunctions, findFunctionForUpdate } from "../repos/business-functions";
+import { findFunctionForUpdate } from "../repos/business-functions";
 import { findCompanyById } from "../repos/companies";
 import { leadOfFunction } from "../repos/function-of-task";
 import { dayIn } from "./business-functions";
@@ -11,7 +11,7 @@ import { findGoal, paceToday, toGoal, type GoalRow } from "./goals";
 import { activeNorthStarOf, northStarValuesWithin } from "./north-stars";
 import type { MemoryService } from "./memory";
 import { numberWords, paceWords } from "./pace";
-import { endOfDay } from "./schedule";
+import { endOfDay, zoneOf } from "./schedule";
 import { requireOnTeam } from "./team-lead";
 import type { DecisionService } from "./decisions";
 import type { TaskService } from "./tasks";
@@ -67,9 +67,10 @@ export function needsPlan(
   work: ReadonlyArray<{ status: TaskStatus; startsAt: string | Date | null }>,
   today: string,
   settings: Pick<PacingSettings, "planAheadDays">,
+  timezone = "UTC",
 ): boolean {
   if (goal.status !== "active" || goal.planQuietSince !== null || goal.endOn < today) return false;
-  const end = endOfDay(coverWindowEnd(goal, today, settings));
+  const end = endOfDay(coverWindowEnd(goal, today, settings), timezone);
   const covers = work.some((task) => COVERING.includes(task.status) || (task.status === "scheduled" && task.startsAt !== null && new Date(task.startsAt).getTime() < end));
   return !covers;
 }
@@ -266,11 +267,8 @@ export interface OutcomeLoopDeps {
   decisions?: Pick<DecisionService, "retainSettled"> | undefined;
 }
 
-/** The day of a function: the day in its commitment's timezone, else UTC. */
-export async function zoneOf(db: Executor, businessFunctionId: string): Promise<string> {
-  const [commitment] = await commitmentsOfFunctions(db, [businessFunctionId]);
-  return commitment?.timezone ?? "UTC";
-}
+/** The day of a function lives in `schedule.ts`. Other modules import it from here. */
+export { zoneOf };
 
 export function createOutcomeLoop(deps: OutcomeLoopDeps) {
   const { db, log } = deps;
@@ -465,7 +463,7 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
     const work = goalIds.length > 0 ? await tx.select({ goalId: tasks.goalId, status: tasks.status, startsAt: tasks.startsAt }).from(tasks).where(and(eq(tasks.companyId, companyId), inArray(tasks.goalId, goalIds), notInArray(tasks.status, [...CLOSED]), isNull(tasks.resultOfWorkProductId))) : [];
     const reasons: PlanReason[] = [];
     for (const goal of active) {
-      if (needsPlan(goal, work.filter((task) => task.goalId === goal.id), today, settings)) reasons.push({ kind: "no-work", goalId: goal.id, windowEnd: coverWindowEnd(goal, today, settings) });
+      if (needsPlan(goal, work.filter((task) => task.goalId === goal.id), today, settings, zone)) reasons.push({ kind: "no-work", goalId: goal.id, windowEnd: coverWindowEnd(goal, today, settings) });
     }
     const since = await lastPlanRunEnd(tx, companyId, fn.id);
     const unread = since ? and(finished, gt(tasks.completedAt, since)) : finished;

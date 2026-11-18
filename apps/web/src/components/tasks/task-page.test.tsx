@@ -70,13 +70,18 @@ describe("TaskPage", () => {
   });
 
   /** PRD 4.4: a person moves a scheduled task from its Starts field. The field is in the reader's clock (TZ=UTC in tests). */
-  it("shows a Starts field on a scheduled task, and sends the new start time", async () => {
+  it("shows a Starts field on a scheduled task, and sends the new start time once, when the field loses focus", async () => {
     const calls = mockFetch([...shared(), ...liveTask(taskDetail({ status: "scheduled", startsAt: "2026-11-21T09:00:00.000Z" }))]);
     open();
     const starts = await screen.findByLabelText("Starts");
     expect(starts).toHaveValue("2026-11-21T09:00");
+    // Each part the person types is one change event. None of them sends.
+    fireEvent.change(starts, { target: { value: "2026-11-23T09:00" } });
     fireEvent.change(starts, { target: { value: "2026-11-23T10:30" } });
-    await waitFor(() => expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ startsAt: "2026-11-23T10:30:00.000Z" }));
+    expect(starts).toHaveValue("2026-11-23T10:30");
+    expect(calls.filter((call) => call.method === "PATCH")).toEqual([]);
+    fireEvent.blur(starts);
+    await waitFor(() => expect(calls.filter((call) => call.method === "PATCH").map((call) => call.body)).toEqual([{ startsAt: "2026-11-23T10:30:00.000Z" }]));
   });
 
   it("has no Starts field on a task that is not scheduled", async () => {

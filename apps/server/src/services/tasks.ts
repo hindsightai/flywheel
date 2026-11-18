@@ -1166,6 +1166,10 @@ export function createTaskService(deps: TaskServiceDeps) {
         } else if (changes.status !== undefined && isClosed(current.status) && !isClosed(updated.status)) {
           const wakeId = updated.assigneeKind === "agent" ? updated.assigneeId : null;
           if (wakeId) await deps.wakes.enqueue(tx, { companyId, agentId: wakeId, taskId: id, reason: "reopened", detail: statusActivityId ?? id, requestedBy: actor });
+        } else if (changes.status !== undefined && current.status === "scheduled" && (updated.status === "todo" || updated.status === "in_progress")) {
+          // PRD 4.4: a person starts a scheduled task before its time. Its agent wakes as at the start.
+          const wakeId = updated.assigneeKind === "agent" ? updated.assigneeId : null;
+          if (wakeId) await deps.wakes.enqueue(tx, { companyId, agentId: wakeId, taskId: id, reason: "scheduled_start", detail: statusActivityId ?? id, requestedBy: actor, payload: { mutation: "patch" } });
         }
         if (changes.status !== undefined && isClosed(updated.status)) {
           ended = updated.status === "done" && current.status !== "done";

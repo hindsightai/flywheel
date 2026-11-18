@@ -218,6 +218,14 @@ describe("a person's PATCH /tasks/{id}", () => {
     expect((await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${second!.id}`, { status: "cancelled" })).status).toBe(200);
     expect(await taskRow(second!.id)).toMatchObject({ status: "cancelled" });
   });
+
+  it("starts a scheduled task early with status todo, and wakes its agent once with scheduled_start", async () => {
+    const [first] = ((await (await schedule([item()])).json()) as ScheduleResult).items;
+    const wakes = async () => (await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, first!.id))).filter((wake) => wake.reason === "scheduled_start");
+    expect(await wakes()).toEqual([]);
+    expect((await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${first!.id}`, { status: "todo" })).status).toBe(200);
+    expect(await wakes()).toEqual([expect.objectContaining({ agentId: writer.id })]);
+  });
 });
 
 describe("the task read", () => {
@@ -245,6 +253,11 @@ describe("endsBeforeResults", () => {
     expect(endsBeforeResults(goal, [{ goalId: "g1", startsAt: new Date("2026-12-01T23:00:00Z"), typeId: null }], typesById)).toBe(false);
     expect(endsBeforeResults(goal, [{ goalId: "g1", startsAt: new Date("2026-12-02T01:00:00Z"), typeId: null }], typesById)).toBe(true);
     expect(endsBeforeResults(goal, [{ goalId: "g2", startsAt: new Date("2027-01-10T09:00:00Z"), typeId: "t-article" }], typesById)).toBe(false);
+  });
+  it("ends the goal at the end of its end day in the function's timezone", () => {
+    // 2026-12-02 01:00 UTC is 2026-12-01 19:00 in Chicago, so the goal has not ended there yet.
+    expect(endsBeforeResults(goal, [{ goalId: "g1", startsAt: new Date("2026-12-02T01:00:00Z"), typeId: null }], typesById, "America/Chicago")).toBe(false);
+    expect(endsBeforeResults(goal, [{ goalId: "g1", startsAt: new Date("2026-12-02T07:00:00Z"), typeId: null }], typesById, "America/Chicago")).toBe(true);
   });
 });
 

@@ -265,19 +265,28 @@ function localInputValue(iso: string): string {
 }
 
 /**
- * PRD 4.4: when a scheduled task starts, in the reader's clock. A change sends the new start time. The server refuses a
- * time that has passed, and the toast says why.
+ * PRD 4.4: when a scheduled task starts, in the reader's clock. The field keeps each part the person types. It sends the
+ * new start time once, when the field loses focus or the person presses Enter. The server refuses a time that has
+ * passed, and the toast says why.
  */
 function StartsAt({ value, onChange, disabled }: { value: string; onChange: (startsAt: string) => void; disabled: boolean }) {
   const t = useTranslations("task");
+  const [draft, setDraft] = useState<string | null>(null);
+  const send = () => {
+    if (draft === null) return;
+    setDraft(null);
+    const at = new Date(draft);
+    if (draft !== "" && !Number.isNaN(at.getTime()) && at.toISOString() !== new Date(value).toISOString()) onChange(at.toISOString());
+  };
   return (
     <Input
       type="datetime-local"
       aria-label={t("startsAt")}
-      value={localInputValue(value)}
-      onChange={(event) => {
-        const at = new Date(event.target.value);
-        if (event.target.value && !Number.isNaN(at.getTime())) onChange(at.toISOString());
+      value={draft ?? localInputValue(value)}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={send}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") send();
       }}
       disabled={disabled}
       className="h-7 w-auto border-transparent bg-transparent px-1.5 text-[13px] shadow-none hover:border-border"
