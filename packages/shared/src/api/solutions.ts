@@ -357,8 +357,7 @@ export const RoleEnv = z
   .superRefine((row, ctx) => {
     if (row.value !== undefined && row.fromConnection !== undefined) ctx.addIssue({ code: "custom", message: "Give a value or a connection, never both", path: ["fromConnection"] });
     if (row.value === undefined && row.fromConnection === undefined) ctx.addIssue({ code: "custom", message: "Give a value or a connection", path: ["value"] });
-  })
-  .meta({ id: "RoleEnv" });
+  });
 export type RoleEnv = z.infer<typeof RoleEnv>;
 
 /**
