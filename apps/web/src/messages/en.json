@@ -4316,6 +4316,7 @@
       "noNorthStar": "No north star to compare with.",
       "notSettled": "Not settled",
       "noDirection": "No effect: the north star gives no direction",
+      "tooFewReadings": "Too few readings to compare.",
       "effect": {
         "helped": "Gain",
         "hurt": "Loss",
