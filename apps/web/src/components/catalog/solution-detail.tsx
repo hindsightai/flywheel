@@ -18,6 +18,7 @@ import { catalogHref, functionHref, teamHref } from "@/components/nav-items";
 import { OrganizationBar } from "@/components/catalog/organization-bar";
 import { RunsOnLine, type RunsOnChoice } from "@/components/catalog/runs-on";
 import { defaultTeamChoice, TeamChoice } from "@/components/catalog/team-choice";
+import { NO_CHOICE, requiredFilled, StartForm, startInputOf, type StartChoice } from "@/components/catalog/start-form";
 import { ConnectorLogo } from "@/components/connectors/connector-logo";
 import { WaysList } from "@/components/connectors/ways-list";
 
@@ -54,6 +55,8 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
   const [runsOn, setRunsOn] = useState<RunsOnChoice | null>(null);
   // Null until the person touches the Team field, which means the default of section 3.2 of the design.
   const [teamChosen, setTeamChosen] = useState<SolutionTeamChoice | null>(null);
+  // The goal, the fields and the north star. Empty until the person touches them, which means the entry's defaults.
+  const [startChoice, setStartChoice] = useState<StartChoice>(NO_CHOICE);
 
   if (solution.isPending)
     return (
@@ -87,9 +90,11 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
   const team = teamChosen ?? defaultTeamChoice(teamOptions, entry.identity.category);
   // A new team needs a name. The button waits until the field holds one.
   const teamNamed = team.kind === "existing" || team.name.trim() !== "";
-  // Spec section 8: the line counts only what blocks the start. A question that does not block waits for nobody.
-  const blockingAsks = entry.startingWork.asks.filter((ask) => ask.blocks);
-  const asks = blockingAsks.length;
+  // Spec section 8: the line counts only what blocks the start. A question is a field of the form, so only a job
+  // that blocks counts. A required field holds the button instead.
+  const blockingJobs = entry.startingWork.jobs.filter((job) => job.blocks);
+  const asks = blockingJobs.length;
+  const fieldsFilled = requiredFilled(entry, startChoice);
   // The read slots only. A delivery is a home the lead picks in the plan, so setup makes no task for it.
   // The tally holds no suggested slot. A required one blocks the start. A recommended one can come later.
   const requiredSlots = tally.connections.filter((slot) => slot.level === "required");
@@ -107,7 +112,7 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
   // The button waits until the organization in the path is known, so the pick always names it.
   const start = () => {
     if (!organization) return;
-    pick.mutate({ organizationId: organization.id, key: entry.key, input: { name: "", strategies: on, harness: runsOn, team: team.kind === "new" ? { kind: "new", name: team.name.trim() } : team } }, { onSuccess: (made) => router.push(teamHref(made.organizationSlug, made.teamSlug, "waiting")) });
+    pick.mutate({ organizationId: organization.id, key: entry.key, input: { name: "", strategies: on, harness: runsOn, team: team.kind === "new" ? { kind: "new", name: team.name.trim() } : team, ...startInputOf(entry, startChoice) } }, { onSuccess: (made) => router.push(teamHref(made.organizationSlug, made.teamSlug, "waiting")) });
   };
 
   return (
@@ -217,7 +222,9 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
        */}
       <section className="mt-12 rounded-lg border border-border bg-card p-5 sm:p-8">
         {/* The team the function joins. Above the button, because the button builds into it. */}
-        <TeamChoice teams={teamOptions} defaultName={defaultTeamName(entry.identity.category)} value={team} onChange={setTeamChosen} className="border-b border-border pb-6" />
+        {/* What the person is trying to do, and the fields that goal needs. Every field has a default. */}
+        <StartForm entry={entry} value={startChoice} onChange={setStartChoice} />
+        <TeamChoice teams={teamOptions} defaultName={defaultTeamName(entry.identity.category)} value={team} onChange={setTeamChosen} className="mt-6 border-b border-border pb-6" />
         <div className="mt-6 flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
           <div className="min-w-0">
             {running.length > 0 ? <p className="mb-1 text-sm text-muted-foreground">{t("alreadyRunning", { count: running.length })}</p> : null}
@@ -234,8 +241,8 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
             </p>
             {asks + required > 0 ? (
               <ul className="mt-1 flex flex-col gap-1 text-sm leading-relaxed text-foreground" data-testid="setup-items">
-                {blockingAsks.map((ask) => (
-                  <li key={ask.key}>{t("setupAsk", { title: ask.title })}</li>
+                {blockingJobs.map((job) => (
+                  <li key={job.key}>{t("setupAsk", { title: job.title })}</li>
                 ))}
                 {requiredSlots.map((slot) => (
                   <li key={slot.key}>{t("setupConnect", { label: findKind(slot.kind)?.label ?? slot.label })}</li>
@@ -247,9 +254,10 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
             {entry.firstOutputWithin ? <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{t("firstOutput", { when: entry.firstOutputWithin })}</p> : null}
           </div>
           <div className="flex shrink-0 flex-col items-stretch gap-2 md:items-end">
-            <Button className="h-11 px-6 text-sm" disabled={tally.agents === 0 || !organization || !teamNamed || pick.isPending} onClick={start}>
+            <Button className="h-11 px-6 text-sm" disabled={tally.agents === 0 || !organization || !teamNamed || !fieldsFilled || pick.isPending} onClick={start}>
               {pick.isPending ? t("settingUp") : t("setUpThisProcess")}
             </Button>
+            {fieldsFilled ? null : <p className="text-sm text-muted-foreground md:text-right">{t("start.requiredMissing")}</p>}
             <p className="text-sm text-muted-foreground md:text-right">{t("nobodyHired")}</p>
             {/*
              * A way to what exists already, under the button rather than in place of it.

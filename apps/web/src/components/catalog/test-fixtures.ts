@@ -56,14 +56,28 @@ export const videoSolution = (overrides: Partial<Solution> = {}): Solution =>
     documents: [],
     mission: "# Mission",
     memory: null,
-    northStar: null,
     pacing: null,
     strategies: [],
     outputs: [],
     firstOutputWithin: "",
     deliveries: [],
+    goals: [
+      { key: "grow", label: "Grow the channel", detail: "More views each day.", northStar: { statement: "The channel gets more views each day.", measureKey: "video-views", doneValue: 1000 }, shows: [], omits: ["what-you-sell"], defaults: {} },
+      { key: "sell", label: "Sell what I make", detail: "Videos that point to the offer.", northStar: { statement: "Viewers go on to the offer.", measureKey: "engaged-views", doneValue: null }, shows: ["what-you-sell"], omits: [], defaults: { "which-format": "long" } },
+    ],
+    northStar: {
+      measures: [
+        { key: "video-views", definition: "Each view." },
+        { key: "engaged-views", definition: "Each view that lasts." },
+      ],
+    },
     startingWork: {
-      asks: [{ key: "what-it-is-about", title: "What is the channel about, and in what format?", detail: "", ask: { verb: "do", instruction: "Say what it is about.", confirmLabel: "Save it", inWords: true }, blocks: true }],
+      asks: [
+        { key: "what-it-is-about", title: "What is the channel about?", detail: "", field: { kind: "text" }, required: false, default: "The Researcher picks the subject.", leadDecides: true },
+        { key: "which-format", title: "Shorts or long form?", detail: "", field: { kind: "choice", options: [{ key: "short", label: "Shorts" }, { key: "long", label: "Long form" }] }, required: false, default: "short", leadDecides: false },
+        { key: "what-you-sell", title: "What do you sell?", detail: "", field: { kind: "text" }, required: false, default: "The lead finds the offer.", leadDecides: true },
+      ],
+      jobs: [{ key: "verify-the-phone", title: "Verify the phone number of the channel", detail: "", instruction: "Verify it.", confirmLabel: "I verified it", blocks: true }],
       // A slot is a capability with candidate tools. The person picks one on the connect task.
       connections: [
         { key: "airtable", label: "Airtable", level: "required", unlocks: "The plan.", fallback: "", purpose: "Hold the plan.", needs: null, kind: "docs-and-wiki", suggested: null },
@@ -86,7 +100,7 @@ export const invoiceSolution = (overrides: Partial<Solution> = {}): Solution =>
     promises: { kind: "response_window", times: [], timezone: null, count: null, periodMinutes: null, withinMinutes: 2880, wipCap: null },
     reports: [{ name: "Days from close to cash", does: "", source: "count", from: "deal rows", origin: null, readAt: null, unit: "count", better: "higher" }],
     deliveries: [],
-    startingWork: { asks: [], connections: [{ key: "bank", label: "Your bank", level: "required", unlocks: "The payment date.", fallback: "", purpose: "Confirm the money arrived.", needs: null, kind: "bank", suggested: null }], begins: [] },
+    startingWork: { jobs: [], asks: [], connections: [{ key: "bank", label: "Your bank", level: "required", unlocks: "The payment date.", fallback: "", purpose: "Confirm the money arrived.", needs: null, kind: "bank", suggested: null }], begins: [] },
     ...overrides,
   });
 

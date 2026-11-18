@@ -88,7 +88,7 @@ describe("BusinessFunctionPage", () => {
 
   /** Part 1: a tool the team could use is one row of the connections block. It does not change what waits on the person. */
   it("lists a recommended tool once, as not connected, with its Connect task, one line without it and the reason behind Why", async () => {
-    render("example-channel", { tasks: [deliverable()], changing: [], improvements: [improvement()], solution: { startingWork: { asks: [], connections: [youtubeSlot, searchConsoleSlot], begins: [] } } });
+    render("example-channel", { tasks: [deliverable()], changing: [], improvements: [improvement()], solution: { startingWork: { jobs: [], asks: [], connections: [youtubeSlot, searchConsoleSlot], begins: [] } } });
     const block = await screen.findByTestId("function-tools");
     expect(within(block).getByRole("heading", { name: "Connections" })).toBeInTheDocument();
     const row = await within(block).findByTestId("tool-search-console");

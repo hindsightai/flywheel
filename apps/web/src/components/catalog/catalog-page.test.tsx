@@ -133,7 +133,7 @@ describe("CatalogPage", () => {
       tracks: null,
       produces: [],
       steps: [],
-      startingWork: { asks: [{ key: "first-task", title: "What do you want this team to do first?", detail: "", ask: { verb: "do", instruction: "Say it.", confirmLabel: "Give the team this task", inWords: true }, blocks: true }], connections: [], begins: [] },
+      startingWork: { jobs: [], asks: [{ key: "first-task", title: "What do you want this team to do first?", detail: "", field: { kind: "text" }, required: true, default: "", leadDecides: false }], connections: [], begins: [] },
     });
 
   /** "Build your own" is the last card, with a dashed edge. */

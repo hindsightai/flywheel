@@ -83,7 +83,7 @@ describe("SolutionDetail", () => {
     expect(screen.getByText("Editor")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "What this team will improve" })).toBeInTheDocument();
     expect(screen.getAllByTestId("solution-number")).toHaveLength(2);
-    expect(screen.getByText("Video views")).toBeInTheDocument();
+    expect(screen.getAllByTestId("solution-number")[0]).toHaveTextContent("Video views");
   });
 
   /** The roles a solution declares, counted once each, times the number of each. One producer and two editors. */
@@ -101,20 +101,20 @@ describe("SolutionDetail", () => {
   });
 
   /**
-   * "One thing needs you" said nothing about what. The line counts only what blocks the start: the questions that
-   * block and the required tools. A recommended tool waits on its own line, as one the person can connect later.
+   * "One thing needs you" said nothing about what. The line counts only what blocks the start: the jobs that
+   * block and the required tools. A question is a field of the Start form, so it is not counted. A recommended tool waits on its own line, as one the person can connect later.
    */
   it("counts only what blocks the start, and the optional tools on a line of their own", async () => {
     render();
-    expect(await screen.findByText("1 question to answer and 1 tool to connect.")).toBeInTheDocument();
+    expect(await screen.findByText("1 thing to do and 1 tool to connect.")).toBeInTheDocument();
     expect(screen.getByText("1 tool you can connect later.")).toBeInTheDocument();
   });
 
-  /** The count alone hid what the question was. Each blocking question and each required tool is named. */
-  it("names each question to answer and each tool to connect", async () => {
+  /** The count alone hid what the job was. Each blocking job and each required tool is named. */
+  it("names each thing to do and each tool to connect", async () => {
     render();
     const items = await screen.findByTestId("setup-items");
-    expect(within(items).getByText("Answer: What is the channel about, and in what format?")).toBeInTheDocument();
+    expect(within(items).getByText("Do: Verify the phone number of the channel")).toBeInTheDocument();
     expect(within(items).getByText(/^Connect: /)).toBeInTheDocument();
   });
 
@@ -123,14 +123,14 @@ describe("SolutionDetail", () => {
     expect(await screen.findByText("The rules decide whether you accept the plan before anyone is hired.")).toBeInTheDocument();
   });
 
-  it("does not count a question that does not block, or a recommended tool, as setup", async () => {
+  it("does not count a job that does not block, or a recommended tool, as setup", async () => {
     const entry = videoSolution();
     render("publish-a-daily-video", {
       solutions: [
         videoSolution({
           startingWork: {
             ...entry.startingWork,
-            asks: entry.startingWork.asks.map((ask) => ({ ...ask, blocks: false })),
+            jobs: entry.startingWork.jobs.map((job) => ({ ...job, blocks: false })),
             connections: entry.startingWork.connections.filter((slot) => slot.level === "recommended"),
           },
         }),
@@ -147,12 +147,12 @@ describe("SolutionDetail", () => {
 
   it("says nothing about the first output when the solution declares no time", async () => {
     render();
-    await screen.findByText("1 question to answer and 1 tool to connect.");
+    await screen.findByText("1 thing to do and 1 tool to connect.");
     expect(screen.queryByText(/The first one lands/)).not.toBeInTheDocument();
   });
 
   it("says there is nothing to set up when the solution asks nothing and connects nothing", async () => {
-    render("publish-a-daily-video", { solutions: [videoSolution({ startingWork: { asks: [], connections: [], begins: [] } })] });
+    render("publish-a-daily-video", { solutions: [videoSolution({ goals: [], northStar: null, startingWork: { jobs: [], asks: [], connections: [], begins: [] } })] });
     expect(await screen.findByText("Nothing to set up. The team starts when you build it.")).toBeInTheDocument();
   });
 
@@ -210,6 +210,62 @@ describe("SolutionDetail", () => {
   });
 
   /** The pick carries the chosen set, so the server hires what the figure on the button promised. */
+  /** The Boss: Start with nothing filled in is one click. The first goal is chosen, and every field has a default. */
+  it("chooses the first goal, and sends no answer and no north star when nothing is filled in", async () => {
+    const { calls } = render("publish-a-daily-video", {}, startRoutes);
+    expect(await screen.findByRole("radio", { name: /Grow the channel/ })).toBeChecked();
+    expect(screen.getByText("More views each day.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Build this team" }));
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalled());
+    const pick = calls.find((call) => call.method === "POST" && call.url.endsWith("/instantiate"));
+    expect(pick?.body).toMatchObject({ goal: "grow", answers: {}, northStar: null, timezone: expect.any(String) });
+  });
+
+  /** A goal shows the fields it needs. The rest, and the north star, wait behind "Change the defaults". */
+  it("shows the fields the chosen goal needs, and sends what the person wrote", async () => {
+    const { calls } = render("publish-a-daily-video", {}, startRoutes);
+    await screen.findByRole("radio", { name: /Grow the channel/ });
+    expect(screen.queryByTestId("ask-what-you-sell")).toBeNull();
+    await userEvent.click(screen.getByRole("radio", { name: /Sell what I make/ }));
+    const field = screen.getByTestId("ask-what-you-sell");
+    expect(within(field).getByText("Optional")).toBeInTheDocument();
+    expect(within(field).getByText("Empty: The lead finds the offer.")).toBeInTheDocument();
+    await userEvent.type(within(field).getByRole("textbox", { name: "What do you sell?" }), "https://example.com/course");
+    // The goal's own default for the format.
+    expect(screen.getByRole("option", { name: "Default: Long form" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Build this team" }));
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalled());
+    const pick = calls.find((call) => call.method === "POST" && call.url.endsWith("/instantiate"));
+    expect(pick?.body).toMatchObject({ goal: "sell", answers: { "what-you-sell": "https://example.com/course" }, northStar: null });
+  });
+
+  it("prefills the goal's north star behind Change the defaults, and sends the person's change", async () => {
+    const { calls } = render("publish-a-daily-video", {}, startRoutes);
+    await userEvent.click(await screen.findByText("Change the defaults"));
+    const fields = screen.getByTestId("north-star-fields");
+    expect(within(fields).getByRole("textbox", { name: "The outcome, in one sentence" })).toHaveValue("The channel gets more views each day.");
+    expect(within(fields).getByRole("combobox", { name: "The measure" })).toHaveValue("video-views");
+    const done = within(fields).getByRole("spinbutton", { name: "Done at" });
+    expect(done).toHaveValue(1000);
+    await userEvent.clear(done);
+    await userEvent.type(done, "5000");
+    await userEvent.click(screen.getByRole("button", { name: "Build this team" }));
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalled());
+    const pick = calls.find((call) => call.method === "POST" && call.url.endsWith("/instantiate"));
+    expect(pick?.body).toMatchObject({ northStar: { statement: "The channel gets more views each day.", measureKey: "video-views", doneValue: 5000 } });
+  });
+
+  it("holds the button until each field needed to start holds words", async () => {
+    const entry = videoSolution();
+    render("publish-a-daily-video", { solutions: [videoSolution({ startingWork: { ...entry.startingWork, asks: entry.startingWork.asks.map((ask) => (ask.key === "what-it-is-about" ? { ...ask, required: true, default: "" } : ask)) } })] });
+    const field = await screen.findByTestId("ask-what-it-is-about");
+    expect(within(field).getByText("Needed to start")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Build this team" })).toBeDisabled();
+    expect(screen.getByText("Fill in each field that is needed to start.")).toBeInTheDocument();
+    await userEvent.type(within(field).getByRole("textbox"), "Woodworking for beginners");
+    expect(screen.getByRole("button", { name: "Build this team" })).toBeEnabled();
+  });
+
   it("sends the strategies that are on", async () => {
     const { calls } = render("publish-a-daily-video", { solutions: [videoSolution({ strategies: STRATEGIES })] }, startRoutes);
     await userEvent.click(await screen.findByRole("switch", { name: "Include Long form" }));
@@ -415,7 +471,7 @@ describe("SolutionDetail", () => {
 
     it("counts the read slots only, and says how many homes the lead picks", async () => {
       render("publish-a-daily-video", { solutions: [withSlots()] });
-      expect(await screen.findByText("1 question to answer and 1 tool to connect.")).toBeInTheDocument();
+      expect(await screen.findByText("1 thing to do and 1 tool to connect.")).toBeInTheDocument();
       expect(screen.getByText("The lead picks 1 home for the work in the plan.")).toBeInTheDocument();
     });
 
@@ -441,7 +497,7 @@ describe("SolutionDetail", () => {
 
     it("says no home line when the entry names no delivery", async () => {
       render();
-      await screen.findByText("1 question to answer and 1 tool to connect.");
+      await screen.findByText("1 thing to do and 1 tool to connect.");
       expect(screen.queryByText(/The lead picks/)).toBeNull();
     });
 
