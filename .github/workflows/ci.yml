@@ -46,6 +46,27 @@ jobs:
       - run: pnpm parity:test
       - run: pnpm build
 
+  # The media toolkit's own tests (packages/media-toolkit/test.sh): the video engine, qc, pixel-art, clip, export,
+  # project-backup and imagegen. Python 3.12 with numpy, Pillow and svgelements, ffmpeg, the fonts the engine draws
+  # with, and Playwright's Chromium for the scenes. No model and no key: the narration tests use a stand-in voice and
+  # a stand-in recognizer.
+  media-toolkit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg librsvg2-bin fontconfig fonts-inter fonts-liberation fonts-dejavu-core fonts-noto-color-emoji
+      - run: python -m pip install numpy pillow svgelements
+      - working-directory: packages/media-toolkit/video-engine
+        run: npm ci && npx playwright install --with-deps chromium
+      - run: packages/media-toolkit/test.sh
+
   # The server tests, in four parts at the same time. Each part has its own Postgres. The whole suite took 11 minutes
   # on one runner.
   server-tests:
