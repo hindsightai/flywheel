@@ -72,7 +72,7 @@ The rules decide whether a person approves first. When a person must approve, th
 
 When a goal ends or is dropped, move or cancel its work.
 
-The server moves the scheduled work of a declined or dropped goal to the backlog. Read each item. Give it to another goal when it serves one. Cancel it when it serves none.
+The server moves the scheduled work of a declined or dropped goal to the backlog. Read each item. When it serves another goal, put it on the schedule again with `schedule_work` and the `goalId` of that goal. Then cancel the backlog item with `cancel_task`. Cancel it when it serves no goal.
 
 Move or cancel an item that is still scheduled with `change_scheduled_work`.
 

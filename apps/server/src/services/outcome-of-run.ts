@@ -45,7 +45,7 @@ async function pagesOfRun(db: Executor, companyId: string, businessFunctionId: s
   if (!task || !readPages) return [];
   const rows = await db.select().from(memoryPages).where(and(eq(memoryPages.companyId, companyId), eq(memoryPages.businessFunctionId, businessFunctionId), isNull(memoryPages.retiredAt), isNotNull(memoryPages.modelId)));
   const byKind = (kind: MemoryPageRow["kind"], ownerId: string | null = null) => rows.find((row) => row.kind === kind && (ownerId === null || row.ownerId === ownerId));
-  const goalsById = async (ids: readonly string[]) => (ids.length > 0 ? await db.select({ id: goals.id, hypothesisId: goals.hypothesisId }).from(goals).where(and(eq(goals.companyId, companyId), inArray(goals.id, [...ids]))) : []);
+  const goalsById = async (ids: readonly string[]) => (ids.length > 0 ? await db.select({ id: goals.id, hypothesisId: goals.hypothesisId }).from(goals).where(and(eq(goals.companyId, companyId), eq(goals.businessFunctionId, businessFunctionId), inArray(goals.id, [...ids]))) : []);
   const chosen: Array<{ row: MemoryPageRow | undefined; goalId: string | null }> = [];
   const ofGoal = (goal: Pick<GoalRow, "id" | "hypothesisId">) => chosen.push({ row: byKind("goal", goal.id), goalId: goal.id }, { row: byKind("hypothesis", goal.hypothesisId), goalId: goal.id });
   const functionPage = (kind: MemoryPageRow["kind"]) => chosen.push({ row: byKind(kind), goalId: null });
@@ -126,7 +126,8 @@ export async function outcomeOfRun(
   const active = await db.select().from(goals).where(and(eq(goals.companyId, companyId), eq(goals.businessFunctionId, fn.id), eq(goals.status, "active"))).orderBy(goals.endOn, goals.createdAt, goals.id);
   const pages = await pagesOfRun(db, companyId, fn.id, run.task ?? null, active, run.readPages);
   if (!byLead) {
-    const [goal] = taskGoalId ? await db.select().from(goals).where(and(eq(goals.companyId, companyId), eq(goals.id, taskGoalId))) : [];
+    // The task's goal must be a goal of the run's function.
+    const [goal] = taskGoalId ? await db.select().from(goals).where(and(eq(goals.companyId, companyId), eq(goals.businessFunctionId, fn.id), eq(goals.id, taskGoalId))) : [];
     return { ...base, goals: goal ? [await toOutcomeGoal(goal, await titles([goal]), false)] : [], schedule: [], resultChecks: [], hypotheses: [], pages };
   }
 

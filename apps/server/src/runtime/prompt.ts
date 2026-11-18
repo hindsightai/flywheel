@@ -426,7 +426,6 @@ function oneLineRule(text: string): string {
   return text.replace(/\s+/g, " ").trim().replace(/^(#+\s*)+/, "").trim();
 }
 
-/** The plan as a run reads it. */
 /** PRD 4.7: one goal as the prompt shows it. `pace` is null for a goal that is not active. */
 export interface OutcomeGoal {
   id: string;
@@ -487,6 +486,7 @@ export interface OutcomePage {
   lastRefreshedAt: string | null;
 }
 
+/** The plan as a run reads it. */
 export interface PlanOfRun {
   body: string;
   pipelineId: string;

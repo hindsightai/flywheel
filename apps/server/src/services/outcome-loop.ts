@@ -208,9 +208,13 @@ export function strategyTriggers(
   const ended = goals.filter((goal) => (goal.status === "met" || goal.status === "missed") && goal.endedOn !== null && goal.endedOn > windowStart);
   const latest = northStarDays.at(-1);
   if (ended.length > 0 && ended.every((goal) => goal.status === "met") && ended.some((goal) => sinceReview(goal.endedOn)) && latest?.trend != null) {
-    // The right sign points toward the done value, or up when no done value is set.
-    const right = northStar.doneValue !== null && latest.current !== null ? Math.sign(northStar.doneValue - latest.current) : 1;
-    if (latest.trend === 0 || Math.sign(latest.trend) !== right) found.push({ kind: "met-no-move", goalIds: ended.map((goal) => goal.id), trend: latest.trend });
+    // The right sign points from the first day toward the done value, or up when no done value is set. A north star
+    // at or past its done value opens no review for this trigger: the done value task asks what comes next.
+    const done = northStar.doneValue;
+    const from = northStarDays[0]?.current ?? latest.current;
+    const reached = done !== null && latest.current !== null && from !== null && reachedDoneValue(latest.current, done, from);
+    const right = done !== null && from !== null ? Math.sign(done - from) || 1 : 1;
+    if (!reached && (latest.trend === 0 || Math.sign(latest.trend) !== right)) found.push({ kind: "met-no-move", goalIds: ended.map((goal) => goal.id), trend: latest.trend });
   }
   const since = lastReviewOn ?? northStarDays[0]?.day ?? null;
   if (since !== null && daysFrom(since, today) >= settings.reviewEveryDays) found.push({ kind: "every", since });

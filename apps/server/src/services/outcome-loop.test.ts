@@ -33,6 +33,11 @@ describe("needsPlan", () => {
   });
   it("a goal past its end day needs no plan: its review plans it", () => {
     expect(needsPlan(goal({ endOn: "2026-11-16" }), [], "2026-11-17", { planAheadDays: 14 })).toBe(false);
+  });
+  it("a goal on its end day with no work needs a plan: the end day is still a day of the goal", () => {
+    expect(needsPlan(goal({ endOn: "2026-11-17" }), [], "2026-11-17", { planAheadDays: 14 })).toBe(true);
+  });
+  it("reads the last day of the cover window in the function's timezone", () => {
     // The last day of the cover window ends at midnight in the function's timezone. 2026-12-02 05:00 UTC is still 2026-12-01 in Chicago.
     expect(needsPlan(goal(), [task({ status: "scheduled", startsAt: "2026-12-02T05:00:00Z" })], "2026-11-17", { planAheadDays: 14 }, "America/Chicago")).toBe(false);
     expect(needsPlan(goal(), [task({ status: "scheduled", startsAt: "2026-12-02T05:00:00Z" })], "2026-11-17", { planAheadDays: 14 })).toBe(true);
@@ -78,6 +83,14 @@ describe("strategyTriggers", () => {
     // The right sign points toward the done value.
     expect(kinds(strategyTriggers({ doneValue: 0 }, new Map(), met, ns(-1), day(20), today, settings))).toEqual([]);
     expect(kinds(strategyTriggers({ doneValue: 0 }, new Map(), met, ns(1), day(20), today, settings))).toEqual(["met-no-move"]);
+  });
+
+  it("met goals with a north star past its done value open no review for the trend", () => {
+    const met = [{ id: "g1", status: "met" as const, endedOn: day(2) }];
+    // The north star went from 10 to 50, past its done value of 40.
+    for (const trend of [-1, 0, 1]) expect(kinds(strategyTriggers({ doneValue: 40 }, new Map(), met, ns(trend), day(20), today, settings)), `trend ${trend}`).toEqual([]);
+    // Short of the done value of 60, a trend down still opens the review.
+    expect(kinds(strategyTriggers({ doneValue: 60 }, new Map(), met, ns(-1), day(20), today, settings))).toEqual(["met-no-move"]);
   });
 
   it("reviewEveryDays since the last review, or since the first day of the north star", () => {

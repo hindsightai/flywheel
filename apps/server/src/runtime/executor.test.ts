@@ -868,6 +868,18 @@ describe("the north star and the goals in the run prompt", () => {
     expect(section).not.toContain("Write a long page");
   });
 
+  it("a run of another agent leaves out a goal of another function that its task names", async () => {
+    const otherFunction = (await createBusinessFunctionWithNoGuardrails(ctx, companyId, { teamId, name: "Blog", slug: "blog" })).id;
+    const otherGoal = newId();
+    await ctx.db.insert(goals).values({ id: otherGoal, companyId, businessFunctionId: otherFunction, hypothesisId, measureKey: "readers", startValue: 1, target: 2, startOn: inDays(-7).toISOString().slice(0, 10), endOn: inDays(60).toISOString().slice(0, 10), approach: "Another goal.", status: "active" });
+    const t = await createTask(ctx, companyId, { title: "Write a page", businessFunctionId: functionId, assignee: { kind: "agent", id: agentId }, status: "todo" });
+    await ctx.db.update(tasks).set({ goalId: otherGoal }).where(eq(tasks.id, t.id));
+    const prompt = await promptOf(agentId, t.id);
+    const section = prompt.slice(prompt.indexOf(heading), prompt.indexOf("## Why you were woken"));
+    expect(section).toContain("North star: More people read the site each day.");
+    expect(section).not.toContain(otherGoal);
+  });
+
   it("a function with no north star has no section", async () => {
     await ctx.db.update(northStars).set({ status: "ended" }).where(eq(northStars.businessFunctionId, functionId));
     const t = await createTask(ctx, companyId, { title: "Read the numbers", businessFunctionId: functionId, assignee: { kind: "agent", id: leadId }, status: "todo" });
