@@ -7,6 +7,7 @@ import { createTestContext, silentLog, type TestContext } from "../test/harness"
 import { openThePlan } from "../test/open-the-plan";
 import { answerSetupRequest, isConnectRequest, settleSetup, setupRequestsOf } from "../test/setup-requests";
 import { instantOf } from "./routine-schedule";
+import { requireSite, withEntry } from "../test/required-site";
 import { DEFAULT_DELIVERABLE_HOLD, ROUTINE_DECISION, hiresOf, measuresOf, slugFor, teamSlugFor, typesOf } from "./solutions";
 
 let ctx: TestContext;
@@ -106,21 +107,14 @@ describe("reading a solution before anything is written", () => {
   });
 });
 
-/** watch-competitors with a job only a person can do, which does not block. It keeps its key, because its skills are found by the key. */
-const WATCH_WITH_JOB = Solution.parse({
-  ...WATCH_COMPETITORS,
-  startingWork: { ...WATCH_COMPETITORS.startingWork, jobs: [{ key: "sellers-portal", title: "Sign in to the sellers' portal", instruction: "Sign in to the sellers' portal in the browser this product opens.", confirmLabel: "I signed in" }] },
-});
+const SEO_SITE_REQUIRED = requireSite(findSolution("automate-seo-strategy")!);
+const WATCH_SITE_REQUIRED = requireSite(WATCH_COMPETITORS);
 
-/** Runs the test body with watch-competitors swapped for another version of it, and puts it back. */
-async function withEntry<T>(entry: Solution, body: () => Promise<T>): Promise<T> {
-  SOLUTIONS[WATCH_COMPETITORS.key] = entry;
-  try {
-    return await body();
-  } finally {
-    SOLUTIONS[WATCH_COMPETITORS.key] = WATCH_COMPETITORS;
-  }
-}
+/** watch-competitors with its site required, and a job only a person can do, which does not block. */
+const WATCH_WITH_JOB = Solution.parse({
+  ...WATCH_SITE_REQUIRED,
+  startingWork: { ...WATCH_SITE_REQUIRED.startingWork, jobs: [{ key: "sellers-portal", title: "Sign in to the sellers' portal", instruction: "Sign in to the sellers' portal in the browser this product opens.", confirmLabel: "I signed in" }] },
+});
 
 /** The body of the function's answers document. */
 async function answersBody(made: SolutionInstantiated): Promise<string> {
@@ -135,8 +129,8 @@ describe("the fields of the Start form", () => {
   it("takes the goal, the answers and the north star the person changed", async () => {
     const made = await start({ goal: "sell", answers: { "what-you-sell": "https://example.com/course", "which-format": "shorts" }, northStar: { statement: "", measureKey: "watch-time", doneValue: 40 } });
     const body = await answersBody(made);
-    expect(body).toContain("## The goal\nBuild a channel to help me sell my products and services.");
-    expect(body).toContain("## What do you sell, and where?\nhttps://example.com/course");
+    expect(body).toContain("## The goal\nBuild an audience for my business.");
+    expect(body).toContain("## What does your business sell?\nhttps://example.com/course");
     expect(body).toContain("## Shorts, long form or both?\nShorts");
     // The goal's own default, in place of the ask's.
     expect(body).toContain("The Researcher picks subjects that the buyers of the offer search for.");
@@ -166,12 +160,20 @@ describe("the fields of the Start form", () => {
   });
 
   /** The form does not start without a required field. A start from elsewhere gets a setup task for it, which holds the start. */
-  it("asks for a required field left empty with a setup task that holds the start", async () => {
+  it("asks for a required field left empty with a setup task that holds the start", () => withEntry(SEO_SITE_REQUIRED, async () => {
     const made = await start({}, "automate-seo-strategy");
     const owed = await setupRequestsOf(ctx, companyId, made.businessFunctionId);
     expect(owed.map(({ task }) => task.title).sort()).toEqual(["Connect search performance", "Which site do we optimize?"]);
     expect(owed.find(({ task }) => task.title === "Which site do we optimize?")!.request.payload).toMatchObject({ setup: true, inWords: true });
     expect(owed.find(({ task }) => task.title === "Which site do we optimize?")!.request.payload.optional).toBeUndefined();
+  }));
+
+  /** The SEO entry requires nothing. The answers say the lead finds the site, and the team starts at install. */
+  it("starts the SEO entry at install with its site left empty, and the lead finds the site", async () => {
+    const made = await start({}, "automate-seo-strategy");
+    expect(await answersBody(made)).toContain("## Which site do we optimize?\nThe person left this empty. The lead decides it in the plan.");
+    expect((await ctx.services.businessFunctions.get(companyId, made.businessFunctionId)).status).toBe("running");
+    expect((await setupRequestsOf(ctx, companyId, made.businessFunctionId)).map(({ task }) => task.title)).toEqual(["Connect search performance"]);
   });
 
   it("starts a function with a required field once the field is filled, and owes nobody the answer", async () => {
@@ -321,7 +323,7 @@ describe("picking a solution", () => {
     expect(body).toContain("## What is the channel about, and who is it for?\nThe person left this empty. The lead decides it in the plan. The default: The Researcher picks the subject");
     expect(body).toContain("## Shorts, long form or both?\nThe person left this empty. The team uses the default: Shorts and long form.");
     // The goal to monetize leaves out the field for the offer.
-    expect(body).not.toContain("What do you sell");
+    expect(body).not.toContain("What does your business sell");
     // The cadence default names the timezone of the person who installs, UTC when the person has none.
     expect(body).toContain("One video a day, at a time the team picks, in the timezone UTC.");
   });
@@ -693,14 +695,14 @@ describe("a case solution beside the video one", () => {
     );
   }, 60_000);
 
-  it("leaves two teams, two functions, two leads, eleven routines and five setup tasks", async () => {
-    expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 2, routines: 11, tasks: 5 });
+  it("leaves two teams, two functions, two leads, eleven routines and four setup tasks", async () => {
+    expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 2, routines: 11, tasks: 4 });
     expect(cash.agentIds).toHaveLength(1);
     expect(cash.routineIds).toHaveLength(4);
     // The plan, the three declared documents and the answers.
     expect(cash.documentIds).toHaveLength(5);
-    // The required terms the start left empty, the portal job and two read slots. The two delivery homes make no task. Task 9.4: no work starts before the plan.
-    expect(cash.taskIds).toHaveLength(4);
+    // The portal job and two read slots. The terms are net 30 when the start leaves them empty. The two delivery homes make no task. Task 9.4: no work starts before the plan.
+    expect(cash.taskIds).toHaveLength(3);
   });
 
   /** Both functions' work is rows in `tasks`, each naming the function that owns it. */
@@ -709,7 +711,7 @@ describe("a case solution beside the video one", () => {
     const mine = (id: string) => rows.filter((row) => row.businessFunctionId === id).length;
     // Each function's first work. UX fixes, Task 3: no standing task.
     expect(mine(video.businessFunctionId)).toBe(1);
-    expect(mine(cash.businessFunctionId)).toBe(4);
+    expect(mine(cash.businessFunctionId)).toBe(3);
     expect(rows.filter((row) => row.businessFunctionId === null)).toEqual([]);
     // Nothing waits on anybody outside yet: the wait is written when a deal reaches the customer.
     for (const row of rows) expect([row.waitingOn, row.waitingSince]).toEqual([null, null]);
@@ -859,7 +861,7 @@ describe("the rules a pick writes", () => {
  * solution shows here as the figure that moved.
  *
  * Task 9.4: `agents` is what the install hires, the lead. `team` is what the plan suggests, and the lead hires it
- * after the person accepts the plan. `tasks` is the setup tasks.
+ * after the person accepts the plan. `tasks` is the setup tasks, and the plan task of a function that starts at install.
  */
 const TWELVE: [key: string, left: { agents: number; team: number; routines: number; tasks: number; documents: number; skills: number; measures: number; rules: number; holds: number; stages: number; types: number }][] = [
   ["automate-seo-strategy", { agents: 1, team: 4, routines: 4, tasks: 2, documents: 7, skills: 19, measures: 4, rules: 19, holds: 1, stages: 6, types: 1 }],
@@ -869,10 +871,10 @@ const TWELVE: [key: string, left: { agents: number; team: number; routines: numb
   ["turn-visitors-into-customers", { agents: 1, team: 3, routines: 3, tasks: 2, documents: 4, skills: 16, measures: 3, rules: 20, holds: 0, stages: 3, types: 1 }],
   ["book-qualified-meetings", { agents: 1, team: 2, routines: 5, tasks: 3, documents: 5, skills: 16, measures: 3, rules: 19, holds: 0, stages: 6, types: 1 }],
   ["run-social-media", { agents: 1, team: 5, routines: 2, tasks: 2, documents: 5, skills: 17, measures: 3, rules: 19, holds: 1, stages: 4, types: 1 }],
-  ["write-and-send-the-newsletter", { agents: 1, team: 3, routines: 2, tasks: 2, documents: 4, skills: 15, measures: 4, rules: 19, holds: 1, stages: 4, types: 1 }],
-  ["answer-support-tickets", { agents: 1, team: 4, routines: 4, tasks: 3, documents: 4, skills: 15, measures: 4, rules: 20, holds: 0, stages: 4, types: 1 }],
-  ["keep-documentation-up-to-date", { agents: 1, team: 4, routines: 4, tasks: 2, documents: 5, skills: 15, measures: 3, rules: 18, holds: 1, stages: 4, types: 1 }],
-  ["process-vendor-invoices", { agents: 1, team: 2, routines: 5, tasks: 5, documents: 5, skills: 15, measures: 4, rules: 20, holds: 0, stages: 6, types: 1 }],
+  ["write-and-send-the-newsletter", { agents: 1, team: 3, routines: 2, tasks: 1, documents: 4, skills: 15, measures: 4, rules: 19, holds: 1, stages: 4, types: 1 }],
+  ["answer-support-tickets", { agents: 1, team: 4, routines: 4, tasks: 2, documents: 4, skills: 15, measures: 4, rules: 20, holds: 0, stages: 4, types: 1 }],
+  ["keep-documentation-up-to-date", { agents: 1, team: 4, routines: 4, tasks: 1, documents: 5, skills: 15, measures: 3, rules: 18, holds: 1, stages: 4, types: 1 }],
+  ["process-vendor-invoices", { agents: 1, team: 2, routines: 5, tasks: 4, documents: 5, skills: 15, measures: 4, rules: 20, holds: 0, stages: 6, types: 1 }],
   ["screen-and-schedule-job-applicants", { agents: 1, team: 3, routines: 5, tasks: 4, documents: 5, skills: 15, measures: 3, rules: 20, holds: 0, stages: 5, types: 1 }],
   ["onboard-new-employees", { agents: 1, team: 2, routines: 4, tasks: 3, documents: 4, skills: 15, measures: 3, rules: 19, holds: 0, stages: 5, types: 1 }],
   ["watch-competitors", { agents: 1, team: 3, routines: 4, tasks: 1, documents: 5, skills: 15, measures: 1, rules: 18, holds: 1, stages: 4, types: 1 }],
@@ -887,6 +889,9 @@ const TWELVE: [key: string, left: { agents: number; team: number; routines: numb
  * figure a sending tool has to report, and no sending tool in the connector catalogue carries a method.
  */
 const NO_COUNT_YET = ["amount-outstanding", "amount-approved-this-month", "amount-committed", "open-rate"];
+
+/** The entries with a required tool. Each one waits on its connect task. */
+const WAITS_ON_A_TOOL = ["write-and-send-the-newsletter", "answer-support-tickets", "keep-documentation-up-to-date", "process-vendor-invoices"];
 
 describe("picking each of the twelve", () => {
   for (const [key, left] of TWELVE) {
@@ -909,8 +914,8 @@ describe("picking each of the twelve", () => {
 
       const built = await ctx.services.businessFunctions.get(companyId, made.businessFunctionId);
       expect(built.solutionKey).toBe(key);
-      // Onboarding requires no field and no tool, so it starts at install. Every other entry waits on a task.
-      expect(built.status).toBe(key === "onboard-new-employees" ? "running" : "setting_up");
+      // No entry requires a field. An entry with a required tool waits on its connect task. Every other entry starts at install.
+      expect(built.status).toBe(WAITS_ON_A_TOOL.includes(key) ? "setting_up" : "running");
       expect(built.deliverableTypes).toHaveLength(left.types);
 
       // Nothing has read a number yet, so every tile says so rather than reading nought.
@@ -1113,7 +1118,7 @@ describe("the team starts working", () => {
     expect(answers?.title).toBe("What the person told the team");
   });
 
-  it("writes each answer into the answers document, under the question it answers, and closes its task", async () => {
+  it("writes each answer into the answers document, under the question it answers, and closes its task", () => withEntry(SEO_SITE_REQUIRED, async () => {
     // A start without the required site asks for it with a setup task.
     const seo = await ctx.services.solutions.instantiate(companyId, "automate-seo-strategy", { name: "", variables: {} }, { kind: "user", id: operatorId });
     const owed = await setupRequestsOf(ctx, companyId, seo.businessFunctionId);
@@ -1124,7 +1129,7 @@ describe("the team starts working", () => {
     const docs = await ctx.services.documents.list(companyId, "pipeline", seo.pipelineId);
     const detail = await ctx.services.documents.get(companyId, docs.find((doc) => doc.key === "answers")!.id);
     expect(detail.currentRevision.body).toContain("## Which site do we optimize?\nhttps://example.com");
-  });
+  }));
 
   /** A function still setting up has answered nothing, so nothing is pulled forward. */
   it("leaves the schedules alone while the function is still setting up", async () => {
@@ -1233,7 +1238,7 @@ describe("work that reads the answers", () => {
     return { leadAgentId: team?.leadAgentId ?? null, rows };
   };
 
-  it("gives the lead one task to write the plan when the last answer is saved", async () => {
+  it("gives the lead one task to write the plan when the last answer is saved", () => withEntry(WATCH_SITE_REQUIRED, async () => {
     const made = await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "Battlecards", variables: {} }, actor());
     expect((await missionTasks(made)).rows).toHaveLength(0);
 
@@ -1252,7 +1257,7 @@ describe("work that reads the answers", () => {
     // A second start finds the function running, so the lead gets no second task.
     expect(await ctx.db.transaction((tx) => ctx.services.setup.startFunctionIfNothingOwed(tx, companyId, made.businessFunctionId))).toBe(false);
     expect((await missionTasks(made)).rows).toHaveLength(1);
-  });
+  }));
 
   /** Two last answers at the same time start the function once. The lock on the function row orders them. */
   it("starts the function once when the last two answers arrive together", () => withEntry(WATCH_WITH_JOB, async () => {
@@ -1288,7 +1293,7 @@ describe("work that reads the answers", () => {
   }));
 
   /** M7: a team with no lead has nobody to write the plan. Setup still finishes, and a warning names the function. */
-  it("gives no plan task to a function with no lead, and throws nothing", async () => {
+  it("gives no plan task to a function with no lead, and throws nothing", () => withEntry(WATCH_SITE_REQUIRED, async () => {
     const made = await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "Battlecards", variables: {} }, actor());
     // Functional teams, Task 9: the function's lead writes the plan. With no lead of its own, the team's lead does.
     await ctx.db.update(businessFunctions).set({ leadAgentId: null }).where(eq(businessFunctions.id, made.businessFunctionId));
@@ -1302,7 +1307,7 @@ describe("work that reads the answers", () => {
     } finally {
       warn.mockRestore();
     }
-  });
+  }));
 
   /** Nothing owed at the pick means no answer ever arrives. So the lead gets the plan task at once. */
   it("gives the lead the plan task at once when the function asks the person nothing", async () => {
@@ -1370,7 +1375,7 @@ describe("only what is required holds a function in setup", () => {
   const install = (key: string) => ctx.services.solutions.instantiate(companyId, key, { name: "", variables: {} }, actor());
   const statusOf = async (made: SolutionInstantiated) => (await ctx.services.businessFunctions.get(companyId, made.businessFunctionId)).status;
   const planTasks = async (made: SolutionInstantiated) => (await ctx.db.select().from(tasks).where(and(eq(tasks.businessFunctionId, made.businessFunctionId), eq(tasks.title, PLAN))));
-  it("asks the SEO entry's site, left empty, as a blocking task, and Search Console as an optional connect task", async () => {
+  it("asks the SEO entry's site, left empty, as a blocking task, and Search Console as an optional connect task", () => withEntry(SEO_SITE_REQUIRED, async () => {
     const made = await install("automate-seo-strategy");
     const owed = await setupRequestsOf(ctx, companyId, made.businessFunctionId);
     expect(owed.map(({ task }) => task.title).sort()).toEqual(["Connect search performance", "Which site do we optimize?"]);
@@ -1379,7 +1384,7 @@ describe("only what is required holds a function in setup", () => {
     expect(site.request.payload.optional).toBeUndefined();
     const connect = owed.find(({ task }) => task.setupSlotKey === "search-console")!;
     expect(connect.request.payload).toMatchObject({ setup: true, optional: true });
-  });
+  }));
 
   /** Run on 2026-11-03: the lead's first look said "the permission is not granted" for WebFetch and WebSearch. */
   it("hires the SEO lead with web access, so its first look can read the site", async () => {
@@ -1394,7 +1399,7 @@ describe("only what is required holds a function in setup", () => {
     expect(rows.map((row) => row.setupSlotKey).filter((key) => key !== null)).toEqual(["search-console"]);
   });
 
-  it("starts the SEO function on the site, and gives the lead the plan", async () => {
+  it("starts the SEO function on the site, and gives the lead the plan", () => withEntry(SEO_SITE_REQUIRED, async () => {
     const made = await install("automate-seo-strategy");
     expect(await statusOf(made)).toBe("setting_up");
     const site = (await setupRequestsOf(ctx, companyId, made.businessFunctionId)).find(({ task }) => task.title === "Which site do we optimize?")!;
@@ -1403,7 +1408,7 @@ describe("only what is required holds a function in setup", () => {
     expect(await planTasks(made)).toHaveLength(1);
     // Search Console is still asked for. It holds nothing.
     expect((await setupRequestsOf(ctx, companyId, made.businessFunctionId)).map(({ task }) => task.setupSlotKey)).toEqual(["search-console"]);
-  });
+  }));
 
   it("does not hold the start on a job that does not block", () => withEntry(WATCH_WITH_JOB, async () => {
     const made = await install("watch-competitors");
@@ -1438,7 +1443,7 @@ describe("only what is required holds a function in setup", () => {
     }
   });
 
-  it("closes an optional task answered later and writes the answer, and starts nothing", async () => {
+  it("closes an optional task answered later and writes the answer, and starts nothing", () => withEntry(SEO_SITE_REQUIRED, async () => {
     const made = await install("automate-seo-strategy");
     const owed = await setupRequestsOf(ctx, companyId, made.businessFunctionId);
     await answerSetupRequest(ctx, companyId, owed.find(({ task }) => task.title === "Which site do we optimize?")!.request, "https://example.com");
@@ -1450,7 +1455,7 @@ describe("only what is required holds a function in setup", () => {
     const answers = await ctx.services.documents.get(companyId, docs.find((doc) => doc.key === "answers")!.id);
     expect(answers.currentRevision.body).toContain("Connected Google Search Console.");
     expect(await planTasks(made)).toHaveLength(1);
-  });
+  }));
 });
 
 /**

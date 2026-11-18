@@ -68,7 +68,7 @@ const definition: SolutionInput = {
     { key: "received", name: "Received", ownerRole: "clerk", description: "The invoice is read: the vendor, the number, the amount and the dates.", next: ["matched"] },
     { key: "matched", name: "Matched", ownerRole: "clerk", description: "Matched to what was ordered and what arrived, or the difference is named.", next: ["approved", "queried"] },
     { key: "queried", name: "Queried", ownerRole: "controller", description: "We asked the vendor about a difference. The work waits on them.", next: ["matched"] },
-    { key: "approved", name: "Approved", ownerRole: "controller", description: "The Controller approved the invoice for payment, inside the limits the person named.", next: ["scheduled"] },
+    { key: "approved", name: "Approved", ownerRole: "controller", description: "The Controller approved the invoice for payment, inside the limits in the answers.", next: ["scheduled"] },
     { key: "scheduled", name: "Scheduled", ownerRole: "clerk", description: "In the payment run for the day the terms name.", next: ["paid"] },
     { key: "paid", name: "Paid", ownerRole: "clerk", description: "The bank or the accounting system says the money left.", next: [] },
   ],
@@ -137,7 +137,7 @@ const definition: SolutionInput = {
         measure: "Invoices approved before they are due",
         delivers: "A request for approval on each matched invoice, with the match and a recommendation.",
         ownerRole: "controller",
-        how: "Read the limits the person gave. Send each invoice to the person who holds that limit. Query each difference with the vendor before you ask. Name the invoices close to the three-day limit.",
+        how: "Read the limits in the answers. Send each invoice to the person who holds that limit. Query each difference with the vendor before you ask. Name the invoices close to the three-day limit.",
         often: "Each working day.",
       },
       {
@@ -195,7 +195,7 @@ const definition: SolutionInput = {
         "Check for a second copy before you approve. The same invoice number from the same vendor twice is the",
         "most common way an organization pays twice.",
         "",
-        "We pay on the days the person named in \"What the person told the team\".",
+        "We pay on the days in \"What the person told the team\".",
         "The payment policy overrides anything you remember from another vendor.",
       ].join("\n"),
       toolsDenied: DENIED_TO_ALL,
@@ -311,9 +311,9 @@ const definition: SolutionInput = {
       {
         key: "who-approves-what",
         title: "Who approves an invoice, and up to what amount?",
-        detail: "The limits and the days the organization pays on. Nothing may be approved until this answer is here, so it blocks everything.",
+        detail: "The limits and the days the organization pays on.",
         field: { kind: "text" },
-        required: true,
+        default: "A person approves every invoice, at any amount. The organization pays each invoice on its due date.",
       },
     ],
     jobs: [

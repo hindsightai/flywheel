@@ -321,9 +321,10 @@ const definition: SolutionInput = {
       {
         key: "where-the-documentation-lives",
         title: "Where does the documentation live, and who reads it?",
-        detail: "The product the pages describe, the site, the repository the pages are in, and who the reader is. The Watcher cannot flag a page until it knows where the pages are, so nothing starts until this is here.",
+        detail: "The product the pages describe, the site, the repository the pages are in, and who the reader is.",
         field: { kind: "text" },
-        required: true,
+        default: "The lead finds the pages in the connected repository and on the organization's site. It asks a person only when it finds none.",
+        leadDecides: true,
       },
     ],
     connections: [

@@ -97,7 +97,7 @@ const definition: SolutionInput = {
   plan: {
     // The Editor researches and writes the content strategy before the plan. The person accepts the two together.
     strategy: "content-strategy",
-    firstLook: "Read the site at the address the person gave. Say how many pages it has, who it is for and what it sells. If you can reach Search Console, read the clicks of the last four weeks, split into searches that name the brand and searches that do not. Name the pages that win clicks from searches that do not name the brand.",
+    firstLook: "Read the organization's site. Use the address in the answers. When the answers give none, find the site and say which address you read. Say how many pages it has, who it is for and what it sells. If you can reach Search Console, read the clicks of the last four weeks, split into searches that name the brand and searches that do not. Name the pages that win clicks from searches that do not name the brand.",
     achieve: [
       "Bring more visitors to the site from search, at no cost for each visitor.",
       "The measure: non-brand clicks from search a week, read in Search Console. Brand clicks follow the fame of the product. The team reads them for context and does not aim at them.",
@@ -472,9 +472,10 @@ const definition: SolutionInput = {
       {
         key: "which-site",
         title: "Which site do we optimize?",
-        detail: "The team reads the site to learn who reads it and what it sells. Then it researches the subjects those readers search for. Nothing starts until the team has the site.",
+        detail: "The team reads the site to learn who reads it and what it sells. Then it researches the subjects those readers search for.",
         field: { kind: "text" },
-        required: true,
+        default: "The lead finds the organization's site. It asks a person only when it finds none.",
+        leadDecides: true,
       },
     ],
     connections: [

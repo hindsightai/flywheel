@@ -346,9 +346,10 @@ const definition: SolutionInput = {
       {
         key: "which-networks-and-what-about",
         title: "Which accounts should this team run, and what about?",
-        detail: "The networks, the handles and the subject. Every post comes from this answer, so nothing starts until it is here.",
+        detail: "The networks, the handles and the subject.",
         field: { kind: "text" },
-        required: true,
+        default: "The lead proposes the networks, the handles and the subject in the plan, from the organization's site.",
+        leadDecides: true,
       },
     ],
     connections: [

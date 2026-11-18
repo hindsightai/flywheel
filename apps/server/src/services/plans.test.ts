@@ -150,14 +150,14 @@ describe("the lead writes the plan first", () => {
 
   /** Part 1, Task 8: before acceptance the lead does the cheap work. It reads first, then builds from what it can reach. */
   it("tells the lead to do the entry's first look and post it before the plan, and to go on without a tool", async () => {
-    const made = await ctx.services.solutions.instantiate(companyId, "automate-seo-strategy", { name: "", variables: {}, harness: { kind: "fake", model: null } }, by());
-    await settleSetup(ctx, companyId, made.businessFunctionId, "https://example.com");
+    const made = await ctx.services.solutions.instantiate(companyId, "automate-seo-strategy", { name: "", variables: {}, answers: { "which-site": "https://example.com" }, harness: { kind: "fake", model: null } }, by());
+    await settleSetup(ctx, companyId, made.businessFunctionId);
     const [planTask] = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, PLAN_TASK_TITLE)));
     const text = planTask!.description;
     const order = [
       "https://example.com",
       "Before you write the plan, do the first look below. Post what you found as a comment on this task.",
-      "First look: Read the site at the address the person gave. Say how many pages it has, who it is for and what it sells. If you can reach Search Console, read the clicks of the last four weeks, split into searches that name the brand and searches that do not. Name the pages that win clicks from searches that do not name the brand.",
+      "First look: Read the organization's site. Use the address in the answers. When the answers give none, find the site and say which address you read. Say how many pages it has, who it is for and what it sells. If you can reach Search Console, read the clicks of the last four weeks, split into searches that name the brand and searches that do not. Name the pages that win clicks from searches that do not name the brand.",
       "Before you write the plan, read each number this function reports that you can reach. Record each one with record_reading, with the day it covers.",
       "For a number you cannot reach, call request_access for its tool. Say what goes unmeasured without it.",
       "Build what the plan needs from what you can reach now. Do not wait for a tool.",

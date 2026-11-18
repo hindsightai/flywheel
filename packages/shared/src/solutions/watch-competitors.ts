@@ -80,7 +80,7 @@ const definition: SolutionInput = {
    * person's answer, and the person accepts it before anybody else is hired. The team section suggests the Watcher and the Writer.
    */
   plan: {
-    firstLook: "Read our site at the address the person gave. Say what we sell and who we sell to. Then name the competitors the site or the person names.",
+    firstLook: "Read the organization's site. Use the address in the answers. When the answers give none, find the site and say which address you read. Say what we sell and who we sell to. Then name the competitors the site or the person names.",
     achieve: [
       "Sellers answer each competitor question in a call with a claim that holds up.",
       "The measure: cards the person approves with no change, as a share of the cards published.",
@@ -298,9 +298,10 @@ const definition: SolutionInput = {
       {
         key: "which-site",
         title: "Which site is ours?",
-        detail: "The team reads our site to learn what we sell. Then it finds the competitors buyers compare us with. Nothing starts until the team has the site.",
+        detail: "The team reads our site to learn what we sell. Then it finds the competitors buyers compare us with.",
         field: { kind: "text" },
-        required: true,
+        default: "The lead finds the organization's site. It asks a person only when it finds none.",
+        leadDecides: true,
       },
       {
         key: "what-we-may-say",

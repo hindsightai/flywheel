@@ -95,7 +95,7 @@ const definition: SolutionInput = {
    * person accepts it before anybody else is hired. The team section suggests every other role.
    */
   plan: {
-    firstLook: "Read the site at the address the person gave. Say what it sells, who it sells to and how a buyer books a meeting now.",
+    firstLook: "Read the organization's site. Use the address in the answers. When the answers give none, find the site and say which address you read. Say what it sells, who it sells to and how a buyer books a meeting now.",
     achieve: [
       "Book meetings with people who match who we sell to.",
       "The measure: qualified meetings booked each week.",
@@ -297,9 +297,10 @@ const definition: SolutionInput = {
       {
         key: "which-site",
         title: "Which site is ours?",
-        detail: "The team reads our site to learn what we sell and who we sell it to. It proposes both in the plan. Nothing starts until the team has the site.",
+        detail: "The team reads our site to learn what we sell and who we sell it to. It proposes both in the plan.",
         field: { kind: "text" },
-        required: true,
+        default: "The lead finds the organization's site. It asks a person only when it finds none.",
+        leadDecides: true,
       },
     ],
     connections: [

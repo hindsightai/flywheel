@@ -342,9 +342,10 @@ const definition: SolutionInput = {
       {
         key: "what-the-rules-are",
         title: "What do we invest in, and what do we always pass on?",
-        detail: "The sectors, the stage, the cheque size and the rules. Nothing may be screened until this answer is here, so it blocks everything.",
+        detail: "The sectors, the stage, the cheque size and the rules.",
         field: { kind: "text" },
-        required: true,
+        default: "The lead proposes the sectors, the stage, the cheque size and the rules in the plan. The team screens nothing until a person confirms them.",
+        leadDecides: true,
       },
     ],
     connections: [

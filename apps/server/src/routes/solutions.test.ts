@@ -5,6 +5,7 @@ import { createCompany, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 import { purposeOfPlan } from "../services/team-banks";
 import { openThePlan } from "../test/open-the-plan";
+import { requireSite, withEntry } from "../test/required-site";
 import { isConnectRequest, setupRequestsOf } from "../test/setup-requests";
 
 let ctx: TestContext;
@@ -328,8 +329,8 @@ describe("an answered setup", () => {
   };
 
   /** Run five: the answers document held "Save the answer". The person's words are what it holds. */
-  it("writes the person's words for each question into the answers document the agents read", async () => {
-    // The Start form sends one field. The required site is left empty, so a setup task asks for it.
+  it("writes the person's words for each question into the answers document the agents read", () => withEntry(requireSite("watch-competitors"), async () => {
+    // The Start form sends one field. The site is required in this copy and left empty, so a setup task asks for it.
     const words = ["https://hindsight.vectorize.io", "Public sources only. Never name a customer."];
     const { body: made } = await instantiate({ name: "Battlecards", answers: { "what-we-may-say": words[1] } }, companyId, "watch-competitors");
     const base = `/api/v1/companies/${companyId}`;
@@ -344,7 +345,7 @@ describe("an answered setup", () => {
       .where(and(eq(businessFunctions.id, made.businessFunctionId), eq(documents.ownerKind, "pipeline"), eq(documents.key, "answers")));
     for (const said of words) expect(answers?.body).toContain(said);
     expect(answers?.body).not.toContain("Save the answer");
-  });
+  }));
 
   /** The lead writes the plan from the answers, so the last answer is what gives it that task. */
   it("gives the lead the plan task when a decline closes the last connect task", () => setUpAndClose("declined"));

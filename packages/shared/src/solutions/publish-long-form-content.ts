@@ -95,7 +95,7 @@ const definition: SolutionInput = {
    * person accepts it before anybody else is hired.
    */
   plan: {
-    firstLook: "Read the site at the address the person gave. Say who it is for, what it sells and which long-form pieces it already has.",
+    firstLook: "Read the organization's site. Use the address in the answers. When the answers give none, find the site and say which address you read. Say who it is for, what it sells and which long-form pieces it already has.",
     achieve: [
       "Bring buyers to the site with long-form pieces that answer what they search to learn.",
       "The measure: visits to long-form pages a month, read in Google Analytics.",
@@ -374,9 +374,10 @@ const definition: SolutionInput = {
       {
         key: "which-site",
         title: "Which site do we publish on?",
-        detail: "The team reads the site to learn who buys and what we sell. Then it researches what buyers search for. Nothing starts until the team has the site.",
+        detail: "The team reads the site to learn who buys and what we sell. Then it researches what buyers search for.",
         field: { kind: "text" },
-        required: true,
+        default: "The lead finds the organization's site. It asks a person only when it finds none.",
+        leadDecides: true,
       },
     ],
     connections: [

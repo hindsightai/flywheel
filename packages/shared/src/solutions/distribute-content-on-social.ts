@@ -112,7 +112,7 @@ const definition: SolutionInput = {
         measure: "Social posts published",
         delivers: "The schedule: each new published piece, a version for each channel, and the slot of each version.",
         ownerRole: "distribution-lead",
-        how: "Read the published work the person named each day. Add each new piece to the schedule. Give it one version for each channel. Add nothing that the organization did not publish.",
+        how: "Read the published work named in the answers each day. Add each new piece to the schedule. Give it one version for each channel. Add nothing that the organization did not publish.",
         often: "Daily.",
       },
       {
@@ -178,7 +178,7 @@ const definition: SolutionInput = {
         "You post only versions of work the organization already published.",
         "You pick no subject of your own. You do not answer replies or comments on our posts.",
         "",
-        "You keep the schedule. Read the published work the person named each day.",
+        "You keep the schedule. Read the published work named in the answers each day.",
         "Add each new piece to the schedule, with one version for each channel the person named.",
         "Give each version its slot. A copy of one version on another channel reads as copied.",
         "",
@@ -246,7 +246,7 @@ const definition: SolutionInput = {
       name: "Daily schedule",
       cron: "0 8 * * *",
       ownerRole: "distribution-lead",
-      instruction: "Read the published work the person named. Add each new piece to the schedule. File the Social post task for the next version inside the work in progress cap. Say which piece and which channel it is for.",
+      instruction: "Read the published work named in the answers. Add each new piece to the schedule. File the Social post task for the next version inside the work in progress cap. Say which piece and which channel it is for.",
     },
     {
       key: "weekly-review",
@@ -335,9 +335,10 @@ const definition: SolutionInput = {
       {
         key: "where-the-published-work-is",
         title: "Where does the organization publish its work?",
-        detail: "The site, the feed or the account where each new piece appears. Every post comes from this answer, so nothing starts until it is here.",
+        detail: "The site, the feed or the account where each new piece appears.",
         field: { kind: "text" },
-        required: true,
+        default: "The lead finds the organization's site and its feed. It asks a person only when it finds none.",
+        leadDecides: true,
       },
       {
         key: "which-channels",

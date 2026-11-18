@@ -449,9 +449,9 @@ const definition: SolutionInput = {
     },
     {
       key: "sell",
-      label: "Build a channel to help me sell my products and services",
-      detail: "Videos that bring viewers to what you sell.",
-      northStar: { statement: "Viewers find the channel through search and go on to the products and services it points to.", measureKey: "video-views", doneValue: null },
+      label: "Build an audience for my business",
+      detail: "Videos for the people who buy what your business sells. The team picks how to measure it.",
+      northStar: { statement: "The people who buy what the business sells find the channel and keep watching it.", measureKey: "video-views", doneValue: null },
       shows: ["what-you-sell"],
       defaults: {
         "what-the-channel-is-about": "The Researcher picks subjects that the buyers of the offer search for.",
@@ -495,8 +495,8 @@ const definition: SolutionInput = {
       },
       {
         key: "what-you-sell",
-        title: "What do you sell, and where?",
-        detail: "A link to the product, the service or the site. The videos send viewers there.",
+        title: "What does your business sell?",
+        detail: "A link to the site, the product or the service.",
         field: { kind: "text" },
         default: "The lead finds the offer on the organization's site. It asks a person only when it finds none.",
         leadDecides: true,

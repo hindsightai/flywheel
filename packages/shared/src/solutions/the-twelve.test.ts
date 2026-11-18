@@ -861,25 +861,25 @@ describe("the sourcing rule", () => {
   });
 });
 
-/** Spec §8: the level of each slot, and the asks the Start form requires. A slot is required only when the function can do nothing without it. */
+/** Spec §8: the level of each slot, and the asks the Start form requires. A slot is required only when the function can do nothing without it. A field asks what the person wants, so only Start from nothing requires one. */
 const LEVELS: Record<string, { slots: Record<string, "required" | "recommended" | "suggested">; blocking: string[] }> = {
   "run-a-youtube-channel": { slots: { google: "required" }, blocking: [] },
-  "automate-seo-strategy": { slots: { "search-console": "recommended", "keyword-data": "suggested", "search-results": "suggested" }, blocking: ["which-site"] },
-  "get-recommended-in-ai-tools": { slots: { chatgpt: "recommended" }, blocking: ["which-site"] },
-  "publish-long-form-content": { slots: { "google-analytics": "recommended" }, blocking: ["which-site"] },
-  "distribute-content-on-social": { slots: { "social-accounts": "recommended", "published-work": "recommended" }, blocking: ["where-the-published-work-is"] },
-  "turn-visitors-into-customers": { slots: { "product-analytics": "recommended" }, blocking: ["which-site"] },
-  "book-qualified-meetings": { slots: { email: "recommended", booking: "recommended" }, blocking: ["which-site"] },
-  "run-social-media": { slots: { "social-accounts": "recommended" }, blocking: ["which-networks-and-what-about"] },
-  "write-and-send-the-newsletter": { slots: { sender: "required" }, blocking: ["what-the-newsletter-is-about"] },
-  "answer-support-tickets": { slots: { "help-desk": "required", email: "recommended" }, blocking: ["what-we-support-and-what-we-promise"] },
-  "keep-documentation-up-to-date": { slots: { code: "required" }, blocking: ["where-the-documentation-lives"] },
-  "process-vendor-invoices": { slots: { accounting: "required", "invoice-inbox": "recommended", bank: "recommended" }, blocking: ["who-approves-what"] },
-  "order-to-cash": { slots: { crm: "required", bank: "required" }, blocking: ["our-payment-terms"] },
-  "screen-and-schedule-job-applicants": { slots: { calendar: "recommended", email: "recommended", "applicant-tracking": "recommended" }, blocking: ["what-the-bar-is"] },
+  "automate-seo-strategy": { slots: { "search-console": "recommended", "keyword-data": "suggested", "search-results": "suggested" }, blocking: [] },
+  "get-recommended-in-ai-tools": { slots: { chatgpt: "recommended" }, blocking: [] },
+  "publish-long-form-content": { slots: { "google-analytics": "recommended" }, blocking: [] },
+  "distribute-content-on-social": { slots: { "social-accounts": "recommended", "published-work": "recommended" }, blocking: [] },
+  "turn-visitors-into-customers": { slots: { "product-analytics": "recommended" }, blocking: [] },
+  "book-qualified-meetings": { slots: { email: "recommended", booking: "recommended" }, blocking: [] },
+  "run-social-media": { slots: { "social-accounts": "recommended" }, blocking: [] },
+  "write-and-send-the-newsletter": { slots: { sender: "required" }, blocking: [] },
+  "answer-support-tickets": { slots: { "help-desk": "required", email: "recommended" }, blocking: [] },
+  "keep-documentation-up-to-date": { slots: { code: "required" }, blocking: [] },
+  "process-vendor-invoices": { slots: { accounting: "required", "invoice-inbox": "recommended", bank: "recommended" }, blocking: [] },
+  "order-to-cash": { slots: { crm: "required", bank: "required" }, blocking: [] },
+  "screen-and-schedule-job-applicants": { slots: { calendar: "recommended", email: "recommended", "applicant-tracking": "recommended" }, blocking: [] },
   "onboard-new-employees": { slots: { email: "recommended", calendar: "recommended" }, blocking: [] },
-  "watch-competitors": { slots: {}, blocking: ["which-site"] },
-  "look-for-investment-opportunities": { slots: { "data-source": "recommended" }, blocking: ["what-the-rules-are"] },
+  "watch-competitors": { slots: {}, blocking: [] },
+  "look-for-investment-opportunities": { slots: { "data-source": "recommended" }, blocking: [] },
 };
 
 describe("the level of each slot", () => {
@@ -896,7 +896,7 @@ describe("the level of each slot", () => {
 
   /** Part 1, Task 8: the lead's first research before the plan. It reads what the person gave. */
   it("gives the SEO entry a first look at the site", () => {
-    expect(findSolution("automate-seo-strategy")!.plan?.firstLook).toBe("Read the site at the address the person gave. Say how many pages it has, who it is for and what it sells. If you can reach Search Console, read the clicks of the last four weeks, split into searches that name the brand and searches that do not. Name the pages that win clicks from searches that do not name the brand.");
+    expect(findSolution("automate-seo-strategy")!.plan?.firstLook).toBe("Read the organization's site. Use the address in the answers. When the answers give none, find the site and say which address you read. Say how many pages it has, who it is for and what it sells. If you can reach Search Console, read the clicks of the last four weeks, split into searches that name the brand and searches that do not. Name the pages that win clicks from searches that do not name the brand.");
     expect(findSolution("start-from-nothing")!.plan?.firstLook).toBeUndefined();
   });
 
@@ -951,9 +951,10 @@ describe("the level of each slot", () => {
     expect(entry.steps.find((step) => step.key === "published")!.description).toBe("Live on the site, or handed over to paste. In the publish record either way.");
   });
 
-  it("blocks the SEO entry only on the site", () => {
+  it("blocks the SEO entry on nothing, and the lead finds the site", () => {
     const seo = findSolution("automate-seo-strategy")!;
-    expect(seo.startingWork.asks.filter((ask) => ask.required).map((ask) => ask.key)).toEqual(["which-site"]);
+    expect(seo.startingWork.asks.filter((ask) => ask.required)).toEqual([]);
+    expect(seo.startingWork.asks.find((ask) => ask.key === "which-site")).toMatchObject({ leadDecides: true });
     expect(seo.startingWork.connections.filter((slot) => slot.level === "required")).toEqual([]);
   });
 

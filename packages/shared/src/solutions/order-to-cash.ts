@@ -310,9 +310,9 @@ const definition: SolutionInput = {
       {
         key: "our-payment-terms",
         title: "What payment terms do we give customers?",
-        detail: "The days a customer has to pay. The Collector chases against these terms, and only a person can say what the organization agreed. Each invoice is drafted on these terms, so nothing starts until this answer is here.",
+        detail: "The days a customer has to pay. The Collector chases against these terms, and each invoice is drafted on them.",
         field: { kind: "text" },
-        required: true,
+        default: "Net 30: a customer has 30 days to pay. When a customer's contract gives other terms, the team uses the contract.",
       },
     ],
     jobs: [

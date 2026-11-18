@@ -316,9 +316,10 @@ const definition: SolutionInput = {
       {
         key: "what-the-newsletter-is-about",
         title: "What should the newsletter be about, and who is on the list?",
-        detail: "The subject, the reader, and what you want them to do. Every issue comes from this answer, so nothing starts until it is here.",
+        detail: "The subject, the reader, and what you want them to do.",
         field: { kind: "text" },
-        required: true,
+        default: "The lead proposes the subject, the reader and the call to action in the plan, from the organization's site.",
+        leadDecides: true,
       },
       {
         key: "confirm-the-list",

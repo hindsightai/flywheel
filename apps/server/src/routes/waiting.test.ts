@@ -1,6 +1,7 @@
 import type { Task, WaitingQueue } from "@hindsight-os/shared";
 import { aWorkProduct, asAgent, stagesForType, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
+import { requireSite, withEntry } from "../test/required-site";
 import { answerSetupRequest, setupRequestsOf } from "../test/setup-requests";
 
 /**
@@ -195,22 +196,22 @@ describe("waiting on you", () => {
 /**
  * Part 1, Task 5: a recommended connection is not something the person owes.
  *
- * The SEO entry started without the site asks for it, which blocks, and for Search Console, which is optional. Only
+ * The SEO entry, with its site required and started without it, asks for the site, which blocks, and for Search Console, which is optional. Only
  * the site waits on the person. The connect task's sign-in is not owed either.
  */
 describe("an optional setup request", () => {
   const install = () => ctx.services.solutions.instantiate(companyId, "automate-seo-strategy", { name: "", variables: {} }, person());
 
-  it("leaves an optional connect request out, and keeps the blocking setup request", async () => {
+  it("leaves an optional connect request out, and keeps the blocking setup request", () => withEntry(requireSite("automate-seo-strategy"), async () => {
     const made = await install();
     const group = (await queue()).groups.find((g) => g.businessFunctionId === made.businessFunctionId);
     expect(group?.questions.map((question) => question.title).sort()).toEqual(["Which site do we optimize?"]);
-  });
+  }));
 
-  it("lists nothing for the function once only optional requests are left", async () => {
+  it("lists nothing for the function once only optional requests are left", () => withEntry(requireSite("automate-seo-strategy"), async () => {
     const made = await install();
     const owed = await setupRequestsOf(ctx, companyId, made.businessFunctionId);
     for (const title of ["Which site do we optimize?"]) await answerSetupRequest(ctx, companyId, owed.find(({ task }) => task.title === title)!.request, "https://example.com");
     expect((await queue()).groups.find((g) => g.businessFunctionId === made.businessFunctionId)).toBeUndefined();
-  });
+  }));
 });

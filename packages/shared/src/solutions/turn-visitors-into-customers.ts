@@ -106,7 +106,7 @@ const definition: SolutionInput = {
    * person accepts it before anybody else is hired.
    */
   plan: {
-    firstLook: "Read the site at the address the person gave. Say what a visitor can sign up for, and each step from the first page to the signup.",
+    firstLook: "Read the organization's site. Use the address in the answers. When the answers give none, find the site and say which address you read. Say what a visitor can sign up for, and each step from the first page to the signup.",
     achieve: [
       "Turn more of the visitors the site already has into customers.",
       "The measure: signups a week, read through PostHog, with the visitor to signup rate beside it.",
@@ -307,9 +307,10 @@ const definition: SolutionInput = {
       {
         key: "which-site",
         title: "Which site do we test on?",
-        detail: "The Analyst reads the site to find the step that counts as becoming a customer. It names that step in the plan. Nothing starts until the team has the site.",
+        detail: "The Analyst reads the site to find the step that counts as becoming a customer. It names that step in the plan.",
         field: { kind: "text" },
-        required: true,
+        default: "The lead finds the organization's site. It asks a person only when it finds none.",
+        leadDecides: true,
       },
     ],
     connections: [

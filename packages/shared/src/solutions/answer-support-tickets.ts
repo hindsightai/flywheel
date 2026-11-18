@@ -297,9 +297,10 @@ const definition: SolutionInput = {
       {
         key: "what-we-support-and-what-we-promise",
         title: "What does this team support, and what may it promise?",
-        detail: "The product, the window for a first reply, and what no agent may offer. Every answer comes from this, so nothing starts until it is here.",
+        detail: "The product, the window for a first reply, and what no agent may offer.",
         field: { kind: "text" },
-        required: true,
+        default: "The team learns the product from the organization's site and help pages. It promises a first reply within one business day, and it offers no refund, credit or discount.",
+        leadDecides: true,
       },
     ],
     connections: [

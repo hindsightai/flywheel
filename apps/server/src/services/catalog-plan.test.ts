@@ -25,9 +25,8 @@ beforeEach(async () => {
 afterAll(() => ctx.close());
 
 const by = () => ({ kind: "user" as const, id: ctx.operator.id });
-const install = () => ctx.services.solutions.instantiate(companyId, WATCH_COMPETITORS.key, { name: "Battlecards", variables: {}, harness: { kind: "fake", model: null } }, by());
-
 const ANSWER = "https://hindsight.vectorize.io. Public sources only. Never name a customer.";
+const install = () => ctx.services.solutions.instantiate(companyId, WATCH_COMPETITORS.key, { name: "Battlecards", variables: {}, answers: { "which-site": ANSWER }, harness: { kind: "fake", model: null } }, by());
 
 async function teamOf(made: SolutionInstantiated) {
   return ctx.db.select().from(agents).where(and(eq(agents.companyId, companyId), eq(agents.teamId, made.teamId)));
@@ -59,12 +58,11 @@ describe("the install of a catalog entry", () => {
     expect(await routineOwners(made)).toEqual({ "Watch the competitors": null, "Weekly order": "Analyst", "Stale card sweep": "Analyst", "Weekly review": "Analyst" });
   });
 
-  it("files only the setup tasks, and no work for any role", async () => {
+  it("files no setup task and no work for any role, only the lead's plan", async () => {
     const made = await install();
     const rows = await ctx.db.select().from(tasks).where(eq(tasks.businessFunctionId, made.businessFunctionId));
-    // The optional question is a field of the Start form. The required site, left empty, is the one setup task.
-    expect(rows.map((row) => row.title).sort()).toEqual(["Which site is ours?"]);
-    for (const row of rows) expect(row.assigneeKind, row.title).toBeNull();
+    // Each question is a field of the Start form, so none is a task. Nothing blocks, so the lead gets the plan at install.
+    expect(rows.map((row) => [row.title, row.assigneeKind])).toEqual([["Write the plan", "agent"]]);
   });
 
   it("writes the draft plan as revision 1, with the suggested team and each role's key", async () => {

@@ -86,7 +86,7 @@ const definition: SolutionInput = {
    * person accepts it before anybody else is hired.
    */
   plan: {
-    firstLook: "Read the site at the address the person gave. Say what it sells, who buys it and which questions a buyer would ask an AI tool.",
+    firstLook: "Read the organization's site. Use the address in the answers. When the answers give none, find the site and say which address you read. Say what it sells, who buys it and which questions a buyer would ask an AI tool.",
     achieve: [
       "AI tools cite our site in their answers to more of the questions buyers ask.",
       "The measure: tracked questions whose ChatGPT answer cites us, out of all tracked questions.",
@@ -318,9 +318,10 @@ const definition: SolutionInput = {
       {
         key: "which-site",
         title: "Which site should AI tools cite?",
-        detail: "The team reads the site to learn who buys and what we sell. Then it researches the questions buyers ask and the AI tools they use. Nothing starts until the team has the site.",
+        detail: "The team reads the site to learn who buys and what we sell. Then it researches the questions buyers ask and the AI tools they use.",
         field: { kind: "text" },
-        required: true,
+        default: "The lead finds the organization's site. It asks a person only when it finds none.",
+        leadDecides: true,
       },
     ],
     connections: [

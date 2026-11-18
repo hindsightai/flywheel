@@ -309,9 +309,9 @@ const definition: SolutionInput = {
       {
         key: "what-the-bar-is",
         title: "What does each open role need?",
-        detail: "The roles open, what each one needs, and what counts as evidence. No application may be screened until this answer is here, so it blocks everything.",
+        detail: "The roles open, what each one needs, and what counts as evidence.",
         field: { kind: "text" },
-        required: true,
+        default: "The team reads what each open role needs from its job posting. It asks a person only when a role has no posting.",
       },
       {
         key: "who-is-on-the-panel",

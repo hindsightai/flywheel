@@ -71,7 +71,9 @@ describe("delete one business function", () => {
   });
 
   it("cancels its open tasks and closes their pending requests, and keeps its closed tasks with no function", async () => {
-    const [closed] = made.taskIds;
+    // The plan task holds no request. Close it, and leave the connect request pending.
+    const asked = new Set((await ctx.db.select().from(taskInteractions).where(inArray(taskInteractions.taskId, made.taskIds))).map((row) => row.taskId));
+    const closed = made.taskIds.find((id) => !asked.has(id));
     await ctx.db.transaction((tx) => ctx.services.tasks.doneWithin(tx, companyId, closed!, "Done by hand.", actor));
     const pendingBefore = await ctx.db.select().from(taskInteractions).where(and(inArray(taskInteractions.taskId, made.taskIds), eq(taskInteractions.status, "pending")));
     expect(pendingBefore.length).toBeGreaterThan(0);
