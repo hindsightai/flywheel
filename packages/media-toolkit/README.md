@@ -80,7 +80,7 @@ The media install sets the first group. A run needs none of the others.
 | `NARRATION_BACKEND` | the engine | `local` or `gemini` for every project; `tts` or `elevenlabs` for a project that names no engine |
 | `HOS_SAY` | the engine | The local voice's command, in place of `hos-say` on PATH |
 | `TTS_URL`, `NARRATION_TTS_*` | the engine | A TTS service, for a project that names the `qwen` or `kokoro` engine |
-| `ELEVENLABS_API_KEY`, `NARRATION_VOICE_ID`, `NARRATION_MODEL`, `NARRATION_STABILITY` | the engine | The ElevenLabs engine, and the build's speech-to-text check (skipped without the key) |
+| `ELEVENLABS_API_KEY`, `NARRATION_VOICE_ID`, `NARRATION_MODEL`, `NARRATION_STABILITY` | the engine | The ElevenLabs engine, and the build's speech-to-text check (the local recognizer without the key) |
 | `IMAGEGEN_CODEX_HOME`, `CODEX_HOME` | imagegen, pixel-art | The Codex sign-in for `imagegen luna` (default `~/.codex`) |
 | `PROJECT_BACKUP_REPO`, `PROJECT_BACKUP_TOKEN`, `PROJECT_BACKUP_BRANCH` | project-backup | The backup repo and its token |
 | `MUSIC_HISTORY` | the engine | The score history file for the music diversity check |

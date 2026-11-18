@@ -454,7 +454,7 @@ Scenes are authored in pixels, so a scene written only for 1920x1080 will not fi
 | `NARRATION_TTS_VOICE` | Overrides `NARRATION`: Qwen speaker (default `Aiden`) or Kokoro voice (default `af_heart`) |
 | `NARRATION_TTS_INSTRUCT` | Overrides `NARRATION`: Qwen only, the narrator in plain English |
 | `NARRATION_TTS_SPEED` | Overrides `NARRATION`: Kokoro only, 0.5 to 2.0 (default 1.0) |
-| `ELEVENLABS_API_KEY` | ElevenLabs backend and the speech-to-text check. Read only from this variable, and only when an ElevenLabs take is not cached. Without it the STT check is skipped |
+| `ELEVENLABS_API_KEY` | ElevenLabs backend and the speech-to-text check. Read only from this variable, and only when an ElevenLabs take is not cached. Without it the STT check uses the local recognizer |
 | `NARRATION_VOICE_ID` | ElevenLabs voice (default: built-in "Brian", `nPczCjzI2devNBz1zQrb`) |
 | `NARRATION_MODEL` | Default `eleven_v3` |
 | `NARRATION_STABILITY` | Default `1.0` |
@@ -588,9 +588,11 @@ modes:
 
 ## Checks
 
-- STT check: transcribes `narration.wav` with ElevenLabs `scribe_v1` and lists differences from the script's spoken
-  text with timestamps. Differences in numbers and compound words are usually harmless; a listener should confirm the
-  rest. Cached in `build/stt.json` while the narration is unchanged.
+- STT check (`engine/stt_check.py`): transcribes `narration.wav` and lists differences from the script's spoken text
+  with timestamps. With `ELEVENLABS_API_KEY` set it uses ElevenLabs `scribe_v1`; without the key it uses the local
+  recognizer (faster-whisper `small.en` through `engine/align.py`, at no cost). Its first line names the recognizer.
+  Differences in numbers and compound words are usually harmless; a listener should confirm the rest. Cached in
+  `build/stt.json` while the narration is unchanged.
 - Flicker check: reports single frames whose brightness differs from both neighbours in the same direction.
 - Loudness: `finish.py` prints each bus, the mix and the encode's integrated LUFS and true peak against the format's
   target. `qc loudness out/<video>.mp4` checks the same targets, read from the build's timeline.
@@ -637,6 +639,7 @@ examples/scores/     example-explainers-short.py example-explainers-explainer.py
 examples/channels.json   the two example channels
 examples/mascots/    rivet.js (the example mascot rig)
 tests/         test_engine.py test_compose.py test_kit.py test_formats.py test_finish.py test_render.py test_one_engine.py
+               test_stt_check.py
                kit_probe.js probes/ (rivet_scanner.js looks.js layout_log.js)
 ```
 
@@ -649,7 +652,8 @@ tests/         test_engine.py test_compose.py test_kit.py test_formats.py test_f
   envelope is approximated by blending two filters.
 - No thumbnails, stock-footage search, avatars, uploading or scheduling. Real footage the researcher found plays
   through `footage()`.
-- The build's own speech-to-text check (`engine/stt_check.py`) needs ElevenLabs; without `ELEVENLABS_API_KEY` it is
-  skipped. `qc transcribe` and `qc captions` check the speech against the script with the local recognizer.
+- The build's own speech-to-text check (`engine/stt_check.py`) uses the local recognizer without `ELEVENLABS_API_KEY`,
+  and is skipped only when neither the media install's recognizer nor `uv` is on this machine. `qc transcribe` and
+  `qc captions` check the speech against the script with the same local recognizer.
 - With the `kokoro` engine of a TTS service, word times inside a sentence are estimates. The `local` engine gets its
   word times from the local recognizer.
