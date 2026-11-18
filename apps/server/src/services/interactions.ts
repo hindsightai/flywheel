@@ -86,7 +86,7 @@ export interface SetupAnswerSeam {
   /** Before the request is locked: the sign-in a declined connect task carries. */
   lockDeclineWithin(tx: Executor, companyId: string, interactionId: string): Promise<AccessRequestRow | null>;
   /** After the request is locked and before it is written. It throws to refuse an answer that does not fit. */
-  answeredWithin(tx: Executor, row: repo.InteractionRow, status: "answered" | "accepted" | "rejected", result: Record<string, unknown>, by: Actor, request: AccessRequestRow | null): Promise<{ startedTaskId: string | null } | void>;
+  answeredWithin(tx: Executor, row: repo.InteractionRow, status: "answered" | "accepted" | "rejected", result: Record<string, unknown>, by: Actor, request: AccessRequestRow | null): Promise<{ startedTaskId: string | null; afterCommit?: () => void } | void>;
 }
 
 /** The two codes an open interaction can put on a task: a question asks for a choice, a confirmation for a yes or no. */
@@ -260,12 +260,14 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     onAccept?: (tx: Executor, row: repo.InteractionRow, by: Actor) => Promise<void>,
   ): Promise<TaskInteraction> {
     let answered: repo.InteractionRow | null = null;
+    let afterCommit: (() => void) | undefined;
     const done = await db.transaction(async (tx) => {
       const request = status === "rejected" && deps.setup ? await deps.setup.lockDeclineWithin(tx, companyId, id) : null;
       const row = await load(tx, companyId, id);
       refuseApprove(row);
       const setupOutcome = deps.setup ? await deps.setup.answeredWithin(tx, row, status, result, by, request) : undefined;
       const startedTaskId = setupOutcome ? setupOutcome.startedTaskId : null;
+      afterCommit = setupOutcome ? setupOutcome.afterCommit : undefined;
       if (onAccept) await onAccept(tx, row, by);
       // A request the install made has no agent to wake. Nothing is owed a delivery.
       const delivery = row.requestedByAgentId ? await deliver(tx, row, by) : "not_applicable";
@@ -286,6 +288,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       answered = row;
       return repo.toTaskInteraction(updated);
     });
+    afterCommit?.();
     // Part 5: a person's answer, once, as `answer:<request id>`. In the asking agent's scope when an agent asked.
     const asked = answered as repo.InteractionRow | null;
     if (asked && by.kind === "user" && deps.memory) {

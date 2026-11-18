@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { businessFunctions, northStars, tasks } from "@hindsight-os/db";
+import { businessFunctions, memoryPages, northStars, tasks } from "@hindsight-os/db";
 import { MeasureDefine } from "@hindsight-os/shared";
 import type { AccessRequestView, BusinessFunction, Task, TaskInteraction } from "@hindsight-os/shared";
 import { setupRequestOf } from "../services/setup";
@@ -87,6 +87,26 @@ describe("answering the north star in setup", () => {
     const rows = await ctx.db.select().from(northStars).where(eq(northStars.businessFunctionId, functionId));
     expect(rows).toEqual([expect.objectContaining({ statement: "More readers each week", measureKey: "readers", doneValue: 5000, status: "active" })]);
     expect(await taskRow(task.id)).toMatchObject({ status: "done", resolution: "The north star: More readers each week. The measure: Readers. The done value: 5000." });
+  });
+
+  /** Fix M: the setup answer does what the person's PUT does after the commit: the north-star event and the north star page. */
+  it("retains the north-star event and makes the north star page after the commit", async () => {
+    const { request } = await northStarAsk();
+    expect((await answerNorthStar(request.id, { statement: "More readers each week", measureKey: "readers", doneValue: 5000 })).status).toBe(200);
+    const [set] = await ctx.db.select().from(northStars).where(eq(northStars.businessFunctionId, functionId));
+    const deadline = Date.now() + 3000;
+    let page: (typeof memoryPages.$inferSelect)[] = [];
+    for (;;) {
+      page = await ctx.db.select().from(memoryPages).where(eq(memoryPages.businessFunctionId, functionId));
+      const retained = ctx.hindsight.retained("hos-acme-media-network").filter((item) => item.tags.includes("kind:north-star"));
+      if ((page.some((row) => row.kind === "north-star") && retained.length > 0) || Date.now() > deadline) {
+        expect(retained).toEqual([expect.objectContaining({ documentId: `north-star:${set!.id}` })]);
+        expect(retained[0]!.tags).toEqual(expect.arrayContaining(["measure:readers"]));
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    expect(page.filter((row) => row.kind === "north-star")).toHaveLength(1);
   });
 
   it("takes no done value", async () => {

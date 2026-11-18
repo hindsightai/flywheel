@@ -455,7 +455,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // The bank's reflect mission follows the organization's mission document.
   const documents = createDocumentService({ db: deps.db, log: deps.log, memory });
   // Part 3: the requests an install makes of the person, and the start of a function when the last is answered.
-  const setup = createSetupService({ log: deps.log, tasks, documents, interactions });
+  const setup = createSetupService({ log: deps.log, tasks, documents, interactions, memory });
   setupSeam.lockDeclineWithin = setup.lockDeclineWithin;
   setupSeam.answeredWithin = setup.answeredWithin;
   taskSetupRef.startFunctionIfNothingOwed = setup.startFunctionIfNothingOwed;
