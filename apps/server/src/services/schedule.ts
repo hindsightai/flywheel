@@ -9,6 +9,7 @@ import { listMeasures } from "../repos/facts";
 import { leadOfFunction } from "../repos/function-of-task";
 import { insertActivity } from "../repos/task-activity";
 import { lockTask, type TaskRow } from "../repos/tasks";
+import type { PlanHook } from "./outcome-loop";
 import type { TaskService } from "./tasks";
 
 /**
@@ -147,9 +148,10 @@ export async function requireScheduled(tx: Executor, companyId: string, taskId: 
  * the earliest start that passed. Each item moves by the same time, so the items keep their spacing and do not all
  * start at once. Work that has not come due does not move.
  *
- * A goal that becomes declined or dropped moves its scheduled work to backlog. Task H1 wakes the lead to plan again.
+ * A goal that becomes declined or dropped moves its scheduled work to backlog. Then `plan` opens "Plan the schedule"
+ * for the lead with that reason (PRD 4.6), so the lead keeps, moves or cancels the work.
  */
-export async function onGoalStatus(tx: Executor, companyId: string, goalId: string, from: GoalStatus, to: GoalStatus, now: Date): Promise<void> {
+export async function onGoalStatus(tx: Executor, companyId: string, goalId: string, from: GoalStatus, to: GoalStatus, now: Date, plan?: PlanHook): Promise<void> {
   if (from === to) return;
   const scheduled = await tx
     .select()
@@ -170,6 +172,8 @@ export async function onGoalStatus(tx: Executor, companyId: string, goalId: stri
       await tx.update(tasks).set({ status: "backlog", updatedAt: now }).where(eq(tasks.id, row.id));
       await insertActivity(tx, { id: newId(), companyId, taskId: row.id, actorKind: SYSTEM_ACTOR.kind, actorId: SYSTEM_ACTOR.id, kind: "status_changed", data: { before: "scheduled", after: "backlog", goalStatus: to } });
     }
+    const [goal] = await tx.select({ businessFunctionId: goals.businessFunctionId }).from(goals).where(eq(goals.id, goalId));
+    if (plan && goal) await plan(tx, companyId, goal.businessFunctionId, [{ kind: "goal-ended", goalId, status: to, tasks: scheduled.length }], now);
   }
 }
 

@@ -188,6 +188,10 @@ export const GoalDecide = z
   .meta({ id: "GoalDecide" });
 export type GoalDecide = z.infer<typeof GoalDecide>;
 
+/** `hold_plan`: the answer to "Plan the schedule" that adds no work for a goal now, with the reason (PRD 4.6). */
+export const GoalHoldPlan = z.object({ reason: Reason }).meta({ id: "GoalHoldPlan" });
+export type GoalHoldPlan = z.infer<typeof GoalHoldPlan>;
+
 /** The warnings of a goal. The server warns and does not refuse (PRD 4.2). */
 export const GOAL_WARNINGS = ["ends-before-results"] as const;
 export const GoalWarning = z.enum(GOAL_WARNINGS);

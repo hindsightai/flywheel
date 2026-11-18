@@ -26,6 +26,7 @@ import type { AccessRequestRow } from "../repos/access-requests";
 import type { ApprovalDecision, RequestEffectsSeam } from "./approval-effects";
 import type { GovernanceBlockers } from "./governance-blockers";
 import { declineUndecidedGoalsWithin } from "./goals";
+import type { PlanHook } from "./outcome-loop";
 import type { MemoryService } from "./memory";
 import { countDecisionWithin } from "./rule-holds";
 import { sentences } from "./sentences";
@@ -37,6 +38,8 @@ import { answerOutcomeOf } from "./answer-outcome";
 export interface InteractionServiceDeps {
   db: Database;
   log: Logger;
+  /** PRD 4.6: opens "Plan the schedule" when a declined goal had scheduled work. */
+  plan?: PlanHook | undefined;
   wakes: Pick<WakeService, "enqueue">;
   /**
    * `createWithin` and not `create`: the suggested tasks the operator ticked must commit with the accept. A held
@@ -814,7 +817,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         await deps.governance.release(tx, { companyId, taskId: row.taskId, codes: REQUEST_CODES, resolvedBy: "run_advanced" });
         // PRD 4.2: a withdrawn request for a new goal declines the goal, as a person's no does.
         const effect = (row.payload as unknown as ApprovePayload).effect ?? null;
-        return { interaction: repo.toTaskInteraction(updated), declined: await declineUndecidedGoalsWithin(tx, companyId, [effect]) };
+        return { interaction: repo.toTaskInteraction(updated), declined: await declineUndecidedGoalsWithin(tx, companyId, [effect], deps.plan) };
       });
       for (const { goal, agentId: asker, reason } of declined) void deps.memory?.retainGoal({ companyId, agentId: asker, goal, event: "status", reason });
       return interaction;

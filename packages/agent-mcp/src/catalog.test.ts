@@ -54,6 +54,7 @@ describe("tool catalog", () => {
       "set_goal",
       "change_goal",
       "decide_goal",
+      "hold_plan",
       "schedule_work",
       "change_scheduled_work",
       "suggest_connection",
@@ -324,6 +325,22 @@ describe("tool catalog", () => {
       { method: "PATCH", path: "/api/v1/agents/me/goals/g1", body: { target: 300, reason: "Why." } },
       { method: "POST", path: "/api/v1/agents/me/goals/g1/decide", body: { status: "missed", reason: "Why." } },
     ]);
+  });
+
+  it("hold_plan reaches the agent route and takes any agent of the team (PRD 4.6)", async () => {
+    const hold = CATALOG.find((t) => t.name === "hold_plan")!;
+    const calls: Array<{ method: string; path: string; body?: unknown }> = [];
+    const api = (async (method: string, path: string, body?: unknown) => {
+      calls.push({ method, path, body });
+      return {};
+    }) as Parameters<typeof hold.call>[1];
+    expect(hold.sideEffect).toBe("write");
+    expect(hold.description).not.toContain("Only the team lead");
+    expect(describeToolCall("hold_plan").known).toBe(true);
+    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof hold.call>[2];
+    await hold.call({ goalId: "g1", reason: "Two results come in first." }, api, env);
+    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/goals/g1/hold-plan", body: { reason: "Two results come in first." } }]);
+    expect(z.object(hold.input).safeParse({ goalId: "g1", reason: "" }).success).toBe(false);
   });
 
   it("schedule_work and change_scheduled_work reach the agent routes, take any agent of the team, and say the rules decide", async () => {

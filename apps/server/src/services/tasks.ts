@@ -25,7 +25,7 @@ import type {
   ThreadItem,
   TenancySlot,
 } from "@hindsight-os/shared";
-import { SYSTEM_ACTOR, toolNamesInWords, type CommentReaction, type SolutionConnection } from "@hindsight-os/shared";
+import { SYSTEM_ACTOR, toolNamesInWords, type CommentReaction, type SolutionConnection, type WakeReason } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { actorPair, sameActor, toActor } from "../db/actors";
 import { reach } from "./milestones";
@@ -56,6 +56,7 @@ import type { BlockerService } from "./blockers";
 import type { TaskHold } from "./rule-holds";
 import { RUN_RESOLVED_CODES, type GovernanceBlockers } from "./governance-blockers";
 import { declineUndecidedGoalsWithin, type UndecidedGoal } from "./goals";
+import type { PlanHook } from "./outcome-loop";
 import type { MemoryService } from "./memory";
 import { extractMentions } from "./mentions";
 import { wouldCreateCycle } from "./tree";
@@ -101,6 +102,8 @@ export interface TaskServiceDeps {
   setup?: TaskSetupSeam | undefined;
   /** Work products carry the stage. A done task can move its work product. The work product service is built later, so app.ts fills this in. */
   workProducts?: TaskWorkProductSeam | undefined;
+  /** PRD 4.6: opens "Plan the schedule" when a declined goal had scheduled work. The outcome loop is built later. */
+  plan?: PlanHook | undefined;
 }
 
 /** What the task service asks of the work product service. Spec 2026-11-03, rules 4, 5 and 7. */
@@ -274,7 +277,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       await deps.governance.release(tx, { companyId, taskId: closed.id, codes: ["question_pending", "confirmation_pending", "approval_pending"], resolvedBy: "superseded" });
     }
     // PRD 4.2: a withdrawn request for a new goal declines the goal, as a person's no does.
-    const declined = await declineUndecidedGoalsWithin(tx, companyId, withdrawn);
+    const declined = await declineUndecidedGoalsWithin(tx, companyId, withdrawn, deps.plan);
     /*
      * Its sign-in request goes too. Setup raises one for each connect task. A task connected through Composio closed,
      * and Connectors still asked for the same tool under "What your agents asked for", beside it marked Connected.
@@ -867,7 +870,7 @@ export function createTaskService(deps: TaskServiceDeps) {
    *
    * `extra.waitingOn` opens the task as waiting on that party. Pass `silentAssign` with it, so the task opens with no wake.
    */
-  async function createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra: { routineRunId?: string; silentAssign?: boolean; createdBy?: Actor; movesMeasureId?: string; setupSlotKey?: string; setupSlot?: SolutionConnection; setupOptional?: boolean; workProduct?: { id: string; stageId: string | null }; waitingOn?: string; repositoryId?: string | null; startsAt?: Date; goalId?: string | null; plannedTypeId?: string | null; resultOfWorkProductId?: string } = {}): Promise<Task & { reused?: true }> {
+  async function createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra: { routineRunId?: string; silentAssign?: boolean; createdBy?: Actor; movesMeasureId?: string; setupSlotKey?: string; setupSlot?: SolutionConnection; setupOptional?: boolean; workProduct?: { id: string; stageId: string | null }; waitingOn?: string; repositoryId?: string | null; startsAt?: Date; goalId?: string | null; plannedTypeId?: string | null; resultOfWorkProductId?: string; openedWith?: WakeReason } = {}): Promise<Task & { reused?: true }> {
     // Spec 2026-11-03: a task has no type. The work product carries the type, the fields and the stage.
     if (input.deliverableTypeId) {
       throw new ValidationError("A task has no deliverable type. Create the deliverable with create_work_product. Its first stage opens a task for the stage owner.", { field: "deliverableTypeId" });
@@ -920,6 +923,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       ...(extra.goalId ? { goalId: extra.goalId } : {}),
       ...(extra.plannedTypeId ? { plannedTypeId: extra.plannedTypeId } : {}),
       ...(extra.resultOfWorkProductId ? { resultOfWorkProductId: extra.resultOfWorkProductId } : {}),
+      ...(extra.openedWith ? { openedWith: extra.openedWith } : {}),
     });
     await record(tx, companyId, id, actor, {
       kind: "created",

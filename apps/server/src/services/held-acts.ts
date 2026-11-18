@@ -52,6 +52,7 @@ import type { PreparedPick, SolutionService } from "./solutions";
 import type { CodeDeliveryService, ReachedRepository } from "./code-delivery";
 import type { InteractionService } from "./interactions";
 import { decideHypothesisWithin, dayOf, findHypothesis, requireDecisionFits, requireEvidenceRoom, sameDecision, type HypothesisChange } from "./hypotheses";
+import type { PlanHook } from "./outcome-loop";
 import { applyGoalWithin, declineGoalWithin, endGoalWithin, findGoal, goalWarningsOf, mergeFields, requireActive, requireEndAfterStart, requireOpenHypothesis, requireRoomForGoal, sameFields, startValueOf, toGoal, type GoalEnd, type GoalFields, type GoalRow, type GoalWritten } from "./goals";
 import type { MemoryService } from "./memory";
 import { checkItems, goalScheduleInWords, requireFuture, requireScheduled, scheduleWithin, startWords } from "./schedule";
@@ -437,6 +438,8 @@ interface HeldActServiceDeps {
   rules: Pick<RuleService, "createWithin">;
   /** A decided hypothesis and each event of a goal go to the team's memory after the commit. */
   memory?: Pick<MemoryService, "retainHypothesis" | "retainGoal">;
+  /** PRD 4.6: opens "Plan the schedule" when a declined or dropped goal had scheduled work. */
+  plan?: PlanHook | undefined;
   /** Built after this service, so it is late-bound in `app.ts`. */
   solutions: { current: Pick<SolutionService, "get" | "prepareInstall" | "installWithin" | "teamOfInstall"> | null };
 }
@@ -938,7 +941,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
           if (!row) throw new NotFoundError("Goal not found", { goalId });
           requireActive(row);
           const rule = await actHold(tx, companyId, fn.id, "decide_goal", placeOf(open));
-          if (!rule) return { kind: "done" as const, goal: await endGoalWithin(tx, companyId, goalId, input.status, reason) };
+          if (!rule) return { kind: "done" as const, goal: await endGoalWithin(tx, companyId, goalId, input.status, reason, deps.plan) };
           const waiting = waitingEffectOf(open, "decide_goal");
           const asks = [...(waiting?.asks ?? []), { agentId, status: input.status, reason }];
           const made = await openWithin(tx, companyId, agentId, { title: `End a goal: ${fn.name}`, detail: await goalEndAsksInWords(tx, companyId, row, asks), businessFunctionId: fn.id, effect: { kind: "decide_goal", businessFunctionId: fn.id, goalId, status: input.status, agentId, reason, asks }, rule }, open);
@@ -1024,7 +1027,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
     async declineHeldWithin(tx: Executor, companyId: string, effect: RequestEffect): Promise<AfterCommit | null> {
       if (effect.kind !== "set_goal") return null;
       await findFunctionForUpdate(tx, companyId, effect.businessFunctionId);
-      const declined = await declineGoalWithin(tx, companyId, effect.goalId);
+      const declined = await declineGoalWithin(tx, companyId, effect.goalId, deps.plan);
       const memory = deps.memory;
       return declined && memory ? () => memory.retainGoal({ companyId, agentId: effect.agentId, goal: declined, event: "status", reason: effect.reason }) : null;
     },
@@ -1154,7 +1157,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
         }
         case "decide_goal": {
           if (!(await findFunctionForUpdate(tx, companyId, effect.businessFunctionId))) throw new Error("That business function no longer exists, so the goal did not end.");
-          const goal = await endGoalWithin(tx, companyId, effect.goalId, effect.status, effect.reason);
+          const goal = await endGoalWithin(tx, companyId, effect.goalId, effect.status, effect.reason, deps.plan);
           const memory = deps.memory;
           return memory ? () => memory.retainGoal({ companyId, agentId: effect.agentId, goal, event: "status", reason: effect.reason }) : null;
         }

@@ -487,6 +487,17 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     sideEffect: "write",
     call: ({ goalId, ...body }, api) => api("POST", `/api/v1/agents/me/goals/${encodeURIComponent(goalId)}/decide`, body),
   }),
+  // hold_plan: PRD 4.6. An agent of the team answers "Plan the schedule" for one goal with no new work, and the reason.
+  define({
+    name: "hold_plan",
+    title: "Add no work for a goal now",
+    description:
+      "Answer \"Plan the schedule\" for one active goal with no new work now. Any agent of the function's team may do this. Give the goalId and the reason in one sentence with the numbers: such as the results that come in first, or the work already on the schedule. The server marks the goal quiet and puts the reason on the open plan task. The daily check then skips the goal until a result check of its work finishes, the goal changes, or the goal reaches its end day.",
+    input: { goalId: Id, reason: z.string().min(1).max(1000) },
+    claims: [],
+    sideEffect: "write",
+    call: ({ goalId, ...body }, api) => api("POST", `/api/v1/agents/me/goals/${encodeURIComponent(goalId)}/hold-plan`, body),
+  }),
   // schedule_work: an agent of the team puts dated work on the schedule. The rules decide whether a person approves first.
   define({
     name: "schedule_work",

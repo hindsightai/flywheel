@@ -2744,6 +2744,10 @@
         "done": "{agent} ended a goal, or asked you to approve the end",
         "tried": "{agent} tried to end a goal"
       },
+      "holdPlan": {
+        "done": "{agent} added no work for a goal now, and gave the reason",
+        "tried": "{agent} tried to add no work for a goal"
+      },
       "scheduleWork": {
         "done": "{agent} put work on the schedule, or asked you to approve it",
         "tried": "{agent} tried to put work on the schedule"

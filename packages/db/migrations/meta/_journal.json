@@ -547,6 +547,13 @@
       "when": 1794965406965,
       "tag": "0077_result_checks",
       "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1794965852850,
+      "tag": "0078_tasks_opened_with",
+      "breakpoints": true
     }
   ]
 }

@@ -9,6 +9,7 @@ import { dayIn } from "./business-functions";
 import { addEvidenceWithin, dayOf, decideHypothesisWithin, findHypothesis, type HypothesisChange } from "./hypotheses";
 import { isSettled, measureValues, seriesOf, valueOn } from "./measure-value";
 import { paceOf } from "./pace";
+import type { PlanHook } from "./outcome-loop";
 import { onGoalStatus, scheduleWarningsOf } from "./schedule";
 import { requireOnTeam } from "./team-lead";
 
@@ -142,7 +143,8 @@ export async function applyGoalWithin(tx: Executor, companyId: string, goalId: s
   if (!activates && (!fields || sameFields(row, fields))) return { goal: toGoal(row), event: null, testing: null };
   const [updated] = await tx
     .update(goals)
-    .set({ status: "active", ...(fields?.target !== undefined ? { target: fields.target } : {}), ...(fields?.endOn !== undefined ? { endOn: fields.endOn } : {}), ...(fields?.approach !== undefined ? { approach: fields.approach } : {}), updatedAt: new Date() })
+    // PRD 4.6: a change to the goal clears planQuietSince, so the next daily check reads the goal again.
+    .set({ status: "active", ...(fields?.target !== undefined ? { target: fields.target } : {}), ...(fields?.endOn !== undefined ? { endOn: fields.endOn } : {}), ...(fields?.approach !== undefined ? { approach: fields.approach } : {}), ...(activates ? {} : { planQuietSince: null }), updatedAt: new Date() })
     .where(eq(goals.id, row.id))
     .returning();
   let testing: Hypothesis | null = null;
@@ -158,12 +160,15 @@ export async function applyGoalWithin(tx: Executor, companyId: string, goalId: s
   return { goal: toGoal(updated!), event: activates ? "status" : "changed", testing };
 }
 
-/** The no to a new goal: a proposed goal becomes declined. Null when the goal is not proposed, so nothing changed. */
-export async function declineGoalWithin(tx: Executor, companyId: string, goalId: string): Promise<Goal | null> {
+/**
+ * The no to a new goal: a proposed goal becomes declined. Null when the goal is not proposed, so nothing changed.
+ * `plan` opens "Plan the schedule" when the goal had scheduled work.
+ */
+export async function declineGoalWithin(tx: Executor, companyId: string, goalId: string, plan?: PlanHook): Promise<Goal | null> {
   const row = await findGoal(tx, companyId, goalId, true);
   if (!row || row.status !== "proposed") return null;
   const [updated] = await tx.update(goals).set({ status: "declined", updatedAt: new Date() }).where(eq(goals.id, row.id)).returning();
-  await onGoalStatus(tx, companyId, row.id, "proposed", "declined", new Date());
+  await onGoalStatus(tx, companyId, row.id, "proposed", "declined", new Date(), plan);
   return toGoal(updated!);
 }
 
@@ -179,12 +184,12 @@ export interface UndecidedGoal {
  * declined, as a person's no declines it. Its hypothesis does not change. A request to change an active goal changes
  * nothing. The caller holds the lock on each request, so the lock on the function comes second.
  */
-export async function declineUndecidedGoalsWithin(tx: Executor, companyId: string, effects: readonly (RequestEffect | null | undefined)[]): Promise<UndecidedGoal[]> {
+export async function declineUndecidedGoalsWithin(tx: Executor, companyId: string, effects: readonly (RequestEffect | null | undefined)[], plan?: PlanHook): Promise<UndecidedGoal[]> {
   const declined: UndecidedGoal[] = [];
   for (const effect of effects) {
     if (effect?.kind !== "set_goal" || effect.change !== null) continue;
     await findFunctionForUpdate(tx, companyId, effect.businessFunctionId);
-    const goal = await declineGoalWithin(tx, companyId, effect.goalId);
+    const goal = await declineGoalWithin(tx, companyId, effect.goalId, plan);
     if (goal) declined.push({ goal, agentId: effect.agentId, reason: effect.reason });
   }
   return declined;
@@ -199,12 +204,12 @@ export function requireActive(row: Pick<GoalRow, "id" | "status">): void {
  * The end of a goal: met, missed or dropped, with the reason. A met goal adds evidence for its hypothesis, a missed
  * goal adds evidence against it. A dropped goal says nothing about the hypothesis. The caller holds the function lock.
  */
-export async function endGoalWithin(tx: Executor, companyId: string, goalId: string, status: GoalEnd, reason: string): Promise<Goal> {
+export async function endGoalWithin(tx: Executor, companyId: string, goalId: string, status: GoalEnd, reason: string, plan?: PlanHook): Promise<Goal> {
   const row = await findGoal(tx, companyId, goalId, true);
   if (!row) throw new NotFoundError("Goal not found", { goalId });
   requireActive(row);
   const [updated] = await tx.update(goals).set({ status, decision: reason, updatedAt: new Date() }).where(eq(goals.id, row.id)).returning();
-  await onGoalStatus(tx, companyId, row.id, row.status, status, new Date());
+  await onGoalStatus(tx, companyId, row.id, row.status, status, new Date(), plan);
   if (status !== "dropped") {
     const note = `${status === "met" ? "For: the goal was met." : "Against: the goal was missed."} ${reason}`.slice(0, 1000);
     await addEvidenceWithin(tx, companyId, row.hypothesisId, { kind: "goal", ref: row.id, note });

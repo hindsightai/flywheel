@@ -1,10 +1,11 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { GoalChange, GoalCreate, GoalDecide, GoalList, GoalSetResult, GoalStatus, HeldActResult, Hypothesis, HypothesisCreate, HypothesisDecide, HypothesisList, HypothesisStatus, NorthStar, NorthStarChange, NorthStarRead, NorthStarSet, ScheduleChange, ScheduleCreate, ScheduleResult } from "@hindsight-os/shared";
+import { Goal, GoalChange, GoalCreate, GoalDecide, GoalHoldPlan, GoalList, GoalSetResult, GoalStatus, HeldActResult, Hypothesis, HypothesisCreate, HypothesisDecide, HypothesisList, HypothesisStatus, NorthStar, NorthStarChange, NorthStarRead, NorthStarSet, ScheduleChange, ScheduleCreate, ScheduleResult } from "@hindsight-os/shared";
 import { requireAgentPrincipal, requireRun, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { GoalService } from "../services/goals";
 import type { HeldActService } from "../services/held-acts";
 import type { HypothesisService } from "../services/hypotheses";
+import type { OutcomeLoop } from "../services/outcome-loop";
 import type { NorthStarService } from "../services/north-stars";
 import { CompanyScopedIdParam, IdParam } from "./params";
 import { errorResponse } from "./responses";
@@ -14,6 +15,7 @@ export interface OutcomeRouteDeps {
   hypotheses: HypothesisService;
   goals: GoalService;
   heldActs: Pick<HeldActService, "changeNorthStar" | "decideHypothesis" | "setGoal" | "changeGoal" | "decideGoal" | "scheduleWork" | "changeScheduledWork">;
+  outcomeLoop: Pick<OutcomeLoop, "holdPlan">;
   principal: PrincipalResolver;
 }
 
@@ -175,6 +177,21 @@ const r = {
       409: errorResponse("The goal is not active, or another ask changed the request at the same time"),
     },
   }),
+  holdPlan: createRoute({
+    method: "post",
+    path: "/api/v1/agents/me/goals/{id}/hold-plan",
+    tags: ["Agent (plan)"],
+    summary: "hold_plan: an agent of the team adds no work for an active goal now, with the reason. The goal gets planQuietSince, and the reason goes on the open \"Plan the schedule\" task",
+    request: { params: IdParam, ...body(GoalHoldPlan) },
+    responses: {
+      200: json("The goal with planQuietSince", Goal),
+      400: errorResponse("No reason, or a reason over 1,000 characters"),
+      401: errorResponse("No agent key"),
+      403: errorResponse("The goal's function is not the work of the agent's team"),
+      404: errorResponse("Goal not found"),
+      409: errorResponse("The goal is not active"),
+    },
+  }),
   schedule: createRoute({
     method: "post",
     path: "/api/v1/agents/me/schedule",
@@ -257,6 +274,10 @@ export function outcomeRoutes(deps: OutcomeRouteDeps) {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));
     const result = await deps.heldActs.decideGoal({ companyId: p.companyId, agentId: p.agentId, runId: p.runId }, c.req.valid("param").id, c.req.valid("json"));
     return result.held ? c.json(result, 202) : c.json(result, 200);
+  });
+  app.openapi(r.holdPlan, async (c) => {
+    const p = await requireAgentPrincipal(deps.principal, c);
+    return c.json(await deps.outcomeLoop.holdPlan(p.companyId, p.agentId, c.req.valid("param").id, c.req.valid("json").reason), 200);
   });
   app.openapi(r.schedule, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));

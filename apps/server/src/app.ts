@@ -178,6 +178,7 @@ import { createInteractionService, type HeldCallSeam, type SetupAnswerSeam } fro
 import { createPlanService } from "./services/plans";
 import { createHeldActService } from "./services/held-acts";
 import { createScheduleService } from "./services/schedule";
+import { createOutcomeLoop, type OutcomeLoop, type PlanHook } from "./services/outcome-loop";
 import { createNorthStarService } from "./services/north-stars";
 import { createHypothesisService } from "./services/hypotheses";
 import { createGoalService } from "./services/goals";
@@ -414,7 +415,12 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const taskSetupRef: TaskSetupSeam = { startFunctionIfNothingOwed: async () => false };
   // The work product service needs the task create path, so it is built after the tasks and fills this seam in.
   const workProductsRef: TaskWorkProductSeam = { afterTaskDoneWithin: notBuiltYet, choiceAfterDoneWithin: notBuiltYet, wouldSendOut: notBuiltYet, sendBackWithin: notBuiltYet, serverMovesOut: notBuiltYet, previewRefusal: notBuiltYet, approvalRefusal: notBuiltYet, leadsToServerStage: notBuiltYet, recordApprovalWithin: notBuiltYet };
-  const tasks = createTaskService({ db: deps.db, log: deps.log, tenancy: slots.TENANCY, blockers, governance, wakes, memory, channels: channelsRef, holds: holdsRef, setup: taskSetupRef, workProducts: workProductsRef });
+  // PRD 4.6: the outcome loop needs the task create path, so it is built after the tasks. The hook waits for it.
+  const outcomeLoopRef: { current: OutcomeLoop | null } = { current: null };
+  const plan: PlanHook = (tx, companyId, businessFunctionId, reasons, now) => (outcomeLoopRef.current ? outcomeLoopRef.current.planNeeded(tx, companyId, businessFunctionId, reasons, now) : Promise.resolve(null));
+  const tasks = createTaskService({ db: deps.db, log: deps.log, tenancy: slots.TENANCY, blockers, governance, wakes, memory, channels: channelsRef, holds: holdsRef, setup: taskSetupRef, workProducts: workProductsRef, plan });
+  const outcomeLoop = createOutcomeLoop({ db: deps.db, log: deps.log, tasks, wakes });
+  outcomeLoopRef.current = outcomeLoop;
   // Work products carry the stage. Entering a stage opens a task through the task create path.
   const workProducts = createWorkProductService({ db: deps.db, log: deps.log, tasks, memory, instanceDir: config.instanceDir });
   Object.assign(workProductsRef, { afterTaskDoneWithin: workProducts.afterTaskDoneWithin, choiceAfterDoneWithin: workProducts.choiceAfterDoneWithin, wouldSendOut: workProducts.wouldSendOut, sendBackWithin: workProducts.sendBackWithin, serverMovesOut: workProducts.serverMovesOut, previewRefusal: workProducts.previewRefusal, approvalRefusal: workProducts.approvalRefusal, leadsToServerStage: workProducts.leadsToServerStage, recordApprovalWithin: workProducts.recordApprovalWithin });
@@ -443,7 +449,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // The pull request service is built after this one. An approval on a preview reads GitHub through it.
   const previewHeadRef = { liveHeadOf: notBuiltYet as PullRequestService["liveHeadOf"] };
   const pullActsRef = { actHeld: notBuiltYet as PullRequestService["actHeld"] };
-  const interactions = createInteractionService({ db: deps.db, log: deps.log, wakes, tasks, governance, setup: setupSeam, effects: requestEffectsRef, toolCalls: heldCallsRef, memory, previewHead: previewHeadRef, pullActs: pullActsRef });
+  const interactions = createInteractionService({ db: deps.db, log: deps.log, plan, wakes, tasks, governance, setup: setupSeam, effects: requestEffectsRef, toolCalls: heldCallsRef, memory, previewHead: previewHeadRef, pullActs: pullActsRef });
   // The bank's reflect mission follows the organization's mission document.
   const documents = createDocumentService({ db: deps.db, log: deps.log, memory });
   // Part 3: the requests an install makes of the person, and the start of a function when the last is answered.
@@ -699,7 +705,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Part C5: the acts a lead asks for. Each waits for a person while a rule of its act holds it.
   // Part C5b: the solution service is built below, so a creation reads it through this reference.
   const heldSolutionsRef: { current: SolutionService | null } = { current: null };
-  const heldActs = createHeldActService({ db: deps.db, log: deps.log, tasks, requests: interactions, codeDelivery, agents, teams: companyTeams, businessFunctions, rules, memory, solutions: heldSolutionsRef });
+  const heldActs = createHeldActService({ db: deps.db, log: deps.log, plan, tasks, requests: interactions, codeDelivery, agents, teams: companyTeams, businessFunctions, rules, memory, solutions: heldSolutionsRef });
   const northStars = createNorthStarService({ db: deps.db, log: deps.log });
   const hypothesesService = createHypothesisService({ db: deps.db, log: deps.log, memory });
   const goalsService = createGoalService({ db: deps.db });
@@ -818,6 +824,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   runtime.registerPhase("supervisor", { everyMs: 60_000, run: (now) => supervisor.sweep(now).then(() => undefined) });
   // Part F: a running test whose review day has come gets one task for the lead. Once an hour is enough for a day.
   runtime.registerPhase("experiments", { everyMs: 3_600_000, run: (now) => experiments.openDueReviews(now).then(() => undefined) });
+  // PRD 4.6 and 5.3: the daily check of each function. Once an hour is enough. Each function claims its own day.
+  runtime.registerPhase("outcome-daily", { everyMs: 3_600_000, run: (now) => outcomeLoop.daily(now).then(() => undefined) });
   // A rule with `publishAfterHours` sends out a deliverable nobody answered in time. Once a minute, with the other deadlines.
   runtime.registerPhase("rule-send-out-overdue", { everyMs: 60_000, run: (now) => ruleHolds.sendOutOverdue(now).then(() => undefined) });
   // GitHub cannot reach every server, so the server reads each open pull request. The service decides which are due.
@@ -856,7 +864,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       await pluginsService.pruneLogs();
     },
   });
-  return { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, experiments, northStars, hypotheses: hypothesesService, goals: goalsService, schedule, facts, kpis, rules, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, pullRequests, heldActs, codeDelivery, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
+  return { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, experiments, northStars, hypotheses: hypothesesService, goals: goalsService, schedule, outcomeLoop, facts, kpis, rules, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, pullRequests, heldActs, codeDelivery, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
@@ -882,7 +890,7 @@ function selfHostedBrowserHost(config: Config, log: Logger, dataDir: string): Lo
 }
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, waiting, teams, businessFunctions, functionRemoval, progress, experiments, northStars, hypotheses, goals, facts, memory, kpis, rules, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, trust, interactions, bus, organizationEvents, runs, costs, budgets, agents, agentApi, projects, tasks, workProducts, documents, environments, inbox, overview, activity, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, pullRequests, heldActs, codeDelivery, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime } = services;
+  const { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, waiting, teams, businessFunctions, functionRemoval, progress, experiments, northStars, hypotheses, goals, outcomeLoop, facts, memory, kpis, rules, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, trust, interactions, bus, organizationEvents, runs, costs, budgets, agents, agentApi, projects, tasks, workProducts, documents, environments, inbox, overview, activity, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, pullRequests, heldActs, codeDelivery, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -952,7 +960,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", repositoryRoutes({ codeDelivery, currentActor }));
   app.route("/", learnedRoutes({ memory, principal }));
   app.route("/", experimentRoutes({ experiments, principal }));
-  app.route("/", outcomeRoutes({ northStars, hypotheses, goals, heldActs, principal }));
+  app.route("/", outcomeRoutes({ northStars, hypotheses, goals, heldActs, outcomeLoop, principal }));
   app.route("/", kpiRoutes({ kpis, facts, currentActor, principal }));
   app.route("/", ruleRoutes({ rules, ruleHolds, principal }));
   app.route("/", solutionRoutes({ solutions, companies, currentActor }));

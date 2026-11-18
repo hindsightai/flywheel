@@ -577,6 +577,11 @@ export const tasks = hos.table(
      * so `workProductId` stays null.
      */
     resultOfWorkProductId: uuid("result_of_work_product_id").references((): AnyPgColumn => workProducts.id, { onDelete: "set null" }),
+    /**
+     * PRD 4.6: the wake reason the server opened this task with, for a task of the outcome loop, such as `plan_ahead`
+     * on "Plan the schedule". The server counts these tasks in a day by it. Null for every other task.
+     */
+    openedWith: wakeReason("opened_with"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -593,6 +598,7 @@ export const tasks = hos.table(
     /** The start phase reads the scheduled tasks that are due. */
     index("tasks_goal_idx").on(t.goalId),
     index("tasks_result_of_work_product_idx").on(t.resultOfWorkProductId),
+    index("tasks_function_opened_with_idx").on(t.businessFunctionId, t.openedWith),
     index("tasks_scheduled_starts_idx").on(t.status, t.startsAt).where(sql`${t.status} = 'scheduled'`),
     /**
      * One conversation per person per agent. Without this a double-click on "chat" makes two threads and the
@@ -5060,7 +5066,7 @@ export const goals = hos.table(
     status: goalStatus("status").notNull().default("proposed"),
     /** The reason given when the goal ends. Null while it runs. */
     decision: text("decision"),
-    /** Since when the goal has no planned work ahead. Null while it has some. */
+    /** PRD 4.6: since when the team adds no work for the goal (`hold_plan`). The daily check skips the goal while it is set. */
     planQuietSince: tz("plan_quiet_since"),
     createdByKind: actorKind("created_by_kind"),
     createdById: uuid("created_by_id"),
