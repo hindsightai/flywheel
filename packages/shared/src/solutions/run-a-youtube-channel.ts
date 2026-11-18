@@ -441,7 +441,7 @@ const definition: SolutionInput = {
       label: "Grow a channel so I can monetize",
       detail: "Views and watch time, toward the YouTube Partner Program thresholds.",
       northStar: {
-        statement: "The channel gets 100,000 views a day, enough to pass the YouTube Partner Program bar of 10 million Shorts views in 90 days.",
+        statement: "The channel passes the YouTube Partner Program bar, then grows to 100,000 views a day.",
         measureKey: "video-views",
         doneValue: 100000,
       },
