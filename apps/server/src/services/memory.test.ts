@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { agents as agentsTable, businessFunctions as businessFunctionsTable, newId, taskActivity, tasks as tasksTable, teams as teamsTable, workProducts as workProductsTable } from "@hindsight-os/db";
+import { agents as agentsTable, businessFunctions as businessFunctionsTable, memoryPages, newId, taskActivity, tasks as tasksTable, teams as teamsTable, workProducts as workProductsTable } from "@hindsight-os/db";
 import { HindsightError, type RetainItem } from "@hindsight-os/hindsight-client";
 import { DeliverableTypeCreate, MeasureDefine } from "@hindsight-os/shared";
 import { aWorkProduct, stagesForType, asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun } from "../test/fixtures";
@@ -681,6 +681,24 @@ describe("events of a deliverable", () => {
       await read(piece.id, 10, 60);
       expect((await lookBack({ workProductId: piece.id })).status).toBe(201);
       expect((await retainedAs(`result:${piece.id}:win-rate`))?.tags).toContain(`routine:${routine.id}`);
+    });
+
+    /** Team pages PRD AC 7: a team page whose tags are all on the look-back refreshes now. Another does not. */
+    it("refreshes each team page whose tags are all on the look-back", async () => {
+      const [fn] = await ctx.db.select().from(businessFunctionsTable).where(eq(businessFunctionsTable.id, functionId));
+      const page = async (slug: string, tags: string[]) => {
+        const made = await ctx.hindsight.createPage(bankId, { name: slug, sourceQuery: "q", parentId: null, tags, maxTokens: 1500, trigger: { refreshAfterConsolidation: true } });
+        await ctx.db.insert(memoryPages).values({ id: newId(), companyId, teamId: fn!.teamId, businessFunctionId: functionId, kind: "team", slug: `team-${slug}`, pageId: made.pageId, modelId: made.modelId, name: slug, sourceQuery: "q", tags });
+        return made.modelId;
+      };
+      const matching = await page("results", ["fn:battlecards", "kind:result"]);
+      const other = await page("answers", ["fn:battlecards", "kind:answer"]);
+      const piece = await aPiece("Mem0");
+      await read(piece.id, 10, 60);
+      expect((await lookBack({ workProductId: piece.id })).status).toBe(201);
+      await settle();
+      expect(ctx.hindsight.banks.get(bankId)!.models.get(matching)!.refreshes).toBe(1);
+      expect(ctx.hindsight.banks.get(bankId)!.models.get(other)!.refreshes).toBe(0);
     });
 
     it("a piece with no reading is refused with a sentence that names record_reading, and nothing is retained", async () => {

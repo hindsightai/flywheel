@@ -5,7 +5,8 @@ import { pacingOf } from "@hindsight-os/shared";
 import type { Logger } from "../log";
 import { findFunction, type BusinessFunctionRow } from "../repos/business-functions";
 import { findCompanyById, type CompanyRow } from "../repos/companies";
-import { findMemoryPage, insertMemoryPage, refreshingMemoryPages, updateMemoryPage, type MemoryPageKind } from "../repos/memory-pages";
+import { ConflictError } from "../errors";
+import { findMemoryPage, insertMemoryPage, refreshingMemoryPages, updateMemoryPage, type MemoryPageKind, type MemoryPageRow } from "../repos/memory-pages";
 import type { OrganizationBank } from "../slots/banks";
 import { findGoal } from "./goals";
 import { findHypothesis } from "./hypotheses";
@@ -70,12 +71,28 @@ export function createMemoryPages(deps: MemoryPagesDeps) {
   const errorOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
   /** The folder of the function and its subfolders. Each call reads the tree first and makes only what is missing. */
-  async function foldersOf(target: OrganizationBank, fn: BusinessFunctionRow): Promise<Record<PageSpec["folder"], string>> {
+  async function foldersOf(target: OrganizationBank, fn: BusinessFunctionRow): Promise<Record<PageSpec["folder"] | "team" | "retired", string>> {
     const top = await target.hindsight.ensureFolder(target.bankId, { name: `${fn.name} (${fn.slug})`, parentId: null });
     const ids: Record<string, string> = {};
     for (const [key, name] of Object.entries(PAGE_FOLDERS)) ids[key] = await target.hindsight.ensureFolder(target.bankId, { name, parentId: top });
-    return { function: top, hypotheses: ids.hypotheses!, goals: ids.goals! };
+    return { function: top, hypotheses: ids.hypotheses!, goals: ids.goals!, team: ids.team!, retired: ids.retired! };
   }
+
+  /** The bank of the function's team. A team page needs one, so this throws when there is none. */
+  async function bankOf(company: CompanyRow, fn: BusinessFunctionRow): Promise<OrganizationBank> {
+    const target = await teamBanks.ofTeamId(company, fn.teamId);
+    if (!target) throw new ConflictError("The function's team has no memory bank.", { businessFunctionId: fn.id });
+    return target;
+  }
+
+  /**
+   * A team page with a tag other than `fn:` reads raw facts only (Decision 9). A page of `fn:` tags alone reads the
+   * observations too.
+   */
+  const teamTrigger = (tags: readonly string[], refresh: boolean): PageTrigger => {
+    const raw = tags.some((tag) => !tag.startsWith("fn:"));
+    return { refreshAfterConsolidation: refresh, mode: "delta", ...(raw ? { factTypes: FACT_TYPES } : {}) };
+  };
 
   /**
    * Makes the page when the function has no row of its slug. A row whose name, query or tags differ gets the change
@@ -132,6 +149,42 @@ export function createMemoryPages(deps: MemoryPagesDeps) {
   }
 
   return {
+    /**
+     * PRD 4.15.4: Hindsight's part of a team page. Each call throws on a Hindsight failure, so the caller can refuse
+     * the act and keep no row. The source query gets the evidence suffix.
+     */
+    teamPage: {
+      async create(company: CompanyRow, fn: BusinessFunctionRow, input: { name: string; sourceQuery: string; tags: readonly string[] }): Promise<{ pageId: string; modelId: string }> {
+        const target = await bankOf(company, fn);
+        const folders = await foldersOf(target, fn);
+        const { pageMaxTokens } = pacingOf(fn.pacing, company.pacing);
+        return target.hindsight.createPage(target.bankId, { name: input.name, sourceQuery: query(input.sourceQuery), parentId: folders.team, tags: [...input.tags], maxTokens: pageMaxTokens, trigger: teamTrigger(input.tags, true) });
+      },
+      /** A change of the name, the query or the tags. A change of the query or the tags refreshes the page now. */
+      async change(company: CompanyRow, fn: BusinessFunctionRow, row: Pick<MemoryPageRow, "pageId" | "modelId">, change: { name?: string | undefined; sourceQuery?: string | undefined; tags?: readonly string[] | undefined }): Promise<void> {
+        if (!row.pageId) return;
+        const target = await bankOf(company, fn);
+        await target.hindsight.updatePage(target.bankId, row.pageId, {
+          ...(change.name !== undefined ? { name: change.name } : {}),
+          ...(change.sourceQuery !== undefined ? { sourceQuery: query(change.sourceQuery) } : {}),
+          ...(change.tags !== undefined ? { tags: [...change.tags], trigger: teamTrigger(change.tags, true) } : {}),
+        });
+        if ((change.sourceQuery !== undefined || change.tags !== undefined) && row.modelId) await target.hindsight.refreshMentalModel(target.bankId, row.modelId);
+      },
+      /** Retire: the page moves to "Retired" and stops its refresh. It stays readable. */
+      async retire(company: CompanyRow, fn: BusinessFunctionRow, row: Pick<MemoryPageRow, "pageId" | "tags">): Promise<void> {
+        if (!row.pageId) return;
+        const target = await bankOf(company, fn);
+        const folders = await foldersOf(target, fn);
+        await target.hindsight.updatePage(target.bankId, row.pageId, { parentId: folders.retired, trigger: teamTrigger(row.tags, false) });
+      },
+      /** Hindsight's page search in the function's bank. */
+      async search(company: CompanyRow, fn: BusinessFunctionRow, q: string, limit: number) {
+        const target = await bankOf(company, fn);
+        return target.hindsight.searchPages(target.bankId, q, limit);
+      },
+    },
+
     /** "What moves <measure>", tags `fn:<slug>` and `measure:<key>`. A change of the measure changes the page. */
     async northStarPage(companyId: string, businessFunctionId: string): Promise<void> {
       await guarded("north star", { companyId, businessFunctionId }, async () => {

@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import type { BusinessFunction, LearnedModel } from "@hindsight-os/shared";
 import { Button, cn, Label, SectionLabel, Textarea } from "@hindsight-os/ui";
 import { useApiErrorMessage } from "@/lib/api/errors";
-import { useCorrectLearned, useLearned } from "@/lib/api/learned";
+import { useCorrectLearned, useLearned, useRetireTeamPage } from "@/lib/api/learned";
 import { formatDateTime } from "@/lib/format";
 import { useCompany } from "@/components/company-context";
 import { Markdown } from "@/components/markdown";
@@ -136,6 +136,16 @@ function ModelCard({
               : t("notRefreshed")}
           </p>
         </div>
+        {model.tags && model.tags.length > 0 ? (
+          <p data-testid="learned-tags" className="flex flex-wrap gap-1.5 text-[11px] text-muted-foreground">
+            <span>{t("tags")}</span>
+            {model.tags.map((tag) => (
+              <code key={tag} className="rounded bg-muted px-1.5 py-0.5">
+                {tag}
+              </code>
+            ))}
+          </p>
+        ) : null}
         <div data-testid="learned-content" data-expanded={expanded}>
           {!model.content.trim() ? (
             <p className="text-[12.5px] text-muted-foreground">
@@ -172,16 +182,19 @@ function ModelCard({
           />
         ) : (
           <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-1">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                setThanked(false);
-                setCorrecting(true);
-              }}
-            >
-              {t("correct")}
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setThanked(false);
+                  setCorrecting(true);
+                }}
+              >
+                {t("correct")}
+              </Button>
+              {model.page?.team ? <RetireButton pageId={model.page.id} functionId={functionId} /> : null}
+            </div>
             {model.content.trim() ? (
               <button
                 type="button"
@@ -196,6 +209,26 @@ function ModelCard({
         )}
       </div>
     </article>
+  );
+}
+
+/** PRD 4.15.4: the person retires a team page. It stops its refresh and leaves this list. */
+function RetireButton({ pageId, functionId }: { pageId: string; functionId: string }) {
+  const company = useCompany();
+  const t = useTranslations("learned");
+  const retire = useRetireTeamPage(company.id, functionId);
+  const errorMessage = useApiErrorMessage();
+  return (
+    <>
+      <Button size="sm" variant="outline" disabled={retire.isPending} onClick={() => retire.mutate(pageId)}>
+        {t("retire")}
+      </Button>
+      {retire.error ? (
+        <p role="alert" className="text-[12px] text-danger-text">
+          {errorMessage(retire.error)}
+        </p>
+      ) : null}
+    </>
   );
 }
 

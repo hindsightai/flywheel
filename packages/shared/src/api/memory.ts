@@ -121,6 +121,13 @@ export const LearnedModel = z
     content: z.string(),
     /** UTC ISO time of the last refresh, or null. */
     lastRefreshedAt: z.string().nullable(),
+    /** The tags the model or the page reads. */
+    tags: z.array(z.string()).optional(),
+    /**
+     * PRD 4.15.3 and 4.15.4: the page of the function, when this is a page. `id` is the page id for a retire.
+     * `team` is true for a page the team keeps, which the person can retire. Null for the three fixed models.
+     */
+    page: z.object({ id: Id, kind: z.enum(["north-star", "tried", "effects", "hypothesis", "goal", "team"]), team: z.boolean() }).nullable().optional(),
   })
   .meta({ id: "LearnedModel" });
 export type LearnedModel = z.infer<typeof LearnedModel>;

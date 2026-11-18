@@ -59,6 +59,12 @@ describe("tool catalog", () => {
       "decide_team_test",
       "schedule_work",
       "change_scheduled_work",
+      "list_team_pages",
+      "read_team_page",
+      "search_team_pages",
+      "keep_team_page",
+      "change_team_page",
+      "retire_team_page",
       "suggest_connection",
       "open_pull_request",
       "get_pull_request",
@@ -268,6 +274,40 @@ describe("tool catalog", () => {
     expect(calls).toEqual([
       { method: "GET", path: "/api/v1/agents/me/north-star?businessFunctionId=f1", body: undefined },
       { method: "POST", path: "/api/v1/agents/me/north-star/changes", body },
+    ]);
+  });
+
+  /** Plan Task M6, PRD 4.15.4 and 5.1: the six page tools. Any agent of the team keeps a page. The rules decide. */
+  it("the page tools reach the agent routes, take any agent of the team, and say the rules decide", async () => {
+    const calls: Array<{ method: string; path: string; body?: unknown }> = [];
+    const names = ["list_team_pages", "read_team_page", "search_team_pages", "keep_team_page", "change_team_page", "retire_team_page"];
+    const tools = names.map((name) => CATALOG.find((t) => t.name === name)!);
+    const api = (async (method: string, path: string, body?: unknown) => {
+      calls.push({ method, path, body });
+      return {};
+    }) as Parameters<(typeof tools)[number]["call"]>[1];
+    expect(tools.map((tool) => tool.sideEffect)).toEqual(["read", "read", "read", "write", "write", "write"]);
+    for (const tool of tools.slice(3)) {
+      expect(tool.description).toContain("The rules decide whether a person approves first.");
+      expect(tool.description).not.toContain("Only the team lead");
+    }
+    for (const name of names) expect(describeToolCall(name).known).toBe(true);
+    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<(typeof tools)[number]["call"]>[2];
+    const [list, read, search, keep, change, retire] = tools;
+    await list!.call({ businessFunctionId: "f1" }, api, env);
+    await read!.call({ pageId: "p1" }, api, env);
+    await search!.call({ businessFunctionId: "f1", q: "what holds" }, api, env);
+    const body = { businessFunctionId: "f1", slug: "a-page", name: "A page", sourceQuery: "A question about the events of the team.", tags: [], readBy: "all" as const, reason: "The team asks it." };
+    await keep!.call(body, api, env);
+    await change!.call({ pageId: "p1", name: "A new name", reason: "Clearer." }, api, env);
+    await retire!.call({ pageId: "p1", reason: "Answered." }, api, env);
+    expect(calls).toEqual([
+      { method: "GET", path: "/api/v1/agents/me/pages?businessFunctionId=f1", body: undefined },
+      { method: "GET", path: "/api/v1/agents/me/pages/p1", body: undefined },
+      { method: "GET", path: "/api/v1/agents/me/pages/search?businessFunctionId=f1&q=what+holds", body: undefined },
+      { method: "POST", path: "/api/v1/agents/me/pages", body },
+      { method: "PATCH", path: "/api/v1/agents/me/pages/p1", body: { name: "A new name", reason: "Clearer." } },
+      { method: "POST", path: "/api/v1/agents/me/pages/p1/retire", body: { reason: "Answered." } },
     ]);
   });
 

@@ -32,6 +32,8 @@ import {
   type TaskCancelByAgent,
   type TaskInteraction,
   type TeamCreateByAgent,
+  type TeamPageAsked,
+  type TeamPageWriteResult,
   type TestingChange,
 } from "@hindsight-os/shared";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
@@ -60,10 +62,11 @@ import { backlogWorkOfClosedGoalsWithin, checkItems, goalScheduleInWords, requir
 import { activeNorthStarOf, requireDeclaredMeasure, sameNorthStar, setNorthStarWithin, type NorthStarFields } from "./north-stars";
 import { holdsHire, NEW_ACT, newActForEveryTry, placeOfRequest, RULE_SAYS, sampledHold, strictestOf, type SampledRule, type SamplePlace } from "./rule-holds";
 import type { TaskService } from "./tasks";
+import { findPageRow, teamRowSlug, toTeamPage, type TeamPageService } from "./team-pages";
 import { requireLeadWhenAgent, requireOnTeam } from "./team-lead";
 
 /** Part C5: the acts this service holds. Each one is an effect of an `approve` request. */
-type HeldActEffect = Extract<RequestEffect, { kind: "cancel_task" | "change_testing" | "change_pacing" | "change_north_star" | "decide_hypothesis" | "set_goal" | "decide_goal" | "schedule_work" | "choose_repository" | "retire_agent" | "create_function" }>;
+type HeldActEffect = Extract<RequestEffect, { kind: "cancel_task" | "change_testing" | "change_pacing" | "change_north_star" | "decide_hypothesis" | "keep_page" | "set_goal" | "decide_goal" | "schedule_work" | "choose_repository" | "retire_agent" | "create_function" }>;
 
 /** Part C5b: what a creation makes. It is the `create` field of a `create_function` effect. */
 type Creation = Extract<RequestEffect, { kind: "create_function" }>["create"];
@@ -441,6 +444,8 @@ interface HeldActServiceDeps {
   memory?: Pick<MemoryService, "retainHypothesis" | "retainGoal" | "retainNorthStar" | "retainPlan" | "syncLabelsOf">;
   /** PRD 4.6: opens "Plan the schedule" when a declined or dropped goal had scheduled work. */
   plan?: PlanHook | undefined;
+  /** PRD 4.15.4: the checks and the write of a team page. */
+  teamPages?: Pick<TeamPageService, "checkWithin" | "applyWithin"> | undefined;
   /** Built after this service, so it is late-bound in `app.ts`. */
   solutions: { current: Pick<SolutionService, "get" | "prepareInstall" | "installWithin" | "teamOfInstall"> | null };
 }
@@ -834,6 +839,49 @@ export function createHeldActService(deps: HeldActServiceDeps) {
     },
 
     /**
+     * keep_page (PRD 4.15.4). Any agent of the function's team makes, changes or retires a team page, with a reason.
+     * No standard guardrail holds it. A person's rule on `keep_page` holds it. One request waits for each page. A
+     * second ask on the same page while one waits replaces the change of that request and adds its reason to the asks.
+     */
+    async keepPage(agent: ActingAgent, input: { businessFunctionId?: string; change: TeamPageAsked; reason: string }): Promise<TeamPageWriteResult> {
+      const { companyId, agentId } = agent;
+      const teamPages = deps.teamPages;
+      if (!teamPages) throw new Error("The team page service is not built.");
+      const reason = input.reason.trim();
+      const { change } = input;
+      const page = change.op === "create" ? null : await findPageRow(db, companyId, change.pageId);
+      if (change.op !== "create" && !page) throw new NotFoundError("Page not found", { pageId: change.pageId });
+      const businessFunctionId = page?.businessFunctionId ?? input.businessFunctionId!;
+      await requireOnTeam(db, companyId, businessFunctionId, agentId, () => new ForbiddenError(NOT_YOUR_TEAM, { businessFunctionId, agentId }));
+      const pageKey = `${businessFunctionId}:${page ? page.slug : teamRowSlug((change as Extract<TeamPageAsked, { op: "create" }>).slug)}`;
+      const outcome = await withOpenRequestAndFunction(
+        db,
+        companyId,
+        businessFunctionId,
+        "keep_page",
+        async (tx, fn, open) => {
+          await teamPages.checkWithin(tx, companyId, agentId, fn, change);
+          const rule = await actHold(tx, companyId, fn.id, "keep_page", placeOf(open));
+          if (!rule) return { kind: "done" as const, kept: await teamPages.applyWithin(tx, companyId, fn, change, { kind: "agent", id: agentId }, reason) };
+          const waiting = waitingEffectOf(open, "keep_page");
+          const asks = [...(waiting?.asks ?? []), { agentId, change, reason }];
+          const name = change.op === "create" ? change.name : page!.name;
+          const words = change.op === "create" ? `make the team page ${JSON.stringify(name)}` : change.op === "change" ? `change the team page ${JSON.stringify(name)}` : `retire the team page ${JSON.stringify(name)}`;
+          const made = await openWithin(tx, companyId, agentId, { title: `Team page: ${name}`, detail: `An agent of the team asks to ${words}. ${asks.map((ask) => `Reason: ${ask.reason}`).join(" ")}`, businessFunctionId: fn.id, effect: { kind: "keep_page", businessFunctionId: fn.id, pageKey, change, agentId, reason, asks }, rule }, open);
+          return { kind: "held" as const, made, rule };
+        },
+        { field: "pageKey", value: pageKey },
+      );
+      if (outcome.kind === "done") {
+        void outcome.kept.after();
+        const words = change.op === "create" ? "The page is made" : change.op === "change" ? "The page is changed" : "The page is retired";
+        return { held: false, request: null, message: `${words} now. Its id is ${outcome.kept.row.id}. No rule holds it.`, page: toTeamPage(outcome.kept.row, undefined) };
+      }
+      log.info("a rule held a change of a team page", { companyId, businessFunctionId, agentId, ruleId: outcome.rule.id, requestId: outcome.made.id });
+      return { held: true, request: outcome.made, message: heldSentence("The change of the team page", outcome.rule), page: null };
+    },
+
+    /**
      * set_goal, for a new goal. Any agent of the function's team may ask. The start value comes from the measure on the
      * start day, and from the body only when the measure has none. A goal past `maxActiveGoals` gets 409. With an active
      * `set_goal` rule, the goal is `proposed` and a request opens. With none, the goal is `active` at once.
@@ -1156,6 +1204,15 @@ export function createHeldActService(deps: HeldActServiceDeps) {
                 await memory.syncLabelsOf(companyId, decided.hypothesis.businessFunctionId);
               }
             : null;
+        }
+        case "keep_page": {
+          const teamPages = deps.teamPages;
+          if (!teamPages) throw new Error("The team page service is not built.");
+          const fn = await findFunctionForUpdate(tx, companyId, effect.businessFunctionId);
+          if (!fn) throw new Error("That business function no longer exists, so the page did not change.");
+          await teamPages.checkWithin(tx, companyId, null, fn, effect.change);
+          const kept = await teamPages.applyWithin(tx, companyId, fn, effect.change, { kind: "agent", id: effect.agentId }, effect.reason);
+          return kept.after;
         }
         case "set_goal": {
           // The function lock first, as the agent's path takes it: function, goal, hypothesis.

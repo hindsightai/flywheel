@@ -984,6 +984,14 @@ describe("what the team learned in the prompt", () => {
     expect(section).toContain("(The rest of this model is cut.)");
   });
 
+  /** Team pages PRD AC 6: a team page that does not fit is listed by name and id. */
+  it("lists by name and id each team page that does not fit", () => {
+    const blocks = [{ name: "What works", content: "w ".repeat(400), lastRefreshedAt: null }, { id: "page-1", name: "Which hooks hold readers (hooks)", content: "h ".repeat(800), lastRefreshedAt: null }];
+    const section = sectionOf(buildRunPrompt({ ...base, plan, learned: blocks, pacing: { ...PACING_DEFAULTS, learnedPromptChars: 1200 } }).prompt);
+    expect(section).toContain('- "Which hooks hold readers (hooks)" (page page-1). Read it with read_team_page and this id.');
+    expect(section).not.toContain("h h h");
+  });
+
   it("keeps the whole section under its limit", () => {
     const long = [{ name: "What works", content: Array.from({ length: 400 }, (_, i) => `Line ${i} of what works.`).join("\n"), lastRefreshedAt: "2026-10-31T08:00:00.000Z" }, { name: "What we know about Mem0", content: "x\n".repeat(4000), lastRefreshedAt: null }];
     const section = sectionOf(buildRunPrompt({ ...base, plan, learned: long }).prompt);

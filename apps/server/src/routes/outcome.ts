@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { Goal, GoalChange, GoalCreate, GoalDecide, GoalHoldPlan, GoalList, GoalSetResult, GoalStatus, HeldActResult, Hypothesis, HypothesisCreate, HypothesisDecide, HypothesisList, HypothesisStatus, NorthStar, NorthStarChange, NorthStarRead, NorthStarSet, ScheduleChange, ScheduleCreate, ScheduleResult, TeamTest, TeamTestCreate, TeamTestDecide } from "@hindsight-os/shared";
+import { Goal, GoalChange, GoalCreate, GoalDecide, GoalHoldPlan, GoalList, GoalSetResult, GoalStatus, HeldActResult, Hypothesis, HypothesisCreate, HypothesisDecide, HypothesisList, HypothesisStatus, NorthStar, NorthStarChange, NorthStarRead, NorthStarSet, ScheduleChange, ScheduleCreate, ScheduleResult, TeamPage, TeamPageChange, TeamPageCreate, TeamPageList, TeamPageRetire, TeamPageSearch, TeamPageWriteResult, TeamTest, TeamTestCreate, TeamTestDecide } from "@hindsight-os/shared";
 import { requireAgentPrincipal, requireRun, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { GoalService } from "../services/goals";
@@ -7,6 +7,7 @@ import type { HeldActService } from "../services/held-acts";
 import type { HypothesisService } from "../services/hypotheses";
 import type { OutcomeLoop } from "../services/outcome-loop";
 import type { NorthStarService } from "../services/north-stars";
+import type { TeamPageService } from "../services/team-pages";
 import type { TeamTestService } from "../services/team-tests";
 import { CompanyScopedIdParam, IdParam } from "./params";
 import { errorResponse } from "./responses";
@@ -15,7 +16,8 @@ export interface OutcomeRouteDeps {
   northStars: NorthStarService;
   hypotheses: HypothesisService;
   goals: GoalService;
-  heldActs: Pick<HeldActService, "changeNorthStar" | "decideHypothesis" | "setGoal" | "changeGoal" | "decideGoal" | "scheduleWork" | "changeScheduledWork">;
+  heldActs: Pick<HeldActService, "changeNorthStar" | "decideHypothesis" | "setGoal" | "changeGoal" | "decideGoal" | "scheduleWork" | "changeScheduledWork" | "keepPage">;
+  teamPages: Pick<TeamPageService, "listForAgent" | "getForAgent" | "searchForAgent">;
   outcomeLoop: Pick<OutcomeLoop, "holdPlan">;
   teamTests: Pick<TeamTestService, "start" | "decide">;
   principal: PrincipalResolver;
@@ -28,6 +30,67 @@ const body = <T extends z.ZodType>(schema: T) => ({ body: { required: true, cont
 const FunctionQuery = z.object({ businessFunctionId: z.uuid() });
 const HypothesisQuery = FunctionQuery.extend({ status: HypothesisStatus.optional() });
 const GoalQuery = FunctionQuery.extend({ status: GoalStatus.optional() });
+const PageSearchQuery = FunctionQuery.extend({ q: z.string().trim().min(1).max(500) });
+
+/** PRD 4.15.4 and 5.1: the pages of a function, and the team pages the team keeps. */
+const pageWrite = {
+  400: errorResponse("Validation failed, or a tag the agent cannot recall"),
+  401: errorResponse("No agent key or no run"),
+  403: errorResponse("The function is not the work of the agent's team"),
+  404: errorResponse("Business function or page not found"),
+  409: errorResponse("A slug in use, a page past maxTeamPages, a page the server keeps, a retired page, or another ask changed the request"),
+  502: errorResponse("Hindsight did not take the page; nothing was kept"),
+};
+const p = {
+  list: createRoute({
+    method: "get",
+    path: "/api/v1/agents/me/pages",
+    tags: ["Agent (plan)"],
+    summary: "list_team_pages: the pages of a function that are not retired, with body and last refresh",
+    request: { query: FunctionQuery },
+    responses: { 200: json("The pages", TeamPageList), 401: errorResponse("No agent key"), 403: errorResponse("The function is not the work of the agent's team"), 404: errorResponse("Business function not found") },
+  }),
+  search: createRoute({
+    method: "get",
+    path: "/api/v1/agents/me/pages/search",
+    tags: ["Agent (plan)"],
+    summary: "search_team_pages: Hindsight's page search, with only the pages of the function",
+    request: { query: PageSearchQuery },
+    responses: { 200: json("The hits", TeamPageSearch), 401: errorResponse("No agent key"), 403: errorResponse("The function is not the work of the agent's team"), 404: errorResponse("Business function not found"), 502: errorResponse("Hindsight did not answer") },
+  }),
+  read: createRoute({
+    method: "get",
+    path: "/api/v1/agents/me/pages/{id}",
+    tags: ["Agent (plan)"],
+    summary: "read_team_page: one page with its body, also a page that no longer refreshes or is retired",
+    request: { params: IdParam },
+    responses: { 200: json("The page", TeamPage), 401: errorResponse("No agent key"), 403: errorResponse("The function is not the work of the agent's team"), 404: errorResponse("Page not found") },
+  }),
+  create: createRoute({
+    method: "post",
+    path: "/api/v1/agents/me/pages",
+    tags: ["Agent (plan)"],
+    summary: "keep_team_page: an agent of the team makes a team page. A rule with the act keep_page holds it for a person",
+    request: body(TeamPageCreate),
+    responses: { 201: json("The page is made", TeamPageWriteResult), 202: json("A rule holds the page. The request waits for a person", TeamPageWriteResult), ...pageWrite },
+  }),
+  change: createRoute({
+    method: "patch",
+    path: "/api/v1/agents/me/pages/{id}",
+    tags: ["Agent (plan)"],
+    summary: "change_team_page: an agent of the team changes a team page. A rule with the act keep_page holds it for a person",
+    request: { params: IdParam, ...body(TeamPageChange) },
+    responses: { 200: json("The page is changed", TeamPageWriteResult), 202: json("A rule holds the change. The request waits for a person", TeamPageWriteResult), ...pageWrite },
+  }),
+  retire: createRoute({
+    method: "post",
+    path: "/api/v1/agents/me/pages/{id}/retire",
+    tags: ["Agent (plan)"],
+    summary: "retire_team_page: an agent of the team retires a team page. It stops its refresh and stays readable. A rule with the act keep_page holds it for a person",
+    request: { params: IdParam, ...body(TeamPageRetire) },
+    responses: { 200: json("The page is retired", TeamPageWriteResult), 202: json("A rule holds the retire. The request waits for a person", TeamPageWriteResult), ...pageWrite },
+  }),
+};
 
 /** PRD 4.1 and 5.1: the north star of a function. */
 const r = {
@@ -319,6 +382,36 @@ export function outcomeRoutes(deps: OutcomeRouteDeps) {
   app.openapi(r.changeScheduled, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));
     const result = await deps.heldActs.changeScheduledWork({ companyId: p.companyId, agentId: p.agentId, runId: p.runId }, c.req.valid("param").id, c.req.valid("json"));
+    return result.held ? c.json(result, 202) : c.json(result, 200);
+  });
+  app.openapi(p.list, async (c) => {
+    const who = await requireAgentPrincipal(deps.principal, c);
+    return c.json({ items: await deps.teamPages.listForAgent(who.companyId, who.agentId, c.req.valid("query").businessFunctionId) }, 200);
+  });
+  app.openapi(p.search, async (c) => {
+    const who = await requireAgentPrincipal(deps.principal, c);
+    const { businessFunctionId, q } = c.req.valid("query");
+    return c.json({ items: await deps.teamPages.searchForAgent(who.companyId, who.agentId, businessFunctionId, q) }, 200);
+  });
+  app.openapi(p.read, async (c) => {
+    const who = await requireAgentPrincipal(deps.principal, c);
+    return c.json(await deps.teamPages.getForAgent(who.companyId, who.agentId, c.req.valid("param").id), 200);
+  });
+  app.openapi(p.create, async (c) => {
+    const who = requireRun(await requireAgentPrincipal(deps.principal, c));
+    const { businessFunctionId, reason, ...page } = c.req.valid("json");
+    const result = await deps.heldActs.keepPage({ companyId: who.companyId, agentId: who.agentId, runId: who.runId }, { businessFunctionId, change: { op: "create", ...page }, reason });
+    return result.held ? c.json(result, 202) : c.json(result, 201);
+  });
+  app.openapi(p.change, async (c) => {
+    const who = requireRun(await requireAgentPrincipal(deps.principal, c));
+    const { reason, ...fields } = c.req.valid("json");
+    const result = await deps.heldActs.keepPage({ companyId: who.companyId, agentId: who.agentId, runId: who.runId }, { change: { op: "change", pageId: c.req.valid("param").id, ...fields }, reason });
+    return result.held ? c.json(result, 202) : c.json(result, 200);
+  });
+  app.openapi(p.retire, async (c) => {
+    const who = requireRun(await requireAgentPrincipal(deps.principal, c));
+    const result = await deps.heldActs.keepPage({ companyId: who.companyId, agentId: who.agentId, runId: who.runId }, { change: { op: "retire", pageId: c.req.valid("param").id }, reason: c.req.valid("json").reason });
     return result.held ? c.json(result, 202) : c.json(result, 200);
   });
   app.openapi(r.startTeamTest, async (c) => {

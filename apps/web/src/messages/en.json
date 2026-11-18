@@ -2760,6 +2760,18 @@
         "done": "{agent} put work on the schedule, or asked you to approve it",
         "tried": "{agent} tried to put work on the schedule"
       },
+      "keepTeamPage": {
+        "done": "{agent} made a team page, or asked you to approve it",
+        "tried": "{agent} tried to make a team page"
+      },
+      "changeTeamPage": {
+        "done": "{agent} changed a team page, or asked you to approve the change",
+        "tried": "{agent} tried to change a team page"
+      },
+      "retireTeamPage": {
+        "done": "{agent} retired a team page, or asked you to approve it",
+        "tried": "{agent} tried to retire a team page"
+      },
       "changeScheduledWork": {
         "done": "{agent} moved or cancelled scheduled work, or asked you to approve it",
         "tried": "{agent} tried to move or cancel scheduled work"
@@ -4398,7 +4410,9 @@
     "send": "Send",
     "cancel": "Cancel",
     "thanks": "Sent. The team learns this on the next refresh.",
-    "footer": "Hindsight reads your correction on the next refresh."
+    "footer": "Hindsight reads your correction on the next refresh.",
+    "tags": "Reads the facts tagged",
+    "retire": "Retire"
   },
   "deliverables": {
     "nothingAttached": "Nothing is attached yet."

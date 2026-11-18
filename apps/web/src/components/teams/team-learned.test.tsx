@@ -8,6 +8,8 @@ import { TeamLearned } from "./team-learned";
 
 const learnedUrl = api(`/companies/${ids.company}/business-functions/${functionIds.shorts}/learned`);
 const correctionsUrl = api(`/companies/${ids.company}/learned/corrections`);
+const pageId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8f01";
+const retireUrl = api(`/companies/${ids.company}/pages/${pageId}/retire`);
 
 const whatWorks: LearnedModel = {
   id: `what-works-${functionIds.shorts}`,
@@ -29,6 +31,37 @@ function renderLearned(items: LearnedModel[] = [whatWorks, ford, mine]) {
 }
 
 const cardOf = async (name: string) => (await screen.findByRole("heading", { name })).closest("[data-testid='learned-model']") as HTMLElement;
+
+/** Plan Task M6, PRD 4.15.3 and 4.15.4: the pages of the function, after the fixed models. */
+const teamPage: LearnedModel = {
+  id: "fake-page-model-1",
+  name: "Which openings hold viewers (openings)",
+  content: "Openings with a number held viewers. 4 events, last on 2026-11-10.",
+  lastRefreshedAt: "2026-11-16T08:00:00.000Z",
+  tags: ["fn:shorts", "kind:result"],
+  page: { id: pageId, kind: "team", team: true },
+};
+const serverPage: LearnedModel = { id: "fake-page-model-2", name: "What moves views", content: "", lastRefreshedAt: null, tags: ["fn:shorts", "measure:views"], page: { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8f02", kind: "north-star", team: false } };
+
+describe("TeamLearned pages", () => {
+  it("lists each page with its tags, Correct, and Retire for a team page only", async () => {
+    const calls = mockFetch([
+      { path: learnedUrl, body: { items: [whatWorks, serverPage, teamPage] } },
+      { method: "POST", path: retireUrl, body: { id: pageId } },
+      { path: api("/me"), body: me() },
+    ]);
+    renderWithProviders(<TeamLearned functions={[businessFunction()]} />, { company: company() });
+    const team = await cardOf("Which openings hold viewers (openings)");
+    expect(within(team).getByTestId("learned-tags")).toHaveTextContent("kind:result");
+    expect(within(team).getByRole("button", { name: "Correct this" })).toBeInTheDocument();
+    const server = await cardOf("What moves views");
+    expect(within(server).getByTestId("learned-tags")).toHaveTextContent("measure:views");
+    expect(within(server).queryByRole("button", { name: "Retire" })).toBeNull();
+    expect(within(await cardOf("What works")).queryByTestId("learned-tags")).toBeNull();
+    fireEvent.click(within(team).getByRole("button", { name: "Retire" }));
+    await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url === retireUrl)).toBe(true));
+  });
+});
 
 describe("TeamLearned", () => {
   /** The guide of 2026-11-02: a closed model shows a plain summary in two lines. Full read shows the Markdown. */

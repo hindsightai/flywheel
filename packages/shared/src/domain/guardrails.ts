@@ -129,4 +129,5 @@ export const SERVER_HELD_ACTS: readonly ActKind[] = [
   "set_goal",
   "decide_goal",
   "schedule_work",
+  "keep_page",
 ] as const;

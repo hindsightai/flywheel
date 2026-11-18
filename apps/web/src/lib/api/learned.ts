@@ -1,7 +1,7 @@
 "use client";
 
-import { useMutation, useQueries } from "@tanstack/react-query";
-import { LearnedCorrection, LearnedList, type LearnedCorrectionCreate } from "@hindsight-os/shared";
+import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
+import { LearnedCorrection, LearnedList, TeamPage, type LearnedCorrectionCreate } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { queryKeys } from "./keys";
 
@@ -25,5 +25,14 @@ export function useLearned(companyId: string, functionIds: readonly string[]) {
 export function useCorrectLearned(companyId: string) {
   return useMutation({
     mutationFn: (input: LearnedCorrectionCreate) => apiFetch(`/companies/${companyId}/learned/corrections`, { method: "POST", body: input, schema: LearnedCorrection }),
+  });
+}
+
+/** PRD 4.15.4: the person retires a team page. The list of the function reads again, so the page leaves it. */
+export function useRetireTeamPage(companyId: string, functionId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (pageId: string) => apiFetch(`/companies/${companyId}/pages/${pageId}/retire`, { method: "POST", body: {}, schema: TeamPage }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.learned(companyId, functionId) }),
   });
 }

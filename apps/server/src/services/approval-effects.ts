@@ -167,6 +167,7 @@ export function createApprovalEffects(deps: ApprovalEffectsDeps) {
           case "change_pacing":
           case "change_north_star":
           case "decide_hypothesis":
+          case "keep_page":
           case "set_goal":
           case "decide_goal":
           case "schedule_work":

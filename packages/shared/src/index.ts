@@ -22,6 +22,7 @@ export * from "./api/removal";
 export * from "./api/business-functions";
 export * from "./api/facts";
 export * from "./api/memory";
+export * from "./api/team-pages";
 export * from "./api/progress";
 export * from "./api/plans";
 export * from "./api/kpis";

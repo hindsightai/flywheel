@@ -68,6 +68,8 @@ function actOf(payload: ApprovePayload): string {
       return "the change of the schedule";
     case "decide_hypothesis":
       return "the decision on the hypothesis";
+    case "keep_page":
+      return "the change of the team page";
     case "choose_repository":
       return "the pick of the repository";
     case "retire_agent":

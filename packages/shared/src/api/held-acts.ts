@@ -4,6 +4,7 @@ import { PacingChange } from "./pacing";
 import { RepositoryDeliver } from "./repositories";
 import { SolutionInstantiate } from "./solutions";
 import { TaskInteraction } from "./interactions";
+import { TeamPage } from "./team-pages";
 
 /** Why the agent acts. The person reads it on the request when a rule holds the act. */
 const Reason = z.string().trim().min(1).max(2000);
@@ -14,6 +15,10 @@ const Reason = z.string().trim().min(1).max(2000);
  */
 export const HeldActResult = z.object({ held: z.boolean(), request: TaskInteraction.nullable(), message: z.string() }).meta({ id: "HeldActResult" });
 export type HeldActResult = z.infer<typeof HeldActResult>;
+
+/** keep_page: the held act result, with the page when the act took effect at once. */
+export const TeamPageWriteResult = HeldActResult.extend({ page: TeamPage.nullable() }).meta({ id: "TeamPageWriteResult" });
+export type TeamPageWriteResult = z.infer<typeof TeamPageWriteResult>;
 
 /** Part C5: cancel_task. The agent says why the task is no longer needed. */
 export const TaskCancelByAgent = z.object({ reason: Reason }).strict().meta({ id: "TaskCancelByAgent" });
