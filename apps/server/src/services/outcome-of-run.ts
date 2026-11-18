@@ -42,6 +42,7 @@ export async function outcomeOfRun(db: Executor, companyId: string, businessFunc
       projectedDoneOn: values.projectedDoneOn,
     },
     planAheadDays: settings.planAheadDays,
+    maxChars: settings.outcomePromptChars,
   };
   const titles = async (rows: readonly GoalRow[]) => {
     const ids = [...new Set(rows.map((row) => row.hypothesisId))];

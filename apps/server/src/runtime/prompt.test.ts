@@ -1069,6 +1069,7 @@ describe("the north star and the goals in the prompt", () => {
     ],
     resultChecks: [{ day: "2026-11-20", title: "Read the result of Page one", assignee: "Editor" }],
     hypotheses: [{ title: "Long pages keep readers", status: "testing" as const }],
+    maxChars: 6000,
   };
   const heading = "## The north star and the goals";
 
@@ -1130,5 +1131,19 @@ describe("the north star and the goals in the prompt", () => {
   it("shows on a run with no task", () => {
     const { prompt } = buildRunPrompt({ ...base, task: null, wakeReason: "timer", plan, outcome });
     expect(sectionNamed(prompt, heading)).toContain("Goal goal-1");
+  });
+
+  it("stays within maxChars, and says how many items of a list it cut", () => {
+    const many = Array.from({ length: 200 }, (_, i) => ({ day: "2026-11-19", title: `Write long page number ${i}`, assignee: "Writer", goalId: "goal-1" }));
+    const checks = Array.from({ length: 50 }, (_, i) => ({ day: null, title: `Read the result of page ${i}`, assignee: "Editor" }));
+    const big = { ...outcome, schedule: many, resultChecks: checks, maxChars: 2000 };
+    const section = sectionNamed(buildRunPrompt({ ...base, plan, outcome: big }).prompt, heading);
+    expect(section.length).toBeLessThanOrEqual(2000 + 200);
+    expect(section).toMatch(/- \d+ more items are not shown\./);
+    const cut = Number(/- (\d+) more items are not shown\./.exec(section)![1]);
+    expect(cut).toBe(200 - (section.match(/"Write long page number/g) ?? []).length);
+    expect(section).toContain("- 50 more items are not shown.");
+    const small = sectionNamed(buildRunPrompt({ ...base, plan, outcome: { ...outcome, maxChars: 6000 } }).prompt, heading);
+    expect(small).not.toContain("more items are not shown");
   });
 });

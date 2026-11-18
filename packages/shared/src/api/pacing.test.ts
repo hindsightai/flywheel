@@ -17,6 +17,11 @@ describe("pacingOf", () => {
   it("a layer that is not an object gives the defaults", () => {
     expect(pacingOf(null, "x")).toEqual(PACING_DEFAULTS);
   });
+  it("caps the north star section of a prompt in characters", () => {
+    expect(PACING_DEFAULTS.outcomePromptChars).toBe(6000);
+    expect(PacingChange.safeParse({ outcomePromptChars: 499 }).success).toBe(false);
+    expect(PacingChange.safeParse({ outcomePromptChars: 2000 }).success).toBe(true);
+  });
   it("the defaults pass the schema", () => {
     expect(PacingSettings.safeParse(PACING_DEFAULTS).success).toBe(true);
   });

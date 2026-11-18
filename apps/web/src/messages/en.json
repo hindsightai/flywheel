@@ -4956,6 +4956,7 @@
       "reviewGapDays": "Fewest days between two strategy reviews",
       "decisionWindowDays": "Days before and after a decision that the server compares",
       "maxTeamPages": "Most team pages",
+      "outcomePromptChars": "Most characters of the north star and the goals in a prompt",
       "outcomePagesChars": "Most characters of outcome pages in a prompt",
       "learnedPromptChars": "Most characters of what the team learned in a prompt",
       "pageMaxTokens": "Most tokens in one page"

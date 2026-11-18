@@ -465,6 +465,8 @@ export interface OutcomeOfRun {
   /** The result checks due: open now, or scheduled in the next `planAheadDays`. `day` is null for one that is open now. */
   resultChecks: ReadonlyArray<{ day: string | null; title: string; assignee: string | null }>;
   hypotheses: ReadonlyArray<{ title: string; status: HypothesisStatus }>;
+  /** The most characters the section takes: the setting `outcomePromptChars`. A list that does not fit is cut. */
+  maxChars: number;
 }
 
 export interface PlanOfRun {
@@ -674,25 +676,37 @@ function outcomeSection(o: OutcomeOfRun): string[] {
   lines.push(`- Current: ${ns.current === null ? "no settled reading yet" : shown(ns.current)}. Trend: ${ns.trend === null ? "not known" : `${shown(ns.trend)} a day`}.`);
   if (ns.doneValue === null) lines.push("- No done value is set.");
   else lines.push(`- Done value: ${shown(ns.doneValue)}, ${ns.projectedDoneOn ? `projected done on ${ns.projectedDoneOn}` : "with no projected day: the trend does not move toward it"}.`);
-  lines.push("", "### Active goals");
-  if (o.goals.length === 0) lines.push("No active goal.");
-  for (const goal of o.goals) {
-    lines.push(`- ${goalLine(goal)}`);
-    const p = goal.pace;
-    if (p) lines.push(`  ${paceWords(p)}`);
-    lines.push(`  Approach: ${JSON.stringify(goal.approach)}`);
-    if (goal.hypothesis) lines.push(`  Hypothesis: ${JSON.stringify(goal.hypothesis)}`);
-    for (const warning of goal.warnings) lines.push(`  Warning: ${GOAL_WARNING_WORDS[warning]}`);
-  }
-  lines.push("", `### The schedule for the next ${o.planAheadDays} days`);
-  if (o.schedule.length === 0) lines.push("No work is on the schedule in these days.");
-  for (const item of o.schedule) lines.push(`- ${item.day}: ${JSON.stringify(item.title)}${item.assignee ? ` (${item.assignee})` : ""}${item.goalId ? `, for goal ${item.goalId}` : ""}`);
-  lines.push("", "### Result checks due");
-  if (o.resultChecks.length === 0) lines.push("No result check is due.");
-  for (const check of o.resultChecks) lines.push(`- ${check.day ?? "Now"}: ${JSON.stringify(check.title)}${check.assignee ? ` (${check.assignee})` : ""}`);
-  lines.push("", "### Open hypotheses");
-  if (o.hypotheses.length === 0) lines.push("No open hypothesis.");
-  for (const h of o.hypotheses) lines.push(`- ${JSON.stringify(h.title)} (${h.status})`);
+  // Each list is cut when the section passes `maxChars`. The cut list ends with the count of items it does not show.
+  let room = o.maxChars - lines.reduce((sum, line) => sum + line.length + 1, 0);
+  const push = (line: string) => {
+    lines.push(line);
+    room -= line.length + 1;
+  };
+  const list = <T>(title: string, items: readonly T[], none: string, linesOf: (item: T) => string[]) => {
+    push("");
+    push(title);
+    if (items.length === 0) return push(none);
+    for (const [index, item] of items.entries()) {
+      const block = linesOf(item);
+      const cut = `- ${items.length - index} more items are not shown.`;
+      const size = block.reduce((sum, line) => sum + line.length + 1, 0);
+      const last = index === items.length - 1;
+      if (size + (last ? 0 : cut.length + 1) > room) return push(cut);
+      for (const line of block) push(line);
+    }
+  };
+  list("### Active goals", o.goals, "No active goal.", (goal) => [
+    `- ${goalLine(goal)}`,
+    ...(goal.pace ? [`  ${paceWords(goal.pace)}`] : []),
+    `  Approach: ${JSON.stringify(goal.approach)}`,
+    ...(goal.hypothesis ? [`  Hypothesis: ${JSON.stringify(goal.hypothesis)}`] : []),
+    ...goal.warnings.map((warning) => `  Warning: ${GOAL_WARNING_WORDS[warning]}`),
+  ]);
+  list(`### The schedule for the next ${o.planAheadDays} days`, o.schedule, "No work is on the schedule in these days.", (item) => [
+    `- ${item.day}: ${JSON.stringify(item.title)}${item.assignee ? ` (${item.assignee})` : ""}${item.goalId ? `, for goal ${item.goalId}` : ""}`,
+  ]);
+  list("### Result checks due", o.resultChecks, "No result check is due.", (check) => [`- ${check.day ?? "Now"}: ${JSON.stringify(check.title)}${check.assignee ? ` (${check.assignee})` : ""}`]);
+  list("### Open hypotheses", o.hypotheses, "No open hypothesis.", (h) => [`- ${JSON.stringify(h.title)} (${h.status})`]);
   return lines;
 }
 
