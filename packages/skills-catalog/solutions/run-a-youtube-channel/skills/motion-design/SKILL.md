@@ -1,52 +1,88 @@
 ---
 name: motion-design
-description: "How to build the pictures and the motion of a narrated video: timing to the narration, what moves, readability on a phone, and the checks before a cut is handed over."
-version: 3
+description: "How to design, animate, sound and check a video that code draws, with the video engine on this machine: what every good video has, its own art, the formats, the workflow from brief to handoff, and the reference files on looks, motion, transitions, characters, sound and checks."
+version: 4
 tags: [solution, youtube, build]
 ---
 
 # Motion design
 
-The narration carries the explanation. The pictures carry the thing being explained. Build the pictures to the narration, line by line.
+This skill is the craft of a video whose every frame code draws. It says what to put on screen, how it moves, how scenes change, how it sounds, and how to check it. It holds for every look and every format. The channel's own identity (its mascot, palette, type, caption style and sound palette) is in the channel's style rules (`youtube-channel-playbook`, `references/style-rules.md`). It sits on top of this skill. Follow both.
 
-## Timing
+## The engine
 
-Cut between lines. A change of picture inside a sentence makes the viewer re-read the sentence.
+The video engine is on this machine. `$VIDEO_ENGINE` names its folder. Its commands and the media tools (`qc`, `imagegen`, `pixel-art`, `clip`, `export`, `ad-breaks`, `hos-say`) are on your PATH.
 
-Hold a picture as long as the idea takes and no longer. The style rules set the limit. Viewers leave during a picture that has nothing left to show.
+- `$VIDEO_ENGINE/README.md` lists the commands, the project format and the canvas kit.
+- `$VIDEO_ENGINE/AGENT_GUIDE.md` covers how to use the engine and its known faults.
+- `$VIDEO_ENGINE/../review/checklist.md` holds the judgment checks.
+- `$VIDEO_ENGINE/examples/mantis-shrimp` is a finished short video with its storyboard. Study it for technique: a state function per character, one camera per set, events on cues, the sound cues. Never copy its art.
 
-Build the audio first, then time the pictures to it. Timing the audio to the pictures makes the narration hurry.
+Build from `$VIDEO_ENGINE/build.sh`. Never copy the engine into a project folder. A copy keeps old faults, and `build.sh` warns when it runs from one. The two example channels in `$VIDEO_ENGINE/examples/channels.json` are for the examples and the tests. They are never this channel.
 
-## What moves
+You cannot watch or listen. Each "look" step in this skill is a still, a contact sheet or a `qc` check. Each "hear" step is a measurement. Say in each handoff what a person must still listen to.
 
-Move the thing the line is about. Motion anywhere else pulls the eye off the explanation.
+## The reference files
 
-One movement at a time. A pan and a zoom together tell the viewer nothing about which one matters.
+Read the files the job needs with `get_skill` and the slug `motion-design`.
 
-Ask what a movement explains. Cut it when the answer is nothing.
+| File | Read it for |
+|---|---|
+| `styles.md` | Choosing and building a look. About 25 looks: cartoon, hand drawn, print and paper, pixel art, looks that feel 3D, and graphic looks. Each has its kit pieces and a tour scene to render |
+| `motion-and-camera.md` | Easing, springs, anticipation, squash, idle motion, the camera, parallax, framing for each aspect ratio, and pace |
+| `transitions.md` | Changing scenes with no crossfade: covered switches, scans, irises, whips, match cuts, shape handoffs |
+| `characters-and-gags.md` | Rigs, faces and expressions, the job of a mascot, visual jokes and their timing |
+| `sound-and-music.md` | Sound effects on motion, the video's own score on its beats, the mix, and what a person must hear |
+| `review-and-checks.md` | The measurements, the critique and the handoff note |
 
-## Readability on a phone
+## What every good video has
 
-Judge every frame at phone size. Most viewers never see it larger.
+1. A subject that acts. Something happens to someone on every beat. A labelled diagram that sits still is not a beat.
+2. The subject does something at frame 0, in its final look. No blank frame, title card, logo sting or fade in. The first action lands within about 0.6 seconds.
+3. One focal point at a time, large in the frame. The eye never searches.
+4. The picture shows what the voice says, on the word that says it. Every change lands on a spoken word or a beat of the music: `[[cue]]` in the script, `cue()` in the scene.
+5. A world larger than the frame, and a camera that moves through it. Push in on the detail the narration names. Pull back to show scale.
+6. Scenes change behind something: a wipe, an iris, a whip pan, a big push, one shape that becomes the next. Never by crossfade.
+7. Motion with weight. Eases and springs chosen for each mass, anticipation before big moves, a settle after them, and idle life (blinks, bobbing, particles) so the frame is never frozen.
+8. Hand-made material for the look: tapered strokes, fills with grain or halftone, paper. No default glows, gradient orbs or glassmorphism.
+9. A sound for every visible event, and music written for this video. The music follows the story, and stops or hits on the big moments.
+10. Measured and critiqued before the handoff (`review-and-checks.md`).
 
-Text has to be readable at that size, and on screen long enough to be read twice. Count the words and give the reader time.
+Restraint matters as much as motion. Let a payoff hold for half a second. Keep line boil (redrawn wobble) for the hero lines only. When everything wiggles, viewers call it stressful. One accent colour carries meaning. Do not spend it on decoration.
 
-Keep the thing being explained clear of the captions and clear of the platform's own controls. Put a label under the caption bar and nobody reads it.
+## Every video draws its own art
 
-## Audio
+Each video draws its own backgrounds, sets, props and characters for its subject, in the project folder (`<project>/scenes/*.js`). Never copy a scene, a background or an illustration from an earlier video, from an example, or from a reference repository.
 
-The narration is the loudest thing. Music sits under it at the level the style rules set, and never rises into a line.
+The channel shares its identity on purpose: the mascot rig, the logo and handle, the palette, the type, the caption style and the sound palette. The style rules list them. A series whose brief says it shares a set may use that set again. Kit code (strokes, springs, cameras, transitions) is a tool, not art. Every video uses it.
 
-No silence the viewer can notice, and no clipped first word. Listen to the whole cut once with no picture.
+Draw the channel's name and @handle with `channelName()` and `channelHandle()` from the kit. They read `channel.json` (`youtube-channel-playbook`, The channel file). Never type them in as text.
 
-## Before you hand it over
+## Formats
 
-Watch the whole cut at phone size with the sound on. Then check these.
+Short and long videos use one engine and one set of rules: the same looks, kit, transitions, effects, mix and checks. `FORMAT` in `script.py` sets only the values in `$VIDEO_ENGINE/engine/formats.json`: the frame shapes, the length band, the caption layout, the loudness target, the music loop, the beat and hook pauses, the pace limits, the hold limit, the cold viewer's opening and chapters. Read that file for the numbers. This skill does not repeat them. A technique learned on one format becomes the default for both.
 
-- The aspect ratio and the resolution the registry names.
-- No silent second, and no clipped word at a cut.
-- Every caption on screen long enough, and inside the safe area.
-- Every picture matches the line it plays under.
-- The render finished, and the file plays from the start to the end.
+What the frame and the length ask of the picture:
 
-A cut that fails one of these is not ready. Say which one, and fix it before you mark the build task done.
+| Kind | Frame | What changes |
+|---|---|---|
+| Short | 9:16 | Fill the tall frame with one large subject. The first word by 0.25 seconds. The last frame runs into the first |
+| Long | 16:9 | Chapters. Each has its own set, or a clear move inside one world. It opens on a signpost of its question and ends on a recap picture. Something new every 2 to 4 seconds, for minutes. Diagrams can be wider and denser. Type can be smaller |
+| Product or app | 16:9 or 9:16 | 15 to 60 seconds, often music only. One real interface or object per scene, moves on springs, shapes that hand off from scene to scene, close-ups on the one detail that matters. Real data only. Never repeat the voice as text on screen |
+| Kinetic type | any | Words land on their spoken times with weight (slam, rise, pop). One accent word per line. Type is the subject, so give it a camera and a set |
+| Square cut | 1:1, 1080x1080 | Frame it again. Do not shrink it. Move the camera keys, not the art |
+
+Lay out with fractions of `W` and `H`, and with `pick(landscape, portrait)`, so one project renders several shapes. Check stills of every shape you deliver.
+
+## Workflow
+
+1. Brief. Read the one thing the viewer must understand, the format, the channel's style rules, and the approved script with its beats and visual cues.
+2. Choose the look for this video (`styles.md`), unless the style rules fix one. Write its rules down: the palette and what each colour means, the line, the texture, the type, the camera and the motion.
+3. Storyboard before any code. For each beat, write the time range, what the subject does (an action, not a picture), the narration, the camera, the transition into the next beat, and the sounds. Five or six beats suit a video of 35 to 45 seconds. Put `[[cue]]` marks in `script.py` on the words that start events.
+4. Style frames. Draw each set and each character. Render stills with `node $VIDEO_ENGINE/engine/render.js <project> --stills <t1,t2>`. Look at them full size and zoomed (`qc zoom`). Fix the look before you animate.
+5. The hardest moments first: transitions, impacts and close-ups. Then fill in the rest, beat by beat.
+6. A silent draft (`$VIDEO_ENGINE/build.sh <project> --no-voice`), then the narrated build. Cues move with the real voice, so check the stills at the cue times again after the narration.
+7. Measure and critique (`review-and-checks.md`). Fix the three worst problems, and do it again. Do at least two rounds before the handoff. The Reviewer runs its own.
+8. Hand off the final files, the contact sheets, the measurements, and the list of what a person must still judge (listening, taste).
+
+Work beat by beat. Post a progress comment with `report_progress` after each beat, and keep `<project>/handoff.md` current. A run that stops can then go on from where it stopped.
