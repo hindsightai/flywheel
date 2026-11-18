@@ -93,9 +93,12 @@ test.describe.serial("a team owns an outcome: north star, goals, schedule, and w
   test.afterAll(async () => {
     const request = request_;
     if (runId) {
+      // A wake that waits, such as the answer to a request, starts a new run once this one ends. A paused agent
+      // starts none. A run that starts during the delete makes the delete answer 409.
+      for (const agent of [lead, writer]) if (agent) await request.post(`${apiUrl}/api/v1/companies/${companyId}/agents/${agent.id}/pause`);
       expect.soft([200, 409, 404]).toContain((await request.post(`${apiUrl}/api/v1/companies/${companyId}/runs/${runId}/cancel`)).status());
-      // A cancel ends the run a moment later. The organization cannot be deleted while a run is live.
-      await expect.poll(async () => (await json<{ items: { run: { id: string } }[] }>(request.get(`${apiUrl}/api/v1/companies/${companyId}/runs/live`))).items.some((r) => r.run.id === runId), { timeout: 30_000 }).toBe(false);
+      // A cancel ends the run a moment later. The organization cannot be deleted while any run is live.
+      await expect.poll(async () => (await json<{ items: unknown[] }>(request.get(`${apiUrl}/api/v1/companies/${companyId}/runs/live`))).items.length, { timeout: 30_000 }).toBe(0);
     }
     expect.soft([204, 404]).toContain((await request.delete(`${apiUrl}/api/v1/companies/${companyId}?deleteBank=true`)).status());
     await request.dispose();

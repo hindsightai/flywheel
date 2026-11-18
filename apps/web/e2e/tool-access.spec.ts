@@ -101,7 +101,14 @@ test.describe.serial("P5a flow: secrets, a connected tool, the rules, and what a
 
   test.afterAll(async ({ request }) => {
     // The sleeping run would otherwise hold the company open; both cleanups are soft so neither masks a failure.
-    if (runId) expect.soft([200, 409, 404]).toContain((await request.post(`${apiUrl}/api/v1/companies/${companyId}/runs/${runId}/cancel`)).status());
+    if (runId) {
+      // A wake that waits, such as the answer to a request, starts a new run once this one ends. A paused agent
+      // starts none. A run that starts during the delete makes the delete answer 409.
+      for (const agent of [cto, intern]) if (agent) await request.post(`${apiUrl}/api/v1/companies/${companyId}/agents/${agent.id}/pause`);
+      expect.soft([200, 409, 404]).toContain((await request.post(`${apiUrl}/api/v1/companies/${companyId}/runs/${runId}/cancel`)).status());
+      // A cancel ends the run a moment later. The organization cannot be deleted while any run is live.
+      await expect.poll(async () => (await json<{ items: unknown[] }>(request.get(`${apiUrl}/api/v1/companies/${companyId}/runs/live`))).items.length, { timeout: 30_000 }).toBe(0);
+    }
     expect.soft([204, 404]).toContain((await request.delete(`${apiUrl}/api/v1/companies/${companyId}?deleteBank=true`)).status());
   });
 
