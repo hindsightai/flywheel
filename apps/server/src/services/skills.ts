@@ -58,7 +58,7 @@ import { listHoldingRules, NO_RULES } from "../repos/rules";
 import { NEW_ACT, placeOfRequest, sampledHold, strictestOf, type SamplePlace } from "./rule-holds";
 import type { Logger } from "../log";
 import type { InteractionService } from "./interactions";
-import { linkOf, NO_REASON_LINK, reasonColumnsOf, type ReasonColumns } from "./reason-links";
+import { keptReasonColumnsOf, linkOf, NO_REASON_LINK, reasonColumnsOf, type ReasonColumns } from "./reason-links";
 import type { MemoryService } from "./memory";
 import type { SkillGit } from "./skill-git";
 
@@ -447,8 +447,8 @@ export function createSkillService(deps: SkillServiceDeps) {
     if (!existing) {
       await tx.insert(skills).values({ id: skillId, companyId, teamId: write.teamId, slug: meta.slug, name: meta.name, description: meta.description, origin: "authored", tags: meta.tags, license: meta.license, createdByKind: "agent", createdById: write.agentId });
     }
-    // PRD 4.11: the link is checked again on the yes, as the files are.
-    const versionId = await writeVersion(tx, companyId, skillId, write.files, meta, write.reason, author, await reasonColumnsOf(tx, companyId, linkOf(write)));
+    // PRD 4.11: the link was checked when the agent asked. A link deleted while the request waited is cleared on the yes.
+    const versionId = await writeVersion(tx, companyId, skillId, write.files, meta, write.reason, author, await keptReasonColumnsOf(tx, companyId, linkOf(write)));
     if (write.agentIds !== null) {
       const unique = [...new Set(write.agentIds)];
       await requireAgentsOfTeam(tx, companyId, write.teamId, write.slug, unique);

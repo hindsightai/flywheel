@@ -26,7 +26,7 @@ import { resolveHandoverPath } from "../runtime/workdir";
 import type { ArtifactService } from "./artifacts";
 import { CONTENT_TYPE_BY_EXTENSION, type AttachmentService } from "./attachments";
 import type { BlockerService } from "./blockers";
-import type { DocumentService } from "./documents";
+import type { DocumentService, DocumentWriteOptions } from "./documents";
 import type { InteractionService } from "./interactions";
 import { isPlanTask } from "./setup";
 import { identityFieldOf } from "./deliverable-fields";
@@ -663,7 +663,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       return deliverableOf(p, workProduct.id);
     },
 
-    async upsertDocument(p: BoundAgent, input: UpsertDocumentInput): Promise<DocumentDetail> {
+    async upsertDocument(p: BoundAgent, input: UpsertDocumentInput, write: Pick<DocumentWriteOptions, "reason"> = {}): Promise<DocumentDetail> {
       if (input.ownerKind === "work_product") throw new ValidationError("A work product has one document, its deliverable. Read it with read_deliverable and write it with write_deliverable.", { fields: [{ path: "ownerKind", message: "use write_deliverable" }] });
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
       const ownerId = input.ownerId ?? (input.ownerKind === "task" ? p.taskId : input.ownerKind === "agent" ? p.agentId : input.ownerKind === "company" ? p.companyId : null);
@@ -674,7 +674,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       const ownsItself = input.ownerKind === "agent" && ownerId === p.agentId;
       if (!ownsItself) await deps.trust.assertInsideBoundary(p, input.ownerKind === "task" ? { taskId: ownerId } : {});
       const stamp = await deps.trust.sourceTrustFor(db, p.companyId, p.agentId, p.runId);
-      const options = stamp ? { sourceTrust: stamp } : {};
+      const options: DocumentWriteOptions = { ...(stamp ? { sourceTrust: stamp } : {}), ...(write.reason ? { reason: write.reason } : {}) };
       const existing = (await deps.documents.list(p.companyId, input.ownerKind, ownerId)).find((d) => d.key === input.key);
       if (existing) return deps.documents.revise(p.companyId, existing.id, { body: input.body, ...(input.summary ? { summary: input.summary } : {}) }, actor, options);
       return deps.documents.create(p.companyId, { ownerKind: input.ownerKind, ownerId, key: input.key, title: input.title, body: input.body, ...(input.summary ? { summary: input.summary } : {}) }, actor, options);

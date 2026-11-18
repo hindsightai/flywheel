@@ -71,6 +71,17 @@ describe("the reason link of a skill change (PRD 4.11)", () => {
     expect(await newest()).toMatchObject({ versionNumber: 3, reasonHypothesisId: hypothesisId });
   });
 
+  it("writes a held change on the yes with no link when its hypothesis was deleted while the request waited", async () => {
+    const hypothesisId = await aHypothesis();
+    await holdSkillChanges();
+    const held = (await (await write(writer, { slug: "writing-a-hook", files: [{ path: "SKILL.md", body: skillMd("writing-a-hook", "Open with the big number.") }], reason: "Bigger numbers did better.", hypothesisId })).json()) as { request: { id: string } };
+    await ctx.db.delete(hypotheses).where(eq(hypotheses.id, hypothesisId));
+    const accepted = await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${held.request.id}/accept`, {});
+    expect(accepted.status).toBe(200);
+    expect(await accepted.json()).toMatchObject({ status: "accepted", result: { effectState: "done" } });
+    expect(await newest()).toMatchObject({ reasonHypothesisId: null, summary: "Bigger numbers did better." });
+  });
+
   it("refuses a reason link to a hypothesis that is not of the organization with 400", async () => {
     const res = await write(writer, { slug: "writing-a-hook", files: [{ path: "SKILL.md", body: skillMd("writing-a-hook", "Open with the number.") }], reason: "Numbers.", hypothesisId: newId() });
     expect(res.status).toBe(400);

@@ -31,6 +31,21 @@ export async function reasonColumnsOf(db: Executor, companyId: string, link: Rea
   return { reasonHypothesisId: link.hypothesisId ?? null, reasonGoalId: link.goalId ?? null, reasonExperimentId: link.experimentId ?? null };
 }
 
+/**
+ * The columns of a reason link on the yes to a held change. The link was checked when the agent asked. A hypothesis,
+ * goal or test deleted while the request waited gives a null column, so the yes still writes the change.
+ */
+export async function keptReasonColumnsOf(db: Executor, companyId: string, link: ReasonLink | undefined): Promise<ReasonColumns> {
+  if (!link) return NO_REASON_LINK;
+  const exists = async (table: typeof hypotheses | typeof goals | typeof experiments, id: string | undefined) =>
+    id ? (await db.select({ id: table.id }).from(table).where(and(eq(table.companyId, companyId), eq(table.id, id))).limit(1)).length > 0 : false;
+  return {
+    reasonHypothesisId: (await exists(hypotheses, link.hypothesisId)) ? link.hypothesisId! : null,
+    reasonGoalId: (await exists(goals, link.goalId)) ? link.goalId! : null,
+    reasonExperimentId: (await exists(experiments, link.experimentId)) ? link.experimentId! : null,
+  };
+}
+
 /** The reason link of a body that may carry one. */
 export const linkOf = (body: { hypothesisId?: string | undefined; goalId?: string | undefined; experimentId?: string | undefined }): ReasonLink | undefined =>
   body.hypothesisId || body.goalId || body.experimentId ? { ...(body.hypothesisId ? { hypothesisId: body.hypothesisId } : {}), ...(body.goalId ? { goalId: body.goalId } : {}), ...(body.experimentId ? { experimentId: body.experimentId } : {}) } : undefined;

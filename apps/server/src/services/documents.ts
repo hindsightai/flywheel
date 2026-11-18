@@ -29,6 +29,7 @@ import { deleteLinks } from "../repos/hindsight-links";
 import { findTask } from "../repos/tasks";
 import { CHARTER_TOO_LONG, isCharter, keepCharterInStep } from "./charter";
 import type { MemoryService } from "./memory";
+import type { ReasonColumns } from "./reason-links";
 
 export interface DocumentServiceDeps {
   db: Database;
@@ -108,6 +109,8 @@ export interface DocumentWriteOptions {
   sourceTrust?: SourceTrust | undefined;
   /** The task the revision is written for. A work product's deliverable names it on each version. */
   taskId?: string | null | undefined;
+  /** PRD 4.11: the hypothesis, goal or test the revision names as its reason. It is written with the revision. */
+  reason?: ReasonColumns | undefined;
 }
 
 /** What `upsertWithin` did: the document as it is now, and whether it wrote a revision. */
@@ -213,6 +216,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
       summary: input.summary ?? null,
       runId: actor.runId ?? null,
       taskId: options.taskId ?? null,
+      ...(options.reason ?? {}),
     });
     const current = await repo.setCurrentRevision(tx, id, revision.id);
     if (!current) throw new Error("document vanished inside its own transaction");
@@ -247,6 +251,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
       summary: input.summary ?? null,
       runId: actor.runId ?? null,
       taskId: options.taskId ?? null,
+      ...(options.reason ?? {}),
     });
     if (options.sourceTrust) await repo.setDocumentSourceTrust(tx, companyId, doc.id, options.sourceTrust);
     const after = await repo.setCurrentRevision(tx, doc.id, revision.id);
@@ -299,6 +304,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
           summary: input.summary ?? null,
           runId: actor.runId ?? null,
           taskId: options.taskId ?? null,
+          ...(options.reason ?? {}),
         });
         // New words from a reviewed agent need their own decision, so a fresh stamp replaces any earlier one.
         if (options.sourceTrust) await repo.setDocumentSourceTrust(tx, companyId, doc.id, options.sourceTrust);
