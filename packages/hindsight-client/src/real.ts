@@ -1,7 +1,7 @@
 import { createClient, createConfig, sdk, type Client } from "@vectorize-io/hindsight-client";
 import { describeError } from "@hindsight-os/shared";
 import { z } from "zod";
-import type { BankConfig, BankStats, EnsureBankInput, HindsightBanks, MemoryDefense, MentalModel, ObservationStrategy, RecallHit } from "./banks";
+import type { BankConfig, BankStats, EnsureBankInput, EntityLabelGroup, HindsightBanks, MemoryDefense, MentalModel, ObservationStrategy, PageTrigger, RecallHit } from "./banks";
 import { HindsightError } from "./errors";
 
 export interface RealHindsightOptions {
@@ -60,6 +60,15 @@ const MentalModelListBody = z.object({ items: z.array(MentalModelBody) });
 const CreatedModelBody = z.object({ mental_model_id: z.string().nullish(), operation_id: z.string() });
 const OperationBody = z.object({ operation_id: z.string() });
 const HistoryBody = z.array(z.object({ previous_content: z.string().nullish(), changed_at: z.string() }));
+const NodeBody: z.ZodType<{ id: string; kind: string; name: string; parent_id?: string | null | undefined; children?: NodeShape[] | undefined }> = z.lazy(() =>
+  z.object({ id: z.string(), kind: z.string(), name: z.string(), parent_id: z.string().nullish(), children: z.array(NodeBody).optional() }),
+);
+type NodeShape = { id: string; kind: string; name: string; parent_id?: string | null | undefined; children?: NodeShape[] | undefined };
+const TreeBody = z.object({ roots: z.array(NodeBody) });
+const FolderBody = z.object({ id: z.string() });
+const CreatedPageBody = z.object({ page_id: z.string(), mental_model_id: z.string() });
+const PageBody = z.object({ id: z.string(), name: z.string(), tags: z.array(z.string()).nullish(), timestamp: z.string().nullish(), body: z.string().nullish(), mental_model_id: z.string().nullish() });
+const SearchBody = z.object({ results: z.array(z.object({ id: z.string(), name: z.string(), mental_model_id: z.string().nullish(), snippet: z.string(), score: z.number() })) });
 const RecallBody = z.object({
   results: z.array(z.object({ id: z.string(), text: z.string(), type: z.string().nullish(), tags: z.array(z.string()).nullish(), occurred_start: z.string().nullish(), mentioned_at: z.string().nullish() })),
 });
@@ -146,6 +155,7 @@ export function createRealHindsight(options: RealHindsightOptions): HindsightBan
         retainMission: stringOrNull(c.retain_mission),
         memoryDefense: defenseOrNull(c.memory_defense),
         observationStrategies: strategiesOf(c.consolidation_strategies),
+        entityLabels: labelsOf(c.entity_labels),
       };
     },
 
@@ -153,6 +163,9 @@ export function createRealHindsight(options: RealHindsightOptions): HindsightBan
       const body: Record<string, unknown> = {};
       if (updates.retainMission !== undefined) body.retain_mission = updates.retainMission;
       if (updates.memoryDefense !== undefined) body.memory_defense = { enabled: updates.memoryDefense.enabled, rules: updates.memoryDefense.rules.map((rule) => ({ on: rule.on, action: rule.action })) };
+      if (updates.entityLabels !== undefined) {
+        body.entity_labels = updates.entityLabels.map((group) => ({ key: group.key, description: group.description, type: group.type, values: group.values.map((v) => ({ value: v.value, description: v.description })), optional: group.optional, tag: group.tag }));
+      }
       if (Object.keys(body).length === 0) return;
       await call("updateBankConfig", bankId, (signal) => sdk.updateBankConfig({ client, signal, path: path(bankId), body: { updates: body } }));
     },
@@ -312,7 +325,86 @@ export function createRealHindsight(options: RealHindsightOptions): HindsightBan
       );
       return parse("recall", bankId, RecallBody, body).results.map((r) => ({ id: r.id, text: r.text, type: r.type ?? null, tags: r.tags ?? [], occurredAt: r.occurred_start ?? null, mentionedAt: r.mentioned_at ?? null }));
     },
+
+    async ensureFolder(bankId, { name, parentId }) {
+      const tree = parse("ensureFolder", bankId, TreeBody, await call("ensureFolder", bankId, (signal) => sdk.getKnowledgeBaseTree({ client, signal, path: path(bankId) })));
+      const found = findFolder(tree.roots, name, parentId);
+      if (found) return found;
+      const body = await call("ensureFolder", bankId, (signal) => sdk.createKnowledgeFolder({ client, signal, path: path(bankId), body: { name, parent_id: parentId } }));
+      return parse("ensureFolder", bankId, FolderBody, body).id;
+    },
+
+    async createPage(bankId, input) {
+      const body = await call("createPage", bankId, (signal) =>
+        sdk.createKnowledgePage({
+          client,
+          signal,
+          path: path(bankId),
+          body: { name: input.name, source_query: input.sourceQuery, parent_id: input.parentId, tags: input.tags, max_tokens: input.maxTokens, trigger: triggerBody(input.trigger) },
+        }),
+      );
+      const created = parse("createPage", bankId, CreatedPageBody, body);
+      return { pageId: created.page_id, modelId: created.mental_model_id };
+    },
+
+    async getPage(bankId, pageId) {
+      const body = await call("getPage", bankId, (signal) => sdk.getKnowledgePage({ client, signal, path: { bank_id: bankId, page_id: pageId } }));
+      const page = parse("getPage", bankId, PageBody, body);
+      return { pageId: page.id, modelId: page.mental_model_id ?? null, name: page.name, tags: page.tags ?? [], body: page.body ?? null, lastRefreshedAt: isoOrNull(page.timestamp) };
+    },
+
+    async updatePage(bankId, pageId, update) {
+      const body: Record<string, unknown> = {};
+      if (update.name !== undefined) body.name = update.name;
+      if (update.sourceQuery !== undefined) body.source_query = update.sourceQuery;
+      if (update.tags !== undefined) body.tags = update.tags;
+      if (update.trigger !== undefined) body.trigger = triggerBody(update.trigger);
+      if (update.parentId !== undefined) body.parent_id = update.parentId;
+      if (Object.keys(body).length === 0) return;
+      await call("updatePage", bankId, (signal) => sdk.updateKnowledgeNode({ client, signal, path: { bank_id: bankId, node_id: pageId }, body }));
+    },
+
+    async searchPages(bankId, q, limit) {
+      const body = await call("searchPages", bankId, (signal) => sdk.searchKnowledgeBase({ client, signal, path: path(bankId), query: { q, limit } }));
+      return parse("searchPages", bankId, SearchBody, body).results.map((hit) => ({ pageId: hit.id, modelId: hit.mental_model_id ?? null, name: hit.name, snippet: hit.snippet, score: hit.score }));
+    },
   };
+}
+
+/** The trigger as the API takes it. A field left out stays at Hindsight's default. */
+function triggerBody(trigger: PageTrigger) {
+  return {
+    refresh_after_consolidation: trigger.refreshAfterConsolidation,
+    ...(trigger.mode !== undefined ? { mode: trigger.mode } : {}),
+    ...(trigger.factTypes !== undefined ? { fact_types: [...trigger.factTypes] } : {}),
+  };
+}
+
+/** The id of the folder with this name and parent, searched through the whole tree. */
+function findFolder(nodes: readonly NodeShape[], name: string, parentId: string | null): string | null {
+  for (const node of nodes) {
+    if (node.kind === "folder" && node.name === name && (node.parent_id ?? null) === parentId) return node.id;
+    const inner = findFolder(node.children ?? [], name, parentId);
+    if (inner) return inner;
+  }
+  return null;
+}
+
+const LabelGroupBody = z.object({
+  key: z.string(),
+  description: z.string().default(""),
+  type: z.enum(["value", "multi-values"]),
+  values: z.array(z.object({ value: z.string(), description: z.string().default("") })).default([]),
+  optional: z.boolean().default(false),
+  tag: z.boolean().default(false),
+});
+/** `entity_labels`, in order. A group of a type this client does not write is left out of the answer. */
+function labelsOf(value: unknown): EntityLabelGroup[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((raw) => {
+    const parsed = LabelGroupBody.safeParse(raw);
+    return parsed.success ? [parsed.data] : [];
+  });
 }
 
 function toHindsightError(operation: string, bankId: string, result: SdkResult, timeoutMs: number): HindsightError {

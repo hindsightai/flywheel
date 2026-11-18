@@ -35,6 +35,27 @@ describe.skipIf(!url || !probe?.ok)(`createRealHindsight against ${url ?? ""} (c
     expect((gone as HindsightError).status).toBe(404);
   }, 45_000);
 
+  // Plan Part M, Task M1: a label group with `tag: true` puts its label into the tags of the fact it fits.
+  it("a fact that fits a label value is recalled by the label's tag", async () => {
+    const labelled = `${bankId}-labels`;
+    try {
+      await hs.ensureBank({ bankId: labelled, reflectMission: "Keep what the team learns.", disposition });
+      await hs.updateBankConfig(labelled, {
+        entityLabels: [{ key: "hypothesis", description: "The hypothesis of the team that a fact speaks to.", type: "multi-values", values: [{ value: "long-pages", description: "Pages over 2,000 words keep readers on the site longer." }], optional: true, tag: true }],
+      });
+      await hs.retain(labelled, [{ content: "The page of 3,000 words kept readers on the site for six minutes, twice the time of the short pages.", tags: ["fn:site"], scopes: [["fn:site"]], documentId: null }]);
+      const deadline = Date.now() + 60_000;
+      let hits: Awaited<ReturnType<typeof hs.recall>> = [];
+      while (hits.length === 0 && Date.now() < deadline) {
+        hits = await hs.recall(labelled, { query: "long pages readers", tagGroups: [{ tags: ["hypothesis:long-pages"], match: "all_strict" }], maxTokens: 1000 });
+        if (hits.length === 0) await new Promise((r) => setTimeout(r, 2000));
+      }
+      expect(hits.length).toBeGreaterThan(0);
+    } finally {
+      await hs.deleteBank(labelled);
+    }
+  }, 90_000);
+
   // Hindsight caches the bank row per process (engine/bank_info_cache, HINDSIGHT_API_BANK_INFO_CACHE_TTL_SECONDS,
   // 30 s by default) and delete_bank evicts only the stats cache, so GET /config keeps answering 200 for a deleted
   // bank until that entry expires (measured: exactly 30 s). Poll until the 404 arrives, bounded by the TTL plus a margin.

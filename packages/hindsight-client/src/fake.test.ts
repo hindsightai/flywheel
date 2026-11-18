@@ -121,6 +121,7 @@ describe("createFakeHindsight", () => {
       retainMission: null,
       memoryDefense: null,
       observationStrategies: [],
+      entityLabels: [],
     });
     const err = await hs.getBankConfig("hos-nope").catch((e: unknown) => e);
     expect(err).toBeInstanceOf(HindsightError);
@@ -268,7 +269,7 @@ describe("the fake's bank config", () => {
   it("updateBankConfig sets only the fields given, and getBankConfig reads them back", async () => {
     const hs = createFakeHindsight();
     await hs.ensureBank({ bankId: "hos-acme", reflectMission: "Ship videos", disposition });
-    expect(await hs.getBankConfig("hos-acme")).toEqual({ reflectMission: "Ship videos", disposition, retainMission: null, memoryDefense: null, observationStrategies: [] });
+    expect(await hs.getBankConfig("hos-acme")).toEqual({ reflectMission: "Ship videos", disposition, retainMission: null, memoryDefense: null, observationStrategies: [], entityLabels: [] });
     await hs.updateBankConfig("hos-acme", { retainMission: "Keep decisions.", memoryDefense: defense });
     await hs.updateBankConfig("hos-acme", { retainMission: "Keep decisions and results." });
     expect(await hs.getBankConfig("hos-acme")).toMatchObject({ reflectMission: "Ship videos", retainMission: "Keep decisions and results.", memoryDefense: defense });
@@ -290,5 +291,88 @@ describe("the fake's bank config", () => {
     const hs = createFakeHindsight();
     await expect(hs.updateBankConfig("hos-nope", { retainMission: "x" })).rejects.toMatchObject({ operation: "updateBankConfig", status: 404 });
     await expect(hs.setObservationStrategy("hos-nope", { tags: ["fn:x"], mission: "x" })).rejects.toMatchObject({ operation: "setObservationStrategy", status: 404 });
+  });
+});
+
+/** Plan Part M, Task M1: entity labels, folders and knowledge pages. */
+describe("the fake's labels and pages", () => {
+  const bankId = "hos-acme-site";
+  const ready = async () => {
+    const hs = createFakeHindsight();
+    await hs.ensureBank({ bankId, reflectMission: "", disposition });
+    return hs;
+  };
+  const trigger = { refreshAfterConsolidation: true, mode: "delta" as const, factTypes: ["world" as const, "experience" as const] };
+
+  it("updateBankConfig stores the label groups, and getBankConfig returns them", async () => {
+    const hs = await ready();
+    expect((await hs.getBankConfig(bankId)).entityLabels).toEqual([]);
+    const group = { key: "hypothesis", description: "The hypothesis a fact speaks to", type: "multi-values" as const, values: [{ value: "long-pages", description: "Long pages keep readers" }], optional: true, tag: true };
+    await hs.updateBankConfig(bankId, { entityLabels: [group] });
+    expect((await hs.getBankConfig(bankId)).entityLabels).toEqual([group]);
+    // A change of another field keeps the groups.
+    await hs.updateBankConfig(bankId, { retainMission: "Keep results." });
+    expect((await hs.getBankConfig(bankId)).entityLabels).toEqual([group]);
+  });
+
+  it("ensureFolder reads the tree first, and a second call with the same name and parent makes no folder", async () => {
+    const hs = await ready();
+    const top = await hs.ensureFolder(bankId, { name: "Site", parentId: null });
+    const child = await hs.ensureFolder(bankId, { name: "Goals", parentId: top });
+    expect(await hs.ensureFolder(bankId, { name: "Site", parentId: null })).toBe(top);
+    expect(await hs.ensureFolder(bankId, { name: "Goals", parentId: top })).toBe(child);
+    const other = await hs.ensureFolder(bankId, { name: "Goals", parentId: null });
+    expect(other).not.toBe(child);
+    expect(hs.banks.get(bankId)!.folders.size).toBe(3);
+  });
+
+  it("createPage returns the page id and the model id, and getPage reads the name, tags, body and last refresh", async () => {
+    const hs = await ready();
+    const folder = await hs.ensureFolder(bankId, { name: "Hypotheses", parentId: null });
+    const made = await hs.createPage(bankId, { name: "Evidence on: Long pages (long-pages)", sourceQuery: "What shows it?", parentId: folder, tags: ["hypothesis:long-pages"], maxTokens: 1500, trigger });
+    expect(made.pageId).toBeTruthy();
+    expect(made.modelId).toBeTruthy();
+    await hs.retain(bankId, [
+      { content: "Long page one kept readers.", tags: ["fn:site", "hypothesis:long-pages"], scopes: [["fn:site"]], documentId: null },
+      { content: "A short note.", tags: ["fn:site"], scopes: [["fn:site"]], documentId: null },
+    ]);
+    const page = await hs.getPage(bankId, made.pageId);
+    expect(page).toMatchObject({ pageId: made.pageId, modelId: made.modelId, name: "Evidence on: Long pages (long-pages)", tags: ["hypothesis:long-pages"], lastRefreshedAt: null });
+    expect(page.body).toContain("Long page one kept readers.");
+    expect(page.body).not.toContain("A short note.");
+    await hs.refreshMentalModel(bankId, made.modelId);
+    expect((await hs.getPage(bankId, made.pageId)).lastRefreshedAt).not.toBeNull();
+    expect(hs.banks.get(bankId)!.pages.get(made.pageId)).toMatchObject({ parentId: folder, sourceQuery: "What shows it?", maxTokens: 1500, trigger });
+  });
+
+  it("refuses a second page with one name in a folder with 409, and an unknown page with 404", async () => {
+    const hs = await ready();
+    const input = { name: "What we tried", sourceQuery: "q", parentId: null, tags: ["fn:site"], maxTokens: 1500, trigger };
+    await hs.createPage(bankId, input);
+    await expect(hs.createPage(bankId, input)).rejects.toMatchObject({ operation: "createPage", status: 409 });
+    await expect(hs.getPage(bankId, "nope")).rejects.toMatchObject({ operation: "getPage", status: 404 });
+    await expect(hs.updatePage(bankId, "nope", { tags: [] })).rejects.toMatchObject({ operation: "updatePage", status: 404 });
+  });
+
+  it("updatePage changes only the fields given, and a parentId moves the page", async () => {
+    const hs = await ready();
+    const retired = await hs.ensureFolder(bankId, { name: "Retired", parentId: null });
+    const { pageId } = await hs.createPage(bankId, { name: "What moves readers", sourceQuery: "q1", parentId: null, tags: ["fn:site", "measure:readers"], maxTokens: 1500, trigger });
+    await hs.updatePage(bankId, pageId, { tags: ["fn:site", "measure:minutes"] });
+    expect(hs.banks.get(bankId)!.pages.get(pageId)).toMatchObject({ sourceQuery: "q1", tags: ["fn:site", "measure:minutes"], trigger, parentId: null });
+    await hs.updatePage(bankId, pageId, { sourceQuery: "q2", trigger: { ...trigger, refreshAfterConsolidation: false }, parentId: retired });
+    expect(hs.banks.get(bankId)!.pages.get(pageId)).toMatchObject({ sourceQuery: "q2", tags: ["fn:site", "measure:minutes"], trigger: { refreshAfterConsolidation: false }, parentId: retired });
+  });
+
+  it("searchPages returns the pages whose name or body shares a word with the query", async () => {
+    const hs = await ready();
+    const { pageId, modelId } = await hs.createPage(bankId, { name: "What moves readers", sourceQuery: "q", parentId: null, tags: ["measure:readers"], maxTokens: 1500, trigger });
+    await hs.createPage(bankId, { name: "What we tried", sourceQuery: "q", parentId: null, tags: ["kind:hypothesis"], maxTokens: 1500, trigger });
+    const hits = await hs.searchPages(bankId, "readers", 5);
+    expect(hits).toHaveLength(1);
+    expect(hits[0]).toMatchObject({ pageId, modelId, name: "What moves readers" });
+    expect(typeof hits[0]!.snippet).toBe("string");
+    expect(typeof hits[0]!.score).toBe("number");
+    expect(await hs.searchPages(bankId, "what", 1)).toHaveLength(1);
   });
 });

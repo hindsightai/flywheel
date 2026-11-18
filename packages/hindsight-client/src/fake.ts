@@ -1,5 +1,5 @@
 import type { Disposition } from "@hindsight-os/shared";
-import type { BankStats, EnsureBankInput, HindsightBanks, MemoryDefense, MentalModel, MentalModelInput, MentalModelVersion, ObservationStrategy, RecallQuery, RetainItem } from "./banks";
+import type { BankStats, EntityLabelGroup, EnsureBankInput, HindsightBanks, KnowledgePage, MemoryDefense, MentalModel, MentalModelInput, MentalModelVersion, ObservationStrategy, PageTrigger, RecallQuery, RetainItem } from "./banks";
 import { HindsightError } from "./errors";
 
 export interface FakeBank {
@@ -19,6 +19,23 @@ export interface FakeBank {
   stats: BankStats;
   /** Every item retained into the bank, oldest first. A retain with a document id replaces the item that had it. */
   retained: RetainItem[];
+  /** `entity_labels`, as updateBankConfig wrote them. The fake does not give labels to retained items. */
+  entityLabels: EntityLabelGroup[];
+  /** The folders ensureFolder made, by id. */
+  folders: Map<string, { name: string; parentId: string | null }>;
+  /** The pages createPage made, by page id. Each page also has a model in `models`, with the id `modelId`. */
+  pages: Map<string, FakePage>;
+}
+
+export interface FakePage {
+  pageId: string;
+  modelId: string;
+  name: string;
+  sourceQuery: string;
+  parentId: string | null;
+  tags: string[];
+  maxTokens: number;
+  trigger: PageTrigger;
 }
 
 export interface FakeMentalModel extends MentalModel {
@@ -101,10 +118,33 @@ export function createFakeHindsight(): FakeHindsight {
       models: new Map(),
       stats: emptyStats(),
       retained: [],
+      entityLabels: [],
+      folders: new Map(),
+      pages: new Map(),
     };
 
   let nextOperation = 1;
   let nextDocument = 1;
+  let nextNode = 1;
+  /** existing(), then the page, or the 404 HindsightError Hindsight raises for an unknown page. */
+  const existingPage = (operation: keyof HindsightBanks, bankId: string, pageId: string): FakePage => {
+    const page = existing(operation, bankId).pages.get(pageId);
+    if (!page) throw new HindsightError({ operation, bankId, status: 404, message: `Hindsight ${operation} failed with HTTP 404: page ${pageId} not found` });
+    return page;
+  };
+  /** The body of a page: the joined text of the retained items that carry every tag of the page. Null when none does. */
+  const bodyOf = (bank: FakeBank, page: FakePage): string | null => {
+    const read = bank.retained.filter((item) => page.tags.every((tag) => item.tags.includes(tag))).map((item) => item.content);
+    return read.length > 0 ? read.join("\n") : null;
+  };
+  const pageView = (bank: FakeBank, page: FakePage): KnowledgePage => ({
+    pageId: page.pageId,
+    modelId: page.modelId,
+    name: page.name,
+    tags: [...page.tags],
+    body: bodyOf(bank, page),
+    lastRefreshedAt: bank.models.get(page.modelId)?.lastRefreshedAt ?? null,
+  });
   /** Every document in the bank: the ones addDocument made, then each retained item with a document id. */
   const documentsOf = (bank: FakeBank): { id: string; tags: string[] }[] => [
     ...bank.documents,
@@ -150,6 +190,7 @@ export function createFakeHindsight(): FakeHindsight {
       modelDelayMs = null;
       nextOperation = 1;
       nextDocument = 1;
+      nextNode = 1;
     },
     addDocument(bankId, tags) {
       const bank = bankOrNew(bankId);
@@ -187,12 +228,14 @@ export function createFakeHindsight(): FakeHindsight {
         retainMission: bank.retainMission,
         memoryDefense: bank.memoryDefense ? { enabled: bank.memoryDefense.enabled, rules: bank.memoryDefense.rules.map((rule) => ({ ...rule })) } : null,
         observationStrategies: bank.observationStrategies.map((strategy) => ({ scopes: strategy.scopes.map((tags) => [...tags]), mission: strategy.mission })),
+        entityLabels: copyLabels(bank.entityLabels),
       };
     },
     async updateBankConfig(bankId, updates) {
       const bank = existing("updateBankConfig", bankId);
       if (updates.retainMission !== undefined) bank.retainMission = updates.retainMission;
       if (updates.memoryDefense !== undefined) bank.memoryDefense = { enabled: updates.memoryDefense.enabled, rules: updates.memoryDefense.rules.map((rule) => ({ ...rule })) };
+      if (updates.entityLabels !== undefined) bank.entityLabels = copyLabels(updates.entityLabels);
     },
     async setObservationStrategy(bankId, { tags, mission }) {
       const bank = existing("setObservationStrategy", bankId);
@@ -306,5 +349,55 @@ export function createFakeHindsight(): FakeHindsight {
         .reverse()
         .map((item, index) => ({ id: `fake-${index}`, text: item.content, type: "world", tags: [...item.tags], occurredAt: item.timestamp ?? null, mentionedAt: null }));
     },
+    async ensureFolder(bankId, { name, parentId }) {
+      const bank = existing("ensureFolder", bankId);
+      for (const [id, folder] of bank.folders) if (folder.name === name && folder.parentId === parentId) return id;
+      const id = `fake-folder-${nextNode++}`;
+      bank.folders.set(id, { name, parentId });
+      return id;
+    },
+    async createPage(bankId, input) {
+      const bank = existing("createPage", bankId);
+      if ([...bank.pages.values()].some((page) => page.name === input.name && page.parentId === input.parentId)) {
+        throw new HindsightError({ operation: "createPage", bankId, status: 409, message: `Hindsight createPage failed with HTTP 409: a page named ${input.name} is in the folder` });
+      }
+      const pageId = `fake-page-${nextNode++}`;
+      const modelId = `fake-page-model-${pageId}`;
+      bank.pages.set(pageId, { pageId, modelId, name: input.name, sourceQuery: input.sourceQuery, parentId: input.parentId, tags: [...input.tags], maxTokens: input.maxTokens, trigger: copyTrigger(input.trigger) });
+      // Like Hindsight, a page is a mental model too, so refreshMentalModel and getMentalModel reach it.
+      bank.models.set(modelId, { id: modelId, name: input.name, sourceQuery: input.sourceQuery, tags: [...input.tags], content: null, lastRefreshedAt: null, maxTokens: input.maxTokens, trigger: { refreshAfterConsolidation: input.trigger.refreshAfterConsolidation }, history: [], refreshes: 0 });
+      return { pageId, modelId };
+    },
+    async getPage(bankId, pageId) {
+      const page = existingPage("getPage", bankId, pageId);
+      return pageView(banks.get(bankId)!, page);
+    },
+    async updatePage(bankId, pageId, update) {
+      const page = existingPage("updatePage", bankId, pageId);
+      const model = banks.get(bankId)!.models.get(page.modelId);
+      if (update.name !== undefined) page.name = update.name;
+      if (update.sourceQuery !== undefined) page.sourceQuery = update.sourceQuery;
+      if (update.tags !== undefined) page.tags = [...update.tags];
+      if (update.trigger !== undefined) page.trigger = copyTrigger(update.trigger);
+      if (update.parentId !== undefined) page.parentId = update.parentId;
+      if (model) Object.assign(model, { name: page.name, sourceQuery: page.sourceQuery, tags: [...page.tags], trigger: { refreshAfterConsolidation: page.trigger.refreshAfterConsolidation } });
+    },
+    /** A page matches when its name or body shares a word with the query. The score is the count of shared words. */
+    async searchPages(bankId, q, limit) {
+      const bank = existing("searchPages", bankId);
+      const words = q.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2);
+      return [...bank.pages.values()]
+        .map((page) => {
+          const text = `${page.name}\n${bodyOf(bank, page) ?? ""}`.toLowerCase();
+          return { page, score: words.filter((w) => text.includes(w)).length };
+        })
+        .filter((hit) => hit.score > 0)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, limit)
+        .map(({ page, score }) => ({ pageId: page.pageId, modelId: page.modelId, name: page.name, snippet: (bodyOf(bank, page) ?? page.name).slice(0, 200), score }));
+    },
   };
 }
+
+const copyLabels = (groups: readonly EntityLabelGroup[]): EntityLabelGroup[] => groups.map((group) => ({ ...group, values: group.values.map((v) => ({ ...v })) }));
+const copyTrigger = (trigger: PageTrigger): PageTrigger => ({ ...trigger, ...(trigger.factTypes ? { factTypes: [...trigger.factTypes] } : {}) });

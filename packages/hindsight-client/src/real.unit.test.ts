@@ -228,8 +228,8 @@ describe("createRealHindsight", () => {
       { status: 200, body: { bank_id: "hos-acme", config: { reflect_mission: null, disposition_skepticism: null }, overrides: {} } },
     ]);
     const hs = createRealHindsight({ baseUrl: "http://hs.test", fetch });
-    expect(await hs.getBankConfig("hos-acme")).toEqual({ reflectMission: "Ship videos", disposition, retainMission: null, memoryDefense: null, observationStrategies: [] });
-    expect(await hs.getBankConfig("hos-acme")).toEqual({ reflectMission: null, disposition: { skepticism: null, literalism: null, empathy: null }, retainMission: null, memoryDefense: null, observationStrategies: [] });
+    expect(await hs.getBankConfig("hos-acme")).toEqual({ reflectMission: "Ship videos", disposition, retainMission: null, memoryDefense: null, observationStrategies: [], entityLabels: [] });
+    expect(await hs.getBankConfig("hos-acme")).toEqual({ reflectMission: null, disposition: { skepticism: null, literalism: null, empathy: null }, retainMission: null, memoryDefense: null, observationStrategies: [], entityLabels: [] });
   });
 
   /** Part 5, Task 5.4: what the organization's bank keeps, its redaction, and one strategy per team. */
@@ -453,5 +453,51 @@ describe("createRealHindsight", () => {
         expect((err as Error).message).toBe(`Hindsight ${operation} failed with HTTP 404: Mental model not found`);
       }
     });
+  });
+});
+
+/** Plan Part M, Task M1: the real client maps labels and pages to the API's snake_case. */
+describe("createRealHindsight labels and pages", () => {
+  const trigger = { refreshAfterConsolidation: true, mode: "delta" as const, factTypes: ["world" as const, "experience" as const] };
+  const group = { key: "hypothesis", description: "The hypothesis", type: "multi-values" as const, values: [{ value: "long-pages", description: "Long pages keep readers" }], optional: true, tag: true };
+
+  it("updateBankConfig writes entity_labels, and getBankConfig reads them back", async () => {
+    const wire = { key: "hypothesis", description: "The hypothesis", type: "multi-values", values: [{ value: "long-pages", description: "Long pages keep readers" }], optional: true, tag: true };
+    const { fetch, calls } = scriptedFetch([{ status: 200, body: {} }, { status: 200, body: { bank_id: "b", config: { entity_labels: [wire] }, overrides: {} } }]);
+    const hs = createRealHindsight({ baseUrl: "http://hs.test", fetch });
+    await hs.updateBankConfig("b", { entityLabels: [group] });
+    expect(calls[0]).toMatchObject({ method: "PATCH", body: { updates: { entity_labels: [wire] } } });
+    expect((await hs.getBankConfig("b")).entityLabels).toEqual([group]);
+  });
+
+  it("ensureFolder reads the tree and makes the folder only when it is missing", async () => {
+    const tree = { roots: [{ id: "f-site", kind: "folder", name: "Site", parent_id: null, children: [{ id: "f-goals", kind: "folder", name: "Goals", parent_id: "f-site", children: [] }] }] };
+    const { fetch, calls } = scriptedFetch([{ status: 200, body: tree }, { status: 200, body: tree }, { status: 201, body: { id: "f-new", kind: "folder", name: "Hypotheses", parent_id: "f-site" } }]);
+    const hs = createRealHindsight({ baseUrl: "http://hs.test", fetch });
+    expect(await hs.ensureFolder("b", { name: "Goals", parentId: "f-site" })).toBe("f-goals");
+    expect(await hs.ensureFolder("b", { name: "Hypotheses", parentId: "f-site" })).toBe("f-new");
+    expect(calls.map((c) => `${c.method} ${c.url.pathname}`)).toEqual(["GET /v1/default/banks/b/knowledge-base/tree", "GET /v1/default/banks/b/knowledge-base/tree", "POST /v1/default/banks/b/knowledge-base/folders"]);
+    expect(calls[2]?.body).toEqual({ name: "Hypotheses", parent_id: "f-site" });
+  });
+
+  it("createPage, getPage, updatePage and searchPages use the knowledge-base routes", async () => {
+    const { fetch, calls } = scriptedFetch([
+      { status: 201, body: { page_id: "p1", mental_model_id: "m1", operation_id: "op" } },
+      { status: 200, body: { id: "p1", name: "What we tried", type: "page", tags: ["kind:hypothesis"], timestamp: "2026-11-17T10:00:00+00:00", body: "Two facts.", markdown: "# x" } },
+      { status: 200, body: { id: "p1", kind: "page", name: "What we tried" } },
+      { status: 200, body: { results: [{ id: "p1", name: "What we tried", mental_model_id: "m1", snippet: "Two", score: 0.5 }], total: 1 } },
+    ]);
+    const hs = createRealHindsight({ baseUrl: "http://hs.test", fetch });
+    expect(await hs.createPage("b", { name: "What we tried", sourceQuery: "q", parentId: "f1", tags: ["kind:hypothesis"], maxTokens: 1500, trigger })).toEqual({ pageId: "p1", modelId: "m1" });
+    expect(calls[0]).toMatchObject({ method: "POST", body: { name: "What we tried", source_query: "q", parent_id: "f1", tags: ["kind:hypothesis"], max_tokens: 1500, trigger: { refresh_after_consolidation: true, mode: "delta", fact_types: ["world", "experience"] } } });
+    expect(calls[0]!.url.pathname).toBe("/v1/default/banks/b/knowledge-base/pages");
+    expect(await hs.getPage("b", "p1")).toEqual({ pageId: "p1", modelId: null, name: "What we tried", tags: ["kind:hypothesis"], body: "Two facts.", lastRefreshedAt: "2026-11-17T10:00:00.000Z" });
+    await hs.updatePage("b", "p1", { trigger: { ...trigger, refreshAfterConsolidation: false } });
+    expect(calls[2]).toMatchObject({ method: "PATCH", body: { trigger: { refresh_after_consolidation: false, mode: "delta", fact_types: ["world", "experience"] } } });
+    expect(calls[2]!.body).not.toHaveProperty("tags");
+    expect(calls[2]!.url.pathname).toBe("/v1/default/banks/b/knowledge-base/nodes/p1");
+    expect(await hs.searchPages("b", "tried", 3)).toEqual([{ pageId: "p1", modelId: "m1", name: "What we tried", snippet: "Two", score: 0.5 }]);
+    expect(calls[3]!.url.searchParams.get("q")).toBe("tried");
+    expect(calls[3]!.url.searchParams.get("limit")).toBe("3");
   });
 });

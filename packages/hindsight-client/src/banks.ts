@@ -32,6 +32,23 @@ export interface BankConfig {
   memoryDefense: MemoryDefense | null;
   /** Part 5: `consolidation_strategies`, in order. Empty when never set. */
   observationStrategies: ObservationStrategy[];
+  /** PRD 4.15.2: `entity_labels`, in order. Empty when never set. */
+  entityLabels: EntityLabelGroup[];
+}
+
+/**
+ * One `entity_labels` group. Hindsight reads each retained fact and gives it the values that fit. A group with
+ * `tag: true` also copies each value it gives into the fact's tags, as `<key>:<value>`.
+ */
+export interface EntityLabelGroup {
+  key: string;
+  description: string;
+  /** `value` gives one value at most. `multi-values` gives any number. */
+  type: "value" | "multi-values";
+  values: { value: string; description: string }[];
+  /** True: a fact that fits no value gets no label. */
+  optional: boolean;
+  tag: boolean;
 }
 
 /** `memory_defense`: Hindsight's screen of retained content. `sensitive_data` with `redact` scrubs secrets. */
@@ -53,6 +70,59 @@ export interface ObservationStrategy {
 export interface BankConfigUpdate {
   retainMission?: string | undefined;
   memoryDefense?: MemoryDefense | undefined;
+  /** Replaces the whole list of label groups. */
+  entityLabels?: EntityLabelGroup[] | undefined;
+}
+
+/** When Hindsight writes a page again, and from which facts. */
+export interface PageTrigger {
+  refreshAfterConsolidation: boolean;
+  /** `delta` changes only what the new facts change. Hindsight falls back to `full` for a page with no body. */
+  mode?: "full" | "delta" | undefined;
+  /** The kinds of memory the page reads. A page with no value reads every kind. */
+  factTypes?: ("world" | "experience" | "observation")[] | undefined;
+}
+/** What createPage sends (`POST /knowledge-base/pages`), camel-cased. */
+export interface PageInput {
+  /** Unique in its folder: Hindsight refuses a second page with one name in a folder with 409. */
+  name: string;
+  sourceQuery: string;
+  /** The folder of the page. Null puts it at the top of the tree. */
+  parentId: string | null;
+  /** The page reads only the memories that carry every one of these tags. */
+  tags: string[];
+  maxTokens: number;
+  trigger: PageTrigger;
+}
+/** What updatePage may change. A field left out stays as it is. */
+export interface PageUpdate {
+  name?: string | undefined;
+  sourceQuery?: string | undefined;
+  tags?: string[] | undefined;
+  /** Replaces the whole trigger. */
+  trigger?: PageTrigger | undefined;
+  /** Moves the page to this folder. */
+  parentId?: string | undefined;
+}
+/** A stored knowledge page, the fields Hindsight-OS reads. */
+export interface KnowledgePage {
+  pageId: string;
+  /** The page's mental model. Null when Hindsight does not send it. */
+  modelId: string | null;
+  name: string;
+  tags: string[];
+  /** Null until the first refresh writes it. */
+  body: string | null;
+  /** UTC ISO time of the last refresh, or null. */
+  lastRefreshedAt: string | null;
+}
+/** One hit of searchPages. */
+export interface PageHit {
+  pageId: string;
+  modelId: string | null;
+  name: string;
+  snippet: string;
+  score: number;
 }
 
 export interface RetainItem {
@@ -173,4 +243,17 @@ export interface HindsightBanks {
   deleteMentalModel(bankId: string, id: string): Promise<void>;
   /** `POST /memories/recall` with `tag_groups` (Hindsight ANDs the groups), `max_tokens`, `budget: "mid"`. */
   recall(bankId: string, query: RecallQuery): Promise<RecallHit[]>;
+  /**
+   * The id of the folder with this name under `parentId` (null: the top of the tree). It reads the tree first and
+   * makes the folder only when it is missing, because Hindsight makes a second folder with a name already used.
+   */
+  ensureFolder(bankId: string, folder: { name: string; parentId: string | null }): Promise<string>;
+  /** `POST /knowledge-base/pages`. Throws HindsightError with status 409 for a name already used in the folder. */
+  createPage(bankId: string, input: PageInput): Promise<{ pageId: string; modelId: string }>;
+  /** Throws HindsightError with status 404 for an unknown page. */
+  getPage(bankId: string, pageId: string): Promise<KnowledgePage>;
+  /** `PATCH /knowledge-base/nodes/{pageId}` with only the fields given. Throws HindsightError with status 404 for an unknown page. */
+  updatePage(bankId: string, pageId: string, update: PageUpdate): Promise<void>;
+  /** `GET /knowledge-base/search`: the best pages for `q`, at most `limit`. */
+  searchPages(bankId: string, q: string, limit: number): Promise<PageHit[]>;
 }
