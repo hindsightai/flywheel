@@ -571,6 +571,12 @@ export const tasks = hos.table(
      * PRD 4.2. Null for work that makes none. The task has no type. A work product carries the type.
      */
     plannedTypeId: uuid("planned_type_id").references((): AnyPgColumn => deliverableTypes.id, { onDelete: "set null" }),
+    /**
+     * PRD 4.5: the work product whose result this task reads. The server sets it on the result check it puts on the
+     * schedule when the work product goes out. Null for every other task. The task is not work on the work product,
+     * so `workProductId` stays null.
+     */
+    resultOfWorkProductId: uuid("result_of_work_product_id").references((): AnyPgColumn => workProducts.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -586,6 +592,7 @@ export const tasks = hos.table(
     index("tasks_company_blocked_idx").on(t.companyId, t.blockedReasonCode),
     /** The start phase reads the scheduled tasks that are due. */
     index("tasks_goal_idx").on(t.goalId),
+    index("tasks_result_of_work_product_idx").on(t.resultOfWorkProductId),
     index("tasks_scheduled_starts_idx").on(t.status, t.startsAt).where(sql`${t.status} = 'scheduled'`),
     /**
      * One conversation per person per agent. Without this a double-click on "chat" makes two threads and the

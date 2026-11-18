@@ -25,6 +25,7 @@ export function toMeasure(row: MeasureRow): Measure {
     origin: row.origin,
     readAtClock: row.readAtClock,
     timezone: row.timezone,
+    settleDays: row.settleDays,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };

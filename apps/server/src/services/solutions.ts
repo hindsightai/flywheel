@@ -271,6 +271,7 @@ export function measuresOf(solution: Solution, fallbackZone = "UTC"): MeasureDef
     origin: report.origin,
     readAtClock: report.readAt,
     timezone,
+    settleDays: 0,
   }));
 }
 

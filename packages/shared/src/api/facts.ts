@@ -34,6 +34,8 @@ export const Measure = z
     readAtClock: ClockTime.nullable(),
     /** The zone that time of day is read in. */
     timezone: z.string(),
+    /** PRD 4.5: the days before a reading on no work product is final. 0 counts a reading at once. */
+    settleDays: z.number().int().nonnegative(),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
   })
@@ -59,6 +61,8 @@ export const MeasureDefine = z
     origin: z.url().max(2048).nullable().default(null),
     readAtClock: ClockTime.nullable().default(null),
     timezone: z.string().trim().min(1).max(64).default("UTC"),
+    /** PRD 4.5: the days before a reading on no work product is final. A reading on a work product waits for its type's result instead. */
+    settleDays: z.number().int().min(0).max(3650).default(0),
     /** Part 6, Task 6.2: why the team needs the number. An agent must give one. The progress route lists it. */
     reason: z.string().trim().min(1).max(1000).optional(),
   })

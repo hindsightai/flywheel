@@ -84,4 +84,20 @@ describe("measureValues", () => {
     expect(settled.sort((a, b) => a - b)).toEqual([6, 10]);
     expect(await measureValues(ctx.db, companyId, functionId, "no-such-measure", day("2026-11-10"))).toBeNull();
   });
+
+  it("a measure declared with settleDays keeps it, and a reading younger than that does not change the value", async () => {
+    const measure = await ctx.services.facts.define(companyId, functionId, MeasureDefine.parse({ key: "signups", name: "Sign-ups", source: "agent", from: "An agent of the team", settleDays: 2 }));
+    expect(measure.settleDays).toBe(2);
+    expect((await ctx.db.select().from(measures).where(eq(measures.id, measure.id)))[0]!.settleDays).toBe(2);
+    const now = day("2026-11-10");
+    const fact = (value: number, at: Date) => ({ id: newId(), companyId, measureId: measure.id, businessFunctionId: functionId, value: String(value), source: "agent" as const, readAt: at });
+    await ctx.db.insert(facts).values([fact(7, new Date(now.getTime() - 3 * 86_400_000)), fact(9, new Date(now.getTime() - 86_400_000))]);
+    const values = (await measureValues(ctx.db, companyId, functionId, "signups", now))!;
+    expect(valueOn(values.readings, values.combine, now, (reading, settleDays) => isSettled(reading, settleDays, now))).toBe(7);
+  });
+
+  it("a measure declared with no settleDays has 0", async () => {
+    const measure = await ctx.services.facts.define(companyId, functionId, MeasureDefine.parse({ key: "visits", name: "Visits", source: "agent", from: "An agent of the team" }));
+    expect(measure.settleDays).toBe(0);
+  });
 });

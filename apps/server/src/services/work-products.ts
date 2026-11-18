@@ -17,6 +17,7 @@ import { recountFunctionWithin } from "./facts";
 import { runGit } from "./git-run";
 import type { MemoryService } from "./memory";
 import { reach } from "./milestones";
+import { putResultCheckWithin } from "./schedule";
 import type { TaskService } from "./tasks";
 
 /**
@@ -255,7 +256,11 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
     const changes: repo.WorkProductChanges = type.isDeliverable ? { sentOutAt: at } : { closedAt: at };
     const updated = (await repo.updateWorkProduct(tx, workProduct.companyId, workProduct.id, changes)) ?? workProduct;
     await repo.insertWorkProductActivity(tx, { companyId: workProduct.companyId, workProductId: workProduct.id, kind: type.isDeliverable ? "sent_out" : "closed", toStageId: stage.id, actor: actorOf(by), taskId });
-    if (type.isDeliverable) await reach(tx, log, workProduct.companyId, workProduct.businessFunctionId, "first_published", { workProductId: workProduct.id, ...(taskId ? { taskId } : {}) });
+    if (type.isDeliverable) {
+      await reach(tx, log, workProduct.companyId, workProduct.businessFunctionId, "first_published", { workProductId: workProduct.id, ...(taskId ? { taskId } : {}) });
+      // PRD 4.5: the time it went out is `sentOutAt`, the time the server records "Published" today.
+      await putResultCheckWithin(tx, deps.tasks, log, updated, type, taskId);
+    }
     log.info(type.isDeliverable ? "a work product went out" : "a work product closed", { companyId: workProduct.companyId, workProductId: workProduct.id });
     return { workProduct: updated, openedTask: null };
   }

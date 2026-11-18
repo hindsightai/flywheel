@@ -1144,6 +1144,15 @@ describe("the tools a team's lead shapes its work with", () => {
     expect(browser?.body).toMatchObject({ source: "browser", origin: "https://stats.example.test", from: "stats.example.test" });
     expect(z.object(tool("declare_measure").input).safeParse({ businessFunctionId: "f1", key: "k", name: "K", source: "connector", reason: "r" }).success).toBe(false);
   });
+
+  it("declare_measure sends settleDays, and declare_deliverable_type sends resultAfterHours, when the agent gives them (PRD 4.5)", async () => {
+    const [measure] = await callOf("declare_measure", { businessFunctionId: "f1", key: "signups", name: "Sign-ups", source: "agent", settleDays: 2, reason: "The person counts sign-ups each week." });
+    expect(measure?.body).toMatchObject({ settleDays: 2 });
+    const [type] = await callOf("declare_deliverable_type", { businessFunctionId: "f1", key: "summary", label: "Summary", resultAfterHours: 48, reason: "The person asked for one summary a week." });
+    expect(type?.body).toMatchObject({ resultAfterHours: 48 });
+    expect(tool("declare_measure").description).toContain("settleDays");
+    expect(tool("declare_deliverable_type").description).toContain("resultAfterHours");
+  });
 });
 
 /** Part 8: the transcript showed "Used move task" for a call it should name. Every tool reads as a sentence. */

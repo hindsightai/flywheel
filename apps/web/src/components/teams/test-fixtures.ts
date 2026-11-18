@@ -384,6 +384,7 @@ export const measure = (overrides: Partial<Measure> = {}): Measure => ({
   origin: "https://studio.youtube.com",
   readAtClock: "07:00",
   timezone: "America/Chicago",
+  settleDays: 0,
   createdAt: at,
   updatedAt: at,
   ...overrides,

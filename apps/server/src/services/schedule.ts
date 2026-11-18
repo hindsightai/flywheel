@@ -4,7 +4,9 @@ import { SYSTEM_ACTOR, type Actor, type GoalStatus, type GoalWarning, type Sched
 import { ConflictError, ValidationError } from "../errors";
 import { findAgent } from "../repos/agents";
 import type { Logger } from "../log";
-import type { BusinessFunctionRow } from "../repos/business-functions";
+import { findFunction, type BusinessFunctionRow } from "../repos/business-functions";
+import { listMeasures } from "../repos/facts";
+import { leadOfFunction } from "../repos/function-of-task";
 import { insertActivity } from "../repos/task-activity";
 import { lockTask, type TaskRow } from "../repos/tasks";
 import type { TaskService } from "./tasks";
@@ -169,6 +171,65 @@ export async function onGoalStatus(tx: Executor, companyId: string, goalId: stri
       await insertActivity(tx, { id: newId(), companyId, taskId: row.id, actorKind: SYSTEM_ACTOR.kind, actorId: SYSTEM_ACTOR.id, kind: "status_changed", data: { before: "scheduled", after: "backlog", goalStatus: to } });
     }
   }
+}
+
+/** The title of the result check of a work product (PRD 4.5). */
+export const resultCheckTitle = (workProductTitle: string): string => `Read the result of ${workProductTitle}`.slice(0, 500);
+
+/** What the reader of a result check does: the numbers to record on the work product, and when to look back. */
+export function resultCheckDescription(workProduct: { id: string; title: string }, measures: ReadonlyArray<{ key: string; name: string }>): string {
+  const numbers = measures.length > 0 ? measures.map((measure) => `- ${measure.key}: ${measure.name}`) : ["- The function declares no number yet. Record the numbers its plan names."];
+  return [
+    `The result of "${workProduct.title}" can be read now. The work product id is ${workProduct.id}.`,
+    "Read each number of the function that applies to this work product. Record each one with record_reading. Give workProductId " + workProduct.id + " and readAt, the time the number was true.",
+    "The numbers of the function:",
+    ...numbers,
+    "Compare each number with the team's median for that number. When a number is far above or far below the median, record a look-back with record_lookback and workProductId " + workProduct.id + ".",
+  ].join("\n");
+}
+
+/**
+ * PRD 4.5: the work product went out, so its result check goes on the schedule. The check starts at `sentOutAt` plus
+ * the type's `resultAfterHours`. Its reader is the function's `resultReaderAgentId`, else the lead. Its goal is the goal
+ * of the task that made the work product, else the goal of the task that moved it out. A type with no wait gets no
+ * check, and a work product gets one check only. A function with no reader and no lead gets none, and the log says so.
+ */
+export async function putResultCheckWithin(
+  tx: Executor,
+  taskService: Pick<TaskService, "createWithin">,
+  log: Logger,
+  workProduct: { id: string; companyId: string; businessFunctionId: string; title: string; sentOutAt: Date | null; createdByTaskId: string | null },
+  type: { resultAfterHours: number | null },
+  movedByTaskId: string | null,
+): Promise<Task | null> {
+  if (type.resultAfterHours === null || !workProduct.sentOutAt) return null;
+  const [existing] = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, workProduct.companyId), eq(tasks.resultOfWorkProductId, workProduct.id))).limit(1);
+  if (existing) return null;
+  const fn = await findFunction(tx, workProduct.companyId, workProduct.businessFunctionId);
+  const reader = fn?.resultReaderAgentId ?? (await leadOfFunction(tx, workProduct.companyId, workProduct.businessFunctionId));
+  if (!reader) {
+    log.warn("no result check: the function has no reader and no lead", { companyId: workProduct.companyId, workProductId: workProduct.id });
+    return null;
+  }
+  const goalId = await goalOfTasks(tx, workProduct.companyId, [workProduct.createdByTaskId, movedByTaskId]);
+  const numbers = (await listMeasures(tx, workProduct.companyId, workProduct.businessFunctionId)).map((measure) => ({ key: measure.key, name: measure.name }));
+  return taskService.createWithin(
+    tx,
+    workProduct.companyId,
+    { title: resultCheckTitle(workProduct.title), description: resultCheckDescription(workProduct, numbers), status: "scheduled", priority: 0, assignee: { kind: "agent", id: reader }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: workProduct.businessFunctionId },
+    null,
+    { silentAssign: true, createdBy: SYSTEM_ACTOR, startsAt: new Date(workProduct.sentOutAt.getTime() + type.resultAfterHours * HOUR_MS), goalId, resultOfWorkProductId: workProduct.id },
+  );
+}
+
+/** The goal of the first of these tasks that names one. */
+async function goalOfTasks(db: Executor, companyId: string, taskIds: ReadonlyArray<string | null>): Promise<string | null> {
+  for (const id of taskIds) {
+    if (!id) continue;
+    const [row] = await db.select({ goalId: tasks.goalId }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, id)));
+    if (row?.goalId) return row.goalId;
+  }
+  return null;
 }
 
 export interface ScheduleServiceDeps {

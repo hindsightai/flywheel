@@ -154,6 +154,7 @@ export function createFactService(deps: FactServiceDeps) {
         origin: input.origin,
         readAtClock: input.readAtClock,
         timezone: input.timezone,
+        settleDays: input.settleDays,
         // Part 6, Task 6.2: who declared it after the install, and why. The install passes no actor.
         reason: input.reason ?? null,
         createdByKind: actor?.kind ?? null,

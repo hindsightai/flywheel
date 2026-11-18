@@ -1,10 +1,11 @@
 import { and, desc, eq } from "drizzle-orm";
-import { agentWakeupRequests, businessFunctions, deliverableTypes, pipelines, facts, functionMilestones, tasks as tasksTable, workProducts } from "@hindsight-os/db";
+import { agentWakeupRequests, businessFunctions, deliverableTypes, pipelines, facts, functionMilestones, goals, hypotheses, measures, newId, tasks as tasksTable, workProducts } from "@hindsight-os/db";
 import { MeasureDefine, type PipelineStageCreate } from "@hindsight-os/shared";
 import { createBusinessFunction, createCompany, createTeam, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 import type { WorkProductOutcome } from "./work-products";
 import { listWorkProductActivity } from "../repos/work-products";
+import { isSettled, measureValues, valueOn } from "./measure-value";
 
 /**
  * Spec 2026-11-03, rules 3 to 7. A work product is in one stage. Entering a stage opens the owner's task. The last
@@ -399,5 +400,91 @@ describe("a type that needs a written document", () => {
     const added = await ctx.services.businessFunctions.addDeliverableType(companyId, functionId, { key: "guide", label: "Guide", fields: [], completedBy: null, maxBytes: null, needsDocument: "content-strategy", isDeliverable: true, resultAfterHours: null }, actor());
     const row = (await ctx.db.select().from(deliverableTypes).where(eq(deliverableTypes.businessFunctionId, added.id))).find((type) => type.key === "guide");
     expect(row?.needsDocument).toBe("content-strategy");
+  });
+});
+
+describe("the result check (PRD 4.5, AC 11)", () => {
+  const HOUR_MS = 3_600_000;
+  const resultChecksOf = (workProductId: string) => ctx.db.select().from(tasksTable).where(eq(tasksTable.resultOfWorkProductId, workProductId));
+
+  /** A goal of the function on the measure `readers`, and a task for that goal that made the work product. */
+  async function goalAndTask(): Promise<{ goalId: string; taskId: string }> {
+    const team = (await ctx.db.select({ teamId: businessFunctions.teamId }).from(businessFunctions).where(eq(businessFunctions.id, functionId)))[0]!;
+    const hypothesisId = newId();
+    await ctx.db.insert(hypotheses).values({ id: hypothesisId, companyId, teamId: team.teamId!, businessFunctionId: functionId, slug: "long-pages", title: "Long pages", statement: "Long pages keep readers.", measureKey: "readers", expected: {}, scope: "piece", status: "testing" });
+    const goalId = newId();
+    await ctx.db.insert(goals).values({ id: goalId, companyId, businessFunctionId: functionId, hypothesisId, measureKey: "readers", startValue: 0, target: 100, startOn: "2026-11-01", endOn: "2027-01-31", approach: "Long pages.", status: "active" });
+    const task = await ctx.services.tasks.create(companyId, { title: "Write the page", description: "", status: "todo", priority: 0, assignee: { kind: "agent", id: writer.id }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: functionId }, by());
+    await ctx.db.update(tasksTable).set({ goalId }).where(eq(tasksTable.id, task.id));
+    return { goalId, taskId: task.id };
+  }
+
+  /** The article goes through Draft and Review to Published. */
+  async function sendOut(workProductId: string, firstTaskId: string) {
+    const review = (await done(firstTaskId))!.openedTask!;
+    return (await done(review.id))!.workProduct;
+  }
+
+  it("a work product that goes out puts one result check on the schedule at sentOutAt plus resultAfterHours", async () => {
+    await articleStages();
+    await ctx.db.update(deliverableTypes).set({ resultAfterHours: 72 }).where(eq(deliverableTypes.id, articleTypeId));
+    await ctx.db.update(businessFunctions).set({ leadAgentId: editor.id }).where(eq(businessFunctions.id, functionId));
+    const { goalId, taskId } = await goalAndTask();
+    const { workProduct, openedTask } = await anArticle("Long page");
+    await ctx.db.update(workProducts).set({ createdByTaskId: taskId }).where(eq(workProducts.id, workProduct.id));
+    const out = await sendOut(workProduct.id, openedTask!.id);
+    const checks = await resultChecksOf(workProduct.id);
+    expect(checks).toHaveLength(1);
+    const [check] = checks;
+    expect(check).toMatchObject({ title: "Read the result of Long page", status: "scheduled", goalId, assigneeKind: "agent", assigneeId: editor.id, businessFunctionId: functionId, workProductId: null });
+    expect(check!.startsAt!.getTime()).toBe(out.sentOutAt!.getTime() + 72 * HOUR_MS);
+    expect(check!.description).toContain("record_reading");
+    expect(check!.description).toContain(workProduct.id);
+    expect(check!.description).toContain("record_lookback");
+    // A scheduled task wakes nobody. The start wakes the reader.
+    expect(await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, check!.id))).toEqual([]);
+  });
+
+  it("the function's result reader gets the check before the lead", async () => {
+    await articleStages();
+    await ctx.db.update(deliverableTypes).set({ resultAfterHours: 2 }).where(eq(deliverableTypes.id, articleTypeId));
+    await ctx.db.update(businessFunctions).set({ leadAgentId: editor.id, resultReaderAgentId: writer.id }).where(eq(businessFunctions.id, functionId));
+    const { workProduct, openedTask } = await anArticle();
+    await sendOut(workProduct.id, openedTask!.id);
+    const [check] = await resultChecksOf(workProduct.id);
+    expect(check).toMatchObject({ assigneeId: writer.id, goalId: null });
+  });
+
+  it("a type with no resultAfterHours puts no result check on the schedule", async () => {
+    await articleStages();
+    await ctx.db.update(businessFunctions).set({ leadAgentId: editor.id }).where(eq(businessFunctions.id, functionId));
+    const { workProduct, openedTask } = await anArticle();
+    await sendOut(workProduct.id, openedTask!.id);
+    expect(await resultChecksOf(workProduct.id)).toEqual([]);
+  });
+
+  it("a second terminal move of the same work product puts no second check on the schedule", async () => {
+    const stages = await articleStages();
+    await ctx.db.update(deliverableTypes).set({ resultAfterHours: 72 }).where(eq(deliverableTypes.id, articleTypeId));
+    await ctx.db.update(businessFunctions).set({ leadAgentId: editor.id }).where(eq(businessFunctions.id, functionId));
+    const { workProduct, openedTask } = await anArticle();
+    await sendOut(workProduct.id, openedTask!.id);
+    // The server enters the terminal stage again, as a second "Published" event would.
+    await ctx.db.update(workProducts).set({ stageId: stages.get("review")!, sentOutAt: null }).where(eq(workProducts.id, workProduct.id));
+    await moveTo(workProduct.id, "published");
+    expect(await resultChecksOf(workProduct.id)).toHaveLength(1);
+  });
+
+  it("a reading on the work product before the wait ends does not count in the value of its measure", async () => {
+    await articleStages();
+    await ctx.db.update(deliverableTypes).set({ resultAfterHours: 72 }).where(eq(deliverableTypes.id, articleTypeId));
+    await ctx.db.update(businessFunctions).set({ leadAgentId: editor.id }).where(eq(businessFunctions.id, functionId));
+    await ctx.services.facts.define(companyId, functionId, MeasureDefine.parse({ key: "readers", name: "Readers", source: "agent", from: "An agent of the team" }));
+    const { workProduct, openedTask } = await anArticle();
+    await sendOut(workProduct.id, openedTask!.id);
+    const measure = (await ctx.db.select().from(measures).where(and(eq(measures.businessFunctionId, functionId), eq(measures.key, "readers"))))[0]!;
+    await ctx.db.insert(facts).values({ id: newId(), companyId, measureId: measure.id, businessFunctionId: functionId, workProductId: workProduct.id, value: "40", source: "agent", readAt: new Date() });
+    const values = (await measureValues(ctx.db, companyId, functionId, "readers", new Date()))!;
+    expect(valueOn(values.readings, values.combine, new Date(), (reading, settleDays) => isSettled(reading, settleDays, new Date()))).toBeNull();
   });
 });

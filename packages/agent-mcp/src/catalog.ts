@@ -698,13 +698,14 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "declare_deliverable_type",
     title: "Declare a deliverable type",
     description:
-      "Declare a kind of work your team makes. Only the team lead may do this. Give businessFunctionId for your team's function. Give key and label. Give each field the work needs. Mark one field as identity when it names which thing a work product is about. Mark a field as choice when the team compares its values. Give completedBy when an act finishes one. Give the reason: what the person asked or what the work needs. Your prompt then names the type, its id and its fields.",
+      "Declare a kind of work your team makes. Only the team lead may do this. Give businessFunctionId for your team's function. Give key and label. Give each field the work needs. Mark one field as identity when it names which thing a work product is about. Mark a field as choice when the team compares its values. Give completedBy when an act finishes one. Give resultAfterHours: the hours after one goes out before its result can be read. The server then puts a result check on the schedule each time one goes out. Give the reason: what the person asked or what the work needs. Your prompt then names the type, its id and its fields.",
     input: {
       businessFunctionId: Id,
       key: z.string().min(1).max(64),
       label: z.string().min(1).max(120),
       fields: z.array(z.object({ name: z.string().min(1).max(64), kind: z.enum(FIELD_KINDS).default("text"), required: z.boolean().default(false), identity: z.boolean().optional(), choice: z.boolean().optional() })).max(60).default([]),
       completedBy: z.string().min(1).max(60).optional(),
+      resultAfterHours: z.number().int().min(0).max(87_600).optional(),
       reason: z.string().min(1).max(1000),
     },
     claims: [],
@@ -715,6 +716,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
         label: a.label,
         fields: a.fields.map((field) => ({ name: field.name, kind: field.kind, required: field.required, identity: field.identity ?? false, choice: field.choice ?? false })),
         completedBy: a.completedBy ?? null,
+        ...(a.resultAfterHours !== undefined ? { resultAfterHours: a.resultAfterHours } : {}),
         reason: a.reason,
       }),
   }),
@@ -794,7 +796,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "declare_measure",
     title: "Declare a number",
     description:
-      "Declare a number your team reports from now on. Only the team lead may do this. Give businessFunctionId for your team's function. Give key and name. Give unit. Give source: agent for a number an agent reads, or browser for a number read on one page in the browser. Give origin, the page's address, for browser. Give the reason: what the person asked or what the work needs. Then record each reading with record_reading, and name the key in moves.",
+      "Declare a number your team reports from now on. Only the team lead may do this. Give businessFunctionId for your team's function. Give key and name. Give unit. Give source: agent for a number an agent reads, or browser for a number read on one page in the browser. Give origin, the page's address, for browser. Give settleDays when a reading on no work product changes for some days after it is read: the days before it is final. Give the reason: what the person asked or what the work needs. Then record each reading with record_reading, and name the key in moves.",
     input: {
       businessFunctionId: Id,
       key: z.string().min(1).max(64),
@@ -803,6 +805,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
       source: z.enum(["agent", "browser"]),
       origin: z.string().url().max(2048).optional(),
       from: z.string().min(1).max(120).optional(),
+      settleDays: z.number().int().min(0).max(3650).optional(),
       reason: z.string().min(1).max(1000),
     },
     claims: [],
@@ -815,6 +818,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
         source: a.source,
         from: a.from ?? (a.source === "browser" && a.origin ? new URL(a.origin).host : "An agent of the team"),
         origin: a.source === "browser" ? (a.origin ?? null) : null,
+        ...(a.settleDays !== undefined ? { settleDays: a.settleDays } : {}),
         reason: a.reason,
       }),
   }),

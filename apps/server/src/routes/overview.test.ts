@@ -34,7 +34,7 @@ async function aTeam(name: string, slug: string) {
 }
 
 const aMeasure = (functionId: string, key: string, name: string) =>
-  ctx.services.facts.define(companyId, functionId, { key, name, unit: "count", source: "agent", from: "the agent", origin: null, readAtClock: null, timezone: "UTC" });
+  ctx.services.facts.define(companyId, functionId, { key, name, unit: "count", source: "agent", from: "the agent", origin: null, readAtClock: null, timezone: "UTC", settleDays: 0 });
 
 const aReading = (measureId: string, value: number, readAt: string, taskId: string | null = null) =>
   ctx.services.facts.record(companyId, { measureId, taskId, value, dimensions: {}, sampleSize: null, readAt }, null, "agent");
