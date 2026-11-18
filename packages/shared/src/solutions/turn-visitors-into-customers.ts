@@ -229,6 +229,8 @@ const definition: SolutionInput = {
     { slug: "writing-a-plan", roles: ["analyst"] },
     // PRD 4.9: the lead decides each hypothesis of the team.
     { slug: "keeping-hypotheses", roles: ["analyst"] },
+    // PRD 4.6: the lead answers "Plan the schedule" for each goal.
+    { slug: "planning-the-schedule", roles: ["analyst"] },
     ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
     ...ANALYST_SKILLS.map((slug) => ({ slug, roles: ["analyst"] })),
     ...BUILDER_SKILLS.map((slug) => ({ slug, roles: ["builder"] })),

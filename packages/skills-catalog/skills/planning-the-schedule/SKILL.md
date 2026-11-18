@@ -1,0 +1,77 @@
+---
+name: planning-the-schedule
+description: "How the lead turns each goal into dated work, leaves time for results, keeps inside the commitment, and answers each goal of a Plan the schedule task."
+version: 1
+tags: [doctrine, plan, numbers]
+requires: [operating-principles, keeping-hypotheses]
+---
+
+# Planning the schedule
+
+The schedule holds the planned work of the team. Each item has a start time, an assignee and the goal it serves.
+
+The server opens "Plan the schedule" for the lead. The task names each reason and each goal. Any agent of the team may answer it.
+
+## 1. Read what the team knows first
+
+Read the goals with `list_goals`. Read the pace of each goal, its approach and its hypothesis.
+
+Read the schedule in your prompt. It shows the planned work by day and the result checks that are due.
+
+Read the pages of each goal in your brief. Read the page on what moves the measure of the goal. When a page does not answer your question, search the memory with `recall`. Give the tag of the goal or of its hypothesis.
+
+Read the readings of the last result checks. A result changes what the next work must be.
+
+## 2. Break each goal into dated work
+
+Break each goal into dated work. Each item is one piece of work that one agent finishes.
+
+Start from the gap of the goal. The gap is the target minus the value now. Read how much one piece of work moved the measure before. Use the median of the settled results, and the noise around it.
+
+Choose the kind of work from the approach of the goal. Choose the assignee from the team. Give each item the goal it serves.
+
+Spread the items over the days. Items that start on the same day compete for the same agents.
+
+## 3. Leave time for results
+
+Read the result wait of each kind of work. Read it with `list_deliverable_types`. The wait is the hours after the work goes out before its result can be read.
+
+Schedule only the work a goal needs before its next result shows. The next result tells the team whether the approach works. Work past that point repeats a choice the team has not checked.
+
+Do not add work when the cover window of the goal is full. The cover window starts today. It ends after the planning days, or on the end day of the goal when that comes first.
+
+The last result of the goal must show before its end day. When it cannot, the goal shows a warning. Move the work earlier, or change the end day with a reason.
+
+## 4. Keep inside the commitment
+
+Keep the schedule inside the commitment of the function. The commitment gives the rate of finished work and the cap on waiting work.
+
+Count the items in each period of the commitment. Do not plan more items than the rate allows. Do not plan more open work than the cap allows.
+
+When the goals need more work than the commitment allows, say so in the task. Do not plan past the commitment.
+
+## 5. Answer each goal of the task
+
+Give each goal of the task one answer.
+
+Put the work the goal needs on the schedule with `schedule_work`. Give each item its title, description, assignee, kind of work, start time and goal.
+
+Or call `hold_plan` with the goal and the reason to add no work. Give the reason with its numbers. Name the result the team waits for, or the work already on the schedule.
+
+The daily check then skips that goal. It reads the goal again when a result check of its work finishes. It reads it again when the goal changes or reaches its end day.
+
+Do not leave a goal of the task with no answer. The server opens the task again on a later day.
+
+Write in the task what you scheduled or held for each goal, and why.
+
+The rules decide whether a person approves first. Then the answer says so, and you are woken when the person decides.
+
+## 6. Change the schedule when a goal ends
+
+When a goal ends or is dropped, move or cancel its work.
+
+The server moves the scheduled work of a declined or dropped goal to the backlog. Read each item. Give it to another goal when it serves one. Cancel it when it serves none.
+
+Move or cancel an item that is still scheduled with `change_scheduled_work`.
+
+When a result is far from the median, change the next items of its goal. Name the result in the reason of the change.

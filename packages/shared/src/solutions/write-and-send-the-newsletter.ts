@@ -207,6 +207,8 @@ const definition: SolutionInput = {
     { slug: "writing-a-plan", roles: ["editor"] },
     // PRD 4.9: the lead decides each hypothesis of the team.
     { slug: "keeping-hypotheses", roles: ["editor"] },
+    // PRD 4.6: the lead answers "Plan the schedule" for each goal.
+    { slug: "planning-the-schedule", roles: ["editor"] },
     ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
     ...EDITOR_SKILLS.map((slug) => ({ slug, roles: ["editor"] })),
     // The Editor signs off and the Reviewer reads, so both need the review method.
