@@ -62,7 +62,8 @@ describe("the install of a catalog entry", () => {
   it("files only the setup tasks, and no work for any role", async () => {
     const made = await install();
     const rows = await ctx.db.select().from(tasks).where(eq(tasks.businessFunctionId, made.businessFunctionId));
-    expect(rows.map((row) => row.title).sort()).toEqual(["What may a seller say about a competitor?", "Which site is ours?"].sort());
+    // The optional question is a field of the Start form. The required site, left empty, is the one setup task.
+    expect(rows.map((row) => row.title).sort()).toEqual(["Which site is ours?"]);
     for (const row of rows) expect(row.assigneeKind, row.title).toBeNull();
   });
 

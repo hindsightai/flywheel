@@ -89,13 +89,15 @@ describe("delete one business function", () => {
     const agentId = made.agentIds[0]!;
     await ctx.db.update(agents).set({ status: "active" }).where(eq(agents.id, agentId));
     const run = await startRun(ctx, companyId, agentId, made.taskIds[0]!);
+    // The install already retained the north star under the function's tag.
+    const before = await ctx.hindsight.countDocuments(bankId, [fnTag()]);
     const doc = ctx.hindsight.addDocument(bankId, [fnTag(), "kind:work"]);
     const removing = remove();
     // The run is still running: the delete waits, and the memory is still there.
     await new Promise((resolve) => setTimeout(resolve, 600));
     const [asked] = await ctx.db.select().from(runs).where(eq(runs.id, run.id));
     expect(asked?.cancelRequestedAt).not.toBeNull();
-    expect(await ctx.hindsight.countDocuments(bankId, [fnTag()])).toBe(1);
+    expect(await ctx.hindsight.countDocuments(bankId, [fnTag()])).toBe(before + 1);
     // The run ends. The delete goes on.
     await ctx.db.update(runs).set({ status: "cancelled", finishedAt: new Date() }).where(eq(runs.id, run.id));
     await removing;
@@ -140,6 +142,8 @@ describe("delete one business function", () => {
   });
 
   it("counts what goes before the delete, and writes nothing", async () => {
+    // The install already retained the north star under the function's tag.
+    const before = await ctx.hindsight.countDocuments(bankId, [fnTag()]);
     ctx.hindsight.addDocument(bankId, [fnTag()]);
     ctx.hindsight.addDocument(bankId, [fnTag()]);
     const enabledBefore = (await routinesOf()).map((row) => row.enabled);
@@ -153,7 +157,7 @@ describe("delete one business function", () => {
       measures: made.measureIds.length,
       rules: made.ruleIds.length,
       documents: made.documentIds.length,
-      memoryDocuments: 2,
+      memoryDocuments: before + 2,
       toolsToOrganization: [],
     });
     expect(preview.name.length).toBeGreaterThan(0);
