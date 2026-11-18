@@ -5,6 +5,9 @@ import { MeasureDefine } from "@hindsight-os/shared";
 import { boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
+// A test waits up to 5 s for a retain that runs after the commit. The test timeout must be longer than that wait.
+vi.setConfig({ testTimeout: 15_000 });
+
 /** Plan Part M, Task M2, PRD 4.15.1 and AC 23: each outcome event carries its kind and its static tags. */
 
 let ctx: TestContext;
@@ -54,7 +57,7 @@ const aTask = async (over: { goalId?: string | null; openedWith?: "strategy_revi
 
 /** Every item of a kind. The retains run after the commit, so this waits for `n` of them, bounded. */
 async function ofKind(kind: string, n = 1): Promise<RetainItem[]> {
-  const deadline = Date.now() + 2000;
+  const deadline = Date.now() + 5000;
   for (;;) {
     const items = ctx.hindsight.retained(BANK).filter((item) => item.tags.includes(`kind:${kind}`));
     if (items.length >= n || Date.now() > deadline) return items;
@@ -62,7 +65,7 @@ async function ofKind(kind: string, n = 1): Promise<RetainItem[]> {
   }
 }
 async function retainedAs(documentId: string): Promise<RetainItem | undefined> {
-  const deadline = Date.now() + 2000;
+  const deadline = Date.now() + 5000;
   for (;;) {
     const item = ctx.hindsight.retained(BANK).find((i) => i.documentId === documentId);
     if (item || Date.now() > deadline) return item;

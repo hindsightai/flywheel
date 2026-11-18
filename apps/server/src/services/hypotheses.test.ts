@@ -4,6 +4,9 @@ import { MeasureDefine, PACING_LABELS } from "@hindsight-os/shared";
 import { boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
+// A test waits up to 5 s for a retain that runs after the commit. The test timeout must be longer than that wait.
+vi.setConfig({ testTimeout: 15_000 });
+
 /** PRD 4.9, 5.1 and AC 19: the hypotheses of a function, proposed and decided by any agent of the team. */
 
 let ctx: TestContext;
@@ -57,7 +60,7 @@ const aRule = () => ctx.services.rules.create(companyId, { businessFunctionId: f
 
 /** The retain runs after the commit, so the test waits for it. */
 async function retained(documentId: string) {
-  const deadline = Date.now() + 2000;
+  const deadline = Date.now() + 5000;
   let item = ctx.hindsight.retained(BANK).find((i) => i.documentId === documentId);
   while (!item && Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, 10));

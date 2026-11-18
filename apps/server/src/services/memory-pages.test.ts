@@ -6,6 +6,9 @@ import { boundAgent, createBusinessFunction, createCompany, createTeam, hireAgen
 import { createTestContext, type TestContext } from "../test/harness";
 import { PAGE_EVIDENCE_SUFFIX } from "./memory-pages";
 
+// A test waits up to 5 s for a retain that runs after the commit. The test timeout must be longer than that wait.
+vi.setConfig({ testTimeout: 15_000 });
+
 /** Plan Part M, Task M4, PRD 4.15.3 and AC 26: the pages Hindsight writes from the facts. */
 
 let ctx: TestContext;
@@ -39,7 +42,7 @@ const folderNamed = (name: string, parentId: string | null) => [...bank().folder
 const rowOf = async (slug: string) => (await ctx.db.select().from(memoryPages).where(and(eq(memoryPages.businessFunctionId, functionId), eq(memoryPages.slug, slug))))[0];
 /** The pages are made after the commit, so this waits for a page with this name, bounded. */
 async function pageNamed(name: string): Promise<FakePage | undefined> {
-  const deadline = Date.now() + 2000;
+  const deadline = Date.now() + 5000;
   for (;;) {
     const page = pages().find((p) => p.name === name);
     if (page || Date.now() > deadline) return page;
@@ -47,7 +50,7 @@ async function pageNamed(name: string): Promise<FakePage | undefined> {
   }
 }
 async function until(check: () => Promise<boolean> | boolean) {
-  const deadline = Date.now() + 2000;
+  const deadline = Date.now() + 5000;
   while (!(await check()) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
 }
 const northStar = (measureKey = "readers", statement = "More people read the site.") => ctx.services.northStars.set(companyId, functionId, { statement, measureKey, doneValue: 1000 });

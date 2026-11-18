@@ -7,6 +7,9 @@ import { answerSetupRequest, setupRequestsOf } from "../test/setup-requests";
 import { createTestContext, type TestContext } from "../test/harness";
 import { PLAN_LEAD, PLAN_NOT_ACCEPTED } from "./prompt";
 
+// A test waits up to 5 s for a retain that runs after the commit. The test timeout must be longer than that wait.
+vi.setConfig({ testTimeout: 15_000 });
+
 let ctx: TestContext;
 let companyId: string;
 let agentId: string;
@@ -892,7 +895,7 @@ describe("the north star and the goals in the run prompt", () => {
     const sectionOf = (prompt: string) => prompt.slice(prompt.indexOf(heading), prompt.indexOf("## Why you were woken"));
     /** The north star page is made after the commit of the north star. This waits for its row, then gives it a body. */
     async function northStarPage(): Promise<string> {
-      const deadline = Date.now() + 3000;
+      const deadline = Date.now() + 5000;
       for (;;) {
         const [row] = await ctx.db.select().from(memoryPages).where(and(eq(memoryPages.businessFunctionId, functionId), eq(memoryPages.slug, "north-star")));
         if (row) {

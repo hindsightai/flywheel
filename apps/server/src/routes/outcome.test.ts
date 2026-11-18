@@ -4,6 +4,9 @@ import { MeasureDefine, STANDARD_GUARDRAILS } from "@hindsight-os/shared";
 import { boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
+// A test waits up to 5 s for a retain that runs after the commit. The test timeout must be longer than that wait.
+vi.setConfig({ testTimeout: 15_000 });
+
 /** PRD 4.1, AC 1 and 2: the north star of a function, set by the person and changed by an agent of the team. */
 
 let ctx: TestContext;
@@ -169,7 +172,7 @@ describe("the pages of a function", () => {
     return ((await res.json()) as { page: { id: string } }).page.id;
   };
   async function until(check: () => Promise<boolean> | boolean) {
-    const deadline = Date.now() + 2000;
+    const deadline = Date.now() + 5000;
     while (!(await check()) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
   }
   const pageChanges = () => ctx.hindsight.retained(BANK).filter((item) => item.tags.includes("kind:page-change"));

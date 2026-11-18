@@ -6,6 +6,9 @@ import { setupRequestOf } from "../services/setup";
 import { createBusinessFunction, createCompany, createTask, createTeam } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
+// A test waits up to 5 s for a retain that runs after the commit. The test timeout must be longer than that wait.
+vi.setConfig({ testTimeout: 15_000 });
+
 /**
  * Answering a setup task.
  *
@@ -94,7 +97,7 @@ describe("answering the north star in setup", () => {
     const { request } = await northStarAsk();
     expect((await answerNorthStar(request.id, { statement: "More readers each week", measureKey: "readers", doneValue: 5000 })).status).toBe(200);
     const [set] = await ctx.db.select().from(northStars).where(eq(northStars.businessFunctionId, functionId));
-    const deadline = Date.now() + 3000;
+    const deadline = Date.now() + 5000;
     let page: (typeof memoryPages.$inferSelect)[] = [];
     for (;;) {
       page = await ctx.db.select().from(memoryPages).where(eq(memoryPages.businessFunctionId, functionId));

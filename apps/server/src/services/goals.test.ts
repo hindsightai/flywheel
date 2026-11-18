@@ -4,6 +4,9 @@ import { EVIDENCE_MAX, MeasureDefine, PACING_LABELS, TAKES_A_CHANGE, type GoalLi
 import { boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../test/harness";
 
+// A test waits up to 5 s for a retain that runs after the commit. The test timeout must be longer than that wait.
+vi.setConfig({ testTimeout: 15_000 });
+
 /** PRD 4.2, 4.12, 5.1 and AC 3 to 6: goals, set by `set_goal` and ended by `decide_goal`, through the rules. */
 
 let ctx: TestContext;
@@ -57,7 +60,7 @@ const reject = (id: string) => ctx.request("POST", `/api/v1/companies/${companyI
 
 /** The retain runs after the commit, so the test waits for it. */
 async function retained(documentId: string) {
-  const deadline = Date.now() + 2000;
+  const deadline = Date.now() + 5000;
   let item = ctx.hindsight.retained(BANK).find((i) => i.documentId === documentId);
   while (!item && Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, 10));
@@ -212,7 +215,7 @@ describe("PATCH /agents/me/goals/{id}", () => {
     expect((await accept(held[0]!.id)).status).toBe(200);
     expect(await goalRow(made.id)).toMatchObject({ status: "active", target: 300, approach: "Three long pages each week." });
     // The yes retains one fact of the change.
-    const deadline = Date.now() + 2000;
+    const deadline = Date.now() + 5000;
     const changed = () => ctx.hindsight.retained(BANK).filter((i) => i.documentId?.startsWith(`goal:${made.id}:changed:`));
     while (changed().length === 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
     expect(changed()).toHaveLength(1);

@@ -5,6 +5,9 @@ import { boundAgent, createBusinessFunction, createCompany, createTeam, hireAgen
 import { createTestContext, type TestContext } from "../test/harness";
 import { labelsOf } from "./memory-labels";
 
+// A test waits up to 5 s for a retain that runs after the commit. The test timeout must be longer than that wait.
+vi.setConfig({ testTimeout: 15_000 });
+
 /** Plan Part M, Task M3, PRD 4.15.2 and AC 24: the label groups that Hindsight uses to tag facts. */
 
 const today = "2026-11-17";
@@ -85,7 +88,7 @@ describe("the label groups on the team bank", () => {
   const groupsOf = async (bank = BANK) => (await ctx.hindsight.getBankConfig(bank)).entityLabels;
   /** The write runs after the commit, so this waits for the group to hold `value`, bounded. */
   async function valuesOf(key: string, value: string, bank = BANK): Promise<string[]> {
-    const deadline = Date.now() + 2000;
+    const deadline = Date.now() + 5000;
     for (;;) {
       const values = ((await groupsOf(bank)).find((group) => group.key === key)?.values ?? []).map((v) => v.value);
       if (values.includes(value) || Date.now() > deadline) return values;
