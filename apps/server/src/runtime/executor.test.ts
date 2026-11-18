@@ -997,6 +997,20 @@ describe("the north star and the goals in the run prompt", () => {
     });
   });
 
+  it("a failure of the second recall keeps the hits of the first in the prompt", async () => {
+    const hit = { id: "m-1", text: "Long pages kept readers in October.", type: "world", tags: [], occurredAt: null, mentionedAt: null };
+    const recall = vi.spyOn(ctx.hindsight, "recall").mockResolvedValueOnce([hit]).mockRejectedValueOnce(new Error("down"));
+    try {
+      const t = await createTask(ctx, companyId, { title: "Write a page", businessFunctionId: functionId, assignee: { kind: "agent", id: agentId }, status: "todo" });
+      await ctx.db.update(tasks).set({ goalId }).where(eq(tasks.id, t.id));
+      const prompt = await promptOf(agentId, t.id);
+      expect(recall).toHaveBeenCalledTimes(2);
+      expect(prompt).toContain("Long pages kept readers in October.");
+    } finally {
+      recall.mockRestore();
+    }
+  });
+
   it("a check-in of the lead, with no task, has the section", async () => {
     expect((await ctx.request("POST", `/api/v1/companies/${companyId}/agents/${leadId}/wakeup`, {})).status).toBeLessThan(300);
     const prompt = await promptOf(leadId, null);

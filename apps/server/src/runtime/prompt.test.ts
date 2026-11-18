@@ -1178,6 +1178,16 @@ describe("the north star and the goals in the prompt", () => {
     expect(shown).toBeLessThanOrEqual(800);
   });
 
+  it("lists by name and id the pages of a goal that the room of the section cuts", () => {
+    const goals = Array.from({ length: 40 }, (_, i) => ({ ...goal, id: `goal-${i + 1}`, approach: `Approach number ${i + 1}, with long pages each week and a check of each result.` }));
+    const last = page("p-last", "How readers to 200 is going (goal-40)", "goal-40");
+    const section = sectionNamed(buildRunPrompt({ ...base, plan, outcome: { ...outcome, goals, pages: [last], pagesMaxChars: 6000, maxChars: 2000 } }).prompt, heading);
+    expect(section).toMatch(/- \d+ more items are not shown\./);
+    expect(section).not.toContain("Goal goal-40:");
+    expect(section).toContain('"How readers to 200 is going (goal-40)" (page p-last). Read it with read_team_page and this id.');
+    expect(section).not.toContain("The body of How readers to 200 is going (goal-40).");
+  });
+
   it("stays within maxChars, and says how many items of a list it cut", () => {
     const many = Array.from({ length: 200 }, (_, i) => ({ day: "2026-11-19", title: `Write long page number ${i}`, assignee: "Writer", goalId: "goal-1" }));
     const checks = Array.from({ length: 50 }, (_, i) => ({ day: null, title: `Read the result of page ${i}`, assignee: "Editor" }));

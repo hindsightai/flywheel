@@ -329,15 +329,19 @@ export function createTaskService(deps: TaskServiceDeps) {
   }
 
   /**
-   * A goal declined because its request ended with no decision goes to memory. The patch calls this after its commit.
-   * A close on the caller's transaction calls it at once. A close that then rolls back leaves the fact, and the next
-   * decline of the goal writes the same document.
+   * PRD 4.15.1: the end of a strategy review or a goal review goes to memory. The patch calls it after its commit.
+   * `doneWithin` calls it on the caller's transaction. A close that then rolls back leaves the fact, and the next close
+   * of the review writes the same document.
    */
-  /** PRD 4.15.1: the end of a strategy review or a goal review goes to memory. The patch and `doneWithin` both call it. */
   function retainReviewEnd(companyId: string, task: repo.TaskRow): void {
     if ((task.openedWith === "strategy_review" || task.openedWith === "goal_ended") && deps.memory) void deps.memory.retainReviewEnd({ companyId, taskId: task.id });
   }
 
+  /**
+   * A goal declined because its request ended with no decision goes to memory. The patch calls this after its commit.
+   * A close on the caller's transaction calls it at once. A close that then rolls back leaves the fact, and the next
+   * decline of the goal writes the same document.
+   */
   function retainDeclined(companyId: string, declined: readonly UndecidedGoal[]): void {
     for (const { goal, agentId, reason } of declined) void deps.memory?.retainGoal({ companyId, agentId, goal, event: "status", reason });
   }

@@ -113,7 +113,7 @@ export interface KnowledgePage {
   tags: string[];
   /** Null until the first refresh writes it. */
   body: string | null;
-  /** UTC ISO time of the last refresh, or null. */
+  /** UTC ISO time of the last refresh. Before the first refresh it is null or the creation time, so a null body says that no refresh ran. */
   lastRefreshedAt: string | null;
 }
 /** One hit of searchPages. */
@@ -156,7 +156,7 @@ export interface MentalModel {
   tags: string[];
   /** Null until the first refresh writes it. */
   content: string | null;
-  /** UTC ISO time of the last refresh that finished, or null. */
+  /** UTC ISO time of the last refresh that finished. Before the first refresh it is null or the creation time, so a null content says that no refresh ran. */
   lastRefreshedAt: string | null;
 }
 /** One entry of a model's history: the content before a change, and when the change happened. */

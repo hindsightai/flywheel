@@ -161,6 +161,10 @@ const personQuery = (name: string) =>
 
 /** A body longer than this is cut in a memory. The reason and the start of the text are what an agent learns from. */
 const BODY_IN_MEMORY = 2000;
+/** A field, a page query or a reason in a memory is cut at this many characters. */
+const FIELD_IN_MEMORY = 500;
+/** A title in a list of a memory is cut at this many characters. */
+const TITLE_IN_MEMORY = 200;
 const cut = (text: string, max = BODY_IN_MEMORY) => (text.length > max ? `${text.slice(0, max)}…` : text);
 
 /**
@@ -196,7 +200,6 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     return led?.id ?? null;
   }
 
-  /** Part A: the team of a function, or null when the organization has no such function. */
   /** PRD 4.15.5: the second recall of a run on a task with a goal: the goal's approach and the hypothesis title. */
   async function goalRecallOf(companyId: string, goalId: string): Promise<{ query: string; slug: string } | null> {
     const goal = await findGoal(db, companyId, goalId);
@@ -204,6 +207,7 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     return goal && hypothesis ? { query: `${goal.approach} ${hypothesis.title}`, slug: hypothesis.slug } : null;
   }
 
+  /** Part A: the team of a function, or null when the organization has no such function. */
   async function teamOfFunction(companyId: string, functionId: string | null): Promise<string | null> {
     if (!functionId) return null;
     return (await findFunction(db, companyId, functionId))?.teamId ?? null;
@@ -362,7 +366,7 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     const goal = await findGoal(db, companyId, goalId);
     const hypothesis = goal ? await findHypothesis(db, companyId, goal.hypothesisId) : null;
     if (!goal || !hypothesis) return [];
-    return goalEventTags({ slug: "" }, goal, hypothesis).slice(1);
+    return goalEventTags({ slug: "" }, goal, hypothesis).filter((tag) => !tag.startsWith("fn:"));
   }
 
   /**
@@ -826,7 +830,11 @@ export function createMemoryService(deps: MemoryServiceDeps) {
       const tokens = second ? RUN_RECALL_TOKENS / 2 : RUN_RECALL_TOKENS;
       const hits = await target.hindsight.recall(target.bankId, { query, tagGroups: groups, maxTokens: tokens });
       if (!second) return hits.map((h) => h.text);
-      const more = await target.hindsight.recall(target.bankId, { query: second.query, tagGroups: [...groups, { tags: [hypothesisTag(second.slug)], match: "all_strict" as const }], maxTokens: tokens });
+      // A failure of the second recall keeps the hits of the first.
+      const more = await target.hindsight.recall(target.bankId, { query: second.query, tagGroups: [...groups, { tags: [hypothesisTag(second.slug)], match: "all_strict" as const }], maxTokens: tokens }).catch((err: unknown) => {
+        log.warn("the goal recall of a run failed", { companyId: input.company.id, taskId: input.task?.id ?? null, error: err instanceof Error ? err.message : String(err) });
+        return [];
+      });
       return [...new Set([...hits, ...more].map((h) => h.text))];
     },
 
@@ -902,7 +910,7 @@ export function createMemoryService(deps: MemoryServiceDeps) {
         if (!workProduct?.sentOutAt) return;
         const fields = Object.entries(workProduct.fields)
           .filter(([, value]) => value !== null && value !== undefined && value !== "")
-          .map(([name, value]) => `${name}: ${typeof value === "string" ? cut(value, 500) : JSON.stringify(value)}`);
+          .map(([name, value]) => `${name}: ${typeof value === "string" ? cut(value, FIELD_IN_MEMORY) : JSON.stringify(value)}`);
         const content = [`${workProduct.title} went out${task ? ` with ${task.identifier}` : ""}.`, ...fields, ...(task?.resolution ? ["", cut(task.resolution)] : [])].join("\n");
         const event = { documentId: `deliverable:${workProduct.id}`, kind: "published" as const, content, context: `${workProduct.title} went out` };
         if (task) {
@@ -1216,7 +1224,7 @@ export function createMemoryService(deps: MemoryServiceDeps) {
       try {
         const [company, fn] = await Promise.all([findCompanyById(db, input.companyId), findFunction(db, input.companyId, input.businessFunctionId)]);
         if (!company || !fn) return;
-        const words = (page: NonNullable<typeof input.before>) => `name ${JSON.stringify(page.name)}, query ${JSON.stringify(cut(page.sourceQuery, 500))}, tags ${page.tags.join(", ") || "none"}, read by ${page.readBy === "all" ? "every run" : `the routines ${page.readBy.join(", ")}`}`;
+        const words = (page: NonNullable<typeof input.before>) => `name ${JSON.stringify(page.name)}, query ${JSON.stringify(cut(page.sourceQuery, FIELD_IN_MEMORY))}, tags ${page.tags.join(", ") || "none"}, read by ${page.readBy === "all" ? "every run" : `the routines ${page.readBy.join(", ")}`}`;
         const name = input.after?.name ?? input.before?.name ?? "a page";
         const content = [
           `${input.actor.kind === "agent" ? "An agent of the team" : "The person"} ${input.op === "create" ? "made" : input.op === "change" ? "changed" : "retired"} the team page ${JSON.stringify(name)} of ${fn.name}.`,
@@ -1337,7 +1345,7 @@ export function createMemoryService(deps: MemoryServiceDeps) {
         if (input.hold) groups.set(input.hold.goalId, [`The plan for goal ${input.hold.goalId} is on hold. No work is added now.`, `Reason: ${cut(input.hold.reason)}`]);
         for (const item of input.work ?? []) {
           const lines = groups.get(item.goalId) ?? [item.goalId ? `Work was put on the schedule for goal ${item.goalId}:` : "Work was put on the schedule for no goal:"];
-          lines.push(`- ${item.startsAt.slice(0, 10)}: ${cut(item.title, 200)}`);
+          lines.push(`- ${item.startsAt.slice(0, 10)}: ${cut(item.title, TITLE_IN_MEMORY)}`);
           groups.set(item.goalId, lines);
         }
         const what = input.hold ? "hold" : "work";

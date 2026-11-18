@@ -757,14 +757,20 @@ function outcomeSection(o: OutcomeOfRun): string[] {
       lines.push(...after(item));
     }
   };
+  // A goal that the room of the section cuts does not show its pages. They are listed by name and id after the goals.
+  const listed = new Set<string>();
   list("### Active goals", o.goals, "No active goal.", (goal) => [
     `- ${goalLine(goal)}`,
     ...(goal.pace ? [`  ${paceWords(goal.pace)}`] : []),
     `  Approach: ${JSON.stringify(goal.approach)}`,
     ...(goal.hypothesis ? [`  Hypothesis: ${JSON.stringify(goal.hypothesis)}`] : []),
     ...goal.warnings.map((warning) => `  Warning: ${GOAL_WARNING_WORDS[warning]}`),
-  ], (goal) => pages.get(goal.id) ?? []);
-  const others = rest();
+  ], (goal) => {
+    listed.add(goal.id);
+    return pages.get(goal.id) ?? [];
+  });
+  const ofCutGoals = (o.pages ?? []).filter((page) => page.goalId !== null && shownGoals.has(page.goalId) && !listed.has(page.goalId)).map((page) => `- ${JSON.stringify(page.name)} (page ${page.id}). ${PAGE_READ_LINE}`);
+  const others = [...rest(), ...ofCutGoals];
   if (others.length > 0) lines.push("", "### Pages of the team", pagesLead, ...others);
 
   list(`### The schedule for the next ${o.planAheadDays} days`, o.schedule, "No work is on the schedule in these days.", (item) => [
