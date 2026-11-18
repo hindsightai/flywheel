@@ -60,12 +60,16 @@ export function useConnectConnector(companyId: string) {
   });
 }
 
-/** What the aggregator already holds for a service. Polled while the operator is away authorizing it. */
-export function useConnectorStatus(companyId: string, identity: string, provider: ConnectorRoute | null, poll: boolean) {
+/**
+ * What the aggregator already holds for a service. Polled while the operator is away authorizing it.
+ *
+ * Without `poll` it reads nothing, unless `read` is set. The connect task sets `read` to list the accounts.
+ */
+export function useConnectorStatus(companyId: string, identity: string, provider: ConnectorRoute | null, poll: boolean, options: { read?: boolean } = {}) {
   return useQuery({
     queryKey: ["company", companyId, "connector-status", identity, provider],
     queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/connectors/${encodeURIComponent(identity)}/status?provider=${provider}`, { schema: ConnectorConnectResult, signal }),
-    enabled: provider !== null && poll,
+    enabled: provider !== null && (poll || (options.read ?? false)),
     refetchInterval: poll ? 2500 : false,
   });
 }

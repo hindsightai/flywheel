@@ -4,10 +4,12 @@ import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { ArrowRight, CheckCircle2, Globe, Plug } from "lucide-react";
-import type { ConnectWay, PendingConnect, TaskDetail } from "@hindsight-os/shared";
+import type { ConnectTaskView, ConnectWay, PendingConnect, TaskDetail, ToolWays } from "@hindsight-os/shared";
 import { Button, Label, RadioGroup, RadioGroupItem, SectionLabel } from "@hindsight-os/ui";
 import { useAggregators } from "@/lib/api/aggregators";
-import { useConnectTask, useFinishPendingConnect, usePickConnectTool } from "@/lib/api/connector-ways";
+import { useConnectTask, useFinishPendingConnect, usePickConnectTool, useRaiseConnectSignIn, useSetConnectTaskConnection } from "@/lib/api/connector-ways";
+import { useConnectConnector, useConnectorStatus } from "@/lib/api/connectors";
+import { useErrorToast } from "@/lib/api/errors";
 import { useAccessRequests, useSignInForAccessRequest } from "@/lib/api/access-requests";
 import { useAcceptInteraction, useRejectInteraction, useTaskInteractions } from "@/lib/api/interactions";
 import { useRouter } from "@/i18n/navigation";
@@ -33,7 +35,11 @@ const wayKey = (way: ConnectWay, at: number) => `${wayTestId(way)}-${at}`;
  *
  * The browser way signs in on the organization's browser, so the agents can use the saved login. Setup raises a
  * sign-in request that names the task. "Sign in" starts that request's sign-in and opens the Browser tab. A task
- * with no sign-in request cannot start one, so its "Sign in" is off.
+ * with no pending sign-in request, such as a closed task, raises a new one first.
+ *
+ * A connected tool shows each connection, and each active Composio account by its name. With more than one, the
+ * person says which one the team uses. The panel then offers the other ways, and one more Composio account. The
+ * new account takes the team's name, and the panel saves it as the team's account when its sign-in is done.
  *
  * An aggregator the organization does not hold is set up here, in its own dialog. The dialog then connects the tool.
  * When the tool needs its own sign-in, the panel shows one button that opens it in a new tab, and reads the task
@@ -66,6 +72,7 @@ export function ConnectPanel({ companyId, slug, task }: { companyId: string; slu
   const [declined, setDeclined] = useState(false);
   const accessRequests = useAccessRequests(companyId);
   const signIn = useSignInForAccessRequest(companyId);
+  const raiseSignIn = useRaiseConnectSignIn(companyId, task.id);
   const router = useRouter();
   // The pick shows at once. The server stores it in the background.
   const [chosen, setChosen] = useState<string | null>(null);
@@ -110,7 +117,7 @@ export function ConnectPanel({ companyId, slug, task }: { companyId: string; slu
   const setupRequest = (interactions.data ?? []).find((interaction) => interaction.status === "pending" && interaction.kind === "confirmation") ?? null;
   // The sign-in request that setup raised for this task.
   const signInRequest = (accessRequests.data?.items ?? []).find((request) => request.status === "pending" && request.taskId === task.id) ?? null;
-  const busy = connectWay.busy || signIn.isPending || decline.isPending || finish.isPending;
+  const busy = connectWay.busy || signIn.isPending || raiseSignIn.isPending || decline.isPending || finish.isPending;
   const showsConnect = picked !== null && !picked.connected && way !== null && way.kind !== "connected" && toolSignIn === null;
   const setupAccount = setup ? (aggregators.data ?? []).find((account) => account.provider === setup.provider) ?? null : null;
   // The aggregator took the key. Connect the tool through it now.
@@ -132,14 +139,18 @@ export function ConnectPanel({ companyId, slug, task }: { companyId: string; slu
     pick.mutate(identity);
   };
 
+  // The browser way: the organization's browser opens at the sign-in page. The person signs in there, then says
+  // so with "I connected it". With no pending sign-in request, the server raises one for the task first.
+  const startBrowser = (tool: ToolWays, url: string) => {
+    const start = (id: string) => signIn.mutate({ id, url }, { onSuccess: (where) => router.push(`/c/${slug}/tasks/${where.taskIdentifier}?tab=browser&browser=${where.browserId}`) });
+    if (signInRequest) start(signInRequest.id);
+    else raiseSignIn.mutate(tool.identity, { onSuccess: (request) => start(request.id) });
+  };
+
   const onConnect = () => {
     if (!picked || !way) return;
-    // The browser way: the organization's browser opens at the sign-in page. The person signs in there, then says
-    // so with "I connected it".
-    if (way.kind === "browser") {
-      if (!signInRequest) return;
-      signIn.mutate({ id: signInRequest.id, url: way.signInUrl }, { onSuccess: (where) => router.push(`/c/${slug}/tasks/${where.taskIdentifier}?tab=browser&browser=${where.browserId}`) });
-    } else connectWay.run(picked, way);
+    if (way.kind === "browser") startBrowser(picked, way.signInUrl);
+    else connectWay.run(picked, way);
   };
 
   return (
@@ -171,18 +182,15 @@ export function ConnectPanel({ companyId, slug, task }: { companyId: string; slu
           ))}
         </RadioGroup>
         {picked?.connected ? (
-          <>
-            {/* The server reads the tool as connected. The panel says so, and offers no way to connect it again. */}
-            <div data-testid="connect-connected" className="flex items-center gap-3 rounded-[10px] border border-success/30 bg-success/5 px-3 py-2.5">
-              <CheckCircle2 className="size-5 shrink-0 text-success-text" aria-hidden />
-              <div className="min-w-0">
-                <p className="text-[13px] font-medium text-foreground">{t("isConnected", { tool: picked.name })}</p>
-                {toolWays.map((option, at) => (option.kind === "connected" ? <p key={at} className="text-[12px] text-muted-foreground">{ways("connected", { through: option.through })}</p> : null))}
-              </div>
-            </div>
-            {/* Who can use the tool: every agent, until the person picks teams. */}
-            {connectedOn ? <ConnectionScope companyId={companyId} connectionId={connectedOn} identity={picked.identity} /> : null}
-          </>
+          <ConnectedWays
+            companyId={companyId}
+            view={view.data}
+            tool={picked}
+            busy={busy}
+            onWay={(option) => connectWay.run(picked, option)}
+            onBrowser={(url) => startBrowser(picked, url)}
+            scope={connectedOn ? <ConnectionScope companyId={companyId} connectionId={connectedOn} identity={picked.identity} /> : null}
+          />
         ) : picked ? (
           <div className="flex flex-col gap-2">
             <SectionLabel as="h3">{t("waysHeading", { tool: picked.name })}</SectionLabel>
@@ -272,7 +280,7 @@ export function ConnectPanel({ companyId, slug, task }: { companyId: string; slu
                 {t("connectedIt")}
               </Button>
             ) : null}
-            <Button disabled={busy || (way.kind === "browser" && signInRequest === null)} onClick={onConnect}>
+            <Button disabled={busy} onClick={onConnect}>
               {way.kind === "browser" ? ways("signInButton") : t("connectTool", { tool: picked.name })}
               <ArrowRight className="size-4" aria-hidden />
             </Button>
@@ -281,5 +289,195 @@ export function ConnectPanel({ companyId, slug, task }: { companyId: string; slu
         </div>
       ) : null}
     </section>
+  );
+}
+
+/** The key of the "Another Composio account" option among the other ways. */
+const ANOTHER_ACCOUNT = "another-account";
+
+/** One connection the team can use: a Composio account, or Arcade or the browser login. */
+interface Choice {
+  key: string;
+  through: "composio" | "arcade" | "browser";
+  account: string | null;
+  label: string;
+}
+
+/**
+ * A connected tool: each connection, the one the team uses, and the other ways to connect it.
+ *
+ * The Composio accounts come from Composio on each read. Only an active account can be the team's account. After
+ * the person starts another account, the panel reads Composio every 2.5 seconds. The first active account that
+ * has the team's name, or that was not there before, becomes the team's account.
+ */
+function ConnectedWays({
+  companyId,
+  view,
+  tool,
+  busy,
+  onWay,
+  onBrowser,
+  scope,
+}: {
+  companyId: string;
+  view: ConnectTaskView;
+  tool: ToolWays;
+  busy: boolean;
+  onWay: (way: ConnectWay) => void;
+  onBrowser: (url: string) => void;
+  scope: React.ReactNode;
+}) {
+  const t = useTranslations("task.connect");
+  const ways = useTranslations("connectors.ways");
+  const toastError = useErrorToast();
+  const through = new Set(tool.ways.flatMap((option) => (option.kind === "connected" ? [option.through] : [])));
+  // The account the panel waits for: its name, and the accounts Composio held before.
+  const [awaiting, setAwaiting] = useState<{ alias: string | null; known: string[] } | null>(null);
+  const status = useConnectorStatus(companyId, tool.identity, through.has("composio") ? "composio" : null, awaiting !== null, { read: true });
+  const connect = useConnectConnector(companyId);
+  const save = useSetConnectTaskConnection(companyId, view.taskId);
+  const [chosenOther, setChosenOther] = useState<string | null>(null);
+  const active = (status.data?.accounts ?? []).filter((account) => account.status === "ACTIVE");
+  // Composio takes 100 characters for a name.
+  const alias = view.teamName ? view.teamName.slice(0, 100) : null;
+
+  const added = awaiting ? active.find((account) => (awaiting.alias !== null && account.alias === awaiting.alias) || !awaiting.known.includes(account.id)) : undefined;
+  const addedAccount = added ? (added.alias ?? added.id) : null;
+  const { mutate: saveConnection } = save;
+  useEffect(() => {
+    if (!addedAccount) return;
+    setAwaiting(null);
+    saveConnection({ identity: tool.identity, through: "composio", account: addedAccount });
+  }, [addedAccount, saveConnection, tool.identity]);
+
+  const choices: Choice[] = tool.ways.flatMap((option): Choice[] => {
+    if (option.kind !== "connected") return [];
+    if (option.through === "composio") {
+      if (active.length === 0) return [{ key: "composio", through: "composio", account: null, label: ways("connected", { through: "composio" }) }];
+      return active.map((account) => ({ key: `composio:${account.id}`, through: "composio", account: account.alias ?? account.id, label: t("composioAccount", { name: account.alias ?? account.id }) }));
+    }
+    if (option.through === "arcade" || option.through === "browser") return [{ key: option.through, through: option.through, account: null, label: ways("connected", { through: option.through }) }];
+    return [];
+  });
+  const saved = view.connection?.identity === tool.identity ? view.connection : null;
+  const savedChoice = saved ? choices.find((choice) => choice.through === saved.through && choice.account === saved.account) ?? null : null;
+
+  // The other ways. A browser login that is saved is not offered again.
+  const others = [
+    ...(through.has("composio") ? [{ key: ANOTHER_ACCOUNT, way: null }] : []),
+    ...tool.ways.flatMap((option, at) => (option.kind === "connected" || (option.kind === "browser" && through.has("browser")) ? [] : [{ key: wayKey(option, at), way: option }])),
+  ];
+  const other = others.find((option) => option.key === chosenOther) ?? others[0] ?? null;
+
+  const start = () => {
+    if (!other) return;
+    if (other.way === null) {
+      connect.mutate(
+        { identity: tool.identity, provider: "composio", another: true, ...(alias ? { alias } : {}) },
+        {
+          onSuccess: (result) => {
+            if (!result.authorizationUrl) return;
+            window.open(result.authorizationUrl, "_blank", "noopener,noreferrer");
+            setAwaiting({ alias, known: (status.data?.accounts ?? []).map((account) => account.id) });
+          },
+          onError: (err) => toastError(err),
+        },
+      );
+    } else if (other.way.kind === "browser") onBrowser(other.way.signInUrl);
+    else onWay(other.way);
+  };
+  const startLabel = !other ? null : other.way === null ? t("addAccount") : other.way.kind === "browser" ? ways("signInButton") : t("connectTool", { tool: tool.name });
+
+  return (
+    <>
+      {/* The server reads the tool as connected. The panel lists each connection, and each active Composio account. */}
+      <div data-testid="connect-connected" className="flex items-center gap-3 rounded-[10px] border border-success/30 bg-success/5 px-3 py-2.5">
+        <CheckCircle2 className="size-5 shrink-0 text-success-text" aria-hidden />
+        <div className="min-w-0">
+          <p className="text-[13px] font-medium text-foreground">{t("isConnected", { tool: tool.name })}</p>
+          {tool.ways.map((option, at) =>
+            option.kind === "connected" ? (
+              <div key={at}>
+                <p className="text-[12px] text-muted-foreground">{ways("connected", { through: option.through })}</p>
+                {option.through === "composio" && active.length > 0 ? (
+                  <ul className="text-[12px] text-muted-foreground">
+                    {active.map((account) => (
+                      <li key={account.id}>{t("account", { name: account.alias ?? account.id })}</li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
+            ) : null,
+          )}
+        </div>
+      </div>
+      {/* Who can use the tool: every agent, until the person picks teams. */}
+      {scope}
+      {choices.length > 1 ? (
+        <div className="flex flex-col gap-2">
+          <SectionLabel as="h3">{t("teamUses")}</SectionLabel>
+          <RadioGroup
+            value={savedChoice?.key ?? ""}
+            onValueChange={(key) => {
+              const choice = choices.find((one) => one.key === key);
+              if (choice) save.mutate({ identity: tool.identity, through: choice.through, account: choice.account });
+            }}
+            aria-label={t("teamUses")}
+            className="gap-2"
+          >
+            {choices.map((choice) => (
+              <div key={choice.key} className="relative flex items-center gap-3 rounded-[10px] border border-border/60 bg-card px-3 py-2.5 transition-colors hover:border-border has-[[data-state=checked]]:border-primary/60 has-[[data-state=checked]]:bg-primary/[0.03]">
+                <Label htmlFor={`connect-uses-${choice.key}`} className="min-w-0 flex-1 cursor-pointer text-[13px] font-normal leading-[18px] after:absolute after:inset-0">
+                  {choice.label}
+                </Label>
+                <RadioGroupItem id={`connect-uses-${choice.key}`} value={choice.key} disabled={save.isPending} className="relative" />
+              </div>
+            ))}
+          </RadioGroup>
+        </div>
+      ) : null}
+      {others.length > 0 && other ? (
+        <div className="flex flex-col gap-2">
+          <SectionLabel as="h3">{t("anotherWay")}</SectionLabel>
+          <RadioGroup value={other.key} onValueChange={setChosenOther} aria-label={t("anotherWay")} className="gap-2">
+            {others.map((option) => (
+              <div
+                key={option.key}
+                data-testid={option.way ? wayTestId(option.way) : "way-another-account"}
+                className="relative flex items-center gap-3 rounded-[10px] border border-border/60 bg-card px-3 py-2.5 transition-colors hover:border-border has-[[data-state=checked]]:border-primary/60 has-[[data-state=checked]]:bg-primary/[0.03]"
+              >
+                {option.way?.kind === "aggregator" ? null : (
+                  <span className="flex size-6 shrink-0 items-center justify-center rounded-[6px] bg-muted text-muted-foreground">
+                    {option.way?.kind === "browser" ? <Globe className="size-3.5" aria-hidden /> : <Plug className="size-3.5" aria-hidden />}
+                  </span>
+                )}
+                <Label htmlFor={`connect-other-${option.key}`} className="min-w-0 flex-1 cursor-pointer font-normal leading-[18px] after:absolute after:inset-0">
+                  {option.way ? (
+                    <WayBody way={option.way} t={ways} />
+                  ) : (
+                    <span className="flex flex-col">
+                      <span className="text-[13px] font-medium text-foreground">{t("anotherAccount")}</span>
+                      <span className="text-[12px] text-muted-foreground">{alias ? t("anotherAccountHint", { name: alias }) : t("anotherAccountNoName")}</span>
+                    </span>
+                  )}
+                </Label>
+                <RadioGroupItem id={`connect-other-${option.key}`} value={option.key} className="relative" />
+              </div>
+            ))}
+          </RadioGroup>
+          <div className="flex flex-wrap items-center justify-end gap-3">
+            {awaiting ? (
+              <p role="status" className="min-w-0 flex-1 text-[13px] text-foreground">
+                {t("waitingForAccount", { tool: tool.name })}
+              </p>
+            ) : null}
+            <Button disabled={busy || connect.isPending || (other.way === null && (status.isPending || awaiting !== null))} onClick={start}>
+              {startLabel}
+              <ArrowRight className="size-4" aria-hidden />
+            </Button>
+          </div>
+        </div>
+      ) : null}
+    </>
   );
 }

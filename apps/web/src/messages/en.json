@@ -978,7 +978,16 @@
       "notAgain": "The team will not ask again for 30 days.",
       "signInStep": "{provider} is connected. Sign in to {tool} to finish.",
       "signInTool": "Sign in to {tool}",
-      "waitingForTool": "Waiting for the sign-in to {tool}. This page updates when it is done."
+      "waitingForTool": "Waiting for the sign-in to {tool}. This page updates when it is done.",
+      "account": "Account {name}",
+      "composioAccount": "The Composio account {name}",
+      "teamUses": "This team uses",
+      "anotherWay": "Connect it another way",
+      "anotherAccount": "Another Composio account",
+      "anotherAccountHint": "The new account gets the name {name}. Only this team uses it.",
+      "anotherAccountNoName": "Composio opens the sign-in for one more account.",
+      "addAccount": "Add the account",
+      "waitingForAccount": "Waiting for the sign-in to the new {tool} account. This page updates when it is done."
     },
     "partOf": {
       "label": "Part of",

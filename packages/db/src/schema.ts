@@ -18,7 +18,7 @@ import {
   uuid,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
-import type { AgentHarness, AgentPermissions, BlockedReasonParams, ChatCapabilities, CompanySettingsInput, DeliverableField, HeartbeatPolicy, RunEffects, RunMarks, RunUsage, RuleSetting, RuleTool, SolutionConnection, SourceTrust } from "@hindsight-os/shared";
+import type { AgentHarness, AgentPermissions, BlockedReasonParams, ChatCapabilities, CompanySettingsInput, DeliverableField, HeartbeatPolicy, RunEffects, RunMarks, RunUsage, RuleSetting, RuleTool, SolutionConnection, ConnectTaskConnection, SourceTrust } from "@hindsight-os/shared";
 
 export const hos = pgSchema("hindsight_os");
 
@@ -559,6 +559,11 @@ export const tasks = hos.table(
      * A task from an entry keeps reading its slot from the entry, by `setupSlotKey`.
      */
     setupSlot: jsonb("setup_slot").$type<SolutionConnection | null>(),
+    /**
+     * The connection the person said the team of a connect task uses: an aggregator account or the browser login.
+     * Null until the person says it, and for every other task.
+     */
+    setupConnection: jsonb("setup_connection").$type<ConnectTaskConnection | null>(),
     /**
      * Part 1: true for a setup task that holds nothing: a recommended tool, a raised tool, or an ask that does not
      * block. Its request carries `optional: true` too. The task says it so a screen can leave it off the board.

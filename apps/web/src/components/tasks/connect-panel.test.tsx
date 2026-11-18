@@ -25,6 +25,8 @@ const view = (over: Partial<ConnectTaskView> = {}): ConnectTaskView => ({
   suggested: "googleanalytics",
   tools: { kind: "web-analytics", label: "Web analytics", tools: [analytics, plausible] },
   optional: false,
+  teamName: "Content team",
+  connection: null,
   ...over,
 });
 
@@ -189,13 +191,21 @@ describe("ConnectPanel", () => {
     }
   });
 
-  it("offers no browser sign-in when the task has no sign-in request", async () => {
-    renderPanel({}, [{ path: `${base}/access-requests`, body: { items: [], browserConnectionId: null } }]);
+  it("raises a sign-in request when the task has none, then starts its sign-in", async () => {
+    const raised = accessRequest({ id: PENDING_ID, account: "Analytics", origins: ["https://analytics.google.com"], taskId: ids.task1 });
+    const { calls } = renderPanel({}, [
+      { path: `${base}/access-requests`, body: { items: [], browserConnectionId: null } },
+      { method: "POST", path: `${base}/tasks/${ids.task1}/connect/sign-in-request`, status: 200, body: raised },
+      { method: "POST", path: `${base}/access-requests/${PENDING_ID}/sign-in`, status: 200, body: { taskId: ids.task1, taskIdentifier: "ACME-3", browserId: BROWSER_ID, connectionId: ids.connection, identityId: BROWSER_ID } },
+    ]);
     await userEvent.click(within(await screen.findByTestId("way-browser")).getByRole("radio"));
-    expect(screen.getByRole("button", { name: "Sign in" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(calls.find((call) => call.url.endsWith("/connect/sign-in-request"))?.body).toEqual({ identity: "googleanalytics" }));
+    await waitFor(() => expect(calls.find((call) => call.url.endsWith(`/access-requests/${PENDING_ID}/sign-in`))?.body).toEqual({ url: "https://analytics.google.com" }));
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith(`/c/acme/tasks/ACME-3?tab=browser&browser=${BROWSER_ID}`));
   });
 
-  it("says the picked tool is connected, and offers no way to connect it again", async () => {
+  it("says the picked tool is connected, and offers the other ways to connect it", async () => {
     const connected = { ...analytics, connected: true, ways: [{ kind: "connected" as const, through: "composio" as const, connectionId: ids.connection }, { kind: "browser" as const, signInUrl: "https://analytics.google.com" }] };
     renderPanel({ tools: { kind: "web-analytics", label: "Web analytics", tools: [connected, plausible] } }, [
       { path: `${base}/tool-connections/${ids.connection}/scopes`, body: { items: [{ identity: "googleanalytics", name: "Google Analytics", scope: "organization", teamIds: [] }, { identity: "gmail", name: "Gmail", scope: "organization", teamIds: [] }] } },
@@ -207,8 +217,78 @@ describe("ConnectPanel", () => {
     expect(screen.getAllByRole("checkbox")).toHaveLength(1);
     expect(screen.getByText("Connected through Composio")).toBeInTheDocument();
     expect(screen.getByText("Connected")).toBeInTheDocument();
-    expect(screen.queryByTestId("way-browser")).toBeNull();
-    expect(screen.queryByRole("button", { name: /Connect|Sign in/ })).toBeNull();
+    expect(screen.getByText("Connect it another way")).toBeInTheDocument();
+    expect(within(screen.getByTestId("way-another-account")).getByText("Another Composio account")).toBeInTheDocument();
+    expect(screen.getByText("The new account gets the name Content team. Only this team uses it.")).toBeInTheDocument();
+    expect(screen.getByTestId("way-browser")).toBeInTheDocument();
+    // One connection only: there is nothing to choose.
+    expect(screen.queryByText("This team uses")).toBeNull();
+  });
+
+  const twoAccounts = { identity: "googleanalytics", provider: "composio", toolkit: "google_analytics", status: "connected", authorizationUrl: null, messageCode: "connected", messageParams: {} };
+  const connectedThroughComposio = { ...analytics, connected: true, ways: [{ kind: "connected" as const, through: "composio" as const, connectionId: ids.connection }, { kind: "browser" as const, signInUrl: "https://analytics.google.com" }] };
+  const statusPath = `${base}/connectors/googleanalytics/status?provider=composio`;
+
+  it("lists each active Composio account, and saves the one the team uses", async () => {
+    const accounts = [
+      { id: "ca_1", alias: "Acme", status: "ACTIVE", isDefault: true },
+      { id: "ca_2", alias: "Content team", status: "ACTIVE", isDefault: false },
+      { id: "ca_3", alias: "Old", status: "EXPIRED", isDefault: false },
+    ];
+    const { calls } = renderPanel({ tools: { kind: "web-analytics", label: "Web analytics", tools: [connectedThroughComposio, plausible] }, connection: { identity: "googleanalytics", through: "composio", account: "Acme" } }, [
+      ...scopeRoutes,
+      { path: statusPath, body: { ...twoAccounts, accounts } },
+      { method: "PUT", path: `${base}/tasks/${ids.task1}/connect/connection`, body: (body: { account: string }) => view({ tools: { kind: "web-analytics", label: "Web analytics", tools: [connectedThroughComposio, plausible] }, connection: { identity: "googleanalytics", through: "composio", account: body.account } }) },
+    ]);
+    expect(await screen.findByText("Account Acme")).toBeInTheDocument();
+    expect(screen.getByText("Account Content team")).toBeInTheDocument();
+    expect(screen.queryByText("Account Old")).toBeNull();
+    const uses = screen.getByRole("radiogroup", { name: "This team uses" });
+    expect(within(uses).getByRole("radio", { name: "The Composio account Acme" })).toBeChecked();
+    await userEvent.click(within(uses).getByRole("radio", { name: "The Composio account Content team" }));
+    await waitFor(() => expect(calls.find((call) => call.method === "PUT" && call.url.endsWith("/connect/connection"))?.body).toEqual({ identity: "googleanalytics", through: "composio", account: "Content team" }));
+    await waitFor(() => expect(within(uses).getByRole("radio", { name: "The Composio account Content team" })).toBeChecked());
+  });
+
+  it("adds another Composio account with the team's name, and saves it as the team's account when its sign-in is done", async () => {
+    const reads = { added: false };
+    const opened: string[] = [];
+    const original = window.open;
+    window.open = ((url: string) => {
+      opened.push(url);
+      return null;
+    }) as typeof window.open;
+    try {
+      const { calls } = renderPanel({ tools: { kind: "web-analytics", label: "Web analytics", tools: [connectedThroughComposio, plausible] } }, [
+        ...scopeRoutes,
+        { path: statusPath, body: () => ({ ...twoAccounts, accounts: [{ id: "ca_1", alias: null, status: "ACTIVE", isDefault: true }, ...(reads.added ? [{ id: "ca_9", alias: "Content team", status: "ACTIVE", isDefault: false }] : [])] }) },
+        { method: "POST", path: `${base}/connectors/googleanalytics/connect`, status: 200, body: { ...twoAccounts, status: "authorization_required", authorizationUrl: "https://connect.composio.dev/link/second", accounts: [], messageCode: "authorization_required" } },
+        { method: "PUT", path: `${base}/tasks/${ids.task1}/connect/connection`, body: view({ connection: { identity: "googleanalytics", through: "composio", account: "Content team" } }) },
+      ]);
+      expect(await screen.findByText("Account ca_1")).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Add the account" }));
+      await waitFor(() => expect(calls.find((call) => call.url.endsWith("/connectors/googleanalytics/connect"))?.body).toEqual({ provider: "composio", another: true, alias: "Content team" }));
+      await waitFor(() => expect(opened).toEqual(["https://connect.composio.dev/link/second"]));
+      expect(await screen.findByText("Waiting for the sign-in to the new Google Analytics account. This page updates when it is done.")).toBeInTheDocument();
+      reads.added = true;
+      await waitFor(() => expect(calls.find((call) => call.method === "PUT" && call.url.endsWith("/connect/connection"))?.body).toEqual({ identity: "googleanalytics", through: "composio", account: "Content team" }), { timeout: 5_000 });
+    } finally {
+      window.open = original;
+    }
+  });
+
+  it("starts the browser way on a closed task with no sign-in request", async () => {
+    const raised = accessRequest({ id: PENDING_ID, account: "Analytics", origins: ["https://analytics.google.com"], taskId: ids.task1 });
+    const { calls } = renderPanel({ tools: { kind: "web-analytics", label: "Web analytics", tools: [connectedThroughComposio, plausible] } }, [
+      ...scopeRoutes,
+      { path: `${base}/access-requests`, body: { items: [], browserConnectionId: null } },
+      { method: "POST", path: `${base}/tasks/${ids.task1}/connect/sign-in-request`, status: 200, body: raised },
+      { method: "POST", path: `${base}/access-requests/${PENDING_ID}/sign-in`, status: 200, body: { taskId: ids.task1, taskIdentifier: "ACME-3", browserId: BROWSER_ID, connectionId: ids.connection, identityId: BROWSER_ID } },
+    ], { status: "done" });
+    await userEvent.click(within(await screen.findByTestId("way-browser")).getByRole("radio"));
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(calls.find((call) => call.url.endsWith("/connect/sign-in-request"))?.body).toEqual({ identity: "googleanalytics" }));
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith(`/c/acme/tasks/ACME-3?tab=browser&browser=${BROWSER_ID}`));
   });
 
   /** Part 1: an optional connect task holds nothing. The person may decline it, and the team waits 30 days. */

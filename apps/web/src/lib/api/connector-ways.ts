@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ConnectTaskView, ConnectorConnectResult, Id, KindTools, PendingConnect, ToolWays, type PendingConnectCreate } from "@hindsight-os/shared";
+import { AccessRequest, ConnectTaskView, ConnectorConnectResult, Id, KindTools, PendingConnect, ToolWays, type ConnectTaskConnection, type PendingConnectCreate } from "@hindsight-os/shared";
 import { ApiClientError, apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";
@@ -51,6 +51,32 @@ export function usePickConnectTool(companyId: string, taskId: string) {
   return useMutation({
     mutationFn: (identity: string) => apiFetch(`/companies/${companyId}/tasks/${taskId}/connect`, { method: "PUT", body: { identity }, schema: ConnectTaskView }),
     onSuccess: (view) => client.setQueryData(queryKeys.connectTask(companyId, taskId), view),
+    onError: (err) => toastError(err),
+  });
+}
+
+/**
+ * The connection the team of a connect task uses: one aggregator account, or the browser login. The server checks
+ * it and writes it into the team's answers document. The answer is the task view with the connection.
+ */
+export function useSetConnectTaskConnection(companyId: string, taskId: string) {
+  const client = useQueryClient();
+  const toastError = useErrorToast();
+  return useMutation({
+    mutationFn: (body: Omit<ConnectTaskConnection, "account"> & { account?: string | null }) =>
+      apiFetch(`/companies/${companyId}/tasks/${taskId}/connect/connection`, { method: "PUT", body, schema: ConnectTaskView }),
+    onSuccess: (view) => client.setQueryData(queryKeys.connectTask(companyId, taskId), view),
+    onError: (err) => toastError(err),
+  });
+}
+
+/** A sign-in request for the browser way of a connect task. A closed task has none pending, so the server raises one. */
+export function useRaiseConnectSignIn(companyId: string, taskId: string) {
+  const client = useQueryClient();
+  const toastError = useErrorToast();
+  return useMutation({
+    mutationFn: (identity: string) => apiFetch(`/companies/${companyId}/tasks/${taskId}/connect/sign-in-request`, { method: "POST", body: { identity }, schema: AccessRequest }),
+    onSuccess: () => void client.invalidateQueries({ queryKey: queryKeys.accessRequests(companyId) }),
     onError: (err) => toastError(err),
   });
 }

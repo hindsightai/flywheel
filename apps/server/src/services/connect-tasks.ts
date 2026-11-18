@@ -1,20 +1,41 @@
 import catalogue from "@hindsight-os/shared/connectors/catalogue.json" with { type: "json" };
 import { and, eq, isNotNull, notInArray } from "drizzle-orm";
-import { businessFunctions, tasks, type Executor } from "@hindsight-os/db";
-import { findKind, findSolution, kindToolName, type Actor, type ConnectTaskPick, type ConnectTaskView, type SolutionConnection } from "@hindsight-os/shared";
-import { NotFoundError, ValidationError } from "../errors";
+import { accessRequests, businessFunctions, tasks, type Executor } from "@hindsight-os/db";
+import { findKind, findSolution, kindToolName, type AccessRequest, type Actor, type ConnectTaskConnection, type ConnectTaskPick, type ConnectTaskView, type SolutionConnection } from "@hindsight-os/shared";
+import { ConflictError, NotFoundError, ValidationError } from "../errors";
+import { toAccessRequest } from "../repos/access-requests";
+import { lockCompany } from "../repos/companies";
+import type { AccessRequestService } from "./access-requests";
 import type { SetupService } from "./setup";
 import type { ConnectorAppsService } from "./connector-apps";
+import type { ConnectorConnectService } from "./connector-connect";
 import type { WaysToConnectService } from "./ways-to-connect";
 
 type TaskRow = typeof tasks.$inferSelect;
 
 export interface ConnectTasksServiceDeps {
   db: Executor;
-  waysToConnect: Pick<WaysToConnectService, "toolsOfKind" | "toolkitsOfKind">;
-  setup: Pick<SetupService, "signInDecidedWithin">;
+  waysToConnect: Pick<WaysToConnectService, "toolsOfKind" | "toolkitsOfKind" | "waysFor">;
+  setup: Pick<SetupService, "signInDecidedWithin" | "recordAnswerWithin">;
   /** Asks Composio about the kind's tools before the task shows them. Optional: a test may leave it out. */
   connectorApps?: Pick<ConnectorAppsService, "checkToolkits">;
+  /** Lists the accounts an aggregator holds for a tool, so the team's account is checked before it is saved. */
+  connectorConnect?: Pick<ConnectorConnectService, "status">;
+  /** Raises a new sign-in request for a connect task. The app builds the access requests later, so it sets this then. */
+  accessRequests?: Pick<AccessRequestService, "raiseWithin">;
+}
+
+const PROVIDER_NAMES = { composio: "Composio", arcade: "Arcade" } as const;
+
+/** The heading of the section in the answers document that says which account the team uses. */
+export const connectionHeading = (tool: string): string => `Which ${tool} account the team uses`;
+
+/** The sentences under that heading. The agents read them, so they name the account the agents give in each call. */
+export function connectionAnswer(tool: string, connection: ConnectTaskConnection): string {
+  if (connection.through === "browser") return `The team signs in to ${tool} in the organization's browser, with its saved login. Use the browser for ${tool} work.`;
+  const provider = PROVIDER_NAMES[connection.through];
+  if (!connection.account) return `The team uses ${tool} through ${provider}.`;
+  return `The team uses the ${tool} account "${connection.account}" in ${provider}. Name "${connection.account}" as the account in each ${tool} call through ${provider}.`;
 }
 
 /** True when the kind of the slot lists the tool. */
@@ -141,12 +162,93 @@ export function createConnectTasksService(deps: ConnectTasksServiceDeps) {
     }
     // Part 1: a task that holds nothing may be put off. A raised task and a recommended slot hold nothing.
     const optional = task.setupOptional || slot.level !== "required";
-    return { taskId: task.id, slotKey: slot.key, label: slot.label, purpose: slot.purpose, picked: task.setupToolIdentity, suggested: slot.suggested, tools, optional };
+    const teamName = await teamNameOf(task);
+    return { taskId: task.id, slotKey: slot.key, label: slot.label, purpose: slot.purpose, picked: task.setupToolIdentity, suggested: slot.suggested, tools, optional, teamName, connection: task.setupConnection ?? null };
+  }
+
+  /** The name of the task's team, or null for a task under no team. */
+  async function teamNameOf(task: TaskRow): Promise<string | null> {
+    if (!task.businessFunctionId) return null;
+    const [fn] = await deps.db.select({ name: businessFunctions.name }).from(businessFunctions).where(and(eq(businessFunctions.id, task.businessFunctionId), eq(businessFunctions.companyId, task.companyId)));
+    return fn?.name ?? null;
+  }
+
+  /**
+   * The connection the person said the team uses, checked against what the organization holds.
+   *
+   * An aggregator account must be active in the aggregator now. A browser login must be saved for the tool's
+   * sign-in page. The answer names the account by its alias when it has one, because the agents give the alias.
+   */
+  async function checkedConnection(companyId: string, userId: string, input: ConnectTaskConnection, tool: string): Promise<ConnectTaskConnection> {
+    if (input.through === "browser") {
+      const ways = await deps.waysToConnect.waysFor(companyId, input.identity);
+      if (!ways.ways.some((way) => way.kind === "connected" && way.through === "browser")) throw new ConflictError(`No saved login in the browser signs in to ${tool}`, { identity: input.identity });
+      return { identity: input.identity, through: "browser", account: null };
+    }
+    if (!deps.connectorConnect) throw new ConflictError("The server cannot ask the aggregator", { provider: input.through });
+    const result = await deps.connectorConnect.status(companyId, userId, input.identity, input.through);
+    const provider = PROVIDER_NAMES[input.through];
+    if (!input.account) {
+      if (result.status !== "connected") throw new ConflictError(`${tool} is not connected in ${provider}`, { identity: input.identity, provider: input.through });
+      return { identity: input.identity, through: input.through, account: null };
+    }
+    const held = result.accounts.find((account) => account.id === input.account || account.alias === input.account);
+    if (!held || held.status !== "ACTIVE") throw new ConflictError(`${provider} holds no active ${tool} account "${input.account}"`, { identity: input.identity, provider: input.through, account: input.account });
+    return { identity: input.identity, through: input.through, account: held.alias ?? held.id };
   }
 
   return {
     slotOf,
     view,
+
+    /**
+     * The person says which connection the team uses for its tool, on an open or a closed task.
+     *
+     * The task keeps the choice, so the panel shows it. The team's answers document gets one section that names
+     * the account, because the agents read that document. The same choice a second time writes nothing.
+     */
+    async useConnection(companyId: string, taskId: string, input: ConnectTaskConnection, by: Actor): Promise<ConnectTaskView> {
+      const { task, slot } = await slotOf(deps.db, companyId, taskId);
+      if (!kindLists(slot, input.identity)) throw new ValidationError("Pick a tool that does this job", { field: "identity" });
+      const tool = kindToolName(input.identity) ?? input.identity;
+      const connection = await checkedConnection(companyId, by.id, input, tool);
+      const before = task.setupConnection;
+      if (before && before.identity === connection.identity && before.through === connection.through && before.account === connection.account) return view(companyId, taskId);
+      await deps.db.transaction(async (tx) => {
+        // The answers document takes the company lock, and the company row comes before the task row.
+        await lockCompany(tx, companyId);
+        await tx.update(tasks).set({ setupConnection: connection, updatedAt: new Date() }).where(and(eq(tasks.id, task.id), eq(tasks.companyId, companyId)));
+        await deps.setup.recordAnswerWithin(tx, companyId, { id: task.id, title: connectionHeading(tool), businessFunctionId: task.businessFunctionId }, connectionAnswer(tool, connection), by);
+      });
+      return view(companyId, taskId);
+    },
+
+    /**
+     * A sign-in request for the browser way of a connect task, raised again.
+     *
+     * Setup raises the first one. A closed task has none left pending, so the browser way could not start. This
+     * raises it the way setup does, for the sign-in page of the tool the person picked. A request that is still
+     * pending for the task is the answer.
+     */
+    async signInRequest(companyId: string, taskId: string, input: ConnectTaskPick, by: Actor): Promise<AccessRequest> {
+      const { task, slot } = await slotOf(deps.db, companyId, taskId);
+      if (!kindLists(slot, input.identity)) throw new ValidationError("Pick a tool that does this job", { field: "identity" });
+      const origin = SIGN_IN_ORIGINS.get(input.identity);
+      if (!origin) throw new ValidationError("This tool has no sign-in page", { field: "identity" });
+      const raise = deps.accessRequests;
+      if (!raise) throw new ConflictError("The server cannot raise a sign-in request", { taskId });
+      return deps.db.transaction(async (tx) => {
+        const [pending] = await tx
+          .select()
+          .from(accessRequests)
+          .where(and(eq(accessRequests.companyId, companyId), eq(accessRequests.taskId, task.id), eq(accessRequests.status, "pending")))
+          .limit(1);
+        if (pending) return toAccessRequest(pending);
+        const raised = await raise.raiseWithin(tx, companyId, { account: slot.label, purpose: slot.purpose, origins: [origin] }, by, { taskId: task.id });
+        if (!raised) throw new ConflictError(`Another sign-in for ${slot.label} waits on the person`, { account: slot.label });
+        return raised;
+      });
+    },
 
     /** The person picks one tool of the kind. The pick is no answer: it records nothing else. */
     async pick(companyId: string, taskId: string, input: ConnectTaskPick, _by: Actor): Promise<ConnectTaskView> {

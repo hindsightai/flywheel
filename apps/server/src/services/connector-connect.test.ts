@@ -121,6 +121,24 @@ describe("authorizing a catalogue entry inside an aggregator", () => {
     expect(ways.connected).toBe(true);
   });
 
+  /** A team adds one more account. The link of the new account comes back, and the active account stays connected. */
+  it("hands back the link of another account with its alias, and keeps the tool connected", async () => {
+    const companyId = await withComposio();
+    answers({ data: { results: { slack: { redirect_url: "https://connect.composio.dev/link/second", accounts: [{ id: "ca_live", status: "ACTIVE", is_default: true }] } } } });
+
+    const result = await ctx.services.connectorConnect.connect(companyId, ctx.operator.id, "slack", "composio", { another: true, alias: "Video Channel" });
+    expect(lastCall()).toMatchObject({ args: { toolkits: [{ name: "slack", action: "add", alias: "Video Channel" }] } });
+    expect(result).toMatchObject({ status: "authorization_required", authorizationUrl: "https://connect.composio.dev/link/second" });
+    const ways = await createWaysToConnectService({ db: ctx.db }).waysFor(companyId, "slack");
+    expect(ways.connected).toBe(true);
+  });
+
+  it("refuses another account through Arcade, which holds one sign-in for each tool", async () => {
+    const companyId = await withArcade([{ name: "Slack_ManageAuthorization" }]);
+    await expect(ctx.services.connectorConnect.connect(companyId, ctx.operator.id, "slack", "arcade", { another: true })).rejects.toMatchObject({ details: { fields: [{ path: "another" }] } });
+    expect(ctx.fakeMcp.calls).toHaveLength(0);
+  });
+
   /**
    * `redirect_url` is an ordinary field name that ordinary application data also carries. A link we hand a
    * browser is one we are vouching for, so only Composio's own handoff host counts.
@@ -288,6 +306,16 @@ describe("the connect route", () => {
     const res = await ctx.request("POST", `/api/v1/companies/${companyId}/connectors/slack/connect`, { provider: "composio" });
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ identity: "slack", provider: "composio", status: "authorization_required", authorizationUrl: "https://connect.composio.dev/link/from-the-route", messageParams: { service: "Slack" } });
+  });
+
+  it("passes another and the alias from the request body", async () => {
+    const companyId = await withComposio();
+    answers({ data: { results: { slack: { redirect_url: "https://connect.composio.dev/link/route", accounts: [{ id: "ca_live", status: "ACTIVE" }] } } } });
+
+    const res = await ctx.request("POST", `/api/v1/companies/${companyId}/connectors/slack/connect`, { provider: "composio", another: true, alias: "Video Channel" });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ status: "authorization_required", authorizationUrl: "https://connect.composio.dev/link/route" });
+    expect(lastCall()).toMatchObject({ args: { toolkits: [{ name: "slack", action: "add", alias: "Video Channel" }] } });
   });
 
   it("answers per-app status on the same entry", async () => {

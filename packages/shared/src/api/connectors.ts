@@ -236,7 +236,18 @@ export type ConnectorAppAccount = z.infer<typeof ConnectorAppAccount>;
  * The direct shape carries the method's field values. A `secret` field's value lands in the vault under a key
  * the server derives and is never read back; it is in this request and then nowhere a listing can reach.
  */
-export const ConnectorConnectViaAggregator = z.object({ provider: AggregatorProvider }).meta({ id: "ConnectorConnectViaAggregator" });
+export const ConnectorConnectViaAggregator = z
+  .object({
+    provider: AggregatorProvider,
+    /**
+     * True to add one more account for the tool, though an account is already active. The answer then carries
+     * the sign-in link of the new account. Composio only: Arcade holds one sign-in for each tool.
+     */
+    another: z.boolean().optional(),
+    /** The name of the new account in the aggregator. A team's connect task sends the team's name. */
+    alias: z.string().trim().min(1).max(100).optional(),
+  })
+  .meta({ id: "ConnectorConnectViaAggregator" });
 export const ConnectorConnectDirect = z
   .object({
     method: z.string().min(1).max(64),
@@ -297,6 +308,19 @@ export const KindTools = z
   .meta({ id: "KindTools" });
 export type KindTools = z.infer<typeof KindTools>;
 
+/**
+ * The connection the team of a connect task uses for its tool: one aggregator account, or the saved login in the
+ * organization's browser. `account` is the alias or the ID of the aggregator account, and null for the browser.
+ */
+export const ConnectTaskConnection = z
+  .object({
+    identity: z.string().min(1).max(120),
+    through: z.enum(["composio", "arcade", "browser"]),
+    account: z.string().trim().min(1).max(200).nullable().default(null),
+  })
+  .meta({ id: "ConnectTaskConnection" });
+export type ConnectTaskConnection = z.infer<typeof ConnectTaskConnection>;
+
 /** A connect task, as its page reads it: the slot, the tool the person picked, and the tools of the kind. */
 export const ConnectTaskView = z
   .object({
@@ -309,6 +333,10 @@ export const ConnectTaskView = z
     tools: KindTools,
     /** Part 1: true when the task holds nothing. The person may say "Not now". */
     optional: z.boolean(),
+    /** The name of the team the task belongs to. A second aggregator account takes it as its name. */
+    teamName: z.string().nullable().default(null),
+    /** The connection the person said the team uses. Null until the person says it. */
+    connection: ConnectTaskConnection.nullable().default(null),
   })
   .meta({ id: "ConnectTaskView" });
 export type ConnectTaskView = z.infer<typeof ConnectTaskView>;

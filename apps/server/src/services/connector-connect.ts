@@ -268,6 +268,12 @@ function authorizationUrl(response: unknown, payloads: Record<string, unknown>[]
   return found;
 }
 
+/** One more account for a tool that may already have one, and the name it takes in the aggregator. */
+export interface AnotherAccount {
+  another?: boolean | undefined;
+  alias?: string | undefined;
+}
+
 export interface ConnectorConnectDeps {
   db: Database;
   log: Logger;
@@ -297,7 +303,7 @@ export function createConnectorConnectService(deps: ConnectorConnectDeps) {
    * which is why there is one reader: the difference between "what is the state" and "make it so" is an argument,
    * not a code path.
    */
-  async function ask(companyId: string, userId: string, identity: string, provider: AggregatorProvider, action: "list" | "add"): Promise<ConnectorConnectResult> {
+  async function ask(companyId: string, userId: string, identity: string, provider: AggregatorProvider, action: "list" | "add", more: AnotherAccount = {}): Promise<ConnectorConnectResult> {
     if (!(await findCompanyById(deps.db, companyId))) throw new NotFoundError("Company not found", { companyId });
     const connector = BY_IDENTITY.get(identity);
     if (!connector) throw new NotFoundError("No such connector", { identity });
@@ -339,7 +345,8 @@ export function createConnectorConnectService(deps: ConnectorConnectDeps) {
 
     // Composio takes a batch of toolkit operations; Arcade's authorization tool is already per-toolkit and takes
     // nothing. One shape each, because this is the only call either of them is made for.
-    const args = provider === "composio" ? { toolkits: [{ name: toolkit, action }] } : {};
+    // An alias names the new account in Composio. A team's connect task sends the team's name.
+    const args = provider === "composio" ? { toolkits: [{ name: toolkit, action, ...(action === "add" && more.alias ? { alias: more.alias } : {}) }] } : {};
 
     let response: unknown;
     let session: McpSession | null = null;
@@ -382,6 +389,12 @@ export function createConnectorConnectService(deps: ConnectorConnectDeps) {
     // executed; authorize first" as an *errored* result whose only useful content is the sign-in URL. Reading
     // the error first would turn every Arcade authorization into a provider failure.
     const url = authorizationUrl(response, payloads, provider, toolkit);
+    // The person asked for one more account. The link is the sign-in of that account. An account that is already
+    // ACTIVE stays connected, so the tool is not recorded as not connected.
+    if (url && more.another) {
+      await note(observed ? "connected" : "not_connected");
+      return answer("authorization_required", "authorization_required", { authorizationUrl: url, accounts });
+    }
     // An account that is already ACTIVE wins over a new link. Composio answers a second "add" with a link for one
     // more account, and the tool is connected all the same.
     if (url && observed) {
@@ -414,8 +427,11 @@ export function createConnectorConnectService(deps: ConnectorConnectDeps) {
      * answers with the account, so the "already connected" case falls out of the same round trip rather than
      * costing a second one that could disagree with the first.
      */
-    async connect(companyId: string, userId: string, identity: string, provider: AggregatorProvider): Promise<ConnectorConnectResult> {
-      const result = await ask(companyId, userId, identity, provider, "add");
+    async connect(companyId: string, userId: string, identity: string, provider: AggregatorProvider, more: AnotherAccount = {}): Promise<ConnectorConnectResult> {
+      if (more.another && provider !== "composio") {
+        throw new ValidationError("Only Composio holds more than one account for a tool", { fields: [{ path: "another", message: "Arcade holds one sign-in for each tool" }] });
+      }
+      const result = await ask(companyId, userId, identity, provider, "add", more);
       /**
        * A newly authorized service can change what the aggregator's connection offers, so its catalogue is read
        * again. It matters for a gateway that exposes a tool

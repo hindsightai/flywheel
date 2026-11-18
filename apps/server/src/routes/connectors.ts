@@ -114,7 +114,7 @@ export function connectorRoutes(deps: { db: Executor; connectTasks: Pick<Connect
     const { companyId, identity } = c.req.valid("param");
     const user = await deps.currentUser(c);
     const body = c.req.valid("json");
-    const result = "provider" in body ? await deps.connectorConnect.connect(companyId, user.id, identity, body.provider) : await deps.connectorDirect.connect(companyId, identity, body);
+    const result = "provider" in body ? await deps.connectorConnect.connect(companyId, user.id, identity, body.provider, { another: body.another, alias: body.alias }) : await deps.connectorDirect.connect(companyId, identity, body);
     // §4.3: a connect task closes when the server reads its tool as connected.
     if (result.status === "connected") await deps.connectTasks.connectedWithin(deps.db, companyId, identity, { kind: "user", id: user.id });
     return c.json(result, 200);

@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { ConnectTaskPick, ConnectTaskView, ConnectorConnectResult, KindTools, PendingConnect, PendingConnectCreate, ToolWays } from "@hindsight-os/shared";
+import { AccessRequest, ConnectTaskConnection, ConnectTaskPick, ConnectTaskView, ConnectorConnectResult, KindTools, PendingConnect, PendingConnectCreate, ToolWays } from "@hindsight-os/shared";
 import type { CurrentUserResolver } from "../auth/current-user";
 import type { AppEnv } from "../env";
 import type { ConnectTasksService } from "../services/connect-tasks";
@@ -57,6 +57,34 @@ const connectTaskPickRoute = createRoute({
   },
 });
 
+const connectTaskConnectionRoute = createRoute({
+  method: "put",
+  path: "/api/v1/companies/{companyId}/tasks/{id}/connect/connection",
+  tags,
+  summary: "Say which connection the team of a connect task uses for its tool: an aggregator account or the browser login",
+  request: { params: TaskParam, body: { required: true, content: { "application/json": { schema: ConnectTaskConnection } } } },
+  responses: {
+    200: { description: "The connect task, with the connection", content: { "application/json": { schema: ConnectTaskView } } },
+    400: errorResponse("That tool does not do the job of this slot"),
+    404: errorResponse("Company or connect task not found"),
+    409: errorResponse("The organization holds no such connection, or the aggregator is not set up"),
+  },
+});
+
+const connectTaskSignInRoute = createRoute({
+  method: "post",
+  path: "/api/v1/companies/{companyId}/tasks/{id}/connect/sign-in-request",
+  tags,
+  summary: "Raise a sign-in request for the browser way of a connect task. A request still pending for the task is the answer",
+  request: { params: TaskParam, body: { required: true, content: { "application/json": { schema: ConnectTaskPick } } } },
+  responses: {
+    200: { description: "The sign-in request", content: { "application/json": { schema: AccessRequest } } },
+    400: errorResponse("That tool does not do the job of this slot, or it has no sign-in page"),
+    404: errorResponse("Company or connect task not found"),
+    409: errorResponse("Another sign-in for the same account waits on the person"),
+  },
+});
+
 const pendingCreateRoute = createRoute({
   method: "post",
   path: "/api/v1/companies/{companyId}/pending-connects",
@@ -111,6 +139,16 @@ export function connectorWaysRoutes(deps: { waysToConnect: WaysToConnectService;
     const { companyId, id: taskId } = c.req.valid("param");
     const user = await deps.currentUser(c);
     return c.json(await deps.connectTasks.pick(companyId, taskId, c.req.valid("json"), { kind: "user", id: user.id }), 200);
+  });
+  app.openapi(connectTaskConnectionRoute, async (c) => {
+    const { companyId, id: taskId } = c.req.valid("param");
+    const user = await deps.currentUser(c);
+    return c.json(await deps.connectTasks.useConnection(companyId, taskId, c.req.valid("json"), { kind: "user", id: user.id }), 200);
+  });
+  app.openapi(connectTaskSignInRoute, async (c) => {
+    const { companyId, id: taskId } = c.req.valid("param");
+    const user = await deps.currentUser(c);
+    return c.json(await deps.connectTasks.signInRequest(companyId, taskId, c.req.valid("json"), { kind: "user", id: user.id }), 200);
   });
   app.openapi(pendingCreateRoute, async (c) => {
     const user = await deps.currentUser(c);
