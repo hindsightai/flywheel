@@ -136,6 +136,18 @@ describe("the label groups on the team bank", () => {
     expect((await propose({ slug: "Long_Pages" })).status).toBe(400);
   });
 
+  /** Fix M: the daily job writes the groups of each team again, so a decision leaves the list once its window ends. */
+  it("the daily job drops a hypothesis decided before the window", async () => {
+    const id = newId();
+    await ctx.db.insert(hypotheses).values({ id, companyId, teamId, businessFunctionId: functionId, slug: "old-test", title: "Old", statement: "s", measureKey: "readers", expected: {}, scope: "piece", status: "proposed" });
+    await ctx.services.memory.syncLabels(companyId, teamId);
+    expect((await groupsOf())[0]!.values.map((v) => v.value)).toEqual(["old-test"]);
+    const decidedOn = new Date(Date.now() - (PACING_DEFAULTS.decisionWindowDays + 1) * 86_400_000).toISOString().slice(0, 10);
+    await ctx.db.update(hypotheses).set({ status: "failed", decidedOn }).where(eq(hypotheses.id, id));
+    await ctx.services.outcomeLoop.daily(new Date());
+    expect((await groupsOf())[0]!.values).toEqual([]);
+  });
+
   it("at server start, a bank made before the labels gets the groups", async () => {
     await ctx.db.insert(hypotheses).values({ id: newId(), companyId, teamId, businessFunctionId: functionId, slug: "older", title: "Older", statement: "s", measureKey: "readers", expected: {}, scope: "piece", status: "proposed" });
     ctx.hindsight.banks.get(BANK)!.entityLabels = [];

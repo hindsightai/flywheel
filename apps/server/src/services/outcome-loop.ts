@@ -260,7 +260,7 @@ export interface OutcomeLoopDeps {
   wakes: Pick<WakeService, "enqueue">;
   now?: () => Date;
   /** PRD 4.15.1: a change of pace and a held plan go to the team's memory after the commit. */
-  memory?: Pick<MemoryService, "retainPace" | "retainPlan" | "freezePages"> | undefined;
+  memory?: Pick<MemoryService, "retainPace" | "retainPlan" | "freezePages" | "syncLabels"> | undefined;
 }
 
 /** The day of a function: the day in its commitment's timezone, else UTC. */
@@ -497,12 +497,16 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
      * else UTC. A function that fails is logged, and the others go on. Answers how many plan tasks opened.
      */
     async daily(now: Date): Promise<number> {
-      const candidates = await db.select({ id: businessFunctions.id, companyId: businessFunctions.companyId }).from(businessFunctions).where(or(isNull(businessFunctions.outcomeDailyOn), lte(businessFunctions.outcomeDailyOn, dayIn("UTC", now))));
+      const candidates = await db.select({ id: businessFunctions.id, companyId: businessFunctions.companyId, teamId: businessFunctions.teamId }).from(businessFunctions).where(or(isNull(businessFunctions.outcomeDailyOn), lte(businessFunctions.outcomeDailyOn, dayIn("UTC", now))));
       let opened = 0;
+      // PRD 4.15.2: the label groups of each team with a function checked today, written once per team. A decision
+      // leaves the list when its window ends, also on a day with no other change.
+      const teamsToSync = new Map<string, { companyId: string; teamId: string }>();
       for (const candidate of candidates) {
         try {
           const today = dayIn(await zoneOf(db, candidate.id), now);
           const after: Array<() => Promise<void>> = [];
+          let checked = false;
           const made = await db.transaction(async (tx) => {
             const [claimed] = await tx
               .update(businessFunctions)
@@ -510,17 +514,20 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
               .where(and(eq(businessFunctions.id, candidate.id), or(isNull(businessFunctions.outcomeDailyOn), lt(businessFunctions.outcomeDailyOn, today))))
               .returning({ id: businessFunctions.id });
             if (!claimed) return null;
+            checked = true;
             // PRD 4.15.3: after the commit, the pages of a decided hypothesis or an ended goal review stop refreshing.
             const memory = deps.memory;
             if (memory) after.push(async () => void (await memory.freezePages(candidate.companyId, candidate.id, now)));
             return checkFunction(tx, candidate.companyId, candidate.id, today, now, after);
           });
           for (const retain of after) await retain();
+          if (checked && candidate.teamId) teamsToSync.set(candidate.teamId, { companyId: candidate.companyId, teamId: candidate.teamId });
           if (made) opened += 1;
         } catch (err) {
           log.warn("the daily check of a function failed", { companyId: candidate.companyId, businessFunctionId: candidate.id, error: err instanceof Error ? err.message : String(err) });
         }
       }
+      for (const team of teamsToSync.values()) await deps.memory?.syncLabels(team.companyId, team.teamId);
       return opened;
     },
 
