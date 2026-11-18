@@ -127,7 +127,11 @@ export function moveMemoryService(config: InstanceConfig, from: MemoryRelease, t
  */
 export function withRestartCommand(paths: InstancePaths, command: string | undefined, deps: UpdateDeps): UpdateDeps {
   if (command === undefined) return deps;
-  const manager = new CommandService({ command, pidOf: () => readPid(paths), exec: deps.exec ?? realExec, clock: deps.clock });
+  const ports = () => {
+    const config = readConfig(paths);
+    return config ? [config.server.port, config.web.port] : [];
+  };
+  const manager = new CommandService({ command, pidOf: () => readPid(paths), exec: deps.exec ?? realExec, clock: deps.clock, ports });
   return { ...deps, manager, serviceInstalled: async (instanceId) => instanceId === paths.instanceId };
 }
 

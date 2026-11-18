@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { realExec, type Exec } from "./exec";
+import { isPortFree as isPortFreeOnHost } from "./ports";
 
 /** `command`: no service manager runs the instance, and a restart command starts it (`update --restart-command`). */
 export type ServicePlatform = "launchd" | "systemd" | "command";
@@ -264,6 +265,9 @@ export class CommandService {
       exec?: Exec | undefined;
       kill?: ((pid: number, signal: NodeJS.Signals) => void) | undefined;
       clock?: { now: () => number; sleep: (ms: number) => Promise<void> } | undefined;
+      /** The ports of the instance. `stop` returns only when each one is free, so the next start can listen. */
+      ports?: (() => number[]) | undefined;
+      isPortFree?: ((port: number) => Promise<boolean>) | undefined;
     },
   ) {
     this.exec = o.exec ?? realExec;
@@ -284,6 +288,14 @@ export class CommandService {
     while (this.o.pidOf() !== null) {
       if (this.clock.now() >= deadline) throw new Error(`Hindsight OS with pid ${pid} did not stop within ${STOP_TIMEOUT_MS / 1000} seconds.`);
       await this.clock.sleep(250);
+    }
+    // The supervisor can exit a moment before its children do. A child that still listens makes the next start fail.
+    const isPortFree = this.o.isPortFree ?? ((port: number) => isPortFreeOnHost(port));
+    for (const port of this.o.ports?.() ?? []) {
+      while (!(await isPortFree(port))) {
+        if (this.clock.now() >= deadline) throw new Error(`Hindsight OS stopped, but port ${port} is still taken ${STOP_TIMEOUT_MS / 1000} seconds after the stop.`);
+        await this.clock.sleep(250);
+      }
     }
   }
   async status(): Promise<ServiceStatus> {
