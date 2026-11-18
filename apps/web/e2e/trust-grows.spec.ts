@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { PACING_DEFAULTS, slugify, type WaitingQueue } from "@hindsight-os/shared";
+import { endEveryRun, liveRunOf } from "./live-run";
 
 // Part E4: a person removes stops as trust grows. The person approves the same kind of act with no change, as many times as the setting says.
 // Then the rule offers to ask less. The person takes the offer, and the next act of that kind does not ask.
@@ -19,7 +20,10 @@ const HIRE_TEXT = "Ask me before any agent hires.";
 /** The approvals with no change that earn the offer. The new organization and its function keep the default setting. */
 const CLEAN_BEFORE_THE_OFFER = PACING_DEFAULTS.cleanApprovalsBeforeOffer;
 
-/** The fake run sleeps, so a tool call finds a run that is still running. It stays under the watchdog's limit of 5 minutes. */
+/**
+ * The fake run sleeps, so a tool call finds a run that is still running. It stays under the watchdog's limit of 5 minutes.
+ * A slow runner can take longer than one run, so each call asks `liveRunOf` for a run with time left.
+ */
 const SLEEP_MS = 240_000;
 
 /** With `HOS_E2E_SHOTS` set to a folder, each screen of the flow is saved there at 1280 and 390 pixels wide. */
@@ -45,18 +49,6 @@ async function json<T>(promise: Promise<{ ok(): boolean; status(): number; json(
   const res = await promise;
   if (!res.ok()) throw new Error(`request failed with ${res.status()}: ${await res.text()}`);
   return (await res.json()) as T;
-}
-
-/** The agent's running run. A tool call needs the id of a run that is `running`. */
-async function liveRunId(request: APIRequestContext, companyId: string, agentId: string): Promise<string> {
-  const find = async () => {
-    const live = await json<{ items: { run: { id: string; status: string }; agent: { id: string } }[] }>(request.get(`${apiUrl}/api/v1/companies/${companyId}/runs/live`));
-    return live.items.find((r) => r.agent.id === agentId && r.run.status === "running")?.run.id ?? null;
-  };
-  await expect.poll(find, { timeout: 60_000 }).not.toBeNull();
-  const id = await find();
-  if (!id) throw new Error("the run went away between the poll and the read");
-  return id;
 }
 
 /** The agent calls the code runner with its own key and its run. */
@@ -99,7 +91,12 @@ test.describe.serial("trust grows: a person approves the same act until the rule
   let companyId = "";
   let writer: Hired;
   let lead: Hired;
-  let runId = "";
+  let wakes = 0;
+  // The task wakes the Writer. A later run gets a task of its own.
+  const asWriter = async (request: APIRequestContext) => ({
+    token: writer.apiKey.token,
+    runId: await liveRunOf({ request, apiUrl, companyId, agentId: writer.id, sleepMs: SLEEP_MS, wake: () => json(request.post(`${apiUrl}/api/v1/companies/${companyId}/tasks`, { data: { title: (wakes += 1) === 1 ? "Count the rows of the sheet" : `Count the rows of the sheet, part ${wakes}`, assignee: { kind: "agent", id: writer.id } } })) }),
+  });
 
   test.beforeAll(async ({ request }) => {
     companyId = (await json<{ id: string }>(request.post(`${apiUrl}/api/v1/companies`, { data: company }))).id;
@@ -128,30 +125,21 @@ test.describe.serial("trust grows: a person approves the same act until the rule
   });
 
   test.afterAll(async ({ request }) => {
-    if (runId) {
-      // A wake that waits, such as the answer to a request, starts a new run once this one ends. A paused agent
-      // starts none. A run that starts during the delete makes the delete answer 409.
-      for (const agent of [writer, lead]) if (agent) await request.post(`${apiUrl}/api/v1/companies/${companyId}/agents/${agent.id}/pause`);
-      expect.soft([200, 409, 404]).toContain((await request.post(`${apiUrl}/api/v1/companies/${companyId}/runs/${runId}/cancel`)).status());
-      // A cancel ends the run a moment later. The organization cannot be deleted while any run is live.
-      await expect.poll(async () => (await json<{ items: unknown[] }>(request.get(`${apiUrl}/api/v1/companies/${companyId}/runs/live`))).items.length, { timeout: 30_000 }).toBe(0);
-    }
+    // A wake that waits, such as the answer to a request, starts a new run once a run ends. So every live run ends here.
+    if (companyId) await endEveryRun(request, apiUrl, companyId, [writer, lead].filter(Boolean).map((agent) => agent.id));
     expect.soft([204, 404]).toContain((await request.delete(`${apiUrl}/api/v1/companies/${companyId}?deleteBank=true`)).status());
   });
 
   test("a held tool call: after the default count of clean approvals, the person allows the tool from Waiting on you, and the next call runs", async ({ page, request }) => {
-    await json(request.post(`${apiUrl}/api/v1/companies/${companyId}/tasks`, { data: { title: "Count the rows of the sheet", assignee: { kind: "agent", id: writer.id } } }));
-    runId = await liveRunId(request, companyId, writer.id);
-    const ctx = { token: writer.apiKey.token, runId };
 
     // The person approves one call fewer than the count, with no change.
     for (let i = 1; i < CLEAN_BEFORE_THE_OFFER; i += 1) {
-      expect((await runCode(request, ctx, `print("rows", ${i})`)).status).toBe("awaiting_approval");
+      expect((await runCode(request, await asWriter(request), `print("rows", ${i})`)).status).toBe("awaiting_approval");
       await approve(request, companyId, (await onlyRequest(request, companyId)).id);
     }
 
     // The last call of the count: the card counts nothing yet, and the person approves it once.
-    expect((await runCode(request, ctx, `print("rows", ${CLEAN_BEFORE_THE_OFFER})`)).status).toBe("awaiting_approval");
+    expect((await runCode(request, await asWriter(request), `print("rows", ${CLEAN_BEFORE_THE_OFFER})`)).status).toBe("awaiting_approval");
     await page.goto(`/c/${company.slug}/waiting`);
     await page.getByTestId("waiting-card").getByRole("link", { name: "Writer wants to run code in Sandbox" }).click();
     const card = page.getByRole("article").filter({ has: page.getByRole("button", { name: "Decline" }) });
@@ -179,7 +167,7 @@ test.describe.serial("trust grows: a person approves the same act until the rule
     await expect(offer.getByRole("button", { name: "Stop asking for this" })).toBeVisible();
 
     // The next call of the same tool runs, and no request waits.
-    expect((await runCode(request, ctx, `print("rows", ${CLEAN_BEFORE_THE_OFFER + 1})`)).status).toBe("ok");
+    expect((await runCode(request, await asWriter(request), `print("rows", ${CLEAN_BEFORE_THE_OFFER + 1})`)).status).toBe("ok");
     const queue = await json<WaitingQueue>(request.get(`${apiUrl}/api/v1/companies/${companyId}/waiting`));
     expect(queue.groups.flatMap((group) => group.questions)).toEqual([]);
 

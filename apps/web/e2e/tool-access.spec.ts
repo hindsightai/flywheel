@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { slugify } from "@hindsight-os/shared";
+import { endEveryRun, liveRunOf } from "./live-run";
 
 // Roadmap P5a as one flow, from the operator's chair and the agent's: store a credential, connect a tool and
 // refresh what it can reach, give one agent access and write the two rules, then let the agent read (it just
@@ -18,7 +19,8 @@ const company = { name, slug: slugify(name) };
  * A fake run that neither sleeps nor fails is over in milliseconds, and `POST …/tools/{name}/call` needs a run
  * that is still `running` (the principal resolver checks the status, not just the header). The sleep is the
  * harness's own config, exactly as `runtime.spec.ts` uses it, and it is long enough to cover the three calls and
- * the approval between them — and far short of the watchdog's five-minute suspicion threshold.
+ * the approval between them — and far short of the watchdog's five-minute suspicion threshold. A slow runner can
+ * take longer than one run, so each call asks `liveRunOf` for a run with time left.
  */
 const SLEEP_MS = 120_000;
 
@@ -32,25 +34,6 @@ async function json<T>(promise: Promise<{ ok(): boolean; status(): number; json(
   const res = await promise;
   if (!res.ok()) throw new Error(`request failed with ${res.status()}: ${await res.text()}`);
   return (await res.json()) as T;
-}
-
-/**
- * The CTO's live run. `POST …/tools/{name}/call` goes through `requireRun`, so it needs the run id header as
- * well as the key — and the run has to be a live one, which is why this polls `/runs/live` rather than creating
- * a run of its own (nothing outside the runtime may). The agent's standing key plus a live run's id is a valid
- * binding: the principal resolver accepts a run header on a standing key and checks the run is running.
- */
-async function liveRunId(request: APIRequestContext, companyId: string, agentId: string): Promise<string> {
-  // `/runs/live` carries queued runs too, and the principal resolver takes only a `running` one: a queued run's id
-  // in the header is 403 `run_not_active`, so the status is part of what this waits for.
-  const find = async () => {
-    const live = await json<{ items: { run: { id: string; status: string }; agent: { id: string } }[] }>(request.get(`${apiUrl}/api/v1/companies/${companyId}/runs/live`));
-    return live.items.find((r) => r.agent.id === agentId && r.run.status === "running")?.run.id ?? null;
-  };
-  await expect.poll(find, { timeout: 60_000 }).not.toBeNull();
-  const id = await find();
-  if (!id) throw new Error("the run went away between the poll and the read");
-  return id;
 }
 
 /** Call a tool as the agent would: its own key, the run it is bound to, and the arguments it chose. */
@@ -83,7 +66,13 @@ test.describe.serial("P5a flow: secrets, a connected tool, the rules, and what a
   let cto: Hired;
   let intern: Hired;
   let connectionId = "";
-  let runId = "";
+  let wakes = 0;
+  // A task wakes the CTO. `POST …/tools/{name}/call` needs the key and the id of a running run. A later run gets a
+  // task of its own.
+  const asCto = async (request: APIRequestContext) => ({
+    token: cto.apiKey.token,
+    runId: await liveRunOf({ request, apiUrl, companyId, agentId: cto.id, sleepMs: SLEEP_MS, wake: () => json(request.post(`${apiUrl}/api/v1/companies/${companyId}/tasks`, { data: { title: (wakes += 1) === 1 ? "Write the Q4 plan" : `Write the Q4 plan, part ${wakes}`, assignee: { kind: "agent", id: cto.id } } })) }),
+  });
 
   test.beforeAll(async ({ request }) => {
     companyId = (await json<{ id: string }>(request.post(`${apiUrl}/api/v1/companies`, { data: { name: company.name, slug: company.slug } }))).id;
@@ -101,14 +90,8 @@ test.describe.serial("P5a flow: secrets, a connected tool, the rules, and what a
 
   test.afterAll(async ({ request }) => {
     // The sleeping run would otherwise hold the company open; both cleanups are soft so neither masks a failure.
-    if (runId) {
-      // A wake that waits, such as the answer to a request, starts a new run once this one ends. A paused agent
-      // starts none. A run that starts during the delete makes the delete answer 409.
-      for (const agent of [cto, intern]) if (agent) await request.post(`${apiUrl}/api/v1/companies/${companyId}/agents/${agent.id}/pause`);
-      expect.soft([200, 409, 404]).toContain((await request.post(`${apiUrl}/api/v1/companies/${companyId}/runs/${runId}/cancel`)).status());
-      // A cancel ends the run a moment later. The organization cannot be deleted while any run is live.
-      await expect.poll(async () => (await json<{ items: unknown[] }>(request.get(`${apiUrl}/api/v1/companies/${companyId}/runs/live`))).items.length, { timeout: 30_000 }).toBe(0);
-    }
+    // A wake that waits, such as the answer to a request, starts a new run once a run ends. So every live run ends here.
+    if (companyId) await endEveryRun(request, apiUrl, companyId, [cto, intern].filter(Boolean).map((agent) => agent.id));
     expect.soft([204, 404]).toContain((await request.delete(`${apiUrl}/api/v1/companies/${companyId}?deleteBank=true`)).status());
   });
 
@@ -167,19 +150,18 @@ test.describe.serial("P5a flow: secrets, a connected tool, the rules, and what a
     });
 
     await test.step("a task starts the agent's run, which is what a tool call is audited against", async () => {
-      await json(request.post(`${apiUrl}/api/v1/companies/${companyId}/tasks`, { data: { title: "Write the Q4 plan", assignee: { kind: "agent", id: cto.id } } }));
-      runId = await liveRunId(request, companyId, cto.id);
+      await asCto(request);
     });
 
     await test.step("the agent reads, and it just works: no approval, one audit row", async () => {
-      const read = await runAgentTool(request, { token: cto.apiKey.token, runId }, "notion__search_pages", { q: "roadmap" });
+      const read = await runAgentTool(request, await asCto(request), "notion__search_pages", { q: "roadmap" });
       expect(read.status).toBe("ok");
       await page.goto(`/c/${company.slug}/connectors/${connectionId}`);
       await expect(page.getByText("Allowed")).toBeVisible();
     });
 
     await test.step("the agent writes, and it stops; the request on its own task shows the call itself", async () => {
-      const write = await runAgentTool(request, { token: cto.apiKey.token, runId }, "notion__create_page", { title: "Q4 plan" });
+      const write = await runAgentTool(request, await asCto(request), "notion__create_page", { title: "Q4 plan" });
       expect(write.status).toBe("awaiting_approval");
 
       // Task 3.16: the held call waits on a task of its own, "Approve <tool> for <team>", with an approve request.
@@ -203,7 +185,7 @@ test.describe.serial("P5a flow: secrets, a connected tool, the rules, and what a
     });
 
     await test.step("the same call again waits, and a yes that says do not ask again lets the next one through", async () => {
-      const again = await runAgentTool(request, { token: cto.apiKey.token, runId }, "notion__create_page", { title: "Q1 plan" });
+      const again = await runAgentTool(request, await asCto(request), "notion__create_page", { title: "Q1 plan" });
       expect(again.status).toBe("awaiting_approval");
       // The request card has no "do not ask again" choice. The API takes it, so the rule is made through the API.
       const waiting = await json<{ groups: { questions: { id: string; verb: string; taskTitle: string }[] }[] }>(request.get(`${apiUrl}/api/v1/companies/${companyId}/waiting`));
@@ -211,7 +193,7 @@ test.describe.serial("P5a flow: secrets, a connected tool, the rules, and what a
       expect(held).toBeDefined();
       await json(request.post(`${apiUrl}/api/v1/companies/${companyId}/interactions/${held!.id}/accept`, { data: { rememberForThisTool: true } }));
 
-      const third = await runAgentTool(request, { token: cto.apiKey.token, runId }, "notion__create_page", { title: "Q2 plan" });
+      const third = await runAgentTool(request, await asCto(request), "notion__create_page", { title: "Q2 plan" });
       expect(third.status).toBe("ok");
       await page.goto(`/c/${company.slug}/tools`);
       await expect(page.getByText("You said yes to this one before.").first()).toBeVisible();

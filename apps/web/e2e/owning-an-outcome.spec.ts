@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import { slugify } from "@hindsight-os/shared";
+import { endEveryRun, liveRunOf } from "./live-run";
 
 // Plan Task O1: a team that owns an outcome. The person sets the north star and the pacing in the team's settings.
 // The lead proposes a goal, and the person approves it from Waiting on you. The person removes the goal guardrail,
@@ -16,7 +17,11 @@ const GOAL_RULE = "Ask me before the lead sets or changes a goal.";
 const STATEMENT = "More people read the site each week.";
 const HYPOTHESIS = { title: "Longer pages keep readers", slug: "longer-pages" };
 
-/** The fake run sleeps, so a call to the agent API finds a run that is still running. It stays under the watchdog's limit of 5 minutes. */
+/**
+ * The fake run sleeps, so a call to the agent API finds a run that is still running. It stays under the watchdog's
+ * limit of 5 minutes. The tests together take longer than one run on a slow runner, so each agent call asks
+ * `liveRunOf` for a run with time left.
+ */
 const SLEEP_MS = 240_000;
 const DAY_MS = 86_400_000;
 const dayIn = (days: number) => new Date(Date.now() + days * DAY_MS).toISOString().slice(0, 10);
@@ -35,18 +40,6 @@ async function json<T>(promise: Promise<{ ok(): boolean; status(): number; json(
   return (await res.json()) as T;
 }
 
-/** The agent's running run. A call to the agent API needs the id of a run that is `running`. */
-async function liveRunId(request: APIRequestContext, companyId: string, agentId: string): Promise<string> {
-  const find = async () => {
-    const live = await json<{ items: { run: { id: string; status: string }; agent: { id: string } }[] }>(request.get(`${apiUrl}/api/v1/companies/${companyId}/runs/live`));
-    return live.items.find((r) => r.agent.id === agentId && r.run.status === "running")?.run.id ?? null;
-  };
-  await expect.poll(find, { timeout: 60_000 }).not.toBeNull();
-  const id = await find();
-  if (!id) throw new Error("the run went away between the poll and the read");
-  return id;
-}
-
 interface Goal {
   id: string;
   status: string;
@@ -59,16 +52,18 @@ test.describe.serial("a team owns an outcome: north star, goals, schedule, and w
   let functionId = "";
   let lead: Hired;
   let writer: Hired;
-  let runId = "";
+  let wakes = 0;
   let hypothesisId = "";
   const goals: Goal[] = [];
   const scheduled: { id: string; title: string; startsAt: string }[] = [];
   const settingsScreen = () => `/c/${company.slug}/teams/${team.slug}/settings/functions`;
   const teamScreen = () => `/c/${company.slug}/teams/${team.slug}`;
   const boardScreen = () => `/c/${company.slug}/teams/${team.slug}/board`;
-  const asLead = () => ({ Authorization: `Bearer ${lead.apiKey.token}`, "x-hos-run-id": runId });
-  const propose = (body: Record<string, unknown>) =>
-    request_.post(`${apiUrl}/api/v1/agents/me/goals`, { headers: asLead(), data: { businessFunctionId: functionId, hypothesisId, measureKey: "readers", startValue: 0, shape: "linear", approach: "Two long pages each week.", reason: "Long pages test the hypothesis.", ...body } });
+  // A task of no function keeps a run of the lead live. It is not work of the team, so the team page does not count it.
+  const wakeLead = () => json(request_.post(`${apiUrl}/api/v1/companies/${companyId}/tasks`, { data: { title: `Plan the next weeks ${(wakes += 1)}`, assignee: { kind: "agent", id: lead.id } } }));
+  const asLead = async () => ({ Authorization: `Bearer ${lead.apiKey.token}`, "x-hos-run-id": await liveRunOf({ request: request_, apiUrl, companyId, agentId: lead.id, sleepMs: SLEEP_MS, wake: wakeLead }) });
+  const propose = async (body: Record<string, unknown>) =>
+    request_.post(`${apiUrl}/api/v1/agents/me/goals`, { headers: await asLead(), data: { businessFunctionId: functionId, hypothesisId, measureKey: "readers", startValue: 0, shape: "linear", approach: "Two long pages each week.", reason: "Long pages test the hypothesis.", ...body } });
   // The request context of the first hook. Each test reuses it for the agent's calls.
   let request_: APIRequestContext;
 
@@ -85,21 +80,14 @@ test.describe.serial("a team owns an outcome: north star, goals, schedule, and w
     functionId = (await json<{ id: string }>(request.post(`${apiUrl}/api/v1/companies/${companyId}/business-functions`, { data: { teamId: made.id, name: fnName, slug: `outcome-work-${stamp}` } }))).id;
     await json(request.patch(`${apiUrl}/api/v1/companies/${companyId}/business-functions/${functionId}`, { data: { status: "running" } }));
     await json(request.post(`${apiUrl}/api/v1/companies/${companyId}/business-functions/${functionId}/measures`, { data: { key: "readers", name: "Readers", source: "agent", from: "An agent of the team" } }));
-    // A task of no function keeps a run of the lead live. It is not work of the team, so the team page does not count it.
-    await json(request.post(`${apiUrl}/api/v1/companies/${companyId}/tasks`, { data: { title: "Plan the next weeks", assignee: { kind: "agent", id: lead.id } } }));
-    runId = await liveRunId(request, companyId, lead.id);
+    // The first call wakes the lead and waits for its run.
+    await asLead();
   });
 
   test.afterAll(async () => {
     const request = request_;
-    if (runId) {
-      // A wake that waits, such as the answer to a request, starts a new run once this one ends. A paused agent
-      // starts none. A run that starts during the delete makes the delete answer 409.
-      for (const agent of [lead, writer]) if (agent) await request.post(`${apiUrl}/api/v1/companies/${companyId}/agents/${agent.id}/pause`);
-      expect.soft([200, 409, 404]).toContain((await request.post(`${apiUrl}/api/v1/companies/${companyId}/runs/${runId}/cancel`)).status());
-      // A cancel ends the run a moment later. The organization cannot be deleted while any run is live.
-      await expect.poll(async () => (await json<{ items: unknown[] }>(request.get(`${apiUrl}/api/v1/companies/${companyId}/runs/live`))).items.length, { timeout: 30_000 }).toBe(0);
-    }
+    // A wake that waits, such as the answer to a request, starts a new run once a run ends. So every live run ends here.
+    if (companyId) await endEveryRun(request, apiUrl, companyId, [lead, writer].filter(Boolean).map((agent) => agent.id));
     expect.soft([204, 404]).toContain((await request.delete(`${apiUrl}/api/v1/companies/${companyId}?deleteBank=true`)).status());
     await request.dispose();
   });
@@ -116,7 +104,7 @@ test.describe.serial("a team owns an outcome: north star, goals, schedule, and w
     await northStar.getByRole("button", { name: "Save" }).click();
     await expect(northStar.getByText(STATEMENT)).toBeVisible();
     await expect(northStar.getByText("Readers · Done at 500")).toBeVisible();
-    const north = await json<{ northStar: { statement: string; measureKey: string; doneValue: number } | null }>(request_.get(`${apiUrl}/api/v1/agents/me/north-star?businessFunctionId=${functionId}`, { headers: asLead() }));
+    const north = await json<{ northStar: { statement: string; measureKey: string; doneValue: number } | null }>(request_.get(`${apiUrl}/api/v1/agents/me/north-star?businessFunctionId=${functionId}`, { headers: await asLead() }));
     expect(north.northStar).toMatchObject({ statement: STATEMENT, measureKey: "readers", doneValue: 500 });
 
     // The pacing panel: the person changes one setting. Save sends it, and the value stays after a reload.
@@ -135,7 +123,7 @@ test.describe.serial("a team owns an outcome: north star, goals, schedule, and w
   test("the lead proposes a goal, and the person approves it from Waiting on you; the card names the rule", async ({ page }) => {
     const hypothesis = await json<{ id: string }>(
       request_.post(`${apiUrl}/api/v1/agents/me/hypotheses`, {
-        headers: asLead(),
+        headers: await asLead(),
         data: { businessFunctionId: functionId, slug: HYPOTHESIS.slug, title: HYPOTHESIS.title, statement: "Readers stay on pages that answer the whole question, so longer pages bring more readers.", measureKey: "readers", expected: { direction: "up", size: "ten percent", showsBy: dayIn(28) }, scope: "piece" },
       }),
     );
@@ -153,7 +141,7 @@ test.describe.serial("a team owns an outcome: north star, goals, schedule, and w
     await card.getByRole("button", { name: "Approve", exact: true }).click();
     expect((await accepted).ok()).toBe(true);
 
-    const list = await json<{ items: Goal[] }>(request_.get(`${apiUrl}/api/v1/agents/me/goals?businessFunctionId=${functionId}`, { headers: asLead() }));
+    const list = await json<{ items: Goal[] }>(request_.get(`${apiUrl}/api/v1/agents/me/goals?businessFunctionId=${functionId}`, { headers: await asLead() }));
     const approved = list.items.find((goal) => goal.id === first.id);
     expect(approved?.status).toBe("active");
     goals.push(approved!);
@@ -179,7 +167,7 @@ test.describe.serial("a team owns an outcome: north star, goals, schedule, and w
   test("the lead schedules two items: the board shows them in Scheduled, and the team page says when work starts", async ({ page }) => {
     const starts = [new Date(Date.now() + 2 * DAY_MS).toISOString(), new Date(Date.now() + 9 * DAY_MS).toISOString()];
     const res = await request_.post(`${apiUrl}/api/v1/agents/me/schedule`, {
-      headers: asLead(),
+      headers: await asLead(),
       data: { businessFunctionId: functionId, items: starts.map((startsAt, n) => ({ title: `Long page ${n + 1} ${stamp}`, description: "One long page on the topic.", assignee: { kind: "agent", id: writer.id }, startsAt, goalId: goals[0]!.id })) },
     });
     expect(res.status(), await res.text()).toBe(201);
@@ -199,7 +187,7 @@ test.describe.serial("a team owns an outcome: north star, goals, schedule, and w
 
   test("an item whose start comes moves to To do", async ({ page }) => {
     // The scheduled-starts phase runs every 30 seconds. The lead moves the first item a few seconds ahead, and the phase starts it.
-    const moved = await request_.patch(`${apiUrl}/api/v1/agents/me/schedule/${scheduled[0]!.id}`, { headers: asLead(), data: { startsAt: new Date(Date.now() + 3_000).toISOString() } });
+    const moved = await request_.patch(`${apiUrl}/api/v1/agents/me/schedule/${scheduled[0]!.id}`, { headers: await asLead(), data: { startsAt: new Date(Date.now() + 3_000).toISOString() } });
     expect(moved.status(), await moved.text()).toBe(200);
     await expect
       .poll(async () => (await json<{ status: string }>(request_.get(`${apiUrl}/api/v1/companies/${companyId}/tasks/${scheduled[0]!.id}`))).status, { timeout: 90_000, intervals: [2_000] })
@@ -215,11 +203,11 @@ test.describe.serial("a team owns an outcome: north star, goals, schedule, and w
     // A second hypothesis, dropped by the lead, is a decision from results.
     const second = await json<{ id: string }>(
       request_.post(`${apiUrl}/api/v1/agents/me/hypotheses`, {
-        headers: asLead(),
+        headers: await asLead(),
         data: { businessFunctionId: functionId, title: "Short pages bring readers", statement: "Readers want a quick answer, so short pages bring more readers to the site.", measureKey: "readers", expected: { direction: "up", size: "five percent", showsBy: dayIn(28) }, scope: "piece" },
       }),
     );
-    const dropped = await request_.patch(`${apiUrl}/api/v1/agents/me/hypotheses/${second.id}`, { headers: asLead(), data: { status: "dropped", decision: "Long pages come first.", reason: "The team tests one length at a time." } });
+    const dropped = await request_.patch(`${apiUrl}/api/v1/agents/me/hypotheses/${second.id}`, { headers: await asLead(), data: { status: "dropped", decision: "Long pages come first.", reason: "The team tests one length at a time." } });
     expect(dropped.status(), await dropped.text()).toBe(200);
 
     await page.goto(teamScreen());

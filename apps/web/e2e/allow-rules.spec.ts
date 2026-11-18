@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { slugify } from "@hindsight-os/shared";
+import { endEveryRun, liveRunOf } from "./live-run";
 
 // Task D5: a person lets a team use a tool without asking. The first flow writes the rule on the team's rules
 // screen. The second flow approves a held call from its card and stops the asking there. The connector is the
@@ -15,7 +16,10 @@ const company = { name, slug: slugify(name) };
 const team = { name: "Sandbox team", slug: `sandbox-${stamp}` };
 const HOLD_TEXT = "Ask me before you delete or overwrite anything outside Hindsight OS.";
 
-/** The fake run sleeps, so a tool call finds a run that is still running. It stays under the watchdog's limit of 5 minutes. */
+/**
+ * The fake run sleeps, so a tool call finds a run that is still running. It stays under the watchdog's limit of 5 minutes.
+ * A slow runner can take longer than one run, so each call asks `liveRunOf` for a run with time left.
+ */
 const SLEEP_MS = 240_000;
 
 /** With `HOS_E2E_SHOTS` set to a folder, each screen of the flow is saved there at 1280 and 390 pixels wide. */
@@ -43,18 +47,6 @@ async function json<T>(promise: Promise<{ ok(): boolean; status(): number; json(
   return (await res.json()) as T;
 }
 
-/** The agent's running run. A tool call needs the id of a run that is `running`. */
-async function liveRunId(request: APIRequestContext, companyId: string, agentId: string): Promise<string> {
-  const find = async () => {
-    const live = await json<{ items: { run: { id: string; status: string }; agent: { id: string } }[] }>(request.get(`${apiUrl}/api/v1/companies/${companyId}/runs/live`));
-    return live.items.find((r) => r.agent.id === agentId && r.run.status === "running")?.run.id ?? null;
-  };
-  await expect.poll(find, { timeout: 60_000 }).not.toBeNull();
-  const id = await find();
-  if (!id) throw new Error("the run went away between the poll and the read");
-  return id;
-}
-
 /** The agent calls the code runner with its own key and its run. */
 async function runCode(request: APIRequestContext, ctx: { token: string; runId: string }, code: string): Promise<{ status: string }> {
   const res = await request.post(`${apiUrl}/api/v1/agents/me/tools/sandbox__run_code/call`, {
@@ -77,8 +69,11 @@ test.describe.serial("allow rules: a person lets a team use a tool without askin
   let companyId = "";
   let functionId = "";
   let writer: Hired;
-  let runId = "";
+  let wakes = 0;
   let holdRuleId = "";
+  // The task wakes the Writer. A later run gets a task of its own.
+  const writerRun = (request: APIRequestContext) =>
+    liveRunOf({ request, apiUrl, companyId, agentId: writer.id, sleepMs: SLEEP_MS, wake: () => json(request.post(`${apiUrl}/api/v1/companies/${companyId}/tasks`, { data: { title: (wakes += 1) === 1 ? "Count the rows of the sheet" : `Count the rows of the sheet, part ${wakes}`, assignee: { kind: "agent", id: writer.id } } })) });
   const rulesScreen = () => `/c/${company.slug}/teams/${team.slug}/settings/rules`;
 
   test.beforeAll(async ({ request }) => {
@@ -106,14 +101,8 @@ test.describe.serial("allow rules: a person lets a team use a tool without askin
   });
 
   test.afterAll(async ({ request }) => {
-    if (runId) {
-      // A wake that waits, such as the answer to a request, starts a new run once this one ends. A paused agent
-      // starts none. A run that starts during the delete makes the delete answer 409.
-      for (const agent of [writer]) if (agent) await request.post(`${apiUrl}/api/v1/companies/${companyId}/agents/${agent.id}/pause`);
-      expect.soft([200, 409, 404]).toContain((await request.post(`${apiUrl}/api/v1/companies/${companyId}/runs/${runId}/cancel`)).status());
-      // A cancel ends the run a moment later. The organization cannot be deleted while any run is live.
-      await expect.poll(async () => (await json<{ items: unknown[] }>(request.get(`${apiUrl}/api/v1/companies/${companyId}/runs/live`))).items.length, { timeout: 30_000 }).toBe(0);
-    }
+    // A wake that waits, such as the answer to a request, starts a new run once a run ends. So every live run ends here.
+    if (companyId) await endEveryRun(request, apiUrl, companyId, [writer].filter(Boolean).map((agent) => agent.id));
     expect.soft([204, 404]).toContain((await request.delete(`${apiUrl}/api/v1/companies/${companyId}?deleteBank=true`)).status());
   });
 
@@ -147,9 +136,7 @@ test.describe.serial("allow rules: a person lets a team use a tool without askin
   });
 
   test("the person approves a held call and stops the asking for that tool, from the card", async ({ page, request }) => {
-    await json(request.post(`${apiUrl}/api/v1/companies/${companyId}/tasks`, { data: { title: "Count the rows of the sheet", assignee: { kind: "agent", id: writer.id } } }));
-    runId = await liveRunId(request, companyId, writer.id);
-    const held = await runCode(request, { token: writer.apiKey.token, runId }, 'print("rows", 12)');
+    const held = await runCode(request, { token: writer.apiKey.token, runId: await writerRun(request) }, 'print("rows", 12)');
     expect(held.status).toBe("awaiting_approval");
 
     await page.goto(`/c/${company.slug}/waiting`);
@@ -183,7 +170,7 @@ test.describe.serial("allow rules: a person lets a team use a tool without askin
     await shot(page, "rules-allow-from-card");
 
     // The next call of the same tool runs, and nothing waits on the person.
-    expect((await runCode(request, { token: writer.apiKey.token, runId }, 'print("rows", 13)')).status).toBe("ok");
+    expect((await runCode(request, { token: writer.apiKey.token, runId: await writerRun(request) }, 'print("rows", 13)')).status).toBe("ok");
     await page.goto(`/c/${company.slug}/waiting`);
     await expect(page.getByRole("heading", { name: "Nothing waits on you" })).toBeVisible();
 
