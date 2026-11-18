@@ -1611,3 +1611,66 @@ describe("what a setup answer did", () => {
     expect(await ctx.services.interactions.outcome(companyId, site.task.id)).toEqual({ interactionId: null, started: null, startsWhen: null, waiting: [] });
   });
 });
+
+/**
+ * Media parity, Task B2. On 2026-11-18 the YouTube Editor had no shell, so it could not render, and it asked the
+ * person how to render. The install grants code access to each role that declares it, and each hire of that role gets it.
+ */
+describe("code access a catalog role declares", () => {
+  const user = () => ({ kind: "user" as const, id: operatorId });
+  const installOnClaude = () => ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "Example channel", variables: { team_name: "Media Network" }, harness: { kind: "claude_local", model: null } }, user());
+  const configOf = async (name: string) => {
+    const [row] = await ctx.db.select().from(agents).where(and(eq(agents.companyId, companyId), eq(agents.name, name)));
+    return (row?.harness?.config ?? {}) as Record<string, unknown>;
+  };
+  const grantOf = async (made: SolutionInstantiated) => (await ctx.db.select({ roles: businessFunctions.codeAccessRoles }).from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId)))[0]?.roles;
+
+  it("install grants the declared roles", async () => {
+    const made = await installOnClaude();
+    expect(await grantOf(made)).toEqual(["editor"]);
+    // The Producer declares no code access, so the install gives it none.
+    expect((await configOf("Producer")).codeAccess).toBeUndefined();
+  });
+
+  it("gives each hire of a granted role code access, and no other hire", async () => {
+    await open(await installOnClaude());
+    expect(await configOf("Editor")).toMatchObject({ codeAccess: true });
+    for (const name of ["Producer", "Researcher", "Reviewer", "Publisher"]) expect((await configOf(name)).codeAccess).toBeUndefined();
+  });
+
+  it("gives the hire the harness of its role", async () => {
+    const youtube = findSolution("run-a-youtube-channel")!;
+    const entry = Solution.parse({
+      ...youtube,
+      roles: youtube.roles.map((role) => (role.key === "editor" ? { ...role, subAgents: { model: "sonnet" }, compactWindow: 400_000, limits: { maxTurns: 300, timeoutSec: 3600 }, env: [{ name: "RENDER_PRESET", value: "short" }, { name: "GEMINI_API_KEY", fromConnection: "gemini" }], mcp: [{ connection: "media-tools" }] } : role)),
+    });
+    await withEntry(entry, async () => {
+      await open(await installOnClaude());
+      expect(await configOf("Editor")).toMatchObject({
+        codeAccess: true,
+        subAgents: { model: "sonnet" },
+        compactWindow: 400_000,
+        limits: { maxTurns: 300, timeoutSec: 3600 },
+        toolsDenied: expect.arrayContaining(["NotebookEdit"]),
+        env: [{ name: "RENDER_PRESET", value: "short" }, { name: "GEMINI_API_KEY", fromConnection: "gemini" }],
+        mcp: [{ connection: "media-tools" }],
+      });
+    });
+  });
+
+  it("gives no code access to a hire of a role with no grant, though the lead has code access", async () => {
+    const made = await installOnClaude();
+    const [fn] = await ctx.db.select({ leadAgentId: businessFunctions.leadAgentId }).from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
+    const [lead] = await ctx.db.select().from(agents).where(eq(agents.id, fn!.leadAgentId!));
+    await ctx.db.update(agents).set({ harness: { kind: lead!.harness!.kind, config: { ...lead!.harness!.config, codeAccess: true } } }).where(eq(agents.id, lead!.id));
+    // A function made before the grant has none, so even the Editor gets no code access.
+    await ctx.db.update(businessFunctions).set({ codeAccessRoles: null }).where(eq(businessFunctions.id, made.businessFunctionId));
+    await open(made);
+    for (const name of ["Editor", "Researcher", "Reviewer", "Publisher"]) expect((await configOf(name)).codeAccess).toBeUndefined();
+  });
+
+  it("gives no code access on a harness that cannot change code", async () => {
+    await open(await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "Example channel", variables: { team_name: "Media Network" }, harness: { kind: "fake", model: null } }, user()));
+    expect((await configOf("Editor")).codeAccess).toBeUndefined();
+  });
+});

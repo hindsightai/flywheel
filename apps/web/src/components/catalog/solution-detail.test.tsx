@@ -145,6 +145,21 @@ describe("SolutionDetail", () => {
     expect(await screen.findByText("The first one lands the same day.")).toBeInTheDocument();
   });
 
+  /** Media parity, Task B2: the install grants code access by itself. The person reads one line and ticks nothing. */
+  it("says in one line which roles run programs on this machine, and keeps Build enabled", async () => {
+    const base = videoSolution();
+    render("publish-a-daily-video", { solutions: [videoSolution({ roles: base.roles.map((role) => (role.key === "editor" ? { ...role, codeAccess: true } : role)) })] });
+    expect(await screen.findByText("Editor runs programs on this machine to make the work.")).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Build this team" })).toBeEnabled();
+  });
+
+  it("says nothing about programs when no role runs them", async () => {
+    render();
+    await screen.findByText("1 thing to do and 1 tool to connect.");
+    expect(screen.queryByText(/programs on this machine/)).not.toBeInTheDocument();
+  });
+
   it("says nothing about the first output when the solution declares no time", async () => {
     render();
     await screen.findByText("1 thing to do and 1 tool to connect.");

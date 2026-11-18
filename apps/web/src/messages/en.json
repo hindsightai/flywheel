@@ -4520,6 +4520,7 @@
     "costLine": "{agents, plural, one {# agent} other {# agents}}, {money} per month.",
     "nothingSelected": "No strategies selected.",
     "firstOutput": "The first one lands {when}.",
+    "runsPrograms": "{roles} {count, plural, one {runs} other {run}} programs on this machine to make the work.",
     "setUpThisProcess": "Build this team",
     "settingUp": "Building the team",
     "keepOne": "Keep at least one",

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { ChevronRight, LayoutGrid } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { defaultTeamName, findKind, strategyIsOn, tallySolution, type Solution, type SolutionConnection, type SolutionDelivery, type SolutionStrategy, type SolutionTeamChoice } from "@hindsight-os/shared";
 import { Button, cn, Switch } from "@hindsight-os/ui";
 import { Link, useRouter } from "@/i18n/navigation";
@@ -34,6 +34,7 @@ const H2 = "text-xl font-semibold tracking-tight text-foreground";
  */
 export function SolutionDetail({ organizationSlug, solutionKey }: { organizationSlug: string; solutionKey: string }) {
   const t = useTranslations("catalog");
+  const locale = useLocale();
   const router = useRouter();
   const solution = useSolution(solutionKey);
   const organizations = useCompanies();
@@ -102,6 +103,8 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
   const later = tally.connections.filter((slot) => slot.level === "recommended").length;
   const mayBeSuggested = entry.startingWork.connections.some((slot) => slot.level === "suggested");
   const homes = entry.deliveries.length;
+  // Media parity, Task B2: the roles that run programs on this machine. The install grants each one code access.
+  const codeRoles = entry.roles.filter((role) => role.codeAccess === true).map((role) => role.name);
 
   // The last one on cannot be switched off: a function with no line of output has nothing to make.
   const toggleStrategy = (key: string) => {
@@ -252,6 +255,8 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
             {later > 0 ? <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t("setupLater", { count: later })}</p> : null}
             {homes > 0 ? <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{t("homesLine", { homes })}</p> : null}
             {entry.firstOutputWithin ? <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{t("firstOutput", { when: entry.firstOutputWithin })}</p> : null}
+            {/* The install grants these roles code access by itself. The person reads it here and ticks nothing. */}
+            {codeRoles.length > 0 ? <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{t("runsPrograms", { roles: new Intl.ListFormat(locale, { type: "conjunction" }).format(codeRoles), count: codeRoles.length })}</p> : null}
           </div>
           <div className="flex shrink-0 flex-col items-stretch gap-2 md:items-end">
             <Button className="h-11 px-6 text-sm" disabled={tally.agents === 0 || !organization || !teamNamed || !fieldsFilled || pick.isPending} onClick={start}>

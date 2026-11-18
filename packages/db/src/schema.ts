@@ -4586,6 +4586,11 @@ export const businessFunctions = hos.table(
     resultReaderAgentId: uuid("result_reader_agent_id").references((): AnyPgColumn => agents.id, { onDelete: "set null" }),
     /** The last day the daily job ran for the function. Null until it runs once. */
     outcomeDailyOn: date("outcome_daily_on", { mode: "string" }),
+    /**
+     * Media parity, Task B2: the keys of the catalog roles the install granted code access. Each hire of one of
+     * these roles gets Bash and the file tools. Null for a function made before the grant, and for one made by hand.
+     */
+    codeAccessRoles: text("code_access_roles").array(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

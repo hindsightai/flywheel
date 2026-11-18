@@ -46,6 +46,7 @@ import {
   SYSTEM_ACTOR,
   DEFAULT_AGENT_PERMISSIONS,
   withDelegation,
+  CODING_HARNESS_KINDS,
   ANY_WORK_CATEGORY,
   defaultTeamName,
 } from "@hindsight-os/shared";
@@ -479,6 +480,30 @@ export interface CatalogRoleSeam {
   applyWithin(tx: Executor, companyId: string, agentId: string, prepared: CatalogRoleHire): Promise<void>;
 }
 
+/** Media parity, Task B2: the keys of the roles of an entry that run programs on this machine. The install grants each one. */
+export function codeAccessRolesOf(solution: Pick<Solution, "roles">): string[] {
+  return solution.roles.filter((role) => role.codeAccess === true).map((role) => role.key);
+}
+
+/**
+ * Media parity, Task B2: what a catalog role adds to the harness config of its hire.
+ *
+ * Code access comes only from the grant the install stored, and only on a kind that can change code. The rest is
+ * the role's own: sub-agents, the compact window, the limits, the denied tools, the environment and the MCP servers.
+ * An env row names a connection for a secret, so the config never holds a secret value.
+ */
+export function roleHarnessOf(role: SolutionRole, kind: string, granted: boolean): Record<string, unknown> {
+  return {
+    ...(granted && (CODING_HARNESS_KINDS as readonly string[]).includes(kind) ? { codeAccess: true } : {}),
+    ...(role.subAgents ? { subAgents: role.subAgents } : {}),
+    ...(role.compactWindow ? { compactWindow: role.compactWindow } : {}),
+    ...(role.limits && Object.keys(role.limits).length > 0 ? { limits: role.limits } : {}),
+    ...(role.toolsDenied.length > 0 ? { toolsDenied: role.toolsDenied } : {}),
+    ...(role.env && role.env.length > 0 ? { env: role.env } : {}),
+    ...(role.mcp && role.mcp.length > 0 ? { mcp: role.mcp } : {}),
+  };
+}
+
 export function createSolutionService(deps: SolutionServiceDeps) {
   const { db, log } = deps;
 
@@ -652,7 +677,9 @@ export function createSolutionService(deps: SolutionServiceDeps) {
      */
     const harnessFor = (hire: Hire) => {
       const model = modelForHire({ picked: input.harness?.model, role: hire.model, known: known.ids, fallback: known.defaultModel });
-      return { kind: harness.kind, config: { ...harness.config, ...(model ? { model } : {}), effort: hire.role.effort, ...(hire.role.webAccess === undefined ? {} : { webAccess: hire.role.webAccess }) } };
+      // The install grants code access to each role that declares it. Nothing else gives a hire code access.
+      const { codeAccess: _codeAccess, ...config } = harness.config;
+      return { kind: harness.kind, config: { ...config, ...(model ? { model } : {}), effort: hire.role.effort, ...(hire.role.webAccess === undefined ? {} : { webAccess: hire.role.webAccess }), ...roleHarnessOf(hire.role, harness.kind, hire.role.codeAccess === true) } };
     };
 
     /*
@@ -768,6 +795,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       commitment: solution.promises ? { ...solution.promises, timezone: solution.promises.timezone ?? zone } : null,
     }, actor, { awaitsPlan: true, leadAgentId });
     // PRD 4.12 and 8: the entry's settings, where its kind of work differs from the defaults. The person can change each one.
+    // Media parity, Task B2: the grant. Each later hire of one of these roles gets code access from it.
+    await tx.update(functionRows).set({ codeAccessRoles: codeAccessRolesOf(solution) }).where(and(eq(functionRows.companyId, companyId), eq(functionRows.id, businessFunctionId)));
     if (solution.pacing) await tx.update(functionRows).set({ pacing: solution.pacing }).where(and(eq(functionRows.companyId, companyId), eq(functionRows.id, businessFunctionId)));
     // Every agent the install hires works for this function. A team may hold several functions.
     if (agentIds.length > 0) await tx.update(agentRows).set({ businessFunctionId }).where(and(eq(agentRows.companyId, companyId), inArray(agentRows.id, agentIds)));
@@ -983,7 +1012,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     const functionId = hirer ? await functionOfAgent(db, companyId, hirer) : null;
     if (!hirer || (!functionId && !hirer.teamId)) throw new ValidationError("Give roleKey only for a role your team's plan suggests. You are on no team.", { field: "roleKey" });
     const fns = await db
-      .select({ id: functionRows.id, name: functionRows.name, solutionKey: functionRows.solutionKey, pipelineId: functionRows.pipelineId, leadAgentId: functionRows.leadAgentId, teamLeadAgentId: teamRows.leadAgentId })
+      .select({ id: functionRows.id, name: functionRows.name, solutionKey: functionRows.solutionKey, codeAccessRoles: functionRows.codeAccessRoles, pipelineId: functionRows.pipelineId, leadAgentId: functionRows.leadAgentId, teamLeadAgentId: teamRows.leadAgentId })
       .from(functionRows)
       .leftJoin(teamRows, eq(teamRows.id, functionRows.teamId))
       .where(and(eq(functionRows.companyId, companyId), functionId ? eq(functionRows.id, functionId) : eq(functionRows.teamId, hirer.teamId!)));
@@ -1014,7 +1043,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       const picked = leadModel && leadModel !== leadDefault ? leadModel : null;
       const model = modelForHire({ picked, role: roleModel, known: known.ids, fallback: known.defaultModel });
       // The lead's web access goes with the hire when the lead has it. Otherwise the hire's role decides.
-      const { model: _leadModel, webAccess, ...rest } = base.config;
+      // The lead's code access never goes with the hire. Only the grant the install stored gives it.
+      const { model: _leadModel, webAccess, codeAccess: _leadCode, ...rest } = base.config;
       const config = webAccess === true ? { ...rest, webAccess } : rest;
       const member = solution.plan?.team.find((candidate) => candidate.role === roleKey);
       const title = fillVariables(role.title, values);
@@ -1029,7 +1059,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         name: fillVariables(role.name, values),
         title,
         charter: `# ${title}\n\n${suggestedCharter}\n\n## What you own\n${fillVariables(role.job, values)}`,
-        harness: { kind: base.kind, config: { ...config, ...(model ? { model } : {}), effort: role.effort, ...(role.webAccess === undefined ? {} : { webAccess: role.webAccess }) } },
+        harness: { kind: base.kind, config: { ...config, ...(model ? { model } : {}), effort: role.effort, ...(role.webAccess === undefined ? {} : { webAccess: role.webAccess }), ...roleHarnessOf(role, base.kind, fn.codeAccessRoles?.includes(roleKey) ?? false) } },
       };
     }
     throw new ValidationError(`No role called ${roleKey} in your team's plan. The plan suggests: ${[...new Set(suggested)].join(", ") || "no role"}.`, { field: "roleKey" });
