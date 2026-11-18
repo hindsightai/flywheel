@@ -18,6 +18,7 @@ import { findHypothesis } from "./hypotheses";
 import { leadOfFunction } from "../repos/function-of-task";
 import { findGoal } from "./goals";
 import { OUTCOME_TAG_KEYS, fnTag, goalEventTags, hypothesisEventTags, hypothesisTag, measureTag, paceEventTags, teamTestEventTags, type GoalResult, type HypothesisResult } from "./outcome-tags";
+import { createMemoryPages } from "./memory-pages";
 import { median, newestPerDeliverable } from "./progress";
 import { createTeamBanks, purposeOfPlan } from "./team-banks";
 
@@ -159,6 +160,8 @@ const cut = (text: string, max = BODY_IN_MEMORY) => (text.length > max ? `${text
 export function createMemoryService(deps: MemoryServiceDeps) {
   const { db, banks, log } = deps;
   const teamBanks = createTeamBanks({ db, banks, log });
+  /** PRD 4.15.3: the pages Hindsight writes from the facts. Each retain of an outcome event makes the pages it needs. */
+  const pages = createMemoryPages({ db, log, teamBanks });
 
   async function scopeFor(companyId: string, agentId: string) {
     const chart = (await listAgents(db, companyId)).map((a) => ({ id: a.id, slug: a.slug, reportsToAgentId: a.reportsToAgentId, status: toApiStatus(a.status) }));
@@ -992,6 +995,8 @@ export function createMemoryService(deps: MemoryServiceDeps) {
         const tags = [...new Set([...scope.readTags, ...goalEventTags(fn, goal, hypothesis, ended ? (goal.status as GoalResult) : undefined)])];
         const documentId = input.event === "changed" ? `goal:${goal.id}:changed:${Date.parse(goal.updatedAt)}` : `goal:${goal.id}:${goal.status}`;
         await retainEvent({ company, teamId: fn.teamId, documentId, kind: "goal", content, context: `goal ${goal.id} ${input.event === "changed" ? "changed" : goal.status}`, tags });
+        // PRD 4.15.3: an active goal has a page of its own.
+        if (goal.status === "active") await pages.goalPage(input.companyId, goal.id);
       } catch (err) {
         log.warn("retain goal skipped", { companyId: input.companyId, goalId: goal.id, error: errorOf(err) });
       }
@@ -1023,10 +1028,18 @@ export function createMemoryService(deps: MemoryServiceDeps) {
         ].join("\n");
         const tags = [...new Set([...scope.readTags, ...hypothesisEventTags(fn, hypothesis, decided ? (hypothesis.status as HypothesisResult) : undefined)])];
         await retainEvent({ company, teamId: fn.teamId, documentId: `hypothesis:${hypothesis.id}:${hypothesis.status}`, kind: "hypothesis", content, context: `hypothesis ${hypothesis.slug} ${hypothesis.status}`, tags });
+        // PRD 4.15.3: a proposed hypothesis gets its page, and the first one makes "What we tried".
+        if (!decided) await pages.hypothesisPages(input.companyId, hypothesis.id);
       } catch (err) {
         log.warn("retain hypothesis skipped", { companyId: input.companyId, hypothesisId: hypothesis.id, error: errorOf(err) });
       }
     },
+
+    /** PRD 4.15.3: the pages of the function whose hypothesis is decided or whose goal review ended stop their refresh. */
+    freezePages: (companyId: string, businessFunctionId: string, now: Date) => pages.freezeDue(companyId, businessFunctionId, now),
+
+    /** PRD 4.15.3: "Decisions and their effects", for the first settled decision. */
+    effectsPage: (companyId: string, businessFunctionId: string) => pages.effectsPage(companyId, businessFunctionId),
 
     /**
      * PRD 4.15.2: the label groups of the team, written again after a hypothesis, a measure or a test is added or
@@ -1090,6 +1103,7 @@ export function createMemoryService(deps: MemoryServiceDeps) {
         ].join("\n");
         const tags = [...new Set([...readTags, fnTag(fn.slug), measureTag(northStar.measureKey)])];
         await retainEvent({ company, teamId: fn.teamId, documentId: `north-star:${northStar.id}`, kind: "north-star", content, context: `north star of ${fn.slug} set`, tags });
+        await pages.northStarPage(input.companyId, fn.id);
       } catch (err) {
         log.warn("retain north star skipped", { companyId: input.companyId, northStarId: northStar.id, error: errorOf(err) });
       }
