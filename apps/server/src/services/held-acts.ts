@@ -17,6 +17,7 @@ import {
   type GoalCreate,
   type GoalDecide,
   type GoalSetResult,
+  GOAL_WARNING_WORDS,
   type GoalWarning,
   type HeldActResult,
   type HypothesisDecide,
@@ -242,7 +243,7 @@ const GOAL_SAME = "The goal has these values already. Nothing changed.";
 const goalEnded = (status: GoalEnd) => `The goal is ${status} now. No rule holds the end.`;
 const NOT_OPEN_GOAL = (status: string) => `The goal is ${status}. Only a proposed or an active goal changes.`;
 /** The sentence of the warning, in the request and for the agent (PRD 4.2). */
-export const ENDS_BEFORE_RESULTS = "This goal ends before the results of its work can be read.";
+export const ENDS_BEFORE_RESULTS = GOAL_WARNING_WORDS["ends-before-results"];
 
 /** A goal in words: the approach, the line from the start to the target, and the hypothesis it tests. */
 async function goalInWords(tx: Executor, companyId: string, goal: Pick<GoalRow, "id" | "measureKey" | "startValue" | "startOn" | "target" | "endOn" | "shape" | "approach" | "hypothesisId">): Promise<string> {

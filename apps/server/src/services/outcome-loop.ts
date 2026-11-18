@@ -101,7 +101,7 @@ export interface OutcomeLoopDeps {
 }
 
 /** The day of a function: the day in its commitment's timezone, else UTC. */
-async function zoneOf(db: Executor, businessFunctionId: string): Promise<string> {
+export async function zoneOf(db: Executor, businessFunctionId: string): Promise<string> {
   const [commitment] = await commitmentsOfFunctions(db, [businessFunctionId]);
   return commitment?.timezone ?? "UTC";
 }

@@ -29,6 +29,7 @@ import type { BlockerService } from "../services/blockers";
 import type { EnvironmentService, Placement } from "../services/environments";
 import { CloneOfOtherRepository, prepareClone } from "../services/code-workspaces";
 import { RUN_RESOLVED_CODES, type GovernanceBlockers } from "../services/governance-blockers";
+import { outcomeOfRun } from "../services/outcome-of-run";
 import { isPlanTask } from "../services/setup";
 import { prepareFailure, type PullRequestService } from "../services/pull-requests";
 import type { SecretsService } from "../services/secrets";
@@ -457,6 +458,13 @@ export function createExecutor(deps: ExecutorDeps) {
             return [];
           })
         : [];
+    // PRD 4.7: the north star and the goals of the same function the run reads its models for.
+    const outcome = learnedFunctionId
+      ? await outcomeOfRun(db, run.companyId, learnedFunctionId, agent.id, task?.goalId ?? null, new Date()).catch((err) => {
+          log.warn("the north star was not read; prompt built without it", { runId: run.id, error: err instanceof Error ? err.message : String(err) });
+          return null;
+        })
+      : null;
     const built = buildRunPrompt({
       agent: { id: agent.id, name: agent.name, slug: agent.slug, title: agent.title, charter: agent.charter, solutionRoleKey: agent.solutionRoleKey },
       company: { name: company.name },
@@ -486,6 +494,7 @@ export function createExecutor(deps: ExecutorDeps) {
       connections,
       rules,
       plan,
+      outcome,
       organizationMission: await missionOfOrganization(run.companyId, run.agentId),
       learned,
       memory,

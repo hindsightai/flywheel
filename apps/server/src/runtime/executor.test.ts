@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import { agentApiKeys, agents, businessFunctions, documents, newId, pipelineStages, taskActivity, tasks, teams } from "@hindsight-os/db";
-import { TaskCreate, isNeedsYou } from "@hindsight-os/shared";
+import { agentApiKeys, agents, businessFunctions, documents, goals, hypotheses, newId, northStars, pipelineStages, taskActivity, tasks, teams } from "@hindsight-os/db";
+import { MeasureDefine, TaskCreate, isNeedsYou } from "@hindsight-os/shared";
 import { aGrantedCatalog, aWorkProduct, asAgent, boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTask, createTeam, finishRun, hireAgent, startRun, wakesFor } from "../test/fixtures";
 import { openThePlan } from "../test/open-the-plan";
 import { answerSetupRequest, setupRequestsOf } from "../test/setup-requests";
@@ -809,5 +809,73 @@ describe("what the team learned in the run prompt", () => {
       expect(call!.prompt).not.toContain("## What the team learned");
       expect((await latestRun(card.id)).status).toBe("completed");
     });
+  });
+});
+
+/** PRD 4.7 and AC 18: the run of the lead sees the north star and the goals. Another agent sees one line. */
+describe("the north star and the goals in the run prompt", () => {
+  const heading = "## The north star and the goals";
+  let functionId: string;
+  let leadId: string;
+  let goalId: string;
+  const inDays = (days: number) => new Date(Date.now() + days * 86_400_000);
+  beforeEach(async () => {
+    leadId = (await hireAgent(ctx, companyId, { name: "Editor", title: "E", harness: { kind: "fake", config: {} } })).id;
+    const teamId = (await createTeam(ctx, companyId, { name: "Site", slug: "site-team", agentIds: [leadId, agentId] })).id;
+    functionId = (await createBusinessFunctionWithNoGuardrails(ctx, companyId, { teamId, name: "Site", slug: "site" })).id;
+    await ctx.db.update(businessFunctions).set({ leadAgentId: leadId, status: "running" }).where(eq(businessFunctions.id, functionId));
+    await ctx.services.facts.define(companyId, functionId, MeasureDefine.parse({ key: "readers", name: "Readers", source: "agent", from: "An agent of the team" }));
+    await ctx.services.northStars.set(companyId, functionId, { statement: "More people read the site each day.", measureKey: "readers", doneValue: 1000 });
+    const hypothesisId = newId();
+    await ctx.db.insert(hypotheses).values({ id: hypothesisId, companyId, teamId, businessFunctionId: functionId, slug: "long-pages", title: "Long pages keep readers", statement: "Long pages keep readers.", measureKey: "readers", expected: {}, scope: "piece", status: "testing" });
+    goalId = newId();
+    await ctx.db.insert(goals).values({ id: goalId, companyId, businessFunctionId: functionId, hypothesisId, measureKey: "readers", startValue: 100, target: 200, startOn: inDays(-7).toISOString().slice(0, 10), endOn: inDays(60).toISOString().slice(0, 10), approach: "Two long pages each week.", status: "active" });
+    await ctx.db.transaction((tx) =>
+      ctx.services.tasks.createWithin(tx, companyId, { title: "Write a long page", description: "", status: "scheduled", priority: 0, assignee: { kind: "agent", id: agentId }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: functionId }, null, { silentAssign: true, startsAt: inDays(3), goalId }),
+    );
+  });
+  const promptOf = async (agent: string, taskId: string | null) => {
+    await run();
+    const call = ctx.fakeAdapter.calls.filter((c) => c.env.HOS_AGENT_ID === agent && (taskId ? c.env.HOS_TASK_ID === taskId : !c.env.HOS_TASK_ID)).at(-1);
+    expect(call, "a run of the agent").toBeDefined();
+    return call!.prompt;
+  };
+
+  it("a run of the lead has the section with the north star, the goals, the schedule and the hypotheses", async () => {
+    const t = await createTask(ctx, companyId, { title: "Read the numbers", businessFunctionId: functionId, assignee: { kind: "agent", id: leadId }, status: "todo" });
+    const prompt = await promptOf(leadId, t.id);
+    expect(prompt).toContain(heading);
+    const section = prompt.slice(prompt.indexOf(heading), prompt.indexOf("## Why you were woken"));
+    expect(section).toContain('North star: "More people read the site each day."');
+    expect(section).toContain("- Measure: readers (Readers: count, read from An agent of the team)");
+    expect(section).toContain("Done value: 1000");
+    expect(section).toContain(`Goal ${goalId}: readers from 100 to 200`);
+    expect(section).toContain("Status: no-data");
+    expect(section).toContain('Hypothesis: "Long pages keep readers"');
+    expect(section).toContain(`"Write a long page" (Writer), for goal ${goalId}`);
+    expect(section).toContain('"Long pages keep readers" (testing)');
+  });
+
+  it("a run of another agent has one line, and the goal its task serves", async () => {
+    const t = await createTask(ctx, companyId, { title: "Write a page", businessFunctionId: functionId, assignee: { kind: "agent", id: agentId }, status: "todo" });
+    await ctx.db.update(tasks).set({ goalId }).where(eq(tasks.id, t.id));
+    const prompt = await promptOf(agentId, t.id);
+    const section = prompt.slice(prompt.indexOf(heading), prompt.indexOf("## Why you were woken"));
+    expect(section).toContain("North star: More people read the site each day. (readers: no settled reading yet, done at 1000).");
+    expect(section).toContain(`Your task serves goal ${goalId}: readers from 100 to 200`);
+    expect(section).not.toContain("Write a long page");
+  });
+
+  it("a function with no north star has no section", async () => {
+    await ctx.db.update(northStars).set({ status: "ended" }).where(eq(northStars.businessFunctionId, functionId));
+    const t = await createTask(ctx, companyId, { title: "Read the numbers", businessFunctionId: functionId, assignee: { kind: "agent", id: leadId }, status: "todo" });
+    expect(await promptOf(leadId, t.id)).not.toContain(heading);
+  });
+
+  it("a check-in of the lead, with no task, has the section", async () => {
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/agents/${leadId}/wakeup`, {})).status).toBeLessThan(300);
+    const prompt = await promptOf(leadId, null);
+    expect(prompt).toContain(heading);
+    expect(prompt).toContain(`Goal ${goalId}`);
   });
 });

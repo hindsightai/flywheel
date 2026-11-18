@@ -3,7 +3,7 @@ import { newId, northStars, type Database, type Executor } from "@hindsight-os/d
 import { pacingOf, type NorthStar, type NorthStarRead, type NorthStarSet, type NorthStarValues } from "@hindsight-os/shared";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
-import { findFunction, findFunctionForUpdate, type FunctionLock } from "../repos/business-functions";
+import { findFunction, findFunctionForUpdate, type BusinessFunctionRow, type FunctionLock } from "../repos/business-functions";
 import { findCompanyById } from "../repos/companies";
 import { measuresByKeys } from "../repos/facts";
 import { dayIn } from "./business-functions";
@@ -96,6 +96,16 @@ export function northStarValuesOf(series: ReadonlyArray<{ day: string; value: nu
   return { day: today, current, trend, projectedDoneOn };
 }
 
+/** The values of one north star at `now`, from settled readings over the function's `trendDays` (PRD 4.1). */
+export async function northStarValuesWithin(db: Executor, companyId: string, fn: Pick<BusinessFunctionRow, "id" | "pacing">, northStar: Pick<NorthStar, "measureKey" | "doneValue">, now: Date): Promise<NorthStarValues> {
+  const { trendDays } = pacingOf(fn.pacing, (await findCompanyById(db, companyId))?.pacing);
+  const loaded = await measureValues(db, companyId, fn.id, northStar.measureKey, now);
+  if (!loaded) return northStarValuesOf([], null, northStar.doneValue, dayIn("UTC", now));
+  const series = seriesOf(loaded.readings, loaded.combine, new Date(now.getTime() - trendDays * DAY_MS), now, now, loaded.timezone);
+  const current = valueOn(loaded.readings, loaded.combine, now, (reading, settleDays) => isSettled(reading, settleDays, now));
+  return northStarValuesOf(series, current, northStar.doneValue, dayIn(loaded.timezone, now));
+}
+
 export interface NorthStarServiceDeps {
   db: Database;
   log: Logger;
@@ -115,13 +125,7 @@ export function createNorthStarService(deps: NorthStarServiceDeps) {
   /** The values of one north star today, from settled readings over the function's `trendDays`. */
   async function valuesOf(companyId: string, businessFunctionId: string, northStar: Pick<NorthStar, "measureKey" | "doneValue">, now: Date = clock()): Promise<NorthStarValues> {
     const fn = await requireFunction(companyId, businessFunctionId);
-    const organization = await findCompanyById(db, companyId);
-    const { trendDays } = pacingOf(fn.pacing, organization?.pacing);
-    const loaded = await measureValues(db, companyId, businessFunctionId, northStar.measureKey, now);
-    if (!loaded) return northStarValuesOf([], null, northStar.doneValue, dayIn("UTC", now));
-    const series = seriesOf(loaded.readings, loaded.combine, new Date(now.getTime() - trendDays * DAY_MS), now, now, loaded.timezone);
-    const current = valueOn(loaded.readings, loaded.combine, now, (reading, settleDays) => isSettled(reading, settleDays, now));
-    return northStarValuesOf(series, current, northStar.doneValue, dayIn(loaded.timezone, now));
+    return northStarValuesWithin(db, companyId, fn, northStar, now);
   }
 
   return {

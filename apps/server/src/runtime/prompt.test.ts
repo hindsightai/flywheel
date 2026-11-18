@@ -1043,3 +1043,92 @@ describe("suggest_connection on HTTP", () => {
     expect(prompt).toContain("It never blocks your work. Do not wait for it.");
   });
 });
+
+/** PRD 4.7 and AC 18: the north star and the goals. The lead sees every value. Another agent sees one line. */
+describe("the north star and the goals in the prompt", () => {
+  const plan = { body: "# Plan\n\n## The team\n\nTwo agents.", pipelineId: "01a1-pipe", businessFunctionId: "01a1-fn", functionName: "Site", byLead: true, accepted: true, onPlanTask: false };
+  const goal = {
+    id: "goal-1",
+    measureKey: "readers",
+    startValue: 100,
+    target: 200,
+    endOn: "2026-12-31",
+    approach: "Two long pages each week.",
+    hypothesis: "Long pages keep readers",
+    pace: { goalId: "goal-1", day: "2026-11-17", current: 120, expectedNow: 130, neededRate: { kind: "linear" as const, rate: 1.82 }, actualRate: { kind: "linear" as const, rate: 0.5 }, projected: 142, status: "behind" as const },
+    warnings: ["ends-before-results" as const],
+  };
+  const outcome = {
+    byLead: true,
+    northStar: { statement: "More people read the site each day.", measureKey: "readers", measureName: "Readers", measureDefinition: "count, read from An agent of the team", current: 120, trend: 0.5, doneValue: 1000, projectedDoneOn: "2031-09-01" },
+    goals: [goal],
+    planAheadDays: 14,
+    schedule: [
+      { day: "2026-11-19", title: "Write a long page", assignee: "Writer", goalId: "goal-1" },
+      { day: "2026-11-26", title: "Write a second long page", assignee: "Writer", goalId: null },
+    ],
+    resultChecks: [{ day: "2026-11-20", title: "Read the result of Page one", assignee: "Editor" }],
+    hypotheses: [{ title: "Long pages keep readers", status: "testing" as const }],
+  };
+  const heading = "## The north star and the goals";
+
+  it("a run of the lead has the section after the Plan, with every value of PRD 4.7", () => {
+    const { prompt } = buildRunPrompt({ ...base, plan, outcome });
+    expect(prompt.indexOf("## Plan\n")).toBeLessThan(prompt.indexOf(heading));
+    expect(prompt.indexOf(heading)).toBeLessThan(prompt.indexOf("## Why you were woken"));
+    const section = sectionNamed(prompt, heading);
+    for (const needle of [
+      '"More people read the site each day."',
+      "readers (Readers: count, read from An agent of the team)",
+      "Current: 120",
+      "Trend: 0.5 a day",
+      "Done value: 1000",
+      "projected done on 2031-09-01",
+      "Goal goal-1",
+      "readers from 100 to 200 by 2026-12-31",
+      "Current: 120",
+      "Needed rate: 1.82 a day",
+      "Actual rate: 0.5 a day",
+      "Projected: 142",
+      "Status: behind",
+      '"Two long pages each week."',
+      'Hypothesis: "Long pages keep readers"',
+      "Warning: This goal ends before the results of its work can be read.",
+      "the next 14 days",
+      '2026-11-19: "Write a long page" (Writer), for goal goal-1',
+      '2026-11-26: "Write a second long page" (Writer)',
+      '2026-11-20: "Read the result of Page one" (Editor)',
+      '"Long pages keep readers" (testing)',
+    ]) expect(section, needle).toContain(needle);
+  });
+
+  it("says so when there is no done value, no goal, no schedule and no hypothesis", () => {
+    const bare = { ...outcome, northStar: { ...outcome.northStar, doneValue: null, projectedDoneOn: null, current: null, trend: null }, goals: [], schedule: [], resultChecks: [], hypotheses: [] };
+    const section = sectionNamed(buildRunPrompt({ ...base, plan, outcome: bare }).prompt, heading);
+    expect(section).toContain("No done value is set.");
+    expect(section).toContain("Current: no settled reading yet");
+    expect(section).toContain("No active goal.");
+    expect(section).toContain("No work is on the schedule");
+    expect(section).toContain("No open hypothesis.");
+  });
+
+  it("a run of another agent has one line, and the goal its task serves", () => {
+    const { prompt } = buildRunPrompt({ ...base, outcome: { ...outcome, byLead: false } });
+    const section = sectionNamed(prompt, heading);
+    expect(section).toContain("North star: More people read the site each day. (readers: 120, done at 1000).");
+    expect(section).toContain("Your task serves goal goal-1: readers from 100 to 200 by 2026-12-31.");
+    expect(section).not.toContain("Trend:");
+    expect(section).not.toContain("Write a long page");
+    const none = sectionNamed(buildRunPrompt({ ...base, outcome: { ...outcome, byLead: false, goals: [] } }).prompt, heading);
+    expect(none).not.toContain("Your task serves");
+  });
+
+  it("a function with no north star has no section", () => {
+    expect(buildRunPrompt({ ...base, plan, outcome: null }).prompt).not.toContain(heading);
+  });
+
+  it("shows on a run with no task", () => {
+    const { prompt } = buildRunPrompt({ ...base, task: null, wakeReason: "timer", plan, outcome });
+    expect(sectionNamed(prompt, heading)).toContain("Goal goal-1");
+  });
+});

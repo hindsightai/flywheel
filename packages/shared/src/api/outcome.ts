@@ -196,6 +196,8 @@ export type GoalHoldPlan = z.infer<typeof GoalHoldPlan>;
 export const GOAL_WARNINGS = ["ends-before-results"] as const;
 export const GoalWarning = z.enum(GOAL_WARNINGS);
 export type GoalWarning = z.infer<typeof GoalWarning>;
+/** Each warning in words, as the request and the lead's prompt show it. */
+export const GOAL_WARNING_WORDS: Record<GoalWarning, string> = { "ends-before-results": "This goal ends before the results of its work can be read." };
 
 /**
  * What `set_goal` and `decide_goal` answer. `goal` is the goal as it is now. While a rule holds the act, a new goal is

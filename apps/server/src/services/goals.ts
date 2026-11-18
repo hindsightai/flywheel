@@ -218,7 +218,7 @@ export async function endGoalWithin(tx: Executor, companyId: string, goalId: str
 }
 
 /** The pace of an active goal today, from the settled readings of the last `trendDays`, or since `startOn` when that is shorter. */
-async function paceToday(db: Executor, companyId: string, fn: BusinessFunctionRow, row: GoalRow, now: Date): Promise<GoalPace> {
+export async function paceToday(db: Executor, companyId: string, fn: Pick<BusinessFunctionRow, "id" | "pacing">, row: GoalRow, now: Date): Promise<GoalPace> {
   const settings = pacingOf(fn.pacing, (await findCompanyById(db, companyId))?.pacing);
   const loaded = await measureValues(db, companyId, fn.id, row.measureKey, now);
   const today = dayIn(loaded?.timezone ?? "UTC", now);

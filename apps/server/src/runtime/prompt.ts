@@ -1,4 +1,4 @@
-import { CHARTER_DOCUMENT, CHARTER_MAX_CHARS, HOW_YOU_WORK, MISSION_MAX_CHARS, ORGANIZATION_MISSION_DOCUMENT, PLAN_HEADINGS, PLAN_MAX_CHARS, emptyPlanSections, WRITING_STYLE_INSTRUCTION, findKind, type AgentAbilities, type InteractionKind, type MeasureUnit, type ReachedConnection, type RuleEffect, type RuleTool, type TaskStatus, type WakeReason } from "@hindsight-os/shared";
+import { CHARTER_DOCUMENT, CHARTER_MAX_CHARS, HOW_YOU_WORK, MISSION_MAX_CHARS, ORGANIZATION_MISSION_DOCUMENT, PLAN_HEADINGS, PLAN_MAX_CHARS, emptyPlanSections, WRITING_STYLE_INSTRUCTION, findKind, GOAL_WARNING_WORDS, type AgentAbilities, type GoalPace, type GoalWarning, type HypothesisStatus, type PaceRate, type InteractionKind, type MeasureUnit, type ReachedConnection, type RuleEffect, type RuleTool, type TaskStatus, type WakeReason } from "@hindsight-os/shared";
 
 /** What done on the task does to its work product. The repo works it out from the type's stages and the open tasks. */
 export type TaskDone =
@@ -128,6 +128,8 @@ export interface PromptInput {
    * writes it, so `byLead` says whether this agent is the lead. `accepted` says whether the plan is accepted.
    */
   plan?: PlanOfRun | null | undefined;
+  /** PRD 4.7: the north star and the goals of the run's function. Null when the function has no north star. */
+  outcome?: OutcomeOfRun | null | undefined;
   /**
    * The organization's mission: what every team works toward.
    *
@@ -422,6 +424,48 @@ function oneLineRule(text: string): string {
 }
 
 /** The plan as a run reads it. */
+/** PRD 4.7: one goal as the prompt shows it. `pace` is null for a goal that is not active. */
+export interface OutcomeGoal {
+  id: string;
+  measureKey: string;
+  startValue: number;
+  target: number;
+  endOn: string;
+  approach: string;
+  /** The title of the hypothesis the goal tests. */
+  hypothesis: string | null;
+  pace: GoalPace | null;
+  warnings: readonly GoalWarning[];
+}
+
+/**
+ * PRD 4.7: the north star and the goals of the run's function. Null when the function has no active north star.
+ *
+ * `byLead` says whether the agent leads the function. The lead gets every value. Another agent gets the north star in
+ * one line, and `goals` holds only the goal its task serves.
+ */
+export interface OutcomeOfRun {
+  byLead: boolean;
+  northStar: {
+    statement: string;
+    measureKey: string;
+    measureName: string | null;
+    /** What counts: the unit and where the number is read. */
+    measureDefinition: string | null;
+    current: number | null;
+    trend: number | null;
+    doneValue: number | null;
+    projectedDoneOn: string | null;
+  };
+  goals: readonly OutcomeGoal[];
+  planAheadDays: number;
+  /** The scheduled work of the next `planAheadDays`, by day. Result checks are in `resultChecks`. */
+  schedule: ReadonlyArray<{ day: string; title: string; assignee: string | null; goalId: string | null }>;
+  /** The result checks due: open now, or scheduled in the next `planAheadDays`. `day` is null for one that is open now. */
+  resultChecks: ReadonlyArray<{ day: string | null; title: string; assignee: string | null }>;
+  hypotheses: ReadonlyArray<{ title: string; status: HypothesisStatus }>;
+}
+
 export interface PlanOfRun {
   body: string;
   pipelineId: string;
@@ -607,6 +651,52 @@ function learnedSection(learned: NonNullable<PromptInput["learned"]>): string[] 
   return lines;
 }
 
+/** A number as the prompt shows it: at most two decimals. */
+const shown = (value: number): string => String(Number(value.toFixed(2)));
+const rateWords = (rate: PaceRate | null): string => (rate === null ? "not known" : rate.kind === "compound" ? `${shown(rate.rate * 100)}% growth a day` : `${shown(rate.rate)} a day`);
+const goalLine = (goal: OutcomeGoal): string => `Goal ${goal.id}: ${goal.measureKey} from ${shown(goal.startValue)} to ${shown(goal.target)} by ${goal.endOn}.`;
+
+/** PRD 4.7: "## The north star and the goals". The lead gets every value. Another agent gets one line. */
+function outcomeSection(o: OutcomeOfRun): string[] {
+  const ns = o.northStar;
+  const lines = ["", "## The north star and the goals"];
+  if (!o.byLead) {
+    const current = ns.current === null ? "no settled reading yet" : shown(ns.current);
+    const done = ns.doneValue === null ? "" : `, done at ${shown(ns.doneValue)}`;
+    lines.push(`North star: ${ns.statement.replace(/\s+/g, " ").trim()} (${ns.measureKey}: ${current}${done}).`);
+    const goal = o.goals[0];
+    if (goal) lines.push(`Your task serves goal ${goal.id}: ${goal.measureKey} from ${shown(goal.startValue)} to ${shown(goal.target)} by ${goal.endOn}. Approach: ${JSON.stringify(goal.approach)}`);
+    return lines;
+  }
+  lines.push("The person gave the team this outcome. The values come from settled readings.", "");
+  lines.push(`North star: ${JSON.stringify(ns.statement)}`);
+  const definition = ns.measureName ? ` (${ns.measureName}${ns.measureDefinition ? `: ${ns.measureDefinition}` : ""})` : "";
+  lines.push(`- Measure: ${ns.measureKey}${definition}`);
+  lines.push(`- Current: ${ns.current === null ? "no settled reading yet" : shown(ns.current)}. Trend: ${ns.trend === null ? "not known" : `${shown(ns.trend)} a day`}.`);
+  if (ns.doneValue === null) lines.push("- No done value is set.");
+  else lines.push(`- Done value: ${shown(ns.doneValue)}, ${ns.projectedDoneOn ? `projected done on ${ns.projectedDoneOn}` : "with no projected day: the trend does not move toward it"}.`);
+  lines.push("", "### Active goals");
+  if (o.goals.length === 0) lines.push("No active goal.");
+  for (const goal of o.goals) {
+    lines.push(`- ${goalLine(goal)}`);
+    const p = goal.pace;
+    if (p) lines.push(`  Current: ${p.current === null ? "no settled reading yet" : shown(p.current)}. Expected now: ${shown(p.expectedNow)}. Needed rate: ${rateWords(p.neededRate)}. Actual rate: ${rateWords(p.actualRate)}. Projected: ${p.projected === null ? "not known" : shown(p.projected)}. Status: ${p.status}.`);
+    lines.push(`  Approach: ${JSON.stringify(goal.approach)}`);
+    if (goal.hypothesis) lines.push(`  Hypothesis: ${JSON.stringify(goal.hypothesis)}`);
+    for (const warning of goal.warnings) lines.push(`  Warning: ${GOAL_WARNING_WORDS[warning]}`);
+  }
+  lines.push("", `### The schedule for the next ${o.planAheadDays} days`);
+  if (o.schedule.length === 0) lines.push("No work is on the schedule in these days.");
+  for (const item of o.schedule) lines.push(`- ${item.day}: ${JSON.stringify(item.title)}${item.assignee ? ` (${item.assignee})` : ""}${item.goalId ? `, for goal ${item.goalId}` : ""}`);
+  lines.push("", "### Result checks due");
+  if (o.resultChecks.length === 0) lines.push("No result check is due.");
+  for (const check of o.resultChecks) lines.push(`- ${check.day ?? "Now"}: ${JSON.stringify(check.title)}${check.assignee ? ` (${check.assignee})` : ""}`);
+  lines.push("", "### Open hypotheses");
+  if (o.hypotheses.length === 0) lines.push("No open hypothesis.");
+  for (const h of o.hypotheses) lines.push(`- ${JSON.stringify(h.title)} (${h.status})`);
+  return lines;
+}
+
 export function buildRunPrompt(input: PromptInput): BuiltPrompt {
   const lines: string[] = [];
   const t = input.task;
@@ -659,6 +749,8 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
       lines.push(`Tell the lead of ${p.functionName} what should change.`);
     }
   }
+  // PRD 4.7: after the Plan. A run with no task shows it too.
+  if (input.outcome) lines.push(...outcomeSection(input.outcome));
   // Right after the Plan: the team's models, quoted as data.
   lines.push(...learnedSection(input.learned ?? []));
   const payload = input.wakePayload ?? {};
