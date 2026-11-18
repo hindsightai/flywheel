@@ -60,8 +60,9 @@ export type Lookback = z.infer<typeof Lookback>;
 /**
  * Part D1: `recall`. An agent searches its team's memory with a query.
  *
- * The tags narrow the search. Each tag must be a function, routine, entity or kind tag of the agent's team, or one
- * of the agent's own read tags. A memory must carry every tag given.
+ * The tags narrow the search. Each tag must be a function, routine, entity or kind tag of the agent's team, a tag of
+ * the outcome (PRD 4.15.5) such as `hypothesis:<slug>`, or one of the agent's own read tags. A memory must carry every
+ * tag given.
  */
 export const AgentRecall = z
   .object({

@@ -1,6 +1,6 @@
-import { agents, businessFunctions, deliverableTypes, facts, measures, newId, routineRevisions, routineRuns, routines, skillFiles, skillVersions, skills, taskActivity, tasks, teams, type Database, type Executor } from "@hindsight-os/db";
+import { agents, businessFunctions, deliverableTypes, facts, measures, newId, northStarDays, northStars, routineRevisions, routineRuns, routines, skillFiles, skillVersions, skills, taskActivity, taskComments, tasks, teams, type Database, type Executor } from "@hindsight-os/db";
 import { HindsightError, type MentalModel, type MentalModelInput, type RetainItem } from "@hindsight-os/hindsight-client";
-import { CHARTER_DOCUMENT, ORGANIZATION_MISSION_DOCUMENT, PLAN_DOCUMENT, PROGRESS_DEFAULT_DAYS, betterOf, deriveAgentScope, findSolution, type AgentRecall, type AgentRecallResult, type ExperimentRead, type Goal, type Hypothesis, type Lookback, type LookbackRecord } from "@hindsight-os/shared";
+import { CHARTER_DOCUMENT, ORGANIZATION_MISSION_DOCUMENT, PLAN_DOCUMENT, PROGRESS_DEFAULT_DAYS, betterOf, deriveAgentScope, findSolution, type AgentRecall, type AgentRecallResult, type ExperimentRead, type Goal, type Hypothesis, type Lookback, type LookbackRecord, type TeamTest } from "@hindsight-os/shared";
 import { and, asc, desc, eq, gte, inArray, isNotNull, ne, or } from "drizzle-orm";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -15,7 +15,9 @@ import { findWorkProduct, type WorkProductRow } from "../repos/work-products";
 import type { OrganizationBank, OrganizationBanks } from "../slots/banks";
 import { identityFieldOf } from "./deliverable-fields";
 import { findHypothesis } from "./hypotheses";
-import { goalEventTags, hypothesisEventTags, hypothesisTag, type GoalResult, type HypothesisResult } from "./outcome-tags";
+import { leadOfFunction } from "../repos/function-of-task";
+import { findGoal } from "./goals";
+import { OUTCOME_TAG_KEYS, fnTag, goalEventTags, hypothesisEventTags, hypothesisTag, measureTag, paceEventTags, teamTestEventTags, type GoalResult, type HypothesisResult } from "./outcome-tags";
 import { median, newestPerDeliverable } from "./progress";
 import { createTeamBanks, purposeOfPlan } from "./team-banks";
 
@@ -31,7 +33,27 @@ export interface MemoryServiceDeps {
  *
  * A person writes a `correction` on the team page (Task 5.6).
  */
-export type EventKind = "feedback" | "answer" | "verdict" | "review" | "published" | "change" | "result" | "supervisor" | "correction" | "lookback" | "experiment" | "hypothesis" | "goal";
+export type EventKind =
+  | "feedback"
+  | "answer"
+  | "verdict"
+  | "review"
+  | "published"
+  | "change"
+  | "result"
+  | "supervisor"
+  | "correction"
+  | "lookback"
+  | "experiment"
+  | "hypothesis"
+  | "goal"
+  // PRD 4.15.1: the events of the outcome loop.
+  | "north-star"
+  | "pace"
+  | "team-test"
+  | "plan"
+  | "strategy"
+  | "effect";
 
 /** One event, ready to retain. `retainEvent` adds `kind:<kind>`. */
 export interface EventInput {
@@ -66,6 +88,8 @@ export interface TaskEventInput {
   /** Part 5, Task 5.5: the person whose words the event holds. It adds `person:<user id>`, which the person's model reads. */
   personId?: string | null | undefined;
   timestamp?: string | undefined;
+  /** More tags the caller knows, such as `measure:<key>` of a reading. They are tags, not scopes. */
+  tags?: string[] | undefined;
 }
 
 /** Part 5, Task 5.5: one model's block in the prompt. */
@@ -301,7 +325,40 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     const entities = await entityOf(company.id, task);
     const routine = await routineTagOf(company.id, task.id);
     const person = personId ? [`person:${personId}`] : [];
-    return { tags: [...scopeTags, `task:${task.identifier}`, ...routine, ...entities, ...person], scopes: scopeTags.map((t) => [t]), entities };
+    const goal = await goalTagsOf(company.id, task.goalId);
+    return { tags: [...scopeTags, `task:${task.identifier}`, ...routine, ...entities, ...person, ...goal], scopes: scopeTags.map((t) => [t]), entities };
+  }
+
+  /**
+   * PRD 4.15.1: the tags of the goal a task serves, `goal:`, `hypothesis:` and `measure:`, with no `fn:` tag. Empty
+   * for a task with no goal. They are tags, not scopes, so a goal adds no consolidation pass.
+   */
+  async function goalTagsOf(companyId: string, goalId: string | null): Promise<string[]> {
+    if (!goalId) return [];
+    const goal = await findGoal(db, companyId, goalId);
+    const hypothesis = goal ? await findHypothesis(db, companyId, goal.hypothesisId) : null;
+    if (!goal || !hypothesis) return [];
+    return goalEventTags({ slug: "" }, goal, hypothesis).slice(1);
+  }
+
+  /**
+   * The read tags of the actor of an outcome event. An agent's own read tags. With no agent, such as the daily job or
+   * a person, the read tags of the function's lead, who acts on the event. With no lead, `company`.
+   */
+  async function actorReadTags(companyId: string, agentId: string | null, businessFunctionId: string): Promise<string[]> {
+    const id = agentId ?? (await leadOfFunction(db, companyId, businessFunctionId));
+    return id ? (await scopeFor(companyId, id)).readTags : ["company"];
+  }
+
+  /** The last comment of an agent on a task: the reason the agent gave in its own words. Null with none. */
+  async function lastAgentComment(companyId: string, taskId: string): Promise<string | null> {
+    const [row] = await db
+      .select({ body: taskComments.body })
+      .from(taskComments)
+      .where(and(eq(taskComments.companyId, companyId), eq(taskComments.taskId, taskId), eq(taskComments.authorKind, "agent")))
+      .orderBy(desc(taskComments.createdAt))
+      .limit(1);
+    return row?.body ?? null;
   }
 
   /**
@@ -319,8 +376,15 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     const types = fnIds.length > 0 ? await db.select().from(deliverableTypes).where(and(eq(deliverableTypes.companyId, companyId), inArray(deliverableTypes.businessFunctionId, fnIds))) : [];
     const fields = [...new Set((await Promise.all(types.map((type) => identityFieldOf(db, companyId, type)))).filter((field): field is string => Boolean(field)))];
     const exact = new Set([...readTags, ...fns.map((fn) => `fn:${fn.slug}`), ...routineIds.map((id) => `routine:${id}`)]);
-    const accepts = (tag: string) => exact.has(tag) || /^kind:.+/.test(tag) || fields.some((field) => tag.startsWith(`${field}:`) && tag.length > field.length + 1);
-    const parts = [...fns.map((fn) => `fn:${fn.slug}`), "kind:<kind>", "a routine of your team as routine:<routine id>"];
+    // PRD 4.15.5: a key of the outcome tags with a value. One filter finds the static tag and the label of the same key.
+    const outcome = (tag: string) => OUTCOME_TAG_KEYS.some((key) => tag.startsWith(`${key}:`) && tag.length > key.length + 1);
+    const accepts = (tag: string) => exact.has(tag) || /^kind:.+/.test(tag) || outcome(tag) || fields.some((field) => tag.startsWith(`${field}:`) && tag.length > field.length + 1);
+    const parts = [
+      ...fns.map((fn) => `fn:${fn.slug}`),
+      "kind:<kind>",
+      "a routine of your team as routine:<routine id>",
+      "the outcome as goal:<goal id>, hypothesis:<slug>, measure:<key>, test:<test id>, effect:<value>, cause:<value>, choice:<field>=<value> or pace:<status>",
+    ];
     const work = fields.map((field) => `${field}:<value>`).join(" or ");
     const sentence = work ? `Give tags of your team: ${parts.join(", ")}, or a piece of work as ${work}.` : `Give tags of your team: ${parts.join(", ")}.`;
     return { accepts, sentence };
@@ -353,7 +417,8 @@ export function createMemoryService(deps: MemoryServiceDeps) {
       const agent = agentId ? await findAgent(db, company.id, agentId) : null;
       const { tags, scopes, entities } = await taskTags(company, task, agent?.id ?? null, input.personId ?? null);
       const teamId = await teamOfTask(company.id, task, agent);
-      await retainEvent({ company, teamId, documentId: input.documentId, kind: input.kind, content: input.content, context: input.context, tags, scopes, entities, timestamp: input.timestamp });
+      const all = [...new Set([...tags, ...(input.tags ?? [])])];
+      await retainEvent({ company, teamId, documentId: input.documentId, kind: input.kind, content: input.content, context: input.context, tags: all, scopes, entities, timestamp: input.timestamp });
     } catch (err) {
       log.warn("retain event skipped", { companyId: input.companyId, taskId: input.taskId, documentId: input.documentId, error: errorOf(err) });
     }
@@ -964,6 +1029,148 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     },
 
     /**
+     * PRD 4.15.1: the north star is set or changed, `north-star:<north star id>`. The content holds the statement, the
+     * measure, the done value and the reason. The tags are the actor's read tags, `fn:<slug>` and `measure:<key>`. A
+     * person has no read tags, so a person's change uses the lead's. This never throws.
+     */
+    async retainNorthStar(input: { companyId: string; agentId: string | null; northStar: { id: string; businessFunctionId: string; statement: string; measureKey: string; doneValue: number | null }; reason: string | null }): Promise<void> {
+      const { northStar } = input;
+      try {
+        const [company, fn] = await Promise.all([findCompanyById(db, input.companyId), findFunction(db, input.companyId, northStar.businessFunctionId)]);
+        if (!company || !fn) return;
+        const readTags = await actorReadTags(input.companyId, input.agentId, fn.id);
+        const content = [
+          `The north star of ${fn.name} is set: ${cut(northStar.statement)}`,
+          `Measure: ${northStar.measureKey}. Done value: ${northStar.doneValue ?? "none"}.`,
+          `Set by ${input.agentId ? "an agent of the team" : "the person"}.`,
+          ...(input.reason ? [`Reason: ${cut(input.reason)}`] : []),
+        ].join("\n");
+        const tags = [...new Set([...readTags, fnTag(fn.slug), measureTag(northStar.measureKey)])];
+        await retainEvent({ company, teamId: fn.teamId, documentId: `north-star:${northStar.id}`, kind: "north-star", content, context: `north star of ${fn.slug} set`, tags });
+      } catch (err) {
+        log.warn("retain north star skipped", { companyId: input.companyId, northStarId: northStar.id, error: errorOf(err) });
+      }
+    },
+
+    /**
+     * PRD 4.15.1: the pace status of a goal changed, `pace:<goal id>:<day>`. The daily job is the actor, so the tags
+     * are the lead's read tags and `paceEventTags`. The content holds both statuses and the numbers of the day. This
+     * never throws.
+     */
+    async retainPace(input: { companyId: string; goalId: string; from: string; pace: { day: string; status: string; current: number | null; expectedNow: number | null; projected: number | null } }): Promise<void> {
+      try {
+        const goal = await findGoal(db, input.companyId, input.goalId);
+        if (!goal) return;
+        const [company, fn, hypothesis] = await Promise.all([findCompanyById(db, input.companyId), findFunction(db, input.companyId, goal.businessFunctionId), findHypothesis(db, input.companyId, goal.hypothesisId)]);
+        if (!company || !fn || !hypothesis) return;
+        const readTags = await actorReadTags(input.companyId, null, fn.id);
+        const { pace } = input;
+        const content = [
+          `The pace of goal ${goal.id} changed from ${input.from} to ${pace.status} on ${pace.day}.`,
+          `The goal: ${goal.measureKey} from ${goal.startValue} to ${goal.target} by ${goal.endOn}. Hypothesis: ${hypothesis.title} (${hypothesis.slug}).`,
+          `Current: ${pace.current ?? "no reading"}. Expected now: ${pace.expectedNow ?? "not known"}. Projected: ${pace.projected ?? "not known"}.`,
+        ].join("\n");
+        const tags = [...new Set([...readTags, ...paceEventTags(fn, goal, hypothesis, pace.status as Parameters<typeof paceEventTags>[3])])];
+        await retainEvent({ company, teamId: fn.teamId, documentId: `pace:${goal.id}:${pace.day}`, kind: "pace", content, context: `pace of goal ${goal.id} ${pace.status}`, tags });
+      } catch (err) {
+        log.warn("retain pace skipped", { companyId: input.companyId, goalId: input.goalId, error: errorOf(err) });
+      }
+    },
+
+    /**
+     * PRD 4.15.1: a team test starts or is decided, `team-test:<test id>:<status>`. The tags are the agent's read tags
+     * and `teamTestEventTags`. The content holds the change, the periods, and on decision the result and the reason.
+     * This never throws.
+     */
+    async retainTeamTest(input: { companyId: string; agentId: string; test: TeamTest }): Promise<void> {
+      const { test } = input;
+      try {
+        const [company, fn, hypothesis] = await Promise.all([findCompanyById(db, input.companyId), findFunction(db, input.companyId, test.businessFunctionId), findHypothesis(db, input.companyId, test.hypothesisId)]);
+        if (!company || !fn || !hypothesis) return;
+        const readTags = await actorReadTags(input.companyId, input.agentId, fn.id);
+        const decided = test.status === "decided";
+        const periods = (test.result?.periods ?? []).map((period) => `${period.withChange ? "With the change" : "Without the change"}, ${period.startOn} to ${period.endOn}: median ${period.median ?? "none"}, spread ${period.spread ?? "none"}, ${period.count} days.`);
+        const content = [
+          decided ? `The team test of ${hypothesis.title} (${hypothesis.slug}) was decided: ${test.decision}.` : `A team test of ${hypothesis.title} (${hypothesis.slug}) started.`,
+          `Change: ${cut(test.change)}`,
+          `Measure: ${test.measureKey}. Start: ${test.startOn}. Period: ${test.periodDays} days${test.alternate ? ", alternating" : ""}. Review on ${test.reviewOn}.`,
+          ...periods,
+          ...(test.otherCausesChecked ? [`Other causes checked: ${cut(test.otherCausesChecked)}`] : []),
+          ...(test.reason ? [`Reason: ${cut(test.reason)}`] : []),
+        ].join("\n");
+        const tags = [...new Set([...readTags, ...teamTestEventTags(fn, test, hypothesis)])];
+        await retainEvent({ company, teamId: fn.teamId, documentId: `team-test:${test.id}:${decided ? "decided" : "running"}`, kind: "team-test", content, context: `team test ${test.id} ${decided ? "decided" : "started"}`, tags });
+      } catch (err) {
+        log.warn("retain team test skipped", { companyId: input.companyId, teamTestId: test.id, error: errorOf(err) });
+      }
+    },
+
+    /**
+     * PRD 4.15.1: an agent answers "Plan the schedule" with work or with `hold_plan`. One event for each goal named,
+     * `plan:<goal id>:<kind>:<time>`, with `goal:` and `hypothesis:`. Work for no goal gives one event with no goal
+     * tag. The content holds the reason, or the work with its start days. This never throws.
+     */
+    async retainPlan(input: { companyId: string; agentId: string; businessFunctionId: string; at: Date; hold?: { goalId: string; reason: string } | undefined; work?: ReadonlyArray<{ title: string; startsAt: string; goalId: string | null }> | undefined }): Promise<void> {
+      try {
+        const [company, fn] = await Promise.all([findCompanyById(db, input.companyId), findFunction(db, input.companyId, input.businessFunctionId)]);
+        if (!company || !fn) return;
+        const readTags = await actorReadTags(input.companyId, input.agentId, fn.id);
+        const groups = new Map<string | null, string[]>();
+        if (input.hold) groups.set(input.hold.goalId, [`The plan for goal ${input.hold.goalId} is on hold. No work is added now.`, `Reason: ${cut(input.hold.reason)}`]);
+        for (const item of input.work ?? []) {
+          const lines = groups.get(item.goalId) ?? [item.goalId ? `Work was put on the schedule for goal ${item.goalId}:` : "Work was put on the schedule for no goal:"];
+          lines.push(`- ${item.startsAt.slice(0, 10)}: ${cut(item.title, 200)}`);
+          groups.set(item.goalId, lines);
+        }
+        const what = input.hold ? "hold" : "work";
+        for (const [goalId, lines] of groups) {
+          const goal = goalId ? await findGoal(db, input.companyId, goalId) : null;
+          const hypothesis = goal ? await findHypothesis(db, input.companyId, goal.hypothesisId) : null;
+          const tags = [...new Set([...readTags, fnTag(fn.slug), ...(goal ? [`goal:${goal.id}`] : []), ...(hypothesis ? [hypothesisTag(hypothesis.slug)] : [])])];
+          await retainEvent({ company, teamId: fn.teamId, documentId: `plan:${goalId ?? "none"}:${what}:${input.at.getTime()}`, kind: "plan", content: lines.join("\n"), context: `plan of ${fn.slug}: ${what}`, tags });
+        }
+      } catch (err) {
+        log.warn("retain plan skipped", { companyId: input.companyId, businessFunctionId: input.businessFunctionId, error: errorOf(err) });
+      }
+    },
+
+    /**
+     * PRD 4.15.1: the end of a review task. "Review the strategy" gives `strategy:<task id>` with `measure:<north star
+     * key>`. "Review the goal" gives `goal:<goal id>:review:<task id>` with the goal's tags. The content holds the
+     * agent's last comment on the task, its reason in its own words, and the numbers of the north star. Any other task
+     * gives nothing. This never throws.
+     */
+    async retainReviewEnd(input: { companyId: string; taskId: string }): Promise<void> {
+      try {
+        const [company, task] = await Promise.all([findCompanyById(db, input.companyId), findTask(db, input.companyId, input.taskId)]);
+        if (!company || !task?.businessFunctionId || (task.openedWith !== "strategy_review" && task.openedWith !== "goal_ended")) return;
+        const fn = await findFunction(db, input.companyId, task.businessFunctionId);
+        if (!fn) return;
+        const agentId = task.assigneeKind === "agent" ? task.assigneeId : null;
+        const readTags = await actorReadTags(input.companyId, agentId, fn.id);
+        const reason = await lastAgentComment(input.companyId, task.id);
+        const [northStar] = await db.select().from(northStars).where(and(eq(northStars.businessFunctionId, fn.id), eq(northStars.status, "active"))).limit(1);
+        const [day] = northStar ? await db.select().from(northStarDays).where(eq(northStarDays.northStarId, northStar.id)).orderBy(desc(northStarDays.day)).limit(1) : [];
+        const numbers = northStar ? [`North star: ${northStar.measureKey} is ${day?.current ?? "not read yet"}. Trend: ${day?.trend ?? "not known"} a day. Done value: ${northStar.doneValue ?? "none"}.`] : [];
+        const said = `Reason: ${reason ? cut(reason) : "The agent gave no reason on the task."}`;
+        if (task.openedWith === "strategy_review") {
+          const tags = [...new Set([...readTags, fnTag(fn.slug), ...(northStar ? [measureTag(northStar.measureKey)] : [])])];
+          const content = [`The strategy review ${task.identifier} of ${fn.name} ended.`, ...numbers, said].join("\n");
+          await retainEvent({ company, teamId: fn.teamId, documentId: `strategy:${task.id}`, kind: "strategy", content, context: `strategy review of ${fn.slug} ended`, tags });
+          return;
+        }
+        const goal = task.goalId ? await findGoal(db, input.companyId, task.goalId) : null;
+        const hypothesis = goal ? await findHypothesis(db, input.companyId, goal.hypothesisId) : null;
+        if (!goal || !hypothesis) return;
+        const content = [`The review of goal ${goal.id} (${task.identifier}) ended. The goal is ${goal.status}.`, `The goal: ${goal.measureKey} from ${goal.startValue} to ${goal.target} by ${goal.endOn}.`, ...numbers, said].join("\n");
+        const tags = [...new Set([...readTags, ...goalEventTags(fn, goal, hypothesis)])];
+        await retainEvent({ company, teamId: fn.teamId, documentId: `goal:${goal.id}:review:${task.id}`, kind: "goal", content, context: `review of goal ${goal.id} ended`, tags });
+      } catch (err) {
+        log.warn("retain review end skipped", { companyId: input.companyId, taskId: input.taskId, error: errorOf(err) });
+      }
+    },
+
+    /**
      * A reading for a deliverable: `reading:<fact id>`. The content names the measure, the value, the read time and
      * the deliverable's choices, so "What works" can tie a number to the choices behind it.
      */
@@ -977,7 +1184,8 @@ export function createMemoryService(deps: MemoryServiceDeps) {
         `${input.measure.name} for ${task.identifier} (${task.title}): ${input.fact.value}${unit}, read at ${input.fact.readAt}.`,
         ...(choices.length > 0 ? ["Choices of this deliverable:", ...choices] : []),
       ].join("\n");
-      await retainTaskEvent({ companyId: input.companyId, taskId: task.id, agentId: input.agentId, documentId: `reading:${input.fact.id}`, kind: "result", content, context: `reading of ${input.measure.key} for ${task.identifier}`, timestamp: input.fact.readAt });
+      // PRD 4.15.1: a reading carries the tag of its measure.
+      await retainTaskEvent({ companyId: input.companyId, taskId: task.id, agentId: input.agentId, documentId: `reading:${input.fact.id}`, kind: "result", content, context: `reading of ${input.measure.key} for ${task.identifier}`, timestamp: input.fact.readAt, tags: [measureTag(input.measure.key)] });
     },
 
     /**

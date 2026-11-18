@@ -8,6 +8,8 @@ let writer: { id: string; apiKey: { token: string } };
 let outsider: { id: string; apiKey: { token: string } };
 
 const BANK = "hos-acme-media-network";
+const SENTENCE =
+  "Give tags of your team: fn:videos, kind:<kind>, a routine of your team as routine:<routine id>, the outcome as goal:<goal id>, hypothesis:<slug>, measure:<key>, test:<test id>, effect:<value>, cause:<value>, choice:<field>=<value> or pace:<status>, or a piece of work as title:<value>.";
 const OTHER_BANK = "hos-acme-search";
 
 beforeAll(async () => {
@@ -66,7 +68,7 @@ describe("recall", () => {
     for (const tag of ["fn:pages", "agent:outsider", "person:someone", "task:ACME-1", "routine:not-a-routine", "competitor:mem0"]) {
       const res = await recall(writer, { query: "hooks", tags: [tag] });
       expect(res.status, tag).toBe(400);
-      expect((await res.json()).error.message, tag).toBe(`You cannot search by ${tag}. Give tags of your team: fn:videos, kind:<kind>, a routine of your team as routine:<routine id>, or a piece of work as title:<value>.`);
+      expect((await res.json()).error.message, tag).toBe(`You cannot search by ${tag}. ${SENTENCE}`);
     }
   });
 
@@ -74,6 +76,24 @@ describe("recall", () => {
     const routine = await (await ctx.request("POST", `/api/v1/companies/${companyId}/routines`, { name: "Daily hook", taskTitle: "Hook for {date}", agentId: writer.id })).json();
     expect((await recall(writer, { query: "hooks", tags: [`routine:${routine.id}`] })).status).toBe(200);
     expect((await recall(outsider, { query: "hooks", tags: [`routine:${routine.id}`] })).status).toBe(400);
+  });
+
+  /** PRD 4.15.5: recall takes the keys of the outcome tags, so the skills can recall by a goal or a hypothesis. */
+  it("accepts a tag of each outcome key with a value, and refuses one with no value", async () => {
+    for (const tag of ["hypothesis:long-pages", "goal:01a1-goal", "measure:readers", "test:01a1-test", "effect:helped", "cause:seasonal", "choice:hook=number", "pace:behind"]) {
+      expect((await recall(writer, { query: "hooks", tags: [tag] })).status, tag).toBe(200);
+    }
+    for (const tag of ["hypothesis:", "goal:", "measure:"]) {
+      const res = await recall(writer, { query: "hooks", tags: [tag] });
+      expect(res.status, tag).toBe(400);
+      expect((await res.json()).error.message, tag).toContain("hypothesis:<slug>");
+    }
+  });
+
+  it("finds a memory by its hypothesis tag", async () => {
+    await ctx.hindsight.retain(BANK, [{ content: "Hooks on long pages kept readers.", tags: ["company", "fn:videos", "hypothesis:long-pages"], scopes: [["company"]], documentId: null }]);
+    const body = (await (await recall(writer, { query: "hooks", tags: ["hypothesis:long-pages"] })).json()) as { items: Array<{ text: string }> };
+    expect(body.items.map((item) => item.text)).toEqual(["Hooks on long pages kept readers."]);
   });
 
   it("refuses an empty query", async () => {

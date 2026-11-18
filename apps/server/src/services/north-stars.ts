@@ -8,6 +8,7 @@ import { findCompanyById } from "../repos/companies";
 import { measuresByKeys } from "../repos/facts";
 import { dayIn } from "./business-functions";
 import { isSettled, measureValues, seriesOf, valueOn } from "./measure-value";
+import type { MemoryService } from "./memory";
 import { requireOnTeam } from "./team-lead";
 
 /** The north star of a function (PRD 4.1). A function has at most one active north star. A change ends it and writes a new one. */
@@ -110,6 +111,8 @@ export interface NorthStarServiceDeps {
   db: Database;
   log: Logger;
   now?: () => Date;
+  /** PRD 4.15.1: a new north star goes to the team's memory after the commit. */
+  memory?: Pick<MemoryService, "retainNorthStar"> | undefined;
 }
 
 export function createNorthStarService(deps: NorthStarServiceDeps) {
@@ -141,8 +144,10 @@ export function createNorthStarService(deps: NorthStarServiceDeps) {
     /** The person sets the north star. It takes effect at once. */
     async set(companyId: string, businessFunctionId: string, input: NorthStarSet): Promise<NorthStar> {
       await requireFunction(companyId, businessFunctionId);
+      const before = await activeNorthStarOf(db, companyId, businessFunctionId);
       const set = await db.transaction((tx) => setNorthStarWithin(tx, companyId, businessFunctionId, input));
       if (!set) throw new NotFoundError("Business function not found", { companyId, businessFunctionId });
+      if (set.id !== before?.id) void deps.memory?.retainNorthStar({ companyId, agentId: null, northStar: set, reason: null });
       log.info("the person set the north star", { companyId, businessFunctionId, northStarId: set.id, measureKey: set.measureKey });
       return set;
     },

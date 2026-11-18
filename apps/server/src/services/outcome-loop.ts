@@ -9,6 +9,7 @@ import { leadOfFunction } from "../repos/function-of-task";
 import { dayIn } from "./business-functions";
 import { findGoal, paceToday, toGoal, type GoalRow } from "./goals";
 import { activeNorthStarOf, northStarValuesWithin } from "./north-stars";
+import type { MemoryService } from "./memory";
 import { numberWords, paceWords } from "./pace";
 import { endOfDay } from "./schedule";
 import { requireOnTeam } from "./team-lead";
@@ -258,6 +259,8 @@ export interface OutcomeLoopDeps {
   tasks: Pick<TaskService, "createWithin" | "addCommentInTx">;
   wakes: Pick<WakeService, "enqueue">;
   now?: () => Date;
+  /** PRD 4.15.1: a change of pace and a held plan go to the team's memory after the commit. */
+  memory?: Pick<MemoryService, "retainPace" | "retainPlan"> | undefined;
 }
 
 /** The day of a function: the day in its commitment's timezone, else UTC. */
@@ -338,20 +341,24 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
    */
   async function writeValues(tx: Executor, companyId: string, fn: Parameters<typeof paceToday>[2], active: readonly GoalRow[], today: string, now: Date) {
     const paces = new Map<string, GoalPace>();
+    /** The goals whose status differs from the last day before today, with that status. */
+    const changed: Array<{ goalId: string; from: string; pace: GoalPace }> = [];
     for (const goal of active) {
       const pace = { ...(await paceToday(tx, companyId, fn, goal, now)), day: today };
       paces.set(goal.id, pace);
+      const [last] = await tx.select({ status: goalPaces.status }).from(goalPaces).where(and(eq(goalPaces.goalId, goal.id), lt(goalPaces.day, today))).orderBy(desc(goalPaces.day)).limit(1);
+      if (last && last.status !== pace.status) changed.push({ goalId: goal.id, from: last.status, pace });
       const row = { current: pace.current, expectedNow: pace.expectedNow, neededRate: pace.neededRate?.rate ?? null, neededRateKind: pace.neededRate?.kind ?? null, actualRate: pace.actualRate?.rate ?? null, actualRateKind: pace.actualRate?.kind ?? null, projected: pace.projected, status: pace.status };
       await tx.insert(goalPaces).values({ goalId: goal.id, day: today, ...row }).onConflictDoUpdate({ target: [goalPaces.goalId, goalPaces.day], set: row });
     }
     const northStar = await activeNorthStarOf(tx, companyId, fn.id);
-    if (!northStar) return { paces, northStar: null, values: null, before: null, first: null };
+    if (!northStar) return { paces, changed, northStar: null, values: null, before: null, first: null };
     const values = await northStarValuesWithin(tx, companyId, fn, northStar, now);
     const [before] = await tx.select().from(northStarDays).where(and(eq(northStarDays.northStarId, northStar.id), lt(northStarDays.day, today), isNotNull(northStarDays.current))).orderBy(desc(northStarDays.day)).limit(1);
     const [first] = await tx.select().from(northStarDays).where(and(eq(northStarDays.northStarId, northStar.id), lt(northStarDays.day, today), isNotNull(northStarDays.current))).orderBy(asc(northStarDays.day)).limit(1);
     const row = { current: values.current, trend: values.trend, projectedDoneOn: values.projectedDoneOn };
     await tx.insert(northStarDays).values({ northStarId: northStar.id, day: today, ...row }).onConflictDoUpdate({ target: [northStarDays.northStarId, northStarDays.day], set: row });
-    return { paces, northStar, values, before: before ?? null, first: first ?? null };
+    return { paces, changed, northStar, values, before: before ?? null, first: first ?? null };
   }
 
   /** PRD 4.3: on its end day, an active goal opens one "Review the goal" for the lead, with the wake `goal_ended`. */
@@ -421,7 +428,7 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
    * The daily check of one function, on the transaction that claimed its day. It clears `planQuietSince` of a goal on
    * its end day and of a goal with a result check that finished since. Then it collects the reasons and opens the task.
    */
-  async function checkFunction(tx: Executor, companyId: string, businessFunctionId: string, today: string, now: Date): Promise<Task | null> {
+  async function checkFunction(tx: Executor, companyId: string, businessFunctionId: string, today: string, now: Date, after: Array<() => Promise<void>>): Promise<Task | null> {
     const fn = await findFunctionForUpdate(tx, companyId, businessFunctionId);
     if (!fn) return null;
     const settings = pacingOf(fn.pacing, (await findCompanyById(tx, companyId))?.pacing);
@@ -440,6 +447,8 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
     // PRD 5.3, in order: the values, the goal ends, the done value, the plan needs.
     const zone = await zoneOf(tx, fn.id);
     const written = await writeValues(tx, companyId, fn, active, today, now);
+    const memory = deps.memory;
+    if (memory) for (const change of written.changed) after.push(() => memory.retainPace({ companyId, goalId: change.goalId, from: change.from, pace: change.pace }));
     await reviewEndedGoals(tx, companyId, fn.id, active, written.paces, today, zone);
     if (written.northStar && written.northStar.doneValue !== null && written.values?.current != null) {
       const done = written.northStar.doneValue;
@@ -493,6 +502,7 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
       for (const candidate of candidates) {
         try {
           const today = dayIn(await zoneOf(db, candidate.id), now);
+          const after: Array<() => Promise<void>> = [];
           const made = await db.transaction(async (tx) => {
             const [claimed] = await tx
               .update(businessFunctions)
@@ -500,8 +510,9 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
               .where(and(eq(businessFunctions.id, candidate.id), or(isNull(businessFunctions.outcomeDailyOn), lt(businessFunctions.outcomeDailyOn, today))))
               .returning({ id: businessFunctions.id });
             if (!claimed) return null;
-            return checkFunction(tx, candidate.companyId, candidate.id, today, now);
+            return checkFunction(tx, candidate.companyId, candidate.id, today, now, after);
           });
+          for (const retain of after) await retain();
           if (made) opened += 1;
         } catch (err) {
           log.warn("the daily check of a function failed", { companyId: candidate.companyId, businessFunctionId: candidate.id, error: err instanceof Error ? err.message : String(err) });
@@ -518,7 +529,7 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
      */
     async holdPlan(companyId: string, agentId: string, goalId: string, reason: string): Promise<Goal> {
       const now = clock();
-      return db.transaction(async (tx) => {
+      const held = await db.transaction(async (tx) => {
         const found = await findGoal(tx, companyId, goalId);
         if (!found) throw new NotFoundError("Goal not found", { goalId });
         await requireOnTeam(tx, companyId, found.businessFunctionId, agentId, () => new ForbiddenError(NOT_YOUR_TEAM, { businessFunctionId: found.businessFunctionId, agentId }));
@@ -535,6 +546,8 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
         if (plan) await deps.tasks.addCommentInTx(tx, companyId, plan.id, { body: `Hold the plan for goal ${row.id}. ${reason}` }, { kind: "agent", id: agentId }, { silent: true });
         return toGoal(updated!);
       });
+      void deps.memory?.retainPlan({ companyId, agentId, businessFunctionId: held.businessFunctionId, at: now, hold: { goalId: held.id, reason } });
+      return held;
     },
   };
 }

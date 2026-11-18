@@ -998,6 +998,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       let sentOut = false;
       let review: { task: repo.TaskRow; round: number } | null = null;
       let held: TaskHold | null = null;
+      let ended = false;
       const row = await db.transaction(async (tx) => {
         // Re-parenting is serialized per company so two concurrent moves cannot close a cycle; other edits need no lock.
         if (patch.parentTaskId !== undefined && !(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
@@ -1161,6 +1162,7 @@ export function createTaskService(deps: TaskServiceDeps) {
           if (wakeId) await deps.wakes.enqueue(tx, { companyId, agentId: wakeId, taskId: id, reason: "reopened", detail: statusActivityId ?? id, requestedBy: actor });
         }
         if (changes.status !== undefined && isClosed(updated.status)) {
+          ended = updated.status === "done" && current.status !== "done";
           cancelled = updated.status === "cancelled";
           declined = await onClosed(tx, companyId, updated, actor);
         }
@@ -1170,6 +1172,8 @@ export function createTaskService(deps: TaskServiceDeps) {
       const passed = review as { task: repo.TaskRow; round: number } | null;
       if (passed) rememberReview(companyId, passed.task, { round: passed.round, passed: true, note: row.resolution ?? "" });
       if (sentOut && row.status === "done" && row.workProductId && deps.memory) void deps.memory.retainPublished(companyId, { workProductId: row.workProductId, taskId: id });
+      // PRD 4.15.1: the end of a strategy review or a goal review goes to memory with the reason of the agent.
+      if (ended && (row.openedWith === "strategy_review" || row.openedWith === "goal_ended") && deps.memory) void deps.memory.retainReviewEnd({ companyId, taskId: id });
       if (held) {
         const hold: TaskHold = held;
         throw new ConflictError(hold.refusal, { code: "held", ruleId: hold.ruleId, requestId: hold.requestId, taskId: id });

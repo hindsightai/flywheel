@@ -438,7 +438,7 @@ interface HeldActServiceDeps {
   businessFunctions: Pick<BusinessFunctionService, "createWithin">;
   rules: Pick<RuleService, "createWithin">;
   /** A decided hypothesis and each event of a goal go to the team's memory after the commit. */
-  memory?: Pick<MemoryService, "retainHypothesis" | "retainGoal">;
+  memory?: Pick<MemoryService, "retainHypothesis" | "retainGoal" | "retainNorthStar" | "retainPlan">;
   /** PRD 4.6: opens "Plan the schedule" when a declined or dropped goal had scheduled work. */
   plan?: PlanHook | undefined;
   /** Built after this service, so it is late-bound in `app.ts`. */
@@ -767,10 +767,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       const outcome = await withOpenRequestAndFunction(db, companyId, found.id, "change_north_star", async (tx, fn, open) => {
         if (!open && sameNorthStar(await activeNorthStarOf(tx, companyId, fn.id), change)) return { kind: "same" as const };
         const rule = await actHold(tx, companyId, fn.id, "change_north_star", placeOf(open));
-        if (!rule) {
-          await setNorthStarWithin(tx, companyId, fn.id, change);
-          return { kind: "done" as const };
-        }
+        if (!rule) return { kind: "done" as const, set: await setNorthStarWithin(tx, companyId, fn.id, change) };
         const waiting = waitingEffectOf(open, "change_north_star");
         const asks = [...(waiting?.asks ?? []), { agentId, change, reason }];
         const made = await openWithin(tx, companyId, agentId, { title: `Change the north star: ${fn.name}`, detail: await northStarAsksInWords(tx, companyId, fn.name, asks), businessFunctionId: fn.id, effect: { kind: "change_north_star", businessFunctionId: fn.id, change, agentId, reason, asks }, rule }, open);
@@ -779,6 +776,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       if (outcome.kind === "same") return { held: false, request: null, message: NORTH_STAR_SAME };
       if (outcome.kind === "done") {
         log.info("an agent changed the north star", { companyId, businessFunctionId: found.id, agentId, measureKey: change.measureKey, reason });
+        if (outcome.set) void deps.memory?.retainNorthStar({ companyId, agentId, northStar: outcome.set, reason });
         return { held: false, request: null, message: NORTH_STAR_CHANGED };
       }
       log.info("a rule held a change of the north star", { companyId, businessFunctionId: found.id, agentId, ruleId: outcome.rule.id, requestId: outcome.made.id });
@@ -979,6 +977,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       });
       if (outcome.kind === "done") {
         log.info("an agent put work on the schedule", { companyId, businessFunctionId: found.id, agentId, count: outcome.made.length });
+        void deps.memory?.retainPlan({ companyId, agentId, businessFunctionId: found.id, at: new Date(), work: items });
         await refreshGoalCards(companyId, items.flatMap((item) => (item.goalId ? [item.goalId] : [])));
         return { held: false, request: null, message: SCHEDULED(outcome.made.length), items: outcome.made };
       }
@@ -1138,9 +1137,12 @@ export function createHeldActService(deps: HeldActServiceDeps) {
         case "change_pacing":
           if (!(await setPacingWithin(tx, companyId, effect.businessFunctionId, effect.change))) throw new Error("That business function no longer exists, so the pacing did not change.");
           return null;
-        case "change_north_star":
-          if (!(await setNorthStarWithin(tx, companyId, effect.businessFunctionId, effect.change))) throw new Error("That business function no longer exists, so the north star did not change.");
-          return null;
+        case "change_north_star": {
+          const set = await setNorthStarWithin(tx, companyId, effect.businessFunctionId, effect.change);
+          if (!set) throw new Error("That business function no longer exists, so the north star did not change.");
+          const memory = deps.memory;
+          return memory ? () => memory.retainNorthStar({ companyId, agentId: effect.agentId, northStar: set, reason: effect.reason }) : null;
+        }
         case "decide_hypothesis": {
           const decided = await decideHypothesisWithin(tx, companyId, effect.hypothesisId, effect.change, dayOf(new Date()));
           if (!decided) throw new Error("That hypothesis no longer exists, so its status did not change.");
@@ -1166,8 +1168,10 @@ export function createHeldActService(deps: HeldActServiceDeps) {
           const fn = await findFunctionForUpdate(tx, companyId, effect.businessFunctionId);
           if (!fn) throw new Error("That business function no longer exists, so the schedule did not change.");
           const touched: string[] = [];
+          const planned: Array<{ agentId: string; items: ReadonlyArray<{ title: string; startsAt: string; goalId: string | null }> }> = [];
           for (const ask of effect.asks) {
             if ("items" in ask) {
+              planned.push({ agentId: ask.agentId, items: ask.items });
               const made = await scheduleWithin(tx, deps.tasks, companyId, fn, ask.items, ask.agentId, by);
               const goalIds = made.flatMap((task) => (task.goalId ? [task.goalId] : []));
               // A goal declined or dropped while the request waited gets no scheduled work.
@@ -1182,7 +1186,12 @@ export function createHeldActService(deps: HeldActServiceDeps) {
             else await updateTask(tx, companyId, task.id, { startsAt: new Date(ask.startsAt) });
             if (task.goalId) touched.push(task.goalId);
           }
-          return () => refreshGoalCards(companyId, touched);
+          const memory = deps.memory;
+          return async () => {
+            await refreshGoalCards(companyId, touched);
+            const at = new Date();
+            for (const ask of planned) await memory?.retainPlan({ companyId, agentId: ask.agentId, businessFunctionId: fn.id, at, work: ask.items });
+          };
         }
         case "retire_agent": {
           // The yes can come long after the ask, so the agent may lead something or hold work again.
