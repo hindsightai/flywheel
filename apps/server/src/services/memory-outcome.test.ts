@@ -170,6 +170,29 @@ describe("the events of the loop", () => {
     expect(item!.tags).toEqual(expect.arrayContaining(["kind:goal", "fn:site", `goal:${goalId}`, "hypothesis:long-pages", "measure:readers"]));
     expect(item!.content).toContain("The goal is missed by 40 readers.");
   });
+
+  it("a goal review that a person's yes closes is retained once, with kind:goal", async () => {
+    const goalId = await aGoal({ endOn: dayAt(0) });
+    const review = await aTask({ openedWith: "goal_ended", assignee: lead.id, goalId });
+    await ctx.services.tasks.addComment(companyId, review.id, { body: "The goal is met with 210 readers." }, { kind: "agent", id: lead.id });
+    const requested = await ctx.db.transaction((tx) => ctx.services.interactions.requestApprovalWithin(tx, companyId, review.id, { title: "Close the review", effect: { kind: "complete_task", taskId: review.id } }, { kind: "agent", id: lead.id }));
+    const res = await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${requested.id}/accept`, {});
+    expect(res.status, await res.clone().text()).toBe(200);
+    const item = await retainedAs(`goal:${goalId}:review:${review.id}`);
+    expect(item).toBeDefined();
+    expect(item!.content).toContain("The goal is met with 210 readers.");
+    expect(ctx.hindsight.retained(BANK).filter((i) => i.documentId === `goal:${goalId}:review:${review.id}`)).toHaveLength(1);
+  });
+
+  it("a strategy review closed by a request's yes is retained once, with kind:strategy", async () => {
+    const review = await aTask({ openedWith: "strategy_review", assignee: lead.id });
+    const requested = await ctx.db.transaction((tx) => ctx.services.interactions.requestApprovalWithin(tx, companyId, review.id, { title: "Close the review", effect: { kind: "complete_task", taskId: review.id } }, { kind: "agent", id: lead.id }));
+    const res = await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${requested.id}/accept`, {});
+    expect(res.status, await res.clone().text()).toBe(200);
+    const items = await ofKind("strategy");
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ documentId: `strategy:${review.id}` });
+  });
 });
 
 describe("the tags of the events that exist today", () => {

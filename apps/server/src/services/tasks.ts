@@ -333,6 +333,11 @@ export function createTaskService(deps: TaskServiceDeps) {
    * A close on the caller's transaction calls it at once. A close that then rolls back leaves the fact, and the next
    * decline of the goal writes the same document.
    */
+  /** PRD 4.15.1: the end of a strategy review or a goal review goes to memory. The patch and `doneWithin` both call it. */
+  function retainReviewEnd(companyId: string, task: repo.TaskRow): void {
+    if ((task.openedWith === "strategy_review" || task.openedWith === "goal_ended") && deps.memory) void deps.memory.retainReviewEnd({ companyId, taskId: task.id });
+  }
+
   function retainDeclined(companyId: string, declined: readonly UndecidedGoal[]): void {
     for (const { goal, agentId, reason } of declined) void deps.memory?.retainGoal({ companyId, agentId, goal, event: "status", reason });
   }
@@ -616,6 +621,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     if (!updated) return false;
     await record(tx, companyId, taskId, by, { kind: "status_changed", data: { before: current.status, after: "done" } });
     retainDeclined(companyId, await onClosed(tx, companyId, updated, by));
+    retainReviewEnd(companyId, updated);
     return true;
   }
 
@@ -1173,7 +1179,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       if (passed) rememberReview(companyId, passed.task, { round: passed.round, passed: true, note: row.resolution ?? "" });
       if (sentOut && row.status === "done" && row.workProductId && deps.memory) void deps.memory.retainPublished(companyId, { workProductId: row.workProductId, taskId: id });
       // PRD 4.15.1: the end of a strategy review or a goal review goes to memory with the reason of the agent.
-      if (ended && (row.openedWith === "strategy_review" || row.openedWith === "goal_ended") && deps.memory) void deps.memory.retainReviewEnd({ companyId, taskId: id });
+      if (ended) retainReviewEnd(companyId, row);
       if (held) {
         const hold: TaskHold = held;
         throw new ConflictError(hold.refusal, { code: "held", ruleId: hold.ruleId, requestId: hold.requestId, taskId: id });
