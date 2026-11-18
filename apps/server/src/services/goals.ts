@@ -1,9 +1,9 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { goals, type Database, type Executor } from "@hindsight-os/db";
-import { PACING_LABELS, pacingOf, type Goal, type GoalCreate, type GoalPace, type GoalRead, type GoalStatus, type GoalWarning, type Hypothesis } from "@hindsight-os/shared";
+import { PACING_LABELS, pacingOf, type Goal, type RequestEffect, type GoalCreate, type GoalPace, type GoalRead, type GoalStatus, type GoalWarning, type Hypothesis } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
-import { findFunction, type BusinessFunctionRow } from "../repos/business-functions";
+import { findFunction, findFunctionForUpdate, type BusinessFunctionRow } from "../repos/business-functions";
 import { findCompanyById } from "../repos/companies";
 import { dayIn } from "./business-functions";
 import { addEvidenceWithin, dayOf, decideHypothesisWithin, findHypothesis, type HypothesisChange } from "./hypotheses";
@@ -162,6 +162,29 @@ export async function declineGoalWithin(tx: Executor, companyId: string, goalId:
   if (!row || row.status !== "proposed") return null;
   const [updated] = await tx.update(goals).set({ status: "declined", updatedAt: new Date() }).where(eq(goals.id, row.id)).returning();
   return toGoal(updated!);
+}
+
+/** A goal that a request with no decision declined, with the last ask, for the retain after the commit. */
+export interface UndecidedGoal {
+  goal: Goal;
+  agentId: string;
+  reason: string;
+}
+
+/**
+ * PRD 4.2: a request for a new goal ended with no decision. The agent withdrew it, or its task closed. The goal is
+ * declined, as a person's no declines it. Its hypothesis does not change. A request to change an active goal changes
+ * nothing. The caller holds the lock on each request, so the lock on the function comes second.
+ */
+export async function declineUndecidedGoalsWithin(tx: Executor, companyId: string, effects: readonly (RequestEffect | null | undefined)[]): Promise<UndecidedGoal[]> {
+  const declined: UndecidedGoal[] = [];
+  for (const effect of effects) {
+    if (effect?.kind !== "set_goal" || effect.change !== null) continue;
+    await findFunctionForUpdate(tx, companyId, effect.businessFunctionId);
+    const goal = await declineGoalWithin(tx, companyId, effect.goalId);
+    if (goal) declined.push({ goal, agentId: effect.agentId, reason: effect.reason });
+  }
+  return declined;
 }
 
 /** A 409 unless the goal is active. Only an active goal ends. */

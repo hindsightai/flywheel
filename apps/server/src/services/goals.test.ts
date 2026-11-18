@@ -98,6 +98,27 @@ describe("POST /agents/me/goals", () => {
     expect(await hypothesisRow()).toMatchObject({ status: "proposed" });
   });
 
+  it("a request for a new goal that the agent withdraws declines the goal, and the hypothesis stays proposed", async () => {
+    const body = (await (await setGoal()).json()) as GoalSetResult;
+    const [held] = await requestsOf("set_goal");
+    const res = await ctx.request("POST", `/api/v1/agents/me/interactions/${held!.id}/withdraw`, {}, await on(lead));
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await goalRow(body.goal.id)).toMatchObject({ status: "declined" });
+    expect(await retained(`goal:${body.goal.id}:declined`)).toBeDefined();
+    expect(await hypothesisRow()).toMatchObject({ status: "proposed" });
+  });
+
+  it("a cancel of the task of a request for a new goal declines the goal, and the hypothesis stays proposed", async () => {
+    const body = (await (await setGoal()).json()) as GoalSetResult;
+    const [held] = await requestsOf("set_goal");
+    const res = await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${held!.taskId}`, { status: "cancelled" });
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect((await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.id, held!.id)))[0]).toMatchObject({ status: "withdrawn" });
+    expect(await goalRow(body.goal.id)).toMatchObject({ status: "declined" });
+    expect(await retained(`goal:${body.goal.id}:declined`)).toBeDefined();
+    expect(await hypothesisRow()).toMatchObject({ status: "proposed" });
+  });
+
   it("with the guardrail dropped: 201, the goal is active, and no request opens", async () => {
     await dropGuardrail();
     const res = await setGoal(writer);

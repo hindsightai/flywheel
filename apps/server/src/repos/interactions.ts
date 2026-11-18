@@ -1,6 +1,6 @@
 import { and, asc, eq, exists, inArray, lt, notInArray, or, sql } from "drizzle-orm";
 import { rules, taskInteractions, tasks, type Executor } from "@hindsight-os/db";
-import type { DeliveryStatus, InteractionKind, InteractionStatus, TaskInteraction } from "@hindsight-os/shared";
+import type { DeliveryStatus, InteractionKind, InteractionStatus, RequestEffect, TaskInteraction } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
 
 export type InteractionRow = typeof taskInteractions.$inferSelect;
@@ -110,8 +110,8 @@ export async function clearActingMark(db: Executor, id: string): Promise<void> {
   await db.update(taskInteractions).set({ payload: sql`${taskInteractions.payload} - 'actingSince'`, updatedAt: new Date() }).where(eq(taskInteractions.id, id));
 }
 
-/** A task closed. Every request still pending on it is withdrawn, by nobody. Returns how many. */
-export async function withdrawPendingForTask(db: Executor, companyId: string, taskId: string): Promise<number> {
+/** A task closed. Every request still pending on it is withdrawn, by nobody. Returns the effect of each, or null when it carries none. */
+export async function withdrawPendingForTask(db: Executor, companyId: string, taskId: string): Promise<(RequestEffect | null)[]> {
   const rows = await db
     .update(taskInteractions)
     .set({ status: "withdrawn", resolvedAt: new Date(), resolvedByKind: null, resolvedById: null, updatedAt: new Date() })
@@ -124,8 +124,8 @@ export async function withdrawPendingForTask(db: Executor, companyId: string, ta
         sql`coalesce((${taskInteractions.payload}->>'actingSince')::timestamptz, 'epoch'::timestamptz) < now() - interval '5 minutes'`,
       ),
     )
-    .returning({ id: taskInteractions.id });
-  return rows.length;
+    .returning({ payload: taskInteractions.payload });
+  return rows.map((row) => (row.payload as { effect?: RequestEffect | null }).effect ?? null);
 }
 
 /**

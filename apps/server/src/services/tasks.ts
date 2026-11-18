@@ -55,6 +55,7 @@ import { originOf } from "./task-origin";
 import type { BlockerService } from "./blockers";
 import type { TaskHold } from "./rule-holds";
 import { RUN_RESOLVED_CODES, type GovernanceBlockers } from "./governance-blockers";
+import { declineUndecidedGoalsWithin, type UndecidedGoal } from "./goals";
 import type { MemoryService } from "./memory";
 import { extractMentions } from "./mentions";
 import { wouldCreateCycle } from "./tree";
@@ -256,7 +257,7 @@ export function createTaskService(deps: TaskServiceDeps) {
    * task this one blocked that now has no other open blocker (clearing its `dependency` reason and `blocked` status).
    * A done task of a work product can move it on (spec 2026-11-03, rule 4).
    */
-  async function onClosed(tx: Executor, companyId: string, closed: repo.TaskRow, actor: RequestActor): Promise<void> {
+  async function onClosed(tx: Executor, companyId: string, closed: repo.TaskRow, actor: RequestActor): Promise<UndecidedGoal[]> {
     /*
      * The wake detail names this finish, not only the task. A reviewer can reopen a task, and the task can finish again.
      * The speed check of 2026-11-02 (F1) found that the second finish had the key of the first and made no wake.
@@ -265,9 +266,12 @@ export function createTaskService(deps: TaskServiceDeps) {
      */
     const finish = `${closed.id}@${(closed.completedAt ?? closed.updatedAt).toISOString()}`;
     // A closed task owes the person nothing. Its pending requests are withdrawn, and its sentence is restated.
-    if ((await withdrawPendingForTask(tx, companyId, closed.id)) > 0) {
+    const withdrawn = await withdrawPendingForTask(tx, companyId, closed.id);
+    if (withdrawn.length > 0) {
       await deps.governance.release(tx, { companyId, taskId: closed.id, codes: ["question_pending", "confirmation_pending", "approval_pending"], resolvedBy: "superseded" });
     }
+    // PRD 4.2: a withdrawn request for a new goal declines the goal, as a person's no does.
+    const declined = await declineUndecidedGoalsWithin(tx, companyId, withdrawn);
     /*
      * Its sign-in request goes too. Setup raises one for each connect task. A task connected through Composio closed,
      * and Connectors still asked for the same tool under "What your agents asked for", beside it marked Connected.
@@ -313,6 +317,16 @@ export function createTaskService(deps: TaskServiceDeps) {
       await unblockStatus(tx, companyId, blocked.id, actor);
     }
     if (closed.status === "done") await afterWorkProductTaskDone(tx, companyId, closed, actor);
+    return declined;
+  }
+
+  /**
+   * A goal declined because its request ended with no decision goes to memory. The patch calls this after its commit.
+   * A close on the caller's transaction calls it at once. A close that then rolls back leaves the fact, and the next
+   * decline of the goal writes the same document.
+   */
+  function retainDeclined(companyId: string, declined: readonly UndecidedGoal[]): void {
+    for (const { goal, agentId, reason } of declined) void deps.memory?.retainGoal({ companyId, agentId, goal, event: "status", reason });
   }
 
   /**
@@ -559,7 +573,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     // Part 5: the mark counts the times this task went out. The caller retains the send-out after its commit.
     await record(tx, companyId, taskId, by, { kind: "status_changed", data: { before: current.status, after: "done", ...(goesOut ? { sentOut: true } : {}) } });
     // Rule 4: the done moves the work product into its terminal stage, which reaches `first_published`.
-    await onClosed(tx, companyId, updated, by);
+    retainDeclined(companyId, await onClosed(tx, companyId, updated, by));
     log.info("a deliverable task went out", { companyId, taskId, identifier: updated.identifier });
   }
 
@@ -572,7 +586,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     const updated = await repo.updateTask(tx, companyId, taskId, { status: "done", completedAt: new Date(), resolution: current.resolution ?? resolution, waitingOn: null, waitingSince: null });
     if (!updated) throw new NotFoundError("Task not found", { companyId, taskId });
     await record(tx, companyId, taskId, by, { kind: "status_changed", data: { before: current.status, after: "done", ...(goesOut ? { sentOut: true } : {}) } });
-    await onClosed(tx, companyId, updated, by);
+    retainDeclined(companyId, await onClosed(tx, companyId, updated, by));
     return updated;
   }
 
@@ -593,7 +607,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     const updated = await repo.updateTask(tx, companyId, taskId, { status: "done", completedAt: new Date(), resolution: current.resolution ?? resolution, waitingOn: null, waitingSince: null });
     if (!updated) return false;
     await record(tx, companyId, taskId, by, { kind: "status_changed", data: { before: current.status, after: "done" } });
-    await onClosed(tx, companyId, updated, by);
+    retainDeclined(companyId, await onClosed(tx, companyId, updated, by));
     return true;
   }
 
@@ -608,7 +622,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     const updated = await repo.updateTask(tx, companyId, taskId, { status: "cancelled", completedAt: null, waitingOn: null, waitingSince: null, ...(resolution ? { resolution } : {}) });
     if (!updated) return false;
     await record(tx, companyId, taskId, by, { kind: "status_changed", data: { before: current.status, after: "cancelled" } });
-    await onClosed(tx, companyId, updated, by);
+    retainDeclined(companyId, await onClosed(tx, companyId, updated, by));
     return true;
   }
 
@@ -948,6 +962,7 @@ export function createTaskService(deps: TaskServiceDeps) {
         if (refused.length > 0) throw new ForbiddenError(`An agent cannot change ${refused.join(", ")} on a task.`, { fields: refused });
       }
       let cancelled = false;
+      let declined: UndecidedGoal[] = [];
       let sentOut = false;
       let review: { task: repo.TaskRow; round: number } | null = null;
       let held: TaskHold | null = null;
@@ -1103,7 +1118,7 @@ export function createTaskService(deps: TaskServiceDeps) {
         }
         if (changes.status !== undefined && isClosed(updated.status)) {
           cancelled = updated.status === "cancelled";
-          await onClosed(tx, companyId, updated, actor);
+          declined = await onClosed(tx, companyId, updated, actor);
         }
         return (await repo.findTask(tx, companyId, id)) ?? updated;
       });
@@ -1115,6 +1130,7 @@ export function createTaskService(deps: TaskServiceDeps) {
         const hold: TaskHold = held;
         throw new ConflictError(hold.refusal, { code: "held", ruleId: hold.ruleId, requestId: hold.requestId, taskId: id });
       }
+      retainDeclined(companyId, declined);
       if (cancelled && deps.onTaskCancelled) await deps.onTaskCancelled(companyId, id);
       return repo.toTask(row);
     },

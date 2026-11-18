@@ -25,6 +25,7 @@ import { findTask } from "../repos/tasks";
 import type { AccessRequestRow } from "../repos/access-requests";
 import type { ApprovalDecision, RequestEffectsSeam } from "./approval-effects";
 import type { GovernanceBlockers } from "./governance-blockers";
+import { declineUndecidedGoalsWithin } from "./goals";
 import type { MemoryService } from "./memory";
 import { countDecisionWithin } from "./rule-holds";
 import { sentences } from "./sentences";
@@ -66,7 +67,7 @@ export interface InteractionServiceDeps {
    */
   toolCalls?: HeldCallSeam;
   /** Part 5: a person's answers and verdicts, and a deliverable a yes sent out, go to memory after the commit. */
-  memory?: Pick<MemoryService, "retainTaskEvent" | "retainPublished" | "createPersonModel" | "refreshModelsOf" | "retainSkillChange"> | undefined;
+  memory?: Pick<MemoryService, "retainTaskEvent" | "retainPublished" | "createPersonModel" | "refreshModelsOf" | "retainSkillChange" | "retainGoal"> | undefined;
 }
 
 /** Where a decision on a held tool call goes. The tool layer marks the request when it has made or refused the call. */
@@ -802,7 +803,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
 
     /** The asking agent takes its own question back; nobody else can, and the operator cannot cancel it at all. */
     async withdraw(companyId: string, id: string, agentId: string): Promise<TaskInteraction> {
-      return db.transaction(async (tx) => {
+      const { interaction, declined } = await db.transaction(async (tx) => {
         const row = await load(tx, companyId, id);
         if (actingNow(row.payload)) throw new ConflictError(ACTING_NOW, { code: "acting", interactionId: id });
         if (row.requestedByAgentId !== agentId) {
@@ -811,8 +812,12 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         }
         const updated = (await repo.updateInteraction(tx, id, { status: "withdrawn", resolvedByKind: "agent", resolvedById: agentId, resolvedAt: new Date(), delivery: "not_applicable" }))!;
         await deps.governance.release(tx, { companyId, taskId: row.taskId, codes: REQUEST_CODES, resolvedBy: "run_advanced" });
-        return repo.toTaskInteraction(updated);
+        // PRD 4.2: a withdrawn request for a new goal declines the goal, as a person's no does.
+        const effect = (row.payload as unknown as ApprovePayload).effect ?? null;
+        return { interaction: repo.toTaskInteraction(updated), declined: await declineUndecidedGoalsWithin(tx, companyId, [effect]) };
       });
+      for (const { goal, agentId: asker, reason } of declined) void deps.memory?.retainGoal({ companyId, agentId: asker, goal, event: "status", reason });
+      return interaction;
     },
 
     /** The 60 s phase: an answer whose wake was refused (the agent was paused, say) is delivered again when it can be. */
