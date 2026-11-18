@@ -114,6 +114,8 @@ export const Goal = z
     decision: z.string().nullable(),
     /** Since when the goal has no planned work ahead. Null while it has some. */
     planQuietSince: z.iso.datetime().nullable(),
+    /** The reason of the last hold_plan while the goal is quiet. Null when it is not quiet. */
+    planQuietReason: z.string().nullable(),
     createdBy: Actor.nullable(),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),

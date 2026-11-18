@@ -176,11 +176,75 @@ describe("the outcome loop on the database", () => {
     const first = await aGoal();
     await ctx.services.outcomeLoop.daily(new Date());
     const reason = [{ kind: "goal-ended" as const, goalId: first, status: "dropped" as const, tasks: 1 }];
+    // The lead finished the first plan task, so no plan task is open.
+    await ctx.db.update(tasks).set({ status: "done", completedAt: new Date() }).where(eq(tasks.title, PLAN_TITLE));
     expect(await ctx.db.transaction((tx) => ctx.services.outcomeLoop.planNeeded(tx, companyId, functionId, reason, new Date()))).toBeNull();
     expect(await planTasks()).toHaveLength(1);
     await ctx.db.update(businessFunctions).set({ pacing: { maxPlanTasksPerDay: 2 } }).where(eq(businessFunctions.id, functionId));
     expect(await ctx.db.transaction((tx) => ctx.services.outcomeLoop.planNeeded(tx, companyId, functionId, reason, new Date()))).not.toBeNull();
     expect(await planTasks()).toHaveLength(2);
+  });
+
+  it("with a plan task open, new reasons go on it as a comment that wakes nobody, and no second plan task opens", async () => {
+    const goalId = await aGoal();
+    await ctx.db.update(businessFunctions).set({ pacing: { maxPlanTasksPerDay: 5 } }).where(eq(businessFunctions.id, functionId));
+    await ctx.services.outcomeLoop.daily(new Date());
+    const [plan] = await planTasks();
+    const reason = [{ kind: "goal-ended" as const, goalId, status: "dropped" as const, tasks: 2 }];
+    expect(await ctx.db.transaction((tx) => ctx.services.outcomeLoop.planNeeded(tx, companyId, functionId, reason, new Date()))).toBeNull();
+    // The next day the goal still has no work. The reason goes on the same task.
+    await newDay();
+    expect(await ctx.services.outcomeLoop.daily(new Date())).toBe(0);
+    expect(await planTasks()).toHaveLength(1);
+    const bodies = (await ctx.db.select().from(taskComments).where(eq(taskComments.taskId, plan!.id))).map((row) => row.body);
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0]).toContain(`Goal ${goalId} is dropped`);
+    expect(bodies[1]).toContain(`Goal ${goalId} has no work on the schedule`);
+    expect(await planWakes(plan!.id)).toHaveLength(1);
+    expect((await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.agentId, lead.id))).map((wake) => wake.reason)).toEqual(["plan_ahead"]);
+  });
+
+  it("a dropped goal on a day at maxPlanTasksPerDay keeps its reason: the next daily check finds its work in backlog", async () => {
+    const goalId = await aGoal();
+    await scheduled(goalId, 3);
+    // The lead planned once today and finished, so the day is at its limit and no plan task is open.
+    const earlier = await ctx.db.transaction((tx) => ctx.services.outcomeLoop.planNeeded(tx, companyId, functionId, [{ kind: "no-work", goalId, windowEnd: dayAt(14) }], new Date()));
+    await ctx.db.update(tasks).set({ status: "done", completedAt: new Date() }).where(eq(tasks.id, earlier!.id));
+    expect((await ctx.request("POST", `/api/v1/agents/me/goals/${goalId}/decide`, { status: "dropped", reason: "The site moved." }, await on(lead))).status).toBe(200);
+    expect(await planTasks()).toHaveLength(1);
+    // The next day.
+    await ctx.db.update(tasks).set({ createdAt: new Date(Date.now() - 2 * DAY_MS) }).where(eq(tasks.id, earlier!.id));
+    await newDay();
+    expect(await ctx.services.outcomeLoop.daily(new Date())).toBe(1);
+    const opened = (await planTasks()).find((row) => row.id !== earlier!.id)!;
+    expect(opened.description).toContain(`Goal ${goalId} is dropped. Its 1 tasks in backlog`);
+    // After the lead runs the plan, the goal is no reason any more.
+    const run = await startRun(ctx, companyId, lead.id, opened.id);
+    await ctx.db.update(runs).set({ status: "completed", finishedAt: new Date() }).where(eq(runs.id, run.id));
+    await ctx.db.update(tasks).set({ status: "done", completedAt: new Date(), createdAt: new Date(Date.now() - 2 * DAY_MS) }).where(eq(tasks.id, opened.id));
+    await newDay();
+    expect(await ctx.services.outcomeLoop.daily(new Date())).toBe(0);
+  });
+
+  it("names at most maxPlanReasons result checks, and counts the others", async () => {
+    const goalId = await aGoal();
+    await scheduled(goalId, 3);
+    await ctx.db.update(businessFunctions).set({ pacing: { maxPlanReasons: 2 } }).where(eq(businessFunctions.id, functionId));
+    for (const hours of [1, 2, 3]) await finishedResultCheck(goalId, new Date(Date.now() - hours * 3_600_000));
+    expect(await ctx.services.outcomeLoop.daily(new Date())).toBe(1);
+    const [plan] = await planTasks();
+    expect(plan!.description.match(/Read the result of Long page/g)).toHaveLength(2);
+    expect(plan!.description).toContain("1 more result checks finished. Read them on the task list.");
+  });
+
+  it("a plan task of the day before does not count against today's maxPlanTasksPerDay", async () => {
+    const goalId = await aGoal();
+    await ctx.services.outcomeLoop.daily(new Date());
+    const [first] = await planTasks();
+    await ctx.db.update(tasks).set({ status: "done", completedAt: new Date(), createdAt: new Date(Date.now() - 2 * DAY_MS) }).where(eq(tasks.id, first!.id));
+    await newDay();
+    expect(await ctx.services.outcomeLoop.daily(new Date())).toBe(1);
+    expect((await goalRow(goalId)).status).toBe("active");
   });
 
   it("a result check that finished after the end of the last plan_ahead run is a reason", async () => {
@@ -229,6 +293,18 @@ describe("the outcome loop on the database", () => {
     // The quiet goal opens no plan the next day.
     await newDay();
     expect(await ctx.services.outcomeLoop.daily(new Date())).toBe(0);
+  });
+
+  it("hold_plan with no open plan task keeps the reason on the goal", async () => {
+    const goalId = await aGoal();
+    const res = await ctx.request("POST", `/api/v1/agents/me/goals/${goalId}/hold-plan`, { reason: "The results of last week come first." }, await on(lead));
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect((await res.json()).planQuietReason).toBe("The results of last week come first.");
+    expect((await goalRow(goalId)).planQuietReason).toBe("The results of last week come first.");
+    // The end of the quiet clears the reason too.
+    await finishedResultCheck(goalId, new Date());
+    await ctx.services.outcomeLoop.daily(new Date());
+    expect(await goalRow(goalId)).toMatchObject({ planQuietSince: null, planQuietReason: null });
   });
 
   it("hold_plan refuses an empty reason and an agent of another team", async () => {

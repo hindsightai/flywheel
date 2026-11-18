@@ -47,6 +47,7 @@ export function toGoal(row: GoalRow): Goal {
     status: row.status,
     decision: row.decision,
     planQuietSince: row.planQuietSince?.toISOString() ?? null,
+    planQuietReason: row.planQuietReason ?? null,
     createdBy: toActor(row.createdByKind, row.createdById),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -144,7 +145,7 @@ export async function applyGoalWithin(tx: Executor, companyId: string, goalId: s
   const [updated] = await tx
     .update(goals)
     // PRD 4.6: a change to the goal clears planQuietSince, so the next daily check reads the goal again.
-    .set({ status: "active", ...(fields?.target !== undefined ? { target: fields.target } : {}), ...(fields?.endOn !== undefined ? { endOn: fields.endOn } : {}), ...(fields?.approach !== undefined ? { approach: fields.approach } : {}), ...(activates ? {} : { planQuietSince: null }), updatedAt: new Date() })
+    .set({ status: "active", ...(fields?.target !== undefined ? { target: fields.target } : {}), ...(fields?.endOn !== undefined ? { endOn: fields.endOn } : {}), ...(fields?.approach !== undefined ? { approach: fields.approach } : {}), ...(activates ? {} : { planQuietSince: null, planQuietReason: null }), updatedAt: new Date() })
     .where(eq(goals.id, row.id))
     .returning();
   let testing: Hypothesis | null = null;

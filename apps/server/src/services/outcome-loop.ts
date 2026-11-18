@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, max, notInArray, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, max, notInArray, or } from "drizzle-orm";
 import { businessFunctions, facts, goalPaces, goals, measures, northStarDays, runs, tasks, workProducts, type Database, type Executor } from "@hindsight-os/db";
 import { pacingOf, SYSTEM_ACTOR, type Goal, type GoalPace, type GoalStatus, type PacingSettings, type Task, type TaskStatus, type WakeReason } from "@hindsight-os/shared";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
@@ -40,7 +40,8 @@ const CLOSED: readonly TaskStatus[] = ["done", "cancelled"];
 export type PlanReason =
   | { kind: "no-work"; goalId: string; windowEnd: string }
   | { kind: "result-read"; taskId: string; title: string; goalId: string | null; finishedAt: Date }
-  | { kind: "goal-ended"; goalId: string; status: "declined" | "dropped"; tasks: number };
+  | { kind: "goal-ended"; goalId: string; status: "declined" | "dropped"; tasks: number; inBacklog?: true }
+  | { kind: "more-results"; goalId: null; count: number };
 
 /** Opens "Plan the schedule" for the function within the daily limit. The goal's status functions call it. */
 export type PlanHook = (tx: Executor, companyId: string, businessFunctionId: string, reasons: readonly PlanReason[], now: Date) => Promise<Task | null>;
@@ -82,7 +83,11 @@ function reasonWords(reason: PlanReason): string {
     case "result-read":
       return `The result check "${reason.title}" finished at ${reason.finishedAt.toISOString()}${reason.goalId ? ` for goal ${reason.goalId}` : ""}. Read its readings before you plan.`;
     case "goal-ended":
-      return `Goal ${reason.goalId} is ${reason.status}. Its ${reason.tasks} scheduled tasks moved to backlog. Keep, move or cancel each one.`;
+      return reason.inBacklog
+        ? `Goal ${reason.goalId} is ${reason.status}. Its ${reason.tasks} tasks in backlog wait for your answer. Keep, move or cancel each one.`
+        : `Goal ${reason.goalId} is ${reason.status}. Its ${reason.tasks} scheduled tasks moved to backlog. Keep, move or cancel each one.`;
+    case "more-results":
+      return `${reason.count} more result checks finished. Read them on the task list.`;
   }
 }
 
@@ -267,9 +272,11 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
   const clock = deps.now ?? (() => new Date());
 
   /**
-   * Opens "Plan the schedule" for the lead of the function, with the reasons and their goals. It opens none when the
-   * function opened `maxPlanTasksPerDay` of them today, or has no lead. The task wakes nobody on create. The server
-   * enqueues the wake `plan_ahead` (Decision 4). It locks the function, so two calls count the same day in turn.
+   * Opens "Plan the schedule" for the lead of the function, with the reasons and their goals. While a plan task is
+   * open, the reasons go on the newest open one as a comment that wakes nobody, and no task opens. It opens none when
+   * the function opened `maxPlanTasksPerDay` of them today, or has no lead. The next daily check finds those reasons
+   * again. The task wakes nobody on create. The server enqueues the wake `plan_ahead` (Decision 4). It locks the
+   * function, so two calls count the same day in turn.
    */
   const planNeeded: PlanHook = async (tx, companyId, businessFunctionId, reasons, now) => {
     if (reasons.length === 0) return null;
@@ -281,14 +288,18 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
       return null;
     }
     const settings = pacingOf(fn.pacing, (await findCompanyById(tx, companyId))?.pacing);
+    const ofFunction = and(eq(tasks.companyId, companyId), eq(tasks.businessFunctionId, fn.id), eq(tasks.openedWith, "plan_ahead"));
+    const [open] = await tx.select({ id: tasks.id }).from(tasks).where(and(ofFunction, notInArray(tasks.status, [...CLOSED]))).orderBy(desc(tasks.createdAt), desc(tasks.id)).limit(1);
+    if (open) {
+      await deps.tasks.addCommentInTx(tx, companyId, open.id, { body: ["More reasons to plan:", ...reasons.map((reason) => `- ${reasonWords(reason)}`)].join("\n") }, null, { silent: true });
+      log.info("plan reasons added to the open plan task", { companyId, businessFunctionId, taskId: open.id, reasons: reasons.map((reason) => reason.kind) });
+      return null;
+    }
     const zone = await zoneOf(tx, fn.id);
     const today = dayIn(zone, now);
-    // A day in any zone is inside the two days before now.
-    const recent = await tx
-      .select({ createdAt: tasks.createdAt })
-      .from(tasks)
-      .where(and(eq(tasks.companyId, companyId), eq(tasks.businessFunctionId, fn.id), eq(tasks.openedWith, "plan_ahead"), gt(tasks.createdAt, new Date(now.getTime() - 2 * DAY_MS))));
-    if (recent.filter((row) => dayIn(zone, row.createdAt) === today).length >= settings.maxPlanTasksPerDay) {
+    // The newest plan tasks, as many as the limit. The limit is reached when each of them opened today.
+    const recent = await tx.select({ createdAt: tasks.createdAt }).from(tasks).where(ofFunction).orderBy(desc(tasks.createdAt)).limit(settings.maxPlanTasksPerDay);
+    if (recent.length >= settings.maxPlanTasksPerDay && recent.every((row) => dayIn(zone, row.createdAt) === today)) {
       log.info("no plan task: the function opened its plan tasks for today", { companyId, businessFunctionId, maxPlanTasksPerDay: settings.maxPlanTasksPerDay });
       return null;
     }
@@ -416,18 +427,14 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
     const settings = pacingOf(fn.pacing, (await findCompanyById(tx, companyId))?.pacing);
     const active = await tx.select().from(goals).where(and(eq(goals.companyId, companyId), eq(goals.businessFunctionId, fn.id), eq(goals.status, "active"))).orderBy(goals.createdAt, goals.id);
     const goalIds = active.map((goal) => goal.id);
-    const finishedChecks = await tx
-      .select()
-      .from(tasks)
-      .where(and(eq(tasks.companyId, companyId), eq(tasks.businessFunctionId, fn.id), isNotNull(tasks.resultOfWorkProductId), eq(tasks.status, "done"), isNotNull(tasks.completedAt)))
-      .orderBy(desc(tasks.completedAt));
+    const finished = and(eq(tasks.companyId, companyId), eq(tasks.businessFunctionId, fn.id), isNotNull(tasks.resultOfWorkProductId), eq(tasks.status, "done"), isNotNull(tasks.completedAt));
     for (const goal of active) {
       if (!goal.planQuietSince) continue;
-      const quietSince = goal.planQuietSince.getTime();
-      const read = finishedChecks.some((check) => check.goalId === goal.id && check.completedAt!.getTime() > quietSince);
+      const [read] = goal.endOn <= today ? [] : await tx.select({ id: tasks.id }).from(tasks).where(and(finished, eq(tasks.goalId, goal.id), gt(tasks.completedAt, goal.planQuietSince))).limit(1);
       if (goal.endOn <= today || read) {
-        await tx.update(goals).set({ planQuietSince: null }).where(eq(goals.id, goal.id));
+        await tx.update(goals).set({ planQuietSince: null, planQuietReason: null }).where(eq(goals.id, goal.id));
         goal.planQuietSince = null;
+        goal.planQuietReason = null;
       }
     }
     // PRD 5.3, in order: the values, the goal ends, the done value, the plan needs.
@@ -449,10 +456,24 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
       if (needsPlan(goal, work.filter((task) => task.goalId === goal.id), today, settings)) reasons.push({ kind: "no-work", goalId: goal.id, windowEnd: coverWindowEnd(goal, today, settings) });
     }
     const since = await lastPlanRunEnd(tx, companyId, fn.id);
-    for (const check of finishedChecks) {
-      if (since && check.completedAt!.getTime() <= since.getTime()) break;
-      reasons.push({ kind: "result-read", taskId: check.id, title: check.title, goalId: check.goalId, finishedAt: check.completedAt! });
+    const unread = since ? and(finished, gt(tasks.completedAt, since)) : finished;
+    const checks = await tx.select().from(tasks).where(unread).orderBy(desc(tasks.completedAt), desc(tasks.id)).limit(settings.maxPlanReasons);
+    for (const check of checks) reasons.push({ kind: "result-read", taskId: check.id, title: check.title, goalId: check.goalId, finishedAt: check.completedAt! });
+    if (checks.length === settings.maxPlanReasons) {
+      const [counted] = await tx.select({ n: count() }).from(tasks).where(unread);
+      const more = (counted?.n ?? 0) - checks.length;
+      if (more > 0) reasons.push({ kind: "more-results", goalId: null, count: more });
     }
+    // A goal declined or dropped since the last plan run, with work still in backlog. The decline may have come on a
+    // day at the limit of plan tasks, so the daily check asks again until the lead runs a plan.
+    const backlog = await tx
+      .select({ goalId: goals.id, status: goals.status, n: count(tasks.id) })
+      .from(goals)
+      .innerJoin(tasks, and(eq(tasks.goalId, goals.id), eq(tasks.status, "backlog")))
+      .where(and(eq(goals.companyId, companyId), eq(goals.businessFunctionId, fn.id), inArray(goals.status, ["declined", "dropped"]), ...(since ? [gt(goals.updatedAt, since)] : [])))
+      .groupBy(goals.id, goals.status)
+      .orderBy(goals.id);
+    for (const row of backlog) reasons.push({ kind: "goal-ended", goalId: row.goalId, status: row.status as "declined" | "dropped", tasks: row.n, inBacklog: true });
     const plan = await planNeeded(tx, companyId, fn.id, reasons, now);
     await reviewStrategy(tx, companyId, fn, written.northStar, settings, active, written.paces, today, zone, now);
     return plan;
@@ -491,8 +512,9 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
 
     /**
      * `hold_plan`: an agent of the team adds no work for a goal now, with the reason (PRD 4.6). The goal gets
-     * `planQuietSince`, and the reason goes on the open plan task of the function as the agent's comment. The comment
-     * wakes nobody. A goal that is not active gets 409.
+     * `planQuietSince` and keeps the reason in `planQuietReason`, also when no plan task is open. The reason also goes
+     * on the open plan task of the function as the agent's comment. The comment wakes nobody. A goal that is not
+     * active gets 409.
      */
     async holdPlan(companyId: string, agentId: string, goalId: string, reason: string): Promise<Goal> {
       const now = clock();
@@ -503,7 +525,7 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
         await findFunctionForUpdate(tx, companyId, found.businessFunctionId);
         const row = (await findGoal(tx, companyId, goalId, true))!;
         if (row.status !== "active") throw new ConflictError(`The goal is ${row.status}. Only an active goal has a plan to hold.`, { code: "conflict", goalId, status: row.status });
-        const [updated] = await tx.update(goals).set({ planQuietSince: now }).where(eq(goals.id, row.id)).returning();
+        const [updated] = await tx.update(goals).set({ planQuietSince: now, planQuietReason: reason }).where(eq(goals.id, row.id)).returning();
         const [plan] = await tx
           .select({ id: tasks.id })
           .from(tasks)

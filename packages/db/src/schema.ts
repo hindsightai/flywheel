@@ -5068,6 +5068,8 @@ export const goals = hos.table(
     decision: text("decision"),
     /** PRD 4.6: since when the team adds no work for the goal (`hold_plan`). The daily check skips the goal while it is set. */
     planQuietSince: tz("plan_quiet_since"),
+    /** The reason of the last `hold_plan`. It clears with `planQuietSince`. */
+    planQuietReason: text("plan_quiet_reason"),
     createdByKind: actorKind("created_by_kind"),
     createdById: uuid("created_by_id"),
     createdAt: createdAt(),

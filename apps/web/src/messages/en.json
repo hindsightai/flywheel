@@ -4863,6 +4863,7 @@
       "maxTeamTests": "Most team tests at once",
       "planAheadDays": "Days the team plans ahead",
       "maxPlanTasksPerDay": "Most planned tasks in one day",
+      "maxPlanReasons": "Most result checks named in one plan task",
       "measureWindowDays": "Days in the window of a measure",
       "minReadingsForPace": "Readings before a goal has a pace",
       "trendDays": "Days of the trend",

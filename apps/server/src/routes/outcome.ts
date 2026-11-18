@@ -181,7 +181,7 @@ const r = {
     method: "post",
     path: "/api/v1/agents/me/goals/{id}/hold-plan",
     tags: ["Agent (plan)"],
-    summary: "hold_plan: an agent of the team adds no work for an active goal now, with the reason. The goal gets planQuietSince, and the reason goes on the open \"Plan the schedule\" task",
+    summary: "hold_plan: an agent of the team adds no work for an active goal now, with the reason. The goal gets planQuietSince and keeps the reason in planQuietReason. The reason also goes on the open \"Plan the schedule\" task",
     request: { params: IdParam, ...body(GoalHoldPlan) },
     responses: {
       200: json("The goal with planQuietSince", Goal),
