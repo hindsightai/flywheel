@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { agentApiKeys, agents, businessFunctions, documents, goals, hypotheses, newId, northStars, pipelineStages, taskActivity, tasks, teams } from "@hindsight-os/db";
+import { agentApiKeys, agents, businessFunctions, documents, goals, hypotheses, memoryPages, newId, northStars, pipelineStages, taskActivity, tasks, teams } from "@hindsight-os/db";
 import { MeasureDefine, TaskCreate, isNeedsYou } from "@hindsight-os/shared";
 import { aGrantedCatalog, aWorkProduct, asAgent, boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTask, createTeam, finishRun, hireAgent, startRun, wakesFor } from "../test/fixtures";
 import { openThePlan } from "../test/open-the-plan";
@@ -818,15 +818,17 @@ describe("the north star and the goals in the run prompt", () => {
   let functionId: string;
   let leadId: string;
   let goalId: string;
+  let hypothesisId: string;
+  let teamId: string;
   const inDays = (days: number) => new Date(Date.now() + days * 86_400_000);
   beforeEach(async () => {
     leadId = (await hireAgent(ctx, companyId, { name: "Editor", title: "E", harness: { kind: "fake", config: {} } })).id;
-    const teamId = (await createTeam(ctx, companyId, { name: "Site", slug: "site-team", agentIds: [leadId, agentId] })).id;
+    teamId = (await createTeam(ctx, companyId, { name: "Site", slug: "site-team", agentIds: [leadId, agentId] })).id;
     functionId = (await createBusinessFunctionWithNoGuardrails(ctx, companyId, { teamId, name: "Site", slug: "site" })).id;
     await ctx.db.update(businessFunctions).set({ leadAgentId: leadId, status: "running" }).where(eq(businessFunctions.id, functionId));
     await ctx.services.facts.define(companyId, functionId, MeasureDefine.parse({ key: "readers", name: "Readers", source: "agent", from: "An agent of the team" }));
     await ctx.services.northStars.set(companyId, functionId, { statement: "More people read the site each day.", measureKey: "readers", doneValue: 1000 });
-    const hypothesisId = newId();
+    hypothesisId = newId();
     await ctx.db.insert(hypotheses).values({ id: hypothesisId, companyId, teamId, businessFunctionId: functionId, slug: "long-pages", title: "Long pages keep readers", statement: "Long pages keep readers.", measureKey: "readers", expected: {}, scope: "piece", status: "testing" });
     goalId = newId();
     await ctx.db.insert(goals).values({ id: goalId, companyId, businessFunctionId: functionId, hypothesisId, measureKey: "readers", startValue: 100, target: 200, startOn: inDays(-7).toISOString().slice(0, 10), endOn: inDays(60).toISOString().slice(0, 10), approach: "Two long pages each week.", status: "active" });
@@ -870,6 +872,117 @@ describe("the north star and the goals in the run prompt", () => {
     await ctx.db.update(northStars).set({ status: "ended" }).where(eq(northStars.businessFunctionId, functionId));
     const t = await createTask(ctx, companyId, { title: "Read the numbers", businessFunctionId: functionId, assignee: { kind: "agent", id: leadId }, status: "todo" });
     expect(await promptOf(leadId, t.id)).not.toContain(heading);
+  });
+
+  /** Plan Task M5, PRD 4.15.5 and AC 27: each run reads the pages its row of the table names, in that order. */
+  describe("the pages of the run", () => {
+    const BANK = "hos-acme-site-team";
+    const sectionOf = (prompt: string) => prompt.slice(prompt.indexOf(heading), prompt.indexOf("## Why you were woken"));
+    /** The north star page is made after the commit of the north star. This waits for its row, then gives it a body. */
+    async function northStarPage(): Promise<string> {
+      const deadline = Date.now() + 3000;
+      for (;;) {
+        const [row] = await ctx.db.select().from(memoryPages).where(and(eq(memoryPages.businessFunctionId, functionId), eq(memoryPages.slug, "north-star")));
+        if (row) {
+          ctx.hindsight.setMentalModelContent(BANK, row.modelId!, "Body of What moves readers.");
+          return row.id;
+        }
+        if (Date.now() > deadline) throw new Error("no north star page");
+        await new Promise((r) => setTimeout(r, 20));
+      }
+    }
+    async function aPage(kind: "tried" | "effects" | "goal" | "hypothesis", slug: string, ownerId: string | null, name: string): Promise<string> {
+      const made = await ctx.hindsight.createPage(BANK, { name, sourceQuery: "q", parentId: null, tags: [], maxTokens: 1500, trigger: { refreshAfterConsolidation: true } });
+      ctx.hindsight.setMentalModelContent(BANK, made.modelId, `Body of ${name}.`);
+      const id = newId();
+      await ctx.db.insert(memoryPages).values({ id, companyId, teamId, businessFunctionId: functionId, kind, ownerId, slug, pageId: made.pageId, modelId: made.modelId, name, sourceQuery: "q", tags: [] });
+      return id;
+    }
+    const allPages = async () => {
+      await northStarPage();
+      await aPage("tried", "tried", null, "What we tried");
+      await aPage("effects", "effects", null, "Decisions and their effects");
+      await aPage("goal", `goal-${goalId}`, goalId, "How the goal is going");
+      await aPage("hypothesis", "hypothesis-long-pages", hypothesisId, "Evidence on: Long pages");
+    };
+    const order = (section: string, names: string[]) => {
+      const at = names.map((name) => section.indexOf(`Body of ${name}.`));
+      for (const [i, index] of at.entries()) expect(index, names[i]).toBeGreaterThan(-1);
+      expect([...at].sort((a, b) => a - b)).toEqual(at);
+    };
+    const leadTask = async (openedWith: "plan_ahead" | "goal_ended" | "strategy_review" | null, over: { goalId?: string | null; description?: string } = {}) => {
+      const t = await ctx.db.transaction((tx) =>
+        ctx.services.tasks.createWithin(tx, companyId, { title: "Loop task", description: over.description ?? "", status: "todo", priority: 0, assignee: { kind: "agent", id: leadId }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: functionId }, null, { goalId: over.goalId ?? null, ...(openedWith ? { openedWith } : {}) }),
+      );
+      return t.id;
+    };
+
+    it("a run on a task with a goal reads the goal's page, then its hypothesis's page", async () => {
+      await allPages();
+      const t = await createTask(ctx, companyId, { title: "Write a page", businessFunctionId: functionId, assignee: { kind: "agent", id: agentId }, status: "todo" });
+      await ctx.db.update(tasks).set({ goalId }).where(eq(tasks.id, t.id));
+      const section = sectionOf(await promptOf(agentId, t.id));
+      order(section, ["How the goal is going", "Evidence on: Long pages"]);
+      expect(section).not.toContain("Body of What we tried.");
+      expect(section).not.toContain("Body of What moves readers.");
+    });
+
+    it("plan_ahead reads the pages of each goal in the task, then What moves", async () => {
+      await allPages();
+      const id = await leadTask("plan_ahead", { description: `Goal ${goalId} has no work on the schedule.` });
+      const section = sectionOf(await promptOf(leadId, id));
+      order(section, ["How the goal is going", "Evidence on: Long pages", "What moves readers"]);
+      expect(section).not.toContain("Body of What we tried.");
+    });
+
+    it("goal_ended reads the goal's two pages, then What we tried", async () => {
+      await allPages();
+      const id = await leadTask("goal_ended", { goalId });
+      const section = sectionOf(await promptOf(leadId, id));
+      order(section, ["How the goal is going", "Evidence on: Long pages", "What we tried"]);
+      expect(section).not.toContain("Body of Decisions and their effects.");
+    });
+
+    it("strategy_review reads What moves, What we tried, Decisions, then the pages of each active goal", async () => {
+      await allPages();
+      const id = await leadTask("strategy_review");
+      const section = sectionOf(await promptOf(leadId, id));
+      for (const name of ["What moves readers", "What we tried", "Decisions and their effects", "How the goal is going", "Evidence on: Long pages"]) expect(section, name).toContain(`Body of ${name}.`);
+      order(section.slice(section.indexOf("### Pages of the team")), ["What moves readers", "What we tried", "Decisions and their effects"]);
+    });
+
+    it("a page that does not fit is listed by name and id, and a page that fails to load is left out and the run starts", async () => {
+      await allPages();
+      await ctx.db.update(businessFunctions).set({ pacing: { outcomePagesChars: 800 } }).where(eq(businessFunctions.id, functionId));
+      const [row] = await ctx.db.select().from(memoryPages).where(and(eq(memoryPages.businessFunctionId, functionId), eq(memoryPages.slug, "hypothesis-long-pages")));
+      ctx.hindsight.setMentalModelContent(BANK, row!.modelId!, "z ".repeat(600));
+      const [tried] = await ctx.db.select().from(memoryPages).where(and(eq(memoryPages.businessFunctionId, functionId), eq(memoryPages.slug, "tried")));
+      ctx.hindsight.banks.get(BANK)!.models.delete(tried!.modelId!);
+      const id = await leadTask("goal_ended", { goalId });
+      const section = sectionOf(await promptOf(leadId, id));
+      expect(section).toContain("Body of How the goal is going.");
+      expect(section).toContain(`"Evidence on: Long pages" (page ${row!.id}). Read it with read_team_page and this id.`);
+      expect(section).not.toContain("What we tried");
+      expect((await latestRun(id)).status).toBe("completed");
+    });
+
+    it("a run on a task with a goal recalls twice: the task, then the approach and the hypothesis with its tag, within 1,500 tokens", async () => {
+      const recall = vi.spyOn(ctx.hindsight, "recall");
+      try {
+        const t = await createTask(ctx, companyId, { title: "Write a page", businessFunctionId: functionId, assignee: { kind: "agent", id: agentId }, status: "todo" });
+        await ctx.db.update(tasks).set({ goalId }).where(eq(tasks.id, t.id));
+        await promptOf(agentId, t.id);
+        const queries = recall.mock.calls.map(([, query]) => query);
+        expect(queries).toHaveLength(2);
+        expect(queries[0]!.tagGroups).toHaveLength(1);
+        expect(queries[1]!.query).toBe("Two long pages each week. Long pages keep readers");
+        expect(queries[1]!.tagGroups).toEqual([queries[0]!.tagGroups[0], { tags: ["hypothesis:long-pages"], match: "all_strict" }]);
+        expect(queries[0]!.tagGroups[0]!.match).toBe("any_strict");
+        expect(queries[0]!.maxTokens + queries[1]!.maxTokens).toBeLessThanOrEqual(1500);
+      } finally {
+        recall.mockRestore();
+      }
+    });
   });
 
   it("a check-in of the lead, with no task, has the section", async () => {

@@ -9,6 +9,7 @@ import { findDeliverableType, findFunction } from "../repos/business-functions";
 import { findCompanyById, type CompanyRow } from "../repos/companies";
 import { findDocumentByOwnerKey, findRevisionById, type DocumentRow, type RevisionRow } from "../repos/documents";
 import { agentRanOnTask } from "../repos/runs";
+import type { MemoryPageRow } from "../repos/memory-pages";
 import { findTask, type TaskRow } from "../repos/tasks";
 import { findUserById } from "../repos/users";
 import { findWorkProduct, type WorkProductRow } from "../repos/work-products";
@@ -109,6 +110,8 @@ export interface LearnedModel extends LearnedBlock {
 const MODEL_TOKENS = 1500;
 /** Part D1: the most a `recall` answers. */
 const AGENT_RECALL_TOKENS = 2000;
+/** The recall at run start. With a second recall for a goal, the two share it. */
+const RUN_RECALL_TOKENS = 1500;
 /** Part 5: how long a run's prompt waits for one model. The three reads run together. */
 export const MODEL_READ_TIMEOUT_MS = 1500;
 
@@ -185,6 +188,13 @@ export function createMemoryService(deps: MemoryServiceDeps) {
   }
 
   /** Part A: the team of a function, or null when the organization has no such function. */
+  /** PRD 4.15.5: the second recall of a run on a task with a goal: the goal's approach and the hypothesis title. */
+  async function goalRecallOf(companyId: string, goalId: string): Promise<{ query: string; slug: string } | null> {
+    const goal = await findGoal(db, companyId, goalId);
+    const hypothesis = goal ? await findHypothesis(db, companyId, goal.hypothesisId) : null;
+    return goal && hypothesis ? { query: `${goal.approach} ${hypothesis.title}`, slug: hypothesis.slug } : null;
+  }
+
   async function teamOfFunction(companyId: string, functionId: string | null): Promise<string | null> {
     if (!functionId) return null;
     return (await findFunction(db, companyId, functionId))?.teamId ?? null;
@@ -662,6 +672,29 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     },
 
     /**
+     * PRD 4.15.5: the bodies of the pages a run reads, by row id. Each page is read by its model id, with the short
+     * timeout of the models of the run. A page with no body yet, or one that fails to load, is left out and logged.
+     * This never throws.
+     */
+    async readPagesForRun(company: CompanyRow, rows: ReadonlyArray<Pick<MemoryPageRow, "id" | "teamId" | "modelId" | "slug">>): Promise<Map<string, { content: string; lastRefreshedAt: string | null }>> {
+      const read = async (row: (typeof rows)[number]) => {
+        if (!row.modelId) return null;
+        try {
+          const model = await modelOrNull(company, row.teamId, row.modelId, MODEL_READ_TIMEOUT_MS);
+          if (!model?.content?.trim()) {
+            log.info("a page is left out of the prompt: it has no body yet", { companyId: company.id, slug: row.slug });
+            return null;
+          }
+          return [row.id, { content: model.content, lastRefreshedAt: model.lastRefreshedAt }] as const;
+        } catch (err) {
+          log.warn("a page is left out of the prompt: Hindsight failed", { companyId: company.id, slug: row.slug, error: errorOf(err) });
+          return null;
+        }
+      };
+      return new Map((await Promise.all(rows.map(read))).filter((entry) => entry !== null));
+    },
+
+    /**
      * Part 5, Task 5.6: the models the team page shows. "What works", the entity models of the function, and the
      * caller's own model. A Hindsight failure throws, so the page says it could not read them.
      */
@@ -719,8 +752,14 @@ export function createMemoryService(deps: MemoryServiceDeps) {
       if (!query) return [];
       const target = teamId ? await teamBanks.existing(input.company, teamId) : null;
       if (!target) return [];
-      const hits = await target.hindsight.recall(target.bankId, { query, tagGroups: groups, maxTokens: 1500 });
-      return hits.map((h) => h.text);
+      // PRD 4.15.5: a task with a goal adds a second recall, by the goal's approach and the hypothesis title, with the
+      // tag of the hypothesis. The two share the token budget of one.
+      const second = input.task?.goalId ? await goalRecallOf(input.company.id, input.task.goalId) : null;
+      const tokens = second ? RUN_RECALL_TOKENS / 2 : RUN_RECALL_TOKENS;
+      const hits = await target.hindsight.recall(target.bankId, { query, tagGroups: groups, maxTokens: tokens });
+      if (!second) return hits.map((h) => h.text);
+      const more = await target.hindsight.recall(target.bankId, { query: second.query, tagGroups: [...groups, { tags: [hypothesisTag(second.slug)], match: "all_strict" as const }], maxTokens: tokens });
+      return [...new Set([...hits, ...more].map((h) => h.text))];
     },
 
     /**

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Database } from "@hindsight-os/db";
-import { agentAbilities, ORGANIZATION_MISSION_DOCUMENT, PLAN_DOCUMENT, type AgentHarness, type BlockedReasonCode, type FailureCode, type RunEffects, type RunOutcome, type TaskComment, type WakeReason } from "@hindsight-os/shared";
+import { agentAbilities, ORGANIZATION_MISSION_DOCUMENT, pacingOf, PLAN_DOCUMENT, type AgentHarness, type BlockedReasonCode, type FailureCode, type RunEffects, type RunOutcome, type TaskComment, type WakeReason } from "@hindsight-os/shared";
 import type { AdapterExecutionResult } from "../adapters/contract";
 import { failed } from "../adapters/contract";
 import { agentMcpSpec } from "../adapters/mcp-config";
@@ -40,6 +40,7 @@ import { detailParam, operatorDetail } from "./detail";
 import type { ConnectionReachService } from "../services/connection-reach";
 import { buildRunPrompt, RESULTS_MAX_TASKS, type AnsweredInteraction, type PlanOfRun, type TaskResults } from "./prompt";
 import { findFunction } from "../repos/business-functions";
+import type { MemoryPageRow } from "../repos/memory-pages";
 import { MAX_ATTEMPTS, planRetry } from "./retries";
 import type { RunService } from "./runs";
 import type { Watchdog } from "./watchdog";
@@ -51,6 +52,8 @@ export interface RunMemory {
   recallForSupervision?(input: { company: CompanyRow; supervisor: AgentRow; stalls: Array<{ taskIdentifier: string; cause: string }> }): Promise<string[]>;
   /** Part 5, Task 5.5: the mental models a run of the function reads. A missing model is left out. */
   learnedForRun?(input: { company: CompanyRow; functionId: string; task: TaskRow | null }): Promise<Array<{ name: string; content: string; lastRefreshedAt: string | null }>>;
+  /** PRD 4.15.5: the bodies of the pages a run reads, by row id. A page that fails to load is left out. */
+  readPagesForRun?(company: CompanyRow, rows: readonly MemoryPageRow[]): Promise<Map<string, { content: string; lastRefreshedAt: string | null }>>;
 }
 
 export interface ExecutorDeps {
@@ -459,12 +462,18 @@ export function createExecutor(deps: ExecutorDeps) {
           })
         : [];
     // PRD 4.7: the north star and the goals of the same function the run reads its models for.
+    const memoryDeps = deps.memory;
+    const readPages = memoryDeps?.readPagesForRun ? (rows: readonly MemoryPageRow[]) => memoryDeps.readPagesForRun!(company, rows) : undefined;
+    const outcomeTask = task ? { id: task.id, openedWith: task.openedWith ?? null, goalId: task.goalId ?? null, description: task.description } : null;
     const outcome = learnedFunctionId
-      ? await outcomeOfRun(db, run.companyId, learnedFunctionId, agent.id, task?.goalId ?? null, new Date()).catch((err) => {
+      ? await outcomeOfRun(db, run.companyId, learnedFunctionId, agent.id, task?.goalId ?? null, new Date(), { task: outcomeTask, ...(readPages ? { readPages } : {}) }).catch((err) => {
           log.warn("the north star was not read; prompt built without it", { runId: run.id, error: err instanceof Error ? err.message : String(err) });
           return null;
         })
       : null;
+    // The settings of the run's function. A run with no function uses the organization's settings.
+    const pacingFunction = learnedFunctionId ? await findFunction(db, run.companyId, learnedFunctionId) : null;
+    const pacing = pacingOf(pacingFunction?.pacing, company.pacing);
     const built = buildRunPrompt({
       agent: { id: agent.id, name: agent.name, slug: agent.slug, title: agent.title, charter: agent.charter, solutionRoleKey: agent.solutionRoleKey },
       company: { name: company.name },
@@ -497,6 +506,7 @@ export function createExecutor(deps: ExecutorDeps) {
       outcome,
       organizationMission: await missionOfOrganization(run.companyId, run.agentId),
       learned,
+      pacing,
       memory,
       publicUrl: task ? `${deps.config.webUrl}/c/${company.slug}/tasks/${task.identifier}` : null,
       tools: kind === "process" || kind === "http" ? "http" : "mcp",

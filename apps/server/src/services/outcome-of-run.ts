@@ -1,10 +1,11 @@
-import { and, asc, eq, inArray, isNotNull, lt } from "drizzle-orm";
-import { agents, goals, hypotheses, measures, tasks, type Executor } from "@hindsight-os/db";
+import { and, asc, eq, inArray, isNotNull, isNull, lt } from "drizzle-orm";
+import { agents, goals, hypotheses, measures, memoryPages, taskComments, tasks, type Executor } from "@hindsight-os/db";
 import { pacingOf, type TaskStatus } from "@hindsight-os/shared";
 import { findFunction } from "../repos/business-functions";
 import { findCompanyById } from "../repos/companies";
 import { leadOfFunction } from "../repos/function-of-task";
-import type { OutcomeGoal, OutcomeOfRun } from "../runtime/prompt";
+import type { MemoryPageRow } from "../repos/memory-pages";
+import type { OutcomeGoal, OutcomeOfRun, OutcomePage } from "../runtime/prompt";
 import { dayIn } from "./business-functions";
 import { goalWarningsOf, paceToday, type GoalRow } from "./goals";
 import { activeNorthStarOf, northStarValuesWithin } from "./north-stars";
@@ -20,7 +21,67 @@ const DAY_MS = 86_400_000;
 /** A result check in one of these statuses is due now. */
 const OPEN: readonly TaskStatus[] = ["todo", "in_progress", "in_review", "blocked"];
 
-export async function outcomeOfRun(db: Executor, companyId: string, businessFunctionId: string, agentId: string, taskGoalId: string | null, now: Date): Promise<OutcomeOfRun | null> {
+/** The body of a page as the run reads it. Null leaves the page out. */
+export type PageBody = { content: string; lastRefreshedAt: string | null };
+/** Reads the bodies of the pages, by row id. A page that fails to load is not in the answer. */
+export type ReadPages = (rows: readonly MemoryPageRow[]) => Promise<Map<string, PageBody>>;
+
+/** The run's task as the choice of pages needs it. */
+export interface RunTaskOfOutcome {
+  id: string;
+  openedWith: string | null;
+  goalId: string | null;
+  description: string;
+}
+
+/**
+ * PRD 4.15.5: the pages a run reads, in the order of the table. The pages of a goal are its "How ... is going" and
+ * the "Evidence on" of its hypothesis. `plan_ahead` reads the pages of each goal its task names, then "What moves".
+ * `goal_ended` reads the goal's pages, then "What we tried". `strategy_review` reads "What moves", "What we tried",
+ * "Decisions and their effects", then the pages of each active goal. Another task with a goal reads the goal's pages.
+ * A retired page is left out. A page that no longer refreshes stays.
+ */
+async function pagesOfRun(db: Executor, companyId: string, businessFunctionId: string, task: RunTaskOfOutcome | null, active: ReadonlyArray<Pick<GoalRow, "id" | "hypothesisId">>, readPages: ReadPages | undefined): Promise<OutcomePage[]> {
+  if (!task || !readPages) return [];
+  const rows = await db.select().from(memoryPages).where(and(eq(memoryPages.companyId, companyId), eq(memoryPages.businessFunctionId, businessFunctionId), isNull(memoryPages.retiredAt), isNotNull(memoryPages.modelId)));
+  const byKind = (kind: MemoryPageRow["kind"], ownerId: string | null = null) => rows.find((row) => row.kind === kind && (ownerId === null || row.ownerId === ownerId));
+  const goalsById = async (ids: readonly string[]) => (ids.length > 0 ? await db.select({ id: goals.id, hypothesisId: goals.hypothesisId }).from(goals).where(and(eq(goals.companyId, companyId), inArray(goals.id, [...ids]))) : []);
+  const chosen: Array<{ row: MemoryPageRow | undefined; goalId: string | null }> = [];
+  const ofGoal = (goal: Pick<GoalRow, "id" | "hypothesisId">) => chosen.push({ row: byKind("goal", goal.id), goalId: goal.id }, { row: byKind("hypothesis", goal.hypothesisId), goalId: goal.id });
+  const functionPage = (kind: MemoryPageRow["kind"]) => chosen.push({ row: byKind(kind), goalId: null });
+  if (task.openedWith === "plan_ahead") {
+    // The goals the task names: in its description and in the reasons added to it as comments.
+    const comments = await db.select({ body: taskComments.body }).from(taskComments).where(eq(taskComments.taskId, task.id));
+    const text = [task.description, ...comments.map((comment) => comment.body)].join("\n");
+    for (const goal of active.filter((row) => text.includes(row.id))) ofGoal(goal);
+    functionPage("north-star");
+  } else if (task.openedWith === "strategy_review") {
+    functionPage("north-star");
+    functionPage("tried");
+    functionPage("effects");
+    for (const goal of active) ofGoal(goal);
+  } else if (task.goalId) {
+    const [goal] = await goalsById([task.goalId]);
+    if (goal) ofGoal(goal);
+    if (task.openedWith === "goal_ended") functionPage("tried");
+  }
+  const picked = chosen.filter((item): item is { row: MemoryPageRow; goalId: string | null } => item.row !== undefined);
+  const bodies = await readPages(picked.map((item) => item.row));
+  return picked.flatMap(({ row, goalId }) => {
+    const body = bodies.get(row.id);
+    return body ? [{ id: row.id, name: row.name, goalId, content: body.content, lastRefreshedAt: body.lastRefreshedAt }] : [];
+  });
+}
+
+export async function outcomeOfRun(
+  db: Executor,
+  companyId: string,
+  businessFunctionId: string,
+  agentId: string,
+  taskGoalId: string | null,
+  now: Date,
+  run: { task?: RunTaskOfOutcome | null; readPages?: ReadPages } = {},
+): Promise<OutcomeOfRun | null> {
   const northStar = await activeNorthStarOf(db, companyId, businessFunctionId);
   if (!northStar) return null;
   const fn = await findFunction(db, companyId, businessFunctionId);
@@ -43,6 +104,7 @@ export async function outcomeOfRun(db: Executor, companyId: string, businessFunc
     },
     planAheadDays: settings.planAheadDays,
     maxChars: settings.outcomePromptChars,
+    pagesMaxChars: settings.outcomePagesChars,
   };
   const titles = async (rows: readonly GoalRow[]) => {
     const ids = [...new Set(rows.map((row) => row.hypothesisId))];
@@ -61,12 +123,13 @@ export async function outcomeOfRun(db: Executor, companyId: string, businessFunc
     warnings: full ? await goalWarningsOf(db, companyId, row) : [],
   });
 
+  const active = await db.select().from(goals).where(and(eq(goals.companyId, companyId), eq(goals.businessFunctionId, fn.id), eq(goals.status, "active"))).orderBy(goals.endOn, goals.createdAt, goals.id);
+  const pages = await pagesOfRun(db, companyId, fn.id, run.task ?? null, active, run.readPages);
   if (!byLead) {
     const [goal] = taskGoalId ? await db.select().from(goals).where(and(eq(goals.companyId, companyId), eq(goals.id, taskGoalId))) : [];
-    return { ...base, goals: goal ? [await toOutcomeGoal(goal, await titles([goal]), false)] : [], schedule: [], resultChecks: [], hypotheses: [] };
+    return { ...base, goals: goal ? [await toOutcomeGoal(goal, await titles([goal]), false)] : [], schedule: [], resultChecks: [], hypotheses: [], pages };
   }
 
-  const active = await db.select().from(goals).where(and(eq(goals.companyId, companyId), eq(goals.businessFunctionId, fn.id), eq(goals.status, "active"))).orderBy(goals.endOn, goals.createdAt, goals.id);
   const hypothesisTitles = await titles(active);
   const zone = await zoneOf(db, fn.id);
   const until = new Date(now.getTime() + settings.planAheadDays * DAY_MS);
@@ -97,5 +160,6 @@ export async function outcomeOfRun(db: Executor, companyId: string, businessFunc
       ...scheduled.filter((row) => row.resultOf !== null).map((row) => ({ day: dayIn(zone, row.startsAt!), title: row.title, assignee: nameOf(row) })),
     ],
     hypotheses: open,
+    pages,
   };
 }
