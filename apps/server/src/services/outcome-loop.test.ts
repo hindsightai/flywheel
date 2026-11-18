@@ -437,6 +437,23 @@ describe("the outcome loop on the database", () => {
       expect(await reviewTasks()).toHaveLength(1);
     });
 
+    it("a goal whose endOn moved past its last review opens a second 'Review the goal' on the new endOn", async () => {
+      await readings([100, 110, 120]);
+      const goalId = await aGoal({ endOn: dayAt(-10) });
+      await ctx.services.outcomeLoop.daily(new Date());
+      const [first] = await reviewTasks();
+      expect(first).toBeDefined();
+      // The review opened on the old endOn. The person then moved endOn to today.
+      await ctx.db.update(tasks).set({ createdAt: new Date(Date.now() - 10 * DAY_MS) }).where(eq(tasks.id, first!.id));
+      await ctx.db.update(goals).set({ endOn: today() }).where(eq(goals.id, goalId));
+      await newDay();
+      await ctx.services.outcomeLoop.daily(new Date());
+      expect(await reviewTasks()).toHaveLength(2);
+      await newDay();
+      await ctx.services.outcomeLoop.daily(new Date());
+      expect(await reviewTasks()).toHaveLength(2);
+    });
+
     it("the north star at its done value opens one task for the lead, and a second day at the value opens none", async () => {
       await northStar(120);
       await readings([100, 110, 120]);

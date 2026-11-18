@@ -359,8 +359,9 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
   async function reviewEndedGoals(tx: Executor, companyId: string, businessFunctionId: string, active: readonly GoalRow[], paces: ReadonlyMap<string, GoalPace>, today: string, zone: string) {
     for (const goal of active) {
       if (goal.endOn > today) continue;
-      const [open] = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.goalId, goal.id), eq(tasks.openedWith, "goal_ended"))).limit(1);
-      if (open) continue;
+      // A review opened on or after the current endOn covers this end. A goal whose endOn moved later gets a new one.
+      const [last] = await tx.select({ createdAt: tasks.createdAt }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.goalId, goal.id), eq(tasks.openedWith, "goal_ended"))).orderBy(desc(tasks.createdAt)).limit(1);
+      if (last && dayIn(zone, last.createdAt) >= goal.endOn) continue;
       const products = await tx
         .selectDistinct({ id: workProducts.id, title: workProducts.title })
         .from(tasks)
