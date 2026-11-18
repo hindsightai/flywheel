@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, notInArray } from "drizzle-orm";
 import { tasks, type Database } from "@hindsight-os/db";
 import { HindsightError, type PageTrigger } from "@hindsight-os/hindsight-client";
 import { pacingOf } from "@hindsight-os/shared";
@@ -236,7 +236,7 @@ export function createMemoryPages(deps: MemoryPagesDeps) {
     },
 
     /**
-     * The daily job: a page whose hypothesis is decided, or whose goal review ended, gets one last refresh and then
+     * The daily job: a page whose hypothesis is decided, or whose goal ended with no open review, gets one last refresh and then
      * no refresh. The page stays readable. The delay of one daily run lets Hindsight store the decision fact first.
      * Answers how many pages stopped.
      */
@@ -252,8 +252,12 @@ export function createMemoryPages(deps: MemoryPagesDeps) {
             const hypothesis = await findHypothesis(db, companyId, row.ownerId);
             done = hypothesis !== null && (hypothesis.status === "held" || hypothesis.status === "failed" || hypothesis.status === "dropped");
           } else {
-            const [ended] = await db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.goalId, row.ownerId), eq(tasks.openedWith, "goal_ended"), eq(tasks.status, "done"))).limit(1);
-            done = ended !== undefined;
+            // The goal ended (met, missed, dropped or declined), and no review of it is open.
+            const goal = await findGoal(db, companyId, row.ownerId);
+            if (goal !== null && goal.status !== "active" && goal.status !== "proposed") {
+              const [openReview] = await db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.goalId, row.ownerId), eq(tasks.openedWith, "goal_ended"), notInArray(tasks.status, ["done", "cancelled"]))).limit(1);
+              done = openReview === undefined;
+            }
           }
           if (!done) continue;
           try {

@@ -159,25 +159,36 @@ describe("the page of a goal", () => {
     await ctx.services.rules.drop(companyId, rule!.id, { kind: "user", id: ctx.operator.id });
   };
 
-  it("an active goal makes its page in Goals, and the first daily run after its review ends stops the refresh", async () => {
+  const makeGoal = async () => {
     const made = await propose();
     await dropGuardrail();
     const res = await ctx.request("POST", "/api/v1/agents/me/goals", { businessFunctionId: functionId, hypothesisId: made.id, measureKey: "readers", startValue: 100, target: 200, startOn: inDays(0), endOn: inDays(30), approach: "Two long pages each week.", reason: "Long pages test the hypothesis." }, await on());
     expect(res.status, await res.clone().text()).toBe(201);
     const goal = ((await res.json()) as { goal: { id: string } }).goal;
-    await until(() => pages().some((p) => p.tags.includes(`goal:${goal.id}`)));
+    await until(async () => (await rowOf(`goal-${goal.id}`)) !== undefined);
+    return goal;
+  };
+  const decide = async (goalId: string, status: "met" | "missed" | "dropped") => {
+    const res = await ctx.request("POST", `/api/v1/agents/me/goals/${goalId}/decide`, { status, reason: "Readers rose to 210 by the end." }, await on());
+    expect(res.status, await res.clone().text()).toBe(200);
+  };
+  const openReview = (goalId: string) =>
+    ctx.db.transaction((tx) =>
+      ctx.services.tasks.createWithin(tx, companyId, { title: "Review the goal", description: "", status: "todo", priority: 0, assignee: { kind: "agent", id: lead.id }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: functionId }, null, { silentAssign: true, goalId, openedWith: "goal_ended" }),
+    );
+
+  it("an active goal makes its page in Goals, and the first daily run after the goal ends and its review closes stops the refresh", async () => {
+    const goal = await makeGoal();
     const page = pages().find((p) => p.tags.includes(`goal:${goal.id}`));
     expect(page).toBeDefined();
     expect(page!.name.endsWith(`(${goal.id})`)).toBe(true);
     expect(page!.name.startsWith("How ")).toBe(true);
     expect(page).toMatchObject({ tags: [`goal:${goal.id}`], parentId: folderNamed("Goals", folderNamed("Site (site)", null)!), trigger: { factTypes: FACT_TYPES } });
     expect(page!.sourceQuery.endsWith(PAGE_EVIDENCE_SUFFIX)).toBe(true);
-    await until(async () => (await rowOf(`goal-${goal.id}`)) !== undefined);
     expect(await rowOf(`goal-${goal.id}`)).toMatchObject({ kind: "goal", ownerId: goal.id });
-    // The review of the goal ends.
-    const review = await ctx.db.transaction((tx) =>
-      ctx.services.tasks.createWithin(tx, companyId, { title: "Review the goal", description: "", status: "todo", priority: 0, assignee: { kind: "agent", id: lead.id }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: functionId }, null, { silentAssign: true, goalId: goal.id, openedWith: "goal_ended" }),
-    );
+    // The review of the goal opens, and the lead ends the goal while the review is open.
+    const review = await openReview(goal.id);
+    await decide(goal.id, "met");
     await ctx.services.outcomeLoop.daily(new Date());
     expect((await rowOf(`goal-${goal.id}`))!.frozenAt).toBeNull();
     await ctx.services.tasks.patch(companyId, review.id, { status: "done" }, { kind: "agent", id: lead.id });
@@ -186,5 +197,22 @@ describe("the page of a goal", () => {
     expect((await rowOf(`goal-${goal.id}`))!.frozenAt).not.toBeNull();
     expect(bank().pages.get(page!.pageId)!.trigger.refreshAfterConsolidation).toBe(false);
     expect(bank().models.get(page!.modelId)!.refreshes).toBe(1);
+  });
+
+  it("a goal dropped before its end, with no review, stops its refresh on the next daily run", async () => {
+    const goal = await makeGoal();
+    await decide(goal.id, "dropped");
+    await newDay();
+    await ctx.services.outcomeLoop.daily(new Date());
+    expect((await rowOf(`goal-${goal.id}`))!.frozenAt).not.toBeNull();
+  });
+
+  it("an extended goal that is still active keeps its refresh after its first review closes", async () => {
+    const goal = await makeGoal();
+    const review = await openReview(goal.id);
+    await ctx.services.tasks.patch(companyId, review.id, { status: "done" }, { kind: "agent", id: lead.id });
+    await newDay();
+    await ctx.services.outcomeLoop.daily(new Date());
+    expect((await rowOf(`goal-${goal.id}`))!.frozenAt).toBeNull();
   });
 });
