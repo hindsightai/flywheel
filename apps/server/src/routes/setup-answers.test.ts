@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { northStars, tasks } from "@hindsight-os/db";
+import { businessFunctions, northStars, tasks } from "@hindsight-os/db";
 import { MeasureDefine } from "@hindsight-os/shared";
 import type { AccessRequestView, BusinessFunction, Task, TaskInteraction } from "@hindsight-os/shared";
 import { setupRequestOf } from "../services/setup";
@@ -94,6 +94,36 @@ describe("answering the north star in setup", () => {
     expect((await answerNorthStar(request.id, { statement: "More sign-ups", measureKey: "sign-ups" })).status).toBe(200);
     const rows = await ctx.db.select().from(northStars).where(eq(northStars.businessFunctionId, functionId));
     expect(rows).toEqual([expect.objectContaining({ measureKey: "sign-ups", doneValue: null })]);
+  });
+
+  /**
+   * The north star answer and a saved sign-in at the same time. Each is a last answer. The sign-in updates its task
+   * twice and takes KEY SHARE on the function row. The north star answer takes NO KEY UPDATE, so neither waits on the other forever.
+   */
+  it("sets the north star and starts the function once when a sign-in is saved at the same time", async () => {
+    const { request } = await northStarAsk();
+    const connect = await chore("Connect Slack");
+    const by = { kind: "user" as const, id: ctx.operator.id };
+    const signIn = await ctx.services.accessRequests.raiseWithin(ctx.db, companyId, { account: "Slack", purpose: "Publish the card where sellers read.", origins: ["https://slack.com"] }, by, { taskId: connect.task.id });
+    const [answered] = await Promise.all([answerNorthStar(request.id, { statement: "More readers each week", measureKey: "readers" }), ctx.services.accessRequests.decide(companyId, signIn!.id, { status: "connected" }, by)]);
+    expect(answered.status).toBe(200);
+    expect(await ctx.db.select().from(northStars).where(eq(northStars.businessFunctionId, functionId))).toHaveLength(1);
+    expect((await theFunction()).status).toBe("running");
+  });
+
+  /**
+   * The race of the test above, in a fixed order. An open transaction holds KEY SHARE on the function row, as a
+   * sign-in does after its task update. The north star answer must finish while that lock is held. FOR UPDATE waits on it.
+   */
+  it("answers the north star while another transaction holds KEY SHARE on the function row", async () => {
+    const { request } = await northStarAsk();
+    let outcome: number | "blocked" = "blocked";
+    await ctx.db.transaction(async (tx) => {
+      await tx.select({ id: businessFunctions.id }).from(businessFunctions).where(eq(businessFunctions.id, functionId)).for("key share");
+      const blocked = new Promise<"blocked">((resolve) => setTimeout(() => resolve("blocked"), 3000));
+      outcome = await Promise.race([answerNorthStar(request.id, { statement: "More readers each week", measureKey: "readers" }).then((res) => res.status), blocked]);
+    });
+    expect(outcome).toBe(200);
   });
 
   it("refuses a measure the ask does not offer, and an answer with no north star", async () => {

@@ -116,12 +116,18 @@ export async function findFunction(db: Executor, companyId: string, id: string):
   return row ?? null;
 }
 
+/** The strength of the lock on the function row. */
+export type FunctionLock = "update" | "no key update";
+
 /**
  * `SELECT ... FOR UPDATE` on the function row. A write that reads a field of the row, changes it and writes it back
  * takes this lock first, so two such writes on one function do not lose each other's change.
+ *
+ * The setup answer path takes `no key update`. A task update there takes KEY SHARE on the row, and FOR UPDATE
+ * conflicts with KEY SHARE (see `startFunctionWithin` in services/setup.ts).
  */
-export async function findFunctionForUpdate(tx: Executor, companyId: string, id: string): Promise<BusinessFunctionRow | null> {
-  const [row] = await tx.select().from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, id))).limit(1).for("update");
+export async function findFunctionForUpdate(tx: Executor, companyId: string, id: string, lock: FunctionLock = "update"): Promise<BusinessFunctionRow | null> {
+  const [row] = await tx.select().from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, id))).limit(1).for(lock);
   return row ?? null;
 }
 

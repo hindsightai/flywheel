@@ -433,8 +433,9 @@ export function createSetupService(deps: SetupServiceDeps) {
     // Before the task update: the answers document takes the company lock, and the company row comes first.
     await recordAnswerWithin(tx, row.companyId, task, resolution, by);
     // PRD 4.1: the answer to the north star question sets it. The function lock comes after the company lock and before the task update.
+    // NO KEY UPDATE, as in startFunctionWithin: a sign-in at the same time holds KEY SHARE on the function row.
     const northStar = northStarOfAnswer(row, result);
-    if (northStar && task.businessFunctionId) await setNorthStarWithin(tx, row.companyId, task.businessFunctionId, northStar.fields);
+    if (northStar && task.businessFunctionId) await setNorthStarWithin(tx, row.companyId, task.businessFunctionId, northStar.fields, "no key update");
     await deps.tasks.doneWithin(tx, row.companyId, task.id, resolution, by);
     // An optional request is never the last thing owed, so its answer starts nothing. It also takes no lock on the
     // function: a blocking answer at the same moment may hold that lock and wait on this transaction.

@@ -3,7 +3,7 @@ import { newId, northStars, type Database, type Executor } from "@hindsight-os/d
 import { pacingOf, type NorthStar, type NorthStarRead, type NorthStarSet, type NorthStarValues } from "@hindsight-os/shared";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
-import { findFunction, findFunctionForUpdate } from "../repos/business-functions";
+import { findFunction, findFunctionForUpdate, type FunctionLock } from "../repos/business-functions";
 import { findCompanyById } from "../repos/companies";
 import { measuresByKeys } from "../repos/facts";
 import { dayIn } from "./business-functions";
@@ -56,10 +56,11 @@ export const sameNorthStar = (row: NorthStarRow | null, fields: NorthStarFields)
 /**
  * The write of a north star, for the person, for an agent with no rule that holds it, and for the yes to a held change.
  * It locks the function row, so two writes run one after the other. It ends the active north star and writes the new
- * one. Fields equal to the active north star change nothing. Null when the function no longer exists.
+ * one. Fields equal to the active north star change nothing. Null when the function no longer exists. The setup answer
+ * path passes `no key update` as the lock.
  */
-export async function setNorthStarWithin(tx: Executor, companyId: string, businessFunctionId: string, fields: NorthStarFields): Promise<NorthStar | null> {
-  const fn = await findFunctionForUpdate(tx, companyId, businessFunctionId);
+export async function setNorthStarWithin(tx: Executor, companyId: string, businessFunctionId: string, fields: NorthStarFields, lock: FunctionLock = "update"): Promise<NorthStar | null> {
+  const fn = await findFunctionForUpdate(tx, companyId, businessFunctionId, lock);
   if (!fn) return null;
   await requireDeclaredMeasure(tx, companyId, fn.id, fields.measureKey);
   const active = await activeNorthStarOf(tx, companyId, fn.id);
