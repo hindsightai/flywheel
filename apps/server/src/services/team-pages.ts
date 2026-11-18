@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, count, eq, isNull } from "drizzle-orm";
 import { memoryPages, newId, type Database, type Executor } from "@hindsight-os/db";
 import { pacingOf, type TeamPage, type TeamPageAsked, type TeamPageReadBy } from "@hindsight-os/shared";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
@@ -133,8 +133,10 @@ export function createTeamPageService(deps: TeamPageServiceDeps) {
       const rows = await db.select().from(memoryPages).where(eq(memoryPages.businessFunctionId, fn.id));
       if (rows.length === 0) return [];
       const byPage = new Map(rows.filter((row) => row.pageId).map((row) => [row.pageId!, row]));
-      // The search reads the whole bank, so it asks for as many hits as the function has pages.
-      const hits = await memory.teamPageHindsight.search(await companyOf(companyId), fn, q, rows.length);
+      // The bank is the team's, so the search asks for as many hits as the team has pages. The pages of the other
+      // functions of the team cannot use up the hits.
+      const [teamPages] = await db.select({ n: count() }).from(memoryPages).where(eq(memoryPages.teamId, fn.teamId));
+      const hits = await memory.teamPageHindsight.search(await companyOf(companyId), fn, q, Math.max(teamPages?.n ?? 0, rows.length));
       return hits.flatMap((hit) => {
         const row = byPage.get(hit.pageId);
         return row ? [{ id: row.id, name: row.name, snippet: hit.snippet, score: hit.score }] : [];

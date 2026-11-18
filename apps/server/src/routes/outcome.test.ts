@@ -266,6 +266,17 @@ describe("the pages of a function", () => {
     expect((await res.json()).items).toEqual([expect.objectContaining({ id, name: "Which openings hold readers (hooks)" })]);
   });
 
+  /** Fix M6: the bank is the team's, so the pages of another function of the team must not use up the hits. */
+  it("search finds the page of the function when a page of another function on the team scores higher", async () => {
+    const [fn] = await ctx.db.select().from(businessFunctions).where(eq(businessFunctions.id, functionId));
+    const blog = await createBusinessFunctionWithNoGuardrails(ctx, companyId, { teamId: fn!.teamId, name: "Blog", slug: "blog", deliverableTypes: [{ key: "post", label: "Post", isDeliverable: true, fields: [] }] });
+    const id = await made();
+    expect((await create(writer, { businessFunctionId: blog.id, slug: "blog-openings", name: "Openings of the blog" })).status).toBe(201);
+    const res = await ctx.request("GET", `/api/v1/agents/me/pages/search?businessFunctionId=${functionId}&q=openings blog`, undefined, await on(writer));
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect((await res.json()).items).toEqual([expect.objectContaining({ id, name: "Which openings hold readers (hooks)" })]);
+  });
+
   it("a Hindsight failure on the make answers 502 and keeps no row", async () => {
     const auth = await on(writer);
     ctx.hindsight.setUnreachable("down for the test");
