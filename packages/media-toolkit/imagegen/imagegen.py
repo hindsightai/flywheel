@@ -10,10 +10,10 @@ Each image is written with a sidecar `<out>.json` (backend, model, prompt, refer
 files with their SHA-256, size, time taken) and the same record in a PNG text chunk.
 
 Backends:
-  luna    gpt-6-luna's image tool, run through `codex exec`. Needs a Codex login in
-          CODEX_HOME (default ~/.codex). Included in the ChatGPT plan.
+  luna    gpt-6-luna's image tool, run through `codex exec`. Needs the Codex CLI and a Codex
+          sign-in in CODEX_HOME (default ~/.codex). Included in the ChatGPT plan.
   gemini  Gemini image models over the Gemini API (default gemini-3.1-flash-image).
-          The key comes from GEMINI_API_KEY, or from the business vault entry
+          The key comes from GEMINI_API_KEY, or from a KeePass vault entry
           "Google AI Studio - Gemini API". Billed per image to that Google account.
 
 Exit codes: 0 ok, 1 generation failed, 2 backend not set up. Standard library only.
@@ -116,8 +116,8 @@ def size_hint(aspect: Optional[str]) -> str:
 
 
 def codex_home() -> Path:
-    """The Codex login imagegen uses: IMAGEGEN_CODEX_HOME, else the run's CODEX_HOME when it holds a login
-    (a codex_local run), else ~/.codex (the runner's own login)."""
+    """The Codex sign-in imagegen uses: IMAGEGEN_CODEX_HOME, else the run's CODEX_HOME when it holds a sign-in
+    (an agent that runs on Codex), else ~/.codex (this machine's own sign-in)."""
     explicit = os.environ.get("IMAGEGEN_CODEX_HOME")
     if explicit:
         return Path(explicit)
@@ -131,14 +131,14 @@ def luna(prompt: str, refs: Sequence[Path], aspect: Optional[str],
          timeout: int, verbatim: bool = False) -> tuple[bytes, str, dict[str, object]]:
     codex = shutil.which("codex")
     if not codex:
-        raise SetupError("imagegen luna: the `codex` CLI is not on PATH.")
+        raise SetupError("imagegen luna: Codex is not installed on this machine (the `codex` CLI is not on PATH), so "
+                         "luna cannot draw. Use `imagegen gemini` (it needs GEMINI_API_KEY), or draw the asset as SVG.")
     home = codex_home()
     if not (home / "auth.json").exists():
-        runner = os.environ.get("RUNNER_BUSINESS", "<business>")
         raise SetupError(
-            f"imagegen luna: no Codex login in {home}. The board creates it once on the server with\n"
-            f"  docker exec -it runner-{runner} codex login --device-auth\n"
-            "(tools/imagegen/README.md). Until then use `imagegen gemini`, or draw the asset as SVG.")
+            f"imagegen luna: Codex is not signed in on this machine (no auth.json in {home}), so luna cannot draw.\n"
+            "Codex signs in once with `codex login --device-auth` (imagegen/README.md). Until then use "
+            "`imagegen gemini` (it needs GEMINI_API_KEY), or draw the asset as SVG.")
     env = dict(os.environ, CODEX_HOME=str(home), HINDSIGHT_DISABLED="true")
     with tempfile.TemporaryDirectory(prefix="imagegen-") as work:
         command = [codex, "exec", "--json", "--skip-git-repo-check", "--ephemeral", "--ignore-user-config",
@@ -169,12 +169,12 @@ def luna(prompt: str, refs: Sequence[Path], aspect: Optional[str],
     if not images:
         said = " ".join(messages[-2:]).strip() or proc.stderr.strip()[-600:] or f"codex exited {proc.returncode}"
         if any(word in said.lower() for word in ("login", "401", "unauthorized", "authentication")):
-            runner = os.environ.get("RUNNER_BUSINESS", "<business>")
-            raise SetupError(f"imagegen luna: the Codex login in {home} does not work ({said}). The board renews it "
-                             f"with: docker exec -it runner-{runner} codex login --device-auth")
+            raise SetupError(f"imagegen luna: the Codex sign-in in {home} does not work ({said}). Codex signs in "
+                             "again with `codex login --device-auth`. Until then use `imagegen gemini`, or draw the "
+                             "asset as SVG.")
         raise GenerationError(f"imagegen luna: no image was made. Codex said: {said}")
     data = images[-1].read_bytes()
-    shutil.rmtree(folder, ignore_errors=True)  # the copy at --out is the record; keep the login volume small
+    shutil.rmtree(folder, ignore_errors=True)  # the copy at --out is the record; keep the Codex folder small
     return data, LUNA_MODEL, {"codex_thread": thread, "images_made": len(images)}
 
 
@@ -191,8 +191,8 @@ def gemini_key() -> str:
         proc = subprocess.run([vault, "get-password", entry], capture_output=True, text=True)
         if proc.returncode == 0 and proc.stdout.strip():
             return proc.stdout.strip()
-    raise SetupError(f"imagegen gemini: no key. Set GEMINI_API_KEY, or add the vault entry \"{entry}\" "
-                     "with the Google AI Studio API key as its password.")
+    raise SetupError("imagegen gemini: GEMINI_API_KEY is not set, so gemini cannot draw. Use `imagegen luna` when "
+                     "Codex is signed in, or draw the asset as SVG.")
 
 
 def gemini(prompt: str, refs: Sequence[Path], aspect: Optional[str], model: str, size: str,
@@ -301,12 +301,12 @@ def status(_: argparse.Namespace) -> int:
     ready = True
     home = codex_home()
     if not shutil.which("codex"):
-        print("luna: not ready, the codex CLI is not on PATH")
+        print("luna: not ready, Codex is not installed (the codex CLI is not on PATH)")
         ready = False
     elif (home / "auth.json").exists():
-        print(f"luna: login present in {home}")
+        print(f"luna: Codex is signed in ({home})")
     else:
-        print(f"luna: not ready, no Codex login in {home} (see tools/imagegen/README.md)")
+        print(f"luna: not ready, Codex is not signed in (no auth.json in {home}; see imagegen/README.md)")
         ready = False
     try:
         gemini_key()

@@ -177,7 +177,16 @@ class ImagegenTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "", "KEEPASS_DB": ""}):
             code, _, err = self.run_cli("gemini", "--out", str(self.tmp / "g.png"), "a leaf")
         self.assertEqual(code, 2)
-        self.assertIn("Google AI Studio - Gemini API", err)
+        self.assertIn("GEMINI_API_KEY is not set", err)
+
+    def test_luna_without_codex_says_codex_is_not_installed(self) -> None:
+        with mock.patch.object(imagegen.shutil, "which", lambda name: None):
+            code, _, err = self.run_cli("luna", "--out", str(self.tmp / "a.png"), "a leaf")
+            self.assertEqual(code, 2)
+            self.assertIn("Codex is not installed on this machine", err)
+            code, out, _ = self.run_cli("status")
+        self.assertEqual(code, 2)
+        self.assertIn("luna: not ready, Codex is not installed", out)
 
 
 if __name__ == "__main__":
