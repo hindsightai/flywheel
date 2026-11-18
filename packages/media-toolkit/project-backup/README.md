@@ -1,16 +1,16 @@
 # project-backup
 
-Backs up a published video's project folder to the business's GitHub repo, reads the backup back to check it,
-then deletes the folder. The server's disk is limited; YouTube keeps the finished video, and the backup keeps what
-a re-render needs and cannot make again the same way (narration takes and generated images come out different
-every time). In a runner the command is `project-backup` (on PATH from this repo's `bin/`).
+Backs up a published video's project folder to the team's GitHub repo, reads the backup back to check it, then
+deletes the folder. The disk is limited; YouTube keeps the finished video, and the backup keeps what a re-render
+needs and cannot make again the same way (narration takes and generated images come out different every time). The
+command is `project-backup` (on PATH from the media toolkit's `bin/`).
 
 ```bash
 project-backup <project> --channel example-explainers --youtube-id eKwSYBjCJ_k \
     --title "Why the Tacoma Narrows Bridge fell" --date 2026-10-12 --dry-run   # what is kept, zipped and deleted
 project-backup <project> --channel example-explainers --youtube-id eKwSYBjCJ_k \
     --title "Why the Tacoma Narrows Bridge fell" --date 2026-10-12             # back up, verify, delete
-project-backup scan /workspace --json                                          # every project, with sizes
+project-backup scan <folder> --json                                           # every project, with sizes
 project-backup restore <asset.zip> <project>                                   # images and narration back in
 ```
 
@@ -51,18 +51,14 @@ Any failure stops before step 4 and keeps the folder (exit 1). Without a repo an
 `backup not configured` and exits 3 without touching anything. A re-run finds the video's folder in the repo by its
 YouTube id, sends only what is missing, and reports `already backed up` when the project folder is already gone.
 
-After a verified backup (or a re-run that finds one), the backup's repo folder is recorded as the video's
-`backup_path` in the video experiment database (`media-db`) when the run can see it (`MEDIA_DB`, or
-`/media-db/media.db` in `runner-media`); a failure there is reported and does not fail the backup.
-
-Deleting a project inside a run's workspace copy also removes it from the shared project workspace when the run
-ends (Paperclip's sync applies deletions of files the run started with).
+The tool never deletes `/`, the home folder, `/workspace`, a folder with a `.git` inside, or a folder inside a
+`runs` folder.
 
 ## Configuration
 
-`PROJECT_BACKUP_REPO` (`owner/name`) and `PROJECT_BACKUP_TOKEN`, or the business vault entry
-`GitHub project backup` with the token as its password and `https://github.com/<owner>/<name>` as its URL
-(`.env.example`). The token is fine-grained, limited to that one repo, with Repository permissions Contents: read
+`PROJECT_BACKUP_REPO` (`owner/name`) and `PROJECT_BACKUP_TOKEN` (`.env.example`). Where a KeePass `vault` command
+and `KEEPASS_DB` are set, the tool also reads the entry `GitHub project backup`, with the token as its password and
+`https://github.com/<owner>/<name>` as its URL. The token is fine-grained, limited to that one repo, with Repository permissions Contents: read
 and write (that covers commits and releases). `PROJECT_BACKUP_BRANCH` defaults to `main`.
 
 ## Restore

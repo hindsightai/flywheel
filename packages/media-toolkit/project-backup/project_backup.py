@@ -18,8 +18,8 @@ The folder is deleted only after the commit and the release asset have been read
 and match (every file's blob hash, the asset's size and SHA-256). Any failure keeps the folder. Re-running is
 safe: files already in the repo and an asset already uploaded are not sent again.
 
-Configuration (see .env.example): PROJECT_BACKUP_REPO (owner/name) and PROJECT_BACKUP_TOKEN, or the business
-vault entry "GitHub project backup" (password: the token, URL: https://github.com/<owner>/<name>).
+Configuration (see .env.example): PROJECT_BACKUP_REPO (owner/name) and PROJECT_BACKUP_TOKEN, or a KeePass vault
+entry "GitHub project backup" read by a `vault` command (password: the token, URL: https://github.com/<owner>/<name>).
 
 Exit codes: 0 backed up and deleted (or already done, or a dry run), 1 a step failed and the folder was kept,
 2 usage error, 3 backup not configured (the folder was kept). Standard library only, plus ffmpeg for FLAC.
@@ -37,7 +37,6 @@ import json
 import os
 import re
 import shutil
-import sqlite3
 import subprocess
 import sys
 import urllib.error
@@ -67,7 +66,7 @@ BUILD_TEXT = ("build/timeline.json", "build/beats.json", "build/music.json", "bu
 RECIPE_DIR = "recipe"
 RECIPE_DOCS = ("script.md", "build-brief.md", "short-facts.md", "upload-text.md")
 TEXT_MAX_BYTES = 2_000_000  # a larger "text" file goes in the zip, so the repo stays small
-SKIP_DIRS = {"node_modules", ".git", ".paperclip-runtime", "__pycache__"}
+SKIP_DIRS = {"node_modules", ".git", "__pycache__"}
 MAX_DELETE_LEVELS = 2  # --delete-dir may be the project folder or at most this many levels above it
 MANIFEST = "backup.json"
 ZIP_DATE = (1980, 1, 1, 0, 0, 0)
@@ -403,7 +402,7 @@ def plan_backup(project: Path, delete_dir: Optional[Path] = None, allow_other_pr
 
     missing = [d for d in RECIPE_DOCS if not (project / RECIPE_DIR / d).is_file()]
     if missing:
-        notes.append(f"recipe/ lacks {', '.join(missing)} (they stay on the Paperclip issues)")
+        notes.append(f"recipe/ lacks {', '.join(missing)} (they stay on the video's task)")
 
     kept = set(text) | set(binary)
     left_out = [LocalFile(p.relative_to(target).as_posix(), p, p.stat().st_size)
@@ -428,7 +427,7 @@ def check_delete_dir(project: Path, target: Path) -> None:
     if len(project.relative_to(target).parts) > MAX_DELETE_LEVELS:
         raise UnsafeDelete(f"--delete-dir {target} is more than {MAX_DELETE_LEVELS} levels above the project")
     protected = {Path("/"), Path.home().resolve(), Path("/workspace")}
-    if target in protected or (target / ".paperclip-runtime").exists() or target.parent.name == "runs":
+    if target in protected or (target / ".git").exists() or target.parent.name == "runs":
         raise UnsafeDelete(f"refusing to delete {target}: it is a workspace root, not a video's folder")
 
 
@@ -1044,24 +1043,6 @@ def scan(roots: Sequence[Path], measure: bool) -> list[ScanRow]:
 
 # ---------------------------------------------------------------- command line
 
-MEDIA_DB_RUNNER = Path("/media-db/media.db")
-
-
-def note_in_media_db(youtube_id: str, folder: str, env: Mapping[str, str], out: TextIO) -> None:
-    """Record the backup's folder in the video experiment database (media-db), where there is one: MEDIA_DB,
-    or the media runner's mount. A failure is reported and never fails the backup."""
-    path = Path(env["MEDIA_DB"]) if env.get("MEDIA_DB") else MEDIA_DB_RUNNER
-    if not path.exists():
-        return
-    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "media-db"))
-    import media_db  # noqa: PLC0415  (only where the database exists)
-    try:
-        media_db.record_backup_path(path, youtube_id, folder, dt.datetime.now(dt.timezone.utc))
-        print(f"media-db: recorded the backup folder of {youtube_id}", file=out)
-    except (media_db.MediaDbError, sqlite3.Error) as e:
-        print(f"media-db: backup folder not recorded ({e}); the backup itself is done", file=out)
-
-
 def main(argv: Sequence[str], env: Mapping[str, str], out: TextIO, err: TextIO,
          transport: Transport = urllib_transport, vault: VaultReader = read_vault) -> int:
     try:
@@ -1107,7 +1088,6 @@ def main(argv: Sequence[str], env: Mapping[str, str], out: TextIO, err: TextIO,
             done = already_done(gh, video)
             if done:
                 print(f"already backed up to {gh.config.repo}/{done}; the project folder is already gone", file=out)
-                note_in_media_db(video.youtube_id, done, env, out)
                 return 0
             raise UsageError(f"{a.project} does not exist and {video.youtube_id} has no backup in {gh.config.repo}")
 
@@ -1116,8 +1096,7 @@ def main(argv: Sequence[str], env: Mapping[str, str], out: TextIO, err: TextIO,
             print_plan(plan, video, build_archive(plan, f"{video.folder}.zip"), out)
             return 0
         gh = GitHub(load_config(env, vault), transport)
-        outcome = back_up(plan, video, gh, out)
-        note_in_media_db(video.youtube_id, outcome.folder, env, out)
+        back_up(plan, video, gh, out)
         return 0
     except BackupError as e:
         tail = "" if isinstance(e, NotConfigured) else " Nothing was deleted."

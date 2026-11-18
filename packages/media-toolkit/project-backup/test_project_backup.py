@@ -11,7 +11,6 @@ import json
 import math
 import re
 import shutil
-import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -19,7 +18,6 @@ import unittest
 import wave
 import zipfile
 import zlib
-from contextlib import closing
 from pathlib import Path
 from typing import Mapping, Optional
 
@@ -383,24 +381,6 @@ class BackupTest(Base):
         self.assertIn("build/music.json", {f.rel for f in pb.plan_backup(p).text})
         self.assertEqual(pb.music_settings(p), {"style": "score", "mood": "playful", "key": "G major", "bpm": 104,
                                                 "seed": 9, "seed_from": "script.py SCORE"})
-
-    def test_the_backup_folder_is_recorded_in_the_media_db(self) -> None:
-        db = self.root / "media-db" / "media.db"
-        db.parent.mkdir()
-        sqlite3.connect(db).close()  # the database exists, so the backup records its folder
-        p = make_project(self.root)
-        code, out, err = self.run_cli(str(p), *ARGS, env={**ENV, "MEDIA_DB": str(db)})
-        self.assertEqual(code, 0, err)
-        self.assertIn("media-db: recorded", out)
-        with closing(sqlite3.connect(db)) as conn:
-            self.assertEqual(conn.execute("SELECT backup_path FROM videos WHERE youtube_id = 'eKwSYBjCJ_k'")
-                             .fetchone()[0], FOLDER)
-
-    def test_no_media_db_means_no_record(self) -> None:
-        code, out, err = self.run_cli(str(make_project(self.root)), *ARGS,
-                                      env={**ENV, "MEDIA_DB": str(self.root / "none" / "media.db")})
-        self.assertEqual(code, 0, err)
-        self.assertNotIn("media-db", out)
 
     def test_an_empty_repo_gets_a_first_commit(self) -> None:
         self.gh = FakeGitHub(empty=True)
