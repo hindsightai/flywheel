@@ -14,7 +14,7 @@ import type {
   TaskInteraction,
   TaskInteractionList,
 } from "@hindsight-os/shared";
-import { SYSTEM_ACTOR } from "@hindsight-os/shared";
+import { SYSTEM_ACTOR, TAKES_A_CHANGE } from "@hindsight-os/shared";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
@@ -477,8 +477,8 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         throw new ConflictError("GitHub did not answer, so the server cannot say which page you approve. Try again in a minute.", { code: "preview_changed", interactionId: id });
       }
     }
-    if (held?.kind === "run_tool_call" || held?.kind === "hire_agent" || held?.kind === "merge_pull_request" || held?.kind === "close_pull_request" || held?.kind === "cancel_task" || held?.kind === "change_testing" || held?.kind === "change_pacing" || held?.kind === "change_north_star" || held?.kind === "decide_hypothesis" || held?.kind === "set_goal" || held?.kind === "decide_goal" || held?.kind === "choose_repository" || held?.kind === "retire_agent" || held?.kind === "create_function") {
-      if (next === "revision_requested") throw new ConflictError("This request can only be approved or refused. Write a comment on the task to ask for something else.", { code: "no_change_here" });
+    if (held && !TAKES_A_CHANGE[held.kind] && next === "revision_requested") {
+      throw new ConflictError("This request can only be approved or refused. Write a comment on the task to ask for something else.", { code: "no_change_here" });
     }
     if (held?.kind === "run_tool_call") {
       if (!deps.toolCalls) throw new ConflictError("Tool calls cannot be approved on this server.", { code: "no_tool_layer" });

@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { businessFunctions, facts, goals, hypotheses, newId, rules, taskInteractions } from "@hindsight-os/db";
-import { MeasureDefine, PACING_LABELS, type GoalList, type GoalSetResult } from "@hindsight-os/shared";
+import { MeasureDefine, PACING_LABELS, TAKES_A_CHANGE, type GoalList, type GoalSetResult } from "@hindsight-os/shared";
 import { boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -96,6 +96,16 @@ describe("POST /agents/me/goals", () => {
     expect(await goalRow(body.goal.id)).toMatchObject({ status: "declined" });
     expect((await retained(`goal:${body.goal.id}:declined`))?.tags).toEqual(expect.arrayContaining(["kind:goal", `goal:${body.goal.id}`]));
     expect(await hypothesisRow()).toMatchObject({ status: "proposed" });
+  });
+
+  it("refuses a change on a held goal with 409, as TAKES_A_CHANGE says, and the request stays pending", async () => {
+    expect(TAKES_A_CHANGE.set_goal).toBe(false);
+    await setGoal();
+    const [held] = await requestsOf("set_goal");
+    const res = await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${held!.id}/request-change`, { note: "Smaller target." });
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.details).toMatchObject({ code: "no_change_here" });
+    expect(await requestsOf("set_goal")).toHaveLength(1);
   });
 
   it("a request for a new goal that the agent withdraws declines the goal, and the hypothesis stays proposed", async () => {

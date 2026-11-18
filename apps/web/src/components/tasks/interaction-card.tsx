@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { ApprovePayload, CheckboxPayload, ConfirmationPayload, ItemVerdictsPayload, QuestionsPayload, SuggestedTasksPayload, detailBeforeRule, heldActOf, ruleTextOf, type ActKind, type Rule, type TaskInteraction } from "@hindsight-os/shared";
+import { ApprovePayload, CheckboxPayload, ConfirmationPayload, ItemVerdictsPayload, QuestionsPayload, SuggestedTasksPayload, TAKES_A_CHANGE, detailBeforeRule, heldActOf, ruleTextOf, type ActKind, type Rule, type TaskInteraction } from "@hindsight-os/shared";
 import { Badge, Button, cn, Checkbox, Input, Label, RadioGroup, RadioGroupItem, Textarea } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useAcceptInteraction, useRejectInteraction, useRequestChange, useRespondToInteraction, useSubmitVerdicts } from "@/lib/api/interactions";
@@ -114,10 +114,10 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
   const payload = parsed.success ? parsed.data : null;
   const busy = accept.isPending || change.isPending || decline.isPending;
   const sendsOut = payload?.effect?.kind === "send_out";
-  // The server runs a held tool call, a hire, a merge or a close as it was sealed. Nobody can change it, so the person declines it.
-  // A held goal or the end of a goal takes a yes or a no too. A no declines a new goal (PRD 4.2).
+  // Most held acts take only a yes or a no, and the server refuses a change on them. The card offers a decline in its
+  // place. A no declines a new goal (PRD 4.2). The shared list says which acts take a change.
   const effect = payload?.effect;
-  const sealed = effect?.kind === "run_tool_call" || effect?.kind === "hire_agent" || effect?.kind === "merge_pull_request" || effect?.kind === "close_pull_request" || effect?.kind === "set_goal" || effect?.kind === "decide_goal";
+  const sealed = effect ? !TAKES_A_CHANGE[effect.kind] : false;
   // A held merge or close names a commit. The yes names the same one, so a newer commit the person did not see is refused.
   const shownHead = (effect?.kind === "merge_pull_request" || effect?.kind === "close_pull_request") && effect.headSha ? { shownHead: effect.headSha } : null;
   const gate = usePreviewGate(companyId, payload, { unreadable: !parsed.success });

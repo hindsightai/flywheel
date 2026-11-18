@@ -207,6 +207,18 @@ describe("InteractionCard", () => {
     await waitFor(() => expect(calls.find((c) => c.url === verb("reject"))).toBeDefined());
   });
 
+  /** The server refuses a change on these held acts with 409. The card offers a decline in its place. */
+  it.each([
+    ["change_pacing", { kind: "change_pacing", businessFunctionId: ids.project, change: { planAheadDays: 7 }, agentId: ids.writer, reason: "Plan a week ahead." }],
+    ["change_north_star", { kind: "change_north_star", businessFunctionId: ids.project, change: { statement: "More readers", measureKey: "readers", doneValue: null }, agentId: ids.writer, reason: "Readers matter more.", asks: [{ agentId: ids.writer, change: { statement: "More readers", measureKey: "readers", doneValue: null }, reason: "Readers matter more." }] }],
+    ["decide_hypothesis", { kind: "decide_hypothesis", businessFunctionId: ids.project, hypothesisId: ids.task1, change: { status: "held", decision: "It held.", evidence: [] }, agentId: ids.writer, reason: "The goal was met.", asks: [{ agentId: ids.writer, change: { status: "held", decision: "It held.", evidence: [] }, reason: "The goal was met." }] }],
+  ])("offers a decline in place of a change on a held %s", async (_kind, effect) => {
+    const calls = open(interaction({ kind: "approve", title: "A held act", payload: { title: "A held act", detail: "The lead asks.", effect } }));
+    expect(screen.queryByRole("button", { name: "Ask for a change" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Decline" }));
+    await waitFor(() => expect(calls.find((c) => c.url === verb("reject"))).toBeDefined());
+  });
+
   it("keeps a plain confirmation a yes or no, with no text field", async () => {
     const calls = open(interaction({ kind: "confirmation", title: "Verify your phone", payload: { prompt: "Verify a phone number.", acceptLabel: "I verified it" } }));
     expect(screen.queryByRole("textbox")).toBeNull();

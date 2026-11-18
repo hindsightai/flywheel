@@ -245,6 +245,32 @@ export const RequestEffect = z
   .meta({ id: "RequestEffect" });
 export type RequestEffect = z.infer<typeof RequestEffect>;
 
+/**
+ * True when a person can ask for a change on a request with this effect. A change sends the work back to the agent
+ * that did it. Every other act takes only a yes or a no: the server answers a change with 409, and the request card
+ * offers a decline in its place. The server and the card read this one list.
+ */
+export const TAKES_A_CHANGE: Readonly<Record<RequestEffect["kind"], boolean>> = {
+  send_out: true,
+  complete_task: true,
+  accept_plan: true,
+  write_skill: true,
+  run_tool_call: false,
+  hire_agent: false,
+  merge_pull_request: false,
+  close_pull_request: false,
+  cancel_task: false,
+  change_testing: false,
+  change_pacing: false,
+  change_north_star: false,
+  decide_hypothesis: false,
+  set_goal: false,
+  decide_goal: false,
+  choose_repository: false,
+  retire_agent: false,
+  create_function: false,
+};
+
 /** Where the effect got to after the person decided. It lives in the request's `result`. */
 export const RequestEffectState = z.enum(["pending", "done", "failed"]);
 export type RequestEffectState = z.infer<typeof RequestEffectState>;
