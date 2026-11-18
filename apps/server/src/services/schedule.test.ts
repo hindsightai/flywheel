@@ -163,6 +163,28 @@ describe("PATCH /agents/me/schedule/{taskId}", () => {
   });
 });
 
+describe("an agent and a scheduled task", () => {
+  it("cannot check the task out before its start, and gets 409", async () => {
+    const [first] = ((await (await schedule([item()])).json()) as ScheduleResult).items;
+    const res = await ctx.request("POST", `/api/v1/agents/me/tasks/${first!.id}/checkout`, {}, await on(writer));
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.message).toBe("The task starts at its time. Move it with change_scheduled_work.");
+    expect(await taskRow(first!.id)).toMatchObject({ status: "scheduled" });
+  });
+
+  it("cannot move the status out of scheduled with PATCH, and gets 409", async () => {
+    const [first] = ((await (await schedule([item()])).json()) as ScheduleResult).items;
+    const res = await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${first!.id}`, { status: "todo" }, await on(writer));
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.message).toBe("The task starts at its time. Move it with change_scheduled_work.");
+    expect(await taskRow(first!.id)).toMatchObject({ status: "scheduled" });
+    // The agent may still change the title.
+    expect((await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${first!.id}`, { title: "A longer page" }, await on(writer))).status).toBe(200);
+    // The person may still move it.
+    expect((await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${first!.id}`, { status: "todo" })).status).toBe(200);
+  });
+});
+
 describe("a person's PATCH /tasks/{id}", () => {
   it("moves a scheduled task with startsAt, and cancels it with the status", async () => {
     const [first, second] = ((await (await schedule([item(), item({ title: "Second page" })])).json()) as ScheduleResult).items;

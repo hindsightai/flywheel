@@ -30,7 +30,7 @@ import type { DocumentService } from "./documents";
 import type { InteractionService } from "./interactions";
 import { isPlanTask } from "./setup";
 import { identityFieldOf } from "./deliverable-fields";
-import type { TaskService } from "./tasks";
+import { STARTS_AT_ITS_TIME, type TaskService } from "./tasks";
 import type { TrustService } from "./trust";
 import type { WakeService } from "./wakes";
 import type { WorkProductService } from "./work-products";
@@ -381,6 +381,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         const task = await findTask(tx, p.companyId, taskId);
         if (!task) throw new NotFoundError("Task not found", { taskId });
         if (task.status === "done" || task.status === "cancelled") throw new ConflictError(`Task is ${task.status}`, { status: task.status });
+        if (task.status === "scheduled") throw new ConflictError(STARTS_AT_ITS_TIME, { status: task.status, taskId });
         const blockers = await listOpenBlockersForTask(tx, p.companyId, taskId);
         if (blockers.length > 0) throw new ConflictError("Task has unresolved blockers", { unresolvedBlockers: blockers.map((b) => b.identifier) });
         const existing = await lockCheckout(tx, taskId);

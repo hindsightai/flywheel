@@ -140,6 +140,8 @@ const isClosed = (status: TaskStatus) => CLOSED.includes(status);
 const SCHEDULED_NEEDS_START = "A scheduled task needs a start time. Put work on the schedule with schedule_work.";
 const START_ONLY_WHEN_SCHEDULED = "Only a scheduled task has a start time. Set the status to scheduled with it.";
 const START_HAS_PASSED = "This start time has passed. Give a time after now.";
+/** PRD 4.4: a scheduled task starts at its time. An agent moves it only with change_scheduled_work. */
+export const STARTS_AT_ITS_TIME = "The task starts at its time. Move it with change_scheduled_work.";
 /** Part 5: the most notes a look-back wake carries. The newest are kept. */
 export const LOOK_BACK_NOTES = 5;
 
@@ -1009,6 +1011,9 @@ export function createTaskService(deps: TaskServiceDeps) {
          * A held task stays in review, where a task that waits on a person shows. The rest of the patch still lands.
          * The refusal comes after the commit, because a throw inside the transaction would undo the approval.
          */
+        if (actor.kind === "agent" && asked.status === "scheduled" && patch.status !== undefined && patch.status !== "scheduled") {
+          throw new ConflictError(STARTS_AT_ITS_TIME, { status: asked.status, taskId: id });
+        }
         if (actor.kind === "agent" && patch.status === "in_review" && asked.status !== "in_review" && !options.reviewRequest) {
           throw new ConflictError(IN_REVIEW_BY_HAND, { code: "in_review_by_hand", taskId: id });
         }
