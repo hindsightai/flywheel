@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { businessFunctions, experiments, facts, goals, hypotheses, measures, newId, northStars, skills, skillVersions, teamTests } from "@hindsight-os/db";
+import { businessFunctions, decisionEffects, experiments, facts, goals, hypotheses, memoryPages, measures, newId, northStars, skills, skillVersions, teamTests } from "@hindsight-os/db";
 import { MeasureDefine, type DecisionList } from "@hindsight-os/shared";
 import { createBusinessFunction, createCompany, createTeam, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -116,6 +116,50 @@ describe("GET .../business-functions/{id}/decisions", () => {
     // A goal gives the direction from its target.
     expect(list.items.find((row) => row.subjectId === goalId)).toMatchObject({ settled: true, effect: "helped" });
     expect(list).toMatchObject({ decisions: 2, gains: 1 });
+  });
+
+  /** Plan Task M7, PRD AC 28: the daily job retains the measured effect of each settled decision once. */
+  describe("the effect of each decision in memory", () => {
+    const BANK = "hos-acme-site-team";
+    const effects = () => ctx.hindsight.retained(BANK).filter((item) => item.tags.includes("kind:effect"));
+    const daily = (days = 0) => ctx.services.outcomeLoop.daily(at(days));
+
+    it("retains one kind:effect fact with the effect, the goal, the hypothesis and the measure, and makes the effects page", async () => {
+      const goalId = await anEndedGoal();
+      await daily();
+      expect(effects()).toHaveLength(1);
+      const [fact] = effects();
+      expect(fact!.documentId).toBe(`effect:goal:${goalId}`);
+      expect(fact!.tags).toEqual(expect.arrayContaining(["fn:site", "kind:effect", "effect:helped", `goal:${goalId}`, "hypothesis:long-pages", "measure:readers"]));
+      expect(fact!.content).toContain("readers to 200 by");
+      expect(fact!.content).toContain("Readers doubled.");
+      expect(fact!.content).toContain("The median before was 100");
+      expect(fact!.content).toContain("the median after was 200");
+      expect(fact!.content).toContain("The spread before was 0");
+      const pages = await ctx.db.select().from(memoryPages).where(eq(memoryPages.businessFunctionId, functionId));
+      expect(pages.filter((row) => row.kind === "effects")).toEqual([expect.objectContaining({ name: "Decisions and their effects", tags: ["fn:site", "kind:effect"] })]);
+      await daily(1);
+      expect(effects()).toHaveLength(1);
+      expect(await ctx.db.select().from(decisionEffects).where(eq(decisionEffects.businessFunctionId, functionId))).toHaveLength(1);
+    });
+
+    it("retains nothing for a decision whose days after have not settled", async () => {
+      await ctx.db.update(hypotheses).set({ status: "held", decision: "Long pages kept readers.", decidedOn: dayAt(-3) }).where(eq(hypotheses.id, hypothesisId));
+      await daily();
+      expect(effects()).toEqual([]);
+      expect(await ctx.db.select().from(decisionEffects)).toEqual([]);
+    });
+
+    it("writes no effect tag when the north star gives no direction", async () => {
+      await ctx.db.update(northStars).set({ doneValue: null }).where(eq(northStars.id, northStarId));
+      await ctx.db.update(hypotheses).set({ status: "held", decision: "Long pages kept readers.", decidedOn: dayAt(-21) }).where(eq(hypotheses.id, hypothesisId));
+      await daily();
+      expect(effects()).toHaveLength(1);
+      const [fact] = effects();
+      expect(fact!.tags).toEqual(expect.arrayContaining(["fn:site", "kind:effect", "hypothesis:long-pages", "measure:readers"]));
+      expect(fact!.tags.some((tag) => tag.startsWith("effect:"))).toBe(false);
+      expect(fact!.content).toContain("The north star gives no direction, so the server claims no effect.");
+    });
   });
 
   it("with no north star, lists the decisions with no medians and no effect", async () => {

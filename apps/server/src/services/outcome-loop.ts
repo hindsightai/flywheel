@@ -13,6 +13,7 @@ import type { MemoryService } from "./memory";
 import { numberWords, paceWords } from "./pace";
 import { endOfDay } from "./schedule";
 import { requireOnTeam } from "./team-lead";
+import type { DecisionService } from "./decisions";
 import type { TaskService } from "./tasks";
 import type { WakeService } from "./wakes";
 
@@ -261,6 +262,8 @@ export interface OutcomeLoopDeps {
   now?: () => Date;
   /** PRD 4.15.1: a change of pace and a held plan go to the team's memory after the commit. */
   memory?: Pick<MemoryService, "retainPace" | "retainPlan" | "freezePages" | "syncLabels"> | undefined;
+  /** PRD AC 28: the daily job retains the measured effect of each settled decision. */
+  decisions?: Pick<DecisionService, "retainSettled"> | undefined;
 }
 
 /** The day of a function: the day in its commitment's timezone, else UTC. */
@@ -518,6 +521,8 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
             // PRD 4.15.3: after the commit, the pages of a decided hypothesis or an ended goal review stop refreshing.
             const memory = deps.memory;
             if (memory) after.push(async () => void (await memory.freezePages(candidate.companyId, candidate.id, now)));
+            const decisions = deps.decisions;
+            if (decisions) after.push(async () => void (await decisions.retainSettled(candidate.companyId, candidate.id, now)));
             return checkFunction(tx, candidate.companyId, candidate.id, today, now, after);
           });
           for (const retain of after) await retain();

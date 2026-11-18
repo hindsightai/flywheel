@@ -221,11 +221,11 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     return target;
   }
 
-  /** The one retain path. Never throws. Part A: the event goes into the bank of its team. */
-  async function retainEvent(input: EventInput): Promise<void> {
+  /** The one retain path. Never throws. Part A: the event goes into the bank of its team. Answers whether Hindsight kept it. */
+  async function retainEvent(input: EventInput): Promise<boolean> {
     if (!input.teamId) {
       log.debug("an event with no team is not retained", { companyId: input.company.id, documentId: input.documentId, kind: input.kind });
-      return;
+      return false;
     }
     const kindTag = `kind:${input.kind}`;
     const tags = [...new Set([...input.tags.filter((t) => !t.startsWith("kind:")), kindTag])];
@@ -242,8 +242,10 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     try {
       const target = await bankOf(input.company, input.teamId);
       await target.hindsight.retain(target.bankId, [item]);
+      return true;
     } catch (err) {
       log.warn("retain event failed", { companyId: input.company.id, documentId: input.documentId, kind: input.kind, error: errorOf(err) });
+      return false;
     }
   }
 
@@ -1283,6 +1285,21 @@ export function createMemoryService(deps: MemoryServiceDeps) {
      * and `teamTestEventTags`. The content holds the change, the periods, and on decision the result and the reason.
      * This never throws.
      */
+    /**
+     * PRD AC 28: the measured effect of one settled decision, `effect:<kind>:<id>`, in the bank of the function's
+     * team. The caller gives the tags. This adds `kind:effect`. Answers whether Hindsight kept it. This never throws.
+     */
+    async retainEffect(input: { companyId: string; businessFunctionId: string; documentId: string; content: string; context: string; tags: string[] }): Promise<boolean> {
+      try {
+        const [company, fn] = await Promise.all([findCompanyById(db, input.companyId), findFunction(db, input.companyId, input.businessFunctionId)]);
+        if (!company || !fn) return false;
+        return await retainEvent({ company, teamId: fn.teamId, documentId: input.documentId, kind: "effect", content: input.content, context: input.context, tags: input.tags });
+      } catch (err) {
+        log.warn("retain effect skipped", { companyId: input.companyId, documentId: input.documentId, error: errorOf(err) });
+        return false;
+      }
+    },
+
     async retainTeamTest(input: { companyId: string; agentId: string; test: TeamTest }): Promise<void> {
       const { test } = input;
       try {

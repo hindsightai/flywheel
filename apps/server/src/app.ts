@@ -422,7 +422,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const outcomeLoopRef: { current: OutcomeLoop | null } = { current: null };
   const plan: PlanHook = (tx, companyId, businessFunctionId, reasons, now) => (outcomeLoopRef.current ? outcomeLoopRef.current.planNeeded(tx, companyId, businessFunctionId, reasons, now) : Promise.resolve(null));
   const tasks = createTaskService({ db: deps.db, log: deps.log, tenancy: slots.TENANCY, blockers, governance, wakes, memory, channels: channelsRef, holds: holdsRef, setup: taskSetupRef, workProducts: workProductsRef, plan });
-  const outcomeLoop = createOutcomeLoop({ db: deps.db, log: deps.log, tasks, wakes, memory });
+  // PRD AC 28: the daily job retains the measured effect of each settled decision.
+  const decisions = createDecisionService({ db: deps.db, memory });
+  const outcomeLoop = createOutcomeLoop({ db: deps.db, log: deps.log, tasks, wakes, memory, decisions });
   outcomeLoopRef.current = outcomeLoop;
   // Work products carry the stage. Entering a stage opens a task through the task create path.
   const workProducts = createWorkProductService({ db: deps.db, log: deps.log, tasks, memory, instanceDir: config.instanceDir });
@@ -677,7 +679,6 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   /** Part F: the tests a team runs. The medians come from the progress service. */
   const experiments = createExperimentService({ db: deps.db, log: deps.log, progress, tasks, memory });
   const teamTests = createTeamTestService({ db: deps.db, log: deps.log, tasks, memory });
-  const decisions = createDecisionService({ db: deps.db });
   /** Rules: one sentence from the person that every agent obeys. Picking a solution writes them. */
   /** The hold a rule puts on a deliverable task. A held act waits on an `approve` request that carries it. */
   const ruleHolds = createRuleHoldService({ db: deps.db, log: deps.log, requests: interactions, workProducts });

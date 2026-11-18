@@ -575,6 +575,13 @@
       "when": 1794970757156,
       "tag": "0081_reason_links",
       "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1794976856545,
+      "tag": "0082_decision_effects",
+      "breakpoints": true
     }
   ]
 }
