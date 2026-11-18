@@ -14,7 +14,8 @@ import { findUserById } from "../repos/users";
 import { findWorkProduct, type WorkProductRow } from "../repos/work-products";
 import type { OrganizationBank, OrganizationBanks } from "../slots/banks";
 import { identityFieldOf } from "./deliverable-fields";
-import { hypothesisEventTags, type HypothesisResult } from "./outcome-tags";
+import { findHypothesis } from "./hypotheses";
+import { hypothesisEventTags, hypothesisTag, type HypothesisResult } from "./outcome-tags";
 import { median, newestPerDeliverable } from "./progress";
 import { createTeamBanks, purposeOfPlan } from "./team-banks";
 
@@ -868,9 +869,9 @@ export function createMemoryService(deps: MemoryServiceDeps) {
      * Part E2: a decided test, `experiment:<test id>`, in the bank of the function's team.
      *
      * The content holds the question, the choice and its two values, the median and the sample size of each value,
-     * the weeks the test ran, the winner and the reason. The tags are the deciding agent's read tags and
-     * `fn:<function slug>`. The kind is `experiment`. An extension is no decision, so the caller retains only `kept`
-     * and `dropped`. This never throws.
+     * the weeks the test ran, the winner and the reason. The tags are the deciding agent's read tags,
+     * `fn:<function slug>`, and `hypothesis:<slug>` when the test names a hypothesis. The kind is `experiment`. An
+     * extension is no decision, so the caller retains only `kept` and `dropped`. This never throws.
      */
     async retainExperiment(input: { companyId: string; agentId: string; experiment: ExperimentRead; decidedOn: string }): Promise<void> {
       const { experiment } = input;
@@ -891,7 +892,9 @@ export function createMemoryService(deps: MemoryServiceDeps) {
           `Winner: ${winner}.`,
           `Reason: ${cut(experiment.result ?? "No reason was given.")}`,
         ].join("\n");
-        const tags = [...new Set([...scope.readTags, `fn:${fn.slug}`])];
+        // PRD 4.15.1: a test that names a hypothesis carries its tag.
+        const hypothesis = experiment.hypothesisId ? await findHypothesis(db, input.companyId, experiment.hypothesisId) : null;
+        const tags = [...new Set([...scope.readTags, `fn:${fn.slug}`, ...(hypothesis ? [hypothesisTag(hypothesis.slug)] : [])])];
         await retainEvent({ company, teamId: fn.teamId, documentId: `experiment:${experiment.id}`, kind: "experiment", content, context: `test on ${experiment.choiceField} decided`, tags });
       } catch (err) {
         log.warn("retain experiment skipped", { companyId: input.companyId, experimentId: experiment.id, error: errorOf(err) });

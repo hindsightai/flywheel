@@ -46,9 +46,14 @@ export function measureTag(key: string): string {
   return `measure:${key.toLowerCase()}`;
 }
 
+/** The hypothesis tag, `hypothesis:<slug>`. Hindsight writes the same key from an entity label (decision 9). */
+export function hypothesisTag(slug: string): string {
+  return `hypothesis:${slug}`;
+}
+
 /** The tags of a goal event: proposed, made active, declined, changed or ended. An ended goal adds its result. */
 export function goalEventTags(fn: FunctionRef, goal: GoalRef, hypothesis: HypothesisRef, result?: GoalResult): string[] {
-  const tags = [fnTag(fn.slug), `goal:${goal.id}`, `hypothesis:${hypothesis.slug}`, measureTag(goal.measureKey)];
+  const tags = [fnTag(fn.slug), `goal:${goal.id}`, hypothesisTag(hypothesis.slug), measureTag(goal.measureKey)];
   return result ? [...tags, `result:${result}`] : tags;
 }
 
@@ -59,13 +64,13 @@ export function paceEventTags(fn: FunctionRef, goal: GoalRef, hypothesis: Hypoth
 
 /** The tags of a hypothesis event: proposed or decided. A decided hypothesis adds its result. */
 export function hypothesisEventTags(fn: FunctionRef, hypothesis: HypothesisRef, result?: HypothesisResult): string[] {
-  const tags = [fnTag(fn.slug), `hypothesis:${hypothesis.slug}`];
+  const tags = [fnTag(fn.slug), hypothesisTag(hypothesis.slug)];
   return result ? [...tags, `result:${result}`] : tags;
 }
 
 /** The tags of a team test event: the test starts or the team decides it. */
 export function teamTestEventTags(fn: FunctionRef, test: TeamTestRef, hypothesis: HypothesisRef): string[] {
-  return [fnTag(fn.slug), `test:${test.id}`, `hypothesis:${hypothesis.slug}`, measureTag(test.measureKey)];
+  return [fnTag(fn.slug), `test:${test.id}`, hypothesisTag(hypothesis.slug), measureTag(test.measureKey)];
 }
 
 /**

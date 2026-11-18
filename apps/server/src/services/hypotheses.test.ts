@@ -224,6 +224,9 @@ describe("a test that names a hypothesis", () => {
     const decided = await ctx.request("POST", `/api/v1/agents/me/experiments/${test.id}/decide`, { decision: "kept", value: "long", result: "Long pages kept 12 percent more readers." }, await on(writer));
     expect(decided.status, await decided.clone().text()).toBe(200);
     expect((await rowOf(made.id)).evidence).toEqual([{ kind: "test", ref: test.id, note: "kept: Long pages kept 12 percent more readers." }]);
+    // PRD 4.15.1: the decided test carries the static tag of its hypothesis.
+    const item = await retained(`experiment:${test.id}`);
+    expect(item?.tags).toEqual(expect.arrayContaining(["kind:experiment", `hypothesis:${(await rowOf(made.id)).slug}`]));
   });
 
   it("a hypothesis of another function gets 400 with the field", async () => {
