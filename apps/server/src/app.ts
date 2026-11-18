@@ -177,6 +177,7 @@ import { createInboxService } from "./services/inbox";
 import { createInteractionService, type HeldCallSeam, type SetupAnswerSeam } from "./services/interactions";
 import { createPlanService } from "./services/plans";
 import { createHeldActService } from "./services/held-acts";
+import { createScheduleService } from "./services/schedule";
 import { createNorthStarService } from "./services/north-stars";
 import { createHypothesisService } from "./services/hypotheses";
 import { createGoalService } from "./services/goals";
@@ -702,6 +703,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const northStars = createNorthStarService({ db: deps.db, log: deps.log });
   const hypothesesService = createHypothesisService({ db: deps.db, log: deps.log, memory });
   const goalsService = createGoalService({ db: deps.db });
+  const schedule = createScheduleService({ db: deps.db, log: deps.log, tasks });
   const approvalEffects = createApprovalEffects({ log: deps.log, tasks, agents, plans, skills: skillsService, heldActs });
   requestEffectsRef.settleRequestWithin = approvalEffects.settleRequestWithin;
   requestEffectsRef.prepareBeforeDecision = approvalEffects.prepareBeforeDecision;
@@ -837,6 +839,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       await routines.sweep(now);
     },
   });
+  /** PRD 4.4 and 5.3: planned work starts at its time. Every 30 seconds, as the routine clock above (decision 8 of the plan). */
+  runtime.registerPhase("scheduled-starts", { everyMs: 30_000, run: (now) => schedule.startDue(now).then(() => undefined) });
   /** Subscription deliveries: new activity becomes deliveries and due deliveries go out, every 15 s. */
   runtime.registerPhase("public-mcp-deliveries", { everyMs: 15_000, run: (now) => publicMcpExtras.sweep(now).then(() => undefined) });
   /** Browsers: the run's progress and cost, the browsers the provider opened, the idle clock, and the self-hosted meter (D7). */
@@ -852,7 +856,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       await pluginsService.pruneLogs();
     },
   });
-  return { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, experiments, northStars, hypotheses: hypothesesService, goals: goalsService, facts, kpis, rules, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, pullRequests, heldActs, codeDelivery, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
+  return { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, experiments, northStars, hypotheses: hypothesesService, goals: goalsService, schedule, facts, kpis, rules, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, pullRequests, heldActs, codeDelivery, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 

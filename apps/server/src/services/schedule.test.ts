@@ -1,5 +1,5 @@
 import { and, eq, inArray } from "drizzle-orm";
-import { agentWakeupRequests, businessFunctions, deliverableTypes, newId, rules, taskInteractions, tasks } from "@hindsight-os/db";
+import { agentWakeupRequests, businessFunctions, deliverableTypes, newId, rules, taskActivity, taskInteractions, tasks } from "@hindsight-os/db";
 import { MeasureDefine, type GoalList, type GoalSetResult, type ScheduleResult } from "@hindsight-os/shared";
 import { boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -30,7 +30,8 @@ beforeEach(async () => {
   const team = await createTeam(ctx, companyId, { name: "Site", slug: "site-team", agentIds: [lead.id, writer.id] });
   await createTeam(ctx, companyId, { name: "Sales", slug: "sales-team", agentIds: [outsider.id] });
   functionId = (await createBusinessFunction(ctx, companyId, { teamId: team.id, name: "Site", slug: "site" })).id;
-  await ctx.db.update(businessFunctions).set({ leadAgentId: lead.id }).where(eq(businessFunctions.id, functionId));
+  // A running function: a setup that ends does not release work from backlog under the test.
+  await ctx.db.update(businessFunctions).set({ leadAgentId: lead.id, status: "running" }).where(eq(businessFunctions.id, functionId));
   await ctx.services.facts.define(companyId, functionId, MeasureDefine.parse({ key: "readers", name: "Readers", source: "agent", from: "An agent of the team" }));
   await ctx.db.insert(deliverableTypes).values({ id: newId(), companyId, businessFunctionId: functionId, key: "article", label: "Article", resultAfterHours: 672 });
   const proposed = await ctx.request(
@@ -186,5 +187,71 @@ describe("endsBeforeResults", () => {
     expect(endsBeforeResults(goal, [{ goalId: "g1", startsAt: new Date("2026-12-01T23:00:00Z"), typeId: null }], typesById)).toBe(false);
     expect(endsBeforeResults(goal, [{ goalId: "g1", startsAt: new Date("2026-12-02T01:00:00Z"), typeId: null }], typesById)).toBe(true);
     expect(endsBeforeResults(goal, [{ goalId: "g2", startsAt: new Date("2027-01-10T09:00:00Z"), typeId: "t-article" }], typesById)).toBe(false);
+  });
+});
+
+describe("schedule.startDue", () => {
+  /** Puts work on the schedule and moves its start to `startsAt`, as if the time came. */
+  const due = async (startsAt: Date, over: Record<string, unknown> = {}) => {
+    const [task] = ((await (await schedule([item(over)])).json()) as ScheduleResult).items;
+    await ctx.db.update(tasks).set({ startsAt }).where(eq(tasks.id, task!.id));
+    return task!;
+  };
+  const startWakes = async (taskId: string) => (await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, taskId))).filter((wake) => wake.reason === "scheduled_start");
+
+  it("moves each due task to todo with an activity row and a scheduled_start wake, and leaves a task in the future", async () => {
+    const now = new Date();
+    const started = await due(new Date(now.getTime() - 60_000));
+    const later = await due(new Date(now.getTime() + DAY_MS), { title: "Later page" });
+    expect(await ctx.services.schedule.startDue(now)).toBe(1);
+    expect(await taskRow(started.id)).toMatchObject({ status: "todo" });
+    expect(await taskRow(later.id)).toMatchObject({ status: "scheduled" });
+    expect(await startWakes(started.id)).toEqual([expect.objectContaining({ agentId: writer.id })]);
+    expect(await startWakes(later.id)).toEqual([]);
+    const activity = await ctx.db.select().from(taskActivity).where(and(eq(taskActivity.taskId, started.id), eq(taskActivity.kind, "status_changed")));
+    expect(activity.map((row) => row.data)).toEqual([expect.objectContaining({ before: "scheduled", after: "todo" })]);
+  });
+
+  it("starts each task once when two calls run at the same time", async () => {
+    const now = new Date();
+    const made = [await due(new Date(now.getTime() - 60_000)), await due(new Date(now.getTime() - 60_000), { title: "Second page" })];
+    const counts = await Promise.all([ctx.services.schedule.startDue(now), ctx.services.schedule.startDue(now)]);
+    expect(counts[0]! + counts[1]!).toBe(2);
+    for (const task of made) expect(await startWakes(task.id)).toHaveLength(1);
+  });
+
+  it("keeps the work of a proposed goal scheduled past its start", async () => {
+    const goal = await aGoal();
+    expect(goal.status).toBe("proposed");
+    const task = await due(new Date(Date.now() - DAY_MS), { goalId: goal.id });
+    expect(await ctx.services.schedule.startDue(new Date())).toBe(0);
+    expect(await taskRow(task.id)).toMatchObject({ status: "scheduled" });
+  });
+
+  it("moves the work of a goal that becomes active late by the time it waited, and keeps the spacing", async () => {
+    const goal = await aGoal();
+    const now = Date.now();
+    const first = await due(new Date(now - 3 * DAY_MS), { goalId: goal.id });
+    const second = await due(new Date(now + 4 * DAY_MS), { goalId: goal.id, title: "Second page" });
+    const [held] = await pendingOf("set_goal");
+    expect((await accept(held!.id)).status).toBe(200);
+    const [a, b] = [(await taskRow(first.id)).startsAt!.getTime(), (await taskRow(second.id)).startsAt!.getTime()];
+    // The first item was 3 days late, so each item moves 3 days. The gap of 7 days stays.
+    expect(Math.abs(a - now)).toBeLessThan(60_000);
+    expect(b - a).toBe(7 * DAY_MS);
+  });
+
+  it("moves the scheduled work of a declined or a dropped goal to backlog", async () => {
+    const proposed = await aGoal();
+    const waiting = await due(new Date(Date.now() + DAY_MS), { goalId: proposed.id });
+    const [held] = await pendingOf("set_goal");
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${held!.id}/reject`, { reason: "Not now." })).status).toBe(200);
+    expect(await taskRow(waiting.id)).toMatchObject({ status: "backlog" });
+
+    await dropGoalGuardrail();
+    const active = await aGoal();
+    const planned = await due(new Date(Date.now() + DAY_MS), { goalId: active.id });
+    expect((await ctx.request("POST", `/api/v1/agents/me/goals/${active.id}/decide`, { status: "dropped", reason: "The site moved." }, await on(lead))).status).toBe(200);
+    expect(await taskRow(planned.id)).toMatchObject({ status: "backlog" });
   });
 });

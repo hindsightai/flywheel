@@ -9,7 +9,7 @@ import { dayIn } from "./business-functions";
 import { addEvidenceWithin, dayOf, decideHypothesisWithin, findHypothesis, type HypothesisChange } from "./hypotheses";
 import { isSettled, measureValues, seriesOf, valueOn } from "./measure-value";
 import { paceOf } from "./pace";
-import { scheduleWarningsOf } from "./schedule";
+import { onGoalStatus, scheduleWarningsOf } from "./schedule";
 import { requireOnTeam } from "./team-lead";
 
 /**
@@ -147,6 +147,7 @@ export async function applyGoalWithin(tx: Executor, companyId: string, goalId: s
     .returning();
   let testing: Hypothesis | null = null;
   if (activates) {
+    await onGoalStatus(tx, companyId, row.id, "proposed", "active", new Date());
     const hypothesis = await findHypothesis(tx, companyId, row.hypothesisId);
     if (hypothesis?.status === "proposed") {
       const change: HypothesisChange = { status: "testing", decision: null, evidence: [] };
@@ -162,6 +163,7 @@ export async function declineGoalWithin(tx: Executor, companyId: string, goalId:
   const row = await findGoal(tx, companyId, goalId, true);
   if (!row || row.status !== "proposed") return null;
   const [updated] = await tx.update(goals).set({ status: "declined", updatedAt: new Date() }).where(eq(goals.id, row.id)).returning();
+  await onGoalStatus(tx, companyId, row.id, "proposed", "declined", new Date());
   return toGoal(updated!);
 }
 
@@ -202,6 +204,7 @@ export async function endGoalWithin(tx: Executor, companyId: string, goalId: str
   if (!row) throw new NotFoundError("Goal not found", { goalId });
   requireActive(row);
   const [updated] = await tx.update(goals).set({ status, decision: reason, updatedAt: new Date() }).where(eq(goals.id, row.id)).returning();
+  await onGoalStatus(tx, companyId, row.id, row.status, status, new Date());
   if (status !== "dropped") {
     const note = `${status === "met" ? "For: the goal was met." : "Against: the goal was missed."} ${reason}`.slice(0, 1000);
     await addEvidenceWithin(tx, companyId, row.hypothesisId, { kind: "goal", ref: row.id, note });

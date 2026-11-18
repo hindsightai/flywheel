@@ -1,9 +1,11 @@
-import { and, eq, inArray, isNotNull, notInArray } from "drizzle-orm";
-import { deliverableTypes, goals, tasks, type Executor } from "@hindsight-os/db";
-import type { Actor, GoalWarning, ScheduleItem, Task } from "@hindsight-os/shared";
+import { and, eq, inArray, isNotNull, isNull, lte, notInArray, or } from "drizzle-orm";
+import { deliverableTypes, goals, newId, tasks, type Database, type Executor } from "@hindsight-os/db";
+import { SYSTEM_ACTOR, type Actor, type GoalStatus, type GoalWarning, type ScheduleItem, type Task } from "@hindsight-os/shared";
 import { ConflictError, ValidationError } from "../errors";
 import { findAgent } from "../repos/agents";
+import type { Logger } from "../log";
 import type { BusinessFunctionRow } from "../repos/business-functions";
+import { insertActivity } from "../repos/task-activity";
 import { lockTask, type TaskRow } from "../repos/tasks";
 import type { TaskService } from "./tasks";
 
@@ -135,3 +137,70 @@ export async function requireScheduled(tx: Executor, companyId: string, taskId: 
   if (task.status !== "scheduled") throw new ConflictError(NOT_SCHEDULED(task.status), { code: "conflict", taskId, status: task.status });
   return task;
 }
+
+/**
+ * A goal changed status (PRD 4.4). The goal's status functions call this on their transaction.
+ *
+ * A goal that becomes active from proposed moves its scheduled work later by the time the work waited: the time since
+ * the earliest start that passed. Each item moves by the same time, so the items keep their spacing and do not all
+ * start at once. Work that has not come due does not move.
+ *
+ * A goal that becomes declined or dropped moves its scheduled work to backlog. Task H1 wakes the lead to plan again.
+ */
+export async function onGoalStatus(tx: Executor, companyId: string, goalId: string, from: GoalStatus, to: GoalStatus, now: Date): Promise<void> {
+  if (from === to) return;
+  const scheduled = await tx
+    .select()
+    .from(tasks)
+    .where(and(eq(tasks.companyId, companyId), eq(tasks.goalId, goalId), eq(tasks.status, "scheduled")))
+    .orderBy(tasks.startsAt, tasks.id)
+    .for("update");
+  if (scheduled.length === 0) return;
+  if (from === "proposed" && to === "active") {
+    const earliest = scheduled[0]!.startsAt;
+    const waited = earliest ? now.getTime() - earliest.getTime() : 0;
+    if (waited <= 0) return;
+    for (const row of scheduled) if (row.startsAt) await tx.update(tasks).set({ startsAt: new Date(row.startsAt.getTime() + waited), updatedAt: now }).where(eq(tasks.id, row.id));
+    return;
+  }
+  if (to === "declined" || to === "dropped") {
+    for (const row of scheduled) {
+      await tx.update(tasks).set({ status: "backlog", updatedAt: now }).where(eq(tasks.id, row.id));
+      await insertActivity(tx, { id: newId(), companyId, taskId: row.id, actorKind: SYSTEM_ACTOR.kind, actorId: SYSTEM_ACTOR.id, kind: "status_changed", data: { before: "scheduled", after: "backlog", goalStatus: to } });
+    }
+  }
+}
+
+export interface ScheduleServiceDeps {
+  db: Database;
+  log: Logger;
+  tasks: Pick<TaskService, "startScheduledWithin">;
+}
+
+/** The start of planned work (PRD 4.4 and 5.3). A phase calls `startDue` on each tick. */
+export function createScheduleService(deps: ScheduleServiceDeps) {
+  const { db, log } = deps;
+  return {
+    /**
+     * Moves each scheduled task whose start has passed to `todo`, and wakes its assignee with `scheduled_start`. Work
+     * for a proposed goal waits. Each due row is locked with SKIP LOCKED, so two calls at the same time start each task
+     * once. Answers how many tasks started.
+     */
+    async startDue(now: Date): Promise<number> {
+      return db.transaction(async (tx) => {
+        const due = await tx
+          .select({ id: tasks.id, companyId: tasks.companyId })
+          .from(tasks)
+          .where(and(eq(tasks.status, "scheduled"), lte(tasks.startsAt, now), or(isNull(tasks.goalId), notInArray(tasks.goalId, tx.select({ id: goals.id }).from(goals).where(eq(goals.status, "proposed"))))))
+          .orderBy(tasks.startsAt, tasks.id)
+          .for("update", { skipLocked: true });
+        let started = 0;
+        for (const row of due) if (await deps.tasks.startScheduledWithin(tx, row.companyId, row.id)) started += 1;
+        if (started > 0) log.info("scheduled work started", { started });
+        return started;
+      });
+    },
+  };
+}
+
+export type ScheduleService = ReturnType<typeof createScheduleService>;

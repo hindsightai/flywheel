@@ -645,6 +645,21 @@ export function createTaskService(deps: TaskServiceDeps) {
   }
 
   /**
+   * PRD 4.4: scheduled -> todo at the task's start, with one wake `scheduled_start` for its agent. The task was created
+   * with no wake, so this wake is its first. Any other status is left alone. The caller holds the lock on the task.
+   */
+  async function startScheduledWithin(tx: Executor, companyId: string, taskId: string): Promise<boolean> {
+    const current = await load(tx, companyId, taskId);
+    if (current.status !== "scheduled") return false;
+    await repo.updateTask(tx, companyId, taskId, { status: "todo" });
+    const activityId = await record(tx, companyId, taskId, SYSTEM_ACTOR, { kind: "status_changed", data: { before: "scheduled", after: "todo", startsAt: current.startsAt?.toISOString() ?? null } });
+    if (current.assigneeKind === "agent" && current.assigneeId) {
+      await deps.wakes.enqueue(tx, { companyId, agentId: current.assigneeId, taskId, reason: "scheduled_start", detail: activityId, requestedBy: SYSTEM_ACTOR, payload: { mutation: "scheduled_start" } });
+    }
+    return true;
+  }
+
+  /**
    * The task, its parent, children, and relations are read in one read-only REPEATABLE READ
    * transaction, so the detail is a single snapshot: a concurrent re-parent or relation change
    * cannot show up in one part of the response and not another.
@@ -942,6 +957,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     },
 
     createWithin,
+    startScheduledWithin,
 
     async create(companyId: string, input: TaskCreateArgs, actor: RequestActor, options: { movesMeasureId?: string } = {}): Promise<Task & { reused?: true }> {
       await requireCompany(companyId);
