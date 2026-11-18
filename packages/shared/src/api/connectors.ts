@@ -302,9 +302,19 @@ export const ToolWays = z
   .meta({ id: "ToolWays" });
 export type ToolWays = z.infer<typeof ToolWays>;
 
-/** The tools of one kind: connected first, then the suggested one, then the rest by name. */
+/**
+ * The tools of one kind: connected first, then the suggested one, then the rest by name. `recommended` is the tool
+ * the kind suggests among the paid ones. `onThisMachine` is a way the media install put on this machine, which costs
+ * nothing and is no connection.
+ */
 export const KindTools = z
-  .object({ kind: ConnectorKindKey, label: z.string(), tools: z.array(ToolWays) })
+  .object({
+    kind: ConnectorKindKey,
+    label: z.string(),
+    tools: z.array(ToolWays),
+    recommended: z.string().optional(),
+    onThisMachine: z.object({ name: z.string(), command: z.string(), job: z.string() }).optional(),
+  })
   .meta({ id: "KindTools" });
 export type KindTools = z.infer<typeof KindTools>;
 

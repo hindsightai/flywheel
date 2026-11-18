@@ -1581,8 +1581,174 @@
         "darkLogo": null,
         "remoteLogo": null
       },
-      "methods": [],
+      "methods": [
+        {
+          "key": "api_key",
+          "label": "Paste an OpenAI key",
+          "auth": "api_key",
+          "transport": "rest_api",
+          "riskTier": "S2",
+          "serverUrl": "https://api.openai.com/v1",
+          "keyPlacement": {
+            "location": "header",
+            "name": "Authorization",
+            "prefix": "Bearer "
+          },
+          "fields": [
+            {
+              "key": "apiKey",
+              "label": "OpenAI API key",
+              "type": "password",
+              "required": true,
+              "secret": true,
+              "placeholder": "sk-…"
+            }
+          ],
+          "whenToUse": "OpenAI is reached with a key from its API keys page. Its text to speech reads a script aloud, and each use costs money.",
+          "docsUrl": "https://platform.openai.com/api-keys"
+        }
+      ],
       "docsUrl": null,
+      "featured": false
+    },
+    {
+      "identity": "elevenlabs",
+      "slug": "elevenlabs",
+      "name": "ElevenLabs",
+      "description": "Voices that read a script aloud.",
+      "categories": [
+        "ai"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [
+        {
+          "key": "api_key",
+          "label": "Paste an ElevenLabs key",
+          "auth": "api_key",
+          "transport": "rest_api",
+          "riskTier": "S2",
+          "serverUrl": "https://api.elevenlabs.io/v1",
+          "keyPlacement": {
+            "location": "header",
+            "name": "xi-api-key",
+            "prefix": null
+          },
+          "fields": [
+            {
+              "key": "apiKey",
+              "label": "ElevenLabs API key",
+              "type": "password",
+              "required": true,
+              "secret": true
+            }
+          ],
+          "whenToUse": "ElevenLabs is reached with a key from its settings. Each use costs money from the plan.",
+          "docsUrl": "https://elevenlabs.io/app/settings/api-keys"
+        }
+      ],
+      "docsUrl": "https://elevenlabs.io/app/settings/api-keys",
+      "featured": false
+    },
+    {
+      "identity": "gemini",
+      "slug": "gemini",
+      "name": "Gemini",
+      "description": "Google's models through the Gemini API, with text to speech.",
+      "categories": [
+        "ai"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [
+        {
+          "key": "api_key",
+          "label": "Paste a Gemini key",
+          "auth": "api_key",
+          "transport": "rest_api",
+          "riskTier": "S2",
+          "serverUrl": "https://generativelanguage.googleapis.com/v1beta",
+          "keyPlacement": {
+            "location": "header",
+            "name": "x-goog-api-key",
+            "prefix": null
+          },
+          "fields": [
+            {
+              "key": "apiKey",
+              "label": "Gemini API key",
+              "type": "password",
+              "required": true,
+              "secret": true,
+              "placeholder": "AIza…"
+            }
+          ],
+          "whenToUse": "Gemini is reached with a key from Google AI Studio. Its text to speech reads a script aloud, and use above the free tier costs money.",
+          "docsUrl": "https://aistudio.google.com/apikey"
+        }
+      ],
+      "docsUrl": "https://aistudio.google.com/apikey",
+      "featured": false
+    },
+    {
+      "identity": "googlecloudtexttospeech",
+      "slug": "google-cloud-text-to-speech",
+      "name": "Google Cloud Text-to-Speech",
+      "description": "Google Cloud voices that read a script aloud.",
+      "categories": [
+        "ai"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [
+        {
+          "key": "api_key",
+          "label": "Paste a Google Cloud key",
+          "auth": "api_key",
+          "transport": "rest_api",
+          "riskTier": "S2",
+          "serverUrl": "https://texttospeech.googleapis.com/v1",
+          "keyPlacement": {
+            "location": "header",
+            "name": "X-Goog-Api-Key",
+            "prefix": null
+          },
+          "fields": [
+            {
+              "key": "apiKey",
+              "label": "Google Cloud API key",
+              "type": "password",
+              "required": true,
+              "secret": true,
+              "placeholder": "AIza…"
+            }
+          ],
+          "whenToUse": "Google Cloud Text-to-Speech is reached with an API key from a Google Cloud project. Use above the free tier costs money.",
+          "docsUrl": "https://console.cloud.google.com/apis/credentials"
+        }
+      ],
+      "docsUrl": "https://console.cloud.google.com/apis/credentials",
       "featured": false
     },
     {

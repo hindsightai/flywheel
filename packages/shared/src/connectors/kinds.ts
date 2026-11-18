@@ -13,7 +13,7 @@ export const CONNECTOR_KIND_KEYS = [
   "web-analytics", "product-analytics", "search-performance", "keyword-research",
   "search-results", "website", "docs-and-wiki", "file-storage", "team-chat",
   "email", "email-marketing", "calendar", "scheduling", "crm", "help-desk", "accounting", "bank", "payments", "code",
-  "issue-tracking", "social-networks", "video-hosting", "applicant-tracking", "market-data", "ai-assistants",
+  "issue-tracking", "social-networks", "video-hosting", "voice", "applicant-tracking", "market-data", "ai-assistants",
 ] as const;
 export const ConnectorKindKey = z.enum(CONNECTOR_KIND_KEYS);
 export type ConnectorKindKey = z.infer<typeof ConnectorKindKey>;
@@ -37,6 +37,13 @@ export interface ConnectorKind {
   /** One sentence on the job. */
   job: string;
   tools: readonly ConnectorKindTool[];
+  /** The tool to suggest when a catalog slot names none. One of `tools`. */
+  recommended?: string;
+  /**
+   * A way that is already on this machine and costs nothing: the media install puts it there. It comes before
+   * `tools`, which are the paid choices. It is a command an agent runs, so it is no connection.
+   */
+  onThisMachine?: { name: string; command: string; job: string };
 }
 
 const tool = (identity: string, name: string): ConnectorKindTool => ({ identity, name });
@@ -64,6 +71,15 @@ export const CONNECTOR_KINDS: readonly ConnectorKind[] = [
   { key: "issue-tracking", label: "Issue tracking", phrase: "issue tracking", job: "Holds the issues and the work on them.", tools: [tool("linear", "Linear"), tool("jira", "Jira"), tool("asana", "Asana"), tool("clickup", "ClickUp"), tool("trello", "Trello"), tool("mondaycom", "monday.com"), tool("github", "GitHub")] },
   { key: "social-networks", label: "Social networks", phrase: "social networks", job: "Publishes posts and reads the replies.", tools: [tool("twitter", "X"), tool("linkedin", "LinkedIn"), tool("facebook", "Facebook"), tool("instagram", "Instagram"), tool("tiktok", "TikTok"), tool("reddit", "Reddit"), tool("pinterest", "Pinterest")] },
   { key: "video-hosting", label: "Video hosting", phrase: "video hosting", job: "Publishes videos and counts the views.", tools: [tool("youtube", "YouTube"), tool("vimeo", "Vimeo"), tool("wistia", "Wistia")] },
+  {
+    key: "voice",
+    label: "Narration voice",
+    phrase: "narration voice",
+    job: "Reads a script aloud for a video.",
+    onThisMachine: { name: "Kokoro voice on this machine", command: "hos-say", job: "Reads a script aloud at no cost. The media install puts it on this machine, and it needs no account." },
+    tools: [tool("elevenlabs", "ElevenLabs"), tool("gemini", "Gemini"), tool("openai", "OpenAI"), tool("googlecloudtexttospeech", "Google Cloud Text-to-Speech")],
+    recommended: "elevenlabs",
+  },
   { key: "applicant-tracking", label: "Applicant tracking", phrase: "applicant tracking", job: "Holds the job applications and where each one stands.", tools: [tool("greenhouse", "Greenhouse"), tool("lever", "Lever"), tool("ashby", "Ashby"), tool("workable", "Workable"), tool("bamboohr", "BambooHR")] },
   { key: "market-data", label: "Market data", phrase: "market data", job: "Gives filings, prices and records about businesses.", tools: [tool("secedgar", "SEC EDGAR"), tool("alphavantage", "Alpha Vantage"), tool("polygon", "Polygon"), tool("finnhub", "Finnhub")] },
   { key: "ai-assistants", label: "AI assistants", phrase: "AI assistants", job: "Answers the questions a person asks in a browser.", tools: [tool("chatgpt", "ChatGPT"), tool("perplexity", "Perplexity")] },

@@ -4,9 +4,9 @@ import { CONNECTOR_KIND_KEYS, CONNECTOR_KINDS, findKind, kindsOf } from "./kinds
 const identities = new Set((catalogue as { connectors: { identity: string }[] }).connectors.map((entry) => entry.identity));
 
 describe("the connector kinds", () => {
-  it("lists the 25 kinds, in order", () => {
+  it("lists the 26 kinds, in order", () => {
     expect(CONNECTOR_KINDS.map((kind) => kind.key)).toEqual([...CONNECTOR_KIND_KEYS]);
-    expect(CONNECTOR_KIND_KEYS).toHaveLength(25);
+    expect(CONNECTOR_KIND_KEYS).toHaveLength(26);
   });
 
   it("names only identities that are in the catalogue", () => {
@@ -34,5 +34,22 @@ describe("the connector kinds", () => {
     expect(findKind("no-such-kind")).toBeNull();
     expect(kindsOf("posthog").map((kind) => kind.key)).toEqual(["web-analytics", "product-analytics"]);
     expect(kindsOf("0codekit")).toEqual([]);
+  });
+
+  it("names a recommended tool only from the kind's own tools", () => {
+    for (const kind of CONNECTOR_KINDS) if (kind.recommended) expect(kind.tools.map((tool) => tool.identity), kind.key).toContain(kind.recommended);
+  });
+
+  it("gives narration a free voice on this machine first, and four paid voices with ElevenLabs recommended", () => {
+    const voice = findKind("voice")!;
+    expect(voice.label).toBe("Narration voice");
+    expect(voice.onThisMachine).toEqual({ name: "Kokoro voice on this machine", command: "hos-say", job: "Reads a script aloud at no cost. The media install puts it on this machine, and it needs no account." });
+    expect(voice.tools.map((tool) => tool.identity)).toEqual(["elevenlabs", "gemini", "openai", "googlecloudtexttospeech"]);
+    expect(voice.recommended).toBe("elevenlabs");
+  });
+
+  it("gives each paid voice a way to connect with a key", () => {
+    const byIdentity = new Map((catalogue as { connectors: { identity: string; methods: { auth: string }[] }[] }).connectors.map((entry) => [entry.identity, entry]));
+    for (const tool of findKind("voice")!.tools) expect(byIdentity.get(tool.identity)!.methods.map((method) => method.auth), tool.identity).toContain("api_key");
   });
 });

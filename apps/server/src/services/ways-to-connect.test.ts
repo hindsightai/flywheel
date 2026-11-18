@@ -123,6 +123,14 @@ describe("waysToConnect", () => {
     expect(kind.tools.map((tool) => tool.identity)).toEqual(["plausibleanalytics", "googleanalytics", "posthog", "simpleanalytics"]);
   });
 
+  it("puts the recommended tool of a kind first when nothing is suggested, and names the free way on this machine", async () => {
+    const kind = await ctx.services.waysToConnect.toolsOfKind(companyId, "voice", null);
+    expect(kind.tools.map((tool) => tool.identity)).toEqual(["elevenlabs", "gemini", "googlecloudtexttospeech", "openai"]);
+    expect(kind.recommended).toBe("elevenlabs");
+    expect(kind.onThisMachine).toMatchObject({ command: "hos-say" });
+    expect(kind.tools.find((tool) => tool.identity === "googlecloudtexttospeech")!.ways).toEqual([{ kind: "direct", methodKey: "api_key", label: "Paste a Google Cloud key", auth: "api_key" }]);
+  });
+
   it("refuses an identity that is not in the catalogue", async () => {
     await expect(ways("nosuchtool")).rejects.toMatchObject({ status: 404 });
   });

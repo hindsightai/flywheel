@@ -95,15 +95,19 @@ export function createWaysToConnectService(deps: { db: Executor }) {
       });
     },
 
-    /** The tools of a kind: connected, then the suggested one, then the rest by name. */
-    async toolsOfKind(companyId: string, kindKey: string, suggested: string | null): Promise<KindTools> {
+    /**
+     * The tools of a kind: connected, then the suggested one, then the rest by name. With nothing suggested, the
+     * kind's recommended tool is the suggested one. A way already on this machine comes with them, by name.
+     */
+    async toolsOfKind(companyId: string, kindKey: string, requested: string | null): Promise<KindTools> {
       const kind = findKind(kindKey);
       if (!kind) throw new NotFoundError("No such kind of tool", { kind: kindKey });
+      const suggested = requested ?? kind.recommended ?? null;
       const held = await heldBy(deps.db, companyId);
       const tools = kind.tools.map((tool) => ({ ...waysOf(entryOf(tool.identity), held), name: tool.name }));
       const rank = (tool: ToolWays) => (tool.connected ? 0 : tool.identity === suggested ? 1 : 2);
       tools.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
-      return { kind: kind.key, label: kind.label, tools };
+      return { kind: kind.key, label: kind.label, tools, ...(kind.recommended ? { recommended: kind.recommended } : {}), ...(kind.onThisMachine ? { onThisMachine: kind.onThisMachine } : {}) };
     },
   };
 }
