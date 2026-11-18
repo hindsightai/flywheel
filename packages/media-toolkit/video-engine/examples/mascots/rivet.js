@@ -1,5 +1,7 @@
-// Rivet, the Example Explainers channel mascot, as a rig on top of the character kit (kit/cast.js). Adds Cast.rivet(ctx,
-// state). Other channels add their own mascot file next to this one; nothing else in the kit depends on Rivet.
+// Rivet, the mascot of the example channel Example Explainers, as a rig on top of the character kit (engine/kit/cast.js).
+// Adds Cast.rivet(ctx, state). It is an example only: the engine never loads it. A project that uses it links this file
+// into its scenes/ folder (examples/mantis-shrimp/scenes/05-rivet.js). A channel draws its own mascot the same way;
+// nothing in the kit depends on Rivet.
 'use strict';
 (function () {
   const { clamp } = Motion;

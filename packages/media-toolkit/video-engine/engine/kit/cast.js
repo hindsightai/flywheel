@@ -1,6 +1,6 @@
 // Character kit: big cartoon eyes, brows, mouths, expression presets, look-at, mouth movement from the narration's
 // loudness, and gag props (sweat drop, dizzy stars, impact burst, speech bubble). Build any big-eyed character from
-// these (see kit/rivet.js for a full rig).
+// these (see examples/mascots/rivet.js for a full rig).
 // Exposed as window.Cast. Characters are draw functions of a state object, so a frame is a pure function of t.
 // Needs kit/draw.js (Ink) and kit/motion.js (Motion).
 //

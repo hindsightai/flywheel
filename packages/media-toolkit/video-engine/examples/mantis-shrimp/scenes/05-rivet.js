@@ -1,0 +1,1 @@
+../../mascots/rivet.js

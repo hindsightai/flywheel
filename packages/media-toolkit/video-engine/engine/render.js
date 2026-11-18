@@ -64,10 +64,11 @@ const beatsFile = path.join(root, 'beats.json'); // written by music.py
 const BEATS = fs.existsSync(beatsFile) ? JSON.parse(fs.readFileSync(beatsFile, 'utf8')) : null;
 
 // The drawing, motion, camera, transition, character and look kits (engine/kit/*.js) load on every page; each defines
-// namespaced globals (Ink, Motion, Camera, Trans, Cast, Type, Pixel, Hose, Iso, Poly, Solid; rivet.js adds
-// Cast.rivet; channel.js adds channelName() and channelHandle()) and does nothing until a scene calls it. A project
-// may split its scenes into <project>/scenes/*.js, loaded in name order before scenes.js.
-const KIT = ['draw.js', 'motion.js', 'camera.js', 'transitions.js', 'cast.js', 'rivet.js', 'type.js', 'pixel.js', 'hose.js', 'solid.js', 'channel.js'];
+// namespaced globals (Ink, Motion, Camera, Trans, Cast, Type, Pixel, Hose, Iso, Poly, Solid; channel.js adds
+// channelName() and channelHandle()) and does nothing until a scene calls it. A project may split its scenes into
+// <project>/scenes/*.js, loaded in name order before scenes.js. A channel's mascot rig is one of those files (the
+// example projects link examples/mascots/rivet.js there); the engine loads no mascot of its own.
+const KIT = ['draw.js', 'motion.js', 'camera.js', 'transitions.js', 'cast.js', 'type.js', 'pixel.js', 'hose.js', 'solid.js', 'channel.js'];
 
 function writePage() {
   const rel = p => path.relative(build, p).split(path.sep).join('/');

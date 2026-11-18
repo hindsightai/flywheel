@@ -13,8 +13,9 @@ const path = require('path');
 const { chromium } = require('playwright');
 
 const ENGINE = path.resolve(__dirname, '..', 'engine');
-// Same list and order as engine/render.js.
-const KIT = ['draw.js', 'motion.js', 'camera.js', 'transitions.js', 'cast.js', 'rivet.js', 'type.js', 'pixel.js', 'hose.js', 'solid.js', 'channel.js'];
+// Same list and order as engine/render.js, then the example mascot rig, which the probes also check.
+const KIT = ['draw.js', 'motion.js', 'camera.js', 'transitions.js', 'cast.js', 'type.js', 'pixel.js', 'hose.js', 'solid.js', 'channel.js'];
+const MASCOTS = [path.resolve(__dirname, '..', 'examples', 'mascots', 'rivet.js')];
 
 async function main() {
   const args = process.argv.slice(2);
@@ -22,7 +23,7 @@ async function main() {
   const outIdx = args.indexOf('--out');
   const out = outIdx >= 0 ? path.resolve(args[outIdx + 1]) : null;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-probe-'));
-  const scripts = [path.join(ENGINE, 'layout.js'), ...KIT.map(k => path.join(ENGINE, 'kit', k))];
+  const scripts = [path.join(ENGINE, 'layout.js'), ...KIT.map(k => path.join(ENGINE, 'kit', k)), ...MASCOTS];
   const html = `<!doctype html><html><body style="margin:0">
 <script>window.__saved = {}; function save(name, canvas) { window.__saved[name] = canvas.toDataURL('image/png'); }</script>
 ${scripts.map(f => `<script src="file://${f}"></script>`).join('\n')}
