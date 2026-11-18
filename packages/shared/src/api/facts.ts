@@ -2,6 +2,7 @@ import { z } from "zod";
 import { Id, Slug } from "../domain/slug";
 import { Actor } from "./actors";
 import { ClockTime } from "./business-functions";
+import { DAYS_MAX } from "./pacing";
 import { MeasureUnit, ReportSource } from "./solutions";
 
 /**
@@ -62,7 +63,7 @@ export const MeasureDefine = z
     readAtClock: ClockTime.nullable().default(null),
     timezone: z.string().trim().min(1).max(64).default("UTC"),
     /** PRD 4.5: the days before a reading on no work product is final. A reading on a work product waits for its type's result instead. */
-    settleDays: z.number().int().min(0).max(3650).default(0),
+    settleDays: z.number().int().min(0).max(DAYS_MAX).default(0),
     /** Part 6, Task 6.2: why the team needs the number. An agent must give one. The progress route lists it. */
     reason: z.string().trim().min(1).max(1000).optional(),
   })

@@ -57,8 +57,12 @@ export function pacingWords(change: Partial<Record<string, number>>): string {
 }
 
 const count = z.number().int().min(1).max(1000);
+/** The most days in any length of time: 10 years. */
+export const DAYS_MAX = 3650;
+/** The longest result wait of a kind of work, in hours: 10 years. */
+export const RESULT_AFTER_HOURS_MAX = 87_600;
 /** A length of time in whole days, from 1 day to 10 years. */
-export const Days = z.number().int().min(1).max(3650);
+export const Days = z.number().int().min(1).max(DAYS_MAX);
 const chars = z.number().int().min(500).max(50_000);
 
 /** The settings of one function, after the merge. Each field has a value. */

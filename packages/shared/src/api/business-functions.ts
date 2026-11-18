@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { Id, Slug } from "../domain/slug";
-import { PacingChange, PacingSettings } from "./pacing";
+import { RESULT_AFTER_HOURS_MAX, PacingChange, PacingSettings } from "./pacing";
 
 export const BUSINESS_FUNCTION_STATUSES = ["setting_up", "running", "paused"] as const;
 export const BusinessFunctionStatus = z.enum(BUSINESS_FUNCTION_STATUSES);
@@ -111,7 +111,7 @@ export const DeliverableTypeCreate = z
     needsDocument: Slug.nullable().default(null),
     isDeliverable: z.boolean().default(true),
     /** The hours after a work product goes out before its result can be read. Null when the type does not say. */
-    resultAfterHours: z.number().int().nonnegative().max(87_600).nullable().default(null),
+    resultAfterHours: z.number().int().nonnegative().max(RESULT_AFTER_HOURS_MAX).nullable().default(null),
     /** Part 6, Task 6.2: why the team needs the type. An agent must give one. The progress route lists it. */
     reason: z.string().trim().min(1).max(1000).optional(),
   })

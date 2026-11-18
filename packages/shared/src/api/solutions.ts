@@ -5,7 +5,7 @@ import { ClockTime, CommitmentUpsert, DeliverableFields, type FunctionTraits, NO
 import { ActKind, RuleSetting } from "../domain/guardrails";
 import { DetectedHarnessKind } from "./instance";
 import { ConnectorKindKey, findKind } from "../connectors/kinds";
-import { PacingChange } from "./pacing";
+import { RESULT_AFTER_HOURS_MAX, PacingChange } from "./pacing";
 
 /**
  * A solution: one business process, declared, before anybody picks it.
@@ -154,7 +154,7 @@ export const SolutionType = z
      * PRD 4.5 and 8: the hours after one goes out before its result can be read. The install writes it on the type.
      * The person can change it. Null when the entry does not say.
      */
-    resultAfterHours: z.number().int().nonnegative().max(87_600).nullable().default(null),
+    resultAfterHours: z.number().int().nonnegative().max(RESULT_AFTER_HOURS_MAX).nullable().default(null),
   })
   .meta({ id: "SolutionType" });
 export type SolutionType = z.infer<typeof SolutionType>;

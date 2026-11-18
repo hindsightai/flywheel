@@ -1,4 +1,4 @@
-import { ACT_KINDS, AGENT_ROLES, CLAIMS, ClockTime, COMMITMENT_KINDS, CONNECTOR_KIND_KEYS, EVIDENCE_KINDS, FIELD_KINDS, GOAL_SHAPES, GOAL_STATUSES, HYPOTHESIS_SCOPES, HYPOTHESIS_STATUSES, MEASURE_UNITS, PacingChange, PLAN_HEADINGS, RULE_EFFECTS, RuleTool, Slug, type Claim } from "@hindsight-os/shared";
+import { ACT_KINDS, AGENT_ROLES, CLAIMS, ClockTime, COMMITMENT_KINDS, CONNECTOR_KIND_KEYS, EVIDENCE_KINDS, FIELD_KINDS, GOAL_SHAPES, GOAL_STATUSES, HYPOTHESIS_SCOPES, HYPOTHESIS_STATUSES, MEASURE_UNITS, PacingChange, PLAN_HEADINGS, RULE_EFFECTS, RuleTool, DAYS_MAX, Days, RESULT_AFTER_HOURS_MAX, SCHEDULE_ITEMS_MAX, Slug, type Claim } from "@hindsight-os/shared";
 import { z } from "zod";
 import { ApiCallError, type ApiCall } from "./client";
 import type { AgentMcpEnv } from "./env";
@@ -507,7 +507,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     title: "Start a team test",
     description:
       "Start a team test of an open hypothesis of scope team: a change to the work of the whole team that no single piece of work can test. Any agent of the function's team may do this. Give the hypothesisId, the measureKey, the change in one sentence, startOn as the first day of the change, and periodDays as the length of each period. Set alternate to true to make the change, revert it, and make it again. The answer gives the periods, the switchDays on which you make or revert the change, and the review day. The server compares the period before startOn with the periods after it. On the review day it opens \"Decide the team test\". A function runs at most the team tests its settings allow.",
-    input: { businessFunctionId: Id, hypothesisId: Id, measureKey: z.string().min(1).max(64), change: z.string().min(1).max(1000), startOn: Day, periodDays: z.number().int().min(1).max(3650), alternate: z.boolean().optional() },
+    input: { businessFunctionId: Id, hypothesisId: Id, measureKey: z.string().min(1).max(64), change: z.string().min(1).max(1000), startOn: Day, periodDays: Days, alternate: z.boolean().optional() },
     claims: [],
     sideEffect: "write",
     call: (body, api) => api("POST", "/api/v1/agents/me/team-tests", body),
@@ -528,7 +528,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "schedule_work",
     title: "Put work on the schedule",
     description:
-      "Put dated work on the schedule of your business function. Any agent of the function's team may do this. Give a list of items, at most 50. Each item has a title, a description, the assignee, the key of the deliverable type the work makes or null, startsAt as a time after now, and the goalId of the goal it serves or null. Each item becomes a task with status scheduled. Nobody is woken now. At startsAt the server moves the task to todo and wakes its assignee. Work for a proposed goal waits until the goal is active. The rules decide whether a person approves first. When a person must approve, the answer says so. You are woken when the person decides.",
+      `Put dated work on the schedule of your business function. Any agent of the function's team may do this. Give a list of items, at most ${SCHEDULE_ITEMS_MAX}. Each item has a title, a description, the assignee, the key of the deliverable type the work makes or null, startsAt as a time after now, and the goalId of the goal it serves or null. Each item becomes a task with status scheduled. Nobody is woken now. At startsAt the server moves the task to todo and wakes its assignee. Work for a proposed goal waits until the goal is active. The rules decide whether a person approves first. When a person must approve, the answer says so. You are woken when the person decides.`,
     input: {
       businessFunctionId: Id,
       items: z
@@ -543,7 +543,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
           }),
         )
         .min(1)
-        .max(50),
+        .max(SCHEDULE_ITEMS_MAX),
     },
     claims: [],
     sideEffect: "write",
@@ -816,7 +816,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
       label: z.string().min(1).max(120),
       fields: z.array(z.object({ name: z.string().min(1).max(64), kind: z.enum(FIELD_KINDS).default("text"), required: z.boolean().default(false), identity: z.boolean().optional(), choice: z.boolean().optional() })).max(60).default([]),
       completedBy: z.string().min(1).max(60).optional(),
-      resultAfterHours: z.number().int().min(0).max(87_600).optional(),
+      resultAfterHours: z.number().int().min(0).max(RESULT_AFTER_HOURS_MAX).optional(),
       reason: z.string().min(1).max(1000),
     },
     claims: [],
@@ -920,7 +920,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
       source: z.enum(["agent", "browser"]),
       origin: z.string().url().max(2048).optional(),
       from: z.string().min(1).max(120).optional(),
-      settleDays: z.number().int().min(0).max(3650).optional(),
+      settleDays: z.number().int().min(0).max(DAYS_MAX).optional(),
       reason: z.string().min(1).max(1000),
     },
     claims: [],
