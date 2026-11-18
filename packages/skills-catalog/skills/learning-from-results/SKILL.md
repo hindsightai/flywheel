@@ -1,7 +1,7 @@
 ---
 name: learning-from-results
-description: "How a team reads the result of each piece of its work, finds what explains a number far from the median, and changes its skills, routines or plan from what it finds."
-version: 1
+description: "How a team reads the result of each piece of its work, finds what explains a number far from the median, and changes its skills, routines or plan from what it finds, with the hypothesis, goal or test behind each change."
+version: 2
 tags: [doctrine, numbers, memory]
 requires: [operating-principles, memory-protocol, metrics-and-ledger]
 ---
@@ -85,6 +85,14 @@ Change a routine when the timing or the order is wrong. Use `update_routine`.
 Change the plan when the strategy is wrong. Use `write_plan`.
 
 Give the reason with each change. Cite the look-backs, the pieces and the figures.
+
+Link each change to the hypothesis, the goal or the test it comes from. `write_skill`, `update_routine`, `write_plan` and `hire_agent` each take `hypothesisId`, `goalId` and `experimentId`. Give the id of each one that is a reason for the change.
+
+The person sees each linked change under "Decisions from results". The change of the north star's measure after it shows there too.
+
+When no hypothesis states the belief behind a change, propose one with `propose_hypothesis` first. Then link the change to it.
+
+Leave the ids out only when no hypothesis, goal or test is a reason for the change.
 
 ## 8. Test the change
 

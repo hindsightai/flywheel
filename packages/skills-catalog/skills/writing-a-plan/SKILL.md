@@ -1,7 +1,7 @@
 ---
 name: writing-a-plan
-description: "How a team lead writes the plan of its business function: the measure, the measures that multiply into it, a process for each, the team, what is not known, what good looks like and where the work is delivered. Then the rules, the acceptance of the plan, the hires and the first tasks."
-version: 17
+description: "How a team lead writes the plan of its business function: the north star and its measure, the measures that multiply into it, a process for each, the team, what is not known, the first goals and where the work is delivered. Then the rules, the acceptance of the plan, the hires and the first tasks."
+version: 18
 tags: [doctrine, plan, rules]
 requires: [operating-principles]
 ---
@@ -30,6 +30,20 @@ In the first write, give the function a `name` in plain business words that say 
 
 Read the document "What the person told the team" from start to end. Read the plan's current text. Read the rules in your prompt.
 
+### Name the north star
+
+The north star is the outcome the person gave the team. Read it in the section "The north star and the goals" of your prompt. Call `read_north_star` when your prompt does not show it.
+
+Write the north star in the plan, with its measure and its done value. Put it under "What we are trying to achieve". Use the person's words for its statement.
+
+Give the current value of the measure and its trend. They come from settled readings. A measure with no settled reading has no start value yet. Read it first.
+
+The measure of the north star is the measure of the plan. Do not choose a second measure for the same outcome.
+
+When the north star does not fit what the person told the team, propose a change with `propose_north_star_change`. Give the reason. The rules decide whether a person approves first. Do not wait for the answer.
+
+### When the function has no north star
+
 Write what the function must achieve in the person's own words. Then name the one number that says whether it is achieved. Give each number and date the person gave.
 
 When the person named no number, choose the number that a person outside the team would count. Say why you chose it.
@@ -44,6 +58,8 @@ multiple the start value makes reachable by that day. A small start value can gr
 a small share.
 
 ## 2. Break the measure into the measures that multiply into it
+
+Say how the team moves the measure of the north star. The breakdown and the processes of steps 2 and 3 say it.
 
 Write the measure as a product of two or three measures. Each one must be a number the team can read. Each one must be a number that one process can move.
 
@@ -97,7 +113,26 @@ Give `write_plan` the answer in `tests`, with the reason in the plan. The answer
 
 ## 6. Say what good looks like
 
-Say what result the person will accept, in numbers where the measure allows. Name the target and its day. They are the ones you set with `set_target`. Say when the team will read the numbers and compare them.
+Say what result the person will accept, in numbers where the measure allows.
+
+### The first goals
+
+Propose the first goals when the function has a north star. A goal is a short target that moves the north star. Each goal tests one hypothesis.
+
+1. Read the hypotheses with `list_hypotheses` and the goals with `list_goals`.
+2. Name the belief behind each process that must move the measure. When no open hypothesis states it, propose one with `propose_hypothesis`. Follow the `keeping-hypotheses` skill.
+3. Set each goal with `set_goal`. Give the hypothesis it tests, the measure, the target and the days.
+4. Give the approach of each goal: what the team does to reach the target.
+5. Read the result wait of each kind of work with `list_deliverable_types`. End each goal after the results of its work can be read.
+6. Choose each target from the start value and the trend. Say why the target is reachable by its end day.
+
+The function keeps a limited number of active and proposed goals. Set few goals, and set the most important first.
+
+Name the goals in the plan, with their targets and their days. The rules decide whether a person approves each goal first. Do not wait for the answer.
+
+### When the function has no north star
+
+Name the target and its day. They are the ones you set with `set_target`. Say when the team will read the numbers and compare them.
 
 ## 7. Say where the work is delivered
 
@@ -151,6 +186,8 @@ Each hire brings the routines of its role. Read your function's routines with `l
 Create a routine with `create_routine` only when no routine of your function does that work. When a routine does part of the work, change it with `update_routine`. Do not create a second routine for the same work.
 
 ### The first tasks
+
+When the function has goals, schedule the work of each goal with `schedule_work`. Follow the `planning-the-schedule` skill. File the other work as this section says.
 
 Then file the first task of each process that needs no other result. Use `create_task`, for the agent that owns it. Send `parentTaskId` as null. Give `moves` when the task moves a number your function reports.
 

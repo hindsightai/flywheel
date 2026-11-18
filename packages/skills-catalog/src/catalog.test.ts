@@ -193,6 +193,31 @@ describe("the shipped skills", () => {
     expect(body).not.toMatch(/\b(GitHub|GitLab|Bitbucket)\b/);
   });
 
+  /** Plan Task N1, PRD 4.1, 4.2 and 7: the plan names the north star, how the team moves its measure, and the first goals. */
+  describe("writing-a-plan and the north star", () => {
+    const body = () => shippedSkills().find((candidate) => candidate.slug === "writing-a-plan")!.files[0]!.body;
+    const section = () => body().slice(body().indexOf("## 1. Find the measure"), body().indexOf("## 2."));
+
+    it("names the north star, asks how the team moves its measure, and asks for the first goals with a hypothesis each", () => {
+      expect(section()).toContain("### Name the north star");
+      expect(section()).toContain("Write the north star in the plan, with its measure and its done value.");
+      expect(body()).toContain("Say how the team moves the measure of the north star.");
+      expect(body()).toContain("Propose the first goals when the function has a north star.");
+      expect(body()).toContain("Each goal tests one hypothesis.");
+      for (const tool of ["read_north_star", "propose_north_star_change", "propose_hypothesis", "set_goal", "list_hypotheses", "list_goals", "schedule_work"]) expect(body(), tool).toContain(`\`${tool}\``);
+    });
+
+    it("names no domain and supplies no answer in the north star and goal steps", () => {
+      const steps = [section(), body().slice(body().indexOf("## 6."), body().indexOf("## 7."))].join("\n");
+      expect(steps).not.toMatch(/```|example|for instance|such as|e\.g\.|https?:/im);
+      expect(steps).not.toMatch(/\b(video|channel|site|audience|profile|subscribers|followers|article|blog|seo|keyword|marketing|views|post|newsletter|competitor|customer)\b/i);
+      expect(body()).not.toMatch(/\b(video|channel|subscribers|followers|seo|newsletter)\b/i);
+      expect(steps).not.toContain("\u2014");
+      const sentences = steps.replace(/^#.*$/gm, "").split(/(?<=[.!?])\s+/);
+      for (const sentence of sentences) expect(sentence.trim().split(/\s+/).length, sentence).toBeLessThan(20);
+    });
+  });
+
   it("give writing-a-plan to the lead of every catalog entry, and to nobody else", () => {
     for (const solution of Object.values(SOLUTIONS)) {
       const lead = solution.roles.find((role) => role.lead)?.key;
@@ -324,7 +349,7 @@ describe("the shipped skills", () => {
   /** The skill teaches the method. It holds no plan, no domain and no sample an agent could copy. */
   it("teach writing a plan as a method, step by step, with no sample to copy and no domain", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "writing-a-plan")!;
-    expect(String(skill.frontmatter.version)).toBe("17");
+    expect(String(skill.frontmatter.version)).toBe("18");
     const body = skill.files[0]!.body;
     for (const step of ["## 1. Find the measure", "## 2. Break the measure into the measures that multiply into it", "## 3. Choose a process for each measure", "## 4. Name the team", "## 5. Name what you do not know", "## 6. Say what good looks like", "## 7. Say where the work is delivered", "## 8. Propose the rules", "## 9. Ask to accept the plan", "## 10. Open the work"]) expect(body).toContain(step);
     // Part C4: the rules decide whether a person accepts the plan. The skill states no stop.
@@ -418,7 +443,7 @@ describe("the shipped skills", () => {
    */
   it("teach the lead to learn each subject before it files the subject's task, and to name what to probe", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "writing-a-plan")!;
-    expect(String(skill.frontmatter.version)).toBe("17");
+    expect(String(skill.frontmatter.version)).toBe("18");
     const body = skill.files[0]!.body;
     expect(body).toContain("### One task for each subject");
     expect(body).toContain("learn what is particular about it");
@@ -512,6 +537,14 @@ describe("the shipped skills", () => {
       expect(body()).toMatch(/smallest/);
       expect(body()).toMatch(/Search the team's memory with `recall` before/);
       expect(body()).toMatch(/Read the result of the test before you change the same thing again/);
+    });
+
+    /** Plan Task N1, PRD 4.11 and 7: each change names the hypothesis, the goal or the test that is its reason. */
+    it("asks to link each change to a hypothesis, a goal or a test, with the reason inputs", () => {
+      expect(body()).toContain("Link each change to the hypothesis, the goal or the test it comes from.");
+      for (const input of ["hypothesisId", "goalId", "experimentId"]) expect(body(), input).toContain(`\`${input}\``);
+      for (const tool of ["write_skill", "update_routine", "write_plan", "hire_agent"]) expect(body(), tool).toContain(`\`${tool}\``);
+      expect(body()).toContain("Decisions from results");
     });
 
     it("sets no count of pieces", () => {
