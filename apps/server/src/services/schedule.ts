@@ -274,20 +274,31 @@ async function goalOfTasks(db: Executor, companyId: string, taskIds: ReadonlyArr
   return null;
 }
 
+/**
+ * The most scheduled tasks that one tick of the scheduled-starts phase starts. The phase reads the tasks of every
+ * organization, so a function's pacing does not apply. The next tick starts the rest.
+ */
+export const SCHEDULED_STARTS_PER_TICK = 100;
+
 export interface ScheduleServiceDeps {
   db: Database;
   log: Logger;
   tasks: Pick<TaskService, "startScheduledWithin">;
+  /** The most tasks one call of `startDue` starts. A test sets a small number. */
+  startsPerTick?: number;
 }
 
 /** The start of planned work (PRD 4.4 and 5.3). A phase calls `startDue` on each tick. */
 export function createScheduleService(deps: ScheduleServiceDeps) {
   const { db, log } = deps;
+  const startsPerTick = deps.startsPerTick ?? SCHEDULED_STARTS_PER_TICK;
   return {
     /**
      * Moves each scheduled task whose start has passed to `todo`, and wakes its assignee with `scheduled_start`. Work
      * for a proposed goal waits. Each due row is locked with SKIP LOCKED, so two calls at the same time start each task
-     * once. Answers how many tasks started.
+     * once. One call starts at most `startsPerTick` tasks, the oldest start first. Each task starts in its own
+     * savepoint. When one task fails, its savepoint rolls back, the log names the task, and the other tasks start.
+     * The failed task stays scheduled, and the next tick tries it again. Answers how many tasks started.
      */
     async startDue(now: Date): Promise<number> {
       return db.transaction(async (tx) => {
@@ -296,9 +307,16 @@ export function createScheduleService(deps: ScheduleServiceDeps) {
           .from(tasks)
           .where(and(eq(tasks.status, "scheduled"), lte(tasks.startsAt, now), or(isNull(tasks.goalId), notInArray(tasks.goalId, tx.select({ id: goals.id }).from(goals).where(eq(goals.status, "proposed"))))))
           .orderBy(tasks.startsAt, tasks.id)
+          .limit(startsPerTick)
           .for("update", { skipLocked: true });
         let started = 0;
-        for (const row of due) if (await deps.tasks.startScheduledWithin(tx, row.companyId, row.id)) started += 1;
+        for (const row of due) {
+          try {
+            if (await tx.transaction((savepoint) => deps.tasks.startScheduledWithin(savepoint, row.companyId, row.id))) started += 1;
+          } catch (error) {
+            log.error("a scheduled task did not start", { companyId: row.companyId, taskId: row.id, error: error instanceof Error ? error.message : String(error) });
+          }
+        }
         if (started > 0) log.info("scheduled work started", { started });
         return started;
       });

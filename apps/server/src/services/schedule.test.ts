@@ -3,7 +3,8 @@ import { agentWakeupRequests, businessFunctions, deliverableTypes, newId, rules,
 import { MeasureDefine, type GoalList, type GoalSetResult, type ScheduleResult } from "@hindsight-os/shared";
 import { boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
-import { endsBeforeResults } from "./schedule";
+import type { Logger } from "../log";
+import { createScheduleService, endsBeforeResults } from "./schedule";
 
 /** PRD 4.4, 4.5, 5.1 and AC 5, 6 and 9: the lead puts dated work on the schedule with `schedule_work`. */
 
@@ -289,6 +290,47 @@ describe("schedule.startDue", () => {
     const counts = await Promise.all([ctx.services.schedule.startDue(now), ctx.services.schedule.startDue(now)]);
     expect(counts[0]! + counts[1]!).toBe(2);
     for (const task of made) expect(await startWakes(task.id)).toHaveLength(1);
+  });
+
+  const quietLog = (): Logger & { errors: Record<string, unknown>[] } => {
+    const errors: Record<string, unknown>[] = [];
+    return { debug: () => {}, info: () => {}, warn: () => {}, error: (_msg, meta) => errors.push(meta ?? {}), errors };
+  };
+
+  it("starts the other due tasks when one task fails, and logs the id of the task that failed", async () => {
+    const now = new Date();
+    const made = [await due(new Date(now.getTime() - 3_000)), await due(new Date(now.getTime() - 2_000), { title: "Second page" }), await due(new Date(now.getTime() - 1_000), { title: "Third page" })];
+    const bad = made[1]!.id;
+    const log = quietLog();
+    const service = createScheduleService({
+      db: ctx.db,
+      log,
+      tasks: {
+        startScheduledWithin: async (tx, orgId, taskId) => {
+          const started = await ctx.services.tasks.startScheduledWithin(tx, orgId, taskId);
+          if (taskId === bad) throw new Error("the wake failed");
+          return started;
+        },
+      },
+    });
+    expect(await service.startDue(now)).toBe(2);
+    expect(await taskRow(made[0]!.id)).toMatchObject({ status: "todo" });
+    expect(await taskRow(made[2]!.id)).toMatchObject({ status: "todo" });
+    // The savepoint of the bad task rolls back its own change and nothing else.
+    expect(await taskRow(bad)).toMatchObject({ status: "scheduled" });
+    expect(await startWakes(bad)).toEqual([]);
+    expect(log.errors).toEqual([expect.objectContaining({ taskId: bad })]);
+  });
+
+  it("starts at most the limit of tasks on one tick, and the rest on the next tick", async () => {
+    const now = new Date();
+    const made = [];
+    for (let i = 0; i < 3; i += 1) made.push(await due(new Date(now.getTime() - 3_000 + i * 1_000), { title: `Page ${i}` }));
+    const service = createScheduleService({ db: ctx.db, log: quietLog(), tasks: ctx.services.tasks, startsPerTick: 2 });
+    expect(await service.startDue(now)).toBe(2);
+    expect(await taskRow(made[2]!.id)).toMatchObject({ status: "scheduled" });
+    expect(await service.startDue(now)).toBe(1);
+    for (const task of made) expect(await taskRow(task.id)).toMatchObject({ status: "todo" });
   });
 
   it("keeps the work of a proposed goal scheduled past its start", async () => {
