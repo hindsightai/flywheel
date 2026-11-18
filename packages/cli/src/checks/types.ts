@@ -31,6 +31,8 @@ export interface CheckContext {
   findChromium: (env: NodeJS.ProcessEnv, dataDir: string) => string | null;
   /** The platform this runs on. Tests set it. */
   platform?: NodeJS.Platform | undefined;
+  /** Whether this process runs as root. Tests set it. */
+  root?: boolean | undefined;
 }
 
 /**

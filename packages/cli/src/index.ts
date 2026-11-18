@@ -1,5 +1,6 @@
 import { Command } from "commander";
 import { registerBrowserCommand } from "./browser-container";
+import { registerMediaCommand } from "./media-install";
 import { VERSION } from "./version";
 import { registerAccessTokenCommand } from "./commands/access-token";
 import { registerConfigureCommand } from "./commands/configure";
@@ -25,6 +26,7 @@ export function buildProgram(): Command {
   registerStopCommand(program);
   registerServiceCommand(program);
   registerBrowserCommand(program);
+  registerMediaCommand(program);
   registerDoctorCommand(program);
   registerAccessTokenCommand(program);
   registerTestDriveCommand(program);

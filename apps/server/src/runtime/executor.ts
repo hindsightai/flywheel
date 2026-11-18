@@ -21,6 +21,7 @@ import { listDoneBlockersForTask } from "../repos/task-relations";
 import { findTask, listChildren, type TaskRow } from "../repos/tasks";
 import { findUserById } from "../repos/users";
 import { findPendingWakeForTask, findWake, listDeferredForTask } from "../repos/wakes";
+import { mediaEnv } from "./media-env";
 import { ensureAgentWorkDir, ensureCompanySharedDir } from "./workdir";
 import { redactSecrets, redactValue, resolveRoleHarness, type RoleConnections } from "./role-harness";
 import type { AgentApiService } from "../services/agent-api";
@@ -221,6 +222,8 @@ export function createExecutor(deps: ExecutorDeps) {
       environmentName = environment.name;
       // Another machine cannot use this host's own address for the API.
       if (environment.driver !== "local") env.HOS_API_URL = deps.config.publicUrl;
+      // The media tools are installed on this machine only: `hindsight-os media install`.
+      else Object.assign(env, mediaEnv(deps.config.instanceDir, process.env.PATH));
       // A task with a repository runs in a clone, when its agent can change code. A refusal comes before the acquire, so it costs no lease.
       const repositoryId = harness.config.codeAccess === true ? (built.task?.repositoryId ?? null) : null;
       if (repositoryId && !built.task?.workProductId) {

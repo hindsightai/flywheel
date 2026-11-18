@@ -216,3 +216,28 @@ test("the browser check passes on the browser the server finds, and names browse
   assert.match(broken.message, /cannot load libnss3\.so/);
   assert.match(broken.fix!, /hindsight-os browser install/);
 });
+
+test("doctor media prints one line for each missing media part, with the command that installs it", async () => {
+  writeConfig(paths, defaultConfig("default"));
+  const exec = fakeExec({ "apt-get --version": {} });
+  const results = await runChecks(context({ exec, platform: "linux", root: false, env: { PATH: "" } }), { only: ["media"] });
+  const media = results.filter((r) => r.name === "Media");
+  assert.ok(media.length >= 9, JSON.stringify(media));
+  assert.ok(media.every((r) => r.status === "warn"));
+  assert.deepEqual(media[1], {
+    name: "Media",
+    status: "warn",
+    message: "Not installed: ffmpeg and ffprobe",
+    fix: "Run `sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg`, or `hindsight-os media install`",
+  });
+  assert.ok(media.some((r) => r.message === "Not installed: the Kokoro voice" && r.fix === "Run `hindsight-os media install`"));
+});
+
+test("the tests of the media tools run only when media-tools is named, and name a missing checkout", async () => {
+  writeConfig(paths, defaultConfig("default"));
+  const all = await runChecks(context({ env: { PATH: "" } }));
+  assert.equal(all.find((r) => r.name.startsWith("Media tool")), undefined);
+  const named = await runChecks(context({ env: { PATH: "" } }), { only: ["media-tools"] });
+  assert.match(named.find((r) => r.name === "Media tools")!.message, /There is no media tools checkout at .*media\/tools, so their tests cannot run/);
+  assert.match(named.find((r) => r.name === "Platform tool heavy")!.message, /There is no .*platform-tools\/heavy/);
+});

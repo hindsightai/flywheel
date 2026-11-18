@@ -4,6 +4,8 @@ import { browserCheck } from "./browser";
 import { configCheck } from "./config";
 import { harnessesCheck } from "./harnesses";
 import { hindsightCheck } from "./hindsight";
+import { mediaCheck } from "./media";
+import { mediaToolsCheck } from "./media-tools";
 import { nodeCheck } from "./node";
 import { portsCheck } from "./ports";
 import { postgresCheck } from "./postgres";
@@ -14,7 +16,8 @@ import type { Check, CheckContext, CheckResult, CheckState } from "./types";
 export type { Check, CheckContext, CheckResult, CheckState } from "./types";
 
 /** The order `doctor` prints them in: the machine, then this instance, then what runs the agents, then what runs it. */
-export const CHECKS: readonly { id: string; run: Check }[] = [
+/** A check marked `named` runs only when it is named, because it takes minutes. */
+export const CHECKS: readonly { id: string; run: Check; named?: boolean }[] = [
   { id: "node", run: nodeCheck },
   { id: "config", run: configCheck },
   { id: "secrets", run: secretsCheck },
@@ -23,6 +26,8 @@ export const CHECKS: readonly { id: string; run: Check }[] = [
   { id: "hindsight", run: hindsightCheck },
   { id: "harnesses", run: harnessesCheck },
   { id: "browser", run: browserCheck },
+  { id: "media", run: mediaCheck },
+  { id: "media-tools", run: mediaToolsCheck, named: true },
   { id: "service", run: serviceCheck },
   { id: "ports", run: portsCheck },
 ];
@@ -60,7 +65,7 @@ export async function runChecks(ctx: CheckContext, options: RunChecksOptions = {
   };
   const out: CheckResult[] = [];
   for (const check of CHECKS) {
-    const selected = !only || only.includes(check.id);
+    const selected = only ? only.includes(check.id) : check.named !== true;
     if (!selected && check.id !== "config") continue;
     const results = await check.run(ctx, state);
     // The configuration line is kept when it is not a pass even if it was not asked for: it is why the rest is silent.

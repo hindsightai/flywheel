@@ -303,6 +303,7 @@ function upgradeHarness(id: string, o: { service?: "running" | "stopped" | "none
     exit: (code: number) => void exits.push(code),
     // No test downloads a browser. The browser step has its own tests in browser-install.test.ts.
     ensureBrowser: async () => {},
+    ensureMedia: async () => {},
   };
   return { paths, config, userHome, events, lines, deps, shimVersion, signals, exits };
 }
@@ -417,14 +418,14 @@ test("an external database refuses without --skip-backup", async () => {
   assert.deepEqual(listBackups(h.paths), []);
 });
 
-test("update sets up the browser after the download and before the stop, and its failure stops nothing", async () => {
+test("update sets up the browser and the media tools after the download and before the stop, and a failure stops nothing", async () => {
   const h = upgradeHarness("browser-step");
   const result = await runUpdate({ check: false, yes: true }, { ...h.deps, ensureBrowser: async (_paths, o) => {
     h.events.push("browser");
     o.say("Could not download Chrome for Testing: socket hang up.");
-  } });
+  }, ensureMedia: async () => void h.events.push("media") });
   assert.equal(result.installed, "0.3.0");
-  assert.deepEqual(h.events.slice(0, 4), ["download", "npm install", "browser", "drain"]);
+  assert.deepEqual(h.events.slice(0, 5), ["download", "npm install", "browser", "media", "drain"]);
   assert.ok(h.events.includes("start (shim 0.3.0)"));
 });
 

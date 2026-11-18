@@ -95,12 +95,11 @@ export function registerDoctorCommand(program: Command): void {
     .command("doctor")
     .description("Check this computer and this instance, and say what to do about anything that is wrong")
     .option("--json", "print the checks as JSON", false)
+    .argument("[names...]", `the checks to run, as with --only (media-tools runs only when it is named)`)
     .option("--only <names>", `run a subset: ${CHECK_IDS.join(", ")} (comma-separated)`)
-    .action(async (opts: { json: boolean; only?: string }) => {
-      const only = opts.only
-        ?.split(",")
-        .map((s) => s.trim())
-        .filter(Boolean);
+    .action(async (names: string[], opts: { json: boolean; only?: string }) => {
+      const listed = [...(opts.only?.split(",") ?? []), ...names].map((s) => s.trim()).filter(Boolean);
+      const only = listed.length > 0 ? listed : undefined;
       const code = await runDoctor({ instance: program.opts<{ instance?: string }>().instance, json: opts.json, only });
       process.exitCode = code;
     });
