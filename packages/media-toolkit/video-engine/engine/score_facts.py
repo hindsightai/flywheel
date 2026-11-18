@@ -3,7 +3,7 @@ close to the channel's recent scores (the diversity check, from the score histor
 
 The fingerprint is the key, tempo, meter, sounds and their families, the motif's intervals, the first section's
 progression (relative to the key) and the mood. compose.py writes it to build/music.json and adds it to the score
-history: one JSON line per build at $MUSIC_HISTORY, else /workspace/.video-engine/music-history.jsonl in a runner
+history: one JSON line per build at $MUSIC_HISTORY, else /workspace/.video-engine/music-history.jsonl when /workspace exists
 (where every editor's builds meet), else ~/.cache/video-engine/music-history.jsonl. A video's latest build counts, by
 channel and script.py NAME.
 """

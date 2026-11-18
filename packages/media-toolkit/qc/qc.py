@@ -32,7 +32,7 @@ import os
 import sys
 from pathlib import Path
 
-# The runner image installs this tool's packages in their own venv; re-run under it when it exists.
+# The media install puts this tool's packages in their own venv (QC_VENV); re-run under it when it exists.
 QC_VENV = Path(os.environ.get("QC_VENV", "/opt/qc-venv"))
 if __name__ == "__main__" and (QC_VENV / "bin" / "python3").exists() \
         and Path(sys.prefix).resolve() != QC_VENV.resolve() and not os.environ.get("QC_REEXEC"):

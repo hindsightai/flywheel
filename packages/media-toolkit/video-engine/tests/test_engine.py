@@ -225,7 +225,7 @@ class UploadCaptionTest(unittest.TestCase):
         self.assertTrue(voice.phrases.splits_number('twenty-five', 'to'))  # Dyatlov: "twenty-five | to thirty below"
 
     def test_breaks_are_chosen_together_no_short_tail_and_no_name_split_from_its_age(self) -> None:
-        # Villisca rework, board preview 2: greedy breaks left "the night." alone and split "Katherine, | ten"
+        # Villisca rework, preview 2: greedy breaks left "the night." alone and split "Katherine, | ten"
         def timed(text: str, step: float) -> list[voice.Word]:
             return [{'line': 'l', 'w': w, 'start': round(i * step, 2), 'end': round(i * step + step * 0.8, 2)}
                     for i, w in enumerate(text.split())]
@@ -1250,7 +1250,7 @@ class OnsetAndSlowCaptionTest(unittest.TestCase):
         self.assertGreater(parts[1][1], parts[0][1])
 
 
-    # The board's Chicago 1987 Short (MEDAA-519): word starts of line n3d as narrated, and its chunks before the fix
+    # A Chicago 1987 Short (MEDAA-519): word starts of line n3d as narrated, and its chunks before the fix
     N3D = [('It', 84.02), ('ends', 84.1), ('with', 84.32), ('something', 84.56), ('too', 84.86), ('crude', 85.28),
            ('to', 85.74), ('put', 86.07), ('on', 86.18), ('screen,', 86.32), ('and', 87.4), ('then', 87.5),
            ('the', 87.64), ('signal', 87.8), ('simply', 88.09), ('stops', 88.56), ('on', 88.98), ('its', 89.28),

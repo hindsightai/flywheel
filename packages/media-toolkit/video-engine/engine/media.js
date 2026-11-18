@@ -1,4 +1,4 @@
-// Real media: photos and footage of the real thing, placed in a drawn video (board, MEDAA-419: a long form that is
+// Real media: photos and footage of the real thing, placed in a drawn video (the person, MEDAA-419: a long form that is
 // only animation is hard to watch for ten minutes). Exposed as photo(), footage() and window.Media.
 //
 //   const p = photo('art/drill.jpg', { source: 'Library of Congress', owner: 'free' });

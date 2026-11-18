@@ -1,10 +1,9 @@
 # Review checklist
 
 The judgment checks for every channel's visuals and videos. Makers go through
-it before handing off; the channel's Reviewer goes through it again before
-deciding. The commands are in the visual-review and motion-design skills and
-in `qc/README.md`; a channel's own checks (its look, pace and voice) are in
-that channel's documents.
+it before handing off; the team's reviewer goes through it again before
+deciding. The commands are in `qc/README.md`; a channel's own checks (its
+look, pace and voice) are in that channel's documents.
 
 Reviewers and editors maintain this file. When the same problem slips through
 on two or more videos, change it here in the same run: first ask whether a
@@ -15,7 +14,7 @@ apply to every video unless the difference is one of the format's values
 pauses, pace, hold limit, cold viewer, chapters) or one of the format's own
 deliverables (chapters, the loop seam, thumbnails, packaging). Edit the check
 that already covers the topic instead of adding a second one, delete what yours replaces, and name the
-issue that prompted it in the commit message. A check for one channel goes in
+task that prompted it in the commit message. A check for one channel goes in
 that channel's documents, not here.
 
 ## Every visual and video
@@ -65,7 +64,7 @@ that channel's documents, not here.
   Reason: a crisp, perfect "4K" still next to period scans reads as generated
   and breaks the spell (the Villisca bacon, MEDAA-389). No `qc` check: sharpness
   and flat-area noise measured on Villisca's graded stills did not set the
-  bacon apart from the stills the board accepted (MEDAA-436), so this is a
+  bacon apart from the stills the person accepted (MEDAA-436), so this is a
   judgment at phone size and at 100%, beside the nearest real scan.
 
 ### Legibility at real sizes
@@ -101,7 +100,7 @@ that channel's documents, not here.
 - Scene joins: play every change of place or time with the sound on. Default: the new picture lands in the pause,
   about 0.25 s or more before the next line (`qc joins`, which reads crossfades and wipes too, at the point half done), the old shot has stopped moving by then, and the incoming
   line says how we got there; a verbless fragment opening a new place ("Seat eighteen E, last row.") is a defect.
-  Why: board, MEDAA-417. Cuts landing on the word felt like "weird, too-quick cuts" on more than one video.
+  Why: the person, MEDAA-417. Cuts landing on the word felt like "weird, too-quick cuts" on more than one video.
 - On-screen text stays up at least 0.3 s per word and never under 1.2 s.
 - At most 3 flashes in any second.
 - Check frames around every cue (`qc frames`), not only scene starts.
@@ -207,7 +206,7 @@ reviewer runs it again.
   <project>/build/timeline.json` clean (run it next to `qc holds`). The
   animation explains how the thing works; the real images show the real
   thing. Each real item carries its source tag and is credited in the
-  upload text. Reason: the board found a long form hard to watch when it
+  upload text. Reason: the person found a long form hard to watch when it
   is only animation for 10 minutes and asked for real photos, archive
   footage and clips through every chapter, not one near the start
   (MEDAA-419, 2026-10-14). Sample Mysteries' real-footage limits below stay
@@ -223,6 +222,11 @@ reviewer runs it again.
   (`qc transcribe --expect` over the whole video).
 - Shorts cut from it: each vertical cut-down is its own project with
   `FORMAT = 'short'`, checked like any other video.
+
+## Example channels
+
+The sections below hold the checks of the two example channels in `video-engine/examples/channels.json`. They show
+how a channel's own checks read. A team keeps its own channel's checks in its own documents.
 
 ## Sample Mysteries (formerly Signal Archive): framing and real footage (MEDAA-405, MEDAA-414, MEDAA-512)
 
@@ -241,7 +245,7 @@ Block on both (a miss is a defect):
   most; nothing from the `topics` Never list; no clip's music under our
   score; each clip has an on-screen source tag and a credit line in the
   description, checked against the editor's clip list.
-- Real media used (board requirement, MEDAA-512, 2026-10-14): run `qc
+- Real media used (the person's requirement, MEDAA-512, 2026-10-14): run `qc
   realmedia <video> --timeline <project>/build/timeline.json` on every
   build, Shorts with `--format short`, and quote its summary line. Check
   the cut against the fact sheet's real footage and photos (its `Real
@@ -254,7 +258,7 @@ Block on both (a miss is a defect):
   watching a real documentary."
 Not a blocker: the creepier ending for solved or well-known cases.
 
-## Example Explainers: one story, take joins, style reference (MEDAA-437, board MEDAA-434)
+## Example Explainers: one story, take joins, style reference (MEDAA-437, the person's MEDAA-434)
 
 Source: `targets` on MEDAA-1 (Narration and images, rev 1754a0ab); `direction` on MEDAA-309
 (Tell it as one story, Style reference). Where script-craft disagrees, these win.
@@ -276,7 +280,7 @@ Build review (blocking):
    Hand-in lists each generated image with its --ref files (sidecar .json). Real photos/footage
    sit in as taped prints or source-tagged footage.
 
-## Sample Mysteries (formerly Signal Archive): one story, suspense, take joins, style reference (MEDAA-435, board MEDAA-402)
+## Sample Mysteries (formerly Signal Archive): one story, suspense, take joins, style reference (MEDAA-435, the person's MEDAA-402)
 
 Source: `targets` on MEDAA-1 (Narration and images, rev 1754a0ab); `identity-and-style` and
 `sound-and-voice` on MEDAA-321 (Tell it as one story, Let the eerie land, One continuous read,
@@ -291,7 +295,7 @@ Cold read, narration as one paragraph (blocking):
    chronicle of dates or verbs, or 3+ fragments in a row (an inventory). Quote the run with
    line ids. A 2 to 5 word line after a big fact is fine.
 2. Beat sheet or research notes read out as lines, no cause joining them.
-2b. Story shape (MEDAA-509, board's "listy" note x4): 3+ beats or scene openings in a row whose
+2b. Story shape (MEDAA-509, the person's "listy" note x4): 3+ beats or scene openings in a row whose
    only link to the one before is a time or "then" ("By winter", "In January", "Just before six",
    "At about seven forty"), with no but / so / because between them. Also blocking: a story with
    nobody the viewer stays with (a new subject every sentence), or a stretch of more than about

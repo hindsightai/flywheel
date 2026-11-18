@@ -6,7 +6,7 @@ moment the viewer got lost or bored, whether they would keep watching and rewatc
 scores for clarity, hook, and pacing. `qc coldview` is the command; this module holds the
 request, the reply parsing, and the verdict. Standard library only, so the tests run anywhere.
 
-The key comes from GEMINI_API_KEY (the Media Network runner has it bound). A video too large to
+The key comes from GEMINI_API_KEY. A video too large to
 send inline is first shrunk with ffmpeg; it is still one request.
 """
 
@@ -268,5 +268,5 @@ def ffmpeg_transcode(source: Path, target: Path, duration: float) -> None:
 def api_key_from(env: Mapping[str, str]) -> str:
     key = env.get("GEMINI_API_KEY", "").strip()
     if not key:
-        raise ColdviewError("GEMINI_API_KEY is not set (the Media Network runner binds it; on the Mac, source .env)")
+        raise ColdviewError("GEMINI_API_KEY is not set, so the cold viewer cannot watch the video")
     return key

@@ -1,9 +1,8 @@
 # qc
 
-Close-inspection tools for reviewing visual and video work. In a runner the
-command is `qc` (on PATH from this repo's `bin/`). The `visual-review`
-company skill says when makers and reviewers use each command, and
-`review/checklist.md` holds the judgment checks.
+Close-inspection tools for reviewing visual and video work. The command is
+`qc` (on PATH from the media toolkit's `bin/`). `review/checklist.md` holds
+the judgment checks.
 
 The checks that differ between a Short and a long-form video (`loudness`, `pace`, `holds`, `coldview`) hold a video
 to its format's values in `video-engine/engine/formats.json`. They read the format the build recorded in
@@ -91,7 +90,7 @@ error.
   lines around it, such as digital silence between lines of a take with room tone), a step (the level changing over
   30 dB within 5 ms of a clip edge) and a take jump (two takes meeting with their speech more than 3 dB apart). A
   voice that gets brighter or darker across a take join is a note. Two more, anywhere between the first and the
-  last word (MEDAA-436, the board's Villisca note: "the narration audibly chops between takes" and a stutter at 6:16):
+  last word (MEDAA-436, the person's Villisca note: "the narration audibly chops between takes" and a stutter at 6:16):
   - silence: 30 ms or more at or under -90 dBFS (digital silence: the room tone and breath switch off), with the level
     the sound switches back on at. A gap of digital silence is reported as silence, not also as a drop-out.
   - a scrap: a burst of voice 0.05 to 0.15 s long (frames within 18 dB of the narration's median speech level, dips
@@ -106,7 +105,7 @@ error.
 - `joins` finds the hard picture cuts in the video (ffmpeg scene score) and takes the word times from the timeline.
   A cut in a pause of 0.3 s or more after a sentence ends is a join: it prints the time since the last word and to
   the next word, and fails when the new picture arrives less than `--lead` (default 0.25 s) before the next word.
-  In the board's measure (MEDAA-417) shots cut at `cue(next line) - 0.1` held the whole pause on the old picture and
+  In the person's measure (MEDAA-417) shots cut at `cue(next line) - 0.1` held the whole pause on the old picture and
   landed about 3 frames before the word, and `pace` passed them. Cuts inside a sentence are listed as not judged (a
   cut on an action word is a choice). It checks the picture only; beds and effects are not in the timeline.
   Only our own edits are judged (MEDAA-519): a picture change inside a `footage()` clip (the timeline's
@@ -137,7 +136,7 @@ error.
   `HOLD start-end: the same picture on screen N s of M s` with a sheet of four stills for each hold over `--max` s
   (the format's `hold_max_s`: 10 for a Short, 20 for long form), then with `--timeline` (a video-engine
   timeline's scene chapters) or `--chapters` (an upload text's `2:05 Title` lines) each chapter's longest hold, and
-  exits 1 when a hold is over the limit. 11 minutes take about 100 s. Made for MEDAA-391 (the board's Villisca
+  exits 1 when a hold is over the limit. 11 minutes take about 100 s. Made for MEDAA-391 (the person's Villisca
   note: one newspaper page from 2:34 to 3:32).
 - `realmedia` reads the engine's record of the real photos and clips on screen (`real_media` in
   `build/timeline.json`, written by the picture render from `photo()` and `footage()`; video-engine README, Real
@@ -148,7 +147,7 @@ error.
   clip at most 30 s; a Short: a claim-risk clip at most 15 s); `--min-items`, `--max-gap` (0 turns it off),
   `--claim-share` and `--claim-clip-max` change them. It exits 1 on a defect, and on a timeline that has no record
   for the aspect (a build from before 2026-10-14, or a part render), since nothing shows its real media. It does
-  not look at the pixels: a real photo drawn with plain `image()` does not count. Made for MEDAA-429 (the board's
+  not look at the pixels: a real photo drawn with plain `image()` does not count. Made for MEDAA-429 (the person's
   note on MEDAA-419).
 - `coldview` sends only the finished video to Gemini (`gemini-3.8-flash`,
   `--model` to change) in one `generateContent` request, with the format's
@@ -163,8 +162,7 @@ error.
   run on the same file reads it instead of asking again (`--force` asks
   again). A video over 14 MB is first shrunk with ffmpeg (720 px wide) so the
   request stays under Gemini's 20 MB inline limit. The key comes from
-  `GEMINI_API_KEY`; the Media Network runner gets it from the company secret
-  bound in its environment (`deploy/runners/runner_secret.py`). It uses the
+  `GEMINI_API_KEY`. It uses the
   free tier: an HTTP 429 means the quota is used up and an HTTP 503 that the
   model is overloaded; neither is retried.
 
@@ -200,17 +198,16 @@ wipe's clip or painted over by a later layer still counts; look at the frame (`q
 
 ## Where it runs
 
-The runner image (Agent-Business `deploy/runners/Dockerfile`) has `rsvg-convert`, the
-Python packages in `/opt/qc-venv` (hash-locked in
-`deploy/runners/qc-requirements.lock` there), and the Whisper model in
-`/opt/qc-models/faster-whisper-small.en`. `qc.py` re-runs itself under
-`/opt/qc-venv` when that exists. Elsewhere, set `QC_VENV` to a venv with
-`faster-whisper svgelements pillow numpy`, `QC_ASR_MODEL` to the model
-folder, and install `rsvg-convert` (Homebrew `librsvg`).
+`hindsight-os media install` installs what qc needs: `rsvg-convert`, a venv
+with `faster-whisper svgelements pillow numpy`, and the faster-whisper model
+`small.en`. It sets `QC_VENV` to the venv and `QC_ASR_MODEL` to the model
+folder. `qc.py` re-runs itself under `$QC_VENV` (default `/opt/qc-venv`) when
+that exists. Without the install, set the two variables yourself and install
+`rsvg-convert` (Homebrew `librsvg`).
 
 `pace`, `layout` and `loudness` need no packages beyond the standard library (and ffmpeg for `loudness`), so
 they also run under a plain `python3 qc/qc.py`.
 
-Tests: `/opt/qc-venv/bin/python3 qc/test_qc.py` (or a venv with the same packages),
+Tests: `$QC_VENV/bin/python3 qc/test_qc.py` (or a venv with the same packages),
 `python3 qc/test_coldview.py` (standard library only; a fake HTTP layer stands in for Gemini) and
 `python3 qc/test_checks.py` (standard library only: the loudness verdict, `pace` and `layout`).

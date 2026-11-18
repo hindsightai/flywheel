@@ -28,17 +28,16 @@ anywhere else: `tests/test_one_engine.py` fails on a comparison with `'short'`, 
    reports text that overlaps, sits in the caption band or the platform margins, or is cropped.
 4. Run `python3 engine/voice.py <project> --check` and fix every "likely" misreading with `SPOKEN` (for example
    `{'Resume': 'rezoom'}`). It shows the text the voice will read, numbers written out, without synthesizing anything.
-5. Build with voice only when the draft is right. Narration is Gemini TTS (board, 2026-10-13) in the channel's voice:
-   `CHANNEL = 'example-explainers'` (or the channel of the `SCORE`) picks the voice and style in `engine/channels.json`,
-   the same for the channel's Shorts and long form; `NARRATION` overrides them for one video when its brief names
-   another voice. The free Gemini API reads first and, when its quota runs out, the same voice through Vertex AI. When both fail after the
-   retries, the build stops with exit status 3, "narration held for the board": stop, flag it on the video's issue and
-   to the producer, and wait. Never narrate with Qwen or another engine on your own; only the producer, after the
-   board was asked, gives you a board issue for `--allow-qwen-last-resort <issue>`, and the voice Ryan is refused
-   even then. Check `narrated_by` in `build/timeline.json` and say which voice and path were used. Takes are cached
-   by text, so a reworded line re-reads only its take. A person still has to listen to the voice and the music; you
-   cannot. Cue times come from a forced aligner (about 0.1 s). Renders wait for a `cpu-heavy` slot; `heavy status`
-   shows the queue. A long-form final may be encoded on the server's Intel Arc when it is free, else on the CPU as
+5. Build with voice only when the draft is right. The channel's voice reads it, the same for the channel's Shorts and
+   long form: `narration` in the team's `channel.json` (README, Channel). The engine is the local voice (`hos-say`, at
+   no cost) unless `GEMINI_API_KEY` is set, which makes it Gemini; `NARRATION` overrides the voice for one video when
+   its brief names another. When Gemini cannot narrate after its retries, the local voice reads the whole narration
+   and the build facts say so (`narration_fallback`). Do not stop to ask how to narrate: the engine always has a voice
+   while `hos-say` is installed. Check `narrated_by` and `narration_engine` in `build/short-facts.txt` and say which
+   engine and voice read it. Takes are cached by text, so a reworded line re-reads only its take. A person still has
+   to listen to the voice and the music; you cannot. Cue times come from the local recognizer (about 0.1 s). When a
+   `heavy` command is on PATH, renders wait for its `cpu-heavy` slot; `heavy status` shows the queue. A long-form
+   final may be encoded on an Intel Arc GPU when the machine has one, else on the CPU as
    usual; the build prints `final encode: ...` and writes it to `build/short-facts.txt` (`final_encode_landscape`).
    Either encode is normal and needs nothing from you.
 6. Run the checks (the build does) and read their output.
@@ -95,7 +94,7 @@ Titles name the topic; no part numbers. Keep every visible name fictional unless
 - Animations start on the word, but a cut between sentences belongs in the pause before the line: about the middle
   of the pause, at least 0.25 s before the line's first word, with the outgoing shot settled. A cut at
   `cue('<next line>') - 0.1` leaves the whole pause on the old picture and lands on the word, which reads as a
-  jump. `qc joins final.mp4 --timeline build/timeline.json` fails each such cut (board, MEDAA-417).
+  jump. `qc joins final.mp4 --timeline build/timeline.json` fails each such cut (the person, MEDAA-417).
 - Never use absolute seconds in `scenes.js`. Real voice timing differs from the `--no-voice` estimate and moves
   whenever the text changes.
 - The stage has no crossfade between visual scenes and no chapter tag by default: films change sets behind a
@@ -113,7 +112,7 @@ Titles name the topic; no part numbers. Keep every visible name fictional unless
 
 - Each video's music is written for that video: write `SCORE` in `script.py` (README, Written scores; start from
   `examples/scores/`). The library styles (`MUSIC = {'style': ...}`) are a fallback, and a build that uses one warns.
-  This is the default from board feedback (2026-10-13): videos kept the same songs, and some did not fit their
+  This is the default from the person's feedback (2026-10-13): videos kept the same songs, and some did not fit their
   channel (an eerie bed under an Example Explainers explainer).
 - Write for the channel and for the beats of this video. Example Explainers is curious, inventive, workshop and playful;
   Sample Mysteries is eerie and tense. Name the channel and mood in the score; the build warns when the mood, a
@@ -168,7 +167,7 @@ Art: every video gets its own art. Draw new backgrounds, sets, props and charact
 folder (`<project>/scenes/*.js`). Do not copy scenes or illustrations from earlier videos, from examples or from
 reference repos. Shared across a channel's videos: the mascot rig, the logo and handle, the palette, the type, the
 caption style and the sound palette. Draw the channel's name and @handle with `channelName()` and `channelHandle()`
-(kit/channel.js, from `engine/channels.json`), never as typed-in text. A series that deliberately shares a look says so in its brief.
+(kit/channel.js, from the team's `channel.json`), never as typed-in text. A series that deliberately shares a look says so in its brief.
 
 Workflow:
 
@@ -195,8 +194,9 @@ Looks: the motion-design skill's `styles.md` describes about 25 looks (rubber ho
 scrapbook, isometric, low-poly, soft 3D render and others) with the kit pieces for each; `examples/kit-tour` has a
 scene for each one. Render the tour scene of a look before choosing it, then draw your own art in it.
 
-Props that point (Rivet's scanner, a torch, a pointer) point along the forearm, away from the body. Aim them at the
-subject instead of guessing an angle:
+Props that point (a scanner, a torch, a pointer) point along the forearm, away from the body. Aim them at the subject
+instead of guessing an angle. The example mascot rig `examples/mascots/rivet.js` shows how; a channel's own mascot rig
+goes in the project's `scenes/` folder the same way (the engine loads no mascot):
 
 - `Cast.rivet(ctx, { ..., handR: 'scanner', aimR: [x, y], scanBeam: 1 })` points Rivet's right arm at (x, y) (the same
   coordinates as Rivet's own `x`, `y`) and the beam reaches that point, under any `flip`, `rot`, `s` or `squash`.
@@ -233,7 +233,7 @@ A long-form video is told in chapters, and the engine reads them from `script.py
   before the next.
 - The upload text lists the chapters with their start times from `build/timeline.json`.
 - Put real photos and footage in every chapter, at least 2 real items each and no stretch over about 45 s without
-  one (board, MEDAA-419): draw them with `photo()` and `footage()` (README, Real photos and footage), never plain
+  one (the person, MEDAA-419): draw them with `photo()` and `footage()` (README, Real photos and footage), never plain
   `image()`, so the build records them, and run `qc realmedia <video> --timeline build/timeline.json`.
 
 A Short can have chapters too; nothing in the engine stops it. The format's `chapters` value only sets the default

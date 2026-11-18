@@ -1,6 +1,6 @@
 """qc realmedia: how much of a video shows the real thing, chapter by chapter, from the engine's record.
 
-The board found a ten-minute explainer that is only animation hard to watch (MEDAA-419): the animation explains how a
+The person found a ten-minute explainer that is only animation hard to watch (MEDAA-419): the animation explains how a
 thing works, real photos and footage show the real thing, and a long form needs both in every chapter. The engine
 records every real photo and clip (engine/media.js: photo(), footage()) with each span it is on screen, its source
 and its owner class in build/timeline.json (`real_media`, per aspect; `real_media_aspects` names the aspects

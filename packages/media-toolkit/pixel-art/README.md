@@ -154,4 +154,4 @@ scene('drink', (root, span) => {
 `tools-test pixel-art`. They run the trace steps on fixture drawings made in the test (a known grid drawn with uneven
 cells, anti-aliased edges and noise), the detail levels and outputs through the command, and `draw` with a fake
 `imagegen`. When Node and Playwright are present, one test draws the written engine script in Chromium and compares
-it with `-1x.png`. They need numpy and Pillow (the runner's `/opt/qc-venv`; elsewhere set `QC_VENV`).
+it with `-1x.png`. They need numpy and Pillow (the media install's venv; set `QC_VENV` to it).

@@ -1,7 +1,6 @@
 # Sound-effect library sources
 
-The library the video engine reads (`$SFX_LIBRARY`; on the media runner `/opt/sfx-library`, mounted read-only from
-`/DATA/AppData/sfx-library`). Every file here, where it came from, and its license. Set up 2026-10-11.
+The library the video engine reads (`$SFX_LIBRARY`, which the media install sets). Every file here, where it came from, and its license. Set up 2026-10-11.
 
 | Folder | Source | License |
 |---|---|---|

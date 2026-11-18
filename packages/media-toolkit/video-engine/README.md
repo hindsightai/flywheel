@@ -20,7 +20,7 @@ The format (`FORMAT = 'short'` or `'long'`) sets only the values in `engine/form
 | `coldview_prompt` | How the cold viewer met the video (`qc coldview`) |
 | `chapters` | Whether the video is told in chapters (the calm bed's default) |
 | `ad_breaks` | Whether the build records natural ad-break points in `timeline.json` (`ad-breaks`, below) |
-| `arc_final_encode` | Whether `finish.py` may encode the final on the server's Intel Arc (long form; Shorts stay on x264) |
+| `arc_final_encode` | Whether `finish.py` may encode the final on an Intel Arc GPU when the machine has one (long form; Shorts stay on x264) |
 
 Everything else is one default for both formats. An improvement goes into that default; a value goes into
 `formats.json` only when the two formats need it different, and `engine/formats.py` is the only code that reads it
@@ -58,12 +58,12 @@ A project is a folder with two files (see `examples/hello/`).
 |---|---|
 | `NAME` | Output file name (required) |
 | `FORMAT` | `'short'` or `'long'`: the values in `engine/formats.json`. Without it the format is inferred, with a warning |
-| `CHANNEL` | The channel (`engine/channels.json`): its narration voice and style. Defaults to the `SCORE`'s channel, then Example Explainers |
+| `CHANNEL` | Only to build for an example channel (`examples/channels.json`). Without it (and without a `SCORE` channel) the video is for the team's channel, `channel.json` next to the projects (see Channel) |
 | `SCENES` | List of scenes (required). `{'id', 'chapter', 'visual', 'lines': [(line_id, text[, opts])], 'hold', 'lead', 'tail'}`. A scene without lines lasts `hold` seconds (default 3). `lead` and `tail` pad before the first and after the last line (defaults 0.55 and 0.95). `visual` names the scene in `scenes.js` when it differs from `id`, so several script scenes can share one visual. `chapter` names the scene's chapter (the chapter tag shows it when `stageOptions({chapter: true})`). A line's `opts` takes `{'pause': seconds}` (default 0.42) and `{'speaker': name}` (a `VOICES` voice reads it) |
 | `TITLE` | Stored in the timeline |
 | `SPOKEN` | Written token to spoken form, for words the voice reads wrongly (`{'Resume': 'rezoom'}`). Captions keep the written form. `engine/voice.py <project> --check` lists likely misreadings |
-| `NARRATION` | Overrides the channel's Gemini voice for one video: `{'voice': 'Charon', 'style': '...'}` (without it, the channel's voice and style in `engine/channels.json`). The style goes in speech metadata, so it is not read aloud; see Narration below. A Gemini setting may add `'context': True`: each narrator take is requested with the narrator's line before it and after it, which are cut away again, so a take starts and ends mid-flow and the read runs on across the joins. Takes get word times from a local recognizer (`engine/align.py`: Parakeet on Apple silicon; faster-whisper elsewhere, from the runner's `/opt/qc-venv` and local model when present, otherwise through `uv`) and accept `'tempo'`. Other engines (`qwen` or `kokoro` through the TTS service, `{'engine': 'file', 'file': 'narration/take.wav'}` for a take rendered elsewhere) need the board's `--allow-qwen-last-resort <issue>`. An old `'fallback'` key is ignored with a warning |
-| `VOICES` | Gemini voices for the people in a story or a document read aloud: `{'clerk': {'voice': 'Charon', 'style': '...', 'filter': 'highpass=f=300,lowpass=f=3400'}}` (`model` and `tempo` optional; `filter` is an ffmpeg audio filter for that voice). Lines with `{'speaker': 'clerk'}` are requested as their own take in that voice; with `VOICES` every take is levelled to -20 LUFS so the voices match (and every take of any video is brought to one speech level when it is cut). With a Qwen last resort the last-resort voice reads them |
+| `NARRATION` | Overrides the channel's narration for one video. `{'engine': 'local', 'voice': 'am_michael', 'speed': 1.0}` picks the local voice (`hos-say --list-voices` lists them); `{'local_voice': 'bf_emma'}` sets the local voice without naming the engine. `{'engine': 'gemini', 'voice': 'Charon', 'style': '...'}` picks Gemini; with no engine named, `voice` and `style` are Gemini settings. The style goes in speech metadata, so it is not read aloud; see Narration below. A setting may add `'context': True`: each narrator take is requested with the narrator's line before it and after it, which are cut away again, so a take starts and ends mid-flow and the read runs on across the joins. Takes get word times from a local recognizer (`engine/align.py`: faster-whisper from the media install's venv and model; without them Parakeet on Apple silicon, faster-whisper elsewhere, through `uv`) and accept `'tempo'`. Other engines run when named: `qwen` or `kokoro` through a TTS service at `TTS_URL`, and `{'engine': 'file', 'file': 'narration/take.wav'}` for a take rendered elsewhere. An old `'fallback'` key is ignored with a warning |
+| `VOICES` | Gemini voices for the people in a story or a document read aloud: `{'clerk': {'voice': 'Charon', 'style': '...', 'filter': 'highpass=f=300,lowpass=f=3400'}}` (`model` and `tempo` optional; `filter` is an ffmpeg audio filter for that voice). Lines with `{'speaker': 'clerk'}` are requested as their own take in that voice; with `VOICES` every take is levelled to -20 LUFS so the voices match (and every take of any video is brought to one speech level when it is cut). With the local voice, each speaker reads in its `'local_voice'` (else the narrator's voice) |
 | `TAKE_STARTS` | Scene ids that begin a new request. By default requests split only at 4,500 characters |
 | `BEAT_PAUSE` | Seconds of silence the layout keeps at least between the last spoken word of one scene and the first spoken word of the next, measured on the word times. When `lead`, `tail` and the clip's own silence leave less, the earlier scene's end moves later by the difference; a larger gap stays as it is. Default: the format's `pauses` in `engine/formats.json`; 0 or `None` turns it off. The time is silence added to the timeline; the voice is never sped up or changed |
 | `HOOK_PAUSE` | Seconds of silence kept at least after the script's first line when another line of its scene follows (the pause after the hook). Default: the format's; 0 or `None` turns it off |
@@ -101,7 +101,7 @@ Long renders that hang Chromium under load: render in parts (`--from/--to --part
 
 ## Real photos and footage
 
-A long form that is only animation is hard to watch for ten minutes (the board, MEDAA-419): the animation explains how
+A long form that is only animation is hard to watch for ten minutes (the person, MEDAA-419): the animation explains how
 the thing works, and real photos, archive footage and clips show the real thing, in every chapter. `engine/media.js`
 gives every scene, in every channel and format:
 
@@ -173,16 +173,19 @@ video draws its own scenes with them.
 | `camera.js` | `Camera` | a world larger than the frame: keys `[t, x, y, zoom, dur, ease]`, log zoom, parallax by depth, shake impulses, `toScreen`, `view`, `anchor` |
 | `transitions.js` | `Trans` | the blueprint `scan` wipe, `iris`, `whip` pan (a covered switch behind a motion smear), `smear`, decaying impact `flash` |
 | `cast.js` | `Cast` | big cartoon eyes with lids and look, brows, mouths, expression presets and blends, `talk()` (mouth from the narration loudness in `timeline.envelope`), gag props (sweat, dizzy stars, burst, speech bubble), `figure()` (a flat person or stick figure with posable limbs that returns its hand positions) and `walk()` |
-| `rivet.js` | `Cast.rivet` | the Example Explainers mascot rig (channel identity), with `aimR` (point the arm and its prop at a stage point), `Cast.rivetAim` and `Cast.rivetHand` |
 | `type.js` | `Type` | kinetic words on their spoken times (`rise`, `slam`, `pop`, `type`), marker `highlight`, rolling `counter` |
 | `pixel.js` | `Pixel` | pixel art: a cell surface locked to a declared palette and blown up by a whole number with smoothing off, ordered `dither` and dithered `bands`, ASCII `sprite`s, a 3x5 pixel font (`text`), held cels (`step`); traced HD pixel art from the `pixel-art` tool (`define`, `art`, `place`; see `pixel-art/README.md`) |
 | `hose.js` | `Hose` | rubber-hose cartoons: noodle `limb`s that keep their length, `glove`, `shoe`, pie-cut `eye`, the idle `bounce` on twos, the `film` print finish and gate `weave` |
 | `solid.js` | `Iso`, `Poly`, `Solid` | 3D-feeling looks in 2-D: a 2:1 isometric grid with three-tone boxes and cylinders; low-poly meshes (terrain, icosphere, prism) through a pinhole camera, flat-shaded by one sun with fog; soft-shaded spheres, capsules and slabs with contact shadows and depth blur |
-| `channel.js` | `channelName()`, `channelHandle()` | the name and @handle of the video's channel (`CHANNEL` in script.py; `name` and `handle` in `engine/channels.json`, for example `Sample Mysteries` and `@SampleMysteries`). An end card, sign-off or watermark draws these, never a typed-in name, so a renamed channel shows its new name from the next build |
+| `channel.js` | `channelName()`, `channelHandle()` | the name and @handle of the video's channel (`name` and `handle` in the team's `channel.json`, or of the example channel `CHANNEL` names, for example `Sample Mysteries` and `@SampleMysteries`). Without a channel name they stop the render with a message that names `channel.json`. An end card, sign-off or watermark draws these, never a typed-in name, so a renamed channel shows its new name from the next build |
 
 Stage options (call once at the top of `scenes.js`): `stageOptions({ background: 'none', crossfade: 0, chapter: false })`
 turns off the legacy grid-and-glow background, the 0.4 s crossfade and the chapter tag. Defaults keep older projects
 unchanged. A project may split scene code into `<project>/scenes/*.js`, loaded in name order before `scenes.js`.
+A channel's mascot rig goes there too. `examples/mascots/rivet.js` (`Cast.rivet`, the mascot of the example channel
+Example Explainers, with `aimR`, `Cast.rivetAim` and `Cast.rivetHand`) is an example: the engine never loads it, and
+the two example projects that draw it link it into their `scenes/` folder. Copy an example project with `cp -RL`, so
+the link becomes a file.
 
 Sound effects: `sfx(name, time, opts)` in a scene's build function records a cue (`opts`: `level` bed, soft,
 normal or accent; `pan`; `gain`; `pitch`; `until` for beds). `render.js` writes `build/<aspect>/sfx.json` and
@@ -290,19 +293,21 @@ strings, pizzicato, cello, harp, marimba, xylophone, glockenspiel, celesta, musi
 oboe, flute, piccolo, horns, tuba, guitars, basses, organs, choirs, pads, drum kits and more) come from GeneralUser GS
 2.0.3, a General MIDI SoundFont whose license allows commercial music. The engine plays it itself (`engine/sf2.py`,
 no fluidsynth). It is found at `$MUSIC_SOUNDFONT`, else `soundfonts/GeneralUser-GS.sf2` in the sound-effect library
-(`$SFX_LIBRARY`, or `/opt/sfx-library` in a runner). Synthesized sounds need no file: `synth marimba`, `synth pluck`,
+(`$SFX_LIBRARY`, or `/opt/sfx-library`). Synthesized sounds need no file: `synth marimba`, `synth pluck`,
 `synth glock`, `synth nylon`, `synth epiano`, `synth music box`, `synth strings`, `synth bass`, `drone pad`,
 `bowed metal`, `synth woodblock`.
 
 **Moods, the mood guard and the diversity check.** Moods: playful, curious, inventive, workshop, bright, warm,
 triumphant, dramatic, calm, eerie, tense, dread, mysterious, melancholy, urgent. The build warns when the score's
-mood, a section's or a hit's mood, or an instrument does not fit the channel (`example-explainers`: curious, inventive,
-workshop, playful, and bright, warm, triumphant, dramatic, calm; `mysteries`, Sample Mysteries: eerie, tense, dread,
-mysterious, melancholy, urgent, dramatic), when an Example Explainers score is in a dark mode (phrygian, locrian, harmonic minor) or
-in minor under 80 BPM, and when a Sample Mysteries score is in major above 110 BPM. It also warns when the score is too
+mood, a section's or a hit's mood, or an instrument does not fit the channel. The moods that fit are the channel's
+`music.moods` in `channel.json` (the example channels: `example-explainers` curious, inventive, workshop, playful,
+bright, warm, triumphant, dramatic, calm; `mysteries` eerie, tense, dread, mysterious, melancholy, urgent, dramatic). A
+channel without a mood list is not checked. It also warns when a channel with `playful` in its moods has a score in a
+dark mode (phrygian, locrian, harmonic minor) or in minor under 80 BPM, and when any other channel has a score in
+major above 110 BPM. It also warns when the score is too
 close (65 % or more) to one of the channel's last 8 videos: key 20 %, tempo 15 %, sounds 30 %, motif 25 %,
 progression 10 % (`engine/score_facts.py`). Every build adds the score's fingerprint to the score history
-(`$MUSIC_HISTORY`, else `/workspace/.video-engine/music-history.jsonl` in a runner, else
+(`$MUSIC_HISTORY`, else `/workspace/.video-engine/music-history.jsonl` when `/workspace` exists, else
 `~/.cache/video-engine/music-history.jsonl`), one line per build; a video counts once, by channel and `NAME`.
 
 **Check before the build.** `python3 engine/compose.py <project> --check` reads the score, prints the sections with
@@ -328,7 +333,7 @@ engine, so the music needs no license or credit. None has a kick drum, because a
 | `keys` | Lo-fi and calm, for relaxed explainers | Swung electric piano chords (ninths, thirteenths), round bass, soft brushes and hats, tape wobble, dull top end | 80 |
 | `pluck` | Bright and playful, for light explainers | Ukulele strums, pizzicato bass, a pizzicato melody and its answer, woodblock on 2 and 4 | 116 |
 | `retro` | Pixel-art videos that want normal music with an 8-bit touch | The `keys` bed (swung electric piano, round bass, brushes) with a soft pulse arpeggio and a triangle lead on top | 100 |
-| `chip` | A deliberate chiptune beat (the board preferred `retro` for pixel-art Shorts) | Square bass, soft pulse arpeggios, a triangle lead | 100 |
+| `chip` | A deliberate chiptune beat (the person preferred `retro` for pixel-art Shorts) | Square bass, soft pulse arpeggios, a triangle lead | 100 |
 
 `mallet` takes `bpm`, `seed`, `loop`, `sections` (`[[cue, 'reef' | 'blueprint' | 'tension'], ...]`),
 `stops` and `stings`. `drone`, `musicbox`, `pulse`, `keys` and `pluck` (`engine/styles.py`) take `bpm`, `seed`, `loop`,
@@ -348,9 +353,8 @@ overrides both). A 10-minute bed takes 7 to 27 s to synthesize and up to about 4
 ## Sound-effect library
 
 Audio stays out of git. The library is a folder with `synth/` (own effects), `downloads/kenney/<pack>/` (CC0 packs,
-with `SOURCES.md`), `index.json`, and `soundfonts/` (GeneralUser GS for written scores, with its license). `$SFX_LIBRARY` names it. Without it the engine uses `/opt/sfx-library` (the media
-runner's read-only mount of the server's `/DATA/AppData/sfx-library`), then `research/sfx` in a repo checkout on the dev
-Mac. A `--no-voice` draft skips the effects. To build or refresh it:
+with `SOURCES.md`), `index.json`, and `soundfonts/` (GeneralUser GS for written scores, with its license). `$SFX_LIBRARY` names it (the media install makes the library and sets it). Without it the engine uses
+`/opt/sfx-library`, then `research/sfx` next to the toolkit. A `--no-voice` draft skips the effects. To build or refresh it:
 
 ```bash
 uv run --no-project --with numpy --with scipy python -I engine/sfx/synth.py   # 67 effects, about 2 s
@@ -362,20 +366,22 @@ python3 -I engine/sfx/index.py search glass crack                              #
 
 One-time setup:
 
+`hindsight-os media install` installs everything the engine needs on this machine: ffmpeg, Python packages, Playwright
+and its Chromium, the faster-whisper model and the local voice (`hos-say`). Without it:
+
 ```bash
 npm ci && npx playwright install chromium     # on Linux add --with-deps
 pip install -r requirements.txt               # numpy; without it build.sh falls back to uv
 ```
 
-Needs Node 22, Python 3, ffmpeg and ffprobe.
+Needs Node 22, Python 3.12, ffmpeg and ffprobe. Narration needs `hos-say` (the local voice) or `GEMINI_API_KEY`.
 
 ```bash
-./build.sh examples/hello --no-voice                    # silent draft, estimated timing, no key needed
-./build.sh my-video                                     # narrated by Gemini TTS in the channel's voice
+./build.sh examples/hello --no-voice                    # silent draft, estimated timing
+./build.sh my-video                                     # narrated by the local voice, or Gemini with GEMINI_API_KEY
 ./build.sh my-video --format long                       # the format, when script.py has no FORMAT
 ./build.sh my-video --aspect 16:9,9:16                  # landscape and vertical from one narration
 ./build.sh my-video --workers 4                         # fewer parallel Chromium renderers
-./build.sh my-video --allow-qwen-last-resort MEDAA-419  # the board's last resort only: Qwen when Gemini is held
 node engine/render.js my-video --stills 12.5,40         # PNG stills for review: build/<aspect>/stills/
 node engine/render.js my-video --from 0 --to 31 --part # render one part (a chapter) and keep it with its text boxes
 node engine/render.js my-video --join-parts           # join the kept parts into the picture and build/layout.json
@@ -386,25 +392,24 @@ Output goes to `<project>/out/`: `<NAME>.mp4` and `<NAME>.srt`, and for other as
 Both folders are git-ignored.
 
 `build/short-facts.txt` holds facts about the build to quote in a delivery note, one `key: value` a line:
-`length_s` (the video's length in seconds), `narrated_by` (as in `timeline.json`), `voice` (the voice name
-that narrated, `none` for `--no-voice`), `engine_commit` (the engine's commit and branch, `3d1b023 (main)`, with
-`, local changes` when the engine was edited, or `unknown (why)` for an engine that is not a checkout of
-media-network-tools), `beat_pause` (seconds, or `none`) and `format`. `timeline.json` records `format`, `beat_pause`
+`length_s` (the video's length in seconds), `narrated_by` (as in `timeline.json`), `narration_engine` (the engine
+that read the narration: `local`, `gemini`, `qwen`, `kokoro`, `elevenlabs` or `file`; `none` for `--no-voice`), `voice`
+(the voice name that narrated, `none` for `--no-voice`), `narration_fallback` (only when the local voice read the
+narration because Gemini could not, with the reason), `engine_commit` (the engine's commit and branch, `3d1b023 (main)`,
+with `, local changes` when the engine was edited; an installed copy outside git reads it from the toolkit's `COMMIT`
+file, else `unknown (why)`), `beat_pause` (seconds, or `none`) and `format`. `timeline.json` records `format`, `beat_pause`
 and `hook_pause` too, and each line's narration take and clip. A long-form build also records `ad_breaks` in the
 timeline and in `short-facts.txt` (the times), and `finish.py` prints them.
 
-`build.sh` prints a loud warning when its engine is not a git checkout of media-network-tools (a private copy):
-fixes made there reach no other video. Build from the shared checkout, or change the engine in a worktree from
-`tools-edit`. It prints `stage: <name>` before each step, the same steps for every format. `build/takes.json` lists the cache tags of the narration takes this build used (`build/voice/<tag>.*`),
+`build.sh` prints a loud warning when its engine is a copy inside a project folder: fixes made there reach no other
+video. Build with the shared engine (the media tools on PATH), and make engine fixes there. It prints `stage: <name>` before each step, the same steps for every format. `build/takes.json` lists the cache tags of the narration takes this build used (`build/voice/<tag>.*`),
 so `project-backup` keeps those and leaves out the stale takes of earlier script versions; a `--no-voice` build
 removes it. `build/layout.json` holds the text boxes of every frame for `qc layout` (see Checks). Keep `build/voice/` between runs: a rebuild with unchanged text makes no API calls.
 
-On the server (a runner, where the `heavy` command and the job coordinator exist), the render steps (picture, captions, mix,
-flicker check) wait for a `cpu-heavy` slot, run under `nice -n 19` and `ionice -c 3`, and use at most the slot's
-`HEAVY_THREADS` Chromium workers (4), whatever `--workers` says. Narration and music run before the slot is taken, so a
-TTS narration request never waits on the build's own slot. A picture render started with `node engine/render.js`
-directly (a lane, a part, a re-render of a range) takes its own `cpu-heavy` slot the same way; stills and captions do
-not wait. Elsewhere (no coordinator) the render runs at once.
+When a `heavy` command is on PATH (a job coordinator on a shared machine), the render steps (picture, captions, mix,
+flicker check) wait for its `cpu-heavy` slot, run under `nice -n 19` and `ionice -c 3`, and use at most the slot's
+`HEAVY_THREADS` Chromium workers, whatever `--workers` says. Narration and music run before the slot is taken. Without
+`heavy` (this machine, as a rule) the render runs at once.
 
 `--no-voice` estimates line timing from the text (about 2.6 words a second), writes a silent narration track and plays
 the music alone at -20 LUFS. Timing in a real build differs, so cues move with the voice; scenes should only depend on
@@ -416,13 +421,13 @@ cues, not on absolute times.
 captured frames are halved (960x540 or 540x960), so text and shapes sit where the final puts them. Every frame carries
 a red DRAFT label, the file is `out/<NAME>-draft.mp4`, and its MP4 comment is `video-engine draft: not for upload`.
 Capturing and encoding are most of a frame's cost, so the picture renders about 2.3 times faster (300 frames of a
-Short on the server: 39 s against 90 s) and the final encode handles a quarter of the pixels.
+Short: 39 s against 90 s) and the final encode handles a quarter of the pixels.
 
 A draft shows timing, pacing, layout, motion, sound and captions. It cannot show fine text, thin lines, small details or
 the sharpness of photos and footage; judge those on the final. The full render (without `--draft`) deletes the draft
 MP4 and prints whether it was made from the same script, scenes, narration, music and timeline as the last draft
-(recorded in `build/<aspect>/draft-source.json`), or a warning naming what changed. The desk and review-wake never
-approve a board preview whose video is a `-draft.mp4`.
+(recorded in `build/<aspect>/draft-source.json`), or a warning naming what changed. A reviewer never approves a preview whose
+video is a `-draft.mp4`.
 
 ## Aspect ratios
 
@@ -440,35 +445,73 @@ Scenes are authored in pixels, so a scene written only for 1920x1080 will not fi
 
 | Variable | Use |
 |---|---|
-| `NARRATION_BACKEND` | Unset (the default): `NARRATION` decides, Gemini when it names no engine. `gemini` makes every project Gemini; `tts` and `elevenlabs` need `--allow-qwen-last-resort` |
-| `NARRATION_QWEN_VOICE` | The Qwen voice of a board-allowed last resort (default `Aiden`). `Ryan` is refused |
-| `TTS_URL` | TTS service (default `http://agent-tts:8800`, reachable from every runner) |
+| `NARRATION_BACKEND` | Unset (the default): `NARRATION` decides, then the channel, then the default (`gemini` with `GEMINI_API_KEY`, else `local`). `local` or `gemini` makes every project use that engine; `tts` or `elevenlabs` is used for a project whose `NARRATION` names no engine |
+| `CHANNEL_FILE` | The team's channel file, in place of `channel.json` in the folder that holds the project (see Channel) |
+| `HOS_SAY` | The local voice's command, in place of `hos-say` on PATH |
+| `QC_VENV`, `QC_ASR_MODEL` (or `ASR_MODEL`) | The venv with faster-whisper and the faster-whisper model folder that `engine/align.py` uses for word times. The media install sets them |
+| `TTS_URL` | A TTS service for the `qwen` and `kokoro` engines (default `http://agent-tts:8800`) |
 | `NARRATION_TTS_ENGINE` | Overrides `NARRATION`: `qwen` (default) or `kokoro` |
-| `NARRATION_TTS_VOICE` | Overrides `NARRATION` and the last-resort voice: Qwen speaker (never `Ryan`) or Kokoro voice (default `af_heart`) |
+| `NARRATION_TTS_VOICE` | Overrides `NARRATION`: Qwen speaker (default `Aiden`) or Kokoro voice (default `af_heart`) |
 | `NARRATION_TTS_INSTRUCT` | Overrides `NARRATION`: Qwen only, the narrator in plain English |
 | `NARRATION_TTS_SPEED` | Overrides `NARRATION`: Kokoro only, 0.5 to 2.0 (default 1.0) |
 | `ELEVENLABS_API_KEY` | ElevenLabs backend and the speech-to-text check. Read only from this variable, and only when an ElevenLabs take is not cached. Without it the STT check is skipped |
 | `NARRATION_VOICE_ID` | ElevenLabs voice (default: built-in "Brian", `nPczCjzI2devNBz1zQrb`) |
 | `NARRATION_MODEL` | Default `eleven_v3` |
 | `NARRATION_STABILITY` | Default `1.0` |
-| `GEMINI_API_KEY` | The `gemini` narration engine's first choice, the Gemini API free tier. On the media runner it is bound by the runner environment |
-| `VERTEX_API_KEY` | The `gemini` engine through Vertex AI, used when the free tier is out of quota or unavailable. An API key bound to a service account with the Vertex AI User role; on the media runner it is bound by the runner environment |
+| `GEMINI_API_KEY` | Makes `gemini` the default narration engine, and is its first choice, the Gemini API free tier |
+| `VERTEX_API_KEY` | The `gemini` engine through Vertex AI, used when the free tier is out of quota or unavailable. An API key bound to a service account with the Vertex AI User role |
 | `VERTEX_PROJECT` | Google Cloud project in the Vertex AI URL. Without it the key's own project is used |
 | `VERTEX_LOCATION` | Vertex AI location (default `global`, the only one that serves the Gemini 3.8 TTS models). Needs `VERTEX_PROJECT` |
-| `GOOGLE_USAGE_LOG` | Where each Vertex AI take's billed tokens are appended, one JSON line per request (default `~/.local/state/agent-business/google-usage.jsonl`; on a runner that is the host's `/DATA/AppData/runners/<business>/home`). `deploy/google-spend` prices it into the Google Cloud cost |
+| `GOOGLE_USAGE_LOG` | Where each Vertex AI take's billed tokens are appended, one JSON line per request (default `~/.local/state/agent-business/google-usage.jsonl`) |
 | `SFX_LIBRARY` | The sound-effect library folder (see Sound-effect library) |
+| `MUSIC_SOUNDFONT` | The GeneralUser GS SoundFont for written scores (default: `soundfonts/` in the sound-effect library) |
 | `WORKERS` | Same as `--workers` |
 
-Changing the voice, model or stability changes the cache hash, so takes are requested again. ElevenLabs free-tier
+Changing the engine, voice, speed, model or stability changes the cache hash, so takes are requested again. ElevenLabs free-tier
 audio has no commercial licence; use a paid plan for published videos.
+
+## Channel
+
+The team owns its channel in one file: `channel.json` in the folder that holds its projects (the parent folder of each
+project). `CHANNEL_FILE` names another file. It holds one channel:
+
+```json
+{
+  "name": "The channel's name on screen",
+  "handle": "@TheHandle",
+  "narration": {
+    "engine": "local",
+    "local": {"voice": "af_heart", "speed": 1.0},
+    "gemini": {"voice": "Achird", "style": "How the narrator reads, as speech metadata"}
+  },
+  "music": {"moods": ["calm", "curious"], "feel": "how the channel's music sounds"}
+}
+```
+
+Only `name` and `handle` are required. `narration.engine` is optional: without it the engine is `gemini` when
+`GEMINI_API_KEY` is set, else `local`. `slug` (optional) is the channel's id in `timeline.json`; by default it comes
+from the name. `aliases` (optional) lists other names a `SCORE` may use for the channel. Without the file a video is
+for a neutral channel: no name, no handle, the local voice `af_heart`, and no mood list. `channelName()` then stops the
+render with a message that names `channel.json`.
+
+`examples/channels.json` holds two example channels, Example Explainers and Sample Mysteries, for the example projects
+and the tests. A script uses one only when `CHANNEL` (or the `SCORE`'s `channel`) names it. They are never a default.
 
 ## Narration
 
-Narration is Gemini TTS, for every format (board requirement, 2026-10-13, after the Qwen `Ryan` narration of the
-marching-soldiers long form was rejected). Each channel has one voice and style for its Shorts and long form alike, in
-`engine/channels.json` (Example Explainers: Achird, the default; Sample Mysteries: Algenib), picked by `CHANNEL` or the
-`SCORE`'s channel; `NARRATION` overrides them for one video. Each take goes to one model, voice and style along
-two paths, so the voice stays the same whichever answers:
+Narration costs nothing by default. Two engines read it; the rest run only when a script names them.
+
+- `local`, the default when `GEMINI_API_KEY` is not set. The Kokoro voice on this machine reads each take with
+  `hos-say` (`hindsight-os media install` puts it on PATH). It needs no account and no network. The voice and speed
+  come from the channel (`channel.json`: `narration.local`, default `af_heart` at 1.0); `NARRATION` overrides them for
+  one video. `hos-say --list-voices` lists the voices.
+- `gemini`, the default when `GEMINI_API_KEY` is set. The channel's Gemini voice and style (`narration.gemini`, default
+  `Achird` and a calm narrator style); `NARRATION` overrides them for one video.
+
+The channel's `narration.engine`, or `NARRATION_BACKEND`, names one engine for every video. Word times for `local`,
+`gemini` and `file` takes come from the local recognizer (`engine/align.py`), matched back onto the script text.
+
+A Gemini take goes to one model, voice and style along two paths, so the voice stays the same whichever answers:
 
 1. The Gemini API with `GEMINI_API_KEY` (an AI Studio key on the free tier, shared with `qc coldview` and `imagegen
    gemini`). Its daily request quota is per model and resets at midnight Pacific time.
@@ -478,24 +521,17 @@ two paths, so the voice stays the same whichever answers:
    takes straight to Vertex AI. A request the Gemini API rejects as invalid (HTTP 400 `INVALID_ARGUMENT`) is not sent
    to Vertex AI.
 3. When Vertex AI fails too, for quota, credits (a billing problem), rate limits or an outage, the take is tried again
-   after 30, 60 and 120 s (`GEMINI_RETRY_DELAYS`). If it still fails, or at once when there is no `VERTEX_API_KEY`,
-   the build stops with exit status 3 and `Gemini TTS quota exhausted: narration held for the board` (or `credits
-   exhausted`, `unavailable`, `not configured`). It never switches to another engine on its own. The editor flags the
-   hold on the video's issue and to the producer, who asks the board.
+   after 30, 60 and 120 s (`GEMINI_RETRY_DELAYS`). If it still fails, or at once when there is no `VERTEX_API_KEY`, the
+   local voice reads the whole narration. `narrated_by` then reads, for example, `local af_heart (Gemini could not
+   narrate: Gemini TTS quota exhausted)`, and `short-facts.txt` adds `narration_fallback: Gemini TTS quota exhausted`.
+   Only when `hos-say` is not installed does the build stop, with exit status 3.
 
-Only the board allows anything else, as a last resort: `--allow-qwen-last-resort <issue>` (on `build.sh` or
-`engine/voice.py`) names the board issue where the hold was flagged. With it, Gemini is still tried first; when it is
-held, the server's TTS service reads the whole script with Qwen3-TTS in the last-resort voice, `Aiden`
-(`NARRATION_QWEN_VOICE`), the one native English Qwen speaker left once `Ryan` is banned. A project whose `NARRATION`
-names another engine needs the same flag. The Qwen voice `Ryan` is refused in every mode, with the flag or without.
+Takes are cached by text, engine and settings, so a rebuild with unchanged text reads nothing again, and a take made on
+either Gemini path is reused by both. `build/voice/<hash>.gemini.via` records the path of each Gemini take, and
+`narrated_by` in `timeline.json` and `build/short-facts.txt` names it, for example `gemini Achird
+gemini-3.8-flash-tts (Vertex AI)`.
 
-Takes are cached by text, model, voice and style, so a take made on either Gemini path is reused by both.
-`build/voice/<hash>.gemini.via` records the path of each take, and `narrated_by` in `timeline.json` and
-`build/short-facts.txt` names it, for example `gemini Achird gemini-3.8-flash-tts (Vertex AI)`. A last resort reads,
-for example, `qwen Aiden (last resort, board issue MEDAA-419: Gemini TTS quota exhausted)`, and `short-facts.txt`
-adds `last_resort: board issue MEDAA-419: Gemini TTS quota exhausted`, so reviewers see it.
-
-With the TTS service (a last resort), the lines of one scene go as one paragraph and scenes as separate paragraphs,
+With a TTS service (`qwen` or `kokoro`), the lines of one scene go as one paragraph and scenes as separate paragraphs,
 so Qwen3-TTS phrases a scene's lines together; word and cue times come from the service's forced aligner (about
 0.1 s). The instruct describes a narrator and a pace, not a mood: "relaxed", "happy" or "excited" make Qwen laugh now
 and then.
@@ -513,21 +549,11 @@ silence, a hard clip edge, a scrap, a speech-level jump between two takes. `NARR
 stays off by default: on a three-take sample from the Villisca long form it left the take joins as they were and added
 two hard edges inside a take.
 
-## Docker
+## Fonts
 
-```bash
-docker build -t video-engine video-engine
-docker run --rm -v "$PWD/my-video:/project" -e ELEVENLABS_API_KEY video-engine /project
-docker run --rm -v "$PWD/my-video:/project" video-engine /project --no-voice --aspect 16:9,9:16
-```
-
-The image (Ubuntu 24.04) has Python 3 with numpy, Node 22, Playwright Chromium with its system dependencies, ffmpeg,
-and the fonts Inter, Liberation, DejaVu and Noto Color Emoji. The entrypoint is `build.sh`, so arguments are the project
-folder and the build options. It runs as uid 1000 (`ubuntu`), so the mounted folder must be writable by that user.
-Chromium needs no extra flags: with a /dev/shm of 512 MB or more free (the runners have 1 GB) it keeps frame buffers there in RAM, and with Docker's 64 MB default it falls back to files in /tmp (`--disable-dev-shm-usage`). Pass `--workers` to match the container's CPU limit.
-
-Layout depends on fonts. The Docker image renders with Inter where macOS uses SF Pro, so check stills from the image
-before trusting a layout tuned on a Mac.
+Layout depends on fonts. Linux renders with Inter where macOS uses SF Pro, so check stills from the machine that makes
+the final before trusting a layout tuned on another. Chromium needs no extra flags: with a /dev/shm of 512 MB or more
+free it keeps frame buffers there in RAM, and with less it falls back to files in /tmp (`--disable-dev-shm-usage`).
 
 ## Ad breaks
 
@@ -597,17 +623,19 @@ Checks print warnings and do not fail the build.
 ## Layout
 
 ```
-build.sh  Dockerfile  package.json  requirements.txt  AGENT_GUIDE.md  THIRD_PARTY_NOTICES.md
+build.sh  package.json  requirements.txt  AGENT_GUIDE.md  THIRD_PARTY_NOTICES.md
 engine/   voice.py align.py music.py compose.py sounds.py sf2.py score_facts.py score.py styles.py render.js finish.py
           stt_check.py check_flicker.py check_motion.py
-          stage.js stage.css parts.js layout.js media.js aspects.json formats.json formats.py channels.json channels.py
+          stage.js stage.css parts.js layout.js media.js aspects.json formats.json formats.py channels.py
           phrases.py checkout.py
-engine/kit/    draw.js motion.js camera.js transitions.js cast.js rivet.js type.js pixel.js hose.js solid.js channel.js
+engine/kit/    draw.js motion.js camera.js transitions.js cast.js type.js pixel.js hose.js solid.js channel.js
 engine/sfx/    synth.py index.py mix.py library.py palette.json
 engine/fonts/  Fredoka, Caveat Brush (SIL OFL)
 examples/hello/      script.py scenes.js     (about 43 s, "how a rainbow forms", the original DOM style)
 examples/kit-tour/   script.py scenes.js scenes/   (78 s, one scene per canvas look)
 examples/scores/     example-explainers-short.py example-explainers-explainer.py sample-mysteries-short.py   (SCORE examples)
+examples/channels.json   the two example channels
+examples/mascots/    rivet.js (the example mascot rig)
 tests/         test_engine.py test_compose.py test_kit.py test_formats.py test_finish.py test_render.py test_one_engine.py
                kit_probe.js probes/ (rivet_scanner.js looks.js layout_log.js)
 ```
@@ -621,6 +649,7 @@ tests/         test_engine.py test_compose.py test_kit.py test_formats.py test_f
   envelope is approximated by blending two filters.
 - No thumbnails, stock-footage search, avatars, uploading or scheduling. Real footage the researcher found plays
   through `footage()`.
-- The speech-to-text check needs ElevenLabs; there is no local fallback. The TTS service checks each Qwen paragraph
-  with its own ASR, so narration from it has already passed a word check.
-- With Kokoro (a last resort only), word times inside a sentence are estimates.
+- The build's own speech-to-text check (`engine/stt_check.py`) needs ElevenLabs; without `ELEVENLABS_API_KEY` it is
+  skipped. `qc transcribe` and `qc captions` check the speech against the script with the local recognizer.
+- With the `kokoro` engine of a TTS service, word times inside a sentence are estimates. The `local` engine gets its
+  word times from the local recognizer.

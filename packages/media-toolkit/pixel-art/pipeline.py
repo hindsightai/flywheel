@@ -14,7 +14,7 @@ anti-aliasing and the colours carry noise. These steps turn such a drawing into 
 7. `outline` (sprites only): dark cells on the silhouette edge become the darkest palette colour.
 8. `render`: enlarge each cell to a whole number of pixels with nearest-neighbour.
 
-numpy and Pillow only (the runner's /opt/qc-venv).
+numpy and Pillow only (the media install's venv, QC_VENV).
 """
 
 from __future__ import annotations

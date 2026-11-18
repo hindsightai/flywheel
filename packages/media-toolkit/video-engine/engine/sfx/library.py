@@ -1,9 +1,8 @@
 """Where the sound-effect library lives. Audio stays out of git.
 
 The library folder holds synth/ (made by synth.py), downloads/kenney/<pack>/*.ogg (CC0 packs, see SOURCES.md there)
-and index.json (made by index.py). $SFX_LIBRARY names it. Without it the engine uses /opt/sfx-library (where the
-media runner mounts the server's /DATA/AppData/sfx-library read-only), then research/sfx in a repo checkout (the dev
-Mac's prototype library).
+and index.json (made by index.py). $SFX_LIBRARY names it (the media install makes the library and sets it). Without it
+the engine uses /opt/sfx-library, then research/sfx next to the toolkit.
 """
 import os
 from pathlib import Path

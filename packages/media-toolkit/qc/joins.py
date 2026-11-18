@@ -1,4 +1,4 @@
-"""qc joins: where each picture change (hard cut, crossfade, wipe, fade-in) lands against the narration (board, MEDAA-417, MEDAA-418).
+"""qc joins: where each picture change (hard cut, crossfade, wipe, fade-in) lands against the narration (the person, MEDAA-417, MEDAA-418).
 
 A join is a picture change inside a pause of 0.3 s or more after a sentence ends. It fails when the new picture arrives
 less than LEAD seconds before the next word: the whole pause stayed on the old shot and the new one lands on the

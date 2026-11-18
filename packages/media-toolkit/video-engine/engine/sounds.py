@@ -2,7 +2,7 @@
 
 Sampled sounds come from GeneralUser GS (a General MIDI SoundFont, free for commercial music; README, Written
 scores) played by engine/sf2.py. The file is found at $MUSIC_SOUNDFONT, else in soundfonts/ of the sound-effect
-library ($SFX_LIBRARY, or /opt/sfx-library in a runner). Synthesized sounds need no file.
+library ($SFX_LIBRARY, or /opt/sfx-library). Synthesized sounds need no file.
 
 Every sound lists the moods it suits, so the mood guard (score_facts.py) can say when a score's instruments do not
 fit its channel. `python3 engine/compose.py --sounds` prints this table.

@@ -26,7 +26,7 @@ import os
 import sys
 from pathlib import Path
 
-# numpy and Pillow come from the runner's qc venv; re-run under it when it exists (as qc does).
+# numpy and Pillow come from the media install's venv (QC_VENV); re-run under it when it exists (as qc does).
 QC_VENV = Path(os.environ.get("QC_VENV", "/opt/qc-venv"))
 if __name__ == "__main__" and (QC_VENV / "bin" / "python3").exists() \
         and Path(sys.prefix).resolve() != QC_VENV.resolve() and not os.environ.get("PIXEL_ART_REEXEC"):
@@ -150,8 +150,7 @@ def image_prompt(s: PromptSpec) -> str:
 def imagegen_path() -> str:
     found = shutil.which("imagegen")
     if not found:
-        raise SetupError("pixel-art: the `imagegen` command is not on PATH (it comes from "
-                         "/opt/agent-business/tools/bin on the runner)")
+        raise SetupError("pixel-art: the `imagegen` command is not on PATH (it is in the media toolkit's bin/)")
     return found
 
 
