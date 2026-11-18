@@ -333,6 +333,46 @@ describe("schedule.startDue", () => {
     for (const task of made) expect(await taskRow(task.id)).toMatchObject({ status: "todo" });
   });
 
+  it("tries a task that failed after the tasks that did not, so failing tasks do not hold the others back", async () => {
+    const now = new Date();
+    const made = [];
+    for (let i = 0; i < 5; i += 1) made.push(await due(new Date(now.getTime() - 5_000 + i * 1_000), { title: `Page ${i}` }));
+    // The two oldest tasks fail each time. With two starts a tick, they would fill every tick.
+    const bad = new Set([made[0]!.id, made[1]!.id]);
+    const tried: string[][] = [];
+    let tick: string[] = [];
+    const service = createScheduleService({
+      db: ctx.db,
+      log: quietLog(),
+      startsPerTick: 2,
+      tasks: {
+        startScheduledWithin: async (tx, orgId, taskId) => {
+          tick.push(taskId);
+          if (bad.has(taskId)) throw new Error("the wake failed");
+          return ctx.services.tasks.startScheduledWithin(tx, orgId, taskId);
+        },
+      },
+    });
+    const run = async () => {
+      tick = [];
+      const started = await service.startDue(now);
+      tried.push(tick);
+      return started;
+    };
+    expect(await run()).toBe(0);
+    expect(await run()).toBe(2);
+    expect(tried[1]).toEqual([made[2]!.id, made[3]!.id]);
+    // The last good task goes first. Then the failed task that failed first is tried again.
+    expect(await run()).toBe(1);
+    expect(tried[2]).toEqual([made[4]!.id, made[0]!.id]);
+    // Each failed task gets its turn, the one that failed longest ago first.
+    expect(await run()).toBe(0);
+    expect(tried[3]).toEqual([made[1]!.id, made[0]!.id]);
+    bad.clear();
+    expect(await run()).toBe(2);
+    for (const task of made) expect(await taskRow(task.id)).toMatchObject({ status: "todo" });
+  });
+
   it("keeps the work of a proposed goal scheduled past its start", async () => {
     const goal = await aGoal();
     expect(goal.status).toBe("proposed");

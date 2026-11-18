@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull, isNull, lte, notInArray, or } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, lte, notInArray, or, sql } from "drizzle-orm";
 import { deliverableTypes, goals, newId, tasks, type Database, type Executor } from "@hindsight-os/db";
 import { SYSTEM_ACTOR, type Actor, type GoalStatus, type GoalWarning, type ScheduleItem, type Task } from "@hindsight-os/shared";
 import { ConflictError, ValidationError } from "../errors";
@@ -279,6 +279,8 @@ async function goalOfTasks(db: Executor, companyId: string, taskIds: ReadonlyArr
  * organization, so a function's pacing does not apply. The next tick starts the rest.
  */
 export const SCHEDULED_STARTS_PER_TICK = 100;
+/** The most failed tasks whose order `startDue` keeps. A task past it is tried as a task that did not fail. */
+const FAILED_STARTS_KEPT = 10 * SCHEDULED_STARTS_PER_TICK;
 
 export interface ScheduleServiceDeps {
   db: Database;
@@ -292,13 +294,28 @@ export interface ScheduleServiceDeps {
 export function createScheduleService(deps: ScheduleServiceDeps) {
   const { db, log } = deps;
   const startsPerTick = deps.startsPerTick ?? SCHEDULED_STARTS_PER_TICK;
+  /**
+   * The tasks that failed to start in this process, the one that failed longest ago first. A task goes to the end
+   * each time it fails, and leaves when it starts. The order holds at most `FAILED_STARTS_KEPT` tasks.
+   */
+  const failed = new Map<string, true>();
+  const markFailed = (taskId: string) => {
+    failed.delete(taskId);
+    failed.set(taskId, true);
+    for (const oldest of failed.keys()) {
+      if (failed.size <= FAILED_STARTS_KEPT) break;
+      failed.delete(oldest);
+    }
+  };
   return {
     /**
      * Moves each scheduled task whose start has passed to `todo`, and wakes its assignee with `scheduled_start`. Work
      * for a proposed goal waits. Each due row is locked with SKIP LOCKED, so two calls at the same time start each task
      * once. One call starts at most `startsPerTick` tasks, the oldest start first. Each task starts in its own
      * savepoint. When one task fails, its savepoint rolls back, the log names the task, and the other tasks start.
-     * The failed task stays scheduled, and the next tick tries it again. Answers how many tasks started.
+     * The failed task stays scheduled. The next tick tries it after the due tasks that did not fail, so 100 tasks
+     * that always fail do not stop the others. The failed tasks take turns, the one that failed longest ago first.
+     * Answers how many tasks started.
      */
     async startDue(now: Date): Promise<number> {
       return db.transaction(async (tx) => {
@@ -306,14 +323,16 @@ export function createScheduleService(deps: ScheduleServiceDeps) {
           .select({ id: tasks.id, companyId: tasks.companyId })
           .from(tasks)
           .where(and(eq(tasks.status, "scheduled"), lte(tasks.startsAt, now), or(isNull(tasks.goalId), notInArray(tasks.goalId, tx.select({ id: goals.id }).from(goals).where(eq(goals.status, "proposed"))))))
-          .orderBy(tasks.startsAt, tasks.id)
+          .orderBy(...(failed.size > 0 ? [sql`array_position(array[${sql.join([...failed.keys()].map((id) => sql`${id}`), sql`, `)}]::uuid[], ${tasks.id}) nulls first`] : []), tasks.startsAt, tasks.id)
           .limit(startsPerTick)
           .for("update", { skipLocked: true });
         let started = 0;
         for (const row of due) {
           try {
             if (await tx.transaction((savepoint) => deps.tasks.startScheduledWithin(savepoint, row.companyId, row.id))) started += 1;
+            failed.delete(row.id);
           } catch (error) {
+            markFailed(row.id);
             log.error("a scheduled task did not start", { companyId: row.companyId, taskId: row.id, error: error instanceof Error ? error.message : String(error) });
           }
         }
