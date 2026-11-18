@@ -934,6 +934,8 @@ describe("OpenAPI document", () => {
       "TeamTestDecide",
       "TeamTestPeriod",
       "TeamTestPlannedPeriod",
+      "ProgressGoal",
+      "ProgressNorthStar",
       "GoalSetResult",
       "GoalRead",
       "GoalList",

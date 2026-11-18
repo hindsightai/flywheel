@@ -17,6 +17,7 @@ import { NotFoundError, ValidationError } from "../errors";
 import { findFunction } from "../repos/business-functions";
 import { listKpis, listMeasures } from "../repos/facts";
 import { UPSTREAM_SUMMARIES } from "./skills";
+import { outcomeOfFunction } from "./function-outcome";
 
 export interface ProgressServiceDeps {
   db: Database;
@@ -301,7 +302,7 @@ export function createProgressService(deps: ProgressServiceDeps) {
         ...(await skillChanges(companyId, fn.teamId, start, end)),
       ].sort((a, b) => a.at.localeCompare(b.at));
 
-      return { businessFunctionId: fn.id, from, to, choice: query.choice ?? null, measures, changes };
+      return { businessFunctionId: fn.id, from, to, choice: query.choice ?? null, measures, changes, ...(await outcomeOfFunction(db, companyId, fn, now())) };
     },
   };
 }

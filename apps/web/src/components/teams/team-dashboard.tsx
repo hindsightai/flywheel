@@ -21,6 +21,7 @@ import { companyHref, teamHref } from "@/components/nav-items";
 import { artifactHref } from "@/components/tasks/artifact-entry";
 import { SetupProgress } from "@/components/teams/setup-progress";
 import { TeamProgress } from "@/components/teams/team-progress";
+import { TeamOutcome } from "@/components/teams/team-outcome";
 import { NextAction, waitingRows } from "@/components/teams/next-action";
 import { teamIsWorking } from "@/components/shell/rail-switcher";
 import { whyNothingRuns, WhyNothingRunsBar } from "@/components/teams/why-nothing-runs";
@@ -41,7 +42,7 @@ const COLUMN = cn(READING_COLUMN, "gap-8");
  * The owner approved this layout on 2026-11-07. Each number shows once.
  *
  * 1. Next for you: the request that waited longest, or the cause when something stops the team.
- * 2. Is this team getting better: one tab per measure, the main measure pressed, and the chart of the pressed one.
+ * 2. The north star, the goals and the hypotheses of each function (PRD 5.2). Then Is this team getting better: one tab per measure, the main measure pressed, and the chart of the pressed one.
  * 3. This week: per business function, a sentence on the weekly promise and one card per promised work product.
  * 4. All activity: one link to the audit log.
  *
@@ -191,6 +192,9 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
             <p className="mt-0.5 text-[12px] text-muted-foreground">{t("nothingWaitingDetail")}</p>
           </div>
         )}
+
+        {/* PRD 5.2: what each function works toward, before the numbers that show whether it gets there. */}
+        <TeamOutcome functions={team.functions} settingsHref={teamHref(company.slug, team.team.slug, "settings/functions")} />
 
         {/* Block 2. It opens on the main measure, the one the organization overview shows. */}
         <TeamProgress functions={team.functions} main={mainMeasure} />

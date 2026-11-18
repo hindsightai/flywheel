@@ -4282,6 +4282,43 @@
       "opening": "Before the first heading"
     }
   },
+  "outcome": {
+    "northStar": {
+      "title": "North star",
+      "set": "Set the north star",
+      "setDetail": "The north star is the one result the team works toward. Each goal moves it.",
+      "notRead": "Not read yet",
+      "trend": "{value} a day",
+      "noTrend": "Too few readings for a trend",
+      "doneAt": "Done at {value}, about {day} at this rate.",
+      "doneAtNoDay": "Done at {value}. At this rate the team does not reach it."
+    },
+    "goals": {
+      "title": "Goals",
+      "none": "No goal yet. The lead sets goals that move the north star.",
+      "progress": "{current} of {target}",
+      "ends": "Ends {day}",
+      "hypothesis": "Hypothesis: {title}",
+      "waits": "Waits for your approval",
+      "status": {
+        "on-pace": "On pace",
+        "behind": "Behind",
+        "far-behind": "Far behind",
+        "no-data": "Too few readings"
+      }
+    },
+    "hypotheses": {
+      "title": "Hypotheses",
+      "none": "No hypothesis yet.",
+      "status": {
+        "proposed": "Proposed",
+        "testing": "Testing",
+        "held": "Held",
+        "failed": "Failed",
+        "dropped": "Dropped"
+      }
+    }
+  },
   "progress": {
     "title": "Is this team getting better?",
     "nameOf": "{name}, {fn}",

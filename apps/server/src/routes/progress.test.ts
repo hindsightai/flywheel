@@ -1,5 +1,7 @@
+import { eq } from "drizzle-orm";
+import { businessFunctions, goals, newId } from "@hindsight-os/db";
 import type { FunctionProgress } from "@hindsight-os/shared";
-import { asAgent, createCompany, createTask, hireAgent } from "../test/fixtures";
+import { asAgent, createCompany, createTask, hireAgent, startRun } from "../test/fixtures";
 import { updateKpiTarget } from "../repos/facts";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -288,5 +290,53 @@ describe("the changes a team's lead makes to the shape of its work", () => {
   it("leaves out the types, routines and measures the install wrote", async () => {
     const { body } = await progress();
     expect(body.changes.filter((change) => ["deliverable_type", "routine", "measure"].includes(change.kind))).toEqual([]);
+  });
+});
+
+/** PRD 5.2 and Task L1: the team page reads the north star, the goals, the hypotheses and the next start here. */
+describe("GET .../progress, the outcome of the function", () => {
+  const DAY_MS = 86_400_000;
+  const dayAt = (days: number) => new Date(Date.now() + days * DAY_MS).toISOString().slice(0, 10);
+
+  it("answers no north star, no goal, no hypothesis and no next start for a new function", async () => {
+    const { body } = await progress();
+    expect(body).toMatchObject({ northStar: null, goals: [], hypotheses: [], nextStartsAt: null });
+  });
+
+  it("gives the north star with its values, each open goal with its pace and hypothesis, the hypotheses, and the next start", async () => {
+    const views = await measureOf("count");
+    await read(views.id, 500, new Date(Date.now() - 3 * DAY_MS).toISOString());
+    expect((await ctx.request("PUT", `/api/v1/companies/${companyId}/business-functions/${functionId}/north-star`, { statement: "The channel earns a living.", measureKey: views.key, doneValue: 100_000 })).status).toBe(200);
+    const [fn] = await ctx.db.select().from(businessFunctions).where(eq(businessFunctions.id, functionId));
+    const lead = fn!.leadAgentId!;
+    const run = await startRun(ctx, companyId, lead, null);
+    const hypothesis = await ctx.services.hypotheses.propose(companyId, lead, { businessFunctionId: functionId, title: "Household names", statement: "Stories about household names bring more views.", measureKey: views.key, expected: { direction: "up", size: "ten percent", showsBy: dayAt(28) }, scope: "piece", evidence: [] });
+    // The set_goal guardrail holds the goal, so it is proposed and a request waits.
+    const held = await ctx.services.heldActs.setGoal({ companyId, agentId: lead, runId: run.id }, { businessFunctionId: functionId, hypothesisId: hypothesis.id, measureKey: views.key, startValue: 500, target: 2_000, startOn: dayAt(0), endOn: dayAt(30), shape: "linear", approach: "Two videos each day.", reason: "The hypothesis needs a test." });
+    expect(held.held).toBe(true);
+    await ctx.db.insert(goals).values({ id: newId(), companyId, businessFunctionId: functionId, hypothesisId: hypothesis.id, measureKey: views.key, startValue: 100, target: 400, startOn: dayAt(-10), endOn: dayAt(20), approach: "One video each day.", status: "active" });
+    const startsAt = new Date(Date.now() + 2 * DAY_MS);
+    await ctx.db.transaction((tx) => ctx.services.tasks.createWithin(tx, companyId, { title: "Make a video", description: "", status: "scheduled", priority: 0, assignee: { kind: "agent", id: lead }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: functionId }, null, { silentAssign: true, startsAt }));
+
+    const { body } = await progress();
+    expect(body.northStar).toMatchObject({ statement: "The channel earns a living.", measureKey: views.key, doneValue: 100_000 });
+    expect(body.northStar!.values).toMatchObject({ current: expect.any(Number) });
+    expect(body.goals).toHaveLength(2);
+    const proposed = body.goals.find((goal) => goal.status === "proposed")!;
+    expect(proposed).toMatchObject({ hypothesisTitle: "Household names", pace: null, request: { id: expect.any(String), taskIdentifier: expect.any(String) } });
+    const active = body.goals.find((goal) => goal.status === "active")!;
+    expect(active).toMatchObject({ hypothesisTitle: "Household names", request: null, pace: { status: expect.any(String) } });
+    expect(body.hypotheses.map((row) => row.title)).toEqual(["Household names"]);
+    expect(body.nextStartsAt).toBe(startsAt.toISOString());
+  });
+
+  it("gives no next start while a task of the function is in progress", async () => {
+    const [fn] = await ctx.db.select().from(businessFunctions).where(eq(businessFunctions.id, functionId));
+    const lead = fn!.leadAgentId!;
+    const make = (status: "scheduled" | "in_progress") =>
+      ctx.db.transaction((tx) => ctx.services.tasks.createWithin(tx, companyId, { title: "Make a video", description: "", status, priority: 0, assignee: { kind: "agent", id: lead }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: functionId }, null, { silentAssign: true, ...(status === "scheduled" ? { startsAt: new Date(Date.now() + DAY_MS) } : {}) }));
+    await make("scheduled");
+    await make("in_progress");
+    expect((await progress()).body.nextStartsAt).toBeNull();
   });
 });

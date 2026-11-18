@@ -34,6 +34,10 @@ const progress = (overrides: Partial<FunctionProgress> = {}): FunctionProgress =
     { at: "2026-10-18T09:00:00.000Z", kind: "plan", title: null, revisionNumber: 2, agent: null, reason: "The Ford video got the most views.", author: { kind: "agent", id: ids.cmo } },
     { at: "2026-10-19T15:00:00.000Z", kind: "rule_added", title: "Ask me before a video goes out.", revisionNumber: null, agent: null, reason: null, author: { kind: "user", id: ids.operator } },
   ],
+  northStar: null,
+  goals: [],
+  hypotheses: [],
+  nextStartsAt: null,
   ...overrides,
 });
 

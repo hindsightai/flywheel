@@ -551,7 +551,7 @@ export function teamRoutes(
       { path: api(`/companies/${ids.company}/business-functions/${fn.id}/measures`), body: { items: measures[fn.id] ?? [] } },
       { path: api(`/companies/${ids.company}/business-functions/${fn.id}/slots`), body: slots[fn.id] ?? commitmentSlotDay() },
       // Task 4.4: no measures and no changes. `team-progress.test.tsx` draws the chart.
-      { path: api(`/companies/${ids.company}/business-functions/${fn.id}/progress`), body: { businessFunctionId: fn.id, from: "2026-10-03", to: "2026-11-01", choice: null, measures: [], changes: [] } },
+      { path: api(`/companies/${ids.company}/business-functions/${fn.id}/progress`), body: { businessFunctionId: fn.id, from: "2026-10-03", to: "2026-11-01", choice: null, measures: [], changes: [], northStar: null, goals: [], hypotheses: [], nextStartsAt: null } },
       // Task 9.5: no plan yet. `plan.test.tsx` draws the plan.
       { path: api(`/companies/${ids.company}/business-functions/${fn.id}/plan`), body: options.plans?.[fn.id] ?? noPlan(fn.id) },
       // Task 5.6: nothing learned yet. `team-learned.test.tsx` draws the models.

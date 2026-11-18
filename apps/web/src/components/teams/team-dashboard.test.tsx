@@ -115,6 +115,16 @@ describe("TeamDashboard", () => {
   });
 
   /** PRD 4.4: the person can tell a quiet team from a stalled one. */
+  it("shows the north star, the goals and the hypotheses of each function before Is this team getting better", async () => {
+    render();
+    const outcome = await screen.findByTestId("team-outcome");
+    const progress = await screen.findByTestId("team-progress");
+    expect(outcome.compareDocumentPosition(progress) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The function has no north star yet. The tile links to the function's settings.
+    expect(await within(outcome).findByRole("link", { name: "Set the north star" })).toHaveAttribute("href", "/c/acme/teams/video-production/settings/functions");
+    expect(within(outcome).getByTestId("hypotheses")).toHaveTextContent("No hypothesis yet.");
+  });
+
   it("says when the next work starts when work waits on the schedule and none is in progress, and does not call the team stalled", async () => {
     const planned = [
       workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f47", status: "scheduled", startsAt: "2026-11-28T09:00:00.000Z" }),
@@ -695,6 +705,10 @@ describe("TeamDashboard main measure", () => {
       { measureId: measureIds.views, key: "video-views", name: "Video views", unit: "count" as const, from: "YouTube Studio", points: [{ day: "2026-10-17", value: 1_190, readings: 1 }, { day: "2026-10-18", value: 1_412, readings: 1 }], lastReadAt: "2026-10-18T23:59:59.000Z", choices: null, target: null, targetBy: null, baseline: null, baselineAt: null },
     ],
     changes: [],
+    northStar: null,
+    goals: [],
+    hypotheses: [],
+    nextStartsAt: null,
   };
   const renderMain = (mainMeasure: ReturnType<typeof main> | null, extra: Parameters<typeof teamRoutes>[0] = {}) => {
     mockFetch([

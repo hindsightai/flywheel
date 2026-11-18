@@ -4,6 +4,7 @@ import { Actor } from "./actors";
 import { CalendarDay } from "./business-functions";
 import { CalendarDate } from "../domain/dates";
 import { MeasureUnit } from "./solutions";
+import { GoalRead, Hypothesis, NorthStar, NorthStarValues } from "./outcome";
 
 /**
  * Task 4.4: "Is this team getting better?"
@@ -108,6 +109,19 @@ export const ProgressChange = z
   .meta({ id: "ProgressChange" });
 export type ProgressChange = z.infer<typeof ProgressChange>;
 
+/** PRD 5.2: the north star on the team page, with its values today. */
+export const ProgressNorthStar = NorthStar.extend({ values: NorthStarValues.nullable() }).meta({ id: "ProgressNorthStar" });
+export type ProgressNorthStar = z.infer<typeof ProgressNorthStar>;
+
+/** PRD 5.2: an active or a proposed goal on the team page. A proposed goal names the request that waits for the person. */
+export const ProgressGoal = GoalRead.extend({
+  /** The title of the goal's hypothesis. */
+  hypothesisTitle: z.string().nullable(),
+  /** The open request of a proposed goal. Null when no request waits. */
+  request: z.object({ id: Id, taskIdentifier: z.string() }).nullable(),
+}).meta({ id: "ProgressGoal" });
+export type ProgressGoal = z.infer<typeof ProgressGoal>;
+
 export const FunctionProgress = z
   .object({
     businessFunctionId: Id,
@@ -120,6 +134,14 @@ export const FunctionProgress = z
     measures: z.array(ProgressMeasure),
     /** Every change in the window, oldest first. */
     changes: z.array(ProgressChange),
+    /** The active north star. Null when the function has none. */
+    northStar: ProgressNorthStar.nullable(),
+    /** The active and proposed goals, the oldest first. */
+    goals: z.array(ProgressGoal),
+    /** Every hypothesis of the function, the oldest first. */
+    hypotheses: z.array(Hypothesis),
+    /** The earliest start of scheduled work, when work waits on the schedule and no task is in progress. Else null. */
+    nextStartsAt: z.iso.datetime().nullable(),
   })
   .meta({ id: "FunctionProgress" });
 export type FunctionProgress = z.infer<typeof FunctionProgress>;
