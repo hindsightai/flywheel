@@ -462,6 +462,8 @@ describe("the outcome loop on the database", () => {
       expect(more).toEqual([]);
       expect(done).toMatchObject({ status: "todo", assigneeId: lead.id });
       expect(done!.description).toContain("120");
+      // PRD 9, open question 2: the task does not say whether the team keeps its schedule.
+      expect(done!.description).not.toContain("Keep the schedule");
       const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, done!.id));
       expect(wakes.map((wake) => wake.reason)).toEqual(["assigned"]);
       await ctx.db.update(northStarDays).set({ day: dayAt(-1) });

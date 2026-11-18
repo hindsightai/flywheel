@@ -143,7 +143,6 @@ export function doneValueDescription(northStar: { statement: string; measureKey:
     `The north star ${JSON.stringify(northStar.statement)} reached its done value on ${today}.`,
     `${northStar.measureKey} is ${numberWords(current)}. The done value is ${numberWords(northStar.doneValue)}.`,
     "Report to the person with the numbers. The person keeps the north star, raises the done value, sets a new north star, or ends the work of the function.",
-    "The team does not stop on its own. Keep the schedule until the person answers.",
   ].join("\n");
 }
 
