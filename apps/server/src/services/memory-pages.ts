@@ -158,7 +158,17 @@ export function createMemoryPages(deps: MemoryPagesDeps) {
         const target = await bankOf(company, fn);
         const folders = await foldersOf(target, fn);
         const { pageMaxTokens } = pacingOf(fn.pacing, company.pacing);
-        return target.hindsight.createPage(target.bankId, { name: input.name, sourceQuery: query(input.sourceQuery), parentId: folders.team, tags: [...input.tags], maxTokens: pageMaxTokens, trigger: teamTrigger(input.tags, true) });
+        const page = { name: input.name, sourceQuery: query(input.sourceQuery), parentId: folders.team, tags: [...input.tags], maxTokens: pageMaxTokens, trigger: teamTrigger(input.tags, true) };
+        try {
+          return await target.hindsight.createPage(target.bankId, page);
+        } catch (err) {
+          // Hindsight holds a page of this name in "Team pages": an earlier make whose commit failed. Adopt it.
+          const held = err instanceof HindsightError && err.status === 409 ? await target.hindsight.findPage(target.bankId, { name: page.name, parentId: page.parentId }) : null;
+          if (!held) throw err;
+          await target.hindsight.updatePage(target.bankId, held.pageId, { sourceQuery: page.sourceQuery, tags: page.tags, trigger: page.trigger });
+          log.info("team page adopted", { companyId: company.id, businessFunctionId: fn.id, pageId: held.pageId });
+          return held;
+        }
       },
       /** A change of the name, the query or the tags. A change of the query or the tags refreshes the page now. */
       async change(company: CompanyRow, fn: BusinessFunctionRow, row: Pick<MemoryPageRow, "pageId" | "modelId">, change: { name?: string | undefined; sourceQuery?: string | undefined; tags?: readonly string[] | undefined }): Promise<void> {

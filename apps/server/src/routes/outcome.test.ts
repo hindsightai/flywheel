@@ -277,6 +277,19 @@ describe("the pages of a function", () => {
     expect((await res.json()).items).toEqual([expect.objectContaining({ id, name: "Which openings hold readers (hooks)" })]);
   });
 
+  /** Fix M6: Hindsight made the page and the commit of the row failed. The next make gets 409 and adopts the page. */
+  it("a team page that Hindsight already holds is adopted on 409: 201, the row gets its ids, and one page has the name", async () => {
+    await made();
+    const [first] = await pagesOf();
+    await ctx.db.delete(memoryPages).where(eq(memoryPages.businessFunctionId, functionId));
+    const res = await create(writer, { sourceQuery: "Which openings kept readers to the end?" });
+    expect(res.status, await res.clone().text()).toBe(201);
+    const [row] = await pagesOf();
+    expect(row).toMatchObject({ kind: "team", slug: "team-hooks", pageId: first!.pageId, modelId: first!.modelId, sourceQuery: "Which openings kept readers to the end?" });
+    expect([...fakeBank().pages.values()].filter((p) => p.name === "Which openings hold readers (hooks)")).toHaveLength(1);
+    expect(fakeBank().pages.get(first!.pageId!)!.sourceQuery).toContain("to the end?");
+  });
+
   it("a Hindsight failure on the make answers 502 and keeps no row", async () => {
     const auth = await on(writer);
     ctx.hindsight.setUnreachable("down for the test");
