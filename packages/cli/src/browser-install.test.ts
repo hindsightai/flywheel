@@ -2,6 +2,7 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import { findChromium } from "../../../apps/server/src/services/chromium";
 import { tempHome, type Exec, type ExecResult } from "../test/helpers";
 import { browsersDir, ensureBrowser, findBrowser } from "./browser-install";
@@ -56,7 +57,7 @@ test("a browser the server already finds is named, and nothing is downloaded or 
   const downloads: string[] = [];
   const { exec, calls } = scripted({ "/usr/bin/google-chrome": {} });
   const lines: string[] = [];
-  const result = await ensureBrowser(paths, { exec, say: (l) => lines.push(l), env: {}, platform: "linux", find: () => "/usr/bin/google-chrome", download: fakeDownload(downloads) });
+  const result = await ensureBrowser(paths, { exec, say: (l) => lines.push(stripVTControlCharacters(l)), env: {}, platform: "linux", find: () => "/usr/bin/google-chrome", download: fakeDownload(downloads) });
   assert.deepEqual(result, { outcome: "found", path: "/usr/bin/google-chrome" });
   assert.deepEqual(lines, ["Agents use the browser at /usr/bin/google-chrome. Nothing to install."]);
   assert.deepEqual(downloads, []);
@@ -74,7 +75,7 @@ test("a relay in the instance .env is the browser, so nothing is installed", asy
   writeFileSync(paths.envFile, "HOS_BROWSER_RELAY_URL=http://127.0.0.1:9222\n");
   const downloads: string[] = [];
   const lines: string[] = [];
-  const result = await ensureBrowser(paths, { exec: scripted({}).exec, say: (l) => lines.push(l), env: {}, find: () => null, download: fakeDownload(downloads) });
+  const result = await ensureBrowser(paths, { exec: scripted({}).exec, say: (l) => lines.push(stripVTControlCharacters(l)), env: {}, find: () => null, download: fakeDownload(downloads) });
   assert.equal(result.outcome, "found");
   assert.deepEqual(lines, ["Agents use the browser relay at http://127.0.0.1:9222. Nothing to install."]);
   assert.deepEqual(downloads, []);
@@ -85,7 +86,7 @@ test("with no browser, Chrome for Testing downloads into <instance>/browsers, wh
   const downloads: string[] = [];
   const { exec, calls } = scripted({ [join(browsersDir(paths), "chrome")]: {} });
   const lines: string[] = [];
-  const result = await ensureBrowser(paths, { exec, say: (l) => lines.push(l), env: {}, platform: "darwin", find: () => null, download: fakeDownload(downloads) });
+  const result = await ensureBrowser(paths, { exec, say: (l) => lines.push(stripVTControlCharacters(l)), env: {}, platform: "darwin", find: () => null, download: fakeDownload(downloads) });
   const binary = join(paths.root, "browsers", "chrome", "linux-158.0.8127.36", "chrome-linux64", "chrome");
   assert.deepEqual(downloads, [join(paths.root, "browsers")]);
   assert.deepEqual(result, { outcome: "installed", path: binary });
@@ -107,7 +108,7 @@ test("on Linux as root, missing libraries are installed with apt-get satisfy fro
   const paths = setup("libs-root");
   const { exec, calls } = scripted({ "apt-get --version": {}, env: {}, [join(browsersDir(paths), "chrome")]: {} }, { ldd: [LDD_MISSING, LDD_CLEAN] });
   const lines: string[] = [];
-  const result = await ensureBrowser(paths, { exec, say: (l) => lines.push(l), env: {}, platform: "linux", root: true, find: () => null, download: fakeDownload([]) });
+  const result = await ensureBrowser(paths, { exec, say: (l) => lines.push(stripVTControlCharacters(l)), env: {}, platform: "linux", root: true, find: () => null, download: fakeDownload([]) });
   assert.equal(result.outcome, "installed", lines.join("\n"));
   const satisfy = "env DEBIAN_FRONTEND=noninteractive apt-get satisfy -y --no-install-recommends ca-certificates, libnss3 (>= 2:3.35), libgtk-3-0 (>= 3.9.10) | libgtk-4-1";
   assert.ok(calls.includes(satisfy), calls.join("\n"));
@@ -144,7 +145,7 @@ test("not root and no passwordless sudo: it prints the one command to run, insta
   const paths = setup("libs-no-sudo");
   const { exec, calls } = scripted({ "apt-get --version": {}, "sudo -n true": { code: 1, stderr: "sudo: a password is required" } }, { ldd: [LDD_MISSING] });
   const lines: string[] = [];
-  const result = await ensureBrowser(paths, { exec, say: (l) => lines.push(l), env: {}, platform: "linux", root: false, interactive: false, find: () => null, download: fakeDownload([]) });
+  const result = await ensureBrowser(paths, { exec, say: (l) => lines.push(stripVTControlCharacters(l)), env: {}, platform: "linux", root: false, interactive: false, find: () => null, download: fakeDownload([]) });
   assert.equal(result.outcome, "incomplete");
   assert.ok(!calls.some((c) => c.includes("satisfy")), calls.join("\n"));
   const text = lines.join("\n");
@@ -169,7 +170,7 @@ test("a failed download says what failed and names the command to run later, and
   const lines: string[] = [];
   const result = await ensureBrowser(paths, {
     exec: scripted({}).exec,
-    say: (l) => lines.push(l),
+    say: (l) => lines.push(stripVTControlCharacters(l)),
     env: {},
     platform: "linux",
     find: () => null,
@@ -194,7 +195,7 @@ test("on Linux, a failed download installs the system's Chromium package, and ag
       if (args.includes("chromium") && args.includes("install")) installed = true;
       return r;
     },
-    say: (l) => lines.push(l),
+    say: (l) => lines.push(stripVTControlCharacters(l)),
     env: {},
     platform: "linux",
     root: true,
@@ -235,7 +236,7 @@ test("as root, Chrome runs without its sandbox: HOS_CHROMIUM_NO_SANDBOX=1 goes i
   const paths = setup("sandbox-root");
   const { exec, calls } = sandboxExec(paths, { "sysctl -n kernel.apparmor_restrict_unprivileged_userns": { stdout: "1\n" } }, () => false);
   const lines: string[] = [];
-  const result = await ensureBrowser(paths, { exec, say: (l) => lines.push(l), env: {}, platform: "linux", root: true, find: () => null, download: fakeDownload([]) });
+  const result = await ensureBrowser(paths, { exec, say: (l) => lines.push(stripVTControlCharacters(l)), env: {}, platform: "linux", root: true, find: () => null, download: fakeDownload([]) });
   assert.equal(result.outcome, "installed");
   assert.equal(readEnvFile(paths.envFile).HOS_CHROMIUM_NO_SANDBOX, "1");
   assert.ok(!calls.some((c) => c.includes("apparmor")), "a profile does not help root");
@@ -257,7 +258,7 @@ test("under AppArmor, a profile for the downloaded Chrome is installed with sudo
     return exec(file, args, o);
   };
   const lines: string[] = [];
-  const result = await ensureBrowser(paths, { exec: watching, say: (l) => lines.push(l), env: {}, platform: "linux", root: false, find: () => null, download: fakeDownload([]) });
+  const result = await ensureBrowser(paths, { exec: watching, say: (l) => lines.push(stripVTControlCharacters(l)), env: {}, platform: "linux", root: false, find: () => null, download: fakeDownload([]) });
   assert.equal(result.outcome, "installed", lines.join("\n"));
   const local = join(browsersDir(paths), "hindsight-os-chrome.apparmor");
   assert.ok(calls.includes(`sudo -n install -m 644 ${local} /etc/apparmor.d/hindsight-os-chrome`), calls.join("\n"));
@@ -277,7 +278,7 @@ test("under AppArmor with no root, it prints the profile commands and runs Chrom
   const paths = setup("sandbox-apparmor-no-root");
   const { exec, calls } = sandboxExec(paths, { "sysctl -n kernel.apparmor_restrict_unprivileged_userns": { stdout: "1\n" }, "sudo -n true": { code: 1 } }, () => false);
   const lines: string[] = [];
-  const result = await ensureBrowser(paths, { exec, say: (l) => lines.push(l), env: {}, platform: "linux", root: false, interactive: false, find: () => null, download: fakeDownload([]) });
+  const result = await ensureBrowser(paths, { exec, say: (l) => lines.push(stripVTControlCharacters(l)), env: {}, platform: "linux", root: false, interactive: false, find: () => null, download: fakeDownload([]) });
   assert.equal(result.outcome, "installed");
   assert.ok(!calls.some((c) => c.includes("apparmor_parser")));
   const local = join(browsersDir(paths), "hindsight-os-chrome.apparmor");
@@ -292,7 +293,7 @@ test("a sandbox that fails for another reason runs Chrome without it, and a late
   let works = false;
   const { exec } = sandboxExec(paths, { "sysctl -n kernel.apparmor_restrict_unprivileged_userns": { stdout: "0\n" } }, () => works);
   const lines: string[] = [];
-  await ensureBrowser(paths, { exec, say: (l) => lines.push(l), env: {}, platform: "linux", root: false, find: () => null, download: fakeDownload([]) });
+  await ensureBrowser(paths, { exec, say: (l) => lines.push(stripVTControlCharacters(l)), env: {}, platform: "linux", root: false, find: () => null, download: fakeDownload([]) });
   assert.equal(readEnvFile(paths.envFile).HOS_CHROMIUM_NO_SANDBOX, "1");
   assert.match(lines.join("\n"), /Chrome cannot start its sandbox on this machine: FATAL:zygote_host_impl_linux\.cc No usable sandbox!\./);
 
@@ -309,7 +310,7 @@ test("a Chrome that does not start even without its sandbox is reported, and not
   const binary = binaryOf(paths);
   const { exec } = scripted({ [binary]: { code: 127, stderr: "error while loading shared libraries: libgbm.so.1" } }, { ldd: [LDD_CLEAN] });
   const lines: string[] = [];
-  const result = await ensureBrowser(paths, { exec, say: (l) => lines.push(l), env: {}, platform: "linux", root: true, find: () => null, download: fakeDownload([]) });
+  const result = await ensureBrowser(paths, { exec, say: (l) => lines.push(stripVTControlCharacters(l)), env: {}, platform: "linux", root: true, find: () => null, download: fakeDownload([]) });
   assert.equal(result.outcome, "incomplete");
   assert.match(lines.join("\n"), /but it did not start: error while loading shared libraries: libgbm\.so\.1\./);
   assert.deepEqual(readEnvFile(paths.envFile), {});
