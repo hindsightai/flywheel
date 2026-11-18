@@ -1,13 +1,15 @@
-import { and, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, max, notInArray, or } from "drizzle-orm";
-import { businessFunctions, goals, runs, tasks, type Database, type Executor } from "@hindsight-os/db";
-import { pacingOf, SYSTEM_ACTOR, type Goal, type GoalStatus, type PacingSettings, type Task, type TaskStatus } from "@hindsight-os/shared";
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, max, notInArray, or } from "drizzle-orm";
+import { businessFunctions, facts, goalPaces, goals, measures, northStarDays, runs, tasks, workProducts, type Database, type Executor } from "@hindsight-os/db";
+import { pacingOf, SYSTEM_ACTOR, type Goal, type GoalPace, type GoalStatus, type PacingSettings, type Task, type TaskStatus, type WakeReason } from "@hindsight-os/shared";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import { commitmentsOfFunctions, findFunctionForUpdate } from "../repos/business-functions";
 import { findCompanyById } from "../repos/companies";
 import { leadOfFunction } from "../repos/function-of-task";
 import { dayIn } from "./business-functions";
-import { findGoal, toGoal } from "./goals";
+import { findGoal, paceToday, toGoal, type GoalRow } from "./goals";
+import { activeNorthStarOf, northStarValuesWithin } from "./north-stars";
+import { numberWords, paceWords } from "./pace";
 import { endOfDay } from "./schedule";
 import { requireOnTeam } from "./team-lead";
 import type { TaskService } from "./tasks";
@@ -21,6 +23,10 @@ import type { WakeService } from "./wakes";
  */
 
 export const PLAN_TITLE = "Plan the schedule";
+/** PRD 4.3: the task a goal opens on its end day. */
+export const GOAL_REVIEW_TITLE = "Review the goal";
+/** PRD 4.1: the task the north star opens when it reaches its done value. */
+export const DONE_VALUE_TITLE = "The north star reached its done value. Report to the person.";
 const NOT_YOUR_TEAM = "This function is not the work of your team.";
 const DAY_MS = 86_400_000;
 
@@ -92,6 +98,56 @@ export function planDescription(reasons: readonly PlanReason[], named: ReadonlyA
   ].join("\n");
 }
 
+/** What the goal review lists for one work product of the goal: its title and its newest reading of each measure. */
+export type GoalWorkResult = { workProductId: string; title: string; readings: ReadonlyArray<{ measureKey: string; value: number; readAt: Date }> };
+
+/** The description of "Review the goal" (PRD 4.3): the pace, the results of the goal's work and its work not started. */
+export function goalReviewDescription(
+  goal: Pick<Goal, "id" | "measureKey" | "startValue" | "target" | "startOn" | "endOn" | "approach">,
+  pace: GoalPace,
+  results: readonly GoalWorkResult[],
+  notStarted: ReadonlyArray<{ id: string; title: string; day: string }>,
+): string {
+  return [
+    `Goal ${goal.id} reached its end day, ${goal.endOn}. Review it.`,
+    `The goal: ${goal.measureKey} from ${numberWords(goal.startValue)} to ${numberWords(goal.target)}, ${goal.startOn} to ${goal.endOn}. Approach: ${JSON.stringify(goal.approach)}`,
+    "",
+    "The pace today:",
+    `- ${paceWords(pace)}`,
+    "",
+    "The work products of the goal and their results:",
+    ...(results.length > 0
+      ? results.map((wp) => `- ${JSON.stringify(wp.title)} (workProductId ${wp.workProductId}): ${wp.readings.length > 0 ? wp.readings.map((r) => `${r.measureKey} ${numberWords(r.value)} on ${r.readAt.toISOString().slice(0, 10)}`).join("; ") : "no reading yet"}`)
+      : ["- No work product of this goal."]),
+    "",
+    "The scheduled work of the goal that has not started:",
+    ...(notStarted.length > 0 ? notStarted.map((task) => `- ${task.day}: ${JSON.stringify(task.title)} (taskId ${task.id})`) : ["- None."]),
+    "",
+    "What to do:",
+    "- Mark the goal met or missed with decide_goal. Give the reason with the numbers.",
+    "- Decide the goal's hypothesis with decide_hypothesis.",
+    "- Move or cancel each task that has not started with change_scheduled_work.",
+  ].join("\n");
+}
+
+/** The description of the done-value task (PRD 4.1). */
+export function doneValueDescription(northStar: { statement: string; measureKey: string; doneValue: number }, current: number, today: string): string {
+  return [
+    `The north star ${JSON.stringify(northStar.statement)} reached its done value on ${today}.`,
+    `${northStar.measureKey} is ${numberWords(current)}. The done value is ${numberWords(northStar.doneValue)}.`,
+    "Report to the person with the numbers. The person keeps the north star, raises the done value, sets a new north star, or ends the work of the function.",
+    "The team does not stop on its own. Keep the schedule until the person answers.",
+  ].join("\n");
+}
+
+/**
+ * True when `current` has reached the done value. The direction comes from `from`, the first value the north star had:
+ * a north star that started below its done value reaches it from below.
+ */
+export function reachedDoneValue(current: number, doneValue: number, from: number): boolean {
+  return from <= doneValue ? current >= doneValue : current <= doneValue;
+}
+
 export interface OutcomeLoopDeps {
   db: Database;
   log: Logger;
@@ -150,6 +206,70 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
     return task;
   };
 
+  /** Opens a task of the loop for the lead with its own wake (Decision 4). Null when the function has no lead. */
+  async function openForLead(tx: Executor, companyId: string, businessFunctionId: string, task: { title: string; description: string; goalId?: string | null }, reason: WakeReason | null): Promise<Task | null> {
+    const lead = await leadOfFunction(tx, companyId, businessFunctionId);
+    if (!lead) {
+      log.warn("no task of the loop: the function has no lead", { companyId, businessFunctionId, title: task.title });
+      return null;
+    }
+    const args = { title: task.title, description: task.description, status: "todo" as const, priority: 0, assignee: { kind: "agent" as const, id: lead }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId };
+    // A task with no wake reason of its own wakes the lead with `assigned`.
+    if (!reason) return deps.tasks.createWithin(tx, companyId, args, null, { createdBy: SYSTEM_ACTOR, goalId: task.goalId ?? null });
+    const made = await deps.tasks.createWithin(tx, companyId, args, null, { silentAssign: true, createdBy: SYSTEM_ACTOR, openedWith: reason, goalId: task.goalId ?? null });
+    await deps.wakes.enqueue(tx, { companyId, agentId: lead, taskId: made.id, reason, detail: made.id, requestedBy: SYSTEM_ACTOR, payload: { mutation: reason } });
+    return made;
+  }
+
+  /**
+   * PRD 4.1 and 4.3: the values of the day. One `north_star_days` row for the active north star, one `goal_paces` row
+   * for each active goal. A second run on the same day writes the same rows again. Answers the north star's values,
+   * and the north star's value on the day before, for the done-value check.
+   */
+  async function writeValues(tx: Executor, companyId: string, fn: Parameters<typeof paceToday>[2], active: readonly GoalRow[], today: string, now: Date) {
+    const paces = new Map<string, GoalPace>();
+    for (const goal of active) {
+      const pace = { ...(await paceToday(tx, companyId, fn, goal, now)), day: today };
+      paces.set(goal.id, pace);
+      const row = { current: pace.current, expectedNow: pace.expectedNow, neededRate: pace.neededRate?.rate ?? null, neededRateKind: pace.neededRate?.kind ?? null, actualRate: pace.actualRate?.rate ?? null, actualRateKind: pace.actualRate?.kind ?? null, projected: pace.projected, status: pace.status };
+      await tx.insert(goalPaces).values({ goalId: goal.id, day: today, ...row }).onConflictDoUpdate({ target: [goalPaces.goalId, goalPaces.day], set: row });
+    }
+    const northStar = await activeNorthStarOf(tx, companyId, fn.id);
+    if (!northStar) return { paces, northStar: null, values: null, before: null, first: null };
+    const values = await northStarValuesWithin(tx, companyId, fn, northStar, now);
+    const [before] = await tx.select().from(northStarDays).where(and(eq(northStarDays.northStarId, northStar.id), lt(northStarDays.day, today))).orderBy(desc(northStarDays.day)).limit(1);
+    const [first] = await tx.select().from(northStarDays).where(and(eq(northStarDays.northStarId, northStar.id), lt(northStarDays.day, today), isNotNull(northStarDays.current))).orderBy(asc(northStarDays.day)).limit(1);
+    const row = { current: values.current, trend: values.trend, projectedDoneOn: values.projectedDoneOn };
+    await tx.insert(northStarDays).values({ northStarId: northStar.id, day: today, ...row }).onConflictDoUpdate({ target: [northStarDays.northStarId, northStarDays.day], set: row });
+    return { paces, northStar, values, before: before ?? null, first: first ?? null };
+  }
+
+  /** PRD 4.3: on its end day, an active goal opens one "Review the goal" for the lead, with the wake `goal_ended`. */
+  async function reviewEndedGoals(tx: Executor, companyId: string, businessFunctionId: string, active: readonly GoalRow[], paces: ReadonlyMap<string, GoalPace>, today: string, zone: string) {
+    for (const goal of active) {
+      if (goal.endOn > today) continue;
+      const [open] = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.goalId, goal.id), eq(tasks.openedWith, "goal_ended"))).limit(1);
+      if (open) continue;
+      const products = await tx
+        .selectDistinct({ id: workProducts.id, title: workProducts.title })
+        .from(tasks)
+        .innerJoin(workProducts, eq(workProducts.id, tasks.workProductId))
+        .where(and(eq(tasks.companyId, companyId), eq(tasks.goalId, goal.id)));
+      const ids = products.map((wp) => wp.id);
+      const read = ids.length > 0 ? await tx.select({ workProductId: facts.workProductId, measureKey: measures.key, value: facts.value, readAt: facts.readAt }).from(facts).innerJoin(measures, eq(measures.id, facts.measureId)).where(inArray(facts.workProductId, ids)).orderBy(desc(facts.readAt)) : [];
+      const results: GoalWorkResult[] = products.map((wp) => {
+        const newest = new Map<string, { measureKey: string; value: number; readAt: Date }>();
+        for (const r of read) if (r.workProductId === wp.id && !newest.has(r.measureKey)) newest.set(r.measureKey, { measureKey: r.measureKey, value: Number(r.value), readAt: r.readAt });
+        return { workProductId: wp.id, title: wp.title, readings: [...newest.values()] };
+      });
+      const notStarted = await tx.select({ id: tasks.id, title: tasks.title, startsAt: tasks.startsAt }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.goalId, goal.id), eq(tasks.status, "scheduled"))).orderBy(asc(tasks.startsAt), asc(tasks.id));
+      const pace = paces.get(goal.id)!;
+      const description = goalReviewDescription(toGoal(goal), pace, results, notStarted.map((task) => ({ id: task.id, title: task.title, day: task.startsAt ? dayIn(zone, task.startsAt) : "no day" })));
+      const made = await openForLead(tx, companyId, businessFunctionId, { title: GOAL_REVIEW_TITLE, description, goalId: goal.id }, "goal_ended");
+      if (made) log.info("goal review opened", { companyId, businessFunctionId, goalId: goal.id, taskId: made.id });
+    }
+  }
+
   /** The end of the last run on a plan task of the function. Null when the lead never ran one. */
   async function lastPlanRunEnd(tx: Executor, companyId: string, businessFunctionId: string): Promise<Date | null> {
     const [row] = await tx
@@ -182,6 +302,19 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
       if (goal.endOn <= today || read) {
         await tx.update(goals).set({ planQuietSince: null }).where(eq(goals.id, goal.id));
         goal.planQuietSince = null;
+      }
+    }
+    // PRD 5.3, in order: the values, the goal ends, the done value, the plan needs.
+    const zone = await zoneOf(tx, fn.id);
+    const written = await writeValues(tx, companyId, fn, active, today, now);
+    await reviewEndedGoals(tx, companyId, fn.id, active, written.paces, today, zone);
+    if (written.northStar && written.northStar.doneValue !== null && written.values?.current != null) {
+      const done = written.northStar.doneValue;
+      const from = written.first?.current ?? written.values.current;
+      const reachedBefore = written.before?.current != null && reachedDoneValue(written.before.current, done, from);
+      if (reachedDoneValue(written.values.current, done, from) && !reachedBefore) {
+        await openForLead(tx, companyId, fn.id, { title: DONE_VALUE_TITLE, description: doneValueDescription({ ...written.northStar, doneValue: done }, written.values.current, today) }, null);
+        log.info("the north star reached its done value", { companyId, businessFunctionId: fn.id, northStarId: written.northStar.id });
       }
     }
     const work = goalIds.length > 0 ? await tx.select({ goalId: tasks.goalId, status: tasks.status, startsAt: tasks.startsAt }).from(tasks).where(and(eq(tasks.companyId, companyId), inArray(tasks.goalId, goalIds), notInArray(tasks.status, [...CLOSED]), isNull(tasks.resultOfWorkProductId))) : [];

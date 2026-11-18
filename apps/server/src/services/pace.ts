@@ -57,3 +57,13 @@ export function paceOf(g: GoalLine, points: readonly Point[], today: string, s: 
   const status: PaceStatus = onLine ? "on-pace" : covered < s.farBehindShare ? "far-behind" : "behind";
   return { current, expectedNow, neededRate, actualRate, projected, status };
 }
+
+/** A number as a person or an agent reads it: at most two decimals. */
+export const numberWords = (value: number): string => String(Number(value.toFixed(2)));
+
+/** A rate in words. Linear: the change a day. Compound: the growth a day in percent. */
+export const rateWords = (rate: Rate | null): string => (rate === null ? "not known" : rate.kind === "compound" ? `${numberWords(rate.rate * 100)}% growth a day` : `${numberWords(rate.rate)} a day`);
+
+/** The values of PRD 4.3 in one line. */
+export const paceWords = (p: Pace): string =>
+  `Current: ${p.current === null ? "no settled reading yet" : numberWords(p.current)}. Expected now: ${numberWords(p.expectedNow)}. Needed rate: ${rateWords(p.neededRate)}. Actual rate: ${rateWords(p.actualRate)}. Projected: ${p.projected === null ? "not known" : numberWords(p.projected)}. Status: ${p.status}.`;

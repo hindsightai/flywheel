@@ -1,9 +1,9 @@
 import { and, eq } from "drizzle-orm";
-import { agentWakeupRequests, businessFunctions, goals, hypotheses, newId, rules, runs, taskComments, taskInteractions, tasks } from "@hindsight-os/db";
+import { agentWakeupRequests, businessFunctions, facts, goalPaces, goals, hypotheses, measures, newId, northStarDays, rules, runs, taskComments, taskInteractions, tasks } from "@hindsight-os/db";
 import { MeasureDefine, PACING_DEFAULTS, type TaskStatus } from "@hindsight-os/shared";
 import { boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
-import { needsPlan, PLAN_TITLE } from "./outcome-loop";
+import { DONE_VALUE_TITLE, GOAL_REVIEW_TITLE, needsPlan, PLAN_TITLE } from "./outcome-loop";
 
 /** PRD 4.6, AC 12 and 13: the lead plans when a goal has no work ahead. */
 
@@ -238,5 +238,94 @@ describe("the outcome loop on the database", () => {
     await ctx.db.update(businessFunctions).set({ pacing: { planAheadDays: 5 } }).where(eq(businessFunctions.id, functionId));
     await newDay();
     expect(await ctx.services.outcomeLoop.daily(new Date())).toBe(1);
+  });
+  /** PRD 4.1, 4.3 and AC 7, 14 and 17: the daily values, the goal review and the done value. */
+  describe("the daily values and reviews", () => {
+    const today = () => new Date().toISOString().slice(0, 10);
+    /** Settled readings of `readers`, one each day, the last one yesterday. */
+    const readings = async (values: number[], workProductId: string | null = null, lastDaysAgo = 1) => {
+      const [measure] = await ctx.db.select().from(measures).where(and(eq(measures.businessFunctionId, functionId), eq(measures.key, "readers")));
+      for (const [n, value] of values.entries()) {
+        await ctx.db.insert(facts).values({ id: newId(), companyId, measureId: measure!.id, businessFunctionId: functionId, workProductId, value: String(value), source: "agent", readAt: new Date(Date.now() - (values.length - 1 - n + lastDaysAgo) * DAY_MS) });
+      }
+    };
+    const northStar = (doneValue: number | null = null) => ctx.services.northStars.set(companyId, functionId, { statement: "More people read the site.", measureKey: "readers", doneValue });
+    const reviewTasks = () => ctx.db.select().from(tasks).where(and(eq(tasks.businessFunctionId, functionId), eq(tasks.title, GOAL_REVIEW_TITLE)));
+    const doneTasks = () => ctx.db.select().from(tasks).where(and(eq(tasks.businessFunctionId, functionId), eq(tasks.title, DONE_VALUE_TITLE)));
+
+    it("writes one north_star_days row and one goal_paces row for each active goal, each day", async () => {
+      await northStar(1000);
+      await readings([100, 110, 120]);
+      const goalId = await aGoal();
+      await aGoal({ status: "proposed" });
+      await ctx.services.outcomeLoop.daily(new Date());
+      const days = await ctx.db.select().from(northStarDays);
+      expect(days).toHaveLength(1);
+      expect(days[0]).toMatchObject({ day: today(), current: 120 });
+      expect(days[0]!.trend).toBeGreaterThan(0);
+      expect(days[0]!.projectedDoneOn).not.toBeNull();
+      const paces = await ctx.db.select().from(goalPaces);
+      expect(paces).toHaveLength(1);
+      expect(paces[0]).toMatchObject({ goalId, day: today(), current: 120, neededRateKind: "linear", actualRateKind: "linear" });
+      expect(paces[0]!.status).not.toBe("no-data");
+      // The same day again writes no second row.
+      await newDay();
+      await ctx.services.outcomeLoop.daily(new Date());
+      expect(await ctx.db.select().from(northStarDays)).toHaveLength(1);
+      expect(await ctx.db.select().from(goalPaces)).toHaveLength(1);
+    });
+
+    it("writes no-data with fewer than minReadingsForPace readings", async () => {
+      await readings([100, 110]);
+      await aGoal();
+      expect(PACING_DEFAULTS.minReadingsForPace).toBe(3);
+      await ctx.services.outcomeLoop.daily(new Date());
+      const [pace] = await ctx.db.select().from(goalPaces);
+      expect(pace).toMatchObject({ status: "no-data", neededRate: null, actualRate: null });
+      // A function with no north star writes no north star row.
+      expect(await ctx.db.select().from(northStarDays)).toEqual([]);
+    });
+
+    it("on endOn, opens one 'Review the goal' with the wake goal_ended, the pace, the work products and their results, and the work not started", async () => {
+      await readings([100, 110, 120]);
+      const goalId = await aGoal({ endOn: today() });
+      await scheduled(goalId, 3, { title: "Write the next long page" });
+      const workProductId = await aWorkProduct();
+      await scheduled(goalId, -1, { status: "done", workProductId, title: "Write the long page" });
+      await readings([42], workProductId, 5);
+      await ctx.services.outcomeLoop.daily(new Date());
+      const [review, ...more] = await reviewTasks();
+      expect(more).toEqual([]);
+      expect(review).toMatchObject({ status: "todo", assigneeId: lead.id, openedWith: "goal_ended", goalId });
+      const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, review!.id));
+      expect(wakes.map((wake) => wake.reason)).toEqual(["goal_ended"]);
+      for (const needle of [goalId, "Current: 120", "Status:", "Long page", "readers 42", "Write the next long page", "decide_goal"]) expect(review!.description, needle).toContain(needle);
+      await newDay();
+      await ctx.services.outcomeLoop.daily(new Date());
+      expect(await reviewTasks()).toHaveLength(1);
+    });
+
+    it("the north star at its done value opens one task for the lead, and a second day at the value opens none", async () => {
+      await northStar(120);
+      await readings([100, 110, 120]);
+      await ctx.services.outcomeLoop.daily(new Date());
+      const [done, ...more] = await doneTasks();
+      expect(more).toEqual([]);
+      expect(done).toMatchObject({ status: "todo", assigneeId: lead.id });
+      expect(done!.description).toContain("120");
+      const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, done!.id));
+      expect(wakes.map((wake) => wake.reason)).toEqual(["assigned"]);
+      await ctx.db.update(northStarDays).set({ day: dayAt(-1) });
+      await newDay();
+      await ctx.services.outcomeLoop.daily(new Date());
+      expect(await doneTasks()).toHaveLength(1);
+    });
+
+    it("a north star short of its done value opens no task", async () => {
+      await northStar(500);
+      await readings([100, 110, 120]);
+      await ctx.services.outcomeLoop.daily(new Date());
+      expect(await doneTasks()).toEqual([]);
+    });
   });
 });

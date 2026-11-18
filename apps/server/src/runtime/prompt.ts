@@ -1,4 +1,5 @@
-import { CHARTER_DOCUMENT, CHARTER_MAX_CHARS, HOW_YOU_WORK, MISSION_MAX_CHARS, ORGANIZATION_MISSION_DOCUMENT, PLAN_HEADINGS, PLAN_MAX_CHARS, emptyPlanSections, WRITING_STYLE_INSTRUCTION, findKind, GOAL_WARNING_WORDS, type AgentAbilities, type GoalPace, type GoalWarning, type HypothesisStatus, type PaceRate, type InteractionKind, type MeasureUnit, type ReachedConnection, type RuleEffect, type RuleTool, type TaskStatus, type WakeReason } from "@hindsight-os/shared";
+import { CHARTER_DOCUMENT, CHARTER_MAX_CHARS, HOW_YOU_WORK, MISSION_MAX_CHARS, ORGANIZATION_MISSION_DOCUMENT, PLAN_HEADINGS, PLAN_MAX_CHARS, emptyPlanSections, WRITING_STYLE_INSTRUCTION, findKind, GOAL_WARNING_WORDS, type AgentAbilities, type GoalPace, type GoalWarning, type HypothesisStatus, type InteractionKind, type MeasureUnit, type ReachedConnection, type RuleEffect, type RuleTool, type TaskStatus, type WakeReason } from "@hindsight-os/shared";
+import { numberWords, paceWords } from "../services/pace";
 
 /** What done on the task does to its work product. The repo works it out from the type's stages and the open tasks. */
 export type TaskDone =
@@ -651,9 +652,7 @@ function learnedSection(learned: NonNullable<PromptInput["learned"]>): string[] 
   return lines;
 }
 
-/** A number as the prompt shows it: at most two decimals. */
-const shown = (value: number): string => String(Number(value.toFixed(2)));
-const rateWords = (rate: PaceRate | null): string => (rate === null ? "not known" : rate.kind === "compound" ? `${shown(rate.rate * 100)}% growth a day` : `${shown(rate.rate)} a day`);
+const shown = numberWords;
 const goalLine = (goal: OutcomeGoal): string => `Goal ${goal.id}: ${goal.measureKey} from ${shown(goal.startValue)} to ${shown(goal.target)} by ${goal.endOn}.`;
 
 /** PRD 4.7: "## The north star and the goals". The lead gets every value. Another agent gets one line. */
@@ -680,7 +679,7 @@ function outcomeSection(o: OutcomeOfRun): string[] {
   for (const goal of o.goals) {
     lines.push(`- ${goalLine(goal)}`);
     const p = goal.pace;
-    if (p) lines.push(`  Current: ${p.current === null ? "no settled reading yet" : shown(p.current)}. Expected now: ${shown(p.expectedNow)}. Needed rate: ${rateWords(p.neededRate)}. Actual rate: ${rateWords(p.actualRate)}. Projected: ${p.projected === null ? "not known" : shown(p.projected)}. Status: ${p.status}.`);
+    if (p) lines.push(`  ${paceWords(p)}`);
     lines.push(`  Approach: ${JSON.stringify(goal.approach)}`);
     if (goal.hypothesis) lines.push(`  Hypothesis: ${JSON.stringify(goal.hypothesis)}`);
     for (const warning of goal.warnings) lines.push(`  Warning: ${GOAL_WARNING_WORDS[warning]}`);
