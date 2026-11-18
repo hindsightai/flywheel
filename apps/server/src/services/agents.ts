@@ -1,4 +1,5 @@
-import { newId, type Database, type Executor } from "@hindsight-os/db";
+import { eq } from "drizzle-orm";
+import { agents, newId, type Database, type Executor } from "@hindsight-os/db";
 import { parseHeartbeatPolicy } from "../runtime/policy";
 import {
   AGENT_ROLE_CHARTERS,
@@ -61,6 +62,7 @@ import { findTeam } from "../repos/teams";
 import { createTeamBanks } from "./team-banks";
 import { sentences } from "./sentences";
 import type { WakeService } from "./wakes";
+import { linkOf, NO_REASON_LINK, reasonColumnsOf } from "./reason-links";
 
 export interface AgentServiceDeps {
   db: Database;
@@ -706,6 +708,8 @@ export function createAgentService(deps: AgentServiceDeps) {
       if (input.roleKey && !seam) throw new ValidationError("This server cannot hire by role key.", { field: "roleKey" });
       const fromPlan = input.roleKey && seam ? await seam.prepare(companyId, requester.id, input.roleKey) : null;
       return db.transaction(async (tx) => {
+        // PRD 4.11: the hire can name the hypothesis, goal or test of its reason.
+        const reason = await reasonColumnsOf(tx, companyId, linkOf(input));
         const rule = deps.hireHolds?.current ? await deps.hireHolds.current.ruleFor(tx, companyId, { agentId: requester.id, taskId: input.taskId }) : null;
         // Part 6: the hire joins the hiring agent's team, so the lead can give the new agent a routine of the team's function.
         const hirer = await repo.findAgent(tx, companyId, requester.id);
@@ -736,6 +740,7 @@ export function createAgentService(deps: AgentServiceDeps) {
           { waits: rule !== null },
         );
         if (fromPlan && seam) await seam.applyWithin(tx, companyId, hired.id, fromPlan);
+        if (reason !== NO_REASON_LINK) await tx.update(agents).set(reason).where(eq(agents.id, hired.id));
         const { apiKey: _apiKey, ...agent } = hired;
         if (!rule || !deps.hireHolds?.current) {
           log.info("agent hired by an agent", { companyId, agentId: agent.id, requesterId: requester.id });

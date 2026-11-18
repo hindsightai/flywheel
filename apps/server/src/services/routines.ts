@@ -27,6 +27,7 @@ import type { MemoryService } from "./memory";
 import { ScheduleError, describeSchedule, nextDueAt, nextFires, validateSchedule } from "./routine-schedule";
 import { hashSecret, mintPublicId, mintSecret, secretMatches } from "./routine-secrets";
 import { ONLY_THE_LEAD, requireLeadWhenAgent, requireOnTeam } from "./team-lead";
+import { linkOf, NO_REASON_LINK, reasonColumnsOf, type ReasonColumns } from "./reason-links";
 
 export interface RoutineServiceDeps {
   db: Database;
@@ -253,7 +254,7 @@ export function createRoutineService(deps: RoutineServiceDeps) {
   }
 
   /** A revision per change, including the first, so a routine is never a definition with no history. */
-  async function writeRevision(tx: Executor, companyId: string, row: RoutineRow, summary: string | null, actor: RequestActor | null): Promise<number> {
+  async function writeRevision(tx: Executor, companyId: string, row: RoutineRow, summary: string | null, actor: RequestActor | null, reason: ReasonColumns = NO_REASON_LINK): Promise<number> {
     const [last] = await tx
       .select({ revisionNumber: routineRevisions.revisionNumber })
       .from(routineRevisions)
@@ -270,6 +271,7 @@ export function createRoutineService(deps: RoutineServiceDeps) {
       summary,
       authorKind: actor?.kind ?? null,
       authorId: actor?.id ?? null,
+      ...reason,
     });
     return revisionNumber;
   }
@@ -564,6 +566,7 @@ export function createRoutineService(deps: RoutineServiceDeps) {
       if (actor?.kind === "agent" && input.agentId && before.businessFunctionId) await requireOnTeam(db, companyId, before.businessFunctionId, input.agentId);
       // The schedule is checked before anything is written, so a refused clock leaves the routine as it was.
       const clock = input.schedule ? await scheduleTriggerOf(companyId, routineId) : null;
+      const reason = await reasonColumnsOf(db, companyId, linkOf(input));
       const changes: Record<string, unknown> = { updatedAt: now() };
       if (input.name !== undefined) changes.name = input.name.trim();
       if (input.description !== undefined) changes.description = input.description;
@@ -583,7 +586,7 @@ export function createRoutineService(deps: RoutineServiceDeps) {
       const { after, revisionNumber } = await db.transaction(async (tx) => {
         const [updated] = await tx.update(routines).set(changes).where(eq(routines.id, routineId)).returning();
         if (!updated) throw new NotFoundError("Routine not found", { routineId });
-        return { after: updated, revisionNumber: await writeRevision(tx, companyId, updated, input.summary ?? null, actor) };
+        return { after: updated, revisionNumber: await writeRevision(tx, companyId, updated, input.summary ?? null, actor, reason) };
       });
       // Part C3: a revision by an agent goes to memory with its reason. `retainRoutineChange` never throws.
       if (actor?.kind === "agent" && deps.memory) void deps.memory.retainRoutineChange(companyId, routineId, revisionNumber);

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { Id, Slug } from "../domain/slug";
+import { ReasonLinkFields } from "./reason-link";
 import { TaskInteraction } from "./interactions";
 import { Skill, SkillDetail, SkillFile } from "./skills";
 
@@ -26,6 +27,8 @@ export const AgentSkillWrite = z
     files: z.array(SkillFile).min(1).max(100),
     agentIds: z.array(Id).max(500).optional(),
     reason: z.string().trim().min(1).max(500),
+    /** PRD 4.11: the hypothesis, goal or test the change names as its reason. */
+    ...ReasonLinkFields,
   })
   .meta({ id: "AgentSkillWrite" });
 export type AgentSkillWrite = z.infer<typeof AgentSkillWrite>;

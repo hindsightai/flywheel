@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { skillVersions, taskInteractions, tasks, teams } from "@hindsight-os/db";
+import { hypotheses, newId, skillVersions, taskInteractions, tasks, teams } from "@hindsight-os/db";
 import type { RetainItem } from "@hindsight-os/hindsight-client";
 import { asAgent, createBusinessFunction, createCompany, createTeam, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -51,6 +51,31 @@ async function retainedAs(bankId: string, documentId: string): Promise<RetainIte
     await new Promise((r) => setTimeout(r, 10));
   }
 }
+
+describe("the reason link of a skill change (PRD 4.11)", () => {
+  async function aHypothesis(): Promise<string> {
+    const id = newId();
+    await ctx.db.insert(hypotheses).values({ id, companyId, teamId, businessFunctionId: functionId, slug: "number-hooks", title: "Number hooks", statement: "A number in the hook keeps viewers.", measureKey: "views", expected: {}, scope: "piece", status: "testing" });
+    return id;
+  }
+  const newest = async () => (await ctx.db.select().from(skillVersions).where(eq(skillVersions.skillId, skillId))).sort((a, b) => b.versionNumber - a.versionNumber)[0]!;
+
+  it("write_skill stores the hypothesis it names as its reason, also through a held request", async () => {
+    const hypothesisId = await aHypothesis();
+    const res = await write(writer, { slug: "writing-a-hook", files: [{ path: "SKILL.md", body: skillMd("writing-a-hook", "Open with the number.") }], reason: "The five best videos opened with a number.", hypothesisId });
+    expect(res.status, await res.clone().text()).toBe(201);
+    expect(await newest()).toMatchObject({ reasonHypothesisId: hypothesisId, reasonGoalId: null, reasonExperimentId: null });
+    await holdSkillChanges();
+    const held = (await (await write(writer, { slug: "writing-a-hook", files: [{ path: "SKILL.md", body: skillMd("writing-a-hook", "Open with the big number.") }], reason: "Bigger numbers did better.", hypothesisId })).json()) as { request: { id: string } };
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${held.request.id}/accept`, {})).status).toBe(200);
+    expect(await newest()).toMatchObject({ versionNumber: 3, reasonHypothesisId: hypothesisId });
+  });
+
+  it("refuses a reason link to a hypothesis that is not of the organization with 400", async () => {
+    const res = await write(writer, { slug: "writing-a-hook", files: [{ path: "SKILL.md", body: skillMd("writing-a-hook", "Open with the number.") }], reason: "Numbers.", hypothesisId: newId() });
+    expect(res.status).toBe(400);
+  });
+});
 
 describe("the skill tools", () => {
   it("list_skills lists the skills of the agent's team, with the version and who has each one", async () => {

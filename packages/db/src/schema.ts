@@ -347,6 +347,10 @@ export const agents = hos.table(
     charter: text("charter").notNull().default(""),
     status: agentStatus("status").notNull().default("active"),
     reportsToAgentId: uuid("reports_to_agent_id").references((): AnyPgColumn => agents.id, { onDelete: "set null" }),
+    /** PRD 4.11: the hypothesis, goal or test an agent named as the reason of the hire. Null for a change that names none. */
+    reasonHypothesisId: uuid("reason_hypothesis_id").references((): AnyPgColumn => hypotheses.id, { onDelete: "set null" }),
+    reasonGoalId: uuid("reason_goal_id").references((): AnyPgColumn => goals.id, { onDelete: "set null" }),
+    reasonExperimentId: uuid("reason_experiment_id").references((): AnyPgColumn => experiments.id, { onDelete: "set null" }),
     /** P1: set when the hiring actor was an agent, which is also what makes the hire `pending_approval`. */
     hiredByAgentId: uuid("hired_by_agent_id").references((): AnyPgColumn => agents.id, { onDelete: "set null" }),
     harness: jsonb("harness").$type<AgentHarness>(),
@@ -439,6 +443,10 @@ export const documentRevisions = hos.table(
     runId: uuid("run_id"),
     /** The task the revision was written for. A work product's deliverable names the task of each version. */
     taskId: uuid("task_id").references((): AnyPgColumn => tasks.id, { onDelete: "set null" }),
+    /** PRD 4.11: the hypothesis, goal or test the change names as its reason. Null for a change that names none. */
+    reasonHypothesisId: uuid("reason_hypothesis_id").references((): AnyPgColumn => hypotheses.id, { onDelete: "set null" }),
+    reasonGoalId: uuid("reason_goal_id").references((): AnyPgColumn => goals.id, { onDelete: "set null" }),
+    reasonExperimentId: uuid("reason_experiment_id").references((): AnyPgColumn => experiments.id, { onDelete: "set null" }),
     createdAt: createdAt(),
   },
   (t) => [
@@ -3508,6 +3516,10 @@ export const skillVersions = hos.table(
     summary: text("summary"),
     authorKind: actorKind("author_kind"),
     authorId: uuid("author_id"),
+    /** PRD 4.11: the hypothesis, goal or test the change names as its reason. Null for a change that names none. */
+    reasonHypothesisId: uuid("reason_hypothesis_id").references((): AnyPgColumn => hypotheses.id, { onDelete: "set null" }),
+    reasonGoalId: uuid("reason_goal_id").references((): AnyPgColumn => goals.id, { onDelete: "set null" }),
+    reasonExperimentId: uuid("reason_experiment_id").references((): AnyPgColumn => experiments.id, { onDelete: "set null" }),
     createdAt: createdAt(),
   },
   (t) => [unique("skill_versions_skill_number_unique").on(t.skillId, t.versionNumber), check("skill_versions_number_positive", sql`${t.versionNumber} >= 1`), actorPair("skill_versions_author_pair", t.authorKind, t.authorId)],
@@ -3884,6 +3896,10 @@ export const routineRevisions = hos.table(
     summary: text("summary"),
     authorKind: actorKind("author_kind"),
     authorId: uuid("author_id"),
+    /** PRD 4.11: the hypothesis, goal or test the change names as its reason. Null for a change that names none. */
+    reasonHypothesisId: uuid("reason_hypothesis_id").references((): AnyPgColumn => hypotheses.id, { onDelete: "set null" }),
+    reasonGoalId: uuid("reason_goal_id").references((): AnyPgColumn => goals.id, { onDelete: "set null" }),
+    reasonExperimentId: uuid("reason_experiment_id").references((): AnyPgColumn => experiments.id, { onDelete: "set null" }),
     createdAt: createdAt(),
   },
   (t) => [

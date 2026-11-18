@@ -1,5 +1,5 @@
 import { and, desc, eq, isNotNull, lt, ne, or, sql } from "drizzle-orm";
-import { businessFunctions, newId, taskInteractions, tasks, teams, type Database, type Executor } from "@hindsight-os/db";
+import { businessFunctions, documentRevisions, newId, taskInteractions, tasks, teams, type Database, type Executor } from "@hindsight-os/db";
 import { ANY_WORK_CATEGORY, START_FROM_NOTHING, PLAN_DOCUMENT, findSolution, defaultTeamName, PLAN_HEADINGS, PLAN_MAX_CHARS, emptyPlanSections, missingPlanHeadings, type ApprovePayload, type BusinessFunctionPlan, type PlanAcceptedNow, type PlanApprovalCreate, type PlanWrite, type PlanWritten, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -15,6 +15,7 @@ import type { AgentApiService, BoundAgent } from "./agent-api";
 import type { DocumentService } from "./documents";
 import type { InteractionService } from "./interactions";
 import { PLAN_TASK_TITLE } from "./setup";
+import { linkOf, NO_REASON_LINK, reasonColumnsOf } from "./reason-links";
 import { freeSlug, slugFor, teamSlugFor } from "./solutions";
 
 /** "New team", or "New team 2" and on: the name of a "Build your own" team before its plan names it. */
@@ -290,8 +291,11 @@ export function createPlanService(deps: PlanServiceDeps) {
       if (fromCatalog) input = { ...input, tests: undefined };
       // After the plan is accepted, change_testing changes the setting, under the rules.
       if (fn.planAcceptedAt && input.tests !== undefined && input.tests !== fn.hasArms) throw new ConflictError(TESTING_IS_SET, { code: "testing_set", businessFunctionId: fn.id });
+      // PRD 4.11: a link to a hypothesis, goal or test of another organization is refused before the write.
+      const reason = await reasonColumnsOf(db, p.companyId, linkOf(input));
       // The document write commits on its own. If the refresh below fails, the next write or the next ask repairs the card.
       const written = await deps.agentApi.upsertDocument(p, { ownerKind: "pipeline", ownerId: fn.pipelineId, key: PLAN_DOCUMENT.key, title: PLAN_DOCUMENT.title, body: input.body, summary: input.reason.trim() });
+      if (reason !== NO_REASON_LINK && written.currentRevision) await db.update(documentRevisions).set(reason).where(eq(documentRevisions.id, written.currentRevision.id));
       // UX fixes, Task 5: the lead's name for the function waits until the plan is accepted.
       // Teams that test, Task E3: the lead's answer waits here. The person's yes on the plan turns testing on.
       const saveTests = !fn.planAcceptedAt && input.tests !== undefined;

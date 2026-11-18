@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { agents, rules, taskInteractions, tasks } from "@hindsight-os/db";
+import { agents, goals, hypotheses, newId, rules, taskInteractions, tasks } from "@hindsight-os/db";
 import { findSolution } from "@hindsight-os/shared";
 import { asAgent, createBusinessFunction, createCompany, createProject, createTeam, hireAgent, UNKNOWN_ID, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -23,6 +23,24 @@ async function theHireRequest(companyId: string) {
   const [task] = await ctx.db.select().from(tasks).where(eq(tasks.id, rows[0]!.taskId));
   return { request: rows[0]!, task: task! };
 }
+
+describe("the reason link of a hire (PRD 4.11)", () => {
+  it("stores the goal the hire names as its reason, and refuses a goal of no organization with 400", async () => {
+    const c = (await createCompany(ctx)) as { id: string };
+    const ceo = (await hireAgent(ctx, c.id, { role: "ceo" })) as { id: string; apiKey: { token: string } };
+    const teamId = (await createTeam(ctx, c.id, { name: "Site", slug: "site-team", agentIds: [ceo.id] })).id;
+    const functionId = (await createBusinessFunction(ctx, c.id, { teamId, name: "Site", slug: "site" })).id;
+    const hypothesisId = newId();
+    await ctx.db.insert(hypotheses).values({ id: hypothesisId, companyId: c.id, teamId, businessFunctionId: functionId, slug: "long-pages", title: "Long pages", statement: "Long pages keep readers.", measureKey: "readers", expected: {}, scope: "piece", status: "testing" });
+    const goalId = newId();
+    await ctx.db.insert(goals).values({ id: goalId, companyId: c.id, businessFunctionId: functionId, hypothesisId, measureKey: "readers", startValue: 1, target: 2, startOn: "2026-11-01", endOn: "2026-12-01", approach: "More pages.", status: "active" });
+    const res = await ctx.request("POST", "/api/v1/agents/me/hires", { role: "engineer", name: "Writer", rationale: "The goal needs two pages a day.", goalId }, asAgent(ceo.apiKey.token));
+    expect(res.status, await res.clone().text()).toBe(201);
+    const hiredId = ((await res.json()) as { agent: { id: string } }).agent.id;
+    expect((await ctx.db.select().from(agents).where(eq(agents.id, hiredId)))[0]).toMatchObject({ reasonGoalId: goalId, reasonHypothesisId: null });
+    expect((await ctx.request("POST", "/api/v1/agents/me/hires", { role: "engineer", name: "Other", goalId: UNKNOWN_ID }, asAgent(ceo.apiKey.token))).status).toBe(400);
+  });
+});
 
 describe("an agent hiring an agent", () => {
   it("with no rule that holds hires, the hire is active at once, no request opens, and the new key never leaks", async () => {

@@ -1,9 +1,10 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { BusinessFunction, BusinessFunctionCreate, BusinessFunctionList, BusinessFunctionPatch, CalendarDay, CommitmentSet, CommitmentSlotDay, DeliverableTypeCreate, FunctionProgress, ProgressQuery, RemovalPreview } from "@hindsight-os/shared";
+import { BusinessFunction, BusinessFunctionCreate, BusinessFunctionList, BusinessFunctionPatch, CalendarDay, CommitmentSet, CommitmentSlotDay, DecisionList, DeliverableTypeCreate, FunctionProgress, ProgressQuery, RemovalPreview } from "@hindsight-os/shared";
 import { requireAgentPrincipal, type CurrentActorResolver, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import { ForbiddenError } from "../errors";
 import type { BusinessFunctionService } from "../services/business-functions";
+import type { DecisionService } from "../services/decisions";
 import type { FunctionRemovalService } from "../services/function-removal";
 import type { ProgressService } from "../services/progress";
 import { CompanyIdParam, CompanyScopedIdParam } from "./params";
@@ -12,6 +13,7 @@ import { errorResponse } from "./responses";
 export interface BusinessFunctionRouteDeps {
   businessFunctions: BusinessFunctionService;
   progress: ProgressService;
+  decisions: Pick<DecisionService, "list">;
   functionRemoval: FunctionRemovalService;
   currentActor: CurrentActorResolver;
   principal: PrincipalResolver;
@@ -97,6 +99,15 @@ const r = {
     request: { params: CompanyScopedIdParam, query: ProgressQuery },
     responses: { 200: json("The function's progress", FunctionProgress), 400: errorResponse("Malformed id or window"), 404: notFound },
   }),
+  /** PRD 4.11: "Decisions from results", with the change of the north star's measure after each decision. */
+  decisions: createRoute({
+    method: "get",
+    path: "/api/v1/companies/{companyId}/business-functions/{id}/decisions",
+    tags,
+    summary: "The decisions of the function from its results, newest first, each with the north star's median before and after it, and the counts of decisions and gains",
+    request: { params: CompanyScopedIdParam },
+    responses: { 200: json("The decisions of the function", DecisionList), 400: errorResponse("Malformed id"), 404: notFound },
+  }),
   removal: createRoute({
     method: "get",
     path: "/api/v1/companies/{companyId}/business-functions/{id}/removal",
@@ -175,6 +186,10 @@ export function businessFunctionRoutes(deps: BusinessFunctionRouteDeps) {
     if (actor.kind !== "user") throw new ForbiddenError("Only a person can delete a function");
     await deps.functionRemoval.removeFunction(companyId, id, actor);
     return c.body(null, 204);
+  });
+  app.openapi(r.decisions, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await deps.decisions.list(companyId, id), 200);
   });
   app.openapi(r.progress, async (c) => {
     const { companyId, id } = c.req.valid("param");

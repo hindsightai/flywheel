@@ -345,6 +345,21 @@ describe("tool catalog", () => {
     expect(z.object(hold.input).safeParse({ goalId: "g1", reason: "" }).success).toBe(false);
   });
 
+  it("write_skill, update_routine, write_plan and hire_agent pass the reason link of PRD 4.11", async () => {
+    const calls: Array<{ method: string; path: string; body?: unknown }> = [];
+    const tool = (name: string) => CATALOG.find((t) => t.name === name)!;
+    const api = (async (method: string, path: string, body?: unknown) => {
+      calls.push({ method, path, body });
+      return {};
+    }) as Parameters<ReturnType<typeof tool>["call"]>[1];
+    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<ReturnType<typeof tool>["call"]>[2];
+    for (const name of ["write_skill", "update_routine", "write_plan", "hire_agent"]) expect(tool(name).description).toContain("hypothesisId, goalId or experimentId");
+    await tool("update_routine").call({ routineId: "r9", instructions: "Read the test.", reason: "The test needs it.", experimentId: "e1" }, api, env);
+    await tool("write_plan").call({ businessFunctionId: "f1", body: "# Plan", reason: "It held.", hypothesisId: "h1" }, api, env);
+    expect(calls[0]!.body).toMatchObject({ experimentId: "e1", summary: "The test needs it." });
+    expect(calls[1]!.body).toMatchObject({ hypothesisId: "h1" });
+  });
+
   it("start_team_test and decide_team_test reach the agent routes, take any agent of the team, and decide needs otherCausesChecked (PRD 4.10)", async () => {
     const [start, decide] = [CATALOG.find((t) => t.name === "start_team_test")!, CATALOG.find((t) => t.name === "decide_team_test")!];
     const calls: Array<{ method: string; path: string; body?: unknown }> = [];

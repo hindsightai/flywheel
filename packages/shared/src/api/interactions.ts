@@ -6,6 +6,7 @@ import { Id, Slug } from "../domain/slug";
 import { Actor } from "./actors";
 import { ApprovalSubject } from "./approval-subject";
 import { PacingChange } from "./pacing";
+import { ReasonLinkFields } from "./reason-link";
 import { SkillFile } from "./skills";
 
 /**
@@ -146,7 +147,7 @@ export const RequestEffect = z
      * Part C2: a rule with the act `change_skill` held this write. The yes writes the files as a new version of the
      * team's skill, or as a new skill. `agentIds` is the set of agents that get it. Null keeps the set the skill has.
      */
-    z.object({ kind: z.literal("write_skill"), teamId: Id, slug: z.string().min(1).max(200), files: z.array(SkillFile).min(1).max(100), agentIds: z.array(Id).max(500).nullable(), reason: z.string().min(1).max(500), agentId: Id }),
+    z.object({ kind: z.literal("write_skill"), teamId: Id, slug: z.string().min(1).max(200), files: z.array(SkillFile).min(1).max(100), agentIds: z.array(Id).max(500).nullable(), reason: z.string().min(1).max(500), agentId: Id, ...ReasonLinkFields }),
     /**
      * Part C3: a rule with the act `merge_pull_request` held this merge. The yes merges the work product's pull request on
      * GitHub. `pullNumber` and `headSha` are the pull request and the commit at the hold, so the yes merges only that commit.

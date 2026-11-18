@@ -1,7 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
-import { businessFunctions, newId, routineRuns, routineTriggers, routines as routinesTable, tasks as tasksTable } from "@hindsight-os/db";
-import type { Routine, RoutineCreate, RoutineRun, RoutineTrigger } from "@hindsight-os/shared";
+import { businessFunctions, experiments, measures, newId, routineRevisions, routineRuns, routineTriggers, routines as routinesTable, tasks as tasksTable } from "@hindsight-os/db";
+import { MeasureDefine, type Routine, type RoutineCreate, type RoutineRun, type RoutineTrigger } from "@hindsight-os/shared";
 import { ValidationError } from "../errors";
 import { nextDueAt } from "../services/routine-schedule";
 import { asAgent, createBusinessFunction, createCompany, createProject, createTeam, hireAgent, startRun } from "../test/fixtures";
@@ -24,6 +24,23 @@ const json = async <T>(method: string, path: string, body?: unknown) => (await (
 type Created = Routine & { secret: string | null };
 const make = (body: Record<string, unknown> = {}) =>
   json<Created>("POST", "/routines", { name: "Morning standup", taskTitle: "Standup for {date}", instructions: "Read the board and post a summary.", ...body });
+
+describe("the reason link of a routine change (PRD 4.11)", () => {
+  it("stores the test the change names on the revision, and refuses a test of no organization with 400", async () => {
+    const teamId = (await createTeam(ctx, companyId, { name: "Site", slug: "site-team" })).id;
+    const functionId = (await createBusinessFunction(ctx, companyId, { teamId, name: "Site", slug: "site" })).id;
+    await ctx.services.facts.define(companyId, functionId, MeasureDefine.parse({ key: "readers", name: "Readers", source: "agent", from: "An agent of the team" }));
+    const [measure] = await ctx.db.select().from(measures).where(eq(measures.businessFunctionId, functionId));
+    const experimentId = newId();
+    await ctx.db.insert(experiments).values({ id: experimentId, companyId, businessFunctionId: functionId, question: "Long or short?", choiceField: "length", values: ["long", "short"], measureId: measure!.id, expected: "More readers.", startedAt: "2026-11-01", reviewOn: "2026-11-20" });
+    const routine = await make();
+    const res = await ctx.request("PATCH", `${base()}/routines/${routine.id}`, { instructions: "Read the board, then the test.", summary: "The test needs a daily read.", experimentId });
+    expect(res.status, await res.clone().text()).toBe(200);
+    const revisions = (await ctx.db.select().from(routineRevisions).where(eq(routineRevisions.routineId, routine.id))).sort((a, b) => b.revisionNumber - a.revisionNumber);
+    expect(revisions[0]).toMatchObject({ reasonExperimentId: experimentId, reasonHypothesisId: null });
+    expect((await ctx.request("PATCH", `${base()}/routines/${routine.id}`, { instructions: "Again.", summary: "Why.", experimentId: newId() })).status).toBe(400);
+  });
+});
 
 describe("a routine", () => {
   it("is written once, with what it will ask for and who it will ask", async () => {

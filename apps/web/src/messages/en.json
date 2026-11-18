@@ -4307,6 +4307,28 @@
         "no-data": "Too few readings"
       }
     },
+    "decisions": {
+      "title": "Decisions from results",
+      "none": "No decision from results yet.",
+      "counts": "{gains} of {decisions} decisions were followed by a gain in the north star.",
+      "beforeAfter": "{measure}: {before} in the {days} days before, {after} in the {days} days after",
+      "noValue": "no reading",
+      "noNorthStar": "No north star to compare with.",
+      "notSettled": "Not settled",
+      "noDirection": "No effect: the north star gives no direction",
+      "effect": {
+        "helped": "Gain",
+        "hurt": "Loss",
+        "no-change": "No change"
+      },
+      "kind": {
+        "goal": "Goal",
+        "test": "Test",
+        "team-test": "Team test",
+        "hypothesis": "Hypothesis",
+        "change": "Change"
+      }
+    },
     "hypotheses": {
       "title": "Hypotheses",
       "none": "No hypothesis yet.",

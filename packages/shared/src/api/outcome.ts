@@ -479,3 +479,17 @@ export const DecisionRow = z
   })
   .meta({ id: "DecisionRow" });
 export type DecisionRow = z.infer<typeof DecisionRow>;
+
+/** "Decisions from results" of one function, with the two counts that say whether the loop works (PRD 4.11). */
+export const DecisionList = z
+  .object({
+    items: z.array(DecisionRow),
+    /** The count of decisions. */
+    decisions: z.number().int().nonnegative(),
+    /** The count of settled decisions that the north star's measure followed with a gain. */
+    gains: z.number().int().nonnegative(),
+    /** The days before and after each decision that the server compares. */
+    windowDays: Days,
+  })
+  .meta({ id: "DecisionList" });
+export type DecisionList = z.infer<typeof DecisionList>;

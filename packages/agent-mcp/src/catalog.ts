@@ -22,6 +22,9 @@ export interface ToolDescriptor<Shape extends z.ZodRawShape = z.ZodRawShape> {
 const Id = z.string().min(1);
 /** A calendar day, as the progress route takes it. */
 const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+/** PRD 4.11: the hypothesis, goal or test a change names as its reason. "Decisions from results" lists the change. */
+const ReasonLinkInput = { hypothesisId: Id.optional(), goalId: Id.optional(), experimentId: Id.optional() };
+const LINK_WORDS = " When a hypothesis, a goal or a test is the reason, give its id as hypothesisId, goalId or experimentId. The person then sees the change under Decisions from results, with the north star before and after it.";
 
 /** The roles the product knows; a role is the only thing the model has to decide, exactly as for a hire made by hand. */
 const AgentRole = z.enum(AGENT_ROLES);
@@ -181,7 +184,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
   define({ name: "set_dependencies", title: "Set dependencies", description: "Replace the set of tasks that must finish before this one.", input: { taskId: Id.optional(), blockedByTaskIds: z.array(Id).max(200) }, claims: ["dependencies:write"], sideEffect: "write", call: (a, api, env) => api("PUT", `/api/v1/agents/me/tasks/${taskId(env, a.taskId)}/dependencies`, { blockedByTaskIds: a.blockedByTaskIds }) }),
   define({ name: "schedule_wake", title: "Schedule a wake", description: "Come back to this task after a delay (seconds) instead of now.", input: { taskId: Id.optional(), delaySec: z.number().int().min(1).max(7 * 24 * 3600), note: z.string().max(500).optional() }, claims: [], sideEffect: "write", call: (a, api, env) => api("POST", `/api/v1/agents/me/tasks/${taskId(env, a.taskId)}/schedule-wake`, { delaySec: a.delaySec, note: a.note ?? null }) }),
   define({ name: "reassign_task", title: "Reassign task", description: "Hand a task to another agent with a reason; the new assignee is woken. Not for the task you are running on (delegate with create_task).", input: { taskId: Id, assigneeAgentId: Id, reason: z.string().min(1).max(20000) }, claims: ["delegation:tasks:assign"], sideEffect: "write", call: (a, api) => api("POST", `/api/v1/agents/me/tasks/${a.taskId}/reassign`, { assigneeAgentId: a.assigneeAgentId, reason: a.reason }) }),
-  define({ name: "hire_agent", title: "Hire agent", description: "Hire a teammate the accepted plan names. While a rule holds the plan of your function, nobody is hired before the plan is accepted: the refusal says so. Write the charter for this job: what the agent owns, the rule that decides whether its work is good, and the sources it trusts. Keep it under 2,000 characters. Leave charter out only when the role's general charter fits the job. Give roleKey when the plan's team section suggests the role. The hire then takes that role's skills, stages and routines, and the plan's suggested charter is the fallback. Give the rationale: one sentence from the plan on why this agent exists. The hire starts at once, unless a rule from the person holds hires. Then it waits on the person in Waiting on you, and you are woken when they decide. The answer's message then names the task where the person decides: explain the hire there at once, for a person who is not technical. Say which in your comment. Give hiredForProjectId when the pair of hands is for one project only: that hire is a temp, and it is retired when the project is completed or cancelled, with its open tasks handed back to the project lead first.", input: { role: AgentRole, name: z.string().min(1).max(120).optional(), rationale: z.string().max(2000).default(""), charter: z.string().min(1).max(2000).optional(), roleKey: z.string().regex(/^[a-z0-9][a-z0-9-]*$/).max(64).optional(), taskId: Id.optional(), hiredForProjectId: Id.optional() }, claims: ["delegation:agents:create"], sideEffect: "write", call: (a, api, env) => api("POST", "/api/v1/agents/me/hires", { ...a, taskId: a.taskId ?? env.taskId ?? null }) }),
+  define({ name: "hire_agent", title: "Hire agent", description: "Hire a teammate the accepted plan names. While a rule holds the plan of your function, nobody is hired before the plan is accepted: the refusal says so. Write the charter for this job: what the agent owns, the rule that decides whether its work is good, and the sources it trusts. Keep it under 2,000 characters. Leave charter out only when the role's general charter fits the job. Give roleKey when the plan's team section suggests the role. The hire then takes that role's skills, stages and routines, and the plan's suggested charter is the fallback. Give the rationale: one sentence from the plan on why this agent exists. The hire starts at once, unless a rule from the person holds hires. Then it waits on the person in Waiting on you, and you are woken when they decide. The answer's message then names the task where the person decides: explain the hire there at once, for a person who is not technical. Say which in your comment. Give hiredForProjectId when the pair of hands is for one project only: that hire is a temp, and it is retired when the project is completed or cancelled, with its open tasks handed back to the project lead first." + LINK_WORDS, input: { role: AgentRole, name: z.string().min(1).max(120).optional(), rationale: z.string().max(2000).default(""), charter: z.string().min(1).max(2000).optional(), roleKey: z.string().regex(/^[a-z0-9][a-z0-9-]*$/).max(64).optional(), taskId: Id.optional(), hiredForProjectId: Id.optional(), ...ReasonLinkInput }, claims: ["delegation:agents:create"], sideEffect: "write", call: (a, api, env) => api("POST", "/api/v1/agents/me/hires", { ...a, taskId: a.taskId ?? env.taskId ?? null }) }),
   // Part C5: the lead retires an agent of its function. The rules decide whether a person approves first.
   define({
     name: "retire_agent",
@@ -312,8 +315,8 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "write_plan",
     title: "Write the plan",
     description:
-      `Write the whole plan of your business function. Only the team lead may do this. Give businessFunctionId. Give body: the whole plan under its seven headings, in order: ${PLAN_HEADINGS.map((heading) => JSON.stringify(heading)).join(", ")}. Give reason: what the person said, or what the numbers showed. Give name: the name of the function, in plain business words from its work. The function and its team take it when the plan is accepted. Give tests only when the function starts from nothing: true when the team tests what it tries, false when it does not. It is accepted with the plan. A catalog entry sets testing itself, so leave tests out for a catalog function. Each write is a revision with its reason. The rules decide whether a person accepts the plan. With no rule, a complete plan is accepted when you write it, and the answer says so: then open the work. A revision after the plan is accepted needs no approval.`,
-    input: { businessFunctionId: Id, body: z.string().min(1).max(20000), reason: z.string().min(1).max(500), name: z.string().trim().min(1).max(120).optional(), tests: z.boolean().optional() },
+      `Write the whole plan of your business function. Only the team lead may do this. Give businessFunctionId. Give body: the whole plan under its seven headings, in order: ${PLAN_HEADINGS.map((heading) => JSON.stringify(heading)).join(", ")}. Give reason: what the person said, or what the numbers showed. Give name: the name of the function, in plain business words from its work. The function and its team take it when the plan is accepted. Give tests only when the function starts from nothing: true when the team tests what it tries, false when it does not. It is accepted with the plan. A catalog entry sets testing itself, so leave tests out for a catalog function. Each write is a revision with its reason. The rules decide whether a person accepts the plan. With no rule, a complete plan is accepted when you write it, and the answer says so: then open the work. A revision after the plan is accepted needs no approval.` + LINK_WORDS,
+    input: { businessFunctionId: Id, body: z.string().min(1).max(20000), reason: z.string().min(1).max(500), name: z.string().trim().min(1).max(120).optional(), tests: z.boolean().optional(), ...ReasonLinkInput },
     claims: [],
     sideEffect: "write",
     call: (a, api) => api("POST", "/api/v1/agents/me/plan", a),
@@ -793,7 +796,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "update_routine",
     title: "Change a routine",
     description:
-      "Change a routine of your team's function. Only the team lead may do this. Give routineId. Give only what changes: name, instructions, schedule (five cron fields and a timezone), assignTo (an agent of your team), or enabled. Set enabled to false to stop it, and true to start it again. Give the reason: what the numbers or the person showed. Every change is kept, so the person can put back the version before it.",
+      "Change a routine of your team's function. Only the team lead may do this. Give routineId. Give only what changes: name, instructions, schedule (five cron fields and a timezone), assignTo (an agent of your team), or enabled. Set enabled to false to stop it, and true to start it again. Give the reason: what the numbers or the person showed. Every change is kept, so the person can put back the version before it." + LINK_WORDS,
     input: {
       routineId: Id,
       name: z.string().min(1).max(120).optional(),
@@ -802,6 +805,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
       assignTo: Id.optional(),
       enabled: z.boolean().optional(),
       reason: z.string().min(1).max(500),
+      ...ReasonLinkInput,
     },
     claims: [],
     sideEffect: "write",
@@ -812,6 +816,9 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
         ...(a.schedule ? { schedule: { kind: "cron", expression: a.schedule.cron, timeZone: a.schedule.timezone } } : {}),
         ...(a.assignTo !== undefined ? { agentId: a.assignTo } : {}),
         ...(a.enabled !== undefined ? { enabled: a.enabled } : {}),
+        ...(a.hypothesisId ? { hypothesisId: a.hypothesisId } : {}),
+        ...(a.goalId ? { goalId: a.goalId } : {}),
+        ...(a.experimentId ? { experimentId: a.experimentId } : {}),
         summary: a.reason,
       }),
   }),
@@ -964,12 +971,13 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "write_skill",
     title: "Write a skill",
     description:
-      "Write a new skill of your team, or a new version of one. Give slug: the name in the frontmatter of SKILL.md. Give files: every file of the skill. A version replaces all the files. SKILL.md starts with frontmatter that gives name and description. Each path is relative to the skill. Give agentIds: the agents of your team that get the skill. Leave agentIds out to keep the agents that have it. A new skill with no agentIds goes to you. Give reason: the findings behind the change, with the pieces of work and the figures that show them. Each agent that has the skill reads the new version in its next run. A rule can hold the change for the person. Then the answer says so, and you are woken when the person decides.",
+      "Write a new skill of your team, or a new version of one. Give slug: the name in the frontmatter of SKILL.md. Give files: every file of the skill. A version replaces all the files. SKILL.md starts with frontmatter that gives name and description. Each path is relative to the skill. Give agentIds: the agents of your team that get the skill. Leave agentIds out to keep the agents that have it. A new skill with no agentIds goes to you. Give reason: the findings behind the change, with the pieces of work and the figures that show them. Each agent that has the skill reads the new version in its next run. A rule can hold the change for the person. Then the answer says so, and you are woken when the person decides." + LINK_WORDS,
     input: {
       slug: z.string().min(1).max(100),
       files: z.array(z.object({ path: z.string().min(1).max(200), body: z.string().max(200_000) })).min(1).max(100),
       agentIds: z.array(Id).max(500).optional(),
       reason: z.string().min(1).max(500),
+      ...ReasonLinkInput,
     },
     claims: [],
     sideEffect: "write",

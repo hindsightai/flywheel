@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { BusinessFunctionPlan, CommitmentSlotDay, FunctionProgress } from "@hindsight-os/shared";
+import { BusinessFunctionPlan, CommitmentSlotDay, DecisionList, FunctionProgress } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { queryKeys } from "./keys";
 
@@ -33,6 +33,13 @@ export const progressQuery = (companyId: string, functionId: string | null) => (
 export function useProgress(companyId: string, functionId: string | null) {
   return useQuery(progressQuery(companyId, functionId));
 }
+
+/** PRD 4.11: the decisions of one function from its results, each with the north star before and after it. */
+export const decisionsQuery = (companyId: string, functionId: string) => ({
+  queryKey: queryKeys.decisions(companyId, functionId),
+  queryFn: ({ signal }: { signal: AbortSignal }) => apiFetch(`/companies/${companyId}/business-functions/${functionId}/decisions`, { schema: DecisionList, signal }),
+  enabled: companyId !== "" && functionId !== "",
+});
 
 /**
  * Task 9.5: the plan of one function, whether the person accepted it, and the newest request to accept it.

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { Id } from "../domain/slug";
+import { ReasonLinkFields } from "./reason-link";
 import { DocumentDetail } from "./documents";
 import { TaskInteraction } from "./interactions";
 import { PLAN_MAX_CHARS } from "./solutions";
@@ -25,6 +26,8 @@ export const PlanWrite = z
     name: z.string().trim().min(1).max(120).optional(),
     /** Does the team test what it tries? The answer is accepted with the plan. It cannot change after that. */
     tests: z.boolean().optional(),
+    /** PRD 4.11: the hypothesis, goal or test the change names as its reason. */
+    ...ReasonLinkFields,
   })
   .meta({ id: "PlanWrite" });
 export type PlanWrite = z.infer<typeof PlanWrite>;

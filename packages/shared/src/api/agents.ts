@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { AgentRole } from "../domain/roles";
 import { Id, Slug } from "../domain/slug";
+import { ReasonLinkFields } from "./reason-link";
 import { TaskInteraction } from "./interactions";
 import { AgentApiKeyIssued, AgentHarnessPatch, AgentRuntimeState, HeartbeatPolicy, HeartbeatPolicyPatch } from "./runtime";
 
@@ -194,6 +195,8 @@ export const AgentHireByAgent = z
     taskId: Id.nullable().default(null),
     /** P10c R20: an agent that needs a pair of hands for one project hires a temp, which goes when the project closes. */
     hiredForProjectId: Id.nullable().default(null),
+    /** PRD 4.11: the hypothesis, goal or test the hire names as its reason. */
+    ...ReasonLinkFields,
   })
   .meta({ id: "AgentHireByAgent" });
 export type AgentHireByAgent = z.infer<typeof AgentHireByAgent>;

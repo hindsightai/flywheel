@@ -22,6 +22,7 @@ import { artifactHref } from "@/components/tasks/artifact-entry";
 import { SetupProgress } from "@/components/teams/setup-progress";
 import { TeamProgress } from "@/components/teams/team-progress";
 import { TeamOutcome } from "@/components/teams/team-outcome";
+import { DecisionsFromResults } from "@/components/teams/decisions-from-results";
 import { NextAction, waitingRows } from "@/components/teams/next-action";
 import { teamIsWorking } from "@/components/shell/rail-switcher";
 import { whyNothingRuns, WhyNothingRunsBar } from "@/components/teams/why-nothing-runs";
@@ -198,6 +199,9 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
 
         {/* Block 2. It opens on the main measure, the one the organization overview shows. */}
         <TeamProgress functions={team.functions} main={mainMeasure} />
+
+        {/* PRD 4.11: what the team decided from its results, and what the north star did after each decision. */}
+        <DecisionsFromResults functions={team.functions} />
 
         {/* Block 3. Is the team delivering what the plan promised this week? One sentence and a row of cards per function. */}
         <section data-testid="team-work" aria-labelledby="team-work-title" className="flex min-w-0 flex-col gap-3">

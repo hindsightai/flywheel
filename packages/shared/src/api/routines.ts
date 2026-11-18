@@ -2,6 +2,7 @@ import { z } from "zod";
 import { Actor } from "./actors";
 import { TaskStatus } from "./tasks";
 import { Id, Slug } from "../domain/slug";
+import { ReasonLinkFields } from "./reason-link";
 
 /**
  * How a routine starts.
@@ -198,6 +199,8 @@ export const RoutinePatch = z
     schedule: RoutineSchedule.optional(),
     /** The sentence that goes on the revision this patch writes. An agent must give it: it is the reason for the change. */
     summary: z.string().max(500).optional(),
+    /** PRD 4.11: the hypothesis, goal or test the change names as its reason. */
+    ...ReasonLinkFields,
   })
   .meta({ id: "RoutinePatch" });
 export type RoutinePatch = z.infer<typeof RoutinePatch>;

@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { agentApiKeys, agentWakeupRequests, agents, businessFunctions, documents, rules, taskActivity, taskInteractions, tasks, teams } from "@hindsight-os/db";
+import { agentApiKeys, agentWakeupRequests, agents, businessFunctions, documentRevisions, documents, hypotheses, newId, rules, taskActivity, taskInteractions, tasks, teams } from "@hindsight-os/db";
 import { AGENT_ROLE_CHARTERS, PLAN_HEADINGS, START_FROM_NOTHING, WATCH_COMPETITORS, draftPlanOf } from "@hindsight-os/shared";
 import { generateAgentKey } from "../auth/agent-keys";
 import { leadOfPipeline } from "../repos/function-of-task";
@@ -57,6 +57,19 @@ async function aTeamFromNothing(solutionKey: string = START_FROM_NOTHING.key, an
 }
 
 const by = () => ({ kind: "user" as const, id: ctx.operator.id });
+
+describe("the reason link of a plan revision (PRD 4.11)", () => {
+  it("write_plan stores the hypothesis it names on the new revision, and refuses one of no organization with 400", async () => {
+    const { made, writePlan } = await aTeamFromNothing();
+    const hypothesisId = newId();
+    await ctx.db.insert(hypotheses).values({ id: hypothesisId, companyId, teamId: made.teamId, businessFunctionId: made.businessFunctionId, slug: "public-sources", title: "Public sources", statement: "Public sources are enough.", measureKey: "cards", expected: {}, scope: "piece", status: "testing" });
+    const res = await writePlan({ body: aPlan(), reason: "The hypothesis held.", hypothesisId });
+    expect(res.status, await res.clone().text()).toBe(200);
+    const revisionId = ((await res.json()) as { currentRevision: { id: string } }).currentRevision.id;
+    expect((await ctx.db.select().from(documentRevisions).where(eq(documentRevisions.id, revisionId)))[0]).toMatchObject({ reasonHypothesisId: hypothesisId });
+    expect((await writePlan({ body: aPlan(), reason: "Why.", hypothesisId: newId() })).status).toBe(400);
+  });
+});
 
 describe("the plan is a document of the business function", () => {
   it("installs a plan on the function's pipeline, and no function mission", async () => {
