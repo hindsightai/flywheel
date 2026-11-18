@@ -323,13 +323,8 @@ const definition: SolutionInput = {
       "A status change is not a lesson.",
     ].join("\n"),
   },
-  /** PRD 4.1 and 8: the measures setup offers for the north star. Each definition says what counts. */
-  northStar: {
-    measures: [
-      { key: "opportunities-screened", definition: "The opportunities screened against the rules." },
-      { key: "amount-committed", definition: "The money committed to opportunities." },
-    ],
-  },
+  /** PRD 4.1 and 8: the north star is the outcome. No routine reads the outcome the plan names, so setup offers no north star. A count of screened opportunities is an output. */
+  northStar: null,
   startingWork: {
     asks: [
       {

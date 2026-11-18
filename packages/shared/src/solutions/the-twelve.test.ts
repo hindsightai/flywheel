@@ -63,6 +63,17 @@ const KEPT_ROUTINES: Record<string, string[]> = {
   "look-for-investment-opportunities": ["scouting-run", "screening-run", "memo-run", "weekly-review"],
 };
 
+/**
+ * Plan Task N2, PRD 4.1 and 8: the entries that offer no north star. A count of output is not the outcome. Each
+ * draft plan names an outcome that no routine of the entry reads. The lead declares that measure later.
+ */
+const NO_NORTH_STAR: Record<string, string> = {
+  "run-social-media": "No connector reads the engagement on a post.",
+  "distribute-content-on-social": "No connector reads the engagement on a post.",
+  "watch-competitors": "No routine reads whether sellers trust the cards.",
+  "look-for-investment-opportunities": "No routine reads the decisions on good businesses.",
+};
+
 describe("the entries with deliverables and the outcome loop", () => {
   const withDeliverables = () => Object.values(SOLUTIONS).filter((solution) => solution.produces.length > 0);
 
@@ -70,8 +81,17 @@ describe("the entries with deliverables and the outcome loop", () => {
     expect(withDeliverables().map((solution) => solution.key).sort()).toEqual(Object.keys(KEPT_ROUTINES).sort());
   });
 
-  it("each name the measures of the north star", () => {
-    for (const solution of withDeliverables()) expect(solution.northStar?.measures.length ?? 0, solution.key).toBeGreaterThan(0);
+  it("each name the measures of the north star, or have no routine that reads the outcome", () => {
+    for (const solution of withDeliverables()) {
+      if (solution.key in NO_NORTH_STAR) expect(solution.northStar, solution.key).toBeNull();
+      else expect(solution.northStar?.measures.length ?? 0, solution.key).toBeGreaterThan(0);
+    }
+  });
+
+  it("offer no north star only when no routine reads a measure", () => {
+    for (const key of Object.keys(NO_NORTH_STAR)) {
+      for (const routine of findSolution(key)!.routines) expect(routine.reads ?? [], `${key}/${routine.key}`).toEqual([]);
+    }
   });
 
   it("each set a result wait on each deliverable type", () => {

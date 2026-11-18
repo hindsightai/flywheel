@@ -325,12 +325,8 @@ const definition: SolutionInput = {
       "A status change is not a lesson.",
     ].join("\n"),
   },
-  /** PRD 4.1 and 8: the measures setup offers for the north star. Each definition says what counts. */
-  northStar: {
-    measures: [
-      { key: "posts-published", definition: "The posts that went out on the networks." },
-    ],
-  },
+  /** PRD 4.1 and 8: the north star is the outcome. No routine reads the engagement the plan names, so setup offers no north star. The lead declares the measure when a network can be read. */
+  northStar: null,
   /** PRD 4.12 and 8: the settings where this work differs from the defaults. A post gets its engagement in 2 days. The team plans 7 days ahead and reads its trend over 14 days. */
   pacing: { planAheadDays: 7, trendDays: 14, decisionWindowDays: 14 },
   startingWork: {
