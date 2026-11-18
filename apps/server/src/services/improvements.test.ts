@@ -164,8 +164,9 @@ describe("suggest_connection", () => {
   });
 
   it("does not hold the function and does not wait on the person", async () => {
-    const site = (await setupRequestsOf(ctx, companyId, made.businessFunctionId)).find(({ task }) => task.title === "Which site do we optimize?")!;
-    await answerSetupRequest(ctx, companyId, site.request, "https://example.com");
+    // The site and the north star block the start. Both are answered.
+    const owed = await setupRequestsOf(ctx, companyId, made.businessFunctionId);
+    for (const title of ["Which site do we optimize?", "Set the north star"]) await answerSetupRequest(ctx, companyId, owed.find(({ task }) => task.title === title)!.request, "https://example.com");
     await suggest({ slotKey: "keyword-data" });
     const [fn] = await ctx.db.select({ status: businessFunctions.status }).from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
     expect(fn!.status).toBe("running");

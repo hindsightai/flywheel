@@ -152,7 +152,7 @@ describe("the decisions inbox", () => {
  * Part 1, Task 5: a recommended connection is not something the person owes.
  *
  * The Search Console connect task carries an optional setup request and a sign-in. Neither is a decision, and the
- * task is not an item. The blocking site request is still a decision.
+ * task is not an item. The blocking site request and the north star question are still decisions.
  */
 describe("an optional setup request in the inbox", () => {
   it("leaves out the optional connect request, its sign-in and its task, and keeps the blocking request", async () => {
@@ -166,7 +166,7 @@ describe("an optional setup request in the inbox", () => {
 
     const inbox = await (await ctx.request("GET", `/api/v1/companies/${company.id}/inbox`)).json();
     const decisions = inbox.decisions as { kind: string; interaction?: { title: string }; request?: { taskId: string | null } }[];
-    expect(decisions.filter((d) => d.kind === "question").map((d) => d.interaction?.title)).toEqual(["Which site do we optimize?"]);
+    expect(decisions.filter((d) => d.kind === "question").map((d) => d.interaction?.title).sort()).toEqual(["Set the north star", "Which site do we optimize?"]);
     expect(decisions.filter((d) => d.kind === "access_request" && d.request?.taskId === connect.task.id)).toEqual([]);
     const items = inbox.items as { task: { id: string } }[];
     expect(items.map((item) => item.task.id)).not.toContain(connect.task.id);
