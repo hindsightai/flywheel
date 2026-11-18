@@ -50,6 +50,7 @@ export default [
     languageOptions: { globals: { ...globals.browser } },
   },
   {
-    ignores: ["**/node_modules/", "**/dist/", "**/.next*/", "**/coverage/", ".superpowers/", ".worktrees/", ".claude/"],
+    // The media toolkit is Python tools and the scripts its Chromium pages run. Its own tests cover it (test.sh).
+    ignores: ["packages/media-toolkit/", "**/node_modules/", "**/dist/", "**/.next*/", "**/coverage/", ".superpowers/", ".worktrees/", ".claude/"],
   },
 ];

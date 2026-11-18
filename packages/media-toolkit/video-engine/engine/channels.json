@@ -1,0 +1,20 @@
+{
+  "example-explainers": {
+    "name": "Example Explainers",
+    "handle": "@ExampleExplainersHQ",
+    "aliases": ["exampleexplainers"],
+    "narration": {
+      "voice": "Achird",
+      "style": "Calm, clear explainer narrator telling a curious listener how something works: warm and conversational, at an unhurried, natural pace, with a short pause between sentences, at a steady, even volume throughout."
+    }
+  },
+  "mysteries": {
+    "name": "Sample Mysteries",
+    "handle": "@SampleMysteries",
+    "aliases": ["sample-mysteries", "samplemysteries", "signal-archive", "signalarchive", "signal archive"],
+    "narration": {
+      "voice": "Algenib",
+      "style": "A low, close late-night storyteller telling something that really happened. Tense and steady, deadpan, never theatrical, same volume throughout. A tense, steady pace, about two and a quarter words a second, never slow or drawn out; a short breath after each sentence, and a longer hold only right before a reveal."
+    }
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "name": "agent-business-video-engine",
+  "private": true,
+  "description": "Headless explainer-video renderer: HTML scenes drawn as a function of time, captured with Chromium, encoded with ffmpeg",
+  "engines": { "node": ">=22" },
+  "dependencies": {
+    "playwright": "1.62.1"
+  }
+}

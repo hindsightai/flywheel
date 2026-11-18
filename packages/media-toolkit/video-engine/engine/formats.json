@@ -1,0 +1,32 @@
+{
+  "short": {
+    "aspects": ["9:16"],
+    "length_s": {"min": 0, "max": 180},
+    "captions": {"layout": "words", "max_words": 3, "max_chars": 18, "min_seconds": 0.83, "max_cps": 20},
+    "loudness": {"lufs": -14.0, "true_peak": -1.5},
+    "loop": true,
+    "pauses": {"beat": 0.5, "hook": 0.3},
+    "pace": {"beat_min": 0.35, "beat_max": 0.9, "beat_target": [0.4, 0.6], "hook_min": 0.25},
+    "hold_max_s": 10,
+    "real_media": {"min_items_per_chapter": 0, "max_gap_s": null, "claim_share_max": 0.3333, "claim_clip_max_s": 15},
+    "coldview_prompt": "You scrolled onto this Short with no idea what it is about. You can swipe away at any moment, and nothing outside the video tells you what it is.",
+    "chapters": false,
+    "ad_breaks": false,
+    "arc_final_encode": false
+  },
+  "long": {
+    "aspects": ["16:9"],
+    "length_s": {"min": 180, "max": null},
+    "captions": {"layout": "sentences", "max_words": 3, "max_chars": 18, "min_seconds": 0.83, "max_cps": 20},
+    "loudness": {"lufs": -16.0, "true_peak": -1.0},
+    "loop": false,
+    "pauses": {"beat": 0.6, "hook": 0.3},
+    "pace": {"beat_min": 0.35, "beat_max": 1.6, "beat_target": [0.5, 1.0], "hook_min": 0.25},
+    "hold_max_s": 20,
+    "real_media": {"min_items_per_chapter": 2, "max_gap_s": 45, "claim_share_max": 0.3333, "claim_clip_max_s": 30},
+    "coldview_prompt": "You clicked on this video with no idea what it is about. You can leave at any moment, and nothing outside the video tells you what it is.",
+    "chapters": true,
+    "ad_breaks": true,
+    "arc_final_encode": true
+  }
+}

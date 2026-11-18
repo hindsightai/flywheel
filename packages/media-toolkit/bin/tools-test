@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""Run the tests of the Media Network's tools.
+
+    tools-test qc media-db          the tests of these tools
+    tools-test --changed REV        the tests of every tool with a file changed between REV and HEAD
+    tools-test --all                every tool's tests
+
+The pre-push hook (.githooks/pre-push) runs `--changed` for the commits being pushed, so a failing test blocks
+the push. Exit status 0 when every test passed, 1 when one failed, 2 for a usage error. Standard library only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import subprocess
+import sys
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+# qc's and pixel-art's tests need the packages of the runner's qc venv (svgelements, Pillow, numpy); elsewhere any
+# Python with them.
+QC_PYTHON = Path(os.environ.get("QC_VENV", "/opt/qc-venv")) / "bin" / "python3"
+
+
+@dataclass(frozen=True)
+class Suite:
+    tool: str
+    args: tuple[str, ...]  # unittest arguments, run in the tool's folder
+    qc_python: bool = False
+    folder: str = ''  # the folder the tests run in, when it is not the tool's own
+
+    @property
+    def cwd(self) -> Path:
+        return REPO / (self.folder or self.tool)
+
+
+SUITES = {s.tool: s for s in (
+    Suite("video-engine", ("discover", "-s", "tests")),
+    Suite("qc", ("discover", "-p", "test_*.py"), qc_python=True),
+    Suite("pixel-art", ("discover", "-p", "test_*.py"), qc_python=True),
+    Suite("media-db", ("discover", "-p", "test_*.py")),
+    Suite("project-backup", ("discover", "-p", "test_*.py")),
+    Suite("video-dispatch", ("discover", "-p", "test_*.py")),
+    Suite("plan-day", ("discover", "-p", "test_*.py")),
+    Suite("clip", ("discover", "-p", "test_*.py")),
+    Suite("export", ("discover", "-p", "test_*.py")),
+    # the one-engine tests (video-engine/tests/test_one_engine.py) also guard qc and media-db against branching on
+    # the format, so a change to either runs them too
+    Suite("one-engine", ("discover", "-s", "tests", "-p", "test_one_engine.py"), qc_python=True, folder="video-engine"),
+)}
+# project-backup imports media-db's code, so a change to media-db runs both; clip imports the engine's finish, formats and
+# voice modules, and export its formats, schema and ad_breaks modules, so a change to the engine runs their tests too.
+ALSO = {"media-db": ("project-backup", "one-engine"), "qc": ("one-engine",), "video-engine": ("clip", "export")}
+
+
+class UsageError(Exception):
+    pass
+
+
+def changed_tools(rev: str) -> list[str]:
+    out = subprocess.run(["git", "-C", str(REPO), "diff", "--name-only", f"{rev}..HEAD"],
+                         capture_output=True, text=True)
+    if out.returncode != 0:
+        raise UsageError(f"git diff {rev}..HEAD failed: {out.stderr.strip()}")
+    tops = {line.split("/", 1)[0] for line in out.stdout.splitlines() if "/" in line}
+    return expand(sorted(t for t in tops if t in SUITES))
+
+
+def expand(tools: list[str]) -> list[str]:
+    wanted = list(tools)
+    for t in tools:
+        wanted += [a for a in ALSO.get(t, ()) if a not in wanted]
+    return wanted
+
+
+def run(suite: Suite) -> bool:
+    python = str(QC_PYTHON) if suite.qc_python and QC_PYTHON.exists() else sys.executable
+    started = time.monotonic()
+    print(f"tools-test: {suite.tool} ...", file=sys.stderr, flush=True)
+    res = subprocess.run([python, "-m", "unittest", *suite.args], cwd=suite.cwd,
+                         capture_output=True, text=True)
+    seconds = time.monotonic() - started
+    summary = [line for line in res.stderr.splitlines() if line.startswith(("Ran ", "OK", "FAILED"))]
+    if res.returncode != 0:
+        sys.stderr.write(res.stdout + res.stderr)
+        print(f"tools-test: {suite.tool} FAILED in {seconds:.0f} s", file=sys.stderr)
+        return False
+    print(f"tools-test: {suite.tool} passed in {seconds:.0f} s ({' '.join(summary)})", file=sys.stderr)
+    return True
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="tools-test", description=(__doc__ or "").splitlines()[0])
+    parser.add_argument("tools", nargs="*", help=f"one or more of: {', '.join(SUITES)}")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--changed", metavar="REV", help="test the tools changed between REV and HEAD")
+    group.add_argument("--all", action="store_true", help="test every tool")
+    args = parser.parse_args(argv)
+    try:
+        if args.all:
+            tools = list(SUITES)
+        elif args.changed:
+            tools = changed_tools(args.changed)
+        else:
+            unknown = [t.rstrip("/") for t in args.tools if t.rstrip("/") not in SUITES]
+            if unknown or not args.tools:
+                raise UsageError(f"name a tool ({', '.join(SUITES)}), or use --changed REV or --all")
+            tools = expand([t.rstrip("/") for t in args.tools])
+    except UsageError as err:
+        print(f"tools-test: {err}", file=sys.stderr)
+        return 2
+    if not tools:
+        print("tools-test: no tool with tests changed", file=sys.stderr)
+        return 0
+    if "video-engine" in tools:  # its suite already runs the one-engine tests
+        tools = [t for t in tools if t != "one-engine"]
+    results = [run(SUITES[t]) for t in tools]
+    return 0 if all(results) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
