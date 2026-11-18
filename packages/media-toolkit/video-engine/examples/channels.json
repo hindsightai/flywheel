@@ -1,0 +1,34 @@
+{
+  "example-explainers": {
+    "name": "Example Explainers",
+    "handle": "@ExampleExplainersHQ",
+    "aliases": ["exampleexplainers"],
+    "narration": {
+      "local": {"voice": "am_michael", "speed": 1.0},
+      "gemini": {
+        "voice": "Achird",
+        "style": "Calm, clear explainer narrator telling a curious listener how something works: warm and conversational, at an unhurried, natural pace, with a short pause between sentences, at a steady, even volume throughout."
+      }
+    },
+    "music": {
+      "moods": ["playful", "curious", "inventive", "workshop", "bright", "warm", "triumphant", "dramatic", "calm"],
+      "feel": "curious, inventive, workshop, playful"
+    }
+  },
+  "mysteries": {
+    "name": "Sample Mysteries",
+    "handle": "@SampleMysteries",
+    "aliases": ["sample-mysteries", "samplemysteries", "signal-archive", "signalarchive", "signal archive"],
+    "narration": {
+      "local": {"voice": "bm_george", "speed": 0.95},
+      "gemini": {
+        "voice": "Algenib",
+        "style": "A low, close late-night storyteller telling something that really happened. Tense and steady, deadpan, never theatrical, same volume throughout. A tense, steady pace, about two and a quarter words a second, never slow or drawn out; a short breath after each sentence, and a longer hold only right before a reveal."
+      }
+    },
+    "music": {
+      "moods": ["eerie", "tense", "dread", "mysterious", "melancholy", "urgent", "dramatic"],
+      "feel": "eerie, tense"
+    }
+  }
+}

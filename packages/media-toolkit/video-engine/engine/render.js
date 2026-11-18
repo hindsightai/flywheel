@@ -54,14 +54,12 @@ const timeline = JSON.parse(fs.readFileSync(path.join(root, 'timeline.json'), 'u
 const captionList = timeline.captions[aspect.tag];
 const FPS = timeline.fps || 30;
 const VIDEO = { width: aspect.width, height: aspect.height, aspect: aspectName, portrait: aspect.portrait };
-// The video's channel (timeline.json's channel, which voice.py writes from script.py) with its name and @handle from
-// engine/channels.json, for kit/channel.js's channelName() and channelHandle(). null in a timeline from before it.
-const channelRegistry = JSON.parse(fs.readFileSync(path.join(engine, 'channels.json'), 'utf8'));
-const channelEntry = timeline.channel ? channelRegistry[timeline.channel] : null;
-if (timeline.channel && !channelEntry) {
-  throw new Error(`timeline.json channel ${JSON.stringify(timeline.channel)} is not in engine/channels.json`);
-}
-const CHANNEL = channelEntry ? { slug: timeline.channel, name: channelEntry.name, handle: channelEntry.handle } : null;
+// The video's channel: timeline.json's channel, channel_name and channel_handle, which voice.py writes from the
+// team's channel.json (engine/channels.py), for kit/channel.js's channelName() and channelHandle(). null in a timeline
+// from before them.
+const CHANNEL = timeline.channel && typeof timeline.channel_name === 'string'
+  ? { slug: timeline.channel, name: timeline.channel_name, handle: timeline.channel_handle || '' }
+  : null;
 const beatsFile = path.join(root, 'beats.json'); // written by music.py
 const BEATS = fs.existsSync(beatsFile) ? JSON.parse(fs.readFileSync(beatsFile, 'utf8')) : null;
 

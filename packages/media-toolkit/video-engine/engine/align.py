@@ -10,12 +10,13 @@ unfinished last sentence, such as a loop ending on "stay away from"), and cut_af
 the first of them, where voice.py ends the take.
 
 The recognizer runs in its own uv environment, so the engine itself stays standard library only:
-  parakeet  Parakeet TDT 0.6B v3 through parakeet-mlx (Apple silicon; the default on macOS arm64)
-  whisper   faster-whisper small.en on the CPU (the default elsewhere). On a runner it uses the review toolkit's
-            hash-locked venv and local model ($QC_VENV, default /opt/qc-venv; $QC_ASR_MODEL, default
-            /opt/qc-models/faster-whisper-small.en), so nothing is downloaded; elsewhere it runs through uv with the
-            same pinned faster-whisper. Audio is decoded by ffmpeg, because faster-whisper's PyAV decoding broke
-            with a newer PyAV (av.open() lost an argument).
+  parakeet  Parakeet TDT 0.6B v3 through parakeet-mlx (Apple silicon; the default on macOS arm64 without the media
+            install)
+  whisper   faster-whisper small.en on the CPU (the default elsewhere, and the default everywhere when the media
+            install's venv and model are there). It uses that venv and local model ($QC_VENV, default /opt/qc-venv;
+            $QC_ASR_MODEL or $ASR_MODEL, default /opt/qc-models/faster-whisper-small.en), so nothing is downloaded;
+            without them it runs through uv with the same pinned faster-whisper. Audio is decoded by ffmpeg,
+            because faster-whisper's PyAV decoding broke with a newer PyAV (av.open() lost an argument).
 Model downloads are cached by Hugging Face in its usual cache.
 """
 
@@ -71,7 +72,7 @@ print(json.dumps(out))
 
 UV_DEPS = {'parakeet': ['parakeet-mlx'], 'whisper': ['faster-whisper==1.2.1']}
 QC_VENV = Path(os.environ.get('QC_VENV', '/opt/qc-venv'))
-QC_ASR_MODEL = Path(os.environ.get('QC_ASR_MODEL', '/opt/qc-models/faster-whisper-small.en'))
+QC_ASR_MODEL = Path(os.environ.get('QC_ASR_MODEL') or os.environ.get('ASR_MODEL') or '/opt/qc-models/faster-whisper-small.en')
 ONES = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve',
         'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen']
 TENS = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety']
@@ -101,9 +102,14 @@ def norm_tokens(word: str) -> list[str]:
     return [t for t in out if t]
 
 
+def local_whisper() -> bool:
+    """True when the media install's venv and faster-whisper model are on this machine."""
+    return (QC_VENV / 'bin' / 'python').exists() and QC_ASR_MODEL.is_dir()
+
+
 def recognize(audio: str, kind: str) -> list[HeardWord]:
     local_python = QC_VENV / 'bin' / 'python'
-    if kind == 'whisper' and local_python.exists() and QC_ASR_MODEL.is_dir():
+    if kind == 'whisper' and local_whisper():
         cmd = [str(local_python), '-I', '-c', ASR_SCRIPT, kind, str(audio), str(QC_ASR_MODEL)]
     else:
         cmd = ['uv', 'run', '--quiet', '--no-project']
@@ -217,6 +223,9 @@ def cut_before(levels: list[float], t: float, before: float = 0.08, after: float
 
 
 def default_asr() -> str:
+    """whisper when the media install has it here, so nothing is downloaded; else parakeet on Apple silicon."""
+    if local_whisper():
+        return 'whisper'
     return 'parakeet' if sys.platform == 'darwin' and platform.machine() == 'arm64' else 'whisper'
 
 

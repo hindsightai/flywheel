@@ -35,7 +35,7 @@ import formats  # noqa: E402
 import voice  # noqa: E402
 import mix  # noqa: E402
 from index import LibrarySound  # noqa: E402
-from schema import CaptionWord, HeardWord  # noqa: E402
+from schema import AlignResult, CaptionWord, HeardWord  # noqa: E402
 
 
 class AlignTest(unittest.TestCase):
@@ -155,7 +155,7 @@ def write_project(folder: Path, script: str) -> Path:
 
 def run_voice(project: Path, env: dict[str, str] | None = None, *flags: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run([sys.executable, str(ENGINE / 'voice.py'), str(project), *flags], capture_output=True,
-                          text=True, env={**os.environ, **(env or {})})
+                          text=True, env={**os.environ, 'CHANNEL_FILE': '', **(env or {})})
 
 
 class UploadCaptionTest(unittest.TestCase):
@@ -496,9 +496,10 @@ class BeatPauseTest(unittest.TestCase):
             self.assertEqual(timeline['cues']['l2'], first_b2['start'])
             facts = dict(line.split(': ', 1) for line in
                          (project / 'build' / 'short-facts.txt').read_text().splitlines())
-            self.assertEqual(set(facts), {'length_s', 'narrated_by', 'voice', 'engine_commit', 'beat_pause', 'format'})
-            self.assertEqual((facts['length_s'], facts['beat_pause'], facts['voice']),
-                             (f"{timeline['duration']:.2f}", '1.2', 'none'))
+            self.assertEqual(set(facts), {'length_s', 'narrated_by', 'narration_engine', 'voice', 'engine_commit',
+                                          'beat_pause', 'format'})
+            self.assertEqual((facts['length_s'], facts['beat_pause'], facts['voice'], facts['narration_engine']),
+                             (f"{timeline['duration']:.2f}", '1.2', 'none', 'none'))
 
 
 class FakeTtsService(http.server.BaseHTTPRequestHandler):
@@ -535,12 +536,32 @@ class FakeTtsService(http.server.BaseHTTPRequestHandler):
         pass
 
 
+FAKE_SAY = '''#!/bin/sh
+# A stand-in for hos-say: logs its arguments and writes a 2.4 s tone.
+echo "$@" >> "$FAKE_SAY_LOG"
+while [ $# -gt 0 ]; do [ "$1" = --out ] && out="$2"; shift; done
+exec ffmpeg -v error -y -f lavfi -i sine=f=220:d=2.4 -ar 24000 -ac 1 "$out"
+'''
+
+
+def even_alignment(wav: Path, text_file: Path) -> AlignResult:
+    """A stand-in for the recognizer: the take's words spread evenly over its length."""
+    text = text_file.read_text()
+    seconds = float(subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0',
+                                    str(wav)], capture_output=True, text=True, check=True).stdout)
+    found = list(re.finditer(r'\S+', text))
+    step = seconds / max(len(found), 1)
+    return {'words': [{'w': m.group(), 'offset': m.start(), 'start': i * step, 'end': (i + 0.9) * step}
+                      for i, m in enumerate(found)], 'extra': [], 'cut_after': None}
+
+
 class NarrationRulesTest(unittest.TestCase):
-    """The board's narration rules (2026-10-13): Gemini by default and only Gemini, a Gemini failure holds the build,
-    Qwen only with --allow-qwen-last-resort and a board issue, and never the Qwen voice Ryan."""
+    """Which engine reads the narration: Gemini when GEMINI_API_KEY is set, else the local voice (hos-say); the local
+    voice when Gemini cannot narrate; any other engine only when the script names it, with no gate."""
     SCRIPT = ("NAME = 'p'\n"
               "NARRATION = {'engine': 'gemini', 'voice': 'Achird'}\n"
               "SCENES = [{'id': 's', 'lines': [('l1', 'This mantis shrimp punched a shell.')]}]\n")
+    PLAIN_SCRIPT = SCRIPT.replace("NARRATION = {'engine': 'gemini', 'voice': 'Achird'}\n", '')
     QWEN_SCRIPT = SCRIPT.replace("'engine': 'gemini', 'voice': 'Achird'", "'engine': 'qwen', 'voice': 'Vivian'")
 
     def setUp(self) -> None:
@@ -552,20 +573,31 @@ class NarrationRulesTest(unittest.TestCase):
         FakeTtsService.requests = []
         self.server = http.server.HTTPServer(('127.0.0.1', 0), FakeTtsService)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.say = Path(self.tmp.name) / 'hos-say'
+        self.say.write_text(FAKE_SAY)
+        self.say.chmod(0o755)
+        self.say_log = Path(self.tmp.name) / 'say.log'
         self.env = {'GEMINI_API_KEY': '', 'VERTEX_API_KEY': '', 'TTS_URL': f'http://127.0.0.1:{self.server.server_port}',
-                    'NARRATION_BACKEND': '', 'NARRATION_TTS_VOICE': '', 'NARRATION_QWEN_VOICE': ''}
+                    'NARRATION_BACKEND': '', 'NARRATION_TTS_VOICE': '', 'CHANNEL_FILE': '',
+                    'HOS_SAY': str(self.say), 'FAKE_SAY_LOG': str(self.say_log)}
 
     def tearDown(self) -> None:
         self.server.shutdown()
         self.server.server_close()
         self.tmp.cleanup()
 
-    def build_in_process(self, project: Path, google: 'FakeGoogle', *flags: str) -> str:
-        """voice.main() with Gemini answered by `google`, no waits between retries; returns what it printed."""
-        env = {**self.env, 'GEMINI_API_KEY': 'gemini-test-key', 'VERTEX_API_KEY': 'vertex-test-key'}
+    def build_in_process(self, project: Path, google: 'FakeGoogle', *flags: str, gemini_key: bool = True,
+                         say: bool = True) -> str:
+        """voice.main() with Gemini answered by `google`, the fake hos-say (or none), the even alignment and no waits
+        between retries; returns what it printed."""
+        env = {**self.env, 'GEMINI_API_KEY': 'gemini-test-key' if gemini_key else '', 'VERTEX_API_KEY': 'vertex-test-key'}
+        if not say:
+            env['HOS_SAY'] = ''
         out = io.StringIO()
         with (mock.patch.dict(os.environ, env), mock.patch.object(voice, 'TTS_URL', env['TTS_URL']),
               mock.patch.object(voice, 'BACKEND', ''), mock.patch.object(voice, 'GEMINI_RETRY_DELAYS', (0.0, 0.0)),
+              mock.patch.object(voice, 'align_take', even_alignment),
+              mock.patch.object(voice.shutil, 'which', lambda name: None),
               mock.patch('urllib.request.urlopen', google.urlopen),
               mock.patch.object(sys, 'argv', ['voice.py', str(project), *flags]), contextlib.redirect_stdout(out)):
             voice.main()
@@ -574,125 +606,109 @@ class NarrationRulesTest(unittest.TestCase):
     def facts(self, project: Path) -> dict[str, str]:
         return dict(line.split(': ', 1) for line in (project / 'build' / 'short-facts.txt').read_text().splitlines())
 
-    def test_a_script_without_narration_settings_is_narrated_by_gemini_achird(self) -> None:
-        project = write_project(Path(self.tmp.name) / 'p', self.SCRIPT.replace(
-            "NARRATION = {'engine': 'gemini', 'voice': 'Achird'}\n", ''))
+    def said(self) -> list[str]:
+        return self.say_log.read_text().splitlines() if self.say_log.exists() else []
+
+    def test_with_a_gemini_key_a_script_without_narration_settings_is_narrated_by_gemini(self) -> None:
+        project = write_project(Path(self.tmp.name) / 'p', self.PLAIN_SCRIPT)
         google = FakeGoogle(api=[(200, api_audio(2.0))], vertex=[])
         self.build_in_process(project, google)
         self.assertEqual(google.hosts(), [API_HOST])
         self.assertIn('Achird', json.dumps(google.body(0)))
-        self.assertEqual(FakeTtsService.requests, [])
+        self.assertEqual((FakeTtsService.requests, self.said()), ([], []))
         self.assertEqual(json.loads((project / 'build' / 'timeline.json').read_text())['narrated_by'],
                          'gemini Achird gemini-3.8-flash-tts (Gemini API)')
+        self.assertEqual((self.facts(project)['narration_engine'], self.facts(project)['voice']), ('gemini', 'Achird'))
 
-    def test_the_default_engine_is_gemini_for_every_format(self) -> None:
+    def test_without_a_gemini_key_the_local_voice_reads_the_narration(self) -> None:
+        project = write_project(Path(self.tmp.name) / 'p', self.PLAIN_SCRIPT)
+        google = FakeGoogle(api=[], vertex=[])
+        self.build_in_process(project, google, gemini_key=False)
+        self.assertEqual(google.hosts(), [])
+        self.assertEqual(len(self.said()), 1)
+        self.assertIn('--voice af_heart --speed 1', self.said()[0])
+        self.assertIn('This mantis shrimp punched a shell.', self.said()[0])
+        facts = self.facts(project)
+        self.assertEqual((facts['narration_engine'], facts['voice'], facts['narrated_by']),
+                         ('local', 'af_heart', 'local af_heart'))
+        self.assertNotIn('narration_fallback', facts)
+        # the take is cached: a second build reads nothing aloud
+        self.build_in_process(project, google, gemini_key=False)
+        self.assertEqual(len(self.said()), 1)
+
+    def test_the_default_engine_follows_the_gemini_key(self) -> None:
         with mock.patch.object(voice, 'BACKEND', ''):
-            for narration in ({}, {'voice': 'Algenib'}):
-                cfg = voice.external_voice(narration)
-                assert cfg is not None
-                self.assertEqual(cfg['engine'], 'gemini')
-            cfg = voice.external_voice({})
-            assert cfg is not None and cfg['engine'] == 'gemini'
-            self.assertEqual(cfg['voice'], 'Achird')
+            with mock.patch.dict(os.environ, {'GEMINI_API_KEY': 'k'}):
+                for narration in ({}, {'voice': 'Algenib'}):
+                    cfg = voice.external_voice(narration)
+                    assert cfg is not None
+                    self.assertEqual(cfg['engine'], 'gemini')
+                cfg = voice.external_voice({})
+                assert cfg is not None and cfg['engine'] == 'gemini'
+                self.assertEqual(cfg['voice'], 'Achird')
+            with mock.patch.dict(os.environ, {'GEMINI_API_KEY': ''}):
+                # a Gemini voice in NARRATION does not reach the local voice; local_voice does
+                self.assertEqual(voice.external_voice({'voice': 'Algenib'}),
+                                 {'engine': 'local', 'voice': 'af_heart', 'speed': 1.0})
+                self.assertEqual(voice.external_voice({'local_voice': 'bm_george'}),
+                                 {'engine': 'local', 'voice': 'bm_george', 'speed': 1.0})
+                self.assertEqual(voice.external_voice({'engine': 'local', 'voice': 'am_adam', 'speed': 1.1}),
+                                 {'engine': 'local', 'voice': 'am_adam', 'speed': 1.1})
+                cfg = voice.external_voice({'engine': 'gemini'})
+                assert cfg is not None and cfg['engine'] == 'gemini'
 
-    def test_gemini_quota_holds_the_build_and_never_calls_the_tts_service(self) -> None:
+    def test_a_gemini_hold_is_narrated_by_the_local_voice(self) -> None:
+        project = write_project(Path(self.tmp.name) / 'p', self.SCRIPT)
+        quota = (429, google_error(429, 'RESOURCE_EXHAUSTED'))
+        google = FakeGoogle(api=[(429, QUOTA_ERROR)], vertex=[quota, quota, quota])
+        out = self.build_in_process(project, google)
+        self.assertIn('the local voice reads the narration', out)
+        self.assertEqual(google.hosts(), [API_HOST, VERTEX_HOST, VERTEX_HOST, VERTEX_HOST])  # 2 retries after the try
+        self.assertEqual(len(self.said()), 1)
+        self.assertEqual(FakeTtsService.requests, [])
+        narrated_by = 'local af_heart (Gemini could not narrate: Gemini TTS quota exhausted)'
+        self.assertEqual(json.loads((project / 'build' / 'timeline.json').read_text())['narrated_by'], narrated_by)
+        facts = self.facts(project)
+        self.assertEqual(facts['narrated_by'], narrated_by)
+        self.assertEqual(facts['narration_fallback'], 'Gemini TTS quota exhausted')
+        self.assertEqual((facts['narration_engine'], facts['voice']), ('local', 'af_heart'))
+
+    def test_a_gemini_hold_without_the_local_voice_stops_the_build(self) -> None:
         project = write_project(Path(self.tmp.name) / 'p', self.SCRIPT)
         quota = (429, google_error(429, 'RESOURCE_EXHAUSTED'))
         google = FakeGoogle(api=[(429, QUOTA_ERROR)], vertex=[quota, quota, quota])
         with self.assertRaises(voice.GeminiHeld) as caught:
-            self.build_in_process(project, google)
+            self.build_in_process(project, google, say=False)
         self.assertEqual(caught.exception.kind, 'quota')
-        self.assertTrue(str(caught.exception).startswith('Gemini TTS quota exhausted: narration held for the board'))
-        self.assertEqual(google.hosts(), [API_HOST, VERTEX_HOST, VERTEX_HOST, VERTEX_HOST])  # 2 retries after the try
-        self.assertEqual(FakeTtsService.requests, [])
+        self.assertTrue(str(caught.exception).startswith('Gemini TTS quota exhausted: Gemini could not narrate'))
         self.assertFalse((project / 'build' / 'timeline.json').exists())
 
     def test_an_old_fallback_setting_is_ignored(self) -> None:
         project = write_project(Path(self.tmp.name) / 'p', self.SCRIPT.replace(
             "'voice': 'Achird'}", "'voice': 'Achird', 'fallback': {'engine': 'qwen', 'voice': 'Vivian'}}"))
-        res = run_voice(project, self.env)
-        self.assertEqual(res.returncode, voice.EXIT_HELD, res.stderr + res.stdout)
+        res = run_voice(project, {**self.env, 'HOS_SAY': ''}, '--no-voice')
+        self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
         self.assertIn("NARRATION['fallback'] is ignored", res.stdout)
-        self.assertIn('narration held for the board', res.stderr)
         self.assertEqual(FakeTtsService.requests, [])
 
-    def test_with_the_board_flag_a_gemini_hold_is_narrated_by_the_qwen_last_resort_voice(self) -> None:
-        project = write_project(Path(self.tmp.name) / 'p', self.SCRIPT)
-        quota = (429, google_error(429, 'RESOURCE_EXHAUSTED'))
-        google = FakeGoogle(api=[(429, QUOTA_ERROR)], vertex=[quota, quota, quota])
-        out = self.build_in_process(project, google, '--allow-qwen-last-resort', 'MEDAA-419')
-        self.assertIn('MEDAA-419', out)
-        self.assertEqual([(r['engine'], r['voice']) for r in FakeTtsService.requests], [('qwen', 'Aiden')])
-        narrated_by = 'qwen Aiden (last resort, board issue MEDAA-419: Gemini TTS quota exhausted)'
-        self.assertEqual(json.loads((project / 'build' / 'timeline.json').read_text())['narrated_by'], narrated_by)
-        facts = self.facts(project)
-        self.assertEqual(facts['narrated_by'], narrated_by)
-        self.assertEqual(facts['last_resort'], 'board issue MEDAA-419: Gemini TTS quota exhausted')
-        self.assertEqual(facts['voice'], 'Aiden')
-
-    def test_with_the_board_flag_gemini_still_narrates_when_it_can(self) -> None:
-        project = write_project(Path(self.tmp.name) / 'p', self.SCRIPT)
-        self.build_in_process(project, FakeGoogle(api=[(200, api_audio(2.0))], vertex=[]),
-                              '--allow-qwen-last-resort', 'MEDAA-419')
-        self.assertEqual(FakeTtsService.requests, [])
-        self.assertNotIn('last_resort', self.facts(project))
-
-    def test_qwen_needs_the_board_flag(self) -> None:
+    def test_qwen_narrates_when_the_script_names_it(self) -> None:
         project = write_project(Path(self.tmp.name) / 'p', self.QWEN_SCRIPT)
         res = run_voice(project, self.env)
-        self.assertEqual(res.returncode, 2, res.stderr + res.stdout)
-        self.assertIn('Gemini TTS only', res.stderr)
-        self.assertEqual(FakeTtsService.requests, [])
-        for env in ({'NARRATION_BACKEND': 'tts'}, {'NARRATION_BACKEND': 'elevenlabs'}):
-            res = run_voice(write_project(Path(self.tmp.name) / 'q', self.SCRIPT.replace(
-                "NARRATION = {'engine': 'gemini', 'voice': 'Achird'}\n", '')), {**self.env, **env})
-            self.assertEqual(res.returncode, 2, env)
-        self.assertEqual(FakeTtsService.requests, [])
-
-    def test_the_flag_needs_a_board_issue(self) -> None:
-        project = write_project(Path(self.tmp.name) / 'p', self.QWEN_SCRIPT)
-        res = run_voice(project, self.env, '--allow-qwen-last-resort', 'yes')
-        self.assertEqual(res.returncode, 2)
-        self.assertIn('board issue', res.stderr)
-        self.assertEqual(FakeTtsService.requests, [])
-
-    def test_with_the_flag_a_qwen_project_narrates_and_records_the_issue(self) -> None:
-        project = write_project(Path(self.tmp.name) / 'p', self.QWEN_SCRIPT)
-        res = run_voice(project, self.env, '--allow-qwen-last-resort', 'MEDAA-419')
         self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
         self.assertEqual([(r['engine'], r['voice']) for r in FakeTtsService.requests], [('qwen', 'Vivian')])
-        self.assertIn('board issue MEDAA-419', self.facts(project)['last_resort'])
-        self.assertIn('last resort', self.facts(project)['narrated_by'])
+        self.assertEqual((self.facts(project)['narration_engine'], self.facts(project)['voice']), ('qwen', 'Vivian'))
+        self.assertEqual(self.said(), [])
 
-    def test_the_qwen_voice_ryan_is_refused_in_every_mode(self) -> None:
-        ryan_script = self.QWEN_SCRIPT.replace("'Vivian'", "'ryan'")
-        cases = [(ryan_script, {}, ('--allow-qwen-last-resort', 'MEDAA-419')),
-                 (ryan_script, {}, ('--no-voice',)),
-                 (ryan_script, {}, ('--check',)),
-                 (self.QWEN_SCRIPT, {'NARRATION_TTS_VOICE': 'Ryan'}, ('--allow-qwen-last-resort', 'MEDAA-419')),
-                 (self.SCRIPT, {'NARRATION_QWEN_VOICE': 'Ryan'}, ('--allow-qwen-last-resort', 'MEDAA-419')),
-                 (self.SCRIPT, {'NARRATION_TTS_VOICE': 'Ryan'}, ())]
-        for i, (script, env, flags) in enumerate(cases):
-            project = write_project(Path(self.tmp.name) / f'r{i}', script)
-            res = run_voice(project, {**self.env, **env}, *flags)
-            self.assertEqual(res.returncode, 2, (i, res.stderr + res.stdout))
-            self.assertIn('banned', res.stderr, i)
-        self.assertEqual(FakeTtsService.requests, [])
-
-    def test_the_last_resort_voice_is_a_setting(self) -> None:
-        with mock.patch.dict(os.environ, {'NARRATION_QWEN_VOICE': 'Serena', 'NARRATION_TTS_VOICE': ''}):
-            self.assertEqual(voice.last_resort_tts()['voice'], 'Serena')
-        with mock.patch.dict(os.environ, {'NARRATION_QWEN_VOICE': '', 'NARRATION_TTS_VOICE': ''}):
-            self.assertEqual(voice.last_resort_tts()['voice'], 'Aiden')
+    def test_the_qwen_voice_defaults_to_aiden(self) -> None:
+        with mock.patch.dict(os.environ, {'NARRATION_TTS_VOICE': ''}):
             self.assertEqual(voice.tts_voice({'engine': 'qwen'})['voice'], 'Aiden')
 
     def test_the_build_lists_only_the_takes_it_used(self) -> None:
         project = write_project(Path(self.tmp.name) / 'p', self.QWEN_SCRIPT)
-        flag = ('--allow-qwen-last-resort', 'MEDAA-419')
-        self.assertEqual(run_voice(project, self.env, *flag).returncode, 0)
+        self.assertEqual(run_voice(project, self.env).returncode, 0)
         # A different length, so Python's bytecode cache (keyed on mtime seconds and size) cannot serve the old script
         (project / 'script.py').write_text(self.QWEN_SCRIPT.replace('punched a shell', 'cracked open a shell'))
-        res = run_voice(project, self.env, *flag)
+        res = run_voice(project, self.env)
         self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
         cached = {p.name.split('.', 1)[0] for p in (project / 'build' / 'voice').glob('*.json')}
         listed = json.loads((project / 'build' / 'takes.json').read_text())['takes']
@@ -937,7 +953,7 @@ class GeminiPathTest(unittest.TestCase):
             self.take(google, voice.GeminiTts((5.0, 10.0), waits.append))
         self.assertEqual(waits, [5.0, 10.0])
         self.assertEqual(caught.exception.kind, 'quota')
-        self.assertTrue(str(caught.exception).startswith('Gemini TTS quota exhausted: narration held for the board'))
+        self.assertTrue(str(caught.exception).startswith('Gemini TTS quota exhausted: Gemini could not narrate'))
 
     def test_a_billing_problem_is_held_as_credits(self) -> None:
         billing = {'error': {'code': 403, 'status': 'PERMISSION_DENIED',
@@ -1277,7 +1293,17 @@ class OnsetAndSlowCaptionTest(unittest.TestCase):
                          ['On the night of November twenty-second,', 'nineteen eighty-seven,'])
 
 class ChannelVoiceTest(unittest.TestCase):
-    """One narration per channel, for its Shorts and long form alike; a script overrides it for one video."""
+    """One narration per channel, for its Shorts and long form alike; a script overrides it for one video. The team's
+    channel is channel.json next to the projects; the example channels are never a default."""
+
+    def setUp(self) -> None:
+        self.env = mock.patch.dict(os.environ, {'GEMINI_API_KEY': 'k', 'CHANNEL_FILE': ''})
+        self.env.start()
+        voice.channels._project = None
+
+    def tearDown(self) -> None:
+        self.env.stop()
+        voice.channels._project = None
 
     def channel_cfg(self, text: str) -> voice.ExternalSettings | None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -1291,6 +1317,9 @@ class ChannelVoiceTest(unittest.TestCase):
         assert cfg is not None and cfg['engine'] == 'gemini'
         mysteries = voice.channels.channels()['mysteries']
         self.assertEqual((cfg['voice'], cfg['style']), (mysteries.voice, mysteries.style))
+        with mock.patch.dict(os.environ, {'GEMINI_API_KEY': ''}):
+            self.assertEqual(self.channel_cfg("CHANNEL = 'mysteries'\n"),
+                             {'engine': 'local', 'voice': 'bm_george', 'speed': 0.95})
 
     def test_the_score_names_the_channel_and_narration_overrides_it(self) -> None:
         cfg = self.channel_cfg("SCORE = {'channel': 'mysteries'}\nNARRATION = {'voice': 'Charon'}\n")
@@ -1302,8 +1331,42 @@ class ChannelVoiceTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.channel_cfg("CHANNEL = 'cooking'\n")
 
+    def test_without_a_channel_file_the_default_is_neutral(self) -> None:
+        c = voice.channels.of_script(voice.load_module(write_project(
+            Path(tempfile.mkdtemp()) / 'p', "NAME = 'p'\n") / 'script.py'))
+        self.assertEqual((c.slug, c.name, c.handle, c.local_voice, c.moods), ('default', '', '', 'af_heart', frozenset()))
+
+    def test_the_team_channel_file_next_to_the_projects_is_the_default(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / 'channel.json').write_text(json.dumps({
+                'name': 'Garden Notes', 'handle': '@GardenNotes',
+                'narration': {'engine': 'local', 'local': {'voice': 'bf_emma', 'speed': 1.05}},
+                'music': {'moods': ['calm'], 'feel': 'calm'}}))
+            project = write_project(Path(tmp) / 'video-1', "NAME = 'p'\nSCENES = [{'id': 's', 'lines': [('l1', 'One line.')]}]\n")
+            voice.channels.use(project)
+            c = voice.channels.of_script(voice.load_module(project / 'script.py'))
+            self.assertEqual((c.slug, c.name, c.handle, c.engine), ('garden-notes', 'Garden Notes', '@GardenNotes', 'local'))
+            self.assertEqual(voice.channels.slug('@gardennotes'), 'garden-notes')
+            # the channel names the local engine, so the Gemini key does not matter
+            self.assertEqual(voice.external_voice({}, c), {'engine': 'local', 'voice': 'bf_emma', 'speed': 1.05})
+            res = run_voice(project, None, '--no-voice')
+            self.assertEqual(res.returncode, 0, res.stderr)
+            timeline = json.loads((project / 'build' / 'timeline.json').read_text())
+            self.assertEqual((timeline['channel'], timeline['channel_name'], timeline['channel_handle']),
+                             ('garden-notes', 'Garden Notes', '@GardenNotes'))
+
+    def test_channel_file_names_the_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'mine.json'
+            path.write_text(json.dumps({'name': 'Mine', 'handle': '@Mine'}))
+            with mock.patch.dict(os.environ, {'CHANNEL_FILE': str(path)}):
+                self.assertEqual(voice.channels.default().name, 'Mine')
+            with mock.patch.dict(os.environ, {'CHANNEL_FILE': str(Path(tmp) / 'missing.json')}):
+                with self.assertRaises(SystemExit):
+                    voice.channels.default()
+
     def test_the_renamed_channel_answers_to_its_new_and_old_names(self) -> None:
-        # Board, MEDAA-537: Signal Archive is Sample Mysteries (@SampleMysteries); old scripts still build.
+        # MEDAA-537: Signal Archive is Sample Mysteries (@SampleMysteries); old scripts still build.
         mysteries = voice.channels.channels()['mysteries']
         self.assertEqual((mysteries.name, mysteries.handle), ('Sample Mysteries', '@SampleMysteries'))
         self.assertEqual(voice.channels.channels()['example-explainers'].handle, '@ExampleExplainersHQ')
@@ -1313,7 +1376,7 @@ class ChannelVoiceTest(unittest.TestCase):
 
     def test_the_timeline_names_the_channel(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            for script, slug in (("CHANNEL = 'signal-archive'\n", 'mysteries'), ('', 'example-explainers')):
+            for script, slug in (("CHANNEL = 'signal-archive'\n", 'mysteries'), ('', 'default')):
                 project = write_project(Path(tmp) / slug, "NAME = 'p'\n" + script
                                         + "SCENES = [{'id': 's', 'lines': [('l1', 'One line.')]}]\n")
                 res = run_voice(project, None, '--no-voice')

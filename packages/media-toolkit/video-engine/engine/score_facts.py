@@ -33,24 +33,21 @@ WEIGHTS = {'key': 0.2, 'tempo': 0.15, 'sounds': 0.3, 'motif': 0.25, 'progression
 class ChannelMoods:
     name: str
     fits: frozenset[str]
-    feel: str  # how the channel's playbook describes its music
+    feel: str  # how the channel describes its music
 
 
-# Moods that fit each channel, by its registry slug (the `channel` value in short-facts). Board, 2026-10-13: Made to
-# Work is curious, inventive, workshop and playful; Sample Mysteries (once Signal Archive) is eerie and tense. A new
-# channel adds its line. The label is the channel's name in channels.json, so a rename shows in the warnings.
-_NAMES = {slug: c.name for slug, c in channels.channels().items()}
-CHANNEL_MOODS = {
-    'example-explainers': ChannelMoods(_NAMES['example-explainers'], frozenset({'playful', 'curious', 'inventive', 'workshop',
-                                                                    'bright', 'warm', 'triumphant', 'dramatic', 'calm'}),
-                                 'curious, inventive, workshop, playful'),
-    'mysteries': ChannelMoods(_NAMES['mysteries'], frozenset({'eerie', 'tense', 'dread', 'mysterious', 'melancholy',
-                                                              'urgent', 'dramatic'}),
-                              'eerie, tense'),
-}
+def channel_moods(slug: str) -> ChannelMoods | None:
+    """The moods that fit a channel, from its `music` in channel.json (engine/channels.py). None for an unknown
+    channel. A channel with no mood list has an empty `fits`."""
+    c = channels.channels().get(slug)
+    if c is None:
+        return None
+    return ChannelMoods(c.name or c.slug, c.moods, c.feel)
+
+
 def channel_slug(name: str) -> str:
-    """The registry slug for a channel name a score may use ('sample-mysteries' and 'signal-archive' are 'mysteries';
-    channels.json)."""
+    """The slug for a channel name a score may use ('sample-mysteries' and 'signal-archive' are 'mysteries';
+    engine/channels.py)."""
     return channels.slug(name)
 DARK_MODES = ('phrygian', 'locrian', 'harmonic minor')
 MINOR_MODES = ('minor', 'dorian', 'phrygian', 'locrian', 'harmonic minor', 'melodic minor')
@@ -195,10 +192,12 @@ def diversity_warnings(channel: str, name: str, fp: Fingerprint, path: Path | No
 # ---------- the mood guard ---------------------------------------------------------------------------------------
 
 def mood_warnings(sc: 'Score') -> list[str]:
-    ch = CHANNEL_MOODS.get(sc.channel)
+    ch = channel_moods(sc.channel)
     if ch is None:
-        return [f"no mood list for channel {sc.channel!r} (known: {', '.join(CHANNEL_MOODS)}); add it to "
-                'engine/score_facts.py CHANNEL_MOODS']
+        return [f"SCORE['channel'] {sc.channel!r} is not the team's channel (channel.json) or an example channel "
+                f"({', '.join(channels.channels())})"]
+    if not ch.fits:  # the channel has no mood list: nothing to check
+        return []
     out: list[str] = []
     who = f'{ch.name} ({ch.feel})'
     if sc.mood not in ch.fits:

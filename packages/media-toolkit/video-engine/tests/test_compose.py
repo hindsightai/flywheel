@@ -372,7 +372,10 @@ class MoodGuardTest(unittest.TestCase):
         self.assertTrue(any('reads bright' in x for x in w))
 
     def test_an_unknown_channel_is_named(self) -> None:
-        self.assertIn("no mood list for channel 'cooking'", self.warnings(channel='cooking')[0])
+        self.assertIn("SCORE['channel'] 'cooking' is not the team's channel", self.warnings(channel='cooking')[0])
+
+    def test_a_channel_without_a_mood_list_is_not_checked(self) -> None:
+        self.assertEqual(self.warnings(channel='default', mood='eerie'), [])
 
 
 @unittest.skipIf(not HAVE_NUMPY, 'numpy is not installed')

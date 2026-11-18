@@ -51,7 +51,7 @@ class Sound:
     drums: bool = False
 
 
-# Moods a score, section or hit may name. score_facts.CHANNEL_MOODS says which fit each channel.
+# Moods a score, section or hit may name. The channel's `music` moods (engine/channels.py) say which fit it.
 MOODS = frozenset({'playful', 'curious', 'inventive', 'workshop', 'bright', 'warm', 'triumphant', 'dramatic', 'calm',
                    'eerie', 'tense', 'dread', 'mysterious', 'melancholy', 'urgent'})
 LIGHT = frozenset({'playful', 'curious', 'inventive', 'workshop', 'bright', 'warm', 'triumphant', 'calm'})

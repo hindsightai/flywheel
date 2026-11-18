@@ -1,29 +1,30 @@
 """Narration for one project: takes with character timings, cut into lines and laid on a timeline.
 
-Usage: python3 engine/voice.py <project-dir> [--no-voice | --check] [--allow-qwen-last-resort <issue>]
+Usage: python3 engine/voice.py <project-dir> [--no-voice | --check]
 
---check sends nothing to synthesis: it prints what the TTS service will read for each take (numbers written out,
-SPOKEN applied) and the heteronyms it flags, so misreadings can be fixed with SPOKEN before the first take.
+--check sends nothing to synthesis: it prints what the voice will read for each take (numbers written out, SPOKEN
+applied), and with the TTS service the heteronyms it flags, so misreadings can be fixed with SPOKEN before the first
+take.
 
-Narration is Gemini TTS (board requirement, 2026-10-13, after the Qwen "Ryan" narration of the marching-soldiers long
-form was rejected). Engines:
-  gemini      the default, for every format: the channel's voice and style (engine/channels.json, picked by CHANNEL
-              or SCORE['channel'] in script.py; Example Explainers' Achird without either), with NARRATION = {'voice': ...,
-              'style': ...} in script.py overriding them for one video. Gemini TTS with the delivery in speech metadata, so the
-              style is never read aloud. Each take is one request, to the Gemini API's free tier (GEMINI_API_KEY)
-              first; on a quota or rate-limit error, or when the free tier cannot be used, to the same model, voice
-              and style through Vertex AI (VERTEX_API_KEY, billed to the Google Cloud project), so the voice stays the
-              same. When both fail for quota, credits, rate limits or an outage, the take is retried after
-              GEMINI_RETRY_DELAYS; if it still fails, the build stops with exit status 3 and "Gemini TTS quota
-              exhausted: narration held for the board" (or the cause it found). It never switches engines on its own.
-              Word times come from a local recognizer matched back onto the text (engine/align.py).
-  qwen        the board's last resort only: --allow-qwen-last-resort <issue> names the board issue where the Gemini
-              hold was flagged. With it, a Gemini build that Gemini cannot narrate is read by the server's TTS service
-              (Qwen3-TTS) in the last-resort voice (NARRATION_QWEN_VOICE, default Aiden), and narrated_by in
-              timeline.json and build/short-facts.txt names the issue and the reason. The Qwen voice Ryan is refused
-              in every mode, with the flag or without.
-  Any other engine (NARRATION engine 'qwen' or 'kokoro' for the TTS service, NARRATION_BACKEND=elevenlabs, or engine
-  'file' for a take rendered elsewhere) is not Gemini, so it needs the same flag and is recorded the same way.
+Engines:
+  local       the default when GEMINI_API_KEY is not set. The Kokoro voice on this machine reads each take with
+              `hos-say` (on PATH from `hindsight-os media install`). It costs nothing and needs no account. The voice
+              and speed come from the channel (channel.json, engine/channels.py: narration.local, default af_heart at
+              1.0), and NARRATION = {'engine': 'local', 'voice': ..., 'speed': ...} in script.py overrides them for one
+              video ('local_voice' sets the voice without naming the engine).
+  gemini      the default when GEMINI_API_KEY is set: the channel's Gemini voice and style (narration.gemini), with
+              NARRATION = {'voice': ..., 'style': ...} in script.py overriding them for one video. Gemini TTS with
+              the delivery in speech metadata, so the style is never read aloud. Each take is one request, to the
+              Gemini API's free tier (GEMINI_API_KEY) first; on a quota or rate-limit error, or when the free tier
+              cannot be used, to the same model, voice and style through Vertex AI (VERTEX_API_KEY, billed to the
+              Google Cloud project), so the voice stays the same. When both fail for quota, credits, rate limits or an
+              outage, the take is retried after GEMINI_RETRY_DELAYS. If it still fails, the local voice reads the
+              whole narration, and the build facts say why (narration_fallback).
+  The channel's narration.engine, or NARRATION_BACKEND=local or gemini, names one engine for every video. Other
+  engines run only when script.py or NARRATION_BACKEND names them: NARRATION engine 'qwen' or 'kokoro' for a TTS
+  service at TTS_URL, NARRATION_BACKEND=elevenlabs (ELEVENLABS_API_KEY), and engine 'file' for a take rendered
+  elsewhere. Word times for local, gemini and file takes come from a local recognizer matched back onto the text
+  (engine/align.py).
 
 Reads <project-dir>/script.py and writes, under <project-dir>/build/:
   voice/<hash>.json, voice/<hash>.mp3   one cached take per request (re-used while its text, voice and model are unchanged;
@@ -33,7 +34,7 @@ Reads <project-dir>/script.py and writes, under <project-dir>/build/:
   captions-<aspect>.srt                  the captions per aspect ratio, for uploads that take a subtitle file
 
 The ElevenLabs key is read from the ELEVENLABS_API_KEY environment variable, and only when an ElevenLabs take is not
-already cached. With --no-voice nothing is sent anywhere: line timing is estimated from the text (about 2.6 words a second)
+already cached. With --no-voice nothing is read aloud: line timing is estimated from the text (about 2.6 words a second)
 and narration.wav is silence. Use it for drafts, layout work and machines without a key.
 
 script.py defines NAME (the output file name), optional TITLE, and SCENES, a list of dicts:
@@ -41,13 +42,15 @@ script.py defines NAME (the output file name), optional TITLE, and SCENES, a lis
    'hold': seconds for a scene with no lines, 'lead': seconds before its first line, 'tail': seconds after its last}
 Line text may contain [[cue]] markers. A cue's time is when the next spoken word starts.
 Optional: SPOKEN (dict of written token -> spoken form, for words the voice misreads, such as {'Resume': 'rezoom'}),
-NARRATION (dict with engine, voice and style for Gemini; instruct and speed for the TTS service), TAKE_STARTS (scene
+NARRATION (dict with engine, voice and speed for the local voice; voice and style for Gemini; instruct and speed for
+the TTS service), TAKE_STARTS (scene
 ids that begin a new request), BEAT_PAUSE and HOOK_PAUSE (the least silence, in seconds, between the last word of one scene and the first
 word of the next, and after the script's first line when its scene goes on; the format's pauses in engine/formats.json
 by default; 0 or None turns one off), FORMAT (a format in engine/formats.json), CAPTIONS (style 'words' or
 'sentences' in place of the format's caption layout, max_words, chunks). The engine adds the pause time to the timeline
 in silence, never by changing the voice.
-Also writes build/short-facts.txt (length, voice, engine commit, beat pause, and last_resort when the flag was used).
+Also writes build/short-facts.txt (length, the engine and voice that read the narration, engine commit, beat pause,
+and narration_fallback when the local voice read it because Gemini could not).
 """
 
 import argparse
@@ -57,6 +60,7 @@ import json
 import math
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -75,8 +79,8 @@ import checkout
 import formats
 import phrases
 from formats import Pauses
-from schema import (AlignedWord, Caption, CaptionWord, Envelope, SchemaError, ShortCaption, Timeline, TimelineLine,
-                    TimelineScene, Word, expect_bool, expect_dict, expect_int, expect_list, expect_number, expect_str,
+from schema import (AlignedWord, AlignResult, Caption, CaptionWord, Envelope, SchemaError, ShortCaption, Timeline,
+                    TimelineLine, TimelineScene, Word, expect_bool, expect_dict, expect_int, expect_list, expect_number, expect_str,
                     field, list_of, load_aspects, load_module, optional_number, read_align_result, read_aligned_word,
                     read_json, str_list, to_float)
 
@@ -99,6 +103,7 @@ class TtsOverrides(TypedDict, total=False):
 
 class NarrationSettings(TtsOverrides, total=False):
     """script.py NARRATION, checked."""
+    local_voice: str
     model: str
     style: str
     tempo: float
@@ -122,7 +127,17 @@ class FileSettings(TypedDict):
     tempo: float
 
 
-type ExternalSettings = GeminiSettings | FileSettings
+class LocalSettings(TypedDict):
+    """The Kokoro voice on this machine (hos-say)."""
+    engine: Literal['local']
+    voice: str
+    speed: float
+    tempo: NotRequired[float]
+    level: NotRequired[float]  # LUFS every take is normalized to, when the script has VOICES
+    filter: NotRequired[str]
+
+
+type ExternalSettings = GeminiSettings | FileSettings | LocalSettings
 
 
 class Alignment(TypedDict):
@@ -239,22 +254,20 @@ VOICE_ID = os.environ.get('NARRATION_VOICE_ID', 'nPczCjzI2devNBz1zQrb')  # Eleve
 MODEL = os.environ.get('NARRATION_MODEL', 'eleven_v3')
 SETTINGS = {'stability': float(os.environ.get('NARRATION_STABILITY', '1.0'))}  # v3's steadiest setting keeps a long read even
 TTS_URL = (os.environ.get('TTS_URL') or 'http://agent-tts:8800').rstrip('/')
-# The Qwen voice Ryan is refused in every mode (board, 2026-10-13: its narration of the marching-soldiers long form was
-# rejected). Compared lower-case, as the TTS service matches speakers.
-BANNED_QWEN_VOICES = frozenset({'ryan'})
-# The voice of a board-allowed Qwen last resort. Aiden is the one native English speaker among Qwen3-TTS's speakers
-# besides Ryan; the others are Chinese, Japanese and Korean voices that read English with an accent.
-QWEN_LAST_RESORT_VOICE = 'Aiden'
+# The default Qwen voice of the TTS service. Aiden is a native English speaker among Qwen3-TTS's speakers; most others
+# are Chinese, Japanese and Korean voices that read English with an accent.
+QWEN_VOICE = 'Aiden'
 # Seconds to wait before each new try of a Gemini take that failed on every path for quota, credits, rate limits or
-# an outage. Per-minute limits clear within these; a daily limit or a billing problem does not, and the build stops.
+# an outage. Per-minute limits clear within these; a daily limit or a billing problem does not, and the local voice
+# reads the narration.
 GEMINI_RETRY_DELAYS: tuple[float, ...] = (30.0, 60.0, 120.0)
-EXIT_HELD = 3  # voice.py's exit status when Gemini cannot narrate and the narration is held for the board
-# Narration through the TTS service (a board-allowed last resort only): script.py's NARRATION overrides these, and
+EXIT_HELD = 3  # voice.py's exit status when Gemini cannot narrate and the local voice is not installed
+# Narration through the TTS service (NARRATION engine 'qwen' or 'kokoro'): script.py's NARRATION overrides these, and
 # NARRATION_TTS_* variables override both. The instruct describes a narrator and a pace, not a mood; moods such as
 # "relaxed" made Qwen laugh now and then (2026-10-11).
 TTS_DEFAULTS: TtsSettings = {
     'engine': 'qwen',
-    'voice': '',  # qwen: the last-resort voice (last_resort_voice()); kokoro: its default, af_heart
+    'voice': '',  # qwen: QWEN_VOICE; kokoro: its default, af_heart
     'instruct': 'Read the script exactly as written, as a calm, clear narrator explaining a topic to a curious listener. Warm, even and steady.',
     'speed': 1.0,  # kokoro only
 }
@@ -340,6 +353,8 @@ def narration_settings(script: ModuleType) -> NarrationSettings:
     raw: object = getattr(script, 'NARRATION', {})
     d = expect_dict(raw, 'NARRATION')
     n = add_tts_overrides(NarrationSettings(), d, 'NARRATION')
+    if 'local_voice' in d:
+        n['local_voice'] = expect_str(d['local_voice'], "NARRATION['local_voice']")
     if 'model' in d:
         n['model'] = expect_str(d['model'], "NARRATION['model']")
     if 'style' in d:
@@ -351,10 +366,10 @@ def narration_settings(script: ModuleType) -> NarrationSettings:
     if 'context' in d:
         n['context'] = expect_bool(d['context'], "NARRATION['context']")
     if 'fallback' in d:
-        # Older scripts set a TTS service voice for when Gemini failed. The engine no longer switches engines on its
-        # own (board, 2026-10-13), so the key is ignored rather than failing the build of an older project.
-        print("warning: NARRATION['fallback'] is ignored: narration is Gemini only, and a Gemini failure holds the "
-              'narration for the board (see --allow-qwen-last-resort)', flush=True)
+        # Older scripts set a TTS service voice for when Gemini failed. When Gemini fails the local voice reads the
+        # narration, so the key is ignored rather than failing the build of an older project.
+        print("warning: NARRATION['fallback'] is ignored: when Gemini cannot narrate, the local voice reads the "
+              'narration', flush=True)
     return n
 
 
@@ -362,23 +377,31 @@ TAKE_LEVEL = -20.0  # LUFS of every take when a script has VOICES, so the narrat
 
 
 def speaker_settings(script: ModuleType, narrator: ExternalSettings | None,
-                     channel: channels.Channel | None = None) -> dict[str, GeminiSettings]:
-    """script.py VOICES: speaker name -> {'voice', 'style'[, 'model', 'tempo', 'filter']}, the Gemini voices that
-    read the lines whose opts name that 'speaker' (a witness, a document read aloud). Each speaker inherits the
-    narrator's model and is levelled to TAKE_LEVEL like the narrator. Empty without VOICES."""
+                     channel: channels.Channel | None = None) -> dict[str, ExternalSettings]:
+    """script.py VOICES: speaker name -> {'voice', 'style'[, 'model', 'tempo', 'filter', 'local_voice']}, the voices
+    that read the lines whose opts name that 'speaker' (a witness, a document read aloud). With a Gemini narrator each
+    speaker is a Gemini voice and inherits the narrator's model. With the local narrator each speaker reads in its
+    'local_voice' (else the narrator's voice) at the narrator's speed. Every speaker is levelled to TAKE_LEVEL like the
+    narrator. Empty without VOICES."""
     raw = expect_dict(getattr(script, 'VOICES', {}), 'VOICES')
-    channel = channel or channels.channels()[channels.DEFAULT]
-    out: dict[str, GeminiSettings] = {}
+    channel = channel or channels.default()
+    out: dict[str, ExternalSettings] = {}
     for name, value in raw.items():
         what = f'VOICES[{name!r}]'
         d = expect_dict(value, what)
-        cfg: GeminiSettings = {'engine': 'gemini',
-                               'model': expect_str(d.get('model', narrator.get('model', GEMINI_MODEL)
-                                                         if narrator and narrator['engine'] == 'gemini'
-                                                         else GEMINI_MODEL), f"{what}['model']"),
-                               'voice': field(d, 'voice', expect_str, what),
-                               'style': expect_str(d.get('style', channel.style), f"{what}['style']"),
-                               'level': TAKE_LEVEL}
+        cfg: ExternalSettings
+        if narrator is not None and narrator['engine'] == 'local':
+            cfg = {'engine': 'local', 'voice': expect_str(d.get('local_voice', narrator['voice']),
+                                                          f"{what}['local_voice']"),
+                   'speed': narrator['speed'], 'level': TAKE_LEVEL}
+        else:
+            cfg = {'engine': 'gemini',
+                   'model': expect_str(d.get('model', narrator.get('model', GEMINI_MODEL)
+                                             if narrator and narrator['engine'] == 'gemini'
+                                             else GEMINI_MODEL), f"{what}['model']"),
+                   'voice': field(d, 'voice', expect_str, what),
+                   'style': expect_str(d.get('style', channel.style), f"{what}['style']"),
+                   'level': TAKE_LEVEL}
         if 'tempo' in d:
             cfg['tempo'] = expect_number(d['tempo'], f"{what}['tempo']")
         if 'filter' in d:
@@ -495,21 +518,24 @@ def clip_span(clip: Clip, spoken: str) -> ClipSpan:
 
 
 def engine_commit() -> str:
-    """The engine's commit and branch ('3d1b023 (main)'), or 'unknown (why)' outside a checkout of
-    media-network-tools (engine/checkout.py)."""
+    """The engine's commit and branch ('3d1b023 (main)'), or 'unknown (why)' outside a git checkout
+    (engine/checkout.py)."""
     return checkout.find().describe()
 
 
 def write_short_facts(path: Path, duration: float, narrated_by: str, voice_name: str, beat_pause: float | None,
-                      last_resort: str | None = None, video_format: formats.FormatName | None = None) -> None:
+                      fallback: str | None = None, video_format: formats.FormatName | None = None,
+                      engine: str | None = None) -> None:
     """build/short-facts.txt: facts about this build that a publisher or reviewer quotes, one 'key: value' a line.
-    last_resort, when the board allowed narration other than Gemini, names the board issue and the reason."""
-    facts = {'length_s': f'{duration:.2f}', 'narrated_by': narrated_by, 'voice': voice_name or 'unknown',
-             'engine_commit': engine_commit(), 'beat_pause': 'none' if beat_pause is None else f'{beat_pause:g}'}
+    narration_engine and voice name what read the narration. fallback, when the local voice read the narration
+    because Gemini could not, gives the reason."""
+    facts = {'length_s': f'{duration:.2f}', 'narrated_by': narrated_by, 'narration_engine': engine or 'unknown',
+             'voice': voice_name or 'unknown', 'engine_commit': engine_commit(),
+             'beat_pause': 'none' if beat_pause is None else f'{beat_pause:g}'}
     if video_format is not None:
         facts['format'] = video_format
-    if last_resort:
-        facts['last_resort'] = last_resort
+    if fallback:
+        facts['narration_fallback'] = fallback
     path.write_text(''.join(f'{k}: {v}\n' for k, v in facts.items()))
 
 
@@ -550,49 +576,9 @@ def require_key() -> str:
     return key
 
 
-class NarrationRefused(Exception):
-    """Narration the board's rules forbid (2026-10-13): an engine other than Gemini without
-    --allow-qwen-last-resort, or the Qwen voice Ryan. The build stops before any request."""
-
-
-ISSUE_RE = re.compile(r'[A-Z][A-Z0-9]*-[0-9]+')
-
-
-@dataclass(frozen=True)
-class LastResort:
-    """The board's leave to narrate with something other than Gemini: the board issue where the hold was flagged."""
-    issue: str
-
-
-def read_last_resort(value: str | None) -> LastResort | None:
-    if value is None:
-        return None
-    issue = value.strip()
-    if not ISSUE_RE.fullmatch(issue):
-        raise NarrationRefused(f'--allow-qwen-last-resort needs the board issue where the Gemini hold was flagged, '
-                               f'for example MEDAA-419, not {value!r}')
-    return LastResort(issue)
-
-
-def check_qwen_voice(name: str, what: str) -> str:
-    """name, unless it is a banned Qwen voice."""
-    if name.strip().lower() in BANNED_QWEN_VOICES:
-        raise NarrationRefused(f'{what} is the Qwen voice {name!r}, which the board banned (2026-10-13, after its '
-                               f'narration of the marching-soldiers long form was rejected). Narrate with Gemini; a '
-                               f'board-allowed Qwen last resort uses {QWEN_LAST_RESORT_VOICE} '
-                               '(NARRATION_QWEN_VOICE).')
-    return name
-
-
-def last_resort_voice() -> str:
-    """The Qwen voice of a board-allowed last resort: NARRATION_QWEN_VOICE, else QWEN_LAST_RESORT_VOICE."""
-    configured = os.environ.get('NARRATION_QWEN_VOICE', '').strip()
-    return check_qwen_voice(configured, 'NARRATION_QWEN_VOICE') if configured else QWEN_LAST_RESORT_VOICE
-
-
 def tts_voice(narration: NarrationSettings) -> TtsSettings:
-    """The service settings for this project: defaults, then script.py NARRATION, then NARRATION_TTS_* variables.
-    A Qwen voice with no name is the last-resort voice; the banned voice is refused."""
+    """The TTS service settings for this project: defaults, then script.py NARRATION, then NARRATION_TTS_* variables.
+    A Qwen voice with no name is QWEN_VOICE."""
     env = {key: os.environ.get(name, '') for key, name in TTS_ENV.items()}
     voice: TtsSettings = {
         'engine': env['engine'] or narration.get('engine', TTS_DEFAULTS['engine']),
@@ -601,36 +587,50 @@ def tts_voice(narration: NarrationSettings) -> TtsSettings:
         'speed': float(env['speed'] or narration.get('speed', TTS_DEFAULTS['speed'])),
     }
     if voice['engine'] == 'qwen':
-        what = 'NARRATION_TTS_VOICE' if env['voice'] else "NARRATION['voice']"
-        voice['voice'] = check_qwen_voice(voice['voice'], what) if voice['voice'] else last_resort_voice()
+        voice['voice'] = voice['voice'] or QWEN_VOICE
     else:
         voice['instruct'] = ''
     return voice
 
 
-def last_resort_tts() -> TtsSettings:
-    """The TTS service settings for a board-allowed Qwen last resort after Gemini could not narrate: the last-resort
-    voice (or NARRATION_TTS_VOICE), the default narrator instruct (or NARRATION_TTS_INSTRUCT)."""
-    configured = os.environ.get(TTS_ENV['voice'], '').strip()
-    return {'engine': 'qwen',
-            'voice': check_qwen_voice(configured, TTS_ENV['voice']) if configured else last_resort_voice(),
-            'instruct': os.environ.get(TTS_ENV['instruct'], '').strip() or TTS_DEFAULTS['instruct'],
-            'speed': 1.0}
+def default_engine() -> str:
+    """'gemini' when GEMINI_API_KEY is set, else 'local' (the voice on this machine, at no cost)."""
+    return 'gemini' if os.environ.get('GEMINI_API_KEY', '').strip() else 'local'
+
+
+def local_voice(narration: NarrationSettings, channel: channels.Channel, named: bool) -> LocalSettings:
+    """The local voice for this project. named: script.py NARRATION names the engine 'local', so its 'voice' is a
+    local voice; otherwise its 'voice' is a Gemini voice and only 'local_voice' applies."""
+    voice = narration.get('local_voice') or (narration.get('voice') if named else None) or channel.local_voice
+    cfg: LocalSettings = {'engine': 'local', 'voice': voice, 'speed': float(narration.get('speed', channel.local_speed))}
+    if 'tempo' in narration:
+        cfg['tempo'] = narration['tempo']
+    return cfg
 
 
 def external_voice(narration: NarrationSettings,
                    channel: channels.Channel | None = None) -> ExternalSettings | None:
     """Settings for a take made outside the TTS service, or None.
 
-    NARRATION engine 'gemini', or no engine at all (the default, unless NARRATION_BACKEND names another), requests
-    Gemini TTS takes; NARRATION_BACKEND=gemini makes every project Gemini.
-    NARRATION engine 'file' uses a take already rendered elsewhere, for example by a local Qwen3-TTS run:
-    {'engine': 'file', 'file': 'narration/take.wav'} (relative to the project). Its words must be the script's text.
-    Both accept 'tempo' (for example 1.07) to speed the take up with ffmpeg's atempo, and both get their word times
+    The engine is NARRATION_BACKEND when it is 'local' or 'gemini', else NARRATION's engine, else the channel's
+    narration.engine, else default_engine(). NARRATION_BACKEND 'tts' or 'elevenlabs' with no engine named returns None.
+    NARRATION engine 'file' uses a take already rendered elsewhere: {'engine': 'file', 'file': 'narration/take.wav'}
+    (relative to the project). Its words must be the script's text.
+    Each accepts 'tempo' (for example 1.07) to speed the take up with ffmpeg's atempo, and each gets its word times
     from a local recognizer (engine/align.py)."""
-    engine = 'gemini' if BACKEND == 'gemini' else narration.get('engine', 'gemini' if BACKEND == '' else '')
+    ch = channel or channels.default()
+    named = narration.get('engine')
+    if BACKEND in ('local', 'gemini'):
+        engine = BACKEND
+    elif named:
+        engine = named
+    elif BACKEND in ('tts', 'elevenlabs'):
+        return None
+    else:
+        engine = ch.engine or default_engine()
+    if engine == 'local':
+        return local_voice(narration, ch, named == 'local')
     if engine == 'gemini':
-        ch = channel or channels.channels()[channels.DEFAULT]
         cfg: GeminiSettings = {'engine': 'gemini', 'model': narration.get('model', GEMINI_MODEL),
                                'voice': narration.get('voice', ch.voice), 'style': narration.get('style', ch.style)}
         if 'tempo' in narration:
@@ -670,14 +670,14 @@ class GeminiFailure(NarrationUnavailable):
 
 
 class GeminiHeld(NarrationUnavailable):
-    """Gemini could not narrate on any path, after the retries. The narration is held for the board: the editor
-    flags it, and only the board's last resort (--allow-qwen-last-resort) narrates with anything else."""
+    """Gemini could not narrate on any path, after the retries. The local voice then reads the narration; without it
+    the build stops with EXIT_HELD."""
 
     def __init__(self, kind: HoldKind, detail: str, retryable: bool = True) -> None:
         self.kind: HoldKind = kind
         self.cause = HOLD_CAUSES[kind]
         self.retryable = retryable  # False when trying again cannot help (no Vertex AI key)
-        super().__init__(f'{self.cause}: narration held for the board\n{detail}')
+        super().__init__(f'{self.cause}: Gemini could not narrate\n{detail}')
 
 
 def google_error(body: str) -> tuple[str, str]:
@@ -762,8 +762,7 @@ def vertex_url(model: str) -> str:
 
 def usage_log_path() -> Path:
     """Where Vertex AI usage is logged: GOOGLE_USAGE_LOG, else ~/.local/state/agent-business/google-usage.jsonl.
-    On a runner the home directory is the host's /DATA/AppData/runners/<business>/home, outside the per-run copies
-    of /workspace, so every run appends to the same file and deploy/google-spend reads it there."""
+    The file is outside the project, so every build on this machine appends to the same file."""
     configured = os.environ.get('GOOGLE_USAGE_LOG', '').strip()
     return Path(configured) if configured else Path.home() / '.local/state/agent-business/google-usage.jsonl'
 
@@ -955,7 +954,8 @@ def read_tts_chunk(value: object, what: str) -> TtsChunk:
 
 def request_external_take(text: str, cache_dir: Path, cfg: ExternalSettings, project_dir: Path,
                           gemini: GeminiTts) -> tuple[TakeMeta, Path]:
-    """A Gemini or pre-rendered take, cached by text and settings, with word times from a local recognizer."""
+    """A local, Gemini or pre-rendered take, cached by text and settings, with word times from a local
+    recognizer."""
     key: dict[str, object] = dict(cfg)
     if cfg['engine'] == 'file':
         src = (project_dir / cfg['file']).resolve()
@@ -971,31 +971,57 @@ def request_external_take(text: str, cache_dir: Path, cfg: ExternalSettings, pro
     via: GeminiPath | None = None
     if cfg['engine'] == 'gemini':
         raw, via = gemini_raw_take(text, cfg, cache_dir, gemini)
+    elif cfg['engine'] == 'local':
+        local_raw_take(text, cfg, raw)
     else:
         subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', str(src), '-ac', '1', '-ar', str(RATE), str(raw)], check=True)
     tempo = float(cfg.get('tempo', 1.0))
     chain = [f'atempo={tempo}'] if abs(tempo - 1) > 1e-3 else []
-    if cfg['engine'] == 'gemini' and 'filter' in cfg:
+    if cfg['engine'] != 'file' and 'filter' in cfg:
         chain.append(cfg['filter'])
-    if cfg['engine'] == 'gemini' and 'level' in cfg:  # every take at one level, so the voices match each other
+    if cfg['engine'] != 'file' and 'level' in cfg:  # every take at one level, so the voices match each other
         chain.append(f"loudnorm=I={cfg['level']}:TP=-2:LRA=7")
     filters = ['-af', ','.join(chain)] if chain else []
     subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', str(raw), *filters, '-ac', '1', '-ar', str(RATE), str(wav)],
                    check=True)
     text_file = cache_dir / f'{tag}.txt'
     text_file.write_text(text)
-    res = subprocess.run([sys.executable, str(Path(__file__).parent / 'align.py'), str(wav), str(text_file)],
-                         capture_output=True, text=True)
-    if res.returncode != 0:
-        raise SystemExit(f'word alignment failed: {res.stderr[-600:]}')
-    print('  ' + res.stderr.strip().splitlines()[-1], flush=True)
-    out = read_align_result(res.stdout)
+    out = align_take(wav, text_file)
     take: TakeMeta = {'text': text, 'alignment': alignment_from_words(text, out['words']), 'external': key,
                       'cut_after': out['cut_after']}
     if via:
         take['via'] = via
     meta.write_text(json.dumps(take))
     return read_take_meta(meta), wav
+
+
+def align_take(wav: Path, text_file: Path) -> AlignResult:
+    """Word times for a take from the local recognizer (engine/align.py)."""
+    res = subprocess.run([sys.executable, str(Path(__file__).parent / 'align.py'), str(wav), str(text_file)],
+                         capture_output=True, text=True)
+    if res.returncode != 0:
+        raise SystemExit(f'word alignment failed: {res.stderr[-600:]}')
+    print('  ' + res.stderr.strip().splitlines()[-1], flush=True)
+    return read_align_result(res.stdout)
+
+
+def say_command() -> str | None:
+    """The local voice's command (hos-say on PATH, or HOS_SAY), or None when it is not installed."""
+    named = os.environ.get('HOS_SAY', '').strip()
+    return named or shutil.which('hos-say')
+
+
+def local_raw_take(text: str, cfg: LocalSettings, dest: Path) -> None:
+    """Read one take with the Kokoro voice on this machine into dest (a WAV file)."""
+    say = say_command()
+    if say is None:
+        raise SystemExit('the local voice is not installed: hos-say is not on PATH. Run `hindsight-os media install`, '
+                         'or build with --no-voice for a silent draft with estimated timing.')
+    print(f"  local take: {cfg['voice']} at speed {cfg['speed']:g} ({len(text)} chars)", flush=True)
+    res = subprocess.run([say, '--out', str(dest), '--text', text, '--voice', cfg['voice'],
+                          '--speed', f"{cfg['speed']:g}"], capture_output=True, text=True)
+    if res.returncode != 0 or not dest.exists():
+        raise SystemExit(f"the local voice could not read the take: {(res.stderr or res.stdout).strip()[-600:]}")
 
 
 def request_take(text: str, cache_dir: Path, tts: TtsSettings, external: ExternalSettings | None,
@@ -1457,7 +1483,7 @@ def split_slow_chunks(chunk_times: list[tuple[str, float]], r: LineRecord, t: fl
 def merge_fast_chunks(chunk_times: list[tuple[str, float]], words: list[CaptionWord], line_end: float, max_len: int,
                       min_seconds: float, max_cps: float) -> list[tuple[str, float]]:
     """One line's caption chunks with none on screen under min_seconds, none read faster than max_cps characters a
-    second and no word left alone, where the words allow (MEDAA-519, the board's Chicago 1987 Short: "and then the
+    second and no word left alone, where the words allow (MEDAA-519, a Chicago 1987 Short: "and then the
     signal" for 0.69 s, "though nothing in the case" at 30 a second, "twenty-second," alone). The worst chunk and
     its neighbours are cut again at the word breaks that read best: merged into one when that fits max_len, else
     split at another break. A new break comes after punctuation, before a word that opens a phrase or before the verb
@@ -1773,6 +1799,8 @@ def describe_voice(cfg: TtsSettings | ExternalSettings, paths: Sequence[GeminiPa
     """The voice for timeline.json's narrated_by, with the services that made Gemini takes, for example
     'gemini Achird gemini-3.8-flash-tts (Vertex AI)'."""
     parts = [cfg['engine'], cfg.get('voice'), cfg.get('model')]
+    if cfg['engine'] == 'local' and abs(float(cfg.get('speed', 1.0)) - 1) > 1e-3:
+        parts.append(f"speed {cfg.get('speed')}")
     label = ' '.join(str(p) for p in parts if p)
     used = [name for path, name in GEMINI_PATHS.items() if path in paths]
     return f"{label} ({', '.join(used)})" if used else label
@@ -1787,7 +1815,7 @@ def context_text(takes: list[list[LineRecord]], ti: int) -> tuple[str, str]:
 
 
 def narrate(takes: list[list[LineRecord]], cache: Path, tts: TtsSettings, external: ExternalSettings | None,
-            backend: str, video_dir: Path, gemini: GeminiTts, speakers: Mapping[str, GeminiSettings] | None = None,
+            backend: str, video_dir: Path, gemini: GeminiTts, speakers: Mapping[str, ExternalSettings] | None = None,
             context: bool = False) -> tuple[dict[str, Clip], list[GeminiPath], list[str]]:
     """Request each take and cut it into one PCM clip per line; also returns the service of each Gemini take and
     the cache tag of every take used. A take of a speaker's lines (VOICES) is read in that speaker's Gemini voice;
@@ -1947,9 +1975,6 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
                         help='short or long (default: FORMAT in script.py, else inferred from the frame and length)')
     parser.add_argument('--aspect', help='the frame shapes the build renders, for example 9:16 or 16:9,9:16 (build.sh '
                                          'passes its --aspect when one was given; it helps infer the format)')
-    parser.add_argument('--allow-qwen-last-resort', metavar='ISSUE',
-                        help="the board issue where the Gemini hold was flagged: lets the TTS service's Qwen narrate "
-                             'when Gemini cannot (never the voice Ryan), and records it in the build facts')
     return parser.parse_args(argv)
 
 
@@ -1957,10 +1982,10 @@ def main(argv: Sequence[str] | None = None) -> None:
     opts = parse_args(argv)
     no_voice: bool = opts.no_voice
     check_only: bool = opts.check
-    last_resort = read_last_resort(opts.allow_qwen_last_resort)
-    if BACKEND not in ('', 'gemini', 'tts', 'elevenlabs'):
-        raise SystemExit(f'NARRATION_BACKEND must be gemini, tts or elevenlabs, not {BACKEND!r}')
+    if BACKEND not in ('', 'local', 'gemini', 'tts', 'elevenlabs'):
+        raise SystemExit(f'NARRATION_BACKEND must be local, gemini, tts or elevenlabs, not {BACKEND!r}')
     video_dir = Path(opts.project).resolve()
+    channels.use(video_dir)  # the team's channel.json sits next to the project
     script = load_script(video_dir)
     scenes = script_scenes(script)
     build = video_dir / 'build'
@@ -1973,20 +1998,13 @@ def main(argv: Sequence[str] | None = None) -> None:
     channel = channels.of_script(script)
     external = external_voice(narration, channel)
     backend = BACKEND if BACKEND in ('tts', 'elevenlabs') else 'tts'  # for takes that are not external
-    qwen_last_resort = last_resort_tts()  # checked in every mode, so a banned voice setting stops any build
-    gemini_narrator = external is not None and external['engine'] == 'gemini'
-    if not gemini_narrator and not (check_only or no_voice) and last_resort is None:
-        engine = external['engine'] if external else backend if backend == 'elevenlabs' else tts['engine']
-        raise NarrationRefused(f'this project narrates with {engine}, and narration is Gemini TTS only (board, '
-                               "2026-10-13). Set NARRATION = {'engine': 'gemini', 'voice': ...} to the channel's "
-                               'voice (Achird for Example Explainers, the default). Only the board allows another engine, '
-                               'as a last resort: --allow-qwen-last-resort <board issue>.')
+    engine_name = external['engine'] if external else backend if backend == 'elevenlabs' else tts['engine']
     if opts.format is not None or getattr(script, 'FORMAT', None) is not None:
         # a wrong FORMAT stops the build before any narration request
         formats.choose(script_format=getattr(script, 'FORMAT', None), cli_format=opts.format, seconds=None,
                        aspect=None, caption_style=None)
     speakers = speaker_settings(script, external, channel)
-    if speakers and external is not None and external['engine'] == 'gemini':
+    if speakers and external is not None and external['engine'] in ('gemini', 'local'):
         external['level'] = TAKE_LEVEL  # the narrator's takes at the speakers' level
     context = bool(narration.get('context', False))
     short_cfg = caption_settings(script)
@@ -2019,7 +2037,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     # Request each take, then cut it into one PCM clip per line.
     clips: dict[str, Clip] = {}
     used_takes: list[str] = []
-    last_resort_note: str | None = None
+    fallback_note: str | None = None
     if check_only or no_voice:
         for take in takes:
             seps = take_separators(take, external, backend)
@@ -2043,22 +2061,23 @@ def main(argv: Sequence[str] | None = None) -> None:
             narrated_by = describe_voice(external or tts, paths)
             # a take from a file names no voice
             voice_name = (tts['voice'] if external is None else
-                          external['voice'] if external['engine'] == 'gemini' else 'unknown')
-            if not gemini_narrator and last_resort is not None:
-                last_resort_note = (f'board issue {last_resort.issue}: the project names a narration engine other '
-                                    'than Gemini')
-                narrated_by += f' (last resort, {last_resort_note})'
+                          'unknown' if external['engine'] == 'file' else external['voice'])
         except GeminiHeld as err:
-            if last_resort is None:
+            if say_command() is None:
                 raise
-            last_resort_note = f'board issue {last_resort.issue}: {err.cause}'
-            print(f'warning: {err}\nwarning: the board allowed a Qwen last resort on {last_resort.issue}: narrating '
-                  f'with {describe_voice(qwen_last_resort)}', flush=True)
+            local = local_voice(narration, channel, False)
+            fallback_note = err.cause
+            print(f'warning: {err}\nwarning: the local voice reads the narration: {describe_voice(local)}', flush=True)
             if speakers:
-                print('warning: the last-resort voice also reads the VOICES lines', flush=True)
-            clips, _, used_takes = narrate(takes, cache, qwen_last_resort, None, 'tts', video_dir, gemini)
-            narrated_by = f'{describe_voice(qwen_last_resort)} (last resort, {last_resort_note})'
-            voice_name = qwen_last_resort['voice']
+                local_speakers = speaker_settings(script, local, channel)
+                local['level'] = TAKE_LEVEL
+            else:
+                local_speakers = {}
+            clips, _, used_takes = narrate(takes, cache, tts, local, backend, video_dir, gemini, local_speakers,
+                                           context)
+            narrated_by = f'{describe_voice(local)} (Gemini could not narrate: {fallback_note})'
+            voice_name = local['voice']
+            engine_name = 'local'
 
     # Lay out the timeline: placement first (lead, pauses, tail and the beat and hook pauses), then words, cues and
     # captions at each line's place.
@@ -2143,6 +2162,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     raw.unlink()
     formats.check_length(choice, t)
     timeline: Timeline = {'duration': round(t, 3), 'fps': 30, 'format': choice.profile.name, 'channel': channel.slug,
+                          'channel_name': channel.name, 'channel_handle': channel.handle,
                           'voice': not no_voice, 'narrated_by': narrated_by,
                           'beat_pause': pauses.beat, 'hook_pause': pauses.hook, 'scenes': out_scenes,
                           'lines': out_lines, 'words': words, 'cues': cues, 'captions': captions, 'title': title,
@@ -2162,8 +2182,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     if choice.profile.ad_breaks:  # where an ad may break the video (YouTube mid-rolls, Spotify); finish.py prints them
         timeline['ad_breaks'] = ad_breaks.pick_from_timeline(timeline)
     (build / 'timeline.json').write_text(json.dumps(timeline, indent=1))
-    write_short_facts(build / 'short-facts.txt', round(t, 3), narrated_by, voice_name, pauses.beat, last_resort_note,
-                      choice.profile.name)
+    write_short_facts(build / 'short-facts.txt', round(t, 3), narrated_by, voice_name, pauses.beat, fallback_note,
+                      choice.profile.name, 'none' if no_voice else engine_name)
     # The takes this build used, so project-backup keeps only these of the cache's takes (earlier script
     # versions leave stale takes behind).
     takes_file = build / 'takes.json'
@@ -2181,20 +2201,16 @@ def main(argv: Sequence[str] | None = None) -> None:
 
 
 def run() -> int:
-    """main() with the board's narration rules turned into exit statuses: 2 for refused settings, EXIT_HELD (3) when
-    Gemini cannot narrate and the narration is held for the board, 1 for a take Gemini rejects."""
+    """main() with exit statuses: 2 for wrong settings, EXIT_HELD (3) when Gemini cannot narrate and the local voice
+    is not installed, 1 for a take Gemini rejects."""
     try:
         main()
     except formats.FormatError as err:
         print(f'error: {err}', file=sys.stderr)
         return 2
-    except NarrationRefused as err:
-        print(f'error: {err}', file=sys.stderr)
-        return 2
     except GeminiHeld as err:
-        print(f'error: {err}\nStop here: flag the hold on the video\'s issue and to the producer, who asks the board. '
-              'Do not narrate with another engine unless the board allows a last resort (--allow-qwen-last-resort).',
-              file=sys.stderr)
+        print(f'error: {err}\nThe local voice (hos-say) is not installed, so nothing can read the narration. Run '
+              '`hindsight-os media install`, then build again.', file=sys.stderr)
         return EXIT_HELD
     except GeminiFailure as err:
         print(f'error: {err}', file=sys.stderr)

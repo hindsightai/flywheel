@@ -28,6 +28,7 @@ from typing import Literal
 import numpy as np
 import numpy.typing as npt
 
+import channels
 import formats
 import music
 import score
@@ -881,6 +882,7 @@ def plan_lines(r: Rendered) -> list[str]:
 
 def build(project: Path, check_only: bool = False) -> int:
     """Render (or, with check_only, check) the project's SCORE. Returns the number of warnings."""
+    channels.use(project)  # the team's channel.json sits next to the project
     sc = load_score(project)
     if sc is None:
         raise SchemaError(f'{project}/script.py has no SCORE')

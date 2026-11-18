@@ -252,8 +252,11 @@ class Timeline(TypedDict):
     duration: float
     fps: int
     format: NotRequired[str]  # a name in engine/formats.json (formats.py reads it); absent in timelines from before formats
-    # the registry slug in engine/channels.json (render.js gives scenes its name and @handle); absent in older timelines
+    # the channel's slug, name and @handle (engine/channels.py; render.js gives scenes the name and @handle); absent in
+    # older timelines
     channel: NotRequired[str]
+    channel_name: NotRequired[str]
+    channel_handle: NotRequired[str]
     voice: NotRequired[bool]  # absent in timelines from before --no-voice existed; readers default to True
     narrated_by: str
     # the least silence the layout kept between beats and after the hook line (None: off); absent in older timelines
@@ -355,6 +358,10 @@ def read_timeline(path: Path) -> Timeline:
         timeline['format'] = expect_str(d['format'], f"{what}['format']")
     if 'channel' in d:
         timeline['channel'] = expect_str(d['channel'], f"{what}['channel']")
+    if 'channel_name' in d:
+        timeline['channel_name'] = expect_str(d['channel_name'], f"{what}['channel_name']")
+    if 'channel_handle' in d:
+        timeline['channel_handle'] = expect_str(d['channel_handle'], f"{what}['channel_handle']")
     if 'voice' in d:
         timeline['voice'] = expect_bool(d['voice'], f"{what}['voice']")
     if 'beat_pause' in d:
