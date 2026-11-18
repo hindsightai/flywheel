@@ -167,13 +167,30 @@ export async function onGoalStatus(tx: Executor, companyId: string, goalId: stri
     for (const row of scheduled) if (row.startsAt) await tx.update(tasks).set({ startsAt: new Date(row.startsAt.getTime() + waited), updatedAt: now }).where(eq(tasks.id, row.id));
     return;
   }
-  if (to === "declined" || to === "dropped") {
-    for (const row of scheduled) {
-      await tx.update(tasks).set({ status: "backlog", updatedAt: now }).where(eq(tasks.id, row.id));
-      await insertActivity(tx, { id: newId(), companyId, taskId: row.id, actorKind: SYSTEM_ACTOR.kind, actorId: SYSTEM_ACTOR.id, kind: "status_changed", data: { before: "scheduled", after: "backlog", goalStatus: to } });
-    }
-    const [goal] = await tx.select({ businessFunctionId: goals.businessFunctionId }).from(goals).where(eq(goals.id, goalId));
-    if (plan && goal) await plan(tx, companyId, goal.businessFunctionId, [{ kind: "goal-ended", goalId, status: to, tasks: scheduled.length }], now);
+  if (to === "declined" || to === "dropped") await toBacklogWithin(tx, companyId, goalId, scheduled, to, now, plan);
+}
+
+/** The scheduled work of a declined or dropped goal goes to backlog, and `plan` opens "Plan the schedule" (PRD 4.6). */
+async function toBacklogWithin(tx: Executor, companyId: string, goalId: string, scheduled: readonly TaskRow[], to: "declined" | "dropped", now: Date, plan?: PlanHook): Promise<void> {
+  for (const row of scheduled) {
+    await tx.update(tasks).set({ status: "backlog", updatedAt: now }).where(eq(tasks.id, row.id));
+    await insertActivity(tx, { id: newId(), companyId, taskId: row.id, actorKind: SYSTEM_ACTOR.kind, actorId: SYSTEM_ACTOR.id, kind: "status_changed", data: { before: "scheduled", after: "backlog", goalStatus: to } });
+  }
+  const [goal] = await tx.select({ businessFunctionId: goals.businessFunctionId }).from(goals).where(eq(goals.id, goalId));
+  if (plan && goal) await plan(tx, companyId, goal.businessFunctionId, [{ kind: "goal-ended", goalId, status: to, tasks: scheduled.length }], now);
+}
+
+/**
+ * A person's yes can come after a goal of the asked items was declined or dropped. The items of such a goal go to
+ * backlog, as the decline moves the goal's work. Call this after the items are on the schedule.
+ */
+export async function backlogWorkOfClosedGoalsWithin(tx: Executor, companyId: string, goalIds: readonly string[], now: Date, plan?: PlanHook): Promise<void> {
+  const ids = [...new Set(goalIds)];
+  if (ids.length === 0) return;
+  const closed = await tx.select({ id: goals.id, status: goals.status }).from(goals).where(and(eq(goals.companyId, companyId), inArray(goals.id, ids), inArray(goals.status, ["declined", "dropped"])));
+  for (const goal of closed) {
+    const scheduled = await tx.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.goalId, goal.id), eq(tasks.status, "scheduled"))).orderBy(tasks.startsAt, tasks.id).for("update");
+    if (scheduled.length > 0) await toBacklogWithin(tx, companyId, goal.id, scheduled, goal.status as "declined" | "dropped", now, plan);
   }
 }
 

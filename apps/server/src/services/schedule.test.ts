@@ -123,6 +123,28 @@ describe("POST /agents/me/schedule", () => {
     expect(made.map((row) => row.title).sort()).toEqual(["Long page 1", "Long page 2"]);
   });
 
+  it("on the yes, moves to backlog the items of a goal that was declined or dropped while the request waited", async () => {
+    await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Ask me before an agent changes the schedule.", act: "schedule_work" }, person());
+    const proposed = await aGoal();
+    expect((await schedule([item({ title: "Page of the declined goal", goalId: proposed.id }), item({ title: "Page of no goal" })])).status).toBe(202);
+    const [goalAsk] = await pendingOf("set_goal");
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${goalAsk!.id}/reject`, { reason: "Not now." })).status).toBe(200);
+    const [held] = await pendingOf("schedule_work");
+    expect((await accept(held!.id)).status).toBe(200);
+    const made = await ctx.db.select().from(tasks).where(eq(tasks.companyId, companyId));
+    expect(made.find((row) => row.title === "Page of the declined goal")).toMatchObject({ status: "backlog", goalId: proposed.id });
+    expect(made.find((row) => row.title === "Page of no goal")).toMatchObject({ status: "scheduled" });
+
+    await dropGoalGuardrail();
+    const active = await aGoal();
+    expect((await schedule([item({ title: "Page of the dropped goal", goalId: active.id })])).status).toBe(202);
+    expect((await ctx.request("POST", `/api/v1/agents/me/goals/${active.id}/decide`, { status: "dropped", reason: "The site moved." }, await on(lead))).status).toBe(200);
+    const [second] = await pendingOf("schedule_work");
+    expect((await accept(second!.id)).status).toBe(200);
+    const [dropped] = await ctx.db.select().from(tasks).where(eq(tasks.title, "Page of the dropped goal"));
+    expect(dropped).toMatchObject({ status: "backlog", goalId: active.id });
+  });
+
   it("lists the goal's scheduled work on the request of a proposed goal", async () => {
     const goal = await aGoal();
     expect(goal.status).toBe("proposed");

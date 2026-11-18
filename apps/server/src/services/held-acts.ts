@@ -55,7 +55,7 @@ import { decideHypothesisWithin, dayOf, findHypothesis, requireDecisionFits, req
 import type { PlanHook } from "./outcome-loop";
 import { applyGoalWithin, declineGoalWithin, endGoalWithin, findGoal, goalWarningsOf, mergeFields, requireActive, requireEndAfterStart, requireOpenHypothesis, requireRoomForGoal, sameFields, startValueOf, toGoal, type GoalEnd, type GoalFields, type GoalRow, type GoalWritten } from "./goals";
 import type { MemoryService } from "./memory";
-import { checkItems, goalScheduleInWords, requireFuture, requireScheduled, scheduleWithin, startWords } from "./schedule";
+import { backlogWorkOfClosedGoalsWithin, checkItems, goalScheduleInWords, requireFuture, requireScheduled, scheduleWithin, startWords } from "./schedule";
 import { activeNorthStarOf, requireDeclaredMeasure, sameNorthStar, setNorthStarWithin, type NorthStarFields } from "./north-stars";
 import { holdsHire, NEW_ACT, newActForEveryTry, placeOfRequest, RULE_SAYS, sampledHold, strictestOf, type SampledRule, type SamplePlace } from "./rule-holds";
 import type { TaskService } from "./tasks";
@@ -1168,7 +1168,10 @@ export function createHeldActService(deps: HeldActServiceDeps) {
           for (const ask of effect.asks) {
             if ("items" in ask) {
               const made = await scheduleWithin(tx, deps.tasks, companyId, fn, ask.items, ask.agentId, by);
-              touched.push(...made.flatMap((task) => (task.goalId ? [task.goalId] : [])));
+              const goalIds = made.flatMap((task) => (task.goalId ? [task.goalId] : []));
+              // A goal declined or dropped while the request waited gets no scheduled work.
+              await backlogWorkOfClosedGoalsWithin(tx, companyId, goalIds, new Date(), deps.plan);
+              touched.push(...goalIds);
               continue;
             }
             // A task that started or closed after the ask keeps its state. The yes does the other asks.
