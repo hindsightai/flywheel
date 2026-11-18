@@ -655,9 +655,21 @@ describe("a solution's own skills", () => {
       // Nothing outside the general catalog may be required: these are installed on their own.
       expect(skill.frontmatter.requires, skill.slug).toEqual([]);
     }
-    // The playbook carries the four references the solution catalog names.
+    // The playbook carries the four references the solution catalog names, one for each role, and the start of a channel.
     const playbook = skills.find((skill) => skill.slug === "youtube-channel-playbook")!;
-    expect(playbook.files.map((file) => file.path)).toEqual(["SKILL.md", "references/channel-registry.md", "references/packaging.md", "references/stages-of-a-video.md", "references/style-rules.md"]);
+    expect(playbook.files.map((file) => file.path)).toEqual([
+      "SKILL.md",
+      "references/channel-registry.md",
+      "references/packaging.md",
+      "references/role-editor.md",
+      "references/role-producer.md",
+      "references/role-publisher.md",
+      "references/role-researcher.md",
+      "references/role-reviewer.md",
+      "references/stages-of-a-video.md",
+      "references/starting-a-channel.md",
+      "references/style-rules.md",
+    ]);
   });
 
   /** The Boss's rule of 2026-11-12: the skills teach how to make a video. They hold no choice of the channel he runs. */

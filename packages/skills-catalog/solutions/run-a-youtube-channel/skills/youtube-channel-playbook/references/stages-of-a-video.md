@@ -1,35 +1,68 @@
 # The stages one video moves through
 
-One video is one work product. Its type has four stages. Each stage has an owner, and each one hands over something the next owner can work from. Entering a stage opens a task for its owner.
+One video is one work product. Its type has four stages: fact sheet, script, build and upload. Each stage has an owner. Entering a stage opens a task for its owner. `working-a-deliverable` teaches the tools.
+
+A review is a step inside a stage, not a stage of its own. A step is a task on the same work product: `create_task` with `workProductId`, assigned to the agent who does the step. The work product waits for every open task before it moves. The last done of a stage moves the work product to the next stage.
+
+So one rule holds every hand-on inside a stage: **create the next task before you mark your own task done.** When you mark your task done and no other task of the work product is open, the work product moves to the next stage. A build that moves on before its review reaches the person unreviewed.
+
+## Starting a video
+
+The Producer starts each video. It picks the topic from the top of the Researcher's ranked list and from the plan, and decides the angle and what the viewer must get in the first seconds.
+
+1. Create the work product with `create_work_product`. Give a title that names the subject, the `topic`, and the other required fields with the values the plan sets: the planned `hook`, the planned length in `duration-seconds`, and the format's `resolution`. The Editor corrects them at the script and the build.
+2. Write the brief as the first version of the deliverable with `write_deliverable`, with the note "Brief". The brief holds the topic and the angle, the format and the length band, what the viewer must get in the first seconds, the test value when a test runs, and the look and the voice when you want them, or "the Editor's choice". Leave the craft to the Editor.
+3. The fact sheet stage opens the Researcher's task.
 
 ## Fact sheet
 
-The Researcher owns it. It leaves with the claims the script may use, and with the claims the evidence does not support written down as cut.
+The Researcher owns it. It leaves with the claims the script may use, and with the claims the evidence does not support written down as cut (`role-researcher.md`). The fact sheet is a document on the Researcher's task, named `fact-sheet`, because the viewer never receives it. The resolution names the document.
+
+When the video makes no claim about the real world, the Researcher says so in one line and marks the task done.
 
 ## Script
 
-The Editor whose turn it is owns it. It leaves with the opening and the narration settled. The Producer reviews the script before anybody builds.
+The Editor owns it.
 
-A script that cannot be built as written comes back here, naming the line and the reason.
+1. The Editor writes the script (`script-craft`) and the packaging (`packaging.md`). It writes both into the deliverable as a new version. It sets `hook`, `story-format` and the planned `duration-seconds`.
+2. Before it marks its task done, it creates the Producer's review task on the work product: "Review the script".
+3. The Producer reviews the script before anybody builds, because a problem found after the build costs a full render. It checks the story and its hook against the brief, every claim in the narration and the packaging against the fact sheet (a claim without a source there is a defect), the style rules, the packaging, and for a long video the flow of the whole video.
+4. To approve, the Producer marks its review task done. The script stage then moves the work product to the build stage.
+5. To ask for changes, the Producer creates a task for the Editor on the work product with the list of changes, then marks its own task done. The Editor fixes the script, writes a new version, creates a new review task for the Producer, and marks its task done.
+
+A script that cannot be built as written comes back here. Name the line and the reason.
 
 ## Build
 
-The Editor owns it. It leaves as a finished cut at the channel's resolution: narration, images, motion and the render.
+The Editor owns it. The build stage holds three kinds of task: the Editor's build, the Reviewer's review, and the Producer's sign-off.
 
-The Editor checks the file before marking the build task done. A silent second, a mistimed caption or a wrong aspect ratio means the cut is not ready.
+1. The Editor builds the video (`role-editor.md`), first as a draft for the review rounds. It runs the self-checks on the draft and creates the Reviewer's review task on the work product. Then it marks its own task done.
+2. The Reviewer reviews it with measurements (`visual-review`, `role-reviewer.md`). It does not move the work product, which is already in the build stage. To send a fix back, it creates a task for the Editor on the work product with the list of changes. When a draft has no open defect, it creates a "Final render" task for the Editor. Then it marks its own task done.
+3. The Editor fixes, or renders the final, runs the self-checks again, creates a new review task for the Reviewer, and marks its own task done.
+4. When the final passes, the Reviewer creates the Producer's sign-off task. Then it marks its own task done.
+5. The Producer gives a light final sign-off on the style, the theme and the channel's goals. It reads the Reviewer's decision, the contact sheets, the stills and the cold viewer's result. It is not a second technical review. It approves unless the cut misses what the brief asked for. Before it marks its task done, it checks that every field is set (`file`, `sha256`, `slot` and the choices), because a video that went out does not change.
+6. The rule "Hold every video for my approval before it goes out" holds the Producer's done for the person. The person sees the deliverable (the packaging) and the video. When the person approves, the work product moves to the upload stage. When the person asks for a change, the work product comes back with the person's note, and the Editor fixes it.
 
-The Editor does not change what the script says.
+The Editor does not change what the script says. A line that cannot be built as written goes back to the script stage with `move_work_product`, with the reason.
 
-The Reviewer watches the cut end to end against the style rules and the fact sheet. The Producer watches it after the Reviewer. Each review is a task of the video. The video waits for every open task before it moves on.
-
-A review ends one of two ways, and the reviewer says which. The cut is ready, and the reviewer marks the review task done. Or the cut goes back, with the timestamps that have to change.
+A long video adds three thumbnail options and three titles, made by the Editor in the build stage and checked by the Reviewer (`packaging.md`, The thumbnail).
 
 ## Upload
 
-The Publisher owns it. The cut is uploaded with the approved packaging and set for its slot.
+The Publisher owns it. The video uploads with the approved packaging and goes public at its slot (`role-publisher.md`).
 
 One line goes in the release record for every publish. A slot that passed with nothing approved goes in the skipped list with its reason.
 
-## Moving a video
+## The numbers
 
-Mark your task done when the work of its stage is finished, with a resolution that says what finished. The last done of a stage moves the video to the next stage. To send it back, move it with `move_work_product` to the stage that must change it, with the reason. `working-a-deliverable` teaches the tools.
+The Publisher reads the three numbers in Studio and records each one with `record_reading` on the video's work product, at the times the Producer sets. The server copies the video's choices onto each reading. The Producer reads them with `read_progress` and `choice`, and reviews the settled videos in the results review (`learning-from-results`).
+
+Compare the videos of this channel only. Read a group of a few videos as a lead, not a finding.
+
+## When there are two Editors
+
+The plan may hire a second Editor, on another model, so the team can compare the two models by the numbers (the `editor-model` field). Then give each new video to the Editor that did not get the last one, so the two stay even. A much harder video goes to the one that has made fewer of its kind. One Editor keeps a video from the script to the backup. Changes and fixes go back to the same Editor.
+
+## The schedule
+
+The Producer keeps the schedule of the videos (`planning-the-schedule`). Start each video early enough that its build is approved before its slot. Use `schedule_work` and `change_scheduled_work`. A slot that will be missed is said on the plan, with why, and what changes so it does not happen again.
