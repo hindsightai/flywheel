@@ -6,7 +6,9 @@ export const MAX_ATTEMPTS = RETRY_DELAYS_MS.length + 1;
 
 export type RetryPlan = { retry: true; attempt: number; at: Date } | { retry: false; reason: "exhausted" | "not_retryable" | "orphan_once" };
 
-export function planRetry(input: { failureCode: FailureCode; attempt: number; retryNotBefore: Date | null; finishedAt: Date; producedOutput: boolean }): RetryPlan {
+export function planRetry(input: { failureCode: FailureCode; attempt: number; retryNotBefore: Date | null; finishedAt: Date; producedOutput: boolean; limitHit?: boolean }): RetryPlan {
+  // Media parity, Task B3: a run that passed its role's limit would pass it again. A finalization deadline still retries.
+  if (input.limitHit) return { retry: false, reason: "not_retryable" };
   const retryable =
     input.failureCode === "provider_quota" ||
     input.failureCode === "transient_upstream" ||

@@ -17,6 +17,14 @@ export interface ClaudeConfig {
   codeAccess?: boolean;
   maxTurns?: number;
   maxBudgetUsd?: number;
+  /** From a catalog role: the Agent tool, and the model its sub-agents run on. */
+  subAgents?: { model: string };
+  /** From a catalog role: CLAUDE_CODE_AUTO_COMPACT_WINDOW, for long builds. */
+  compactWindow?: number;
+  /** From a catalog role: turns per run, which win over `maxTurns`. The executor holds `timeoutSec`. */
+  limits?: { maxTurns?: number; timeoutSec?: number };
+  /** From a catalog role: the tools the CLI never offers this agent. */
+  toolsDenied?: string[];
   cwd?: string;
   useApiKeyFromEnvironment?: boolean;
   extraArgs?: string[];
@@ -68,7 +76,8 @@ export function buildClaudeArgs(input: { config: ClaudeConfig; mcpConfigPath: st
   if (mode === "bypassPermissions") args.push("--dangerously-skip-permissions");
   if (config.model) args.push("--model", config.model);
   if (config.effort) args.push("--effort", config.effort);
-  if (config.maxTurns && config.maxTurns > 0) args.push("--max-turns", String(config.maxTurns));
+  const maxTurns = config.limits?.maxTurns ?? config.maxTurns;
+  if (maxTurns && maxTurns > 0) args.push("--max-turns", String(maxTurns));
   if (config.maxBudgetUsd && config.maxBudgetUsd > 0) args.push("--max-budget-usd", String(config.maxBudgetUsd));
   // A resume skips the system prompt to save tokens. The conversation already has it.
   // A changed charter reaches a resumed session in its message instead (adapters/charter.ts).
@@ -87,8 +96,12 @@ export function buildClaudeArgs(input: { config: ClaudeConfig; mcpConfigPath: st
   //
   // Code access is a third switch, for the same reason. It adds `Bash` and the file tools. `acceptEdits` alone
   // would approve file edits but still deny `Bash` in print mode, so the shell has to be named here.
-  const allowed = [`mcp__${AGENT_MCP_SERVER_NAME}`, ...(config.webAccess ? ["WebSearch", "WebFetch"] : []), ...(config.codeAccess ? CODE_TOOLS : [])];
+  //
+  // Sub-agents are a fourth switch. A catalog role that splits its work names the model, and the Agent tool comes with it.
+  const allowed = [`mcp__${AGENT_MCP_SERVER_NAME}`, ...(config.webAccess ? ["WebSearch", "WebFetch"] : []), ...(config.codeAccess ? CODE_TOOLS : []), ...(config.subAgents ? ["Agent"] : [])];
   args.push("--allowedTools", allowed.join(","));
+  // The tools the role may never call. The CLI then never offers them, and a denied tool wins over an allowed one.
+  if (config.toolsDenied && config.toolsDenied.length > 0) args.push("--disallowedTools", config.toolsDenied.join(","));
   args.push("--mcp-config", input.mcpConfigPath, "--strict-mcp-config");
   // `--strict-mcp-config` only covers MCP servers. The operator's own `~/.claude/settings.json` carries
   // `enabledPlugins` and `hooks`, and those loaded on every run: an agent hired to write marketing copy was running
@@ -114,5 +127,10 @@ export function buildClaudeArgs(input: { config: ClaudeConfig; mcpConfigPath: st
 export function buildClaudeEnv(parent: NodeJS.ProcessEnv, runEnv: Record<string, string>, config: ClaudeConfig): Record<string, string> {
   const env = childEnvironment({}, parent);
   if (!config.useApiKeyFromEnvironment) delete env.ANTHROPIC_API_KEY;
-  return { ...env, ...runEnv };
+  // The role harness. The CLI reads both from its environment and has no flag for either.
+  const role: Record<string, string> = {
+    ...(config.subAgents?.model ? { CLAUDE_CODE_SUBAGENT_MODEL: config.subAgents.model } : {}),
+    ...(config.compactWindow && config.compactWindow > 0 ? { CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(config.compactWindow) } : {}),
+  };
+  return { ...env, ...role, ...runEnv };
 }

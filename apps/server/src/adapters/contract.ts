@@ -1,5 +1,6 @@
 import type { DetectedHarnessDetailCode, DetectedHarnessKind, DetectedHarnessStatus, EnvironmentDriver, EnvironmentTest, HarnessConfigField, RunUsage, HarnessModel } from "@hindsight-os/shared";
 import type { ExecutionBackend } from "../environments/backend";
+import type { RoleMcpServer } from "./mcp-config";
 
 /** What the server hands an adapter for one run. Nothing here is persisted by the adapter. */
 export interface AdapterExecutionContext {
@@ -15,6 +16,11 @@ export interface AdapterExecutionContext {
   env: Record<string, string>;
   /** The MCP server the harness should load (absolute command and args; the env above is passed to it). */
   mcp: { name: string; command: string; args: string[]; env: Record<string, string> };
+  /**
+   * Media parity, Task B3: the MCP servers the agent's catalog role names, by connection, resolved by the executor.
+   * An adapter writes them into its own MCP config. Left out when the role names none.
+   */
+  roleMcp?: Record<string, RoleMcpServer> | undefined;
   /**
    * A previous session on this (agent, task), when the harness supports resuming. `systemPromptChanged` is true when
    * the charter differs from the one the session last received, so a resume carries it again (run six).

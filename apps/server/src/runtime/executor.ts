@@ -22,6 +22,7 @@ import { findTask, listChildren, type TaskRow } from "../repos/tasks";
 import { findUserById } from "../repos/users";
 import { findPendingWakeForTask, findWake, listDeferredForTask } from "../repos/wakes";
 import { ensureAgentWorkDir, ensureCompanySharedDir } from "./workdir";
+import { redactSecrets, redactValue, resolveRoleHarness, type RoleConnections } from "./role-harness";
 import type { AgentApiService } from "../services/agent-api";
 import type { AgentKeyService } from "../services/agent-keys";
 import type { AgentService } from "../services/agents";
@@ -91,6 +92,8 @@ export interface ExecutorDeps {
   skills?: { forAgent(companyId: string, agentId: string): Promise<{ slug: string; description: string; body: string }[]> } | undefined;
   /** The connections an agent can reach, listed in its prompt. Absent in a few older tests. */
   connections?: Pick<ConnectionReachService, "listForAgent"> | undefined;
+  /** Media parity, Task B3: where a catalog role's env values and MCP servers come from. Absent: a role that names one fails its run. */
+  roleConnections?: RoleConnections | undefined;
 }
 
 /** What the finalizer settles: an adapter's result, or one the runtime wrote itself (`deadline`, `orphaned`, `watchdog_killed`). */
@@ -172,6 +175,7 @@ export function createExecutor(deps: ExecutorDeps) {
     // `environment_unavailable` renders is `"{environment} did not start for {agent}"`; where the name is not
     // known yet, the key is left out and `blockedFallback` owns the words, which is better than an empty slot.
     let environmentName: string | null = null;
+    let limitTimer: NodeJS.Timeout | null = null;
     const cancelPoll = setInterval(() => {
       void findRunById(db, runId)
         .then((current) => {
@@ -201,6 +205,14 @@ export function createExecutor(deps: ExecutorDeps) {
         HOS_WAKE_REASON: run.invocationSource,
         ...(built.wakeCommentId ? { HOS_WAKE_COMMENT_ID: built.wakeCommentId } : {}),
       };
+      // Media parity, Task B3: the catalog role's env and MCP servers, from the organization's connections.
+      const role = await resolveRoleHarness(harness.config, run.companyId, { agentId: agent.id, runId, taskId: run.taskId }, deps.roleConnections);
+      if (!role.ok) {
+        await finalize(runId, failed("configuration", role.message), producedOutput, false);
+        return;
+      }
+      // The run's own identity stays: a role value never replaces an HOS_ variable.
+      for (const [name, value] of Object.entries(role.env)) if (!name.startsWith("HOS_")) env[name] = value;
       // Resolved immediately before the acquire, and separately from it: `resolveEnvironment` is one read that
       // cannot refuse for a provider reason, so the sentence can name the place even when the acquire is what
       // failed — and on that one path the placement is null by construction. It is read here rather than at the
@@ -259,6 +271,15 @@ export function createExecutor(deps: ExecutorDeps) {
       // A session with no stored directory ran somewhere else, so it does not resume in a clone. Off a clone it still resumes.
       const offered = session && session.harness === harness.kind && !(cloneCwd && session.cwd === null) ? session : null;
       const systemPromptChanged = offered ? (await lastSystemPromptHashOf(db, agent.id, offered.sessionId)) !== systemPromptHash : false;
+      // The role's wall-clock limit. A run past it ends, records `deadline`, and does not retry.
+      let limitHit = false;
+      limitTimer = role.timeoutSec
+        ? setTimeout(() => {
+            limitHit = true;
+            controller.abort();
+          }, role.timeoutSec * 1000)
+        : null;
+      limitTimer?.unref();
       const executed = await adapter.execute({
         runId,
         companyId: run.companyId,
@@ -269,6 +290,7 @@ export function createExecutor(deps: ExecutorDeps) {
         config: harness.config,
         env,
         mcp: agentMcpSpec(env, deps.config.agentMcpBin),
+        ...(Object.keys(role.mcp).length > 0 ? { roleMcp: role.mcp } : {}),
         session: offered ? { id: offered.sessionId, cwd: offered.cwd, systemPromptChanged } : null,
         defaultCwd,
         // Where work product crosses from one task to the next; a task's own directory is scratch.
@@ -276,23 +298,27 @@ export function createExecutor(deps: ExecutorDeps) {
         forceFreshSession: run.forceFreshSession,
         exec: placement.backend,
         signal: controller.signal,
+        // A value from a connection never reaches the run's record, even when the agent prints it.
         onLog: async (stream, chunk) => {
           producedOutput = true;
-          await deps.runs.appendLog(runId, stream, chunk);
+          await deps.runs.appendLog(runId, stream, redactSecrets(chunk, role.secrets));
         },
         onEvent: async (kind, data) => {
           producedOutput = true;
-          await deps.runs.appendEvent(runId, kind, data);
+          await deps.runs.appendEvent(runId, kind, redactValue(data, role.secrets));
         },
         onProcessStarted: (pid) => deps.runs.markProcessStarted(runId, pid),
         onSession: (sessionId, model) => deps.runs.setSession(runId, sessionId, model),
       });
       // The session holds this charter after the run: a new session got it first, and a resume got it when it changed.
       // `finalize` has no `defaultCwd`, so the directory the run used goes with the result.
-      const result = { ...executed, result: { ...executed.result, systemPromptHash, ...(cloneCwd ? { cwd: cloneCwd } : {}) } };
+      if (limitTimer) clearTimeout(limitTimer);
+      const finished = { ...executed, result: { ...executed.result, systemPromptHash, ...(cloneCwd ? { cwd: cloneCwd } : {}) } };
+      // A run the limit ended is no cancel. It fails with `deadline`, and `limitHit` tells the retry rule to stop.
+      const result: FinalizeResult = limitHit ? { ...finished, failureCode: "deadline", failureMessage: `The run passed the limit of its role: ${role.timeoutSec} seconds.`, retryNotBefore: null, result: { ...finished.result, limitHit: true } } : finished;
       // The deadline is now + 60 s once the provider has settled; finalize must commit before it.
       await deps.runs.setDeadline(runId, new Date(Date.now() + FINALIZE_DEADLINE_MS));
-      await finalize(runId, result, producedOutput, controller.signal.aborted, environmentName);
+      await finalize(runId, result, producedOutput, limitHit ? false : controller.signal.aborted, environmentName);
     } catch (err) {
       log.error("run execution threw", { runId, error: err instanceof Error ? err.message : String(err) });
       await finalize(runId, failed("adapter_failed", err instanceof Error ? err.message : String(err)), producedOutput, controller.signal.aborted, environmentName).catch((inner) =>
@@ -300,6 +326,7 @@ export function createExecutor(deps: ExecutorDeps) {
       );
     } finally {
       clearInterval(cancelPoll);
+      if (limitTimer) clearTimeout(limitTimer);
       // Before the key, because a lease is the thing somebody is paying for. `releaseForRun` never throws; the
       // `catch` is the belt beside the braces, and a release that still fails leaves a row the reaper picks up.
       if (placement) await deps.environments.releaseForRun(placement.lease).catch(() => undefined);
@@ -600,7 +627,7 @@ export function createExecutor(deps: ExecutorDeps) {
       // `lastError` is read back into the `agent_error` sentence, so only a readable line may be kept.
       await deps.agents.recordError(run.companyId, agent.id, operatorDetail(result.failureMessage) ?? "Sign-in required", "auth_required");
     } else {
-      const plan = planRetry({ failureCode, attempt: run.attempt, retryNotBefore: result.retryNotBefore, finishedAt: new Date(), producedOutput });
+      const plan = planRetry({ failureCode, attempt: run.attempt, retryNotBefore: result.retryNotBefore, finishedAt: new Date(), producedOutput, limitHit: result.result.limitHit === true });
       if (plan.retry) {
         await deps.runs.finish(runId, { ...base, status: "scheduled_retry", outcome: "failed", failureCode, retryAt: plan.at });
         if (task) await deps.blockers.block(null, { companyId: run.companyId, taskId: task.id, cause: RETRY_CAUSE[failureCode] ?? "adapter_failed", params: { agent: agent.name, ...(environmentName ? { environment: environmentName } : {}), ...detailParam(result.failureMessage), retryAt: plan.at.toISOString(), attempt: run.attempt, max: MAX_ATTEMPTS }, runId });

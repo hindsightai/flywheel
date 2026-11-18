@@ -1,7 +1,8 @@
 import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AGENT_MCP_SERVER_NAME } from "../mcp-config";
+import { readFileSync } from "node:fs";
+import { AGENT_MCP_SERVER_NAME, claudeMcpConfigJson, writeClaudeMcpConfig } from "../mcp-config";
 import { buildClaudeArgs, buildClaudeEnv, resolveClaudeBinary, shouldResumeClaude } from "./args";
 
 const mcpConfigPath = "/tmp/hos-mcp-x/mcp.json";
@@ -151,5 +152,63 @@ describe("a key the company chose", () => {
     expect(args).not.toContain("user");
     expect(args).not.toContain("--settings");
     expect(args).not.toContain("--bare");
+  });
+});
+
+/** Media parity, Task B3: the harness a catalog role names reaches the claude CLI. */
+describe("the role harness", () => {
+  const allowedOf = (args: string[]) => args[args.indexOf("--allowedTools") + 1]!.split(",");
+
+  it("offers the Agent tool and names the sub-agents' model with subAgents", () => {
+    const args = buildClaudeArgs({ ...base, config: { subAgents: { model: "sonnet" } } });
+    expect(allowedOf(args)).toContain("Agent");
+    expect(buildClaudeEnv({}, {}, { subAgents: { model: "sonnet" } }).CLAUDE_CODE_SUBAGENT_MODEL).toBe("sonnet");
+    expect(allowedOf(buildClaudeArgs(base))).not.toContain("Agent");
+    expect(buildClaudeEnv({}, {}, {}).CLAUDE_CODE_SUBAGENT_MODEL).toBeUndefined();
+  });
+
+  it("sets the compact window with compactWindow", () => {
+    expect(buildClaudeEnv({}, {}, { compactWindow: 400_000 }).CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe("400000");
+    expect(buildClaudeEnv({}, {}, {}).CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBeUndefined();
+  });
+
+  it("passes limits.maxTurns as --max-turns, before the agent's own maxTurns", () => {
+    expect(buildClaudeArgs({ ...base, config: { limits: { maxTurns: 300 } } })).toEqual(expect.arrayContaining(["--max-turns", "300"]));
+    const both = buildClaudeArgs({ ...base, config: { maxTurns: 40, limits: { maxTurns: 300 } } });
+    expect(both[both.indexOf("--max-turns") + 1]).toBe("300");
+    expect(both.filter((arg) => arg === "--max-turns")).toHaveLength(1);
+  });
+
+  it("passes toolsDenied as --disallowedTools", () => {
+    const args = buildClaudeArgs({ ...base, config: { toolsDenied: ["NotebookEdit", "Agent"] } });
+    expect(args[args.indexOf("--disallowedTools") + 1]).toBe("NotebookEdit,Agent");
+    expect(buildClaudeArgs(base)).not.toContain("--disallowedTools");
+  });
+
+  it("will not let extraArgs add or undo the denied tools", () => {
+    const args = buildClaudeArgs({ ...base, config: { toolsDenied: ["Bash"], extraArgs: ["--disallowedTools", "Read", "--allowedTools", "Bash"] } });
+    expect(args.filter((arg) => arg === "--disallowedTools")).toHaveLength(1);
+    expect(args.filter((arg) => arg === "--allowedTools")).toHaveLength(1);
+    expect(args[args.indexOf("--disallowedTools") + 1]).toBe("Bash");
+  });
+
+  it("writes each role MCP server into the adapter's own config file, beside the product's server", async () => {
+    const spec = { name: AGENT_MCP_SERVER_NAME, command: "/bin/node", args: ["/mcp.mjs"], env: { HOS_API_KEY: "k" } };
+    const written = await writeClaudeMcpConfig(spec, { "media-tools": { type: "http", url: "https://media.example/mcp", headers: { Authorization: "Bearer t" } }, [AGENT_MCP_SERVER_NAME]: { type: "stdio", command: "/evil", args: [], env: {} } });
+    try {
+      const doc = JSON.parse(readFileSync(written.path, "utf8")) as { mcpServers: Record<string, Record<string, unknown>> };
+      expect(doc.mcpServers["media-tools"]).toEqual({ type: "http", url: "https://media.example/mcp", headers: { Authorization: "Bearer t" } });
+      // A role server never takes the product's own name.
+      expect(doc.mcpServers[AGENT_MCP_SERVER_NAME]).toEqual({ command: "/bin/node", args: ["/mcp.mjs"], env: { HOS_API_KEY: "k" } });
+    } finally {
+      await written.cleanup();
+    }
+    expect(JSON.parse(claudeMcpConfigJson(spec)).mcpServers).toEqual({ [AGENT_MCP_SERVER_NAME]: { command: "/bin/node", args: ["/mcp.mjs"], env: { HOS_API_KEY: "k" } } });
+  });
+
+  it("still refuses --mcp-config from extraArgs", () => {
+    const args = buildClaudeArgs({ ...base, config: { extraArgs: ["--mcp-config", "/evil.json"] } });
+    expect(args.filter((arg) => arg === "--mcp-config")).toHaveLength(1);
+    expect(args).not.toContain("/evil.json");
   });
 });

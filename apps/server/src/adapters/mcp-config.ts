@@ -23,18 +23,32 @@ export function agentMcpSpec(env: Record<string, string>, bin?: string | undefin
   return { name: AGENT_MCP_SERVER_NAME, command: process.execPath, args: [mjs], env };
 }
 
-/** The `--mcp-config` document (`claude --help` accepts a file path or the JSON string; the path form is used, see writeClaudeMcpConfig). */
-export const claudeMcpConfigJson = (spec: McpServerSpec) => JSON.stringify({ mcpServers: { [spec.name]: { command: spec.command, args: spec.args, env: spec.env } } });
+/**
+ * One more MCP server a catalog role needs, as an entry of the claude MCP config. The executor resolves it from the
+ * organization's connection, so a credential in it is a resolved value. It lives only in the 0600 file below.
+ */
+export type RoleMcpServer =
+  | { type: "stdio"; command: string; args: string[]; env: Record<string, string> }
+  | { type: "http"; url: string; headers: Record<string, string> };
+
+/**
+ * The `--mcp-config` document (`claude --help` accepts a file path or the JSON string; the path form is used, see
+ * writeClaudeMcpConfig). A role server never takes the product's own name, so it cannot replace that server.
+ */
+export const claudeMcpConfigJson = (spec: McpServerSpec, role: Record<string, RoleMcpServer> = {}) => {
+  const others = Object.fromEntries(Object.entries(role).filter(([name]) => name !== spec.name));
+  return JSON.stringify({ mcpServers: { ...others, [spec.name]: { command: spec.command, args: spec.args, env: spec.env } } });
+};
 
 /**
  * The per-run HOS_API_KEY travels in this document, so it is written to a 0600 file in a private temp dir and the path
  * goes on argv: the JSON-string form would show the key to `ps` and to the agent's own shell. The caller removes the
  * directory in `finally` when the run ends.
  */
-export async function writeClaudeMcpConfig(spec: McpServerSpec): Promise<{ path: string; cleanup(): Promise<void> }> {
+export async function writeClaudeMcpConfig(spec: McpServerSpec, role: Record<string, RoleMcpServer> = {}): Promise<{ path: string; cleanup(): Promise<void> }> {
   const dir = await mkdtemp(join(tmpdir(), "hos-mcp-"));
   const path = join(dir, "mcp.json");
-  await writeFile(path, claudeMcpConfigJson(spec), { mode: 0o600 });
+  await writeFile(path, claudeMcpConfigJson(spec, role), { mode: 0o600 });
   return { path, cleanup: () => rm(dir, { recursive: true, force: true }) };
 }
 

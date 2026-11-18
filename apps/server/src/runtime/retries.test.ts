@@ -20,4 +20,9 @@ describe("planRetry", () => {
     for (const attempt of [1, 2, 3]) expect(planRetry({ failureCode: "setup_invalid", attempt, retryNotBefore: null, finishedAt: at, producedOutput: false })).toEqual({ retry: false, reason: "not_retryable" });
     expect(planRetry({ failureCode: "orphaned", attempt: 2, retryNotBefore: null, finishedAt: at, producedOutput: false })).toEqual({ retry: false, reason: "orphan_once" });
   });
+
+  it("does not retry a run that passed its role's limit, and still retries a finalization deadline", () => {
+    expect(planRetry({ failureCode: "deadline", attempt: 1, retryNotBefore: null, finishedAt: at, producedOutput: true, limitHit: true })).toEqual({ retry: false, reason: "not_retryable" });
+    expect(planRetry({ failureCode: "deadline", attempt: 1, retryNotBefore: null, finishedAt: at, producedOutput: true }).retry).toBe(true);
+  });
 });

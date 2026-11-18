@@ -19,6 +19,7 @@ import type { TaskService } from "../services/tasks";
 import type { TrustService } from "../services/trust";
 import type { WakeService } from "../services/wakes";
 import type { RunEventBus } from "./event-bus";
+import { createRoleConnections } from "./role-harness";
 import { createExecutor, type RunMemory } from "./executor";
 import { createRecovery } from "./recovery";
 import type { createRunService } from "./runs";
@@ -51,7 +52,7 @@ export function createRuntime(deps: RuntimeDeps) {
   // Late binding: the executor needs kick() before the scheduler exists.
   const kicker = { kick: () => {} };
   const watchdog = createWatchdog({ db, log, runs, blockers: services.blockers });
-  const executor = createExecutor({ db, log, config, registry, watchdog, runs, wakes: services.wakes, blockers: services.blockers, governance: services.governance, keys: services.keys, agents: services.agents, agentApi: services.agentApi, tasks: services.tasks, secrets: services.secrets, trust: services.trust, environments: services.environments, pullRequests: services.pullRequests, memory: services.memory, skills: services.skills, connections: services.connections, kick: () => kicker.kick() });
+  const executor = createExecutor({ db, log, config, registry, watchdog, runs, wakes: services.wakes, blockers: services.blockers, governance: services.governance, keys: services.keys, agents: services.agents, agentApi: services.agentApi, tasks: services.tasks, secrets: services.secrets, trust: services.trust, environments: services.environments, pullRequests: services.pullRequests, memory: services.memory, skills: services.skills, connections: services.connections, roleConnections: createRoleConnections({ db, secrets: services.secrets }), kick: () => kicker.kick() });
   const scheduler = createScheduler({ db, log, runs, wakes: services.wakes, blockers: services.blockers, governance: services.governance, budgets: services.budgets, costs: services.costs, tasks: services.tasks, executor, harnessConfigured, tickMs: config.runtimeTickMs, claimLockTimeoutMs: deps.claimLockTimeoutMs, instanceDraining: deps.instanceDraining, usage: deps.usage });
   if (deps.autoKick) kicker.kick = scheduler.kick;
   // Task 7.1: the end of each run goes to the USAGE slot, with what the ledger booked. After the commit, so the

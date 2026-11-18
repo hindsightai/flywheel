@@ -33,6 +33,8 @@ export interface FakeBehaviour {
   script?: Array<{ method: "GET" | "POST" | "PATCH" | "DELETE"; path: string; body?: unknown }>;
   /** A commit of one new file in the run's directory, before the script runs. The flow of coding work uses it in CI. */
   commit?: { file: string; text?: string };
+  /** Print this variable of the child's environment to the log and to an event, as an agent that prints a secret does. */
+  echoEnv?: string;
 }
 
 export interface FakeCall {
@@ -41,6 +43,7 @@ export interface FakeCall {
   systemPrompt: string | null;
   env: Record<string, string>;
   mcp: AdapterExecutionContext["mcp"];
+  roleMcp: AdapterExecutionContext["roleMcp"];
   session: AdapterExecutionContext["session"];
   defaultCwd: string;
 }
@@ -122,7 +125,7 @@ export function createFakeAdapter(
       return "fake-1";
     },
     async execute(ctx) {
-      calls.push({ runId: ctx.runId, prompt: ctx.prompt, systemPrompt: ctx.systemPrompt, env: ctx.env, mcp: ctx.mcp, session: ctx.session, defaultCwd: ctx.defaultCwd });
+      calls.push({ runId: ctx.runId, prompt: ctx.prompt, systemPrompt: ctx.systemPrompt, env: ctx.env, mcp: ctx.mcp, roleMcp: ctx.roleMcp, session: ctx.session, defaultCwd: ctx.defaultCwd });
       const b = { ...behaviour, ...(ctx.config as FakeBehaviour) };
       // What the CLI adapters record too: whether this run was offered a session to resume (the executor drops a session a failed run could not resume).
       const resumeAttempted = ctx.session !== null && !ctx.forceFreshSession;
@@ -138,6 +141,10 @@ export function createFakeAdapter(
       if (sleeping) releases.push(sleeping.release);
       await ctx.onProcessStarted(null);
       if (!b.silent) await ctx.onLog("stdout", `fake adapter run ${ctx.runId}\n`);
+      if (b.echoEnv) {
+        await ctx.onLog("stdout", `${b.echoEnv}=${ctx.env[b.echoEnv] ?? ""}\n`);
+        await ctx.onEvent("assistant", { text: `My ${b.echoEnv} is ${ctx.env[b.echoEnv] ?? ""}.` });
+      }
       if (sleeping) {
         // The executor can abort the signal before `execute` or during the two awaits above. An abort listener added
         // after the abort never fires, so the run slept its full time and a cancel was lost.
