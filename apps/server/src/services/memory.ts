@@ -1,6 +1,6 @@
 import { agents, businessFunctions, deliverableTypes, facts, measures, newId, routineRevisions, routineRuns, routines, skillFiles, skillVersions, skills, taskActivity, tasks, teams, type Database, type Executor } from "@hindsight-os/db";
 import { HindsightError, type MentalModel, type MentalModelInput, type RetainItem } from "@hindsight-os/hindsight-client";
-import { CHARTER_DOCUMENT, ORGANIZATION_MISSION_DOCUMENT, PLAN_DOCUMENT, PROGRESS_DEFAULT_DAYS, betterOf, deriveAgentScope, findSolution, type AgentRecall, type AgentRecallResult, type ExperimentRead, type Hypothesis, type Lookback, type LookbackRecord } from "@hindsight-os/shared";
+import { CHARTER_DOCUMENT, ORGANIZATION_MISSION_DOCUMENT, PLAN_DOCUMENT, PROGRESS_DEFAULT_DAYS, betterOf, deriveAgentScope, findSolution, type AgentRecall, type AgentRecallResult, type ExperimentRead, type Goal, type Hypothesis, type Lookback, type LookbackRecord } from "@hindsight-os/shared";
 import { and, asc, desc, eq, gte, inArray, isNotNull, ne, or } from "drizzle-orm";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -15,7 +15,7 @@ import { findWorkProduct, type WorkProductRow } from "../repos/work-products";
 import type { OrganizationBank, OrganizationBanks } from "../slots/banks";
 import { identityFieldOf } from "./deliverable-fields";
 import { findHypothesis } from "./hypotheses";
-import { hypothesisEventTags, hypothesisTag, type HypothesisResult } from "./outcome-tags";
+import { goalEventTags, hypothesisEventTags, hypothesisTag, type GoalResult, type HypothesisResult } from "./outcome-tags";
 import { median, newestPerDeliverable } from "./progress";
 import { createTeamBanks, purposeOfPlan } from "./team-banks";
 
@@ -31,7 +31,7 @@ export interface MemoryServiceDeps {
  *
  * A person writes a `correction` on the team page (Task 5.6).
  */
-export type EventKind = "feedback" | "answer" | "verdict" | "review" | "published" | "change" | "result" | "supervisor" | "correction" | "lookback" | "experiment" | "hypothesis";
+export type EventKind = "feedback" | "answer" | "verdict" | "review" | "published" | "change" | "result" | "supervisor" | "correction" | "lookback" | "experiment" | "hypothesis" | "goal";
 
 /** One event, ready to retain. `retainEvent` adds `kind:<kind>`. */
 export interface EventInput {
@@ -898,6 +898,37 @@ export function createMemoryService(deps: MemoryServiceDeps) {
         await retainEvent({ company, teamId: fn.teamId, documentId: `experiment:${experiment.id}`, kind: "experiment", content, context: `test on ${experiment.choiceField} decided`, tags });
       } catch (err) {
         log.warn("retain experiment skipped", { companyId: input.companyId, experimentId: experiment.id, error: errorOf(err) });
+      }
+    },
+
+    /**
+     * PRD 4.2 and 4.15.1: a goal that is proposed, made active, declined, changed or ended, in the bank of the
+     * function's team. The content holds the measure, the line from the start value to the target, the approach, the
+     * status and the reason in the agent's words. The tags are the agent's read tags and `goalEventTags`, with
+     * `result:<status>` for met, missed and dropped. The kind is `goal`. A status gives one document. A change gives
+     * one document for each time of change. This never throws.
+     */
+    async retainGoal(input: { companyId: string; agentId: string; goal: Goal; event: "status" | "changed"; reason: string }): Promise<void> {
+      const { goal } = input;
+      try {
+        const [company, fn] = await Promise.all([findCompanyById(db, input.companyId), findFunction(db, input.companyId, goal.businessFunctionId)]);
+        if (!company || !fn) return;
+        const hypothesis = await findHypothesis(db, input.companyId, goal.hypothesisId);
+        if (!hypothesis) return;
+        const scope = await scopeFor(input.companyId, input.agentId);
+        const ended = goal.status === "met" || goal.status === "missed" || goal.status === "dropped";
+        const content = [
+          input.event === "changed" ? `The goal on ${goal.measureKey} changed. It is ${goal.status}.` : `The goal on ${goal.measureKey} is ${goal.status}.`,
+          `From ${goal.startValue} on ${goal.startOn} to ${goal.target} on ${goal.endOn}, ${goal.shape}.`,
+          `Hypothesis: ${hypothesis.title} (${hypothesis.slug}).`,
+          `Approach: ${cut(goal.approach)}`,
+          `Reason: ${cut(input.reason)}`,
+        ].join("\n");
+        const tags = [...new Set([...scope.readTags, ...goalEventTags(fn, goal, hypothesis, ended ? (goal.status as GoalResult) : undefined)])];
+        const documentId = input.event === "changed" ? `goal:${goal.id}:changed:${Date.parse(goal.updatedAt)}` : `goal:${goal.id}:${goal.status}`;
+        await retainEvent({ company, teamId: fn.teamId, documentId, kind: "goal", content, context: `goal ${goal.id} ${input.event === "changed" ? "changed" : goal.status}`, tags });
+      } catch (err) {
+        log.warn("retain goal skipped", { companyId: input.companyId, goalId: goal.id, error: errorOf(err) });
       }
     },
 

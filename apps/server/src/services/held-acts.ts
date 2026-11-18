@@ -1,5 +1,5 @@
 import { and, asc, eq, notInArray } from "drizzle-orm";
-import { businessFunctions, routines, tasks, teams, type Database, type Executor } from "@hindsight-os/db";
+import { businessFunctions, goals, newId, routines, tasks, teams, type Database, type Executor } from "@hindsight-os/db";
 import {
   ApprovePayload,
   BusinessFunctionCreate,
@@ -13,6 +13,11 @@ import {
   type Actor,
   type AgentRetireByAgent,
   type FunctionCreateByAgent,
+  type GoalChange,
+  type GoalCreate,
+  type GoalDecide,
+  type GoalSetResult,
+  type GoalWarning,
   type HeldActResult,
   type HypothesisDecide,
   type NorthStarChange,
@@ -44,6 +49,7 @@ import type { PreparedPick, SolutionService } from "./solutions";
 import type { CodeDeliveryService, ReachedRepository } from "./code-delivery";
 import type { InteractionService } from "./interactions";
 import { decideHypothesisWithin, dayOf, findHypothesis, requireDecisionFits, requireEvidenceRoom, sameDecision, type HypothesisChange } from "./hypotheses";
+import { applyGoalWithin, declineGoalWithin, endGoalWithin, findGoal, goalWarningsOf, mergeFields, requireActive, requireEndAfterStart, requireOpenHypothesis, requireRoomForGoal, sameFields, startValueOf, toGoal, type GoalEnd, type GoalFields, type GoalRow, type GoalWritten } from "./goals";
 import type { MemoryService } from "./memory";
 import { activeNorthStarOf, requireDeclaredMeasure, sameNorthStar, setNorthStarWithin, type NorthStarFields } from "./north-stars";
 import { holdsHire, NEW_ACT, newActForEveryTry, placeOfRequest, RULE_SAYS, sampledHold, strictestOf, type SampledRule, type SamplePlace } from "./rule-holds";
@@ -51,7 +57,7 @@ import type { TaskService } from "./tasks";
 import { requireLeadWhenAgent, requireOnTeam } from "./team-lead";
 
 /** Part C5: the acts this service holds. Each one is an effect of an `approve` request. */
-type HeldActEffect = Extract<RequestEffect, { kind: "cancel_task" | "change_testing" | "change_pacing" | "change_north_star" | "decide_hypothesis" | "choose_repository" | "retire_agent" | "create_function" }>;
+type HeldActEffect = Extract<RequestEffect, { kind: "cancel_task" | "change_testing" | "change_pacing" | "change_north_star" | "decide_hypothesis" | "set_goal" | "decide_goal" | "choose_repository" | "retire_agent" | "create_function" }>;
 
 /** Part C5b: what a creation makes. It is the `create` field of a `create_function` effect. */
 type Creation = Extract<RequestEffect, { kind: "create_function" }>["create"];
@@ -225,6 +231,54 @@ async function hypothesisAsksInWords(tx: Executor, companyId: string, title: str
   return `Agents of the team ask to decide the hypothesis "${title}". A yes writes the last ask.\n\n${lines.join("\n")}`.slice(0, 18_000);
 }
 
+const GOAL_SET = "The goal is active. No rule holds it.";
+const GOAL_CHANGED = "The goal is changed. No rule holds the change.";
+const GOAL_SAME = "The goal has these values already. Nothing changed.";
+const goalEnded = (status: GoalEnd) => `The goal is ${status} now. No rule holds the end.`;
+const NOT_OPEN_GOAL = (status: string) => `The goal is ${status}. Only a proposed or an active goal changes.`;
+/** The sentence of the warning, in the request and for the agent (PRD 4.2). */
+export const ENDS_BEFORE_RESULTS = "This goal ends before the results of its work can be read.";
+
+/** A goal in words: the approach, the line from the start to the target, and the hypothesis it tests. */
+async function goalInWords(tx: Executor, companyId: string, goal: Pick<GoalRow, "measureKey" | "startValue" | "startOn" | "target" | "endOn" | "shape" | "approach" | "hypothesisId">): Promise<string> {
+  const hypothesis = await findHypothesis(tx, companyId, goal.hypothesisId);
+  return [
+    `The goal: ${goal.approach}`,
+    `The measure ${goal.measureKey} goes from ${goal.startValue} on ${goal.startOn} to ${goal.target} on ${goal.endOn}, on a ${goal.shape} line.`,
+    `It tests the hypothesis "${hypothesis?.title ?? "that no longer exists"}".`,
+    // Task F1 adds the scheduled work of a goal, and lists it here.
+    "No work is on the schedule for this goal yet.",
+  ].join("\n\n");
+}
+
+/** A change of a goal in words, such as "the target to 300 and the end day to 2026-12-31". */
+const fieldsInWords = (fields: GoalFields | null) => {
+  const parts = [fields?.target !== undefined ? `the target to ${fields.target}` : null, fields?.endOn !== undefined ? `the end day to ${fields.endOn}` : null, fields?.approach !== undefined ? `the approach to "${fields.approach}"` : null].filter((part): part is string => part !== null);
+  return parts.length > 0 ? parts.join(" and ") : null;
+};
+
+/** The detail of a held goal: the goal, each ask that waits with the agent's name and the reason, and the warnings. */
+async function goalAsksInWords(tx: Executor, companyId: string, goal: GoalRow, asks: ReadonlyArray<{ agentId: string; change: GoalFields | null; reason: string }>, warnings: readonly GoalWarning[]): Promise<string> {
+  const names = new Map<string, string>();
+  for (const id of new Set(asks.map((ask) => ask.agentId))) names.set(id, (await findAgent(tx, companyId, id))?.name ?? "An agent that left the team");
+  const lines = asks.map((ask) => {
+    const change = fieldsInWords(ask.change);
+    return `- ${names.get(ask.agentId)} asks to ${change ? `change ${change}` : "set this goal"}. The reason: ${ask.reason}`;
+  });
+  const lead = goal.status === "proposed" ? "Agents of the team ask to set a goal. A yes makes it active, and a no declines it." : "Agents of the team ask to change an active goal. The goal keeps its values until the yes.";
+  const warned = warnings.includes("ends-before-results") ? [`Warning: ${ENDS_BEFORE_RESULTS}`] : [];
+  // A blank line between the parts, so the card shows each part as its own paragraph.
+  return [lead, await goalInWords(tx, companyId, goal), ...warned, lines.join("\n")].join("\n\n").slice(0, 18_000);
+}
+
+/** The detail of a held end of a goal: each ask that waits, with the agent's name, the end and the reason. */
+async function goalEndAsksInWords(tx: Executor, companyId: string, goal: GoalRow, asks: ReadonlyArray<{ agentId: string; status: GoalEnd; reason: string }>): Promise<string> {
+  const names = new Map<string, string>();
+  for (const id of new Set(asks.map((ask) => ask.agentId))) names.set(id, (await findAgent(tx, companyId, id))?.name ?? "An agent that left the team");
+  const lines = asks.map((ask) => `- ${names.get(ask.agentId)} asks to mark the goal ${ask.status}. The reason: ${ask.reason}`);
+  return ["Agents of the team ask to end a goal. A yes writes the last ask.", await goalInWords(tx, companyId, goal), lines.join("\n")].join("\n\n").slice(0, 18_000);
+}
+
 const ONLY_THE_LEAD_RETIRES = "Only the lead of the agent's function retires it. Ask the lead.";
 const NOT_YOURSELF = "An agent does not retire itself. Ask the lead of your function.";
 
@@ -346,8 +400,8 @@ interface HeldActServiceDeps {
   teams: Pick<TeamService, "createWithin" | "ensureBankAfterCreate">;
   businessFunctions: Pick<BusinessFunctionService, "createWithin">;
   rules: Pick<RuleService, "createWithin">;
-  /** A decided hypothesis goes to the team's memory after the commit. */
-  memory?: Pick<MemoryService, "retainHypothesis">;
+  /** A decided hypothesis and each event of a goal go to the team's memory after the commit. */
+  memory?: Pick<MemoryService, "retainHypothesis" | "retainGoal">;
   /** Built after this service, so it is late-bound in `app.ts`. */
   solutions: { current: Pick<SolutionService, "get" | "prepareInstall" | "installWithin" | "teamOfInstall"> | null };
 }
@@ -372,6 +426,12 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       return toTaskInteraction((await findInteraction(tx, companyId, open.id))!);
     }
     return deps.requests.requestOnNewTaskWithin(tx, companyId, { title: payload.title, description: payload.detail ?? "", businessFunctionId: input.businessFunctionId }, payload, { kind: "agent", id: agentId });
+  }
+
+  /** The retains of a write of a goal, after the commit: the goal event, and the hypothesis that moved to testing. */
+  function retainWritten(companyId: string, agentId: string, written: GoalWritten, reason: string): void {
+    if (written.event) void deps.memory?.retainGoal({ companyId, agentId, goal: written.goal, event: written.event, reason });
+    if (written.testing) void deps.memory?.retainHypothesis({ companyId, agentId, hypothesis: written.testing, reason });
   }
 
   /** The person's retire path, on the caller's transaction: the organization lock, then the retirement. */
@@ -709,6 +769,145 @@ export function createHeldActService(deps: HeldActServiceDeps) {
     },
 
     /**
+     * set_goal, for a new goal. Any agent of the function's team may ask. The start value comes from the measure on the
+     * start day, and from the body only when the measure has none. A goal past `maxActiveGoals` gets 409. With an active
+     * `set_goal` rule, the goal is `proposed` and a request opens. With none, the goal is `active` at once.
+     */
+    async setGoal(agent: ActingAgent, input: GoalCreate): Promise<GoalSetResult> {
+      const { companyId, agentId } = agent;
+      const reason = input.reason.trim();
+      const found = await findFunction(db, companyId, input.businessFunctionId);
+      if (!found) throw new NotFoundError("Business function not found", { businessFunctionId: input.businessFunctionId });
+      await requireOnTeam(db, companyId, found.id, agentId, () => new ForbiddenError(NOT_YOUR_TEAM, { businessFunctionId: found.id, agentId }));
+      await requireDeclaredMeasure(db, companyId, found.id, input.measureKey);
+      await requireOpenHypothesis(db, companyId, found.id, input.hypothesisId);
+      const startValue = await startValueOf(db, companyId, input, new Date());
+      const goalId = newId();
+      const outcome = await withOpenRequestAndFunction(
+        db,
+        companyId,
+        found.id,
+        "set_goal",
+        async (tx, fn, open) => {
+          await requireRoomForGoal(tx, companyId, fn);
+          const rule = await actHold(tx, companyId, fn.id, "set_goal", placeOf(open));
+          const now = new Date();
+          const [row] = await tx
+            .insert(goals)
+            .values({ id: goalId, companyId, businessFunctionId: fn.id, hypothesisId: input.hypothesisId, measureKey: input.measureKey, startValue, target: input.target, startOn: input.startOn, endOn: input.endOn, shape: input.shape, approach: input.approach.trim(), status: "proposed", createdByKind: "agent", createdById: agentId, createdAt: now, updatedAt: now })
+            .returning();
+          const warnings = await goalWarningsOf(tx, companyId, row!);
+          if (!rule) return { kind: "done" as const, written: await applyGoalWithin(tx, companyId, goalId, null), warnings };
+          const asks = [{ agentId, change: null, reason }];
+          const made = await openWithin(tx, companyId, agentId, { title: `Set a goal: ${fn.name}`, detail: await goalAsksInWords(tx, companyId, row!, asks, warnings), businessFunctionId: fn.id, effect: { kind: "set_goal", businessFunctionId: fn.id, goalId, change: null, agentId, reason, asks }, rule }, open);
+          return { kind: "held" as const, made, rule, goal: toGoal(row!), warnings };
+        },
+        { field: "goalId", value: goalId },
+      );
+      if (outcome.kind === "done") {
+        log.info("an agent set a goal", { companyId, businessFunctionId: found.id, agentId, goalId, reason });
+        retainWritten(companyId, agentId, outcome.written, reason);
+        return { held: false, request: null, message: GOAL_SET, goal: outcome.written.goal, warnings: outcome.warnings };
+      }
+      log.info("a rule held a goal", { companyId, businessFunctionId: found.id, agentId, goalId, ruleId: outcome.rule.id, requestId: outcome.made.id });
+      void deps.memory?.retainGoal({ companyId, agentId, goal: outcome.goal, event: "status", reason });
+      return { held: true, request: outcome.made, message: heldSentence("The goal", outcome.rule), goal: outcome.goal, warnings: outcome.warnings };
+    },
+
+    /**
+     * set_goal, for a change of `target`, `endOn` or `approach`. The same rule holds it as a new goal. While the change
+     * waits, the goal keeps its values. A second ask while one waits adds its fields and its reason to the request.
+     */
+    async changeGoal(agent: ActingAgent, goalId: string, input: GoalChange): Promise<GoalSetResult> {
+      const { companyId, agentId } = agent;
+      const reason = input.reason.trim();
+      const fields: GoalFields = { ...(input.target !== undefined ? { target: input.target } : {}), ...(input.endOn !== undefined ? { endOn: input.endOn } : {}), ...(input.approach !== undefined ? { approach: input.approach.trim() } : {}) };
+      const found = await findGoal(db, companyId, goalId);
+      if (!found) throw new NotFoundError("Goal not found", { goalId });
+      await requireOnTeam(db, companyId, found.businessFunctionId, agentId, () => new ForbiddenError(NOT_YOUR_TEAM, { businessFunctionId: found.businessFunctionId, agentId }));
+      requireEndAfterStart(found, fields);
+      const outcome = await withOpenRequestAndFunction(
+        db,
+        companyId,
+        found.businessFunctionId,
+        "set_goal",
+        async (tx, fn, open) => {
+          const row = await findGoal(tx, companyId, goalId, true);
+          if (!row) throw new NotFoundError("Goal not found", { goalId });
+          if (row.status !== "proposed" && row.status !== "active") throw new ConflictError(NOT_OPEN_GOAL(row.status), { code: "conflict", goalId, status: row.status });
+          if (!open && row.status === "active" && sameFields(row, fields)) return { kind: "same" as const, goal: toGoal(row) };
+          const rule = await actHold(tx, companyId, fn.id, "set_goal", placeOf(open));
+          if (!rule) return { kind: "done" as const, written: await applyGoalWithin(tx, companyId, goalId, fields) };
+          const waiting = waitingEffectOf(open, "set_goal");
+          const asks = [...(waiting?.asks ?? []), { agentId, change: fields, reason }];
+          const change = mergeFields(waiting ? waiting.change : null, fields);
+          const warnings = await goalWarningsOf(tx, companyId, { id: row.id, endOn: change?.endOn ?? row.endOn });
+          const made = await openWithin(tx, companyId, agentId, { title: `${row.status === "proposed" ? "Set" : "Change"} a goal: ${fn.name}`, detail: await goalAsksInWords(tx, companyId, row, asks, warnings), businessFunctionId: fn.id, effect: { kind: "set_goal", businessFunctionId: fn.id, goalId, change, agentId, reason, asks }, rule }, open);
+          return { kind: "held" as const, made, rule, goal: toGoal(row), warnings };
+        },
+        { field: "goalId", value: goalId },
+      );
+      if (outcome.kind === "same") return { held: false, request: null, message: GOAL_SAME, goal: outcome.goal, warnings: await goalWarningsOf(db, companyId, found) };
+      if (outcome.kind === "done") {
+        log.info("an agent changed a goal", { companyId, businessFunctionId: found.businessFunctionId, agentId, goalId, reason });
+        retainWritten(companyId, agentId, outcome.written, reason);
+        return { held: false, request: null, message: outcome.written.event === "status" ? GOAL_SET : GOAL_CHANGED, goal: outcome.written.goal, warnings: await goalWarningsOf(db, companyId, outcome.written.goal) };
+      }
+      log.info("a rule held a change of a goal", { companyId, businessFunctionId: found.businessFunctionId, agentId, goalId, ruleId: outcome.rule.id, requestId: outcome.made.id });
+      return { held: true, request: outcome.made, message: heldSentence("The change of the goal", outcome.rule), goal: outcome.goal, warnings: outcome.warnings };
+    },
+
+    /**
+     * decide_goal. Any agent of the function's team ends an active goal: met, missed or dropped, with the reason. No
+     * standard guardrail holds it. A person's rule on `decide_goal` holds it. A second ask while one waits replaces the
+     * end of that request and adds its reason to the asks.
+     */
+    async decideGoal(agent: ActingAgent, goalId: string, input: GoalDecide): Promise<GoalSetResult> {
+      const { companyId, agentId } = agent;
+      const reason = input.reason.trim();
+      const found = await findGoal(db, companyId, goalId);
+      if (!found) throw new NotFoundError("Goal not found", { goalId });
+      await requireOnTeam(db, companyId, found.businessFunctionId, agentId, () => new ForbiddenError(NOT_YOUR_TEAM, { businessFunctionId: found.businessFunctionId, agentId }));
+      const outcome = await withOpenRequestAndFunction(
+        db,
+        companyId,
+        found.businessFunctionId,
+        "decide_goal",
+        async (tx, fn, open) => {
+          const row = await findGoal(tx, companyId, goalId, true);
+          if (!row) throw new NotFoundError("Goal not found", { goalId });
+          requireActive(row);
+          const rule = await actHold(tx, companyId, fn.id, "decide_goal", placeOf(open));
+          if (!rule) return { kind: "done" as const, goal: await endGoalWithin(tx, companyId, goalId, input.status, reason) };
+          const waiting = waitingEffectOf(open, "decide_goal");
+          const asks = [...(waiting?.asks ?? []), { agentId, status: input.status, reason }];
+          const made = await openWithin(tx, companyId, agentId, { title: `End a goal: ${fn.name}`, detail: await goalEndAsksInWords(tx, companyId, row, asks), businessFunctionId: fn.id, effect: { kind: "decide_goal", businessFunctionId: fn.id, goalId, status: input.status, agentId, reason, asks }, rule }, open);
+          return { kind: "held" as const, made, rule, goal: toGoal(row) };
+        },
+        { field: "goalId", value: goalId },
+      );
+      if (outcome.kind === "done") {
+        log.info("an agent ended a goal", { companyId, businessFunctionId: found.businessFunctionId, agentId, goalId, status: input.status, reason });
+        void deps.memory?.retainGoal({ companyId, agentId, goal: outcome.goal, event: "status", reason });
+        return { held: false, request: null, message: goalEnded(input.status), goal: outcome.goal, warnings: [] };
+      }
+      log.info("a rule held the end of a goal", { companyId, businessFunctionId: found.businessFunctionId, agentId, goalId, ruleId: outcome.rule.id, requestId: outcome.made.id });
+      return { held: true, request: outcome.made, message: heldSentence("The end of the goal", outcome.rule), goal: outcome.goal, warnings: [] };
+    },
+
+    /**
+     * The no to a held act that leaves a record behind. A no to a new goal declines it. A no to a change of an active
+     * goal changes nothing. Null when nothing is left to do after the commit.
+     */
+    async declineHeldWithin(tx: Executor, companyId: string, effect: RequestEffect): Promise<AfterCommit | null> {
+      if (effect.kind !== "set_goal") return null;
+      await findFunctionForUpdate(tx, companyId, effect.businessFunctionId);
+      const declined = await declineGoalWithin(tx, companyId, effect.goalId);
+      const memory = deps.memory;
+      return declined && memory ? () => memory.retainGoal({ companyId, agentId: effect.agentId, goal: declined, event: "status", reason: effect.reason }) : null;
+    },
+
+    /**
      * choose_repository. The lead picks the repository of its function through the person's path. GitHub is read
      * first, so a repository the App cannot reach is refused before any rule asks. An active `choose_repository` rule
      * holds the pick for a person. The person's path refuses a second repository, because open pull requests stay with
@@ -821,6 +1020,21 @@ export function createHeldActService(deps: HeldActServiceDeps) {
           if (!decided) throw new Error("That hypothesis no longer exists, so its status did not change.");
           const memory = deps.memory;
           return decided.changed && memory ? () => memory.retainHypothesis({ companyId, agentId: effect.agentId, hypothesis: decided.hypothesis, reason: effect.reason }) : null;
+        }
+        case "set_goal": {
+          // The function lock first, as the agent's path takes it: function, goal, hypothesis.
+          if (!(await findFunctionForUpdate(tx, companyId, effect.businessFunctionId))) throw new Error("That business function no longer exists, so the goal did not change.");
+          const written = await applyGoalWithin(tx, companyId, effect.goalId, effect.change);
+          return () => {
+            retainWritten(companyId, effect.agentId, written, effect.reason);
+            return Promise.resolve();
+          };
+        }
+        case "decide_goal": {
+          if (!(await findFunctionForUpdate(tx, companyId, effect.businessFunctionId))) throw new Error("That business function no longer exists, so the goal did not end.");
+          const goal = await endGoalWithin(tx, companyId, effect.goalId, effect.status, effect.reason);
+          const memory = deps.memory;
+          return memory ? () => memory.retainGoal({ companyId, agentId: effect.agentId, goal, event: "status", reason: effect.reason }) : null;
         }
         case "retire_agent": {
           // The yes can come long after the ask, so the agent may lead something or hold work again.

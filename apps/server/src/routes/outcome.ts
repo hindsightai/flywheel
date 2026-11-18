@@ -1,7 +1,8 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { HeldActResult, Hypothesis, HypothesisCreate, HypothesisDecide, HypothesisList, HypothesisStatus, NorthStar, NorthStarChange, NorthStarRead, NorthStarSet } from "@hindsight-os/shared";
+import { GoalChange, GoalCreate, GoalDecide, GoalList, GoalSetResult, GoalStatus, HeldActResult, Hypothesis, HypothesisCreate, HypothesisDecide, HypothesisList, HypothesisStatus, NorthStar, NorthStarChange, NorthStarRead, NorthStarSet } from "@hindsight-os/shared";
 import { requireAgentPrincipal, requireRun, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
+import type { GoalService } from "../services/goals";
 import type { HeldActService } from "../services/held-acts";
 import type { HypothesisService } from "../services/hypotheses";
 import type { NorthStarService } from "../services/north-stars";
@@ -11,7 +12,8 @@ import { errorResponse } from "./responses";
 export interface OutcomeRouteDeps {
   northStars: NorthStarService;
   hypotheses: HypothesisService;
-  heldActs: Pick<HeldActService, "changeNorthStar" | "decideHypothesis">;
+  goals: GoalService;
+  heldActs: Pick<HeldActService, "changeNorthStar" | "decideHypothesis" | "setGoal" | "changeGoal" | "decideGoal">;
   principal: PrincipalResolver;
 }
 
@@ -21,6 +23,7 @@ const body = <T extends z.ZodType>(schema: T) => ({ body: { required: true, cont
 /** The function goes in the query, so the route sits under `/agents/me`. */
 const FunctionQuery = z.object({ businessFunctionId: z.uuid() });
 const HypothesisQuery = FunctionQuery.extend({ status: HypothesisStatus.optional() });
+const GoalQuery = FunctionQuery.extend({ status: GoalStatus.optional() });
 
 /** PRD 4.1 and 5.1: the north star of a function. */
 const r = {
@@ -110,6 +113,68 @@ const r = {
       409: errorResponse("The hypothesis would open past maxOpenHypotheses, or another ask changed the request at the same time"),
     },
   }),
+  // PRD 4.2, 4.3 and 5.1: the goals of a function.
+  listGoals: createRoute({
+    method: "get",
+    path: "/api/v1/agents/me/goals",
+    tags: ["Agent (plan)"],
+    summary: "list_goals: the goals of a function, the oldest first, each with its pace today. status keeps only that status",
+    request: { query: GoalQuery },
+    responses: {
+      200: json("The goals", GoalList),
+      401: errorResponse("No agent key"),
+      403: errorResponse("The function is not the work of the agent's team"),
+      404: errorResponse("Business function not found"),
+    },
+  }),
+  setGoal: createRoute({
+    method: "post",
+    path: "/api/v1/agents/me/goals",
+    tags: ["Agent (plan)"],
+    summary: "set_goal: an agent of the team sets a goal. A rule with the act set_goal holds it for a person, and the goal is proposed until the yes",
+    request: body(GoalCreate),
+    responses: {
+      201: json("The goal is active", GoalSetResult),
+      202: json("A rule holds the goal. It is proposed, and the request waits for a person", GoalSetResult),
+      400: errorResponse("Validation failed, the function does not declare the measure, the hypothesis is not open, or no start value"),
+      401: errorResponse("No agent key or no run"),
+      403: errorResponse("The function is not the work of the agent's team"),
+      404: errorResponse("Business function not found"),
+      409: errorResponse("The function has maxActiveGoals active and proposed goals, or another ask changed the request at the same time"),
+    },
+  }),
+  changeGoal: createRoute({
+    method: "patch",
+    path: "/api/v1/agents/me/goals/{id}",
+    tags: ["Agent (plan)"],
+    summary: "change_goal: an agent of the team changes the target, the end day or the approach of a goal. The act is set_goal. The goal keeps its values while the change waits",
+    request: { params: IdParam, ...body(GoalChange) },
+    responses: {
+      200: json("The goal changed, or it had these values already", GoalSetResult),
+      202: json("A rule holds the change. The request waits for a person", GoalSetResult),
+      400: errorResponse("No reason, no field, or an end day on or before the start day"),
+      401: errorResponse("No agent key or no run"),
+      403: errorResponse("The function is not the work of the agent's team"),
+      404: errorResponse("Goal not found"),
+      409: errorResponse("The goal is not proposed or active, or another ask changed the request at the same time"),
+    },
+  }),
+  decideGoal: createRoute({
+    method: "post",
+    path: "/api/v1/agents/me/goals/{id}/decide",
+    tags: ["Agent (plan)"],
+    summary: "decide_goal: an agent of the team ends an active goal: met, missed or dropped, with the reason. A rule with the act decide_goal holds it for a person",
+    request: { params: IdParam, ...body(GoalDecide) },
+    responses: {
+      200: json("The goal ended", GoalSetResult),
+      202: json("A rule holds the end. The request waits for a person", GoalSetResult),
+      400: errorResponse("No reason, or a status that does not end a goal"),
+      401: errorResponse("No agent key or no run"),
+      403: errorResponse("The function is not the work of the agent's team"),
+      404: errorResponse("Goal not found"),
+      409: errorResponse("The goal is not active, or another ask changed the request at the same time"),
+    },
+  }),
 };
 
 export function outcomeRoutes(deps: OutcomeRouteDeps) {
@@ -139,6 +204,26 @@ export function outcomeRoutes(deps: OutcomeRouteDeps) {
   app.openapi(r.decideHypothesis, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));
     const result = await deps.heldActs.decideHypothesis({ companyId: p.companyId, agentId: p.agentId, runId: p.runId }, c.req.valid("param").id, c.req.valid("json"));
+    return result.held ? c.json(result, 202) : c.json(result, 200);
+  });
+  app.openapi(r.listGoals, async (c) => {
+    const p = await requireAgentPrincipal(deps.principal, c);
+    const { businessFunctionId, status } = c.req.valid("query");
+    return c.json({ items: await deps.goals.listForAgent(p.companyId, p.agentId, businessFunctionId, status) }, 200);
+  });
+  app.openapi(r.setGoal, async (c) => {
+    const p = requireRun(await requireAgentPrincipal(deps.principal, c));
+    const result = await deps.heldActs.setGoal({ companyId: p.companyId, agentId: p.agentId, runId: p.runId }, c.req.valid("json"));
+    return result.held ? c.json(result, 202) : c.json(result, 201);
+  });
+  app.openapi(r.changeGoal, async (c) => {
+    const p = requireRun(await requireAgentPrincipal(deps.principal, c));
+    const result = await deps.heldActs.changeGoal({ companyId: p.companyId, agentId: p.agentId, runId: p.runId }, c.req.valid("param").id, c.req.valid("json"));
+    return result.held ? c.json(result, 202) : c.json(result, 200);
+  });
+  app.openapi(r.decideGoal, async (c) => {
+    const p = requireRun(await requireAgentPrincipal(deps.principal, c));
+    const result = await deps.heldActs.decideGoal({ companyId: p.companyId, agentId: p.agentId, runId: p.runId }, c.req.valid("param").id, c.req.valid("json"));
     return result.held ? c.json(result, 202) : c.json(result, 200);
   });
   return app;

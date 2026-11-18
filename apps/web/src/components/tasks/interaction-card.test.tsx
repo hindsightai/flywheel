@@ -186,6 +186,27 @@ describe("InteractionCard", () => {
     await waitFor(() => expect(calls.find((c) => c.url === verb("accept"))?.body).toEqual({ shownHead: head }));
   });
 
+  /** PRD 4.2: the request of a proposed goal shows the goal, its hypothesis, its scheduled work and the warning. A no declines it. */
+  it("shows a held goal with its hypothesis, its scheduled work and the warning, and offers a decline in place of a change", async () => {
+    const detail = [
+      "Agents of the team ask to set a goal. A yes makes it active, and a no declines it.",
+      "The goal: Two long pages each week.",
+      'It tests the hypothesis "Longer pages keep readers".',
+      "No work is on the schedule for this goal yet.",
+      "Warning: This goal ends before the results of its work can be read.",
+    ].join("\n\n");
+    const goal = interaction({
+      kind: "approve",
+      title: "Set a goal: Site",
+      payload: { title: "Set a goal: Site", detail, effect: { kind: "set_goal", businessFunctionId: ids.project, goalId: ids.task1, change: null, agentId: ids.writer, reason: "Long pages test the hypothesis.", asks: [{ agentId: ids.writer, change: null, reason: "Long pages test the hypothesis." }] } },
+    });
+    const calls = open(goal);
+    for (const words of ["The goal: Two long pages each week.", 'It tests the hypothesis "Longer pages keep readers".', "No work is on the schedule for this goal yet.", "Warning: This goal ends before the results of its work can be read."]) expect(screen.getByTestId("markdown")).toHaveTextContent(words);
+    expect(screen.queryByRole("button", { name: "Ask for a change" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Decline" }));
+    await waitFor(() => expect(calls.find((c) => c.url === verb("reject"))).toBeDefined());
+  });
+
   it("keeps a plain confirmation a yes or no, with no text field", async () => {
     const calls = open(interaction({ kind: "confirmation", title: "Verify your phone", payload: { prompt: "Verify a phone number.", acceptLabel: "I verified it" } }));
     expect(screen.queryByRole("textbox")).toBeNull();

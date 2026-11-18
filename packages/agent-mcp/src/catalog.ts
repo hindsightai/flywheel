@@ -1,4 +1,4 @@
-import { ACT_KINDS, AGENT_ROLES, CLAIMS, ClockTime, COMMITMENT_KINDS, CONNECTOR_KIND_KEYS, EVIDENCE_KINDS, FIELD_KINDS, HYPOTHESIS_SCOPES, HYPOTHESIS_STATUSES, MEASURE_UNITS, PacingChange, PLAN_HEADINGS, RULE_EFFECTS, RuleTool, type Claim } from "@hindsight-os/shared";
+import { ACT_KINDS, AGENT_ROLES, CLAIMS, ClockTime, COMMITMENT_KINDS, CONNECTOR_KIND_KEYS, EVIDENCE_KINDS, FIELD_KINDS, GOAL_SHAPES, GOAL_STATUSES, HYPOTHESIS_SCOPES, HYPOTHESIS_STATUSES, MEASURE_UNITS, PacingChange, PLAN_HEADINGS, RULE_EFFECTS, RuleTool, type Claim } from "@hindsight-os/shared";
 import { z } from "zod";
 import { ApiCallError, type ApiCall } from "./client";
 import type { AgentMcpEnv } from "./env";
@@ -425,6 +425,67 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     claims: [],
     sideEffect: "write",
     call: ({ hypothesisId, ...body }, api) => api("PATCH", `/api/v1/agents/me/hypotheses/${encodeURIComponent(hypothesisId)}`, body),
+  }),
+  // list_goals: the short targets that move the north star, each with its pace today.
+  define({
+    name: "list_goals",
+    title: "List the goals",
+    description:
+      "List the goals of your business function, the oldest first. Each one gives its hypothesisId, measureKey, startValue, target, startOn, endOn, shape, approach and status. An active goal also gives its pace today from settled readings: current, expectedNow, neededRate, actualRate, projected and the status on-pace, behind, far-behind or no-data. Give status to keep only that status.",
+    input: { businessFunctionId: Id, status: z.enum(GOAL_STATUSES).optional() },
+    claims: [],
+    sideEffect: "read",
+    call: (a, api) => api("GET", `/api/v1/agents/me/goals?businessFunctionId=${encodeURIComponent(a.businessFunctionId)}${a.status ? `&status=${encodeURIComponent(a.status)}` : ""}`),
+  }),
+  // set_goal: an agent of the team sets a goal. The rules decide whether a person approves first.
+  define({
+    name: "set_goal",
+    title: "Set a goal",
+    description:
+      "Set a goal for your business function. Any agent of the function's team may do this. Give the hypothesisId of an open hypothesis the goal tests, the measureKey of a measure the function declares, the target, startOn and endOn as days, the shape linear or compound, the approach, and the reason in one sentence. The server reads the start value from the measure on startOn. Give startValue only for a measure with no settled reading on that day. The function keeps a limited number of active and proposed goals. Past that limit the answer is 409. The rules decide whether a person approves first. Then the goal is proposed, the answer says so, and you are woken when the person decides. Read warnings in the answer.",
+    input: {
+      businessFunctionId: Id,
+      hypothesisId: Id,
+      measureKey: z.string().min(1).max(64),
+      startValue: z.number().optional(),
+      target: z.number(),
+      startOn: Day,
+      endOn: Day,
+      shape: z.enum(GOAL_SHAPES).optional(),
+      approach: z.string().min(1).max(1000),
+      reason: z.string().min(1).max(1000),
+    },
+    claims: [],
+    sideEffect: "write",
+    call: (a, api) => api("POST", "/api/v1/agents/me/goals", a),
+  }),
+  // change_goal: an agent of the team changes the target, the end day or the approach of a goal. The act is set_goal.
+  define({
+    name: "change_goal",
+    title: "Change a goal",
+    description:
+      "Change the target, the end day or the approach of a proposed or active goal of your business function. Any agent of the function's team may do this. Give the goalId, only the fields you change, and the reason in one sentence. The end day must come after the start day. The rules decide whether a person approves first. While the change waits, the goal keeps its values, and you are woken when the person decides.",
+    input: {
+      goalId: Id,
+      target: z.number().optional(),
+      endOn: Day.optional(),
+      approach: z.string().min(1).max(1000).optional(),
+      reason: z.string().min(1).max(1000),
+    },
+    claims: [],
+    sideEffect: "write",
+    call: ({ goalId, ...body }, api) => api("PATCH", `/api/v1/agents/me/goals/${encodeURIComponent(goalId)}`, body),
+  }),
+  // decide_goal: an agent of the team ends an active goal. The rules decide whether a person approves first.
+  define({
+    name: "decide_goal",
+    title: "End a goal",
+    description:
+      "End an active goal of your business function: met, missed or dropped. Any agent of the function's team may do this. Give the goalId, the status, and the reason in one sentence with the numbers. A met goal adds evidence for its hypothesis. A missed goal adds evidence against it. The server records the end in the team's memory. The rules decide whether a person approves first. Then the answer says so, and you are woken when the person decides.",
+    input: { goalId: Id, status: z.enum(["met", "missed", "dropped"]), reason: z.string().min(1).max(1000) },
+    claims: [],
+    sideEffect: "write",
+    call: ({ goalId, ...body }, api) => api("POST", `/api/v1/agents/me/goals/${encodeURIComponent(goalId)}/decide`, body),
   }),
   /*
    * Part 1, Task 6: a tool would make the work better. It becomes an optional connect task under "Ways to do

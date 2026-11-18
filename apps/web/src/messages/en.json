@@ -2731,6 +2731,18 @@
         "done": "{agent} decided a hypothesis, or asked you to approve the decision",
         "tried": "{agent} tried to decide a hypothesis"
       },
+      "setGoal": {
+        "done": "{agent} set a goal, or asked you to approve it",
+        "tried": "{agent} tried to set a goal"
+      },
+      "changeGoal": {
+        "done": "{agent} changed a goal, or asked you to approve the change",
+        "tried": "{agent} tried to change a goal"
+      },
+      "decideGoal": {
+        "done": "{agent} ended a goal, or asked you to approve the end",
+        "tried": "{agent} tried to end a goal"
+      },
       "chooseRepository": {
         "done": "{agent} picked the repository, or asked you to approve the pick",
         "tried": "{agent} tried to pick the repository"

@@ -63,7 +63,7 @@ export interface ApprovalEffectsDeps {
   /** Part C2: `write_skill` writes the skill change a rule held. */
   skills: Pick<SkillService, "applyHeldWriteWithin">;
   /** Part C5: the acts a lead asked for, which a rule held. */
-  heldActs: Pick<HeldActService, "applyHeldWithin" | "prepareHeld">;
+  heldActs: Pick<HeldActService, "applyHeldWithin" | "prepareHeld" | "declineHeldWithin">;
 }
 
 /** The effect as a log line reads it. A held skill change carries its files, and the log keeps only the slug. */
@@ -131,6 +131,15 @@ export function createApprovalEffects(deps: ApprovalEffectsDeps) {
           deps.log.warn("a refused hire was not declined", { companyId, interactionId: request.id, agentId: effect.agentId, reason: err instanceof Error ? err.message : String(err) });
         }
       }
+      // PRD 4.2: a refused new goal is declined. The decline runs in a savepoint, so a failure leaves the no written.
+      if (effect.kind === "set_goal") {
+        try {
+          const after = await tx.transaction((inner) => deps.heldActs.declineHeldWithin(inner, companyId, effect));
+          return after ? { ...refused, after } : refused;
+        } catch (err) {
+          deps.log.warn("a refused goal was not declined", { companyId, interactionId: request.id, goalId: effect.goalId, reason: err instanceof Error ? err.message : String(err) });
+        }
+      }
       return refused;
     }
     if ((effect.kind === "merge_pull_request" || effect.kind === "close_pull_request") && request.acted) return request.acted;
@@ -158,6 +167,8 @@ export function createApprovalEffects(deps: ApprovalEffectsDeps) {
           case "change_pacing":
           case "change_north_star":
           case "decide_hypothesis":
+          case "set_goal":
+          case "decide_goal":
           case "choose_repository":
           case "retire_agent":
           case "create_function":

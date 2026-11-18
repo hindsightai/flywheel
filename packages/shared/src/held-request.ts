@@ -122,6 +122,8 @@ const ACT_OF_EFFECT: Record<Exclude<RequestEffect["kind"], "run_tool_call" | "se
   change_pacing: "change_pacing",
   change_north_star: "change_north_star",
   decide_hypothesis: "decide_hypothesis",
+  set_goal: "set_goal",
+  decide_goal: "decide_goal",
   choose_repository: "choose_repository",
   retire_agent: "retire_agent",
   create_function: "create_function",

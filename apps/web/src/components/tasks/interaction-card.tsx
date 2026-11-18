@@ -115,8 +115,9 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
   const busy = accept.isPending || change.isPending || decline.isPending;
   const sendsOut = payload?.effect?.kind === "send_out";
   // The server runs a held tool call, a hire, a merge or a close as it was sealed. Nobody can change it, so the person declines it.
+  // A held goal or the end of a goal takes a yes or a no too. A no declines a new goal (PRD 4.2).
   const effect = payload?.effect;
-  const sealed = effect?.kind === "run_tool_call" || effect?.kind === "hire_agent" || effect?.kind === "merge_pull_request" || effect?.kind === "close_pull_request";
+  const sealed = effect?.kind === "run_tool_call" || effect?.kind === "hire_agent" || effect?.kind === "merge_pull_request" || effect?.kind === "close_pull_request" || effect?.kind === "set_goal" || effect?.kind === "decide_goal";
   // A held merge or close names a commit. The yes names the same one, so a newer commit the person did not see is refused.
   const shownHead = (effect?.kind === "merge_pull_request" || effect?.kind === "close_pull_request") && effect.headSha ? { shownHead: effect.headSha } : null;
   const gate = usePreviewGate(companyId, payload, { unreadable: !parsed.success });

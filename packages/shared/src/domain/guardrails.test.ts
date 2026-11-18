@@ -21,11 +21,21 @@ describe("the acts the server holds", () => {
     expect(SERVER_HELD_ACTS).toContain("decide_hypothesis");
     expect(STANDARD_GUARDRAILS.some((g) => g.act === "decide_hypothesis")).toBe(false);
   });
+
+  it("holds a goal that is set or changed, and the end of a goal, and no standard guardrail names the end", () => {
+    expect(SERVER_HELD_ACTS).toContain("set_goal");
+    expect(SERVER_HELD_ACTS).toContain("decide_goal");
+    expect(STANDARD_GUARDRAILS.some((g) => g.act === "decide_goal")).toBe(false);
+  });
 });
 
 describe("standard guardrails", () => {
-  it("has sixteen entries", () => {
-    expect(STANDARD_GUARDRAILS).toHaveLength(16);
+  it("has seventeen entries", () => {
+    expect(STANDARD_GUARDRAILS).toHaveLength(17);
+  });
+
+  it("holds a goal that the lead sets or changes", () => {
+    expect(STANDARD_GUARDRAILS.find((g) => g.act === "set_goal")).toMatchObject({ key: "set-goal", text: "Ask me before the lead sets or changes a goal." });
   });
 
   it("holds a change of the north star", () => {

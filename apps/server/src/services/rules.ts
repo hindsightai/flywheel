@@ -60,6 +60,10 @@ function actOf(payload: ApprovePayload): string {
       return "the change of the pacing";
     case "change_north_star":
       return "the change of the north star";
+    case "set_goal":
+      return "the goal";
+    case "decide_goal":
+      return "the end of the goal";
     case "decide_hypothesis":
       return "the decision on the hypothesis";
     case "choose_repository":

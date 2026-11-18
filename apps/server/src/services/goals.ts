@@ -1,0 +1,227 @@
+import { and, eq, inArray } from "drizzle-orm";
+import { goals, type Database, type Executor } from "@hindsight-os/db";
+import { PACING_LABELS, pacingOf, type Goal, type GoalCreate, type GoalPace, type GoalRead, type GoalStatus, type GoalWarning, type Hypothesis } from "@hindsight-os/shared";
+import { toActor } from "../db/actors";
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
+import { findFunction, type BusinessFunctionRow } from "../repos/business-functions";
+import { findCompanyById } from "../repos/companies";
+import { dayIn } from "./business-functions";
+import { addEvidenceWithin, dayOf, decideHypothesisWithin, findHypothesis, type HypothesisChange } from "./hypotheses";
+import { isSettled, measureValues, seriesOf, valueOn } from "./measure-value";
+import { paceOf } from "./pace";
+import { requireOnTeam } from "./team-lead";
+
+/**
+ * The goals of a function (PRD 4.2). The lead writes them with `set_goal`, and ends them with `decide_goal`. Both acts
+ * go through the rules in `held-acts.ts`. This file holds the reads and the writes that the acts share.
+ */
+
+export type GoalRow = typeof goals.$inferSelect;
+/** The fields of a goal that `set_goal` changes on an active goal. */
+export type GoalFields = { target?: number | undefined; endOn?: string | undefined; approach?: string | undefined };
+export type GoalEnd = "met" | "missed" | "dropped";
+
+const DAY_MS = 86_400_000;
+const NOT_YOUR_TEAM = "This function is not the work of your team.";
+const NO_START_VALUE = "The measure has no settled reading on the start day. Give the start value.";
+const NOT_A_HYPOTHESIS = "Name an open hypothesis of this function: proposed or testing.";
+const ENDS_BEFORE_START = "The end day must come after the start day of the goal.";
+/** The statuses that count against `maxActiveGoals`. */
+const COUNTED: readonly GoalStatus[] = ["proposed", "active"];
+
+export function toGoal(row: GoalRow): Goal {
+  return {
+    id: row.id,
+    companyId: row.companyId,
+    businessFunctionId: row.businessFunctionId,
+    hypothesisId: row.hypothesisId,
+    measureKey: row.measureKey,
+    startValue: row.startValue,
+    target: row.target,
+    startOn: row.startOn,
+    endOn: row.endOn,
+    shape: row.shape,
+    approach: row.approach,
+    status: row.status,
+    decision: row.decision,
+    planQuietSince: row.planQuietSince?.toISOString() ?? null,
+    createdBy: toActor(row.createdByKind, row.createdById),
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+export async function findGoal(db: Executor, companyId: string, id: string, lock = false): Promise<GoalRow | null> {
+  const query = db.select().from(goals).where(and(eq(goals.companyId, companyId), eq(goals.id, id))).limit(1);
+  const [row] = lock ? await query.for("update") : await query;
+  return row ?? null;
+}
+
+/**
+ * The 409 when one more goal passes `maxActiveGoals` of the function. Active and proposed goals count. The caller holds
+ * the lock on the function row, so two writes count one after the other.
+ */
+export async function requireRoomForGoal(tx: Executor, companyId: string, fn: BusinessFunctionRow): Promise<void> {
+  const { maxActiveGoals } = pacingOf(fn.pacing, (await findCompanyById(tx, companyId))?.pacing);
+  const counted = await tx
+    .select({ id: goals.id })
+    .from(goals)
+    .where(and(eq(goals.companyId, companyId), eq(goals.businessFunctionId, fn.id), inArray(goals.status, [...COUNTED])));
+  if (counted.length >= maxActiveGoals) {
+    throw new ConflictError(
+      `The function has ${counted.length} active and proposed goals. The setting "${PACING_LABELS.maxActiveGoals}" is ${maxActiveGoals}. End or drop a goal first, or ask the person to change the setting.`,
+      { code: "conflict", setting: "maxActiveGoals", limit: maxActiveGoals },
+    );
+  }
+}
+
+/** A 400 when the hypothesis is not an open hypothesis of the function. */
+export async function requireOpenHypothesis(db: Executor, companyId: string, businessFunctionId: string, hypothesisId: string): Promise<void> {
+  const hypothesis = await findHypothesis(db, companyId, hypothesisId);
+  if (!hypothesis || hypothesis.businessFunctionId !== businessFunctionId || (hypothesis.status !== "proposed" && hypothesis.status !== "testing")) {
+    throw new ValidationError(NOT_A_HYPOTHESIS, { field: "hypothesisId", hypothesisId });
+  }
+}
+
+/** A 400 when a change puts the end day on or before the start day of the goal. */
+export function requireEndAfterStart(row: Pick<GoalRow, "startOn">, fields: GoalFields): void {
+  if (fields.endOn !== undefined && fields.endOn <= row.startOn) throw new ValidationError(ENDS_BEFORE_START, { field: "endOn", startOn: row.startOn });
+}
+
+/**
+ * The start value of a new goal: the value of the measure on `startOn`, from settled readings (PRD 4.2). The value
+ * is read at the end of the start day, or now when the day has not ended. With no value, the body must give one.
+ */
+export async function startValueOf(db: Executor, companyId: string, input: Pick<GoalCreate, "businessFunctionId" | "measureKey" | "startOn" | "startValue">, now: Date): Promise<number> {
+  const loaded = await measureValues(db, companyId, input.businessFunctionId, input.measureKey, now);
+  const endOfDay = new Date(Date.parse(`${input.startOn}T00:00:00Z`) + DAY_MS - 1);
+  const at = endOfDay.getTime() < now.getTime() ? endOfDay : now;
+  const value = loaded ? valueOn(loaded.readings, loaded.combine, at, (reading, settleDays) => isSettled(reading, settleDays, now)) : null;
+  if (value !== null) return value;
+  if (input.startValue !== undefined) return input.startValue;
+  throw new ValidationError(NO_START_VALUE, { field: "startValue" });
+}
+
+/**
+ * The warnings of a goal. The server warns and does not refuse (PRD 4.2). Task F1 adds the scheduled work of a goal
+ * and the check of `ends-before-results` against it. Until then a goal has no scheduled work, so it has no warning.
+ */
+export async function goalWarningsOf(_db: Executor, _companyId: string, _goal: Pick<GoalRow, "id" | "endOn">): Promise<GoalWarning[]> {
+  return [];
+}
+
+/** True when the fields write nothing new on the goal. */
+export function sameFields(row: Pick<GoalRow, "target" | "endOn" | "approach">, fields: GoalFields): boolean {
+  return (fields.target === undefined || fields.target === row.target) && (fields.endOn === undefined || fields.endOn === row.endOn) && (fields.approach === undefined || fields.approach === row.approach);
+}
+
+/** The fields of two asks in one. The later ask wins on each field it gives. */
+export const mergeFields = (earlier: GoalFields | null, later: GoalFields | null): GoalFields | null => (earlier || later ? { ...(earlier ?? {}), ...(later ?? {}) } : null);
+
+/** What a write of a goal did, for the retain after the commit. */
+export interface GoalWritten {
+  goal: Goal;
+  /** `status` when the status changed, `changed` when only the fields changed, null when nothing changed. */
+  event: "status" | "changed" | null;
+  /** The hypothesis that moved to `testing`, for its own retain. */
+  testing: Hypothesis | null;
+}
+
+/**
+ * The yes to `set_goal`, or the act with no rule. A proposed goal becomes active with the fields. An active goal takes
+ * the fields. A goal with another status is not changed, and the throw becomes the request's error. A goal that
+ * becomes active moves its hypothesis from `proposed` to `testing`. The caller holds the function lock.
+ */
+export async function applyGoalWithin(tx: Executor, companyId: string, goalId: string, fields: GoalFields | null): Promise<GoalWritten> {
+  const row = await findGoal(tx, companyId, goalId, true);
+  if (!row) throw new Error("That goal no longer exists, so it did not change.");
+  if (row.status !== "proposed" && row.status !== "active") throw new Error(`The goal is ${row.status} now, so it did not change.`);
+  if (fields) requireEndAfterStart(row, fields);
+  const activates = row.status === "proposed";
+  if (!activates && (!fields || sameFields(row, fields))) return { goal: toGoal(row), event: null, testing: null };
+  const [updated] = await tx
+    .update(goals)
+    .set({ status: "active", ...(fields?.target !== undefined ? { target: fields.target } : {}), ...(fields?.endOn !== undefined ? { endOn: fields.endOn } : {}), ...(fields?.approach !== undefined ? { approach: fields.approach } : {}), updatedAt: new Date() })
+    .where(eq(goals.id, row.id))
+    .returning();
+  let testing: Hypothesis | null = null;
+  if (activates) {
+    const hypothesis = await findHypothesis(tx, companyId, row.hypothesisId);
+    if (hypothesis?.status === "proposed") {
+      const change: HypothesisChange = { status: "testing", decision: null, evidence: [] };
+      const decided = await decideHypothesisWithin(tx, companyId, hypothesis.id, change, dayOf(new Date()));
+      if (decided?.changed) testing = decided.hypothesis;
+    }
+  }
+  return { goal: toGoal(updated!), event: activates ? "status" : "changed", testing };
+}
+
+/** The no to a new goal: a proposed goal becomes declined. Null when the goal is not proposed, so nothing changed. */
+export async function declineGoalWithin(tx: Executor, companyId: string, goalId: string): Promise<Goal | null> {
+  const row = await findGoal(tx, companyId, goalId, true);
+  if (!row || row.status !== "proposed") return null;
+  const [updated] = await tx.update(goals).set({ status: "declined", updatedAt: new Date() }).where(eq(goals.id, row.id)).returning();
+  return toGoal(updated!);
+}
+
+/** A 409 unless the goal is active. Only an active goal ends. */
+export function requireActive(row: Pick<GoalRow, "id" | "status">): void {
+  if (row.status !== "active") throw new ConflictError(`The goal is ${row.status}. Only an active goal ends.`, { code: "conflict", goalId: row.id, status: row.status });
+}
+
+/**
+ * The end of a goal: met, missed or dropped, with the reason. A met goal adds evidence for its hypothesis, a missed
+ * goal adds evidence against it. A dropped goal says nothing about the hypothesis. The caller holds the function lock.
+ */
+export async function endGoalWithin(tx: Executor, companyId: string, goalId: string, status: GoalEnd, reason: string): Promise<Goal> {
+  const row = await findGoal(tx, companyId, goalId, true);
+  if (!row) throw new NotFoundError("Goal not found", { goalId });
+  requireActive(row);
+  const [updated] = await tx.update(goals).set({ status, decision: reason, updatedAt: new Date() }).where(eq(goals.id, row.id)).returning();
+  if (status !== "dropped") {
+    const note = `${status === "met" ? "For: the goal was met." : "Against: the goal was missed."} ${reason}`.slice(0, 1000);
+    await addEvidenceWithin(tx, companyId, row.hypothesisId, { kind: "goal", ref: row.id, note });
+  }
+  return toGoal(updated!);
+}
+
+/** The pace of an active goal today, from the settled readings of the last `trendDays`, or since `startOn` when that is shorter. */
+async function paceToday(db: Executor, companyId: string, fn: BusinessFunctionRow, row: GoalRow, now: Date): Promise<GoalPace> {
+  const settings = pacingOf(fn.pacing, (await findCompanyById(db, companyId))?.pacing);
+  const loaded = await measureValues(db, companyId, fn.id, row.measureKey, now);
+  const today = dayIn(loaded?.timezone ?? "UTC", now);
+  const trendFrom = new Date(now.getTime() - settings.trendDays * DAY_MS);
+  const startAt = new Date(`${row.startOn}T00:00:00Z`);
+  const from = startAt.getTime() > trendFrom.getTime() ? startAt : trendFrom;
+  const points = loaded ? seriesOf(loaded.readings, loaded.combine, from, now, now, loaded.timezone) : [];
+  const pace = paceOf({ startValue: row.startValue, target: row.target, startOn: row.startOn, endOn: row.endOn, shape: row.shape }, points, today, settings);
+  return { goalId: row.id, day: today, ...pace };
+}
+
+export interface GoalServiceDeps {
+  db: Database;
+  now?: () => Date;
+}
+
+export function createGoalService(deps: GoalServiceDeps) {
+  const { db } = deps;
+  const clock = deps.now ?? (() => new Date());
+
+  return {
+    /** The goals of a function, the oldest first, each with its pace today. `status` keeps only that status. An agent of another team gets 403. */
+    async listForAgent(companyId: string, agentId: string, businessFunctionId: string, status?: GoalStatus): Promise<GoalRead[]> {
+      const fn = await findFunction(db, companyId, businessFunctionId);
+      if (!fn) throw new NotFoundError("Business function not found", { companyId, businessFunctionId });
+      await requireOnTeam(db, companyId, fn.id, agentId, () => new ForbiddenError(NOT_YOUR_TEAM, { businessFunctionId: fn.id, agentId }));
+      const rows = await db
+        .select()
+        .from(goals)
+        .where(and(eq(goals.companyId, companyId), eq(goals.businessFunctionId, fn.id), ...(status ? [eq(goals.status, status)] : [])))
+        .orderBy(goals.createdAt, goals.id);
+      const now = clock();
+      return Promise.all(rows.map(async (row) => ({ ...toGoal(row), pace: row.status === "active" ? await paceToday(db, companyId, fn, row, now) : null })));
+    },
+  };
+}
+
+export type GoalService = ReturnType<typeof createGoalService>;

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { CalendarDate } from "../domain/dates";
 import { Id, Slug } from "../domain/slug";
 import { Actor } from "./actors";
+import { HeldActResult } from "./held-acts";
 import { Days } from "./pacing";
 import { TaskDescription, TaskTitle } from "./tasks";
 
@@ -186,6 +187,28 @@ export const GoalDecide = z
   })
   .meta({ id: "GoalDecide" });
 export type GoalDecide = z.infer<typeof GoalDecide>;
+
+/** The warnings of a goal. The server warns and does not refuse (PRD 4.2). */
+export const GOAL_WARNINGS = ["ends-before-results"] as const;
+export const GoalWarning = z.enum(GOAL_WARNINGS);
+export type GoalWarning = z.infer<typeof GoalWarning>;
+
+/**
+ * What `set_goal` and `decide_goal` answer. `goal` is the goal as it is now. While a rule holds the act, a new goal is
+ * `proposed` and a change waits in `request`. `warnings` names what the server warns about.
+ */
+export const GoalSetResult = HeldActResult.extend({
+  goal: Goal,
+  warnings: z.array(GoalWarning),
+}).meta({ id: "GoalSetResult" });
+export type GoalSetResult = z.infer<typeof GoalSetResult>;
+
+/** A goal with its pace today. The pace is null for a goal that does not run: proposed, declined or ended. */
+export const GoalRead = Goal.extend({ pace: GoalPace.nullable() }).meta({ id: "GoalRead" });
+export type GoalRead = z.infer<typeof GoalRead>;
+
+export const GoalList = z.object({ items: z.array(GoalRead) }).meta({ id: "GoalList" });
+export type GoalList = z.infer<typeof GoalList>;
 
 /** What the lead sends when it plans no work for a goal now (PRD 4.6). */
 export const HoldPlan = z.object({ reason: Reason }).meta({ id: "HoldPlan" });

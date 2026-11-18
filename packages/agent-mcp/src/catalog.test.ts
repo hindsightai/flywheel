@@ -50,6 +50,10 @@ describe("tool catalog", () => {
       "list_hypotheses",
       "propose_hypothesis",
       "decide_hypothesis",
+      "list_goals",
+      "set_goal",
+      "change_goal",
+      "decide_goal",
       "suggest_connection",
       "open_pull_request",
       "get_pull_request",
@@ -288,6 +292,35 @@ describe("tool catalog", () => {
       { method: "GET", path: "/api/v1/agents/me/hypotheses?businessFunctionId=f1&status=testing", body: undefined },
       { method: "POST", path: "/api/v1/agents/me/hypotheses", body },
       { method: "PATCH", path: "/api/v1/agents/me/hypotheses/h1", body: { status: "held", decision: "The numbers rose.", reason: "Above the spread." } },
+    ]);
+  });
+
+  it("list_goals, set_goal, change_goal and decide_goal reach the agent routes, take any agent of the team, and say the rules decide", async () => {
+    const calls: Array<{ method: string; path: string; body?: unknown }> = [];
+    const tool = (name: string) => CATALOG.find((t) => t.name === name)!;
+    const [list, set, change, decide] = [tool("list_goals"), tool("set_goal"), tool("change_goal"), tool("decide_goal")];
+    const api = (async (method: string, path: string, body?: unknown) => {
+      calls.push({ method, path, body });
+      return {};
+    }) as Parameters<typeof list.call>[1];
+    expect(list.sideEffect).toBe("read");
+    for (const write of [set, change, decide]) {
+      expect(write.sideEffect).toBe("write");
+      expect(write.description).toContain("The rules decide whether a person approves first.");
+      expect(write.description).not.toContain("Only the team lead");
+    }
+    for (const name of ["list_goals", "set_goal", "change_goal", "decide_goal"]) expect(describeToolCall(name).known).toBe(true);
+    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof list.call>[2];
+    await list.call({ businessFunctionId: "f1", status: "active" }, api, env);
+    const body = { businessFunctionId: "f1", hypothesisId: "h1", measureKey: "readers", target: 200, startOn: "2026-11-01", endOn: "2026-12-01", approach: "What the team does.", reason: "Why." };
+    await set.call(body, api, env);
+    await change.call({ goalId: "g1", target: 300, reason: "Why." }, api, env);
+    await decide.call({ goalId: "g1", status: "missed", reason: "Why." }, api, env);
+    expect(calls).toEqual([
+      { method: "GET", path: "/api/v1/agents/me/goals?businessFunctionId=f1&status=active", body: undefined },
+      { method: "POST", path: "/api/v1/agents/me/goals", body },
+      { method: "PATCH", path: "/api/v1/agents/me/goals/g1", body: { target: 300, reason: "Why." } },
+      { method: "POST", path: "/api/v1/agents/me/goals/g1/decide", body: { status: "missed", reason: "Why." } },
     ]);
   });
 

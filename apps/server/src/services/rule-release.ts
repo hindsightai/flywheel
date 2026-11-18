@@ -105,6 +105,8 @@ export const HOLD_NOW_CHECKS: { [K in RequestEffect["kind"]]: HoldCheck<K> } = {
   },
   change_testing: { acts: ["change_testing"], check: async (tx, companyId, row, effect, _heldCalls, read) => ruleNow(await actHold(tx, companyId, effect.businessFunctionId, "change_testing", placeIn(row, read), read.ignoreRuleIds)) },
   change_pacing: { acts: ["change_pacing"], check: async (tx, companyId, row, effect, _heldCalls, read) => ruleNow(await actHold(tx, companyId, effect.businessFunctionId, "change_pacing", placeIn(row, read), read.ignoreRuleIds)) },
+  set_goal: { acts: ["set_goal"], check: async (tx, companyId, row, effect, _heldCalls, read) => ruleNow(await actHold(tx, companyId, effect.businessFunctionId, "set_goal", placeIn(row, read), read.ignoreRuleIds)) },
+  decide_goal: { acts: ["decide_goal"], check: async (tx, companyId, row, effect, _heldCalls, read) => ruleNow(await actHold(tx, companyId, effect.businessFunctionId, "decide_goal", placeIn(row, read), read.ignoreRuleIds)) },
   change_north_star: { acts: ["change_north_star"], check: async (tx, companyId, row, effect, _heldCalls, read) => ruleNow(await actHold(tx, companyId, effect.businessFunctionId, "change_north_star", placeIn(row, read), read.ignoreRuleIds)) },
   decide_hypothesis: { acts: ["decide_hypothesis"], check: async (tx, companyId, row, effect, _heldCalls, read) => ruleNow(await actHold(tx, companyId, effect.businessFunctionId, "decide_hypothesis", placeIn(row, read), read.ignoreRuleIds)) },
   choose_repository: { acts: ["choose_repository"], check: async (tx, companyId, row, effect, _heldCalls, read) => ruleNow(await actHold(tx, companyId, effect.businessFunctionId, "choose_repository", placeIn(row, read), read.ignoreRuleIds)) },

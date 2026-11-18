@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ActKind, RuleTool } from "../domain/guardrails";
 import { TaskPriority } from "../domain/priority";
+import { CalendarDate } from "../domain/dates";
 import { Id, Slug } from "../domain/slug";
 import { Actor } from "./actors";
 import { ApprovalSubject } from "./approval-subject";
@@ -101,6 +102,16 @@ const HypothesisAsked = z.object({
 });
 
 /**
+ * The change of a goal that an agent asks for. The rules of each field are those of `GoalChange` in `outcome.ts`. Each
+ * field is optional, and an ask that changes nothing gives an empty object.
+ */
+const GoalAsked = z.object({
+  target: z.number().optional(),
+  endOn: CalendarDate.optional(),
+  approach: z.string().trim().min(1).max(1000).optional(),
+});
+
+/**
  * What a yes to an `approve` request does.
  *
  * `send_out` marks a deliverable task done, which sends it out. `complete_task` marks a task done after a review.
@@ -170,6 +181,33 @@ export const RequestEffect = z
       agentId: Id,
       reason: z.string().min(1).max(2000),
       asks: z.array(z.object({ agentId: Id, change: HypothesisAsked, reason: z.string().min(1).max(2000) })).min(1),
+    }),
+    /**
+     * A rule with the act `set_goal` held this goal. `change` is null for a new goal: the yes makes the proposed goal
+     * active, and a no declines it. For an active goal, `change` holds the fields of every ask that waits, merged, and
+     * the yes writes them. `agentId` and `reason` are of the last ask. `asks` keeps each ask, oldest first.
+     */
+    z.object({
+      kind: z.literal("set_goal"),
+      businessFunctionId: Id,
+      goalId: Id,
+      change: GoalAsked.nullable(),
+      agentId: Id,
+      reason: z.string().min(1).max(2000),
+      asks: z.array(z.object({ agentId: Id, change: GoalAsked.nullable(), reason: z.string().min(1).max(2000) })).min(1),
+    }),
+    /**
+     * A rule with the act `decide_goal` held the end of this goal. `status` is of the last ask, and the yes writes it.
+     * `agentId` and `reason` are of the last ask. `asks` keeps each ask, oldest first.
+     */
+    z.object({
+      kind: z.literal("decide_goal"),
+      businessFunctionId: Id,
+      goalId: Id,
+      status: z.enum(["met", "missed", "dropped"]),
+      agentId: Id,
+      reason: z.string().min(1).max(2000),
+      asks: z.array(z.object({ agentId: Id, status: z.enum(["met", "missed", "dropped"]), reason: z.string().min(1).max(2000) })).min(1),
     }),
     /**
      * Part C5: a rule with the act `choose_repository` held this pick. The yes reads GitHub again, because the App and
