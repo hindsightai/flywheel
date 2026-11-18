@@ -176,13 +176,25 @@ describe("the shipped skills", () => {
   /** Run seven, fault N5: the Watcher searched for customer pages, and the person's answer forbids customer claims. */
   it("teach an agent to read the limits before it chooses what to research, and to read the primary source", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "operating-principles")!;
-    expect(String(skill.frontmatter.version)).toBe("5");
+    expect(String(skill.frontmatter.version)).toBe("6");
     const body = skill.files[0]!.body;
     expect(body).toContain("## Read the limits before you research");
     expect(body).toContain("Read them before you choose what to research.");
     expect(body).toContain("Read the documentation of the thing itself.");
     const section = body.slice(body.indexOf("## Read the limits before you research"), body.indexOf("## Do not invent decisions"));
     expect(section).not.toMatch(/```|example|for instance|such as|e\.g\.|competitor|customer|video|channel/im);
+  });
+
+  /**
+   * 2026-11-18: a video team asked the person how a finished cut should be rendered. The person hired the team
+   * because they do not know how. The team finds its own way and asks only about money, accounts and taste.
+   */
+  it("teach an agent never to ask a person how to do the work, and name what a person decides", () => {
+    const body = shippedSkills().find((candidate) => candidate.slug === "operating-principles")!.files[0]!.body;
+    const section = body.slice(body.indexOf("## Never ask a person how to do the work"), body.indexOf("## Say what you did, in the thread"));
+    expect(section).toContain("Never ask the person which tool to use, how to build a thing, or how a step is done.");
+    expect(section).toContain("money above the budget, an account only they can open, and a matter of their own taste or their business");
+    expect(section).not.toMatch(/video|render|channel|subscriber/i);
   });
 
   /** Part 9, Task 9.2: the lead writes the plan first. Every entry gives its lead the skill that teaches how. */
