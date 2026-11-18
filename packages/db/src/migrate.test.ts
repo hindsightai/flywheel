@@ -1267,14 +1267,14 @@ describe("0072 the north star, goals, hypotheses and team tests", () => {
     expect(await columnNames("north_stars")).toEqual(["business_function_id", "company_id", "created_at", "done_value", "id", "measure_key", "statement", "status", "updated_at"]);
     expect(await columnNames("north_star_days")).toEqual(["current", "day", "north_star_id", "projected_done_on", "trend"]);
     expect(await columnNames("goals")).toEqual(
-      ["approach", "business_function_id", "company_id", "created_at", "created_by_id", "created_by_kind", "decision", "end_on", "hypothesis_id", "id", "measure_key", "plan_quiet_since", "shape", "start_on", "start_value", "status", "target", "updated_at"],
+      ["approach", "business_function_id", "company_id", "created_at", "created_by_id", "created_by_kind", "decision", "end_on", "hypothesis_id", "id", "measure_key", "plan_quiet_reason", "plan_quiet_since", "shape", "start_on", "start_value", "status", "target", "updated_at"],
     );
     expect(await columnNames("goal_paces")).toEqual(["actual_rate", "actual_rate_kind", "current", "day", "expected_now", "goal_id", "needed_rate", "needed_rate_kind", "projected", "status"]);
     expect(await columnNames("hypotheses")).toEqual(
       ["business_function_id", "company_id", "created_at", "created_by_id", "created_by_kind", "decided_on", "decision", "evidence", "expected", "id", "measure_key", "scope", "slug", "statement", "status", "team_id", "title", "updated_at"],
     );
     expect(await columnNames("team_tests")).toEqual(
-      ["alternate", "business_function_id", "change", "company_id", "created_at", "decision", "hypothesis_id", "id", "measure_key", "period_days", "result", "review_on", "review_task_id", "start_on", "status"],
+      ["alternate", "business_function_id", "change", "company_id", "created_at", "decided_at", "decision", "hypothesis_id", "id", "measure_key", "other_causes_checked", "period_days", "reason", "result", "review_on", "review_task_id", "start_on", "status"],
     );
     expect(await columnNames("memory_pages")).toEqual(
       ["business_function_id", "company_id", "created_at", "created_by_id", "created_by_kind", "frozen_at", "id", "kind", "model_id", "name", "owner_id", "page_id", "read_by", "reason", "retired_at", "slug", "source_query", "tags", "team_id", "updated_at"],

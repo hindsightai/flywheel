@@ -63,6 +63,8 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   connector_scope_teams: "secret",
   connector_scopes: "secret",
   cost_events: "runtime",
+  /** Which measured effects of decisions the daily job already retained in memory. Memory does not travel, so neither does this. */
+  decision_effects: "runtime",
   /** What the function tracks and produces, with its field list. A declaration, like a pipeline's intake form. */
   deliverable_types: "exported",
   document_annotation_comments: "runtime",
