@@ -12,7 +12,7 @@ import { migrateAndSeed } from "../migrate";
 import { readPid } from "../pid";
 import { realExec } from "../exec";
 import { checkForRelease, scheduleReleaseChecks } from "../release-check";
-import { EmbeddedCluster } from "../postgres";
+import { EmbeddedCluster, takeShutdownSignals } from "../postgres";
 import { Supervisor, type ChildSpec } from "../supervisor";
 import { PACKAGE_NAME } from "../version";
 
@@ -120,8 +120,8 @@ export async function runStart(options: StartOptions, deps: { paths?: InstancePa
     logs.close();
     process.exit(0);
   };
-  process.on("SIGINT", () => void shutdown("SIGINT"));
-  process.on("SIGTERM", () => void shutdown("SIGTERM"));
+  // The exit hook of embedded-postgres must not exit the process before the supervisor stops its children.
+  takeShutdownSignals((signal) => void shutdown(signal));
 
   try {
     if (config.database.mode === "embedded") {

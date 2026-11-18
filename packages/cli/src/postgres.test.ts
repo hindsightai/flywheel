@@ -1,6 +1,8 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import postgres from "postgres";
 import { tempHome } from "../test/helpers";
@@ -37,4 +39,36 @@ test("initialises a cluster on first start, creates hindsight_os, and is idempot
   const second = await cluster.start();
   assert.equal(second.initialised, false);
   await cluster.stop();
+});
+
+/**
+ * embedded-postgres adds an exit hook on SIGTERM. The hook stops the clusters and then calls `process.exit`. A start
+ * that is still stopping its children loses them: the server outlives the stop and holds its port. This child
+ * process loads the hook, takes the signals, and needs 300 ms to stop. It must write its file before it exits.
+ */
+test("a process that takes the shutdown signals finishes its own stop before the exit hook of embedded-postgres can exit", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "hos-signals-"));
+  const done = join(dir, "stopped");
+  const script = join(dir, "child.mts");
+  writeFileSync(
+    script,
+    [
+      `import { writeFileSync } from "node:fs";`,
+      `import { takeShutdownSignals } from ${JSON.stringify(join(import.meta.dirname, "postgres.ts"))};`,
+      `takeShutdownSignals(async () => {`,
+      `  await new Promise((r) => setTimeout(r, 300));`,
+      `  writeFileSync(${JSON.stringify(done)}, "yes");`,
+      `  process.exit(0);`,
+      `});`,
+      `console.log("ready");`,
+      `setInterval(() => {}, 1000);`,
+    ].join("\n"),
+  );
+  const child = spawn(process.execPath, ["--import", "tsx", script], { stdio: ["ignore", "pipe", "inherit"] });
+  await new Promise<void>((resolve) => child.stdout.on("data", (chunk: Buffer) => chunk.toString().includes("ready") && resolve()));
+  const exited = new Promise<number | null>((resolve) => child.once("exit", (code) => resolve(code)));
+  child.kill("SIGTERM");
+  assert.equal(await exited, 0, "the process exits with the code of its own stop");
+  assert.equal(existsSync(done), true, "the stop ran to its end");
+  rmSync(dir, { recursive: true, force: true });
 });
