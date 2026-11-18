@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { businessFunctions, decisionEffects, experiments, facts, goals, hypotheses, memoryPages, measures, newId, northStars, skills, skillVersions, teamTests } from "@hindsight-os/db";
+import { businessFunctions, commitments, decisionEffects, experiments, facts, goals, hypotheses, memoryPages, measures, newId, northStars, skills, skillVersions, teamTests } from "@hindsight-os/db";
 import { MeasureDefine, type DecisionList } from "@hindsight-os/shared";
 import { createBusinessFunction, createCompany, createTeam, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -74,6 +74,23 @@ describe("GET .../business-functions/{id}/decisions", () => {
     expect(list.items).toEqual([expect.objectContaining({ kind: "goal", subjectId: goalId, decidedOn: dayAt(-21), measureKey: "readers", before: 100, after: 200, settled: true, effect: "helped" })]);
     expect(list.items[0]!.decision).toContain("Readers doubled.");
     expect(list).toMatchObject({ decisions: 1, gains: 1, windowDays: 7 });
+  });
+
+  it("takes no direction from a goal on another measure when the north star has no done value", async () => {
+    await ctx.db.update(northStars).set({ doneValue: null }).where(eq(northStars.id, northStarId));
+    const goalId = await anEndedGoal();
+    expect((await read()).items[0]).toMatchObject({ subjectId: goalId, settled: true, effect: "helped" });
+    await ctx.db.update(goals).set({ measureKey: "signups" }).where(eq(goals.id, goalId));
+    expect((await read()).items[0]).toMatchObject({ subjectId: goalId, settled: true, effect: null });
+  });
+
+  it("dates a decision on the day of the function's timezone", async () => {
+    const goalId = await anEndedGoal();
+    // 03:00 UTC on a day is the evening before in Chicago.
+    await ctx.db.update(goals).set({ updatedAt: new Date(Date.parse(`${dayAt(-21)}T03:00:00Z`)) }).where(eq(goals.id, goalId));
+    expect((await read()).items[0]).toMatchObject({ subjectId: goalId, decidedOn: dayAt(-21) });
+    await ctx.db.insert(commitments).values({ id: newId(), companyId, businessFunctionId: functionId, kind: "clock_slot", times: ["09:00"], timezone: "America/Chicago" });
+    expect((await read()).items[0]).toMatchObject({ subjectId: goalId, decidedOn: dayAt(-22) });
   });
 
   it("says not settled while the days after the decision have not passed, with no effect", async () => {

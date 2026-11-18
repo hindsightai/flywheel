@@ -208,14 +208,16 @@ describe("the outcome loop on the database", () => {
     const [plan] = await planTasks();
     const reason = [{ kind: "goal-ended" as const, goalId, status: "dropped" as const, tasks: 2 }];
     expect(await ctx.db.transaction((tx) => ctx.services.outcomeLoop.planNeeded(tx, companyId, functionId, reason, new Date()))).toBeNull();
-    // The next day the goal still has no work. The reason goes on the same task.
+    // The same reason a second time adds nothing.
+    expect(await ctx.db.transaction((tx) => ctx.services.outcomeLoop.planNeeded(tx, companyId, functionId, reason, new Date()))).toBeNull();
+    // The next day the goal still has no work. The task names that reason already, so no comment is added.
     await newDay();
     expect(await ctx.services.outcomeLoop.daily(new Date())).toBe(0);
     expect(await planTasks()).toHaveLength(1);
     const bodies = (await ctx.db.select().from(taskComments).where(eq(taskComments.taskId, plan!.id))).map((row) => row.body);
-    expect(bodies).toHaveLength(2);
+    expect(bodies).toHaveLength(1);
     expect(bodies[0]).toContain(`Goal ${goalId} is dropped`);
-    expect(bodies[1]).toContain(`Goal ${goalId} has no work on the schedule`);
+    expect(plan!.description).toContain(`Goal ${goalId} has no work on the schedule`);
     expect(await planWakes(plan!.id)).toHaveLength(1);
     expect((await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.agentId, lead.id))).map((wake) => wake.reason)).toEqual(["plan_ahead"]);
   });

@@ -4,11 +4,13 @@ import { DECISION_TITLE_MAX, pacingOf, PLAN_DOCUMENT, type DecisionList, type De
 import { NotFoundError } from "../errors";
 import { findFunction } from "../repos/business-functions";
 import { findCompanyById } from "../repos/companies";
+import { dayIn } from "./business-functions";
 import { isSettled, measureValues, seriesOf } from "./measure-value";
 import { activeNorthStarOf } from "./north-stars";
 import type { MemoryService } from "./memory";
 import { effectOf, fnTag, hypothesisTag, measureTag, upOf } from "./outcome-tags";
 import { median } from "./progress";
+import { endOfDay, zoneOf } from "./schedule";
 import { spreadOf } from "./team-tests";
 
 /**
@@ -20,8 +22,6 @@ import { spreadOf } from "./team-tests";
 
 const DAY_MS = 86_400_000;
 const addDays = (day: string, days: number): string => new Date(Date.parse(`${day}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
-const dayOf = (at: Date): string => at.toISOString().slice(0, 10);
-const endOfDay = (day: string): number => Date.parse(`${day}T00:00:00Z`) + DAY_MS;
 
 /** The median and the spread of the daily values from `from` to `to`, both included. Null with no value. */
 export function medianOver(series: ReadonlyArray<{ day: string; value: number }>, from: string, to: string): { median: number | null; spread: number | null } {
@@ -70,7 +70,9 @@ export function createDecisionService(deps: DecisionServiceDeps) {
   const clock = deps.now ?? (() => new Date());
 
   /** Every decision of the function, before the comparison. */
-  async function decidedOf(companyId: string, fn: { id: string; teamId: string; pipelineId: string | null }): Promise<Decided[]> {
+  async function decidedOf(companyId: string, fn: { id: string; teamId: string; pipelineId: string | null }, zone: string): Promise<Decided[]> {
+    // The day of a decision is a day of the function's timezone.
+    const dayOf = (at: Date): string => dayIn(zone, at);
     const found: Decided[] = [];
     const ended = await db.select().from(goals).where(and(eq(goals.companyId, companyId), eq(goals.businessFunctionId, fn.id), inArray(goals.status, ["met", "missed", "dropped"])));
     for (const goal of ended) found.push({ kind: "goal", subjectId: goal.id, title: `${goal.measureKey} to ${goal.target} by ${goal.endOn}`, decidedOn: dayOf(goal.updatedAt), decision: `${goal.status}. ${goal.decision ?? ""}`.trim(), measureKey: goal.measureKey, goal: { startValue: goal.startValue, target: goal.target }, links: { goalId: goal.id, hypothesisId: goal.hypothesisId, testId: null } });
@@ -118,14 +120,16 @@ export function createDecisionService(deps: DecisionServiceDeps) {
       const fn = await findFunction(db, companyId, businessFunctionId);
       if (!fn) throw new NotFoundError("Business function not found", { companyId, businessFunctionId });
       const { decisionWindowDays: window } = pacingOf(fn.pacing, (await findCompanyById(db, companyId))?.pacing);
-      const decided = (await decidedOf(companyId, fn)).sort((a, b) => (a.decidedOn === b.decidedOn ? a.subjectId.localeCompare(b.subjectId) : b.decidedOn.localeCompare(a.decidedOn)));
+      const zone = await zoneOf(db, fn.id);
+      const dayOf = (at: Date): string => dayIn(zone, at);
+      const decided = (await decidedOf(companyId, fn, zone)).sort((a, b) => (a.decidedOn === b.decidedOn ? a.subjectId.localeCompare(b.subjectId) : b.decidedOn.localeCompare(a.decidedOn)));
 
       const northStar = await activeNorthStarOf(db, companyId, fn.id);
       const values = northStar ? await measureValues(db, companyId, fn.id, northStar.measureKey) : null;
       const settleDays = values?.combine.settleDays ?? 0;
-      // One value for each day, read at the end of the day in UTC, from the first day any row compares.
+      // One value for each day, read at the end of the day in the function's timezone, from the first day any row compares.
       const first = decided.at(-1)?.decidedOn;
-      const series = values && first ? seriesOf(values.readings, values.combine, new Date(endOfDay(addDays(first, -window)) - 1), now, now, "UTC") : [];
+      const series = values && first ? seriesOf(values.readings, values.combine, new Date(endOfDay(addDays(first, -window), zone) - 1), now, now, zone) : [];
 
       const items: Compared[] = decided.map((row) => {
         const before = medianOver(series, addDays(row.decidedOn, -window), addDays(row.decidedOn, -1));
@@ -133,11 +137,12 @@ export function createDecisionService(deps: DecisionServiceDeps) {
         const after = medianOver(series, addDays(row.decidedOn, 1), lastAfter);
         // The days after are settled when the last one has passed by the settle time, and each reading in them is settled.
         const inAfter = (values?.readings ?? []).filter((reading) => dayOf(reading.readAt) > row.decidedOn && dayOf(reading.readAt) <= lastAfter);
-        const settled = now.getTime() >= endOfDay(lastAfter) + settleDays * DAY_MS && inAfter.every((reading) => isSettled(reading, settleDays, now));
+        const settled = now.getTime() >= endOfDay(lastAfter, zone) + settleDays * DAY_MS && inAfter.every((reading) => isSettled(reading, settleDays, now));
         let effect: DecisionRow["effect"] = null;
         if (settled && northStar && before.median !== null && after.median !== null) {
           // A4: with no direction from the done value or the goal, the server claims no effect.
-          const up = upOf({ doneValue: northStar.doneValue, start: before.median, goal: row.goal });
+          // A goal gives a direction only for the measure of the north star.
+          const up = upOf({ doneValue: northStar.doneValue, start: before.median, goal: row.measureKey === northStar.measureKey ? row.goal : null });
           if (up !== null) effect = effectOf({ before: before.median, after: after.median, spread: before.spread ?? 0, up });
         }
         const shown: DecisionRow = { kind: row.kind, subjectId: row.subjectId, title: row.title.slice(0, DECISION_TITLE_MAX), decidedOn: row.decidedOn, decision: row.decision, measureKey: row.measureKey, before: northStar ? before.median : null, after: northStar ? after.median : null, settled, effect };

@@ -4865,7 +4865,7 @@
       "none": "The function has no north star.",
       "measure": "Measure",
       "doneValue": "Done value (optional)",
-      "doneValueHint": "The value of the measure at which the north star is done. With no done value, no decision shows an effect.",
+      "doneValueHint": "The value of the measure at which the north star is done. With no done value, only a decision that names a goal on this measure shows an effect.",
       "noDoneValue": "No done value",
       "statement": "Statement",
       "statementHint": "One sentence that says what the function is for.",

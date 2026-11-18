@@ -1,5 +1,5 @@
 import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, max, notInArray, or } from "drizzle-orm";
-import { businessFunctions, facts, goalPaces, goals, measures, northStarDays, runs, tasks, workProducts, type Database, type Executor } from "@hindsight-os/db";
+import { businessFunctions, facts, goalPaces, goals, measures, northStarDays, runs, taskComments, tasks, workProducts, type Database, type Executor } from "@hindsight-os/db";
 import { pacingOf, SYSTEM_ACTOR, type Goal, type GoalPace, type GoalStatus, type PacingSettings, type Task, type TaskStatus, type WakeReason } from "@hindsight-os/shared";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
@@ -92,6 +92,11 @@ function reasonWords(reason: PlanReason): string {
     case "more-results":
       return `${reason.count} more result checks finished. Read them on the task list.`;
   }
+}
+
+/** The words that name a reason on any day. A no-work reason names a later window end each day, so its key leaves the day out. */
+function reasonKey(reason: PlanReason): string {
+  return reason.kind === "no-work" ? `Goal ${reason.goalId} has no work on the schedule` : reasonWords(reason);
 }
 
 /** The description of "Plan the schedule": what to do, each reason, and each goal. */
@@ -298,8 +303,14 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
     const ofFunction = and(eq(tasks.companyId, companyId), eq(tasks.businessFunctionId, fn.id), eq(tasks.openedWith, "plan_ahead"));
     const [open] = await tx.select({ id: tasks.id }).from(tasks).where(and(ofFunction, notInArray(tasks.status, [...CLOSED]))).orderBy(desc(tasks.createdAt), desc(tasks.id)).limit(1);
     if (open) {
-      await deps.tasks.addCommentInTx(tx, companyId, open.id, { body: ["More reasons to plan:", ...reasons.map((reason) => `- ${reasonWords(reason)}`)].join("\n") }, null, { silent: true });
-      log.info("plan reasons added to the open plan task", { companyId, businessFunctionId, taskId: open.id, reasons: reasons.map((reason) => reason.kind) });
+      // Only a reason the task does not name yet goes on it, so a plan task that waits does not get the same reasons each day.
+      const [task] = await tx.select({ description: tasks.description }).from(tasks).where(eq(tasks.id, open.id));
+      const comments = await tx.select({ body: taskComments.body }).from(taskComments).where(eq(taskComments.taskId, open.id));
+      const named = [task?.description ?? "", ...comments.map((comment) => comment.body)].join("\n");
+      const added = reasons.filter((reason) => !named.includes(reasonKey(reason)));
+      if (added.length === 0) return null;
+      await deps.tasks.addCommentInTx(tx, companyId, open.id, { body: ["More reasons to plan:", ...added.map((reason) => `- ${reasonWords(reason)}`)].join("\n") }, null, { silent: true });
+      log.info("plan reasons added to the open plan task", { companyId, businessFunctionId, taskId: open.id, reasons: added.map((reason) => reason.kind) });
       return null;
     }
     const zone = await zoneOf(tx, fn.id);
