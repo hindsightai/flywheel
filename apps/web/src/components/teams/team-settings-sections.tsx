@@ -4,18 +4,21 @@ import { useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import type { Agent, BusinessFunction, Routine, Team } from "@hindsight-os/shared";
-import { Badge, Button, SectionLabel, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch } from "@hindsight-os/ui";
+import { Badge, Button, Input, SectionLabel, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useCostBreakdown } from "@/lib/api/costs";
 import { useTeamSkills } from "@/lib/api/skills";
-import { usePatchTeam, useSetFunctionStatus, useSetFunctionTraits } from "@/lib/api/teams";
-import { formatMoney } from "@/lib/format";
+import { useProgress } from "@/lib/api/business-functions";
+import { useMeasures } from "@/lib/api/kpis";
+import { usePatchTeam, useSetFunctionStatus, useSetFunctionTraits, useSetNorthStar } from "@/lib/api/teams";
+import { formatMeasureValue, formatMoney } from "@/lib/format";
 import { useActorLabel, useAgentLabel } from "@/components/actor-chip";
 import { AgentAvatar } from "@/components/agent-character/agent-avatar";
 import { useCompany } from "@/components/company-context";
 import { agentsHref, functionHref } from "@/components/nav-items";
 import { AskOnce } from "@/components/teams/ask-once";
 import { FunctionPacing } from "@/components/teams/function-pacing";
+import { Field, fieldControlProps } from "@/components/field";
 
 const CARD = "divide-y divide-border rounded-lg border border-border bg-card";
 const ROW = "flex flex-wrap items-center justify-between gap-3 px-4 py-2.5";
@@ -96,6 +99,100 @@ export function TeamMembers({ team, members }: { team: Team; members: readonly A
   );
 }
 
+/**
+ * PRD 5.1: the north star of one function, with its measure and its done value. "Change" opens a form with the
+ * statement, one of the function's measures and an optional done value. Save replaces the north star.
+ */
+export function FunctionNorthStar({ fn }: { fn: BusinessFunction }) {
+  const company = useCompany();
+  const t = useTranslations("teamSettings.northStar");
+  const progress = useProgress(company.id, fn.id);
+  const measures = useMeasures(company.id, fn.id).data?.items ?? [];
+  const save = useSetNorthStar(company.id);
+  const current = progress.data?.northStar ?? null;
+  const [editing, setEditing] = useState(false);
+  const [statement, setStatement] = useState("");
+  const [measureKey, setMeasureKey] = useState("");
+  const [doneValue, setDoneValue] = useState("");
+  const headingId = `north-star-${fn.id}`;
+  const measure = current ? measures.find((item) => item.key === current.measureKey) : undefined;
+  const open = () => {
+    setStatement(current?.statement ?? "");
+    setMeasureKey(current?.measureKey ?? "");
+    setDoneValue(current?.doneValue === null || current?.doneValue === undefined ? "" : String(current.doneValue));
+    setEditing(true);
+  };
+  const done = doneValue.trim() === "" ? null : Number(doneValue);
+  const ready = statement.trim() !== "" && measureKey !== "" && (done === null || Number.isFinite(done));
+  if (!progress.data) return null;
+  return (
+    <section aria-labelledby={headingId} data-testid={`north-star-settings-${fn.id}`} className="flex flex-col gap-3">
+      <SectionLabel id={headingId}>{t("title", { name: fn.name })}</SectionLabel>
+      <div className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4">
+        {editing ? (
+          <>
+            <Field id={`${headingId}-statement`} label={t("statement")} hint={t("statementHint")}>
+              <Input id={`${headingId}-statement`} value={statement} maxLength={500} onChange={(e) => setStatement(e.target.value)} {...fieldControlProps(`${headingId}-statement`, { hint: t("statementHint") })} />
+            </Field>
+            <div className="flex max-w-[480px] flex-col gap-1.5">
+              <span className="text-[13px] font-medium text-foreground">{t("measure")}</span>
+              <Select value={measureKey} onValueChange={setMeasureKey}>
+                <SelectTrigger aria-label={t("measure")} className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {measures.map((item) => (
+                    <SelectItem key={item.key} value={item.key}>
+                      {item.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <Field id={`${headingId}-done`} label={t("doneValue")} hint={t("doneValueHint")}>
+              <Input id={`${headingId}-done`} type="number" inputMode="decimal" step="any" value={doneValue} onChange={(e) => setDoneValue(e.target.value)} {...fieldControlProps(`${headingId}-done`, { hint: t("doneValueHint") })} />
+            </Field>
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setEditing(false)}>
+                {t("cancel")}
+              </Button>
+              <Button
+                disabled={!ready || save.isPending}
+                onClick={() =>
+                  save.mutate(
+                    { functionId: fn.id, northStar: { statement: statement.trim(), measureKey, doneValue: done } },
+                    { onSuccess: () => { toast.success(t("saved", { name: fn.name })); setEditing(false); } },
+                  )
+                }
+              >
+                {t("save")}
+              </Button>
+            </div>
+          </>
+        ) : (
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            {current ? (
+              <div className="min-w-0 flex-1">
+                <p className="text-[13px] font-medium text-foreground">{current.statement}</p>
+                <p className="text-[12px] text-muted-foreground">
+                  {measure?.name ?? current.measureKey}
+                  {" · "}
+                  {current.doneValue === null ? t("noDoneValue") : t("doneIs", { value: formatMeasureValue(current.doneValue, measure?.unit ?? "count") })}
+                </p>
+              </div>
+            ) : (
+              <p className="min-w-0 flex-1 text-[13px] text-muted-foreground">{t("none")}</p>
+            )}
+            <Button size="sm" variant="outline" onClick={open}>
+              {current ? t("change") : t("set")}
+            </Button>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
 /** The team's business functions, each with its status, the one switch that stops or starts its work, and its pacing. */
 export function TeamFunctions({ functions, members, leadAgentId }: { functions: readonly BusinessFunction[]; members: readonly Agent[]; leadAgentId: string | null }) {
   const company = useCompany();
@@ -171,6 +268,9 @@ export function TeamFunctions({ functions, members, leadAgentId }: { functions: 
       <p className="text-[12px] text-muted-foreground">{t("pauseHint")}</p>
       <p className="text-[12px] text-muted-foreground">{t("testingHint")}</p>
       {/* A save brings back new settings. The key then starts the drafts again from them. */}
+      {functions.map((fn) => (
+        <FunctionNorthStar key={`north-star-${fn.id}`} fn={fn} />
+      ))}
       {functions.map((fn) => (
         <FunctionPacing key={`${fn.id}-${JSON.stringify(fn.pacing)}-${fn.resultReaderAgentId ?? ""}`} fn={fn} members={members} leadAgentId={leadAgentId} />
       ))}

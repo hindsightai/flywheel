@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BusinessFunction, BusinessFunctionList, TaskList, Team, TeamList, WaitingQueue, type BusinessFunctionPatch, type BusinessFunctionStatus, type FunctionTraits, type TaskListItem, type TeamPatch } from "@hindsight-os/shared";
+import { BusinessFunction, BusinessFunctionList, NorthStar, TaskList, type NorthStarSet, Team, TeamList, WaitingQueue, type BusinessFunctionPatch, type BusinessFunctionStatus, type FunctionTraits, type TaskListItem, type TeamPatch } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";
@@ -140,5 +140,17 @@ export function useWaiting(companyId: string) {
     queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/waiting`, { schema: WaitingQueue, signal }),
     // The rail mounts before the route's company resolves. No id, no request.
     enabled: companyId !== "",
+  });
+}
+
+/** PRD 5.1: the person sets the north star of a function. The server ends the active one and writes the new one. */
+export function useSetNorthStar(companyId: string) {
+  const queryClient = useQueryClient();
+  const toastError = useErrorToast();
+  return useMutation({
+    mutationFn: ({ functionId, northStar }: { functionId: string; northStar: NorthStarSet }) =>
+      apiFetch(`/companies/${companyId}/business-functions/${functionId}/north-star`, { method: "PUT", body: northStar, schema: NorthStar }),
+    onSuccess: (_, { functionId }) => void queryClient.invalidateQueries({ queryKey: queryKeys.progress(companyId, functionId) }),
+    onError: (err) => toastError(err),
   });
 }
