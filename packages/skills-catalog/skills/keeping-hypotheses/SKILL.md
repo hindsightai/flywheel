@@ -1,7 +1,7 @@
 ---
 name: keeping-hypotheses
 description: "How a team writes down what it believes moves a measure, tests each belief with a goal or a test, decides it from the evidence, and keeps every result, failed ones too."
-version: 1
+version: 2
 tags: [doctrine, numbers, plan]
 requires: [operating-principles, learning-from-results]
 ---
@@ -14,9 +14,11 @@ Any agent of the team may propose a hypothesis. The lead decides each one.
 
 ## 1. Read what the team knows first
 
-Read the hypotheses of your function with `list_hypotheses`. Read the decided ones too.
+Read the pages of the team in your prompt first. Read the page on what the team tried and the page of each open hypothesis. A page that did not fit is listed by name and id. Read it with `read_team_page`.
 
-Read the pages of the team on what it tried, when your brief has them. When a page does not answer your question, search the memory with `recall`. Give the tag `hypothesis:<slug>` of the hypothesis you ask about.
+When a page does not answer your question, search the memory with `recall`. Give the tag `hypothesis:<slug>` of the hypothesis you ask about. Filter on the label keys: `goal`, `hypothesis`, `measure`, `test`, `effect`, `cause`, `choice` and `pace`.
+
+Read the hypotheses of your function with `list_hypotheses`. Read the decided ones too.
 
 Do not propose a belief the team decided already. A failed hypothesis stays failed until new evidence speaks against the decision.
 
@@ -77,3 +79,5 @@ A failed hypothesis tells the team what does not work. Without it, a later agent
 The server records each decision in the team's memory. A later agent finds it with `list_hypotheses` and with `recall`.
 
 Change the plan, the skill or the routine that the decision affects. Name the hypothesis in the reason of that change.
+
+The team keeps its own pages as `keeping-team-pages` teaches.

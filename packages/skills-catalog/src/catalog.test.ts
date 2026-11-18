@@ -9,7 +9,7 @@ describe("the shipped skills", () => {
   /** Every one parses, every one teaches a method, and the set is the one the catalog ships. */
   it("are all present, each parsing and named by its directory", () => {
     const names = shippedSkills().map((skill) => skill.slug);
-    expect(names).toEqual(["accounts-and-vault", "asking-the-operator", "changing-a-repository", "channel-playbook", "delegation-and-handoffs", "hiring", "hosted-browser", "keeping-hypotheses", "learning-from-results", "memory-protocol", "metrics-and-ledger", "operating-principles", "planning-the-schedule", "plans-to-tasks", "review-protocol", "reviewing-the-strategy", "suggesting-improvements", "supervising-the-company", "testing-a-strategy", "working-a-deliverable", "writing-a-plan"]);
+    expect(names).toEqual(["accounts-and-vault", "asking-the-operator", "changing-a-repository", "channel-playbook", "delegation-and-handoffs", "hiring", "hosted-browser", "keeping-hypotheses", "keeping-team-pages", "learning-from-results", "memory-protocol", "metrics-and-ledger", "operating-principles", "planning-the-schedule", "plans-to-tasks", "review-protocol", "reviewing-the-strategy", "suggesting-improvements", "supervising-the-company", "testing-a-strategy", "working-a-deliverable", "writing-a-plan"]);
     for (const skill of shippedSkills()) {
       expect(skill.files[0]?.path).toBe("SKILL.md");
       expect(skill.frontmatter.description.length).toBeGreaterThan(20);
@@ -218,6 +218,55 @@ describe("the shipped skills", () => {
       const declared = solution.skills.filter((skill) => skill.slug === "planning-the-schedule");
       expect(declared.map((skill) => skill.roles), solution.key).toEqual([[lead]]);
     }
+  });
+
+  /** Team pages PRD section 6: the lead keeps the team's pages, so the lead of every entry gets the skill. */
+  it("give keeping-team-pages to the lead of every catalog entry, and to nobody else", () => {
+    for (const solution of Object.values(SOLUTIONS)) {
+      const lead = solution.roles.find((role) => role.lead)?.key;
+      const declared = solution.skills.filter((skill) => skill.slug === "keeping-team-pages");
+      expect(declared.map((skill) => skill.roles), solution.key).toEqual([[lead]]);
+    }
+  });
+
+  /** Plan Task M8, PRD 4.15.5: each skill of the loop reads the pages first, then recalls with the label keys. */
+  it("tell the lead to read the pages first, and to recall with the label keys when a page does not answer", () => {
+    for (const slug of ["keeping-hypotheses", "planning-the-schedule", "reviewing-the-strategy"]) {
+      const body = shippedSkills().find((skill) => skill.slug === slug)!.files[0]!.body;
+      const first = body.split(/^## 2\./m)[0]!;
+      expect(first, slug).toContain("Read the pages of the team in your prompt first.");
+      expect(first, slug).toContain("When a page does not answer your question, search the memory with `recall`.");
+      expect(first, slug).toContain("Filter on the label keys: `goal`, `hypothesis`, `measure`, `test`, `effect`, `cause`, `choice` and `pace`.");
+      expect(body, slug).toContain("`keeping-team-pages`");
+    }
+  });
+
+  describe("keeping-team-pages", () => {
+    const body = () => shippedSkills().find((skill) => skill.slug === "keeping-team-pages")!.files[0]!.body;
+
+    it("teaches each point of the team pages PRD section 6 with the page tools", () => {
+      for (const tool of ["list_team_pages", "read_team_page", "search_team_pages", "keep_team_page", "change_team_page", "retire_team_page", "recall"]) expect(body(), tool).toContain(`\`${tool}\``);
+      expect(body()).toContain("Make a page for a question that the team asks again and again, and that results answer over time.");
+      expect(body()).toContain("Do not make a page for a fixed rule.");
+      expect(body()).toContain("Do not make a page that repeats a page the server keeps.");
+      expect(body()).toContain("Write the source query as a question about the events in the team's memory.");
+      expect(body()).toContain("Use `all` only when every run needs the page.");
+      expect(body()).toContain("Retire a page that has had no new evidence for 4 weeks.");
+      expect(body()).toContain("No fixed count of events is required.");
+      expect(body()).toContain("The rules decide whether a person approves first.");
+      for (const key of ["goal", "hypothesis", "measure", "test", "effect", "cause", "choice", "pace"]) expect(body(), key).toContain(`\`${key}\``);
+    });
+
+    it("supplies no answer an agent can copy, and names no domain", () => {
+      expect(body()).not.toMatch(/```|example|for instance|such as|e\.g\.|https?:/im);
+      expect(body()).not.toMatch(/\b(video|channel|site|audience|profile|subscribers|followers|article|blog|seo|keyword|marketing|views|post|newsletter|competitor|customer)\b/i);
+    });
+
+    it("keeps each sentence under 20 words, with no em dash", () => {
+      expect(body()).not.toContain("\u2014");
+      const sentences = body().replace(/^---[\s\S]*?\n---\n/, "").replace(/^#.*$/gm, "").split(/(?<=[.!?])\s+/);
+      for (const sentence of sentences) expect(sentence.trim().split(/\s+/).length, sentence).toBeLessThan(20);
+    });
   });
 
   describe("planning-the-schedule", () => {
@@ -1000,10 +1049,11 @@ describe("every skill a solution declares", () => {
    * learning-from-results. The SEO entry got writing-a-page. Every lead got keeping-hypotheses and
    * planning-the-schedule and reviewing-the-strategy, so an entry declares eighteen at most. The schema allows forty.
    */
-  it("goes to at least one role, and the twelve each declare between four and eighteen", () => {
+  // Plan Task M8 gives keeping-team-pages to every lead, so the largest entry declares nineteen.
+  it("goes to at least one role, and the twelve each declare between four and nineteen", () => {
     for (const solution of Object.values(SOLUTIONS)) {
       expect(solution.skills.length, solution.key).toBeGreaterThanOrEqual(4);
-      expect(solution.skills.length, solution.key).toBeLessThanOrEqual(18);
+      expect(solution.skills.length, solution.key).toBeLessThanOrEqual(19);
       const slugs = solution.skills.map((skill) => skill.slug);
       expect(new Set(slugs).size, `${solution.key} names a skill twice`).toBe(slugs.length);
       // Every role holds the operating principles. It is what the rest of the skills assume.

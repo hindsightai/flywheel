@@ -1,7 +1,7 @@
 ---
 name: reviewing-the-strategy
 description: "How the lead compares the goals with the north star, finds the measure with the largest gap, chooses changes of the right size, and records each one as a hypothesis with a goal."
-version: 1
+version: 2
 tags: [doctrine, plan, numbers]
 requires: [operating-principles, keeping-hypotheses, planning-the-schedule]
 ---
@@ -13,6 +13,10 @@ The server opens "Review the strategy" for the lead. The task names each reason.
 The review decides what the team changes next. Any agent of the team may do the work of the review.
 
 ## 1. Start from the north star
+
+Read the pages of the team in your prompt first. Read the page on what moves the north star, the page on what the team tried and the page on the effect of its decisions. A page that did not fit is listed by name and id. Read it with `read_team_page`.
+
+When a page does not answer your question, search the memory with `recall`. Filter on the label keys: `goal`, `hypothesis`, `measure`, `test`, `effect`, `cause`, `choice` and `pace`.
 
 Read the north star with `read_north_star`. Read its value now, its trend and its done value.
 
@@ -56,7 +60,11 @@ Change what the option needs. Change the plan with `write_plan`. Put the work on
 
 Each act follows its own rule. The rules decide whether a person approves first. The answer says so, and you are woken when the person decides.
 
-## 6. Tell the person
+## 6. Keep the team's pages
+
+Read each team page at the review. Change or retire a page as `keeping-team-pages` teaches.
+
+## 7. Tell the person
 
 Write in the task what changed and why. Give the numbers: the value now, the gap, the measure you chose and the effect you expect.
 

@@ -221,6 +221,7 @@ const definition: SolutionInput = {
     { slug: "planning-the-schedule", roles: ["controller"] },
     // PRD 4.8: the lead reviews the strategy when goals fall behind or stop moving the north star.
     { slug: "reviewing-the-strategy", roles: ["controller"] },
+    { slug: "keeping-team-pages", roles: ["controller"] },
     ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
     ...CONTROLLER_SKILLS.map((slug) => ({ slug, roles: ["controller"] })),
   ],

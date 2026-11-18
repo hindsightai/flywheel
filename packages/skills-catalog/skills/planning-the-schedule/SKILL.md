@@ -1,7 +1,7 @@
 ---
 name: planning-the-schedule
 description: "How the lead turns each goal into dated work, leaves time for results, keeps inside the commitment, and answers each goal of a Plan the schedule task."
-version: 1
+version: 2
 tags: [doctrine, plan, numbers]
 requires: [operating-principles, keeping-hypotheses]
 ---
@@ -14,11 +14,13 @@ The server opens "Plan the schedule" for the lead. The task names each reason an
 
 ## 1. Read what the team knows first
 
+Read the pages of the team in your prompt first. Read the page of each goal and the page on what moves the north star. A page that did not fit is listed by name and id. Read it with `read_team_page`.
+
+When a page does not answer your question, search the memory with `recall`. Give the tag of the goal or of its hypothesis. Filter on the label keys: `goal`, `hypothesis`, `measure`, `test`, `effect`, `cause`, `choice` and `pace`.
+
 Read the goals with `list_goals`. Read the pace of each goal, its approach and its hypothesis.
 
 Read the schedule in your prompt. It shows the planned work by day and the result checks that are due.
-
-Read the pages of each goal in your brief. Read the page on what moves the measure of the goal. When a page does not answer your question, search the memory with `recall`. Give the tag of the goal or of its hypothesis.
 
 Read the readings of the last result checks. A result changes what the next work must be.
 
@@ -75,3 +77,5 @@ The server moves the scheduled work of a declined or dropped goal to the backlog
 Move or cancel an item that is still scheduled with `change_scheduled_work`.
 
 When a result is far from the median, change the next items of its goal. Name the result in the reason of the change.
+
+The team keeps its own pages as `keeping-team-pages` teaches.

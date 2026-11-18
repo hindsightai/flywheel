@@ -246,6 +246,7 @@ const definition: SolutionInput = {
     { slug: "planning-the-schedule", roles: ["content-lead"] },
     // PRD 4.8: the lead reviews the strategy when goals fall behind or stop moving the north star.
     { slug: "reviewing-the-strategy", roles: ["content-lead"] },
+    { slug: "keeping-team-pages", roles: ["content-lead"] },
     ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
     ...LEAD_SKILLS.map((slug) => ({ slug, roles: ["content-lead"] })),
     // The lead reads Google Analytics in the browser this product runs, and records the reading there.
