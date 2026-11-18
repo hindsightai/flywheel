@@ -202,7 +202,7 @@ describe("retainEvent", () => {
 
   it("logs a Hindsight failure and does not throw", async () => {
     ctx.hindsight.setUnreachable("down");
-    await expect(ctx.services.memory.retainEvent({ company: await company(), teamId, documentId: "x:1", kind: "feedback", content: "c", context: "c", tags: ["company"] })).resolves.toBeUndefined();
+    await expect(ctx.services.memory.retainEvent({ company: await company(), teamId, documentId: "x:1", kind: "feedback", content: "c", context: "c", tags: ["company"] })).resolves.toBe(false);
     ctx.hindsight.setUnreachable(null);
   });
 
