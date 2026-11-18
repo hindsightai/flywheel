@@ -41,4 +41,12 @@ describe("process adapter", () => {
     expect(bad.status).toBe("fail");
     expect(bad.checks.map((c) => c.code)).toEqual(["command_unresolvable", "cwd_invalid"]);
   });
+  it("ends the child at once as cancelled when the run's signal was aborted before the adapter was called", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const started = Date.now();
+    const r = await createProcessAdapter().execute(makeContext({ signal: controller.signal, config: { command: process.execPath, args: ["-e", "setTimeout(() => {}, 60000)"] } }));
+    expect(r.failureCode).toBe("cancelled");
+    expect(Date.now() - started).toBeLessThan(4_000);
+  });
 });

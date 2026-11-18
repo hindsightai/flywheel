@@ -64,7 +64,9 @@ export function createHttpAdapter(fetchImpl: typeof fetch = fetch): AdapterModul
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutSec * 1000);
       const onAbort = () => controller.abort();
-      ctx.signal.addEventListener("abort", onAbort, { once: true });
+      // A signal aborted before `execute` never fires its listener. The request must not wait for a cancelled run.
+      if (ctx.signal.aborted) onAbort();
+      else ctx.signal.addEventListener("abort", onAbort, { once: true });
       await ctx.onProcessStarted(null);
       try {
         const res = await fetchImpl(url, {

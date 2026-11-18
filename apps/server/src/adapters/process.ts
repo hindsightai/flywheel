@@ -68,7 +68,9 @@ export function createProcessAdapter(): AdapterModule {
       const timeoutSec = typeof ctx.config.timeoutSec === "number" ? ctx.config.timeoutSec : 0;
       const controller = new AbortController();
       const onAbort = () => controller.abort();
-      ctx.signal.addEventListener("abort", onAbort, { once: true });
+      // A signal aborted before `execute` never fires its listener. The child must not start for a cancelled run.
+      if (ctx.signal.aborted) onAbort();
+      else ctx.signal.addEventListener("abort", onAbort, { once: true });
       const timer = timeoutSec > 0 ? setTimeout(() => controller.abort(), timeoutSec * 1000) : null;
       let stdout = "";
       try {

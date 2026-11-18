@@ -34,4 +34,15 @@ describe("http adapter", () => {
     const slow = (async (_u: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((_r, reject) => init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))))) as typeof fetch;
     expect((await createHttpAdapter(slow).execute(makeContext({ config: { url: "https://a/b", timeoutSec: 0.05 } }))).failureMessage).toMatch(/timed out/);
   });
+  it("ends the request at once as cancelled when the run's signal was aborted before the adapter was called", async () => {
+    const slow = (async (_u: RequestInfo | URL, init?: RequestInit) =>
+      new Promise<Response>((_r, reject) => {
+        if (init?.signal?.aborted) reject(new DOMException("aborted", "AbortError"));
+        init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+      })) as typeof fetch;
+    const controller = new AbortController();
+    controller.abort();
+    const r = await createHttpAdapter(slow).execute(makeContext({ signal: controller.signal, config: { url: "https://a/b", timeoutSec: 60 } }));
+    expect(r.failureCode).toBe("cancelled");
+  });
 });
