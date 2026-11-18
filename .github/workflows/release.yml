@@ -226,7 +226,7 @@ jobs:
     env:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
-      # The checkout gives `.nvmrc` only. Nothing is built again.
+      # The checkout gives `.nvmrc` and scripts/publish-package.mjs. Nothing is built again.
       - uses: actions/checkout@v4
       # The tarball that the install job verified.
       - uses: actions/download-artifact@v4
@@ -238,17 +238,14 @@ jobs:
           node-version-file: .nvmrc
           registry-url: https://npm.pkg.github.com
           scope: "@vectorize-io"
-      # A pre-release goes to the `next` channel. Every other version goes to `latest`.
+      # A pre-release goes to the `next` channel. Every other version goes to `latest`. A re-run gives the same version
+      # again. The script skips the publish when the registry has that version.
       - env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          case "$VERSION" in
-            *-next.*) tag=next ;;
-            *) tag=latest ;;
-          esac
           set -- "$RUNNER_TEMP"/package/*.tgz
           if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
             echo "The package artifact must hold one tarball." >&2
             exit 1
           fi
-          npm publish "$1" --tag "$tag"
+          node scripts/publish-package.mjs "$1" "$VERSION"
