@@ -68,7 +68,7 @@ up to 0.3 s after the last. The clip's length is the trimmed length.
 - **Reframe.** `fit` (default) shows the whole 16:9 frame at full width over a darkened, blurred copy of itself, so no
   speaker is ever cut off. `crop` fills the frame around the middle of the picture, or around `crop_x` across it; it cuts
   the sides, the subject can lean out of the window, and one fixed window is wrong when the source cuts between
-  cameras, so use it only for a single-camera source and look at a frame first. There is no automatic face tracking: it would need a detector the runner does not
+  cameras, so use it only for a single-camera source and look at a frame first. There is no automatic face tracking: it would need a detector the media install does not
   have, and a wrong guess cuts off the person.
 - **Captions.** The engine's Shorts captions: 1 to 3 words at a time, at most 18 characters, never ending on a word
   that opens the next phrase, Fredoka bold in white with a dark outline, the word being spoken in the accent colour,
@@ -87,7 +87,7 @@ up to 0.3 s after the last. The clip's length is the trimmed length.
 
 ### Job coordinator
 
-On the server `clip make` re-runs itself inside `heavy run --slot cpu-light` and the encode uses the slot's thread
+When a `heavy` command is on PATH, `clip make` re-runs itself inside `heavy run --slot cpu-light` and the encode uses the slot's thread
 count, like the engine's `build.sh`. Elsewhere it runs directly. `--slot cpu-heavy` queues behind the video renders
 instead. Per-clip times are in the numbers `clip make` prints and in `clip-N.json`.
 
@@ -100,5 +100,5 @@ instead. Per-clip times are in the numbers `clip make` prints and in `clip-N.jso
 
 ## Tests
 
-`tools-test clip`, or `python3 -m unittest discover -s clip` from the repo root's `clip` folder. They make tiny videos
-with ffmpeg; the tests that burn captions are skipped when ffmpeg has no libass (the runner's has).
+`tools-test clip`, or `python3 -m unittest discover -s clip` from the media toolkit folder. They make tiny videos
+with ffmpeg; the tests that burn captions are skipped when ffmpeg has no libass (Homebrew's and Ubuntu's ffmpeg have it).
