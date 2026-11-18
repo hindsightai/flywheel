@@ -454,6 +454,19 @@ describe("the outcome loop on the database", () => {
       expect(await reviewTasks()).toHaveLength(2);
     });
 
+    it("the north star reached, then a day with no reading, then reached again opens one task", async () => {
+      await northStar(120);
+      await readings([100, 110, 120]);
+      await ctx.services.outcomeLoop.daily(new Date());
+      expect(await doneTasks()).toHaveLength(1);
+      const [reached] = await ctx.db.select().from(northStarDays);
+      await ctx.db.update(northStarDays).set({ day: dayAt(-2) });
+      await ctx.db.insert(northStarDays).values({ northStarId: reached!.northStarId, day: dayAt(-1), current: null, trend: null, projectedDoneOn: null });
+      await newDay();
+      await ctx.services.outcomeLoop.daily(new Date());
+      expect(await doneTasks()).toHaveLength(1);
+    });
+
     it("the north star at its done value opens one task for the lead, and a second day at the value opens none", async () => {
       await northStar(120);
       await readings([100, 110, 120]);
