@@ -108,6 +108,9 @@ export async function main() {
   // boot counts every count measure once. A restart with no change on the same day writes nothing.
   void services.facts.recountOnBoot().catch((err) => log.error("could not recount the count measures", { error: describeError(err) }));
 
+  // PRD 4.15.2: a team bank made before the label groups existed gets them now. Each later change writes them again.
+  void services.memory.syncAllLabels().catch((err) => log.error("could not write the label groups of the team banks", { error: describeError(err) }));
+
   // Loopback unless HOS_SERVER_HOST says otherwise: everything that talks to this API — the web app, the CLI, the
   // coding agents it spawns — runs on this machine, so there is nothing to gain from answering the network and a
   // company's data and its agents' keys to lose.

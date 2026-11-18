@@ -438,7 +438,7 @@ interface HeldActServiceDeps {
   businessFunctions: Pick<BusinessFunctionService, "createWithin">;
   rules: Pick<RuleService, "createWithin">;
   /** A decided hypothesis and each event of a goal go to the team's memory after the commit. */
-  memory?: Pick<MemoryService, "retainHypothesis" | "retainGoal" | "retainNorthStar" | "retainPlan">;
+  memory?: Pick<MemoryService, "retainHypothesis" | "retainGoal" | "retainNorthStar" | "retainPlan" | "syncLabelsOf">;
   /** PRD 4.6: opens "Plan the schedule" when a declined or dropped goal had scheduled work. */
   plan?: PlanHook | undefined;
   /** Built after this service, so it is late-bound in `app.ts`. */
@@ -823,7 +823,10 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       if (outcome.kind === "same") return { held: false, request: null, message: HYPOTHESIS_SAME };
       if (outcome.kind === "done") {
         log.info("an agent decided a hypothesis", { companyId, businessFunctionId: found.businessFunctionId, agentId, hypothesisId, status: change.status, reason });
-        if (outcome.decided.changed) void deps.memory?.retainHypothesis({ companyId, agentId, hypothesis: outcome.decided.hypothesis, reason });
+        if (outcome.decided.changed) {
+          void deps.memory?.retainHypothesis({ companyId, agentId, hypothesis: outcome.decided.hypothesis, reason });
+          void deps.memory?.syncLabelsOf(companyId, outcome.decided.hypothesis.businessFunctionId);
+        }
         return { held: false, request: null, message: HYPOTHESIS_DECIDED };
       }
       log.info("a rule held a decision on a hypothesis", { companyId, businessFunctionId: found.businessFunctionId, agentId, hypothesisId, ruleId: outcome.rule.id, requestId: outcome.made.id });
@@ -1147,7 +1150,12 @@ export function createHeldActService(deps: HeldActServiceDeps) {
           const decided = await decideHypothesisWithin(tx, companyId, effect.hypothesisId, effect.change, dayOf(new Date()));
           if (!decided) throw new Error("That hypothesis no longer exists, so its status did not change.");
           const memory = deps.memory;
-          return decided.changed && memory ? () => memory.retainHypothesis({ companyId, agentId: effect.agentId, hypothesis: decided.hypothesis, reason: effect.reason }) : null;
+          return decided.changed && memory
+            ? async () => {
+                await memory.retainHypothesis({ companyId, agentId: effect.agentId, hypothesis: decided.hypothesis, reason: effect.reason });
+                await memory.syncLabelsOf(companyId, decided.hypothesis.businessFunctionId);
+              }
+            : null;
         }
         case "set_goal": {
           // The function lock first, as the agent's path takes it: function, goal, hypothesis.

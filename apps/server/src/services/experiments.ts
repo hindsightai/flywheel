@@ -20,7 +20,7 @@ export interface ExperimentServiceDeps {
   progress: Pick<ProgressService, "read">;
   tasks: Pick<TaskService, "createWithin">;
   /** Part E2: a decided test goes to the team's memory. */
-  memory?: Pick<MemoryService, "retainExperiment">;
+  memory?: Pick<MemoryService, "retainExperiment" | "syncLabelsOf">;
   now?: () => Date;
 }
 
@@ -137,6 +137,8 @@ export function createExperimentService(deps: ExperimentServiceDeps) {
         });
       });
       log.info("experiment started", { companyId, businessFunctionId: functionId, experimentId: row.id, choiceField: row.choiceField, reviewOn: row.reviewOn, agentId });
+      // PRD 4.15.2: the values of the test go into the label groups of the team bank.
+      void deps.memory?.syncLabelsOf(companyId, functionId);
       return repo.toExperiment(row);
     },
 
@@ -193,6 +195,7 @@ export function createExperimentService(deps: ExperimentServiceDeps) {
         );
       });
       log.info("experiment decided", { companyId, experimentId: id, decision: input.decision, agentId });
+      if (input.decision !== "extended") void deps.memory?.syncLabelsOf(companyId, row.businessFunctionId);
       // Part E2: the result goes to the team's memory after the commit, with the medians the readout gives.
       if (deps.memory && input.decision !== "extended") {
         const memory = deps.memory;

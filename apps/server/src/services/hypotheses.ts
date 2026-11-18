@@ -169,7 +169,7 @@ async function freeSlugFrom(tx: Executor, teamId: string, title: string): Promis
 export interface HypothesisServiceDeps {
   db: Database;
   log: Logger;
-  memory?: Pick<MemoryService, "retainHypothesis">;
+  memory?: Pick<MemoryService, "retainHypothesis" | "syncLabels">;
 }
 
 export function createHypothesisService(deps: HypothesisServiceDeps) {
@@ -241,6 +241,8 @@ export function createHypothesisService(deps: HypothesisServiceDeps) {
       const hypothesis = toHypothesis(row);
       log.info("an agent proposed a hypothesis", { companyId, businessFunctionId: found.id, agentId, hypothesisId: hypothesis.id, slug: hypothesis.slug });
       void deps.memory?.retainHypothesis({ companyId, agentId, hypothesis, reason: hypothesis.statement });
+      // PRD 4.15.2: the new slug goes into the label groups of the team bank.
+      void deps.memory?.syncLabels(companyId, hypothesis.teamId);
       return hypothesis;
     },
   };

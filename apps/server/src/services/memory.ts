@@ -1029,6 +1029,49 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     },
 
     /**
+     * PRD 4.15.2: the label groups of the team, written again after a hypothesis, a measure or a test is added or
+     * decided. The caller calls it after its commit. A failure is logged and does not fail the caller.
+     */
+    async syncLabels(companyId: string, teamId: string): Promise<void> {
+      try {
+        const company = await findCompanyById(db, companyId);
+        if (company) await teamBanks.syncLabels(company, teamId);
+      } catch (err) {
+        log.warn("the label groups did not reach Hindsight", { companyId, teamId, error: errorOf(err) });
+      }
+    },
+
+    /** `syncLabels` for the team of a function. A function the organization no longer has writes nothing. */
+    async syncLabelsOf(companyId: string, businessFunctionId: string): Promise<void> {
+      try {
+        const [company, teamId] = await Promise.all([findCompanyById(db, companyId), teamOfFunction(companyId, businessFunctionId)]);
+        if (company && teamId) await teamBanks.syncLabels(company, teamId);
+      } catch (err) {
+        log.warn("the label groups did not reach Hindsight", { companyId, businessFunctionId, error: errorOf(err) });
+      }
+    },
+
+    /**
+     * At server start: every team bank gets its label groups, so a bank made before the labels has them too. A team
+     * that fails is logged, and the others go on. Answers how many banks took the groups.
+     */
+    async syncAllLabels(): Promise<number> {
+      const rows = await db.select({ id: teams.id, companyId: teams.companyId }).from(teams).where(isNotNull(teams.hindsightBankId));
+      let written = 0;
+      for (const row of rows) {
+        try {
+          const company = await findCompanyById(db, row.companyId);
+          if (!company) continue;
+          await teamBanks.syncLabels(company, row.id);
+          written += 1;
+        } catch (err) {
+          log.warn("the label groups of a team bank did not reach Hindsight", { companyId: row.companyId, teamId: row.id, error: errorOf(err) });
+        }
+      }
+      return written;
+    },
+
+    /**
      * PRD 4.15.1: the north star is set or changed, `north-star:<north star id>`. The content holds the statement, the
      * measure, the done value and the reason. The tags are the actor's read tags, `fn:<slug>` and `measure:<key>`. A
      * person has no read tags, so a person's change uses the lead's. This never throws.

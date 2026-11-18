@@ -7,6 +7,7 @@ import type { CompanyRow } from "../repos/companies";
 import { findDocumentByOwnerKey, findRevisionById } from "../repos/documents";
 import { findTeam, listTeams, type TeamRow } from "../repos/teams";
 import type { OrganizationBank, OrganizationBanks } from "../slots/banks";
+import { labelsOfTeam } from "./memory-labels";
 
 export interface TeamBankDeps {
   db: Database;
@@ -78,7 +79,8 @@ export function createTeamBanks(deps: TeamBankDeps) {
   async function ensure(company: CompanyRow, team: Pick<TeamRow, "id" | "slug" | "hindsightBankId">): Promise<OrganizationBank> {
     const target = await banks.for(slotOf(company), { id: team.id, slug: team.slug, hindsightBankId: team.hindsightBankId });
     await writeBank(target, company, team.id);
-    await target.hindsight.updateBankConfig(target.bankId, { retainMission: BANK_RETAIN_MISSION, memoryDefense: BANK_MEMORY_DEFENSE });
+    // PRD 4.15.2: the label groups go on the bank when it is made, and again on each resync.
+    await target.hindsight.updateBankConfig(target.bankId, { retainMission: BANK_RETAIN_MISSION, memoryDefense: BANK_MEMORY_DEFENSE, entityLabels: await labelsOfTeam(db, company.id, team.id, new Date()) });
     if (team.hindsightBankId !== target.bankId) {
       await db.update(teams).set({ hindsightBankId: target.bankId }).where(and(eq(teams.companyId, company.id), eq(teams.id, team.id)));
       log.info("team bank created", { companyId: company.id, teamId: team.id, bankId: target.bankId });
@@ -136,6 +138,16 @@ export function createTeamBanks(deps: TeamBankDeps) {
     /** The organization's disposition changed: every team bank takes it. Throws on the first Hindsight failure. */
     async syncDisposition(company: CompanyRow, disposition: Disposition): Promise<void> {
       for (const { team, target } of await everyBank(company)) await writeBank(target, company, team.id, disposition);
+    },
+
+    /**
+     * PRD 4.15.2: writes the label groups of the team again, from its hypotheses, measures and tests. A team with no
+     * bank gets none: the bank takes the groups when it is made. Throws on a Hindsight failure.
+     */
+    async syncLabels(company: CompanyRow, teamId: string): Promise<void> {
+      const target = await existing(company, teamId);
+      if (!target) return;
+      await target.hindsight.updateBankConfig(target.bankId, { entityLabels: await labelsOfTeam(db, company.id, teamId, new Date()) });
     },
 
     /** Deletes the team's bank. A bank that Hindsight does not hold is already gone. */

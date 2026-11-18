@@ -32,7 +32,7 @@ export interface FactServiceDeps {
    */
   browsers?: { readsOrigin(companyId: string, agentId: string, origin: string): Promise<boolean> };
   /** Part 5: a reading for a deliverable goes to memory after the commit, with the deliverable's choices. */
-  memory?: Pick<MemoryService, "retainReading"> | undefined;
+  memory?: Pick<MemoryService, "retainReading" | "syncLabelsOf"> | undefined;
   /** A reading through a signed-in browser or a connector closes the setup task that asked to connect that tool. */
   connectTasks?: Pick<ConnectTasksService, "readThroughWithin"> | undefined;
 }
@@ -442,12 +442,15 @@ export function createFactService(deps: FactServiceDeps) {
       await requireCompany(companyId);
       if (!(await findFunction(db, companyId, functionId))) throw new NotFoundError("Business function not found", { companyId, businessFunctionId: functionId });
       await requireLeadWhenAgent(db, companyId, functionId, actor, input.reason);
-      return db.transaction(async (tx) => {
-        const measure = await defineWithin(tx, companyId, functionId, input, actor);
+      const measure = await db.transaction(async (tx) => {
+        const made = await defineWithin(tx, companyId, functionId, input, actor);
         const position = (await repo.listKpis(tx, companyId, functionId)).length;
-        await defineKpiWithin(tx, companyId, functionId, kpiOf(measure, position));
-        return measure;
+        await defineKpiWithin(tx, companyId, functionId, kpiOf(made, position));
+        return made;
       });
+      // PRD 4.15.2: the key of the measure goes into the label groups of the team bank.
+      void deps.memory?.syncLabelsOf(companyId, functionId);
+      return measure;
     },
 
     async listMeasures(companyId: string, functionId: string): Promise<Measure[]> {
