@@ -36,7 +36,7 @@ The north star is the outcome the person gave the team. Read it in the section "
 
 Write the north star in the plan, with its measure and its done value. Put it under "What we are trying to achieve". Use the person's words for its statement.
 
-Give the current value of the measure and its trend. They come from settled readings. A measure with no settled reading has no start value yet. Read it first.
+Give the current value of the measure and its trend. They come from settled readings. A measure with no settled reading has no start value yet. Record a reading of it with `record_reading` first. Use its value when the reading is settled.
 
 The measure of the north star is the measure of the plan. Do not choose a second measure for the same outcome.
 

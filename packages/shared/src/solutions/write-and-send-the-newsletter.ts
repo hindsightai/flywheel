@@ -297,13 +297,8 @@ const definition: SolutionInput = {
       "A status change is not a lesson.",
     ].join("\n"),
   },
-  /** PRD 4.1 and 8: the measures setup offers for the north star. Each definition says what counts. */
-  northStar: {
-    measures: [
-      { key: "open-rate", definition: "The share of the people on the list who opened the issue, in percent." },
-      { key: "issues-sent", definition: "The issues that went out to the list." },
-    ],
-  },
+  /** PRD 4.1 and 8: the north star is the outcome. No routine reads the opens the plan names, so setup offers no north star. The lead declares the measure when a sending tool can be read. */
+  northStar: null,
   startingWork: {
     asks: [
       {

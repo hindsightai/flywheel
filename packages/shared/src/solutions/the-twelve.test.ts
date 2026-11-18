@@ -72,6 +72,7 @@ const NO_NORTH_STAR: Record<string, string> = {
   "distribute-content-on-social": "No connector reads the engagement on a post.",
   "watch-competitors": "No routine reads whether sellers trust the cards.",
   "look-for-investment-opportunities": "No routine reads the decisions on good businesses.",
+  "write-and-send-the-newsletter": "No connector reads the opens of an issue.",
 };
 
 describe("the entries with deliverables and the outcome loop", () => {

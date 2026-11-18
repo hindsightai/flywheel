@@ -781,7 +781,7 @@ const TWELVE: [key: string, left: { agents: number; team: number; routines: numb
   ["turn-visitors-into-customers", { agents: 1, team: 3, routines: 3, tasks: 2, documents: 4, skills: 16, measures: 3, rules: 20, holds: 0, stages: 3, types: 1 }],
   ["book-qualified-meetings", { agents: 1, team: 2, routines: 5, tasks: 3, documents: 5, skills: 16, measures: 3, rules: 19, holds: 0, stages: 6, types: 1 }],
   ["run-social-media", { agents: 1, team: 5, routines: 2, tasks: 2, documents: 5, skills: 17, measures: 3, rules: 19, holds: 1, stages: 4, types: 1 }],
-  ["write-and-send-the-newsletter", { agents: 1, team: 3, routines: 2, tasks: 4, documents: 4, skills: 15, measures: 4, rules: 19, holds: 1, stages: 4, types: 1 }],
+  ["write-and-send-the-newsletter", { agents: 1, team: 3, routines: 2, tasks: 3, documents: 4, skills: 15, measures: 4, rules: 19, holds: 1, stages: 4, types: 1 }],
   ["answer-support-tickets", { agents: 1, team: 4, routines: 4, tasks: 3, documents: 4, skills: 15, measures: 4, rules: 20, holds: 0, stages: 4, types: 1 }],
   ["keep-documentation-up-to-date", { agents: 1, team: 4, routines: 4, tasks: 3, documents: 5, skills: 15, measures: 3, rules: 18, holds: 1, stages: 4, types: 1 }],
   ["process-vendor-invoices", { agents: 1, team: 2, routines: 5, tasks: 5, documents: 5, skills: 15, measures: 4, rules: 20, holds: 0, stages: 6, types: 1 }],

@@ -44,7 +44,7 @@ Give the slug, the name, the query, the tags, `readBy` and the reason to `keep_t
 
 ## 4. Choose who reads the page
 
-Set `readBy` to the routines whose runs need the page. Use `all` only when every run needs the page.
+Set `readBy` to the ids of the routines whose runs need the page. Read the ids with `list_routines`. Use `all` only when every run needs the page.
 
 A page that every run reads takes room in every prompt. Room in a prompt is limited.
 

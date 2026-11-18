@@ -340,7 +340,7 @@ const definition: SolutionInput = {
       name: "Weekly review",
       cron: "0 15 * * 1",
       ownerRole: "producer",
-      instruction: "Score the week against the three numbers. Revise the plan with write_plan: what you learned and what you test next, with the reason. Plan next week. Decide from the numbers how many videos repeat proven choices and how many test one choice.",
+      instruction: "Score the week against the three numbers. Read the goals with list_goals and the schedule in your prompt. Revise the plan with write_plan: what you learned and what you test next, with the reason. Change the schedule where the numbers say, with schedule_work or change_scheduled_work.",
     },
     /*
      * Part E4: the loop on results. The Publisher records a number on each video, so the lead compares each settled
