@@ -139,7 +139,10 @@ export function createFakeAdapter(
       await ctx.onProcessStarted(null);
       if (!b.silent) await ctx.onLog("stdout", `fake adapter run ${ctx.runId}\n`);
       if (sleeping) {
-        ctx.signal.addEventListener("abort", sleeping.abort, { once: true });
+        // The executor can abort the signal before `execute` or during the two awaits above. An abort listener added
+        // after the abort never fires, so the run slept its full time and a cancel was lost.
+        if (ctx.signal.aborted) sleeping.abort();
+        else ctx.signal.addEventListener("abort", sleeping.abort, { once: true });
         if (await sleeping.done) return failed("cancelled", "Cancelled", { signal: "SIGTERM" });
       }
       // The one widening: see `failWith`. A runtime-written code reaches the finalizer the same way an adapter's does.

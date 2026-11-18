@@ -1,4 +1,6 @@
 import { createCompany, createTask, hireAgent } from "../test/fixtures";
+import { createFakeAdapter } from "./fake";
+import { makeContext } from "./test-support";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -53,5 +55,36 @@ describe("fake adapter", () => {
     await ctx.runtime.drain();
     const runs = await (await ctx.request("GET", `/api/v1/companies/${companyId}/runs`)).json();
     expect(runs.items[0]).toMatchObject({ status: "completed" });
+  });
+  /**
+   * The executor polls for a cancel every 200 ms and aborts the run's signal. The abort can come before `execute`, or
+   * while the adapter writes its first log line. An abort listener added after that never fires, so the run slept
+   * its full minute. These tests use a 60 s sleep and a 5 s test limit: a lost abort fails them.
+   */
+  it("ends a sleeping run at once when its signal was aborted before the adapter was called", async () => {
+    const adapter = createFakeAdapter();
+    adapter.behave({ sleepMs: 60_000 });
+    const controller = new AbortController();
+    controller.abort();
+    const started = Date.now();
+    const result = await adapter.execute(makeContext({ signal: controller.signal }));
+    expect(result).toMatchObject({ failureCode: "cancelled", signal: "SIGTERM" });
+    expect(Date.now() - started).toBeLessThan(1_000);
+  });
+  it("ends a sleeping run at once when its signal is aborted before the adapter adds its abort listener", async () => {
+    const adapter = createFakeAdapter();
+    adapter.behave({ sleepMs: 60_000 });
+    const controller = new AbortController();
+    const context = makeContext({ signal: controller.signal });
+    const log = context.onLog;
+    // The abort lands while the adapter awaits its first log line, before it reaches the sleep.
+    context.onLog = async (stream, chunk) => {
+      controller.abort();
+      await log(stream, chunk);
+    };
+    const started = Date.now();
+    const result = await adapter.execute(context);
+    expect(result).toMatchObject({ failureCode: "cancelled", signal: "SIGTERM" });
+    expect(Date.now() - started).toBeLessThan(1_000);
   });
 });
