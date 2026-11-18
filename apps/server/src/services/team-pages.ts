@@ -175,6 +175,10 @@ export function createTeamPageService(deps: TeamPageServiceDeps) {
       if (change.op === "create") {
         const tags = tagsOf(fn, change.tags);
         const name = `${change.name} (${change.slug})`;
+        // This call to Hindsight runs inside the database transaction. When the commit fails after the call, Hindsight
+        // keeps a page that has no row. The next create with the same slug gets 409 from Hindsight. Then the create
+        // finds that page by its name and adopts it. The name holds the slug, so one slug gives one page.
+        // A create with a different slug does not adopt the page. That page stays in Hindsight with no row.
         const made = await memory.teamPageHindsight.create(company, fn, { name, sourceQuery: change.sourceQuery, tags });
         const [row] = await tx
           .insert(memoryPages)
