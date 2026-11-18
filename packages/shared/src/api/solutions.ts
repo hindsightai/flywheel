@@ -345,6 +345,23 @@ export const Effort = z.enum(EFFORT_LEVELS);
 export type Effort = z.infer<typeof Effort>;
 
 /**
+ * One environment variable of a role's runs. It has a literal value or the connection that holds the value, and
+ * never both. A secret is always a connection, so the catalog text never holds one.
+ */
+export const RoleEnv = z
+  .object({
+    name: z.string().regex(/^[A-Z][A-Z0-9_]*$/).max(100),
+    value: z.string().max(500).optional(),
+    fromConnection: Slug.optional(),
+  })
+  .superRefine((row, ctx) => {
+    if (row.value !== undefined && row.fromConnection !== undefined) ctx.addIssue({ code: "custom", message: "Give a value or a connection, never both", path: ["fromConnection"] });
+    if (row.value === undefined && row.fromConnection === undefined) ctx.addIssue({ code: "custom", message: "Give a value or a connection", path: ["value"] });
+  })
+  .meta({ id: "RoleEnv" });
+export type RoleEnv = z.infer<typeof RoleEnv>;
+
+/**
  * One role to hire, and how many of it.
  *
  * A role declares a count and one model per instance, because the live channel runs two Editors with
@@ -387,8 +404,20 @@ export const SolutionRole = z
      * Every other role is a suggestion in the draft plan, and the lead writes its charter when it hires it.
      */
     charter: z.string().max(20_000).default(""),
-    /** The tools this role may not call. */
+    /** The tools this role may not call. The CLI never offers them to this role. */
     toolsDenied: z.array(z.string().min(1).max(60)).max(40).default([]),
+    /** Bash and the file tools. The install grants it to every role that sets it, and each hire of the role gets it. */
+    codeAccess: z.boolean().optional(),
+    /** The Agent tool, and the model its sub-agents run on. */
+    subAgents: z.object({ model: z.string().min(1).max(60) }).optional(),
+    /** CLAUDE_CODE_AUTO_COMPACT_WINDOW, for long builds. */
+    compactWindow: z.number().int().min(10_000).max(1_000_000).optional(),
+    /** Turns and wall-clock seconds per run. */
+    limits: z.object({ maxTurns: z.number().int().min(1).max(5000), timeoutSec: z.number().int().min(60).max(86_400) }).partial().optional(),
+    /** Environment for the run. A secret comes from a connection, never from a literal. */
+    env: z.array(RoleEnv).max(40).optional(),
+    /** MCP servers the role needs, by the connection that provides each one. */
+    mcp: z.array(z.object({ connection: Slug })).max(10).optional(),
   })
   .refine((role) => role.models.length === role.count, { message: "Give one model per instance", path: ["models"] })
   .refine((role) => !(role.canHire && role.toolsDenied.includes("Agent")), { message: "A role that may not delegate cannot hire", path: ["canHire"] })

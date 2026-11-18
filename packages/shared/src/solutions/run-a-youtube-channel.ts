@@ -282,6 +282,8 @@ const definition: SolutionInput = {
       effort: "medium",
       job: "Makes the video end to end: script to voices, images, animation and the render.",
       toolsDenied: DENIED_TO_ALL,
+      // The render runs programs on this machine. The install grants it, so the person never sets it by hand.
+      codeAccess: true,
     },
     {
       key: "reviewer",

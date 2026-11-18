@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { TRAIT_NAMES } from "./business-functions";
-import { PLAN_HEADINGS, PRESETS, PRESET_NAMES, Solution, SolutionInstantiate, composeRoleCharter, declaredTypesOf, draftPlanOf, emptyPlanSections, fillVariables, instanceName, missingPlanHeadings, traitsOfPreset } from "./solutions";
+import { PLAN_HEADINGS, PRESETS, PRESET_NAMES, Solution, SolutionInstantiate, SolutionRole, composeRoleCharter, declaredTypesOf, draftPlanOf, emptyPlanSections, fillVariables, instanceName, missingPlanHeadings, traitsOfPreset } from "./solutions";
 import { SOLUTIONS, WATCH_COMPETITORS } from "../solutions";
 import { RUN_A_YOUTUBE_CHANNEL } from "../solutions/run-a-youtube-channel";
 
@@ -178,6 +178,45 @@ describe("emptyPlanSections", () => {
 
   it("reads a section that holds only subheadings as empty", () => {
     expect(emptyPlanSections(plan(["### The first measure", "### The second measure"]))).toEqual([PLAN_HEADINGS[2]]);
+  });
+});
+
+describe("the harness a role names", () => {
+  const editor = { key: "editor", name: "Editor", title: "Editor", models: ["opus"], job: "Makes the video." };
+
+  it("takes each harness field", () => {
+    const role = SolutionRole.parse({
+      ...editor,
+      codeAccess: true,
+      subAgents: { model: "sonnet" },
+      compactWindow: 400_000,
+      limits: { maxTurns: 300, timeoutSec: 3600 },
+      toolsDenied: ["NotebookEdit"],
+      env: [{ name: "RENDER_PRESET", value: "short" }, { name: "GEMINI_API_KEY", fromConnection: "gemini" }],
+      mcp: [{ connection: "media-tools" }],
+    });
+    expect(role).toMatchObject({ codeAccess: true, subAgents: { model: "sonnet" }, compactWindow: 400_000, limits: { maxTurns: 300, timeoutSec: 3600 }, toolsDenied: ["NotebookEdit"], mcp: [{ connection: "media-tools" }] });
+    expect(role.env).toHaveLength(2);
+  });
+
+  it("takes one limit alone", () => {
+    expect(SolutionRole.parse({ ...editor, limits: { timeoutSec: 600 } }).limits).toEqual({ timeoutSec: 600 });
+  });
+
+  it("refuses an env row with both a value and a connection", () => {
+    expect(SolutionRole.safeParse({ ...editor, env: [{ name: "KEY", value: "x", fromConnection: "gemini" }] }).success).toBe(false);
+  });
+
+  it("refuses an env row with neither a value nor a connection", () => {
+    expect(SolutionRole.safeParse({ ...editor, env: [{ name: "KEY" }] }).success).toBe(false);
+  });
+
+  it("refuses an env name that is not upper case", () => {
+    expect(SolutionRole.safeParse({ ...editor, env: [{ name: "key", value: "x" }] }).success).toBe(false);
+  });
+
+  it("gives the Editor of the YouTube entry code access, and no other role of it", () => {
+    expect(RUN_A_YOUTUBE_CHANNEL.roles.filter((role) => role.codeAccess).map((role) => role.key)).toEqual(["editor"]);
   });
 });
 
