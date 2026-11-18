@@ -16,6 +16,7 @@ const LEAD_SKILLS = [
   "writing-a-plan",
   "keeping-hypotheses",
   "planning-the-schedule",
+  "reviewing-the-strategy",
   "memory-protocol",
   "learning-from-results",
   "delegation-and-handoffs",

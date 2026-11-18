@@ -313,6 +313,8 @@ const definition: SolutionInput = {
     { slug: "keeping-hypotheses", roles: ["producer"] },
     // PRD 4.6: the lead answers "Plan the schedule" for each goal.
     { slug: "planning-the-schedule", roles: ["producer"] },
+    // PRD 4.8: the lead reviews the strategy when goals fall behind or stop moving the north star.
+    { slug: "reviewing-the-strategy", roles: ["producer"] },
     // Task 4.6: the Producer runs a test of one choice and writes the result. The Editor sets the choice on each video.
     { slug: "testing-a-strategy", roles: ["producer", "editor"] },
     ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),

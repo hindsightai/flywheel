@@ -34,13 +34,14 @@ describe("run a YouTube channel", () => {
 
   it("gives twelve skills to the four roles that make or judge a video, and nine to the other two", () => {
     const skillsOf = (role: string) => RUN_A_YOUTUBE_CHANNEL.skills.filter((skill) => skill.roles.includes(role)).map((skill) => skill.slug);
-    // Sixteen declared: the twelve, writing-a-plan, keeping-hypotheses and planning-the-schedule for the Producer,
-    // who leads, and testing-a-strategy for the Producer and the Editor (Task 4.6). Part E3 gave every role
-    // learning-from-results.
-    expect(RUN_A_YOUTUBE_CHANNEL.skills).toHaveLength(16);
-    expect(skillsOf("producer")).toHaveLength(16);
+    // Seventeen declared: the twelve, writing-a-plan, keeping-hypotheses, planning-the-schedule and
+    // reviewing-the-strategy for the Producer, who leads, and testing-a-strategy for the Producer and the Editor
+    // (Task 4.6). Part E3 gave every role learning-from-results.
+    expect(RUN_A_YOUTUBE_CHANNEL.skills).toHaveLength(17);
+    expect(skillsOf("producer")).toHaveLength(17);
     expect(skillsOf("producer")).toContain("keeping-hypotheses");
     expect(skillsOf("producer")).toContain("planning-the-schedule");
+    expect(skillsOf("producer")).toContain("reviewing-the-strategy");
     expect(skillsOf("editor")).toHaveLength(13);
     expect(skillsOf("reviewer")).toHaveLength(12);
     for (const role of ["producer", "researcher", "editor", "reviewer", "publisher"]) expect(skillsOf(role)).toContain("learning-from-results");

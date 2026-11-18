@@ -9,7 +9,7 @@ describe("the shipped skills", () => {
   /** Every one parses, every one teaches a method, and the set is the one the catalog ships. */
   it("are all present, each parsing and named by its directory", () => {
     const names = shippedSkills().map((skill) => skill.slug);
-    expect(names).toEqual(["accounts-and-vault", "asking-the-operator", "changing-a-repository", "channel-playbook", "delegation-and-handoffs", "hiring", "hosted-browser", "keeping-hypotheses", "learning-from-results", "memory-protocol", "metrics-and-ledger", "operating-principles", "planning-the-schedule", "plans-to-tasks", "review-protocol", "suggesting-improvements", "supervising-the-company", "testing-a-strategy", "working-a-deliverable", "writing-a-plan"]);
+    expect(names).toEqual(["accounts-and-vault", "asking-the-operator", "changing-a-repository", "channel-playbook", "delegation-and-handoffs", "hiring", "hosted-browser", "keeping-hypotheses", "learning-from-results", "memory-protocol", "metrics-and-ledger", "operating-principles", "planning-the-schedule", "plans-to-tasks", "review-protocol", "reviewing-the-strategy", "suggesting-improvements", "supervising-the-company", "testing-a-strategy", "working-a-deliverable", "writing-a-plan"]);
     for (const skill of shippedSkills()) {
       expect(skill.files[0]?.path).toBe("SKILL.md");
       expect(skill.frontmatter.description.length).toBeGreaterThan(20);
@@ -998,12 +998,12 @@ describe("every skill a solution declares", () => {
   /**
    * Task 4.6 gave the YouTube entry its thirteenth skill, testing-a-strategy. Part E3 gave every entry
    * learning-from-results. The SEO entry got writing-a-page. Every lead got keeping-hypotheses and
-   * planning-the-schedule, so an entry declares seventeen at most. The schema allows forty.
+   * planning-the-schedule and reviewing-the-strategy, so an entry declares eighteen at most. The schema allows forty.
    */
-  it("goes to at least one role, and the twelve each declare between four and seventeen", () => {
+  it("goes to at least one role, and the twelve each declare between four and eighteen", () => {
     for (const solution of Object.values(SOLUTIONS)) {
       expect(solution.skills.length, solution.key).toBeGreaterThanOrEqual(4);
-      expect(solution.skills.length, solution.key).toBeLessThanOrEqual(17);
+      expect(solution.skills.length, solution.key).toBeLessThanOrEqual(18);
       const slugs = solution.skills.map((skill) => skill.slug);
       expect(new Set(slugs).size, `${solution.key} names a skill twice`).toBe(slugs.length);
       // Every role holds the operating principles. It is what the rest of the skills assume.

@@ -215,6 +215,8 @@ const definition: SolutionInput = {
     { slug: "keeping-hypotheses", roles: ["recruiter"] },
     // PRD 4.6: the lead answers "Plan the schedule" for each goal.
     { slug: "planning-the-schedule", roles: ["recruiter"] },
+    // PRD 4.8: the lead reviews the strategy when goals fall behind or stop moving the north star.
+    { slug: "reviewing-the-strategy", roles: ["recruiter"] },
     ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
     ...RECRUITER_SKILLS.map((slug) => ({ slug, roles: ["recruiter"] })),
     // Both roles that write to an applicant. The Screener never messages anybody.

@@ -25,6 +25,8 @@ import type { WakeService } from "./wakes";
 export const PLAN_TITLE = "Plan the schedule";
 /** PRD 4.3: the task a goal opens on its end day. */
 export const GOAL_REVIEW_TITLE = "Review the goal";
+/** PRD 4.8: the task the strategy review opens. */
+export const STRATEGY_REVIEW_TITLE = "Review the strategy";
 /** PRD 4.1: the task the north star opens when it reaches its done value. */
 export const DONE_VALUE_TITLE = "The north star reached its done value. Report to the person.";
 const NOT_YOUR_TEAM = "This function is not the work of your team.";
@@ -146,6 +148,104 @@ export function doneValueDescription(northStar: { statement: string; measureKey:
  */
 export function reachedDoneValue(current: number, doneValue: number, from: number): boolean {
   return from <= doneValue ? current >= doneValue : current <= doneValue;
+}
+
+/** Why the strategy review opens (PRD 4.8). */
+export type StrategyTrigger =
+  | { kind: "behind"; goalId: string; days: number }
+  | { kind: "far-behind"; goalId: string }
+  | { kind: "missed"; goalId: string }
+  | { kind: "met-no-move"; goalIds: string[]; trend: number }
+  | { kind: "every"; since: string };
+
+const daysFrom = (from: string, to: string): number => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS);
+
+/**
+ * The triggers of the strategy review on `today` (PRD 4.8). The function is pure.
+ *
+ * `paces` holds the pace rows of each active goal, oldest first. `goals` holds the goals that ended, with the day each
+ * ended. `northStarDays` holds the north star's rows, oldest first: the first row and the row of today are enough.
+ * `lastReviewOn` is the day the last strategy review opened, or null. Within `reviewGapDays` of the last review only a
+ * change to `far-behind` counts.
+ */
+export function strategyTriggers(
+  northStar: { doneValue: number | null },
+  paces: ReadonlyMap<string, ReadonlyArray<{ day: string; status: string }>>,
+  goals: ReadonlyArray<{ id: string; status: GoalStatus; endedOn: string | null }>,
+  northStarDays: ReadonlyArray<{ day: string; current: number | null; trend: number | null }>,
+  lastReviewOn: string | null,
+  today: string,
+  settings: Pick<PacingSettings, "behindDays" | "reviewEveryDays" | "reviewGapDays">,
+): StrategyTrigger[] {
+  const found: StrategyTrigger[] = [];
+  for (const [goalId, rows] of paces) {
+    // The days in a row that end today with the status behind.
+    let streak = 0;
+    let next = today;
+    for (let n = rows.length - 1; n >= 0; n -= 1) {
+      const row = rows[n]!;
+      if (row.day !== next || row.status !== "behind") break;
+      streak += 1;
+      next = addDays(row.day, -1);
+    }
+    if (streak >= settings.behindDays) found.push({ kind: "behind", goalId, days: streak });
+  }
+  for (const [goalId, rows] of paces) {
+    const last = rows.at(-1);
+    const before = rows.at(-2);
+    if (last?.day === today && last.status === "far-behind" && before?.status !== "far-behind") found.push({ kind: "far-behind", goalId });
+  }
+  const sinceReview = (day: string | null) => day !== null && (lastReviewOn === null || day > lastReviewOn);
+  for (const goal of goals) if (goal.status === "missed" && sinceReview(goal.endedOn)) found.push({ kind: "missed", goalId: goal.id });
+  const windowStart = addDays(today, -settings.reviewEveryDays);
+  const ended = goals.filter((goal) => (goal.status === "met" || goal.status === "missed") && goal.endedOn !== null && goal.endedOn > windowStart);
+  const latest = northStarDays.at(-1);
+  if (ended.length > 0 && ended.every((goal) => goal.status === "met") && ended.some((goal) => sinceReview(goal.endedOn)) && latest?.trend != null) {
+    // The right sign points toward the done value, or up when no done value is set.
+    const right = northStar.doneValue !== null && latest.current !== null ? Math.sign(northStar.doneValue - latest.current) : 1;
+    if (latest.trend === 0 || Math.sign(latest.trend) !== right) found.push({ kind: "met-no-move", goalIds: ended.map((goal) => goal.id), trend: latest.trend });
+  }
+  const since = lastReviewOn ?? northStarDays[0]?.day ?? null;
+  if (since !== null && daysFrom(since, today) >= settings.reviewEveryDays) found.push({ kind: "every", since });
+  if (lastReviewOn !== null && daysFrom(lastReviewOn, today) < settings.reviewGapDays) return found.filter((trigger) => trigger.kind === "far-behind");
+  return found;
+}
+
+/** One trigger in words. */
+function triggerWords(trigger: StrategyTrigger): string {
+  switch (trigger.kind) {
+    case "behind":
+      return `Goal ${trigger.goalId} is behind for ${trigger.days} days in a row.`;
+    case "far-behind":
+      return `Goal ${trigger.goalId} became far behind.`;
+    case "missed":
+      return `Goal ${trigger.goalId} ended missed.`;
+    case "met-no-move":
+      return `The goals ${trigger.goalIds.join(", ")} were met, and the trend of the north star is ${numberWords(trigger.trend)} a day. It does not move toward the done value.`;
+    case "every":
+      return `No strategy review since ${trigger.since}.`;
+  }
+}
+
+/** The description of "Review the strategy": the triggers, the north star and the active goals with their pace. */
+export function strategyReviewDescription(
+  triggers: readonly StrategyTrigger[],
+  northStar: { statement: string; measureKey: string; doneValue: number | null; current: number | null; trend: number | null },
+  active: ReadonlyArray<{ goal: Pick<Goal, "id" | "measureKey" | "target" | "endOn" | "approach">; pace: GoalPace | null }>,
+): string {
+  return [
+    "Review the strategy of your team. Follow the reviewing-the-strategy skill.",
+    "",
+    "Why you review now:",
+    ...triggers.map((trigger) => `- ${triggerWords(trigger)}`),
+    "",
+    `The north star: ${JSON.stringify(northStar.statement)}. ${northStar.measureKey} is ${northStar.current === null ? "not read yet" : numberWords(northStar.current)}. Trend: ${northStar.trend === null ? "not known" : `${numberWords(northStar.trend)} a day`}. Done value: ${northStar.doneValue === null ? "none" : numberWords(northStar.doneValue)}.`,
+    "",
+    "The active goals:",
+    ...(active.length > 0 ? active.map(({ goal, pace }) => `- ${goalWords(goal)}${pace ? ` ${paceWords(pace)}` : ""}`) : ["- No active goal."]),
+    "",
+    "Tell the person in this task what you changed and why, with the numbers.",
+  ].join("\n");
 }
 
 export interface OutcomeLoopDeps {
@@ -270,6 +370,32 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
     }
   }
 
+  /**
+   * PRD 4.8: opens one "Review the strategy" for the lead, with the wake `strategy_review`, when a trigger holds. A
+   * function with no north star has no strategy to review.
+   */
+  async function reviewStrategy(tx: Executor, companyId: string, fn: { id: string }, northStar: { id: string; statement: string; measureKey: string; doneValue: number | null } | null, settings: PacingSettings, active: readonly GoalRow[], paces: ReadonlyMap<string, GoalPace>, today: string, zone: string, now: Date) {
+    if (!northStar) return;
+    const from = addDays(today, -(settings.behindDays + 1));
+    const ids = active.map((goal) => goal.id);
+    const rows = ids.length > 0 ? await tx.select({ goalId: goalPaces.goalId, day: goalPaces.day, status: goalPaces.status }).from(goalPaces).where(and(inArray(goalPaces.goalId, ids), gt(goalPaces.day, from))).orderBy(asc(goalPaces.day)) : [];
+    const byGoal = new Map(ids.map((id) => [id, rows.filter((row) => row.goalId === id)]));
+    // One more day than the window, so a goal that ended late on a day in any zone is read.
+    const ended = await tx
+      .select({ id: goals.id, status: goals.status, updatedAt: goals.updatedAt })
+      .from(goals)
+      .where(and(eq(goals.companyId, companyId), eq(goals.businessFunctionId, fn.id), inArray(goals.status, ["met", "missed"]), gt(goals.updatedAt, new Date(now.getTime() - (settings.reviewEveryDays + 1) * DAY_MS))));
+    const [first] = await tx.select().from(northStarDays).where(eq(northStarDays.northStarId, northStar.id)).orderBy(asc(northStarDays.day)).limit(1);
+    const [latest] = await tx.select().from(northStarDays).where(eq(northStarDays.northStarId, northStar.id)).orderBy(desc(northStarDays.day)).limit(1);
+    const [last] = await tx.select({ createdAt: tasks.createdAt }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.businessFunctionId, fn.id), eq(tasks.openedWith, "strategy_review"))).orderBy(desc(tasks.createdAt)).limit(1);
+    const days = [first, latest].filter((row): row is NonNullable<typeof row> => row !== undefined);
+    const triggers = strategyTriggers(northStar, byGoal, ended.map((goal) => ({ id: goal.id, status: goal.status, endedOn: dayIn(zone, goal.updatedAt) })), first && latest && first.day === latest.day ? [latest] : days, last ? dayIn(zone, last.createdAt) : null, today, settings);
+    if (triggers.length === 0) return;
+    const description = strategyReviewDescription(triggers, { ...northStar, current: latest?.current ?? null, trend: latest?.trend ?? null }, active.map((goal) => ({ goal: toGoal(goal), pace: paces.get(goal.id) ?? null })));
+    const made = await openForLead(tx, companyId, fn.id, { title: STRATEGY_REVIEW_TITLE, description }, "strategy_review");
+    if (made) log.info("strategy review opened", { companyId, businessFunctionId: fn.id, taskId: made.id, triggers: triggers.map((trigger) => trigger.kind) });
+  }
+
   /** The end of the last run on a plan task of the function. Null when the lead never ran one. */
   async function lastPlanRunEnd(tx: Executor, companyId: string, businessFunctionId: string): Promise<Date | null> {
     const [row] = await tx
@@ -327,7 +453,9 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
       if (since && check.completedAt!.getTime() <= since.getTime()) break;
       reasons.push({ kind: "result-read", taskId: check.id, title: check.title, goalId: check.goalId, finishedAt: check.completedAt! });
     }
-    return planNeeded(tx, companyId, fn.id, reasons, now);
+    const plan = await planNeeded(tx, companyId, fn.id, reasons, now);
+    await reviewStrategy(tx, companyId, fn, written.northStar, settings, active, written.paces, today, zone, now);
+    return plan;
   }
 
   return {

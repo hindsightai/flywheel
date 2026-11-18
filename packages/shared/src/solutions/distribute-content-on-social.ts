@@ -223,6 +223,8 @@ const definition: SolutionInput = {
     { slug: "keeping-hypotheses", roles: ["distribution-lead"] },
     // PRD 4.6: the lead answers "Plan the schedule" for each goal.
     { slug: "planning-the-schedule", roles: ["distribution-lead"] },
+    // PRD 4.8: the lead reviews the strategy when goals fall behind or stop moving the north star.
+    { slug: "reviewing-the-strategy", roles: ["distribution-lead"] },
     ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
     ...LEAD_SKILLS.map((slug) => ({ slug, roles: ["distribution-lead"] })),
     // The lead signs in to each channel and posts in the browser this product runs.
