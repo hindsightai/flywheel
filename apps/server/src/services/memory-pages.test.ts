@@ -101,6 +101,18 @@ describe("the pages of the north star", () => {
     await until(async () => (await rowOf("north-star")) !== undefined);
     expect(await rowOf("north-star")).toBeDefined();
   });
+
+  /** Fix M: Hindsight made the page, and the write of the row failed. The next trigger gets 409 and adopts the page. */
+  it("a page that Hindsight already holds is adopted on 409: the row gets its ids", async () => {
+    await northStar();
+    const page = await pageNamed("What moves readers");
+    await until(async () => (await rowOf("north-star")) !== undefined);
+    await ctx.db.delete(memoryPages).where(eq(memoryPages.businessFunctionId, functionId));
+    await northStar("readers", "Many more people read the site.");
+    await until(async () => (await rowOf("north-star")) !== undefined);
+    expect(await rowOf("north-star")).toMatchObject({ pageId: page!.pageId, modelId: page!.modelId, name: "What moves readers", tags: ["fn:site", "measure:readers"] });
+    expect(pages().filter((p) => p.name === "What moves readers")).toHaveLength(1);
+  });
 });
 
 describe("the pages of a hypothesis", () => {

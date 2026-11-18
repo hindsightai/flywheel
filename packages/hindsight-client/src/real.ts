@@ -60,10 +60,10 @@ const MentalModelListBody = z.object({ items: z.array(MentalModelBody) });
 const CreatedModelBody = z.object({ mental_model_id: z.string().nullish(), operation_id: z.string() });
 const OperationBody = z.object({ operation_id: z.string() });
 const HistoryBody = z.array(z.object({ previous_content: z.string().nullish(), changed_at: z.string() }));
-const NodeBody: z.ZodType<{ id: string; kind: string; name: string; parent_id?: string | null | undefined; children?: NodeShape[] | undefined }> = z.lazy(() =>
-  z.object({ id: z.string(), kind: z.string(), name: z.string(), parent_id: z.string().nullish(), children: z.array(NodeBody).optional() }),
+const NodeBody: z.ZodType<NodeShape> = z.lazy(() =>
+  z.object({ id: z.string(), kind: z.string(), name: z.string(), parent_id: z.string().nullish(), mental_model_id: z.string().nullish(), children: z.array(NodeBody).optional() }),
 );
-type NodeShape = { id: string; kind: string; name: string; parent_id?: string | null | undefined; children?: NodeShape[] | undefined };
+type NodeShape = { id: string; kind: string; name: string; parent_id?: string | null | undefined; mental_model_id?: string | null | undefined; children?: NodeShape[] | undefined };
 const TreeBody = z.object({ roots: z.array(NodeBody) });
 const FolderBody = z.object({ id: z.string() });
 const CreatedPageBody = z.object({ page_id: z.string(), mental_model_id: z.string() });
@@ -347,6 +347,12 @@ export function createRealHindsight(options: RealHindsightOptions): HindsightBan
       return { pageId: created.page_id, modelId: created.mental_model_id };
     },
 
+    async findPage(bankId, { name, parentId }) {
+      const tree = parse("findPage", bankId, TreeBody, await call("findPage", bankId, (signal) => sdk.getKnowledgeBaseTree({ client, signal, path: path(bankId) })));
+      const found = findNode(tree.roots, "page", name, parentId);
+      return found && found.mental_model_id ? { pageId: found.id, modelId: found.mental_model_id } : null;
+    },
+
     async getPage(bankId, pageId) {
       const body = await call("getPage", bankId, (signal) => sdk.getKnowledgePage({ client, signal, path: { bank_id: bankId, page_id: pageId } }));
       const page = parse("getPage", bankId, PageBody, body);
@@ -381,13 +387,17 @@ function triggerBody(trigger: PageTrigger) {
 }
 
 /** The id of the folder with this name and parent, searched through the whole tree. */
-function findFolder(nodes: readonly NodeShape[], name: string, parentId: string | null): string | null {
+function findNode(nodes: readonly NodeShape[], kind: "folder" | "page", name: string, parentId: string | null): NodeShape | null {
   for (const node of nodes) {
-    if (node.kind === "folder" && node.name === name && (node.parent_id ?? null) === parentId) return node.id;
-    const inner = findFolder(node.children ?? [], name, parentId);
+    if (node.kind === kind && node.name === name && (node.parent_id ?? null) === parentId) return node;
+    const inner = findNode(node.children ?? [], kind, name, parentId);
     if (inner) return inner;
   }
   return null;
+}
+
+function findFolder(nodes: readonly NodeShape[], name: string, parentId: string | null): string | null {
+  return findNode(nodes, "folder", name, parentId)?.id ?? null;
 }
 
 const LabelGroupBody = z.object({

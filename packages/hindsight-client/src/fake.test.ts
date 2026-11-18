@@ -354,6 +354,15 @@ describe("the fake's labels and pages", () => {
     await expect(hs.updatePage(bankId, "nope", { tags: [] })).rejects.toMatchObject({ operation: "updatePage", status: 404 });
   });
 
+  it("findPage returns the page with this name in this folder, or null", async () => {
+    const hs = await ready();
+    const folder = await hs.ensureFolder(bankId, { name: "Goals", parentId: null });
+    const made = await hs.createPage(bankId, { name: "What we tried", sourceQuery: "q", parentId: folder, tags: ["fn:site"], maxTokens: 1500, trigger });
+    expect(await hs.findPage(bankId, { name: "What we tried", parentId: folder })).toEqual(made);
+    expect(await hs.findPage(bankId, { name: "What we tried", parentId: null })).toBeNull();
+    expect(await hs.findPage(bankId, { name: "Other", parentId: folder })).toBeNull();
+  });
+
   it("updatePage changes only the fields given, and a parentId moves the page", async () => {
     const hs = await ready();
     const retired = await hs.ensureFolder(bankId, { name: "Retired", parentId: null });

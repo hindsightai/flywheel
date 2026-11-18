@@ -79,7 +79,8 @@ export function createMemoryPages(deps: MemoryPagesDeps) {
 
   /**
    * Makes the page when the function has no row of its slug. A row whose name, query or tags differ gets the change
-   * with `updatePage`. A frozen page is left as it is.
+   * with `updatePage`. A frozen page is left as it is. A page that Hindsight already holds by that name in the folder
+   * gets the recipe and a row.
    */
   async function ensurePage(company: CompanyRow, fn: BusinessFunctionRow, spec: PageSpec): Promise<void> {
     try {
@@ -97,7 +98,18 @@ export function createMemoryPages(deps: MemoryPagesDeps) {
       }
       const folders = await foldersOf(target, fn);
       const { pageMaxTokens } = pacingOf(fn.pacing, company.pacing);
-      const made = await target.hindsight.createPage(target.bankId, { name: spec.name, sourceQuery: spec.sourceQuery, parentId: folders[spec.folder], tags: spec.tags, maxTokens: pageMaxTokens, trigger: refreshing });
+      const parentId = folders[spec.folder];
+      let made: { pageId: string; modelId: string };
+      try {
+        made = await target.hindsight.createPage(target.bankId, { name: spec.name, sourceQuery: spec.sourceQuery, parentId, tags: spec.tags, maxTokens: pageMaxTokens, trigger: refreshing });
+      } catch (err) {
+        // Hindsight holds a page of this name in the folder: an earlier make whose row write failed. Adopt it.
+        const held = err instanceof HindsightError && err.status === 409 ? await target.hindsight.findPage(target.bankId, { name: spec.name, parentId }) : null;
+        if (!held) throw err;
+        await target.hindsight.updatePage(target.bankId, held.pageId, { sourceQuery: spec.sourceQuery, tags: spec.tags });
+        made = held;
+        log.info("memory page adopted", { companyId: company.id, businessFunctionId: fn.id, slug: spec.slug, pageId: held.pageId });
+      }
       await insertMemoryPage(db, { companyId: company.id, teamId: fn.teamId, businessFunctionId: fn.id, kind: spec.kind, ownerId: spec.ownerId, slug: spec.slug, pageId: made.pageId, modelId: made.modelId, name: spec.name, sourceQuery: spec.sourceQuery, tags: spec.tags });
       log.info("memory page made", { companyId: company.id, businessFunctionId: fn.id, slug: spec.slug, pageId: made.pageId });
     } catch (err) {

@@ -368,6 +368,11 @@ export function createFakeHindsight(): FakeHindsight {
       bank.models.set(modelId, { id: modelId, name: input.name, sourceQuery: input.sourceQuery, tags: [...input.tags], content: null, lastRefreshedAt: null, maxTokens: input.maxTokens, trigger: { refreshAfterConsolidation: input.trigger.refreshAfterConsolidation }, history: [], refreshes: 0 });
       return { pageId, modelId };
     },
+    async findPage(bankId, { name, parentId }) {
+      const bank = existing("findPage", bankId);
+      const page = [...bank.pages.values()].find((p) => p.name === name && p.parentId === parentId);
+      return page ? { pageId: page.pageId, modelId: page.modelId } : null;
+    },
     async getPage(bankId, pageId) {
       const page = existingPage("getPage", bankId, pageId);
       return pageView(banks.get(bankId)!, page);

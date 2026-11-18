@@ -250,6 +250,8 @@ export interface HindsightBanks {
   ensureFolder(bankId: string, folder: { name: string; parentId: string | null }): Promise<string>;
   /** `POST /knowledge-base/pages`. Throws HindsightError with status 409 for a name already used in the folder. */
   createPage(bankId: string, input: PageInput): Promise<{ pageId: string; modelId: string }>;
+  /** The page with this name in the folder `parentId` (null: the top of the tree), read from the tree. Null when none. */
+  findPage(bankId: string, page: { name: string; parentId: string | null }): Promise<{ pageId: string; modelId: string } | null>;
   /** Throws HindsightError with status 404 for an unknown page. */
   getPage(bankId: string, pageId: string): Promise<KnowledgePage>;
   /** `PATCH /knowledge-base/nodes/{pageId}` with only the fields given. Throws HindsightError with status 404 for an unknown page. */
