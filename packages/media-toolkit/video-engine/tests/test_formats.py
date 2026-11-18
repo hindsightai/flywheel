@@ -148,21 +148,41 @@ if __name__ == '__main__':
 
 
 class EngineCheckoutTest(unittest.TestCase):
-    """A build from a copy of the engine outside git warns, and records why its commit is unknown."""
+    """A build from a copy of the engine inside a project folder warns; the shared engine does not."""
 
-    def test_a_checkout_does_not_warn(self) -> None:
-        here = subprocess.run([sys.executable, str(ENGINE / 'checkout.py'), '--warn'], capture_output=True, text=True)
-        if here.stderr:
-            self.skipTest('this folder is not a standalone checkout of media-network-tools (publish it as its own repo)')
-        self.assertEqual(here.stderr, '')
-
-    def test_a_copy_outside_git_warns(self) -> None:
+    def test_the_shared_engine_does_not_warn(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            copy = Path(tmp) / 've' / 'engine'
+            project = Path(tmp) / 'p'
+            project.mkdir()
+            here = subprocess.run([sys.executable, str(ENGINE / 'checkout.py'), '--warn', str(project)],
+                                  capture_output=True, text=True)
+        self.assertEqual((here.returncode, here.stderr), (0, ''))
+
+    def test_a_copy_inside_a_project_folder_warns(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / 'p'
+            copy = project / 'video-engine' / 'engine'
+            copy.mkdir(parents=True)
+            (project / 'script.py').write_text("NAME = 'p'\n")
+            (project / 'scenes.js').write_text('')
+            shutil.copy(ENGINE / 'checkout.py', copy / 'checkout.py')
+            env = {'PATH': '/usr/bin:/bin', 'GIT_CEILING_DIRECTORIES': tmp}
+            for args in (['--warn', str(project)], ['--warn']):
+                res = subprocess.run([sys.executable, str(copy / 'checkout.py'), *args], capture_output=True,
+                                     text=True, env=env)
+                self.assertEqual(res.returncode, 0)  # a warning, not a refusal
+                self.assertIn('WARNING: this engine is a copy inside a project folder', res.stderr)
+                self.assertIn('engine_commit: unknown (', res.stderr)
+                self.assertNotIn('media-network-tools', res.stderr)
+
+    def test_an_installed_copy_reads_its_commit_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = Path(tmp) / 'tools' / 'video-engine' / 'engine'
             copy.mkdir(parents=True)
             shutil.copy(ENGINE / 'checkout.py', copy / 'checkout.py')
-            res = subprocess.run([sys.executable, str(copy / 'checkout.py'), '--warn'], capture_output=True, text=True,
+            (Path(tmp) / 'tools' / 'COMMIT').write_text('1a2b3c4\n')
+            code = ('import sys; sys.path.insert(0, sys.argv[1]); import checkout; '
+                    'print(checkout.find().describe())')
+            res = subprocess.run([sys.executable, '-c', code, str(copy)], capture_output=True, text=True,
                                  env={'PATH': '/usr/bin:/bin', 'GIT_CEILING_DIRECTORIES': tmp})
-            self.assertEqual(res.returncode, 0)  # a warning, not a refusal
-            self.assertIn('WARNING: this engine is not a git checkout of media-network-tools', res.stderr)
-            self.assertIn('engine_commit: unknown (', res.stderr)
+            self.assertEqual(res.stdout.strip(), '1a2b3c4 (installed)', res.stderr)
