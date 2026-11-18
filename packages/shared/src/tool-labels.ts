@@ -49,6 +49,8 @@ const COMPANY: Record<string, string> = {
   change_goal: "Changed a goal, or asked to",
   decide_goal: "Ended a goal, or asked to",
   hold_plan: "Added no work for a goal now",
+  start_team_test: "Started a team test",
+  decide_team_test: "Decided a team test",
   schedule_work: "Put work on the schedule, or asked to",
   change_scheduled_work: "Moved or cancelled scheduled work, or asked to",
   suggest_connection: "Suggested a tool",

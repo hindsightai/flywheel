@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { Goal, GoalChange, GoalCreate, GoalDecide, GoalHoldPlan, GoalList, GoalSetResult, GoalStatus, HeldActResult, Hypothesis, HypothesisCreate, HypothesisDecide, HypothesisList, HypothesisStatus, NorthStar, NorthStarChange, NorthStarRead, NorthStarSet, ScheduleChange, ScheduleCreate, ScheduleResult } from "@hindsight-os/shared";
+import { Goal, GoalChange, GoalCreate, GoalDecide, GoalHoldPlan, GoalList, GoalSetResult, GoalStatus, HeldActResult, Hypothesis, HypothesisCreate, HypothesisDecide, HypothesisList, HypothesisStatus, NorthStar, NorthStarChange, NorthStarRead, NorthStarSet, ScheduleChange, ScheduleCreate, ScheduleResult, TeamTest, TeamTestCreate, TeamTestDecide } from "@hindsight-os/shared";
 import { requireAgentPrincipal, requireRun, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { GoalService } from "../services/goals";
@@ -7,6 +7,7 @@ import type { HeldActService } from "../services/held-acts";
 import type { HypothesisService } from "../services/hypotheses";
 import type { OutcomeLoop } from "../services/outcome-loop";
 import type { NorthStarService } from "../services/north-stars";
+import type { TeamTestService } from "../services/team-tests";
 import { CompanyScopedIdParam, IdParam } from "./params";
 import { errorResponse } from "./responses";
 
@@ -16,6 +17,7 @@ export interface OutcomeRouteDeps {
   goals: GoalService;
   heldActs: Pick<HeldActService, "changeNorthStar" | "decideHypothesis" | "setGoal" | "changeGoal" | "decideGoal" | "scheduleWork" | "changeScheduledWork">;
   outcomeLoop: Pick<OutcomeLoop, "holdPlan">;
+  teamTests: Pick<TeamTestService, "start" | "decide">;
   principal: PrincipalResolver;
 }
 
@@ -224,6 +226,36 @@ const r = {
       409: errorResponse("The task is not scheduled, or another ask changed the request at the same time"),
     },
   }),
+  startTeamTest: createRoute({
+    method: "post",
+    path: "/api/v1/agents/me/team-tests",
+    tags: ["Agent (plan)"],
+    summary: "start_team_test: an agent of the team starts a team test of a hypothesis of scope team. The server compares the period before the start day with the periods after it, and opens \"Decide the team test\" on the review day",
+    request: body(TeamTestCreate),
+    responses: {
+      201: json("The team test, with its periods, its switch days and its review day", TeamTest),
+      400: errorResponse("A hypothesis that is not an open hypothesis of scope team of the function, or a measure the function does not declare"),
+      401: errorResponse("No agent key"),
+      403: errorResponse("The function is not the work of the agent's team"),
+      404: errorResponse("Business function not found"),
+      409: errorResponse("The function runs maxTeamTests team tests already"),
+    },
+  }),
+  decideTeamTest: createRoute({
+    method: "post",
+    path: "/api/v1/agents/me/team-tests/{id}/decide",
+    tags: ["Agent (plan)"],
+    summary: "decide_team_test: an agent of the team decides a team test, kept or reverted, with the other causes it checked and the reason. The decision adds evidence to the hypothesis",
+    request: { params: IdParam, ...body(TeamTestDecide) },
+    responses: {
+      200: json("The decided team test", TeamTest),
+      400: errorResponse("No otherCausesChecked, no reason, or a decision that is not kept or reverted"),
+      401: errorResponse("No agent key"),
+      403: errorResponse("The test's function is not the work of the agent's team"),
+      404: errorResponse("Team test not found"),
+      409: errorResponse("The team test is decided already"),
+    },
+  }),
 };
 
 export function outcomeRoutes(deps: OutcomeRouteDeps) {
@@ -288,6 +320,14 @@ export function outcomeRoutes(deps: OutcomeRouteDeps) {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));
     const result = await deps.heldActs.changeScheduledWork({ companyId: p.companyId, agentId: p.agentId, runId: p.runId }, c.req.valid("param").id, c.req.valid("json"));
     return result.held ? c.json(result, 202) : c.json(result, 200);
+  });
+  app.openapi(r.startTeamTest, async (c) => {
+    const p = await requireAgentPrincipal(deps.principal, c);
+    return c.json(await deps.teamTests.start(p.companyId, p.agentId, c.req.valid("json")), 201);
+  });
+  app.openapi(r.decideTeamTest, async (c) => {
+    const p = await requireAgentPrincipal(deps.principal, c);
+    return c.json(await deps.teamTests.decide(p.companyId, p.agentId, c.req.valid("param").id, c.req.valid("json")), 200);
   });
   return app;
 }

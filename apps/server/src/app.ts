@@ -138,6 +138,7 @@ import { createWaitingService } from "./services/waiting";
 import { createSolutionService, type CatalogRoleSeam, type SolutionService } from "./services/solutions";
 import { createFactService } from "./services/facts";
 import { createExperimentService } from "./services/experiments";
+import { createTeamTestService } from "./services/team-tests";
 import { createProgressService } from "./services/progress";
 import { createKpiService } from "./services/kpis";
 import { createHireHolds, createRuleHoldService } from "./services/rule-holds";
@@ -673,6 +674,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const progress = createProgressService({ db: deps.db });
   /** Part F: the tests a team runs. The medians come from the progress service. */
   const experiments = createExperimentService({ db: deps.db, log: deps.log, progress, tasks, memory });
+  const teamTests = createTeamTestService({ db: deps.db, log: deps.log, tasks });
   /** Rules: one sentence from the person that every agent obeys. Picking a solution writes them. */
   /** The hold a rule puts on a deliverable task. A held act waits on an `approve` request that carries it. */
   const ruleHolds = createRuleHoldService({ db: deps.db, log: deps.log, requests: interactions, workProducts });
@@ -823,7 +825,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   runtime.attachSupervisor(supervisor);
   runtime.registerPhase("supervisor", { everyMs: 60_000, run: (now) => supervisor.sweep(now).then(() => undefined) });
   // Part F: a running test whose review day has come gets one task for the lead. Once an hour is enough for a day.
-  runtime.registerPhase("experiments", { everyMs: 3_600_000, run: (now) => experiments.openDueReviews(now).then(() => undefined) });
+  runtime.registerPhase("experiments", { everyMs: 3_600_000, run: (now) => experiments.openDueReviews(now).then(() => teamTests.openDueReviews(now)).then(() => undefined) });
   // PRD 4.6 and 5.3: the daily check of each function. Once an hour is enough. Each function claims its own day.
   runtime.registerPhase("outcome-daily", { everyMs: 3_600_000, run: (now) => outcomeLoop.daily(now).then(() => undefined) });
   // A rule with `publishAfterHours` sends out a deliverable nobody answered in time. Once a minute, with the other deadlines.
@@ -864,7 +866,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       await pluginsService.pruneLogs();
     },
   });
-  return { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, experiments, northStars, hypotheses: hypothesesService, goals: goalsService, schedule, outcomeLoop, facts, kpis, rules, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, pullRequests, heldActs, codeDelivery, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
+  return { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, experiments, teamTests, northStars, hypotheses: hypothesesService, goals: goalsService, schedule, outcomeLoop, facts, kpis, rules, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, pullRequests, heldActs, codeDelivery, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
@@ -890,7 +892,7 @@ function selfHostedBrowserHost(config: Config, log: Logger, dataDir: string): Lo
 }
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, waiting, teams, businessFunctions, functionRemoval, progress, experiments, northStars, hypotheses, goals, outcomeLoop, facts, memory, kpis, rules, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, trust, interactions, bus, organizationEvents, runs, costs, budgets, agents, agentApi, projects, tasks, workProducts, documents, environments, inbox, overview, activity, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, pullRequests, heldActs, codeDelivery, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime } = services;
+  const { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, waiting, teams, businessFunctions, functionRemoval, progress, experiments, teamTests, northStars, hypotheses, goals, outcomeLoop, facts, memory, kpis, rules, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, trust, interactions, bus, organizationEvents, runs, costs, budgets, agents, agentApi, projects, tasks, workProducts, documents, environments, inbox, overview, activity, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, pullRequests, heldActs, codeDelivery, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -960,7 +962,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", repositoryRoutes({ codeDelivery, currentActor }));
   app.route("/", learnedRoutes({ memory, principal }));
   app.route("/", experimentRoutes({ experiments, principal }));
-  app.route("/", outcomeRoutes({ northStars, hypotheses, goals, heldActs, outcomeLoop, principal }));
+  app.route("/", outcomeRoutes({ northStars, hypotheses, goals, heldActs, outcomeLoop, teamTests, principal }));
   app.route("/", kpiRoutes({ kpis, facts, currentActor, principal }));
   app.route("/", ruleRoutes({ rules, ruleHolds, principal }));
   app.route("/", solutionRoutes({ solutions, companies, currentActor }));

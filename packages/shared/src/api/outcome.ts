@@ -378,6 +378,12 @@ export const TEAM_TEST_STATUSES = ["running", "due", "decided"] as const;
 export const TeamTestStatus = z.enum(TEAM_TEST_STATUSES);
 export type TeamTestStatus = z.infer<typeof TeamTestStatus>;
 
+/** One period of a team test: its days, and whether the change is in place. */
+export const TeamTestPlannedPeriod = z
+  .object({ startOn: CalendarDate, endOn: CalendarDate, withChange: z.boolean() })
+  .meta({ id: "TeamTestPlannedPeriod" });
+export type TeamTestPlannedPeriod = z.infer<typeof TeamTestPlannedPeriod>;
+
 /** One period of a team test, with the median, the spread and the count of its settled readings. */
 export const TeamTestPeriod = z
   .object({
@@ -405,9 +411,17 @@ export const TeamTest = z
     reviewOn: CalendarDate,
     reviewTaskId: Id.nullable(),
     status: TeamTestStatus,
-    /** The periods. Null until the review day. */
+    /** The periods the server compares, from the start day, the period length and the settle time of the measure. */
+    periods: z.array(TeamTestPlannedPeriod),
+    /** The days the team makes or reverts the change. One day, or three with alternate periods. */
+    switchDays: z.array(CalendarDate),
+    /** The periods with their values. Null until the review day. */
     result: z.object({ periods: z.array(TeamTestPeriod) }).nullable(),
+    /** `kept` or `reverted`. Null until decided. */
     decision: z.string().nullable(),
+    reason: z.string().nullable(),
+    otherCausesChecked: z.string().nullable(),
+    decidedAt: z.iso.datetime().nullable(),
     createdAt: z.iso.datetime(),
   })
   .meta({ id: "TeamTest" });

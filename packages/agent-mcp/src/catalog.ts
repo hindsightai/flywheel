@@ -498,6 +498,28 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     sideEffect: "write",
     call: ({ goalId, ...body }, api) => api("POST", `/api/v1/agents/me/goals/${encodeURIComponent(goalId)}/hold-plan`, body),
   }),
+  // start_team_test: PRD 4.10. An agent of the team compares periods of one measure for a hypothesis of scope team.
+  define({
+    name: "start_team_test",
+    title: "Start a team test",
+    description:
+      "Start a team test of an open hypothesis of scope team: a change to the work of the whole team that no single piece of work can test. Any agent of the function's team may do this. Give the hypothesisId, the measureKey, the change in one sentence, startOn as the first day of the change, and periodDays as the length of each period. Set alternate to true to make the change, revert it, and make it again. The answer gives the periods, the switchDays on which you make or revert the change, and the review day. The server compares the period before startOn with the periods after it. On the review day it opens \"Decide the team test\". A function runs at most the team tests its settings allow.",
+    input: { businessFunctionId: Id, hypothesisId: Id, measureKey: z.string().min(1).max(64), change: z.string().min(1).max(1000), startOn: Day, periodDays: z.number().int().min(1).max(3650), alternate: z.boolean().optional() },
+    claims: [],
+    sideEffect: "write",
+    call: (body, api) => api("POST", "/api/v1/agents/me/team-tests", body),
+  }),
+  // decide_team_test: PRD 4.10. An agent of the team decides a team test, with the other causes it checked.
+  define({
+    name: "decide_team_test",
+    title: "Decide a team test",
+    description:
+      "Decide a team test: kept or reverted. Any agent of the function's team may do this. A comparison of periods cannot rule out other causes, such as a season or an outside event. Give otherCausesChecked: the other causes you looked for in the same days, and what you found. Give the reason in one sentence with the numbers of the periods. The decision adds evidence to the hypothesis. Decide the hypothesis itself with decide_hypothesis.",
+    input: { teamTestId: Id, decision: z.enum(["kept", "reverted"]), otherCausesChecked: z.string().min(1).max(2000), reason: z.string().min(1).max(1000) },
+    claims: [],
+    sideEffect: "write",
+    call: ({ teamTestId, ...body }, api) => api("POST", `/api/v1/agents/me/team-tests/${encodeURIComponent(teamTestId)}/decide`, body),
+  }),
   // schedule_work: an agent of the team puts dated work on the schedule. The rules decide whether a person approves first.
   define({
     name: "schedule_work",

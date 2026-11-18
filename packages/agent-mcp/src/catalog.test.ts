@@ -55,6 +55,8 @@ describe("tool catalog", () => {
       "change_goal",
       "decide_goal",
       "hold_plan",
+      "start_team_test",
+      "decide_team_test",
       "schedule_work",
       "change_scheduled_work",
       "suggest_connection",
@@ -341,6 +343,28 @@ describe("tool catalog", () => {
     await hold.call({ goalId: "g1", reason: "Two results come in first." }, api, env);
     expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/goals/g1/hold-plan", body: { reason: "Two results come in first." } }]);
     expect(z.object(hold.input).safeParse({ goalId: "g1", reason: "" }).success).toBe(false);
+  });
+
+  it("start_team_test and decide_team_test reach the agent routes, take any agent of the team, and decide needs otherCausesChecked (PRD 4.10)", async () => {
+    const [start, decide] = [CATALOG.find((t) => t.name === "start_team_test")!, CATALOG.find((t) => t.name === "decide_team_test")!];
+    const calls: Array<{ method: string; path: string; body?: unknown }> = [];
+    const api = (async (method: string, path: string, body?: unknown) => {
+      calls.push({ method, path, body });
+      return {};
+    }) as Parameters<typeof start.call>[1];
+    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof start.call>[2];
+    for (const tool of [start, decide]) {
+      expect(tool.sideEffect).toBe("write");
+      expect(tool.description).not.toContain("Only the team lead");
+      expect(describeToolCall(tool.name).known).toBe(true);
+    }
+    await start.call({ businessFunctionId: "f1", hypothesisId: "h1", measureKey: "views", change: "Shorter titles.", startOn: "2026-12-01", periodDays: 14 }, api, env);
+    await decide.call({ teamTestId: "t9", decision: "kept", otherCausesChecked: "No holiday in either period.", reason: "Views rose." }, api, env);
+    expect(calls).toEqual([
+      { method: "POST", path: "/api/v1/agents/me/team-tests", body: { businessFunctionId: "f1", hypothesisId: "h1", measureKey: "views", change: "Shorter titles.", startOn: "2026-12-01", periodDays: 14 } },
+      { method: "POST", path: "/api/v1/agents/me/team-tests/t9/decide", body: { decision: "kept", otherCausesChecked: "No holiday in either period.", reason: "Views rose." } },
+    ]);
+    expect(z.object(decide.input).safeParse({ teamTestId: "t9", decision: "kept", reason: "Views rose." }).success).toBe(false);
   });
 
   it("schedule_work and change_scheduled_work reach the agent routes, take any agent of the team, and say the rules decide", async () => {

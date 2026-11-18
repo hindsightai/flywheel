@@ -2748,6 +2748,14 @@
         "done": "{agent} added no work for a goal now, and gave the reason",
         "tried": "{agent} tried to add no work for a goal"
       },
+      "startTeamTest": {
+        "done": "{agent} started a team test",
+        "tried": "{agent} tried to start a team test"
+      },
+      "decideTeamTest": {
+        "done": "{agent} decided a team test, and named the other causes it checked",
+        "tried": "{agent} tried to decide a team test"
+      },
       "scheduleWork": {
         "done": "{agent} put work on the schedule, or asked you to approve it",
         "tried": "{agent} tried to put work on the schedule"

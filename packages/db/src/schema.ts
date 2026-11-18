@@ -5126,6 +5126,11 @@ export const teamTests = hos.table(
     /** The median, the spread and the count of each period. Null until the review day. */
     result: jsonb("result").$type<Record<string, unknown>>(),
     decision: text("decision"),
+    /** PRD 4.10: the other causes the team checked, such as a season or an outside event. Null until decided. */
+    otherCausesChecked: text("other_causes_checked"),
+    /** The reason of the decision, with the numbers. Null until decided. */
+    reason: text("reason"),
+    decidedAt: tz("decided_at"),
     createdAt: createdAt(),
   },
   (t) => [index("team_tests_function_idx").on(t.businessFunctionId), index("team_tests_review_idx").on(t.status, t.reviewOn)],
