@@ -18,7 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 # These test renders are a second or two each, so on a runner they run at once instead of queueing for a cpu-heavy slot
 # (HeavySlotTest below checks the queueing itself).
 os.environ.setdefault('RENDER_IN_HEAVY', '1')
-HAS_BROWSER = bool(shutil.which('node')) and bool(shutil.which('ffmpeg')) and (ROOT / 'node_modules' / 'playwright').exists()
+# Playwright in the engine's node_modules or on NODE_PATH (the media install), with its Chromium.
+HAS_BROWSER = (bool(shutil.which('node')) and bool(shutil.which('ffmpeg'))
+               and subprocess.run(['node', '-e', "require.resolve('playwright')"], cwd=ROOT,
+                                  capture_output=True).returncode == 0)
 
 
 def render_second(project: Path, start: int, *flags: str) -> bytes:
@@ -89,6 +92,8 @@ class DeadBrowserTest(unittest.TestCase):
 
 
 @unittest.skipUnless(HAS_BROWSER, 'needs node, playwright and ffmpeg')
+@unittest.skipUnless(sys.platform == 'linux', "the 400 MB limit is for Linux: macOS ps counts more of node's memory "
+                                             '(the unchanged engine measured 429 MB here)')
 class ChunkMemoryTest(unittest.TestCase):
     """A chunk's node process does not keep the frames it has captured: each 9:16 PNG is about 4 MB, so a leak shows
     as memory that grows with the frame count (it reached 2.8 GB at 600 frames and killed whole Shorts)."""

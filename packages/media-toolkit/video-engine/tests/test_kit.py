@@ -15,7 +15,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PROBES = Path(__file__).resolve().parent / 'probes'
-HAS_BROWSER = bool(shutil.which('node')) and (ROOT / 'node_modules' / 'playwright').exists()
+# Playwright in the engine's node_modules or on NODE_PATH (the media install), with its Chromium.
+HAS_BROWSER = (bool(shutil.which('node'))
+               and subprocess.run(['node', '-e', "require.resolve('playwright')"], cwd=ROOT,
+                                  capture_output=True).returncode == 0)
 
 
 class ProbeShapeError(Exception):

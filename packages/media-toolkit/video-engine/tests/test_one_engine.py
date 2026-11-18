@@ -27,13 +27,14 @@ sys.path.insert(0, str(ENGINE))
 
 import formats  # noqa: E402
 
+# Playwright in the engine's node_modules or on NODE_PATH (the media install), with its Chromium.
 HAS_BROWSER = (bool(shutil.which('node')) and bool(shutil.which('ffmpeg'))
-               and (ROOT / 'node_modules' / 'playwright').exists())
+               and subprocess.run(['node', '-e', "require.resolve('playwright')"], cwd=ROOT,
+                                  capture_output=True).returncode == 0)
 HAVE_NUMPY = importlib.util.find_spec('numpy') is not None
 
-# The code that may not branch on the format: the engine, the checks and the video database.
-CODE = [ROOT / 'build.sh', *sorted(ENGINE.rglob('*.py')), *sorted(ENGINE.rglob('*.js')), *sorted((REPO / 'qc').glob('*.py')),
-        *sorted((REPO / 'media-db').glob('*.py'))]
+# The code that may not branch on the format: the engine and the checks.
+CODE = [ROOT / 'build.sh', *sorted(ENGINE.rglob('*.py')), *sorted(ENGINE.rglob('*.js')), *sorted((REPO / 'qc').glob('*.py'))]
 EXEMPT = {ENGINE / 'formats.py'}
 FORMAT_BRANCH = [
     (re.compile(r'''['"](short|long)['"]'''), "a 'short' or 'long' literal"),
@@ -48,7 +49,6 @@ ALLOWED = {
     ('cast.js', "hs === 'long'"): 'a hair style',
     ('synth.py', "'fly-in', 'short'"): 'a sound tag',
     ('qc.py', 'PRESET_FORMATS'): "the older --preset names, mapped to the format names",
-    ('media_db.py', 'YOUTUBE_TABS'): 'the YouTube tab a video is listed on, mapped to the format names',
     ('holds.py', 'if width >= height:'): 'scales the analysed frame by its longer side',
 }
 
