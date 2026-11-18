@@ -1,5 +1,5 @@
 import catalogue from "@hindsight-os/shared/connectors/catalogue.json" with { type: "json" };
-import { and, eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import { aggregatorAccounts, browserIdentities, connectorAppSnapshots, toolApplications, toolConnections, type Executor } from "@hindsight-os/db";
 import { connectorIdentity, findKind, type ConnectAggregator, type ConnectorDefinition, type ConnectWay, type KindTools, type ToolWays } from "@hindsight-os/shared";
 import { NotFoundError } from "../errors";
@@ -38,7 +38,12 @@ async function heldBy(db: Executor, companyId: string): Promise<Held> {
       .innerJoin(toolConnections, eq(toolConnections.id, connectorAppSnapshots.connectionId))
       .innerJoin(toolApplications, eq(toolApplications.id, toolConnections.applicationId))
       .where(and(eq(connectorAppSnapshots.companyId, companyId), eq(connectorAppSnapshots.status, "connected"))),
-    db.select({ origins: browserIdentities.origins, connectionId: browserIdentities.connectionId }).from(browserIdentities).where(eq(browserIdentities.companyId, companyId)),
+    // A saved login connects only once it holds a session. The sign-in makes the row first, empty, and a check marks
+    // a lapsed one `needs_sign_in`. Neither signs the team in.
+    db
+      .select({ origins: browserIdentities.origins, connectionId: browserIdentities.connectionId })
+      .from(browserIdentities)
+      .where(and(eq(browserIdentities.companyId, companyId), eq(browserIdentities.hasState, true), ne(browserIdentities.status, "needs_sign_in"))),
     db.select({ provider: aggregatorAccounts.provider }).from(aggregatorAccounts).where(and(eq(aggregatorAccounts.companyId, companyId), eq(aggregatorAccounts.status, "connected"))),
   ]);
   return {

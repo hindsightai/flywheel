@@ -70,6 +70,16 @@ function RequestRow({ companyId, slug, request }: { companyId: string; slug: str
             {t("yes")}
           </Button>
         </div>
+      ) : ways === null && request.origins.length > 0 ? (
+        // The ask names its sign-in page. The person signs in there, in the organization's browser.
+        <Button
+          size="sm"
+          className="self-start"
+          disabled={busy || signIn.isPending}
+          onClick={() => signIn.mutate({ id: request.id }, { onSuccess: (where) => router.push(`/c/${slug}/tasks/${where.taskIdentifier}?tab=browser&browser=${where.browserId}`) })}
+        >
+          {t("signIn", { site: hostOf(request.origins[0]!) })}
+        </Button>
       ) : ways === null ? (
         <Link href={`/c/${slug}/connectors?section=browse&q=${encodeURIComponent(request.account)}`} className="self-start text-[13px] font-medium text-primary hover:underline">
           {t("connect", { account: request.account })}
@@ -97,6 +107,15 @@ function RequestRow({ companyId, slug, request }: { companyId: string; slug: str
       )}
     </li>
   );
+}
+
+/** The host of a sign-in page, as a person reads it: "accounts.google.com". */
+function hostOf(origin: string): string {
+  try {
+    return new URL(origin).host;
+  } catch {
+    return origin;
+  }
 }
 
 function ToolName({ tool }: { tool: ToolWays }) {

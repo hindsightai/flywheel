@@ -64,12 +64,20 @@ describe("AccessRequestsList", () => {
     await waitFor(() => expect(calls.find((call) => call.url.endsWith("/decide"))?.body).toEqual({ status: "declined" }));
   });
 
-  it("draws a request with no tool and no kind as today: the account and the purpose", async () => {
-    renderList([request({ account: "YouTube Studio", ways: null, sameLogin: null })]);
+  it("draws a request with no tool, no kind and no sign-in page as a link to the catalogue", async () => {
+    renderList([request({ account: "YouTube Studio", ways: null, sameLogin: null, origins: [] })]);
     const row = await screen.findByTestId(`access-request-${ids.accessRequest}`);
     expect(within(row).getByText("YouTube Studio")).toBeInTheDocument();
     expect(within(row).getByText(/The analyst reads watch hours/)).toBeInTheDocument();
     expect(within(row).getByRole("link", { name: "Connect YouTube Studio" })).toHaveAttribute("href", "/c/acme/connectors?section=browse&q=YouTube%20Studio");
+  });
+
+  /** 2026-11-18: "Connect Google" led to the catalogue, and the person found no way to open a browser and sign in. */
+  it("opens the organization's browser at the sign-in page an ask names, when no tool answers it", async () => {
+    const { calls } = renderList([request({ account: "Google", ways: null, sameLogin: null, origins: ["https://accounts.google.com"] })]);
+    await userEvent.click(await screen.findByRole("button", { name: "Sign in at accounts.google.com" }));
+    await waitFor(() => expect(calls.find((call) => call.url.endsWith("/sign-in"))?.body).toEqual({}));
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith(`/c/acme/tasks/ACME-9?tab=browser&browser=${ids.connection}`));
   });
 
   it("opens the organization's browser on the sign-in page for the browser way", async () => {

@@ -9,6 +9,7 @@ import { isLiveBrowser, useBrowserControl, useBrowserNavigate, useBrowserPage, u
 import { ErrorState } from "@/components/error-state";
 import { LocalBrowserView } from "@/components/tasks/local-browser-view";
 import { SaveLoginDialog } from "@/components/tasks/save-login-dialog";
+import { useBrowserIdentities } from "@/lib/api/browser-identities";
 
 const PRESENCE_MS = 60_000;
 const STATUS_TONE = { starting: "neutral", running: "success", idle: "warning", stopping: "neutral", closed: "neutral", failed: "destructive" } as const;
@@ -111,6 +112,10 @@ export function TaskBrowserPanel({ companyId, taskId, browserId }: { companyId: 
           </Select>
         ) : null}
       </div>
+      {/* A person's sign-in browser says, in one line, whether the sign-in is done. */}
+      {current.agentId === null && current.identityId ? (
+        <SignInStatus companyId={companyId} connectionId={current.connectionId} identityId={current.identityId} name={null} live={isLiveBrowser(current)} onClose={() => control.mutate({ browserId: current.id, action: "end" })} closing={control.isPending} />
+      ) : null}
       {watchable ? <AddressBar companyId={companyId} taskId={taskId} browserId={watchable.id} /> : null}
       {current.progress ? <p className="text-[13px] leading-[19px]" data-testid="browser-progress">{current.progress}</p> : null}
       {current.error ? <p className="text-[13px] text-danger-text">{current.error}</p> : null}
@@ -178,6 +183,37 @@ export function TaskBrowserPanel({ companyId, taskId, browserId }: { companyId: 
         </div>
       ) : null}
     </section>
+  );
+}
+
+/**
+ * Whether the person is done signing in.
+ *
+ * On 2026-11-18 a person signed in to Google and the browser said nothing. They could not tell whether they were
+ * done, and the Save button sat among four others. The server now saves the login as the person works and checks
+ * it when the page looks signed in. This line reads the saved login every few seconds and says when it holds.
+ */
+function SignInStatus({ companyId, connectionId, identityId, name, live, onClose, closing }: { companyId: string; connectionId: string; identityId: string; name: string | null; live: boolean; onClose: () => void; closing: boolean }) {
+  const t = useTranslations("browsers.signInStatus");
+  const identities = useBrowserIdentities(companyId, connectionId, true, 5000);
+  const login = identities.data?.items.find((row) => row.id === identityId) ?? null;
+  const account = name ?? login?.name ?? t("theAccount");
+  if (login?.status === "signed_in") {
+    return (
+      <div data-testid="sign-in-status" data-done="true" className="flex flex-wrap items-center gap-3 rounded-[10px] border border-success/40 bg-success/10 px-3 py-2">
+        <p className="min-w-0 flex-1 text-[13px] font-medium text-foreground">{t("done", { account })}</p>
+        {live ? (
+          <Button size="sm" disabled={closing} onClick={onClose}>
+            {t("close")}
+          </Button>
+        ) : null}
+      </div>
+    );
+  }
+  return (
+    <div data-testid="sign-in-status" data-done="false" className="rounded-[10px] border border-border/60 bg-muted/30 px-3 py-2">
+      <p className="text-[13px] text-foreground">{live ? t("waiting", { account }) : t("closedNotDone", { account })}</p>
+    </div>
   );
 }
 

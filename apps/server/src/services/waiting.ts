@@ -102,7 +102,7 @@ export function createWaitingService(deps: WaitingServiceDeps) {
    *
    * An ask on a task reads under the task's function. An agent's ask has no task, so it reads under the first
    * function of the agent's team. A task whose own request still waits shows that request, and the ask is part of
-   * it. An optional task owes nothing, so its ask is not here either.
+   * it. A person's own ask on a done connect task is not here: the tool is connected already.
    */
   async function signIns(companyId: string, functions: Array<{ id: string; teamId: string | null }>): Promise<Map<string | null, WaitingSignIn[]>> {
     const byFunction = new Map<string | null, WaitingSignIn[]>();
@@ -111,14 +111,17 @@ export function createWaitingService(deps: WaitingServiceDeps) {
     const pending = await listPendingInteractions(db, companyId);
     const covered = new Set(pending.map((row) => row.taskId));
     const taskIds = [...new Set(asks.flatMap((ask) => (ask.taskId ? [ask.taskId] : [])))];
-    const taskRows = taskIds.length === 0 ? [] : await db.select({ id: tasks.id, businessFunctionId: tasks.businessFunctionId }).from(tasks).where(and(eq(tasks.companyId, companyId), inArray(tasks.id, taskIds)));
+    const taskRows = taskIds.length === 0 ? [] : await db.select({ id: tasks.id, businessFunctionId: tasks.businessFunctionId, status: tasks.status }).from(tasks).where(and(eq(tasks.companyId, companyId), inArray(tasks.id, taskIds)));
     const functionOfTask = new Map(taskRows.map((row) => [row.id, row.businessFunctionId]));
+    const doneTasks = new Set(taskRows.filter((row) => row.status === "done").map((row) => row.id));
     const agentRows = await listAgents(db, companyId);
     const agentOf = new Map(agentRows.map((agent) => [agent.id, agent]));
     const firstOfTeam = new Map<string, string>();
     for (const fn of functions) if (fn.teamId && !firstOfTeam.has(fn.teamId)) firstOfTeam.set(fn.teamId, fn.id);
     for (const ask of asks) {
       if (ask.taskId && covered.has(ask.taskId)) continue;
+      // A person who opened another way on a connect task that is done connected the tool already. The team waits on nothing.
+      if (ask.taskId && doneTasks.has(ask.taskId) && ask.requestedByKind === "user") continue;
       const agent = ask.requestedByKind === "agent" && ask.requestedById ? (agentOf.get(ask.requestedById) ?? null) : null;
       const key = ask.taskId ? (functionOfTask.get(ask.taskId) ?? null) : agent?.teamId ? (firstOfTeam.get(agent.teamId) ?? null) : null;
       const list = byFunction.get(key) ?? [];

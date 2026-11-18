@@ -218,6 +218,12 @@ describe("waiting on you", () => {
     const { groups } = await queue();
     expect(groups[0]?.signIns.map((s) => s.account)).toEqual(["Google two"]);
     expect(groups[0]?.signIns[0]?.agentId).toBeNull();
+
+    // The person opened another way on a task that is done: the tool is connected, and nothing waits.
+    const closed = await anAgentOnATask(fn.id, "Closed");
+    await ctx.request("PATCH", `${base()}/tasks/${closed.task.id}`, { status: "done" });
+    await sign(closed.task.id, "Google three");
+    expect((await queue()).groups[0]?.signIns.map((s) => s.account)).toEqual(["Google two"]);
   });
 
   it("is empty for a company that owes nobody anything, and not found for a company that does not exist", async () => {

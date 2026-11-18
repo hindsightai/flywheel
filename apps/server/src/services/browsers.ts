@@ -77,7 +77,18 @@ export interface BrowserServiceDeps {
    * server is served from the page's origin, and a path is enough.
    */
   publicUrl?: string | undefined;
+  /**
+   * A saved login a check found signed in answers the asks for its sites, as the person's Save does. The access
+   * requests are built after this service, so app.ts sets `note` once both exist.
+   */
+  signedIn?: { note?: (companyId: string, connectionId: string, origins: readonly string[]) => Promise<unknown> } | undefined;
 }
+
+/**
+ * How often a person's sign-in browser saves its login and looks for a finished sign-in. A restart kills the browser before a close can save it.
+ * On 2026-11-18 a person signed in to Google, the server updated, and the sign-in was lost.
+ */
+const SIGN_IN_SAVE_MS = 15_000;
 
 type SessionRow = typeof browserSessions.$inferSelect;
 type RunRow = typeof browserRuns.$inferSelect;
@@ -696,6 +707,8 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     await db.update(browserInstances).set({ status: "stopped" }).where(eq(browserInstances.sessionId, s.id));
     const [closedRow] = await db.update(browserSessions).set(touch({ status: "closed", idleDeadline: null, stopRequested: null })).where(eq(browserSessions.id, s.id)).returning();
     await note(s, "closed");
+    // A person who closes the sign-in browser is done. The login it just saved is checked, so the ask is answered.
+    recheckSignIn(s);
     return closedRow as SessionRow;
   }
   async function connectionRow(companyId: string, connectionId: string): Promise<ToolConnectionRow> {
@@ -805,6 +818,40 @@ export function createBrowserService(deps: BrowserServiceDeps) {
   // ---- reconciling with the provider ----
 
   /** Bring one session up to date: the run's status and events, its cost, the browsers it opened, and the idle clock. */
+  /**
+   * A person's sign-in browser: no agent drives it, and it holds a saved login. Its login is saved as the person
+   * works, so the person never has to press Save. When the open page looks signed in, a check with the saved login
+   * confirms it, and the check answers the asks that waited on the login.
+   */
+  async function keepSignIn(s: SessionRow, handle: LocalBrowserSession, now: Date): Promise<void> {
+    if (s.agentId || !s.identityId) return;
+    const [identity] = await db.select().from(browserIdentities).where(eq(browserIdentities.id, s.identityId)).limit(1);
+    if (!identity || (identity.lastSavedAt && now.getTime() - identity.lastSavedAt.getTime() < SIGN_IN_SAVE_MS)) return;
+    await writeBack(s, handle, identity);
+    if (identity.status === "signed_in") return;
+    try {
+      const page = await handle.snapshot();
+      if (judge(page.url, page.tree).status === "signed_in") await service.checkIdentity(s.companyId, s.connectionId, identity.id);
+    } catch (err) {
+      // The check runs again on the next save. A sign-in the person finished is not lost meanwhile: its state is saved.
+      log.warn("a sign-in browser's login could not be checked; it is tried on the next save", { sessionId: s.id, message: messageOf(err) });
+    }
+  }
+
+  /**
+   * A person's sign-in browser that died before it was closed. The login it saved last is checked once, so a
+   * sign-in the person finished is not lost with the browser. The hourly check is the fallback.
+   */
+  function recheckSignIn(s: SessionRow): void {
+    if (s.agentId || !s.identityId) return;
+    const identityId = s.identityId;
+    void (async () => {
+      const [identity] = await db.select().from(browserIdentities).where(eq(browserIdentities.id, identityId)).limit(1);
+      if (!identity?.hasState || identity.status === "signed_in") return;
+      await service.checkIdentity(s.companyId, s.connectionId, identityId);
+    })().catch((err: unknown) => log.warn("a sign-in browser's saved login could not be checked after it closed", { sessionId: s.id, message: messageOf(err) }));
+  }
+
   async function reconcile(s: SessionRow, now: Date): Promise<void> {
     if (s.provider === "self_hosted") {
       /** The row is over: the instance stopped, the row closed with its reason, the lease and the endpoint gone. */
@@ -858,6 +905,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       if (!handle) {
         // The host already lost the process; what is left to end is the lease.
         await gone("The browser is no longer running", "gone");
+        recheckSignIn(s);
         return;
       }
       if (!s.keepOpen && s.idleDeadline && s.idleDeadline <= now) {
@@ -869,6 +917,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       // on its lease moves forward, so a browser somebody is still using is never cut at hour six and one whose
       // process died stops being renewed. Reached is also what starts the attach count over, for every replica.
       await bill(s, now);
+      await keepSignIn(s, handle, now);
       if (s.environmentLeaseId && (s.status === "running" || s.status === "idle")) await deps.environments.renewBrowserLease(s.environmentLeaseId, now);
       await db.update(browserSessions).set({ attachFailures: 0, nextPollAt: new Date(now.getTime() + POLL_MS) }).where(eq(browserSessions.id, s.id));
       return;
@@ -1544,6 +1593,8 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       });
       const now = new Date();
       const [updated] = await db.update(browserIdentities).set({ status: verdict.status, statusDetail: verdict.detail, lastCheckedAt: now, ...(verdict.status === "signed_in" ? { lastSavedAt: now } : {}), updatedAt: now }).where(eq(browserIdentities.id, id)).returning();
+      // A login that now holds answers the asks that waited on it, as the person's Save does.
+      if (verdict.status === "signed_in" && row.status !== "signed_in") await deps.signedIn?.note?.(companyId, connectionId, updated!.origins);
       return identityView(updated!);
     },
     /** A browser for a person to sign in with, on the company's sign-in task, already at the site. */

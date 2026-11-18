@@ -1719,7 +1719,8 @@
       "yes": "Yes",
       "no": "No",
       "decline": "Say no",
-      "connect": "Connect {account}"
+      "connect": "Connect {account}",
+      "signIn": "Sign in at {site}"
     }
   },
   "tools": {
@@ -3633,7 +3634,14 @@
     "address": "Address",
     "addressPlaceholder": "Type an address, such as youtube.com",
     "go": "Go",
-    "openWindow": "Open in a tab"
+    "openWindow": "Open in a tab",
+    "signInStatus": {
+      "waiting": "Sign in to {account} in the browser below. The team saves the login as you go. This line says when you are done.",
+      "done": "You are signed in to {account}. The team keeps this login. You are done.",
+      "close": "Close the browser",
+      "closedNotDone": "This browser closed before the sign-in to {account} was confirmed. Open the ask again to sign in.",
+      "theAccount": "the account"
+    }
   },
   "learnings": {
     "title": "Learnings",

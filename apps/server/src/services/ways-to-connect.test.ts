@@ -86,9 +86,8 @@ describe("waysToConnect", () => {
     expect(found.ways).toContainEqual({ kind: "aggregator", provider: "arcade", held: false });
   });
 
-  it("reads a saved login on the tool's sign-in page as connected through the browser", async () => {
-    const connectionId = await aConnection("browser-use", "Browser Use");
-    await ctx.db.insert(browserIdentities).values({
+  const aLogin = (connectionId: string, state: { hasState: boolean; status: "unknown" | "signed_in" | "needs_sign_in" }) =>
+    ctx.db.insert(browserIdentities).values({
       id: newId(),
       companyId,
       connectionId,
@@ -96,8 +95,25 @@ describe("waysToConnect", () => {
       origins: ["https://chatgpt.com"],
       checkUrl: "https://chatgpt.com",
       device: { userAgent: "test", width: 1280, height: 800, timezone: "UTC", locale: "en-US" },
+      ...state,
     });
+
+  it("reads a saved login on the tool's sign-in page as connected through the browser", async () => {
+    const connectionId = await aConnection("browser-use", "Browser Use");
+    await aLogin(connectionId, { hasState: true, status: "signed_in" });
     expect((await ways("chatgpt")).ways[0]).toEqual({ kind: "connected", through: "browser", connectionId });
+  });
+
+  /**
+   * 2026-11-18: a person opened the browser to sign in to Google and never saved the login. The sign-in made the
+   * saved login first, with nothing in it. The tool read "Connected through the browser", and the ask still waited.
+   */
+  it("reads a saved login with nothing saved in it, or one that needs a new sign-in, as not connected", async () => {
+    const connectionId = await aConnection("browser-use", "Browser Use");
+    await aLogin(connectionId, { hasState: false, status: "unknown" });
+    expect((await ways("chatgpt")).connected).toBe(false);
+    await ctx.db.update(browserIdentities).set({ hasState: true, status: "needs_sign_in" });
+    expect((await ways("chatgpt")).connected).toBe(false);
   });
 
   it("orders the tools of a kind: connected, then the suggested one, then the rest by name", async () => {

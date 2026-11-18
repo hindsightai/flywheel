@@ -625,6 +625,32 @@ describe("the Boss signs in to an account the team asked for", () => {
     expect(await ctx.services.browsers.listIdentities(companyId, connection.id)).toHaveLength(1);
   });
 
+  /**
+   * 2026-11-18: a person signed in to Google in the browser and saw no clear Save. The server then restarted, the
+   * browser died, and the sign-in was lost. The ask waited on, and the team slept.
+   */
+  it("saves the login as the person works and answers the ask when the page is signed in, with no Save pressed", async () => {
+    const ask = await askFor(companyId, "Google", ["https://accounts.google.com"]);
+    const where = await (await signIn(companyId, ask.id)).json();
+    const statusOf = async () => (await (await ctx.request("GET", `/api/v1/companies/${companyId}/access-requests`)).json()).items.find((row: { id: string }) => row.id === ask.id).status;
+    const login = async () => (await ctx.services.browsers.listIdentities(companyId, connection.id)).find((row) => row.id === where.identityId)!;
+
+    // Still on the sign-in page: the login is saved, and nothing is answered.
+    chromium.state.url = "https://accounts.google.com/signin";
+    await ctx.services.browsers.sweep(new Date(Date.now() + 60_000));
+    expect(await statusOf()).toBe("pending");
+    expect(await login()).toMatchObject({ hasState: true, status: "needs_sign_in" });
+
+    // Signed in: the page moved on. The next sweep saves the session, a check confirms it, and the ask is answered.
+    chromium.state.cookies = [{ name: "SID", value: "google-secret", domain: ".google.com", path: "/" }];
+    chromium.state.url = "https://myaccount.google.com/";
+    await ctx.request("PATCH", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities/${where.identityId}`, { checkUrl: "https://myaccount.google.com/" });
+    await ctx.db.update(browserIdentities).set({ lastSavedAt: new Date(Date.now() - 60_000) }).where(eq(browserIdentities.id, where.identityId));
+    await ctx.services.browsers.sweep(new Date(Date.now() + 120_000));
+    expect(await login()).toMatchObject({ hasState: true, status: "signed_in" });
+    expect(await statusOf()).toBe("connected");
+  });
+
   /** A connect task asks for the suggested tool. The person picks another tool, and the web sends its sign-in page. */
   it("opens and saves the login on the picked tool's site only, when the ask names another tool's site", async () => {
     const ask = await askFor(companyId, "Slack", ["https://suggested.example"]);
