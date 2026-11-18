@@ -333,7 +333,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
   }
   const touch = (patch: Partial<typeof browserSessions.$inferInsert>) => ({ ...patch, updatedAt: new Date() });
   function requireLocal(): LocalBrowserHost {
-    if (!deps.local) throw new ConflictError("No Chromium was found on this machine. Install Google Chrome or Chromium, or set HOS_CHROMIUM_PATH, then check the connection again.");
+    if (!deps.local) throw new ConflictError("No Chromium was found on this machine. Run hindsight-os browser install, then restart Hindsight OS. You can also install Google Chrome or Chromium, or set HOS_CHROMIUM_PATH.");
     return deps.local;
   }
   /**

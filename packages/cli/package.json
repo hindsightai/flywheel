@@ -30,6 +30,7 @@
     "@hindsight-os/hindsight-client": "workspace:*",
     "@hindsight-os/server": "workspace:*",
     "@hindsight-os/shared": "workspace:*",
+    "@puppeteer/browsers": "3.2.6",
     "@types/node": "^24.10.0",
     "commander": "15.0.0",
     "drizzle-orm": "^0.45.4",
@@ -38,6 +39,7 @@
     "postgres": "^3.4.9",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
+    "yauzl": "3.4.0",
     "zod": "^4.6.7"
   }
 }

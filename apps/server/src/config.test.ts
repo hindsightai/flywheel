@@ -64,6 +64,13 @@ describe("loadConfig", () => {
     expect(c.serverPort).toBe(4800);
   });
 
+  it("starts the local Chromium without its sandbox only when HOS_CHROMIUM_NO_SANDBOX is 1", () => {
+    expect(loadConfig(valid).chromiumNoSandbox).toBe(false);
+    expect(loadConfig({ ...valid, HOS_CHROMIUM_NO_SANDBOX: "0" }).chromiumNoSandbox).toBe(false);
+    expect(loadConfig({ ...valid, HOS_CHROMIUM_NO_SANDBOX: "1" }).chromiumNoSandbox).toBe(true);
+    expect(() => loadConfig({ ...valid, HOS_CHROMIUM_NO_SANDBOX: "yes" })).toThrow(/HOS_CHROMIUM_NO_SANDBOX/);
+  });
+
   it("carries the instance directory and the secrets key the CLI's supervisor passes in", () => {
     expect(loadConfig(valid).instanceDir).toBeUndefined();
     expect(loadConfig(valid).secretsKeyFile).toBeUndefined();

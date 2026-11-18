@@ -25,6 +25,7 @@ function context(overrides: Partial<CheckContext> = {}): CheckContext {
     harnesses: async () => ({ items: [], recommended: null }),
     serviceStatus: async () => null,
     pgReady: async () => false,
+    findChromium: () => null,
     ...overrides,
   };
 }
@@ -191,4 +192,27 @@ test("doctor exits non-zero when a check failed, so a script can gate on it", as
   assert.equal(broken.status, 1, broken.stdout + broken.stderr);
   assert.match(broken.stdout, /No configuration for instance default/);
   assert.match(broken.stdout, /Run `hindsight-os onboard`/);
+});
+
+test("the browser check passes on the browser the server finds, and names browser install when there is none", async () => {
+  writeConfig(paths, defaultConfig("default"));
+  const none = await runChecks(context({ findChromium: () => null }), { only: ["browser"] });
+  const missing = none.find((r) => r.name === "Browser")!;
+  assert.equal(missing.status, "warn");
+  assert.match(missing.fix!, /hindsight-os browser install/);
+
+  const found = await runChecks(context({ findChromium: () => "/usr/bin/chromium" }), { only: ["browser"] });
+  assert.deepEqual(found.find((r) => r.name === "Browser"), { name: "Browser", status: "pass", message: "/usr/bin/chromium, with Chrome's sandbox" });
+  const bare = await runChecks(context({ findChromium: () => "/usr/bin/chromium", env: { HOS_CHROMIUM_NO_SANDBOX: "1" } }), { only: ["browser"] });
+  assert.equal(bare.find((r) => r.name === "Browser")?.message, "/usr/bin/chromium, without Chrome's sandbox (HOS_CHROMIUM_NO_SANDBOX=1)");
+
+  const relay = await runChecks(context({ env: { HOS_BROWSER_RELAY_URL: "http://127.0.0.1:9222" } }), { only: ["browser"] });
+  assert.equal(relay.find((r) => r.name === "Browser")?.status, "pass");
+
+  const exec = fakeExec({ "ldd /usr/bin/chromium": { stdout: "\tlibnss3.so => not found\n" } });
+  const libs = await runChecks(context({ findChromium: () => "/usr/bin/chromium", platform: "linux", exec }), { only: ["browser"] });
+  const broken = libs.find((r) => r.name === "Browser")!;
+  assert.equal(broken.status, "warn");
+  assert.match(broken.message, /cannot load libnss3\.so/);
+  assert.match(broken.fix!, /hindsight-os browser install/);
 });

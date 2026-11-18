@@ -2,6 +2,7 @@ import type { Command } from "commander";
 import pc from "picocolors";
 import postgres from "postgres";
 import { createAdapterRegistry } from "../../../../apps/server/src/adapters/registry";
+import { findChromium } from "../../../../apps/server/src/services/chromium";
 import { createHarnessService, realHarnessProbeDeps } from "../../../../apps/server/src/services/harnesses";
 import { printBanner } from "../banner";
 import { CHECK_IDS, runChecks, type CheckContext, type CheckResult } from "../checks";
@@ -44,6 +45,7 @@ export function realCheckContext(paths: InstancePaths, env: NodeJS.ProcessEnv = 
       return manager ? await manager.status() : null;
     },
     pgReady,
+    findChromium,
   };
 }
 

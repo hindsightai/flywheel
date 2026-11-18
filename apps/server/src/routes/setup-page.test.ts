@@ -22,6 +22,7 @@ const config: Config = {
   runtimeTickMs: 30_000,
   fakeAdapter: false,
   stubMcp: false,
+  chromiumNoSandbox: false,
   publicUrl: "http://api.test:4800",
   agentApiUrl: "http://api.test:4800",
   webUrl: "http://web.test:3200",

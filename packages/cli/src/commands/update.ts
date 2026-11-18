@@ -5,6 +5,7 @@ import * as p from "@clack/prompts";
 import { InvalidArgumentError, Option, type Command } from "commander";
 import pc from "picocolors";
 import { browserImage, pullBrowserImage, relayToken, runBrowserContainer, seccompProfile } from "../browser-container";
+import { ensureBrowser } from "../browser-install";
 import { readConfig, writeConfig, type InstanceConfig } from "../config";
 import { realExec, type Exec } from "../exec";
 import { currentPaths, type InstancePaths } from "../home";
@@ -45,6 +46,8 @@ export interface UpdateDeps {
   exit?: ((code: number) => void) | undefined;
   /** Finds the browser's seccomp profile. `dir` names the `dist` of the version to prefer. */
   seccompProfile?: ((dir?: string) => string) | undefined;
+  /** The browser step. It finds a browser, or downloads Chrome for Testing. It never throws. */
+  ensureBrowser?: ((paths: InstancePaths, o: { exec: Exec; say: (line: string) => void; interactive: boolean; env: NodeJS.ProcessEnv }) => Promise<unknown>) | undefined;
 }
 
 /** npm found no package. Most often `~/.npmrc` has no line that sends the scope to GitHub Packages. */
@@ -310,6 +313,8 @@ export async function runUpdate(options: UpdateOptions, given: UpdateDeps = {}):
     say(`Downloading ${nextBrowser}`);
     await pullBrowserImage(exec, nextBrowser);
   }
+  // Before the restart, so the new server finds the browser when it starts. A browser that fails stops nothing.
+  await (deps.ensureBrowser ?? ensureBrowser)(paths, { exec, say, interactive: !options.yes && Boolean(process.stdin.isTTY && process.stdout.isTTY), env: process.env });
   // The new value goes into config.json with the shim swap. The backup is taken before it, so a restore brings the
   // old value back.
   const memory = moveMemoryService(config, MEMORY, nextMemory);

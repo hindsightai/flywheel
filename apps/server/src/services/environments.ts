@@ -499,7 +499,7 @@ export function createEnvironmentService(deps: EnvironmentServiceDeps) {
    */
   async function browserLauncherFor(environment: repo.EnvironmentRow): Promise<BrowserLauncher> {
     if (environment.driver === "local") {
-      if (deps.localBrowserLauncher === null) throw new ConflictError("No Chromium was found on this machine. Install Google Chrome or Chromium, or set HOS_CHROMIUM_PATH, then check the connection again.");
+      if (deps.localBrowserLauncher === null) throw new ConflictError("No Chromium was found on this machine. Run hindsight-os browser install, then restart Hindsight OS. You can also install Google Chrome or Chromium, or set HOS_CHROMIUM_PATH.");
       return deps.localBrowserLauncher;
     }
     const credentials = await resolveCredentials(environment.companyId, environment.name, environment.config);

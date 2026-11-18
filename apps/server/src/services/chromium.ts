@@ -7,10 +7,11 @@ import { join } from "node:path";
  * Where a Chromium is, and how one is started for a browser session.
  *
  * Found in this order: `HOS_CHROMIUM_PATH`; the browsers this instance downloaded into its own data dir
- * (`hindsight browser install`, which uses Chrome for Testing); a Chrome for Testing in the user's puppeteer
- * cache; the system's Chrome or Chromium; a name on PATH. Each session is its own process with its own
- * user-data-dir, headless, with remote debugging on an ephemeral loopback port that nothing but this server
- * reaches. The install stays one command: a machine with Chrome has a browser already.
+ * (`hindsight-os browser install`, which `onboard` and `update` also run, downloads Chrome for Testing there);
+ * a Chrome for Testing in the user's puppeteer cache; the system's Chrome or Chromium; a name on PATH. The
+ * server looks once, when it starts. The CLI calls `findChromium` too, so it finds what the server finds. Each
+ * session is its own process with its own user-data-dir, headless, with remote debugging on an ephemeral
+ * loopback port that nothing but this server reaches.
  */
 export interface ChromiumLaunch {
   wsUrl: string;
@@ -71,9 +72,14 @@ export function findChromium(env: NodeJS.ProcessEnv = process.env, dataDir?: str
  * `environments/ssh-browser.ts`. One list, so a flag added for a reason reaches both. `userDataDir` is given
  * verbatim: a remote script passes a shell variable here and quotes the rest itself.
  */
-export function chromiumArgs(options: { userDataDir: string; width: number; height: number; proxyServer?: string | undefined; remoteDebuggingPort: number }): string[] {
+export function chromiumArgs(options: { userDataDir: string; width: number; height: number; proxyServer?: string | undefined; remoteDebuggingPort: number; noSandbox?: boolean | undefined }): string[] {
   return [
     "--headless=new",
+    /*
+     * Only where Chrome cannot use its sandbox: the server runs as root, or the kernel refuses the user namespace.
+     * `hindsight-os browser install` finds that and sets HOS_CHROMIUM_NO_SANDBOX. Only the local launcher passes it.
+     */
+    ...(options.noSandbox ? ["--no-sandbox"] : []),
     /*
      * One device pixel per page pixel.
      *
@@ -114,11 +120,11 @@ export function chromiumArgs(options: { userDataDir: string; width: number; heig
 /** What Chromium prints on stderr once its socket is open; the id after `/devtools/browser/` is the session's. */
 export const DEVTOOLS_LISTENING = /DevTools listening on (ws:\/\/\S+)/;
 
-export function createChromiumLauncher(binary: string): ChromiumLauncher {
+export function createChromiumLauncher(binary: string, options: { noSandbox?: boolean | undefined } = {}): ChromiumLauncher {
   return ({ userDataDir, width, height, proxyServer }) =>
     new Promise<ChromiumLaunch>((resolve, reject) => {
       // Port 0: an ephemeral loopback port, read back from the line below, that nothing but this server reaches.
-      const child = spawn(binary, chromiumArgs({ userDataDir, width, height, proxyServer, remoteDebuggingPort: 0 }), { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, HOME: process.env.HOME ?? "/" } });
+      const child = spawn(binary, chromiumArgs({ userDataDir, width, height, proxyServer, remoteDebuggingPort: 0, noSandbox: options.noSandbox }), { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, HOME: process.env.HOME ?? "/" } });
       let stderr = "";
       let settled = false;
       const timer = setTimeout(() => {

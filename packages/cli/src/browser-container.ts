@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import type { Command } from "commander";
 import pc from "picocolors";
 import { readConfig, readEnvFile, writeConfig, type InstanceConfig } from "./config";
+import { registerBrowserInstallCommand } from "./browser-install";
 import { realExec, type Exec } from "./exec";
 import { writeEnvValue } from "./harness-setup";
 import { currentPaths, type InstancePaths } from "./home";
@@ -126,10 +127,11 @@ export async function startBrowser(paths: InstancePaths, deps: { exec?: Exec | u
 }
 
 export function registerBrowserCommand(program: Command): void {
-  const browser = program.command("browser").description("The browser that agents use, in a container from the release image");
+  const browser = program.command("browser").description("The browser that agents use: Chrome on this machine, or the relay in a container");
+  registerBrowserInstallCommand(browser, program);
   browser
     .command("start")
-    .description("Download this release's browser image and start it on 127.0.0.1:9222")
+    .description("Download this release's browser image and start it in Docker on 127.0.0.1:9222")
     .action(async () => {
       await startBrowser(currentPaths(program.opts<{ instance?: string }>().instance));
     });

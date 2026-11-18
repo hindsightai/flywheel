@@ -223,6 +223,7 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     fakeAdapter: true,
     // The in-process stub connector belongs to the Playwright flow; a server test hands in its own `deps.mcp`.
     stubMcp: false,
+    chromiumNoSandbox: false,
     publicUrl: "http://hos.test",
     webUrl: "http://web.hos.test",
     agentMcpBin: undefined,

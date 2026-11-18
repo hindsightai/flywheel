@@ -51,6 +51,12 @@ const EnvSchema = z.object({
   /** The relay's bearer token. Never logged. */
   HOS_BROWSER_RELAY_TOKEN: z.string().min(1).optional(),
   /**
+   * `1`: the local Chromium starts with `--no-sandbox`. `hindsight-os browser install` sets it when Chrome cannot use
+   * its sandbox on this machine: the server runs as root, or the kernel refuses the sandbox. Relay and ssh browsers
+   * never read it.
+   */
+  HOS_CHROMIUM_NO_SANDBOX: z.enum(["0", "1"]).default("0"),
+  /**
    * The version of the package that runs. The CLI sets it when it runs the built package. A server that runs from the
    * workspace gets none, and an empty value counts as none. Both report `development`.
    */
@@ -89,6 +95,8 @@ export interface Config {
   secretsKey: string | undefined;
   browserRelayUrl: string | undefined;
   browserRelayToken: string | undefined;
+  /** The local Chromium starts with `--no-sandbox`. See HOS_CHROMIUM_NO_SANDBOX. */
+  chromiumNoSandbox: boolean;
   /** The version of the package that runs, or `development`. */
   version: string;
   /** What the CLI's daily check found, or undefined when no CLI runs this server. */
@@ -137,6 +145,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     secretsKey: e.HOS_SECRETS_KEY,
     browserRelayUrl: e.HOS_BROWSER_RELAY_URL?.replace(/\/+$/, ""),
     browserRelayToken: e.HOS_BROWSER_RELAY_TOKEN,
+    chromiumNoSandbox: e.HOS_CHROMIUM_NO_SANDBOX === "1",
     version: e.HOS_VERSION,
     releaseFile: e.HOS_RELEASE_FILE,
     releaseNotesFile: e.HOS_RELEASE_NOTES_FILE,

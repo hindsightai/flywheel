@@ -80,7 +80,7 @@ describe("the browser launcher an environment answers with", () => {
     // The harness builds its context with no browser host, which is the machine with no Chromium and no relay.
     const failure = await ctx.services.environments.browserLauncherFor(await rowOf(company.id, local.id)).then(() => null, (err: Error & { status?: number }) => err);
     expect(failure).toMatchObject({ status: 409 });
-    expect(failure?.message).toBe("No Chromium was found on this machine. Install Google Chrome or Chromium, or set HOS_CHROMIUM_PATH, then check the connection again.");
+    expect(failure?.message).toBe("No Chromium was found on this machine. Run hindsight-os browser install, then restart Hindsight OS. You can also install Google Chrome or Chromium, or set HOS_CHROMIUM_PATH.");
   });
 
   it("an ssh row answers the tunnelling launcher over the resolved credentials", async () => {

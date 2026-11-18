@@ -896,8 +896,8 @@ function selfHostedBrowserHost(config: Config, log: Logger, dataDir: string): Lo
     log.info("no Chromium found; the self-hosted browser connection will say so for the Local environment");
     return createLocalBrowserHost({ log, connect: connectCdp });
   }
-  log.info("self-hosted browser available", { chromium });
-  return createLocalBrowserHost({ log, launcher: createLocalChromiumLauncher({ chromium: createChromiumLauncher(chromium), dataDir }), connect: connectCdp });
+  log.info("self-hosted browser available", { chromium, sandbox: !config.chromiumNoSandbox });
+  return createLocalBrowserHost({ log, launcher: createLocalChromiumLauncher({ chromium: createChromiumLauncher(chromium, { noSandbox: config.chromiumNoSandbox }), dataDir }), connect: connectCdp });
 }
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {

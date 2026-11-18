@@ -4,6 +4,7 @@ import pc from "picocolors";
 import { printBanner } from "../banner";
 import { accessLink, generateAccessToken, readAccessToken, writeAccessToken } from "./access-token";
 import { openUrl } from "../browser";
+import { ensureBrowser } from "../browser-install";
 import { defaultConfig, HINDSIGHT_CLOUD_URL, normalizePublicUrl, readConfig, shownUrl, writeConfig, type HindsightLlmProvider, type InstanceConfig, type ManagedHindsight } from "../config";
 import { realExec, type Exec } from "../exec";
 import { claudeSignedIn, codexSignedIn, setUpHarnesses, terminalHarnessDeps, writeEnvValue } from "../harness-setup";
@@ -53,6 +54,8 @@ export interface OnboardDeps {
   confirmAccessToken?: ((suggested: boolean) => Promise<boolean>) | undefined;
   /** Where memory is kept. Asked of a person at the terminal on a first onboard. */
   chooseMemory?: ((healthy: (url: string) => Promise<boolean>) => Promise<MemoryChoice | null>) | undefined;
+  /** The browser step. It finds a browser, or downloads Chrome for Testing. It never throws. */
+  ensureBrowser?: ((paths: InstancePaths, o: { exec: Exec; say: (line: string) => void; interactive: boolean; env: NodeJS.ProcessEnv }) => Promise<unknown>) | undefined;
 }
 
 /** Where memory is kept. Embedded Hindsight runs on this computer. The other two are a Hindsight that runs somewhere else. */
@@ -303,6 +306,8 @@ export async function runOnboard(options: OnboardOptions, deps: OnboardDeps = {}
   if (interactive) config = (await harnessStep(config)).config;
   else if (!(await (deps.harnessLogin ?? detectHarnessLogin)(exec))) say(`No harness is signed in, so agents cannot run yet. Run ${pc.cyan("hindsight-os onboard")} in a terminal, or sign in from the web app.`);
   if (config.hindsight.mode === "managed") say(pc.dim("The memory service downloads several GB on its first start; later starts take seconds."));
+  // Agents need a browser, and the server looks for one when it starts. A developer stack uses the developer's own.
+  if (!options.dev) await (deps.ensureBrowser ?? ensureBrowser)(paths, { exec, say, interactive, env: options.env });
 
   // The service runs a managed copy, never an npx cache path.
   let manager: ServiceManager | null = null;

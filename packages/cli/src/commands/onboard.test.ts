@@ -4,12 +4,16 @@ import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { tempHome } from "../../test/helpers";
 import { defaultConfig, HINDSIGHT_CLOUD_URL, isManaged, readConfig, readEnvFile, writeConfig, type InstanceConfig, type ManagedHindsight } from "../config";
 import { instancePaths } from "../home";
+import { ensureBrowser } from "../browser-install";
 import { readAccessToken } from "./access-token";
 import { planOnboard, runOnboard, type MemoryChoice } from "./onboard";
 import { WEB_HOSTNAME } from "./start";
 
 const { home, cleanup } = tempHome();
 after(cleanup);
+
+/** No test downloads a browser. The browser step has its own tests in browser-install.test.ts. */
+const skipBrowser = async () => {};
 
 /** The memory service block of a config whose memory service runs on this computer. */
 function managedMemory(config: InstanceConfig | null | undefined): ManagedHindsight {
@@ -106,6 +110,7 @@ test("runOnboard --yes writes config and the secrets key, keeps an existing conf
       started.push("service");
     },
     openBrowser: async () => true,
+    ensureBrowser: skipBrowser,
     say: () => {},
   };
   await runOnboard({ instanceId: "default", yes: true, service: false, browser: false, start: false, env: {} }, { ...deps, paths });
@@ -139,6 +144,7 @@ test("runOnboard --yes starts the instance and opens the app when it is allowed 
         opened.push(url);
         return true;
       },
+      ensureBrowser: skipBrowser,
       say: () => {},
     },
   );
@@ -170,6 +176,7 @@ test("runOnboard says where a running instance already is, starts nothing, and s
     start: async (o: { instance: string; dev: boolean }) => void started.push(o.instance),
     waitForUrl: async () => true,
     openBrowser: async () => true,
+    ensureBrowser: skipBrowser,
     say: (line: string) => void lines.push(line),
   };
   // One real onboarding first, so there is a configuration to read the port out of.
@@ -196,7 +203,7 @@ test("runOnboard --no-start still configures while an instance runs, because it 
   writeFileSync(paths.pidFile, `${process.pid}\n`);
   await runOnboard(
     { instanceId: "configure-only", yes: true, service: false, browser: false, start: false, env: {} },
-    { paths, isPortFree: async () => true, healthy: async () => false, harnessLogin: async () => null, start: async () => {}, waitForUrl: async () => true, openBrowser: async () => true, say: () => {} },
+    { paths, isPortFree: async () => true, healthy: async () => false, harnessLogin: async () => null, start: async () => {}, waitForUrl: async () => true, openBrowser: async () => true, ensureBrowser: skipBrowser, say: () => {} },
   );
   assert.ok(existsSync(paths.config), "the configuration is written");
 });
@@ -220,6 +227,7 @@ test("a sign-in made during onboard reaches the memory service", async () => {
           signedIn = true;
           return true;
         },
+        ensureBrowser: skipBrowser,
         say: () => {},
       },
     );
@@ -245,6 +253,7 @@ test("--yes skips the harness step", async () => {
           asked = true;
           return false;
         },
+        ensureBrowser: skipBrowser,
         say: () => {},
       },
     );
@@ -266,7 +275,7 @@ test("onboard on a running instance still offers the harness step, and restarts 
     let restarted = 0;
     await runOnboard(
       { instanceId: "default", yes: false, service: true, browser: false, start: true, env: {} },
-      { paths, interactive: true, harnessLogin: async () => "claude-code", setUpHarnesses: async () => true, restartService: async () => void (restarted += 1), say: (l) => said.push(l) },
+      { paths, interactive: true, harnessLogin: async () => "claude-code", setUpHarnesses: async () => true, restartService: async () => void (restarted += 1), ensureBrowser: skipBrowser, say: (l) => said.push(l) },
     );
     assert.equal(restarted, 1);
     assert.equal(managedMemory(readConfig(paths)).llmProvider, "claude-code");
@@ -282,7 +291,7 @@ test("with no terminal and no sign-in, onboard says agents cannot run yet", asyn
     const said: string[] = [];
     await runOnboard(
       { instanceId: "default", yes: true, service: false, browser: false, start: false, env: {} },
-      { paths: instancePaths(own, "default"), isPortFree: async () => true, healthy: async () => false, harnessLogin: async () => null, say: (l) => said.push(l) },
+      { paths: instancePaths(own, "default"), isPortFree: async () => true, healthy: async () => false, harnessLogin: async () => null, ensureBrowser: skipBrowser, say: (l) => said.push(l) },
     );
     assert.ok(said.some((l) => l.includes("agents cannot run yet")));
   } finally {
@@ -310,6 +319,7 @@ async function onboardWith(choice: MemoryChoice, env: NodeJS.ProcessEnv = {}) {
       },
       confirmAccessToken: async () => false,
       setUpHarnesses: async () => false,
+      ensureBrowser: skipBrowser,
       say: (l) => said.push(l),
     },
   );
@@ -372,7 +382,7 @@ test("onboard with a public address makes an access token, and the link it print
     const said: string[] = [];
     await runOnboard(
       { instanceId: "default", yes: true, service: false, browser: false, start: true, publicUrl: "https://hos.example.com", env: {} },
-      { paths, isPortFree: async () => true, healthy: async () => false, harnessLogin: async () => null, start: async () => {}, waitForUrl: async () => true, say: (l) => said.push(l) },
+      { paths, isPortFree: async () => true, healthy: async () => false, harnessLogin: async () => null, start: async () => {}, waitForUrl: async () => true, ensureBrowser: skipBrowser, say: (l) => said.push(l) },
     );
     const token = readAccessToken(paths)!;
     assert.equal(token.length, 43);
@@ -387,7 +397,7 @@ test("onboard on this computer alone makes no access token unless a person asks 
   const { home: own, cleanup: done } = tempHome();
   const { home: asked, cleanup: doneAsked } = tempHome();
   try {
-    const plain = { isPortFree: async () => true, healthy: async () => false, harnessLogin: async () => null, start: async () => {}, waitForUrl: async () => true, say: () => {} };
+    const plain = { isPortFree: async () => true, healthy: async () => false, harnessLogin: async () => null, start: async () => {}, waitForUrl: async () => true, ensureBrowser: skipBrowser, say: () => {} };
     await runOnboard({ instanceId: "default", yes: true, service: false, browser: false, start: false, env: {} }, { ...plain, paths: instancePaths(own, "default") });
     assert.equal(readAccessToken(instancePaths(own, "default")), null);
     let suggested: boolean | undefined;
@@ -410,5 +420,49 @@ test("onboard on this computer alone makes no access token unless a person asks 
   } finally {
     done();
     doneAsked();
+  }
+});
+
+test("onboard sets up the browser after the config exists and before it starts, and a failed download stops nothing", async () => {
+  const { home: own, cleanup: done } = tempHome();
+  try {
+    const paths = instancePaths(own, "default");
+    const events: string[] = [];
+    const said: string[] = [];
+    await runOnboard(
+      { instanceId: "default", yes: true, service: false, browser: false, start: true, env: {} },
+      {
+        paths,
+        isPortFree: async () => true,
+        healthy: async () => false,
+        harnessLogin: async () => null,
+        start: async () => void events.push("start"),
+        waitForUrl: async () => true,
+        ensureBrowser: (p, o) => {
+          events.push(existsSync(p.config) ? "browser, with a config" : "browser, with no config");
+          return ensureBrowser(p, { ...o, find: () => null, download: async () => Promise.reject(new Error("socket hang up")) });
+        },
+        say: (l) => said.push(l),
+      },
+    );
+    assert.deepEqual(events, ["browser, with a config", "start"]);
+    assert.match(said.join("\n"), /Could not download Chrome for Testing: socket hang up\./);
+    assert.match(said.join("\n"), /hindsight-os browser install/);
+  } finally {
+    done();
+  }
+});
+
+test("onboard --dev does not set up a browser", async () => {
+  const { home: own, cleanup: done } = tempHome();
+  try {
+    let asked = false;
+    await runOnboard(
+      { instanceId: "dev", yes: true, service: false, browser: false, start: false, dev: true, env: {} },
+      { paths: instancePaths(own, "dev"), isPortFree: async () => true, healthy: async () => false, harnessLogin: async () => null, ensureBrowser: async () => void (asked = true), say: () => {} },
+    );
+    assert.equal(asked, false);
+  } finally {
+    done();
   }
 });

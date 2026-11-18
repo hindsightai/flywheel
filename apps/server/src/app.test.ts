@@ -25,6 +25,7 @@ const config: Config = {
   runtimeTickMs: 30_000,
   fakeAdapter: false,
   stubMcp: false,
+  chromiumNoSandbox: false,
   publicUrl: "http://localhost:0",
   agentApiUrl: "http://localhost:0",
   webUrl: "http://localhost:0",

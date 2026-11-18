@@ -1,5 +1,6 @@
 import { readPid } from "../pid";
 import { accessCheck } from "./access";
+import { browserCheck } from "./browser";
 import { configCheck } from "./config";
 import { harnessesCheck } from "./harnesses";
 import { hindsightCheck } from "./hindsight";
@@ -21,6 +22,7 @@ export const CHECKS: readonly { id: string; run: Check }[] = [
   { id: "postgres", run: postgresCheck },
   { id: "hindsight", run: hindsightCheck },
   { id: "harnesses", run: harnessesCheck },
+  { id: "browser", run: browserCheck },
   { id: "service", run: serviceCheck },
   { id: "ports", run: portsCheck },
 ];
