@@ -112,6 +112,22 @@ const GoalAsked = z.object({
 });
 
 /**
+ * One item of planned work that an agent asks to put on the schedule. The rules of each field are those of
+ * `ScheduleItem` in `outcome.ts`, which imports this file through `tasks.ts`, so the rules stay here.
+ */
+const ScheduleItemAsked = z.object({
+  title: z.string().trim().min(1).max(200),
+  description: z.string().max(50000),
+  assignee: Actor,
+  deliverableType: Slug.nullable(),
+  startsAt: z.iso.datetime(),
+  goalId: Id.nullable(),
+});
+
+/** One ask of `schedule_work`: items to put on the schedule, or one scheduled task to move. A null `startsAt` cancels the task. */
+const ScheduleAsked = z.union([z.object({ agentId: Id, items: z.array(ScheduleItemAsked).min(1) }), z.object({ agentId: Id, taskId: Id, startsAt: z.iso.datetime().nullable() })]);
+
+/**
  * What a yes to an `approve` request does.
  *
  * `send_out` marks a deliverable task done, which sends it out. `complete_task` marks a task done after a review.
@@ -224,6 +240,11 @@ export const RequestEffect = z
       reason: z.string().min(1).max(2000),
     }),
     /** Part C5: a rule with the act `retire_agent` held this retirement. `agentId` is the lead that asked. The yes retires `retireAgentId`. */
+    /**
+     * A rule with the act `schedule_work` held these changes to the schedule. `asks` keeps each ask that waits, oldest
+     * first. The yes does each ask in order. `agentId` is of the last ask.
+     */
+    z.object({ kind: z.literal("schedule_work"), businessFunctionId: Id, agentId: Id, asks: z.array(ScheduleAsked).min(1) }),
     z.object({ kind: z.literal("retire_agent"), retireAgentId: Id, agentId: Id, reason: z.string().min(1).max(2000) }),
     /**
      * Part C5b: a rule with the act `create_function` held this creation. `agentId` is the agent that asked. `target`
@@ -266,6 +287,7 @@ export const TAKES_A_CHANGE: Readonly<Record<RequestEffect["kind"], boolean>> = 
   decide_hypothesis: false,
   set_goal: false,
   decide_goal: false,
+  schedule_work: false,
   choose_repository: false,
   retire_agent: false,
   create_function: false,

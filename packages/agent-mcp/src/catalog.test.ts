@@ -54,6 +54,8 @@ describe("tool catalog", () => {
       "set_goal",
       "change_goal",
       "decide_goal",
+      "schedule_work",
+      "change_scheduled_work",
       "suggest_connection",
       "open_pull_request",
       "get_pull_request",
@@ -321,6 +323,32 @@ describe("tool catalog", () => {
       { method: "POST", path: "/api/v1/agents/me/goals", body },
       { method: "PATCH", path: "/api/v1/agents/me/goals/g1", body: { target: 300, reason: "Why." } },
       { method: "POST", path: "/api/v1/agents/me/goals/g1/decide", body: { status: "missed", reason: "Why." } },
+    ]);
+  });
+
+  it("schedule_work and change_scheduled_work reach the agent routes, take any agent of the team, and say the rules decide", async () => {
+    const calls: Array<{ method: string; path: string; body?: unknown }> = [];
+    const tool = (name: string) => CATALOG.find((t) => t.name === name)!;
+    const [put, change] = [tool("schedule_work"), tool("change_scheduled_work")];
+    const api = (async (method: string, path: string, body?: unknown) => {
+      calls.push({ method, path, body });
+      return {};
+    }) as Parameters<typeof put.call>[1];
+    for (const write of [put, change]) {
+      expect(write.sideEffect).toBe("write");
+      expect(write.description).toContain("The rules decide whether a person approves first.");
+      expect(write.description).not.toContain("Only the team lead");
+      expect(describeToolCall(write.name).known).toBe(true);
+    }
+    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof put.call>[2];
+    const items = [{ title: "Piece one", assignee: { kind: "agent", id: "a2" }, startsAt: "2026-11-21T09:00:00Z", goalId: "g1" }];
+    await put.call({ businessFunctionId: "f1", items }, api, env);
+    await change.call({ taskId: "t2", startsAt: "2026-11-22T09:00:00Z" }, api, env);
+    await change.call({ taskId: "t3", cancel: true }, api, env);
+    expect(calls).toEqual([
+      { method: "POST", path: "/api/v1/agents/me/schedule", body: { businessFunctionId: "f1", items } },
+      { method: "PATCH", path: "/api/v1/agents/me/schedule/t2", body: { startsAt: "2026-11-22T09:00:00Z" } },
+      { method: "PATCH", path: "/api/v1/agents/me/schedule/t3", body: { cancel: true } },
     ]);
   });
 

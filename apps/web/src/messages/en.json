@@ -2743,6 +2743,14 @@
         "done": "{agent} ended a goal, or asked you to approve the end",
         "tried": "{agent} tried to end a goal"
       },
+      "scheduleWork": {
+        "done": "{agent} put work on the schedule, or asked you to approve it",
+        "tried": "{agent} tried to put work on the schedule"
+      },
+      "changeScheduledWork": {
+        "done": "{agent} moved or cancelled scheduled work, or asked you to approve it",
+        "tried": "{agent} tried to move or cancel scheduled work"
+      },
       "chooseRepository": {
         "done": "{agent} picked the repository, or asked you to approve the pick",
         "tried": "{agent} tried to pick the repository"

@@ -9,6 +9,7 @@ import { dayIn } from "./business-functions";
 import { addEvidenceWithin, dayOf, decideHypothesisWithin, findHypothesis, type HypothesisChange } from "./hypotheses";
 import { isSettled, measureValues, seriesOf, valueOn } from "./measure-value";
 import { paceOf } from "./pace";
+import { scheduleWarningsOf } from "./schedule";
 import { requireOnTeam } from "./team-lead";
 
 /**
@@ -103,11 +104,11 @@ export async function startValueOf(db: Executor, companyId: string, input: Pick<
 }
 
 /**
- * The warnings of a goal. The server warns and does not refuse (PRD 4.2). Task F1 adds the scheduled work of a goal
- * and the check of `ends-before-results` against it. Until then a goal has no scheduled work, so it has no warning.
+ * The warnings of a goal. The server warns and does not refuse (PRD 4.2). `ends-before-results` says the goal ends
+ * before the result of its last planned work can be read.
  */
-export async function goalWarningsOf(_db: Executor, _companyId: string, _goal: Pick<GoalRow, "id" | "endOn">): Promise<GoalWarning[]> {
-  return [];
+export async function goalWarningsOf(db: Executor, companyId: string, goal: Pick<GoalRow, "id" | "endOn">): Promise<GoalWarning[]> {
+  return scheduleWarningsOf(db, companyId, goal);
 }
 
 /** True when the fields write nothing new on the goal. */
@@ -231,7 +232,7 @@ export function createGoalService(deps: GoalServiceDeps) {
   const clock = deps.now ?? (() => new Date());
 
   return {
-    /** The goals of a function, the oldest first, each with its pace today. `status` keeps only that status. An agent of another team gets 403. */
+    /** The goals of a function, the oldest first, each with its pace today and its warnings. `status` keeps only that status. An agent of another team gets 403. */
     async listForAgent(companyId: string, agentId: string, businessFunctionId: string, status?: GoalStatus): Promise<GoalRead[]> {
       const fn = await findFunction(db, companyId, businessFunctionId);
       if (!fn) throw new NotFoundError("Business function not found", { companyId, businessFunctionId });
@@ -242,7 +243,8 @@ export function createGoalService(deps: GoalServiceDeps) {
         .where(and(eq(goals.companyId, companyId), eq(goals.businessFunctionId, fn.id), ...(status ? [eq(goals.status, status)] : [])))
         .orderBy(goals.createdAt, goals.id);
       const now = clock();
-      return Promise.all(rows.map(async (row) => ({ ...toGoal(row), pace: row.status === "active" ? await paceToday(db, companyId, fn, row, now) : null })));
+      const open = (row: GoalRow) => row.status === "active" || row.status === "proposed";
+      return Promise.all(rows.map(async (row) => ({ ...toGoal(row), pace: row.status === "active" ? await paceToday(db, companyId, fn, row, now) : null, warnings: open(row) ? await goalWarningsOf(db, companyId, row) : [] })));
     },
   };
 }

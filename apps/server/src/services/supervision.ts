@@ -54,6 +54,10 @@ export const WAKE_BOUND_MS = 3600_000;
 /** The roles the supervisor machinery pages. */
 export const SUPERVISING_ROLES = ["supervisor"] as const satisfies readonly AgentRole[];
 
+/**
+ * The work the supervisor watches. `scheduled` is open and not started (PRD 4.4): it waits for its time, so it is not
+ * stalled, and the supervisor leaves it out.
+ */
 const OPEN_STATUSES: TaskStatus[] = ["triage", "backlog", "todo", "in_progress", "in_review", "blocked"];
 const MAX_TASKS = 200;
 const THREAD_TAIL = 3;

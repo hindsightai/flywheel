@@ -24,6 +24,9 @@ import {
   type PacingChangeByAgent,
   type RepositoryChoose,
   type RequestEffect,
+  type ScheduleChange,
+  type ScheduleCreate,
+  type ScheduleResult,
   type SolutionInstallByAgent,
   type TaskCancelByAgent,
   type TaskInteraction,
@@ -39,7 +42,7 @@ import type { Logger } from "../log";
 import { functionOfAgent, functionOfTask, leadOfFunction } from "../repos/function-of-task";
 import { findInteraction, findOpenApproveForEffect, lockInteraction, personOwesOnTask, toTaskInteraction, type InteractionRow } from "../repos/interactions";
 import { listHoldingRules, NO_RULES, type RuleRow } from "../repos/rules";
-import { findTask, type TaskRow } from "../repos/tasks";
+import { findTask, lockTask, toTask, updateTask, type TaskRow } from "../repos/tasks";
 import type { AgentService } from "./agents";
 import type { BusinessFunctionService } from "./business-functions";
 import type { TeamService } from "./company-teams";
@@ -51,13 +54,14 @@ import type { InteractionService } from "./interactions";
 import { decideHypothesisWithin, dayOf, findHypothesis, requireDecisionFits, requireEvidenceRoom, sameDecision, type HypothesisChange } from "./hypotheses";
 import { applyGoalWithin, declineGoalWithin, endGoalWithin, findGoal, goalWarningsOf, mergeFields, requireActive, requireEndAfterStart, requireOpenHypothesis, requireRoomForGoal, sameFields, startValueOf, toGoal, type GoalEnd, type GoalFields, type GoalRow, type GoalWritten } from "./goals";
 import type { MemoryService } from "./memory";
+import { checkItems, goalScheduleInWords, requireFuture, requireScheduled, scheduleWithin, startWords } from "./schedule";
 import { activeNorthStarOf, requireDeclaredMeasure, sameNorthStar, setNorthStarWithin, type NorthStarFields } from "./north-stars";
 import { holdsHire, NEW_ACT, newActForEveryTry, placeOfRequest, RULE_SAYS, sampledHold, strictestOf, type SampledRule, type SamplePlace } from "./rule-holds";
 import type { TaskService } from "./tasks";
 import { requireLeadWhenAgent, requireOnTeam } from "./team-lead";
 
 /** Part C5: the acts this service holds. Each one is an effect of an `approve` request. */
-type HeldActEffect = Extract<RequestEffect, { kind: "cancel_task" | "change_testing" | "change_pacing" | "change_north_star" | "decide_hypothesis" | "set_goal" | "decide_goal" | "choose_repository" | "retire_agent" | "create_function" }>;
+type HeldActEffect = Extract<RequestEffect, { kind: "cancel_task" | "change_testing" | "change_pacing" | "change_north_star" | "decide_hypothesis" | "set_goal" | "decide_goal" | "schedule_work" | "choose_repository" | "retire_agent" | "create_function" }>;
 
 /** Part C5b: what a creation makes. It is the `create` field of a `create_function` effect. */
 type Creation = Extract<RequestEffect, { kind: "create_function" }>["create"];
@@ -240,14 +244,13 @@ const NOT_OPEN_GOAL = (status: string) => `The goal is ${status}. Only a propose
 export const ENDS_BEFORE_RESULTS = "This goal ends before the results of its work can be read.";
 
 /** A goal in words: the approach, the line from the start to the target, and the hypothesis it tests. */
-async function goalInWords(tx: Executor, companyId: string, goal: Pick<GoalRow, "measureKey" | "startValue" | "startOn" | "target" | "endOn" | "shape" | "approach" | "hypothesisId">): Promise<string> {
+async function goalInWords(tx: Executor, companyId: string, goal: Pick<GoalRow, "id" | "measureKey" | "startValue" | "startOn" | "target" | "endOn" | "shape" | "approach" | "hypothesisId">): Promise<string> {
   const hypothesis = await findHypothesis(tx, companyId, goal.hypothesisId);
   return [
     `The goal: ${goal.approach}`,
     `The measure ${goal.measureKey} goes from ${goal.startValue} on ${goal.startOn} to ${goal.target} on ${goal.endOn}, on a ${goal.shape} line.`,
     `It tests the hypothesis "${hypothesis?.title ?? "that no longer exists"}".`,
-    // Task F1 adds the scheduled work of a goal, and lists it here.
-    "No work is on the schedule for this goal yet.",
+    await goalScheduleInWords(tx, companyId, goal.id),
   ].join("\n\n");
 }
 
@@ -277,6 +280,38 @@ async function goalEndAsksInWords(tx: Executor, companyId: string, goal: GoalRow
   for (const id of new Set(asks.map((ask) => ask.agentId))) names.set(id, (await findAgent(tx, companyId, id))?.name ?? "An agent that left the team");
   const lines = asks.map((ask) => `- ${names.get(ask.agentId)} asks to mark the goal ${ask.status}. The reason: ${ask.reason}`);
   return ["Agents of the team ask to end a goal. A yes writes the last ask.", await goalInWords(tx, companyId, goal), lines.join("\n")].join("\n\n").slice(0, 18_000);
+}
+
+const SCHEDULED = (count: number) => `${count === 1 ? "The task is" : `The ${count} tasks are`} on the schedule. No rule holds the change. Each one starts at its time.`;
+const MOVED = "The task starts at its new time. No rule holds the change.";
+const CANCELLED_ON_SCHEDULE = "The task is cancelled. No rule holds the change.";
+
+/** One ask of `schedule_work`, as the effect keeps it. */
+type ScheduleAsk = Extract<RequestEffect, { kind: "schedule_work" }>["asks"][number];
+
+/** The detail of a held change of the schedule: each ask that waits, with the agent's name, each item with its start, and each move. */
+async function scheduleAsksInWords(tx: Executor, companyId: string, functionName: string, asks: readonly ScheduleAsk[]): Promise<string> {
+  const names = new Map<string, string>();
+  const nameOf = async (id: string) => {
+    if (!names.has(id)) names.set(id, (await findAgent(tx, companyId, id))?.name ?? "An agent that left the team");
+    return names.get(id)!;
+  };
+  const lines: string[] = [];
+  for (const ask of asks) {
+    const asker = await nameOf(ask.agentId);
+    if ("items" in ask) {
+      lines.push(`- ${asker} asks to put ${ask.items.length === 1 ? "this work" : `these ${ask.items.length} items`} on the schedule:`);
+      for (const item of ask.items) {
+        const who = item.assignee.kind === "agent" ? await nameOf(item.assignee.id) : "a person";
+        lines.push(`  - ${item.title}, for ${who}, starts ${startWords(new Date(item.startsAt))}`);
+      }
+    } else {
+      const task = await findTask(tx, companyId, ask.taskId);
+      const title = task?.title ?? "a task that no longer exists";
+      lines.push(ask.startsAt === null ? `- ${asker} asks to cancel "${title}".` : `- ${asker} asks to move "${title}" to start ${startWords(new Date(ask.startsAt))}.`);
+    }
+  }
+  return `Agents of the team ask to change the schedule of ${functionName}. A yes does each ask.\n\n${lines.join("\n")}`.slice(0, 18_000);
 }
 
 const ONLY_THE_LEAD_RETIRES = "Only the lead of the agent's function retires it. Ask the lead.";
@@ -390,7 +425,7 @@ function installTarget(solutionKey: string, team: SolutionInstantiate["team"]): 
 interface HeldActServiceDeps {
   db: Database;
   log: Logger;
-  tasks: Pick<TaskService, "patch" | "cancelWithin">;
+  tasks: Pick<TaskService, "patch" | "cancelWithin" | "createWithin">;
   requests: Pick<InteractionService, "requestOnNewTaskWithin" | "refreshApprovalWithin">;
   /** Part C5: the pick of a repository goes through the person's path. */
   codeDelivery: Pick<CodeDeliveryService, "reachForAgent" | "reachRepository" | "deliverWithin">;
@@ -432,6 +467,31 @@ export function createHeldActService(deps: HeldActServiceDeps) {
   function retainWritten(companyId: string, agentId: string, written: GoalWritten, reason: string): void {
     if (written.event) void deps.memory?.retainGoal({ companyId, agentId, goal: written.goal, event: written.event, reason });
     if (written.testing) void deps.memory?.retainHypothesis({ companyId, agentId, hypothesis: written.testing, reason });
+  }
+
+  /**
+   * The request of a proposed goal lists the goal's scheduled work (PRD 5.2). A change of the schedule writes the request
+   * of each goal it touched again, after its commit. Each write locks that request alone. A failure is logged and does
+   * not undo the change of the schedule.
+   */
+  async function refreshGoalCards(companyId: string, goalIds: Iterable<string>): Promise<void> {
+    for (const goalId of new Set(goalIds)) {
+      try {
+        await db.transaction(async (tx) => {
+          const open = await findOpenApproveForEffect(tx, companyId, "set_goal", "goalId", goalId);
+          const effect = waitingEffectOf(open, "set_goal");
+          const payload = open ? ApprovePayload.safeParse(open.payload).data : undefined;
+          const goal = await findGoal(tx, companyId, goalId);
+          if (!open || !effect || !payload || !goal) return;
+          const warnings = await goalWarningsOf(tx, companyId, { id: goal.id, endOn: effect.change?.endOn ?? goal.endOn });
+          const detail = await goalAsksInWords(tx, companyId, goal, effect.asks, warnings);
+          const at = payload.detail?.lastIndexOf(`\n\n${RULE_SAYS}`) ?? -1;
+          await deps.requests.refreshApprovalWithin(tx, companyId, open.id, { ...payload, detail: `${detail}${at >= 0 ? payload.detail!.slice(at) : ""}` });
+        });
+      } catch (err) {
+        log.warn("the request of a goal did not take its scheduled work", { companyId, goalId, reason: err instanceof Error ? err.message : String(err) });
+      }
+    }
   }
 
   /** The person's retire path, on the caller's transaction: the organization lock, then the retirement. */
@@ -896,6 +956,68 @@ export function createHeldActService(deps: HeldActServiceDeps) {
     },
 
     /**
+     * schedule_work. Any agent of the function's team puts dated work on the schedule (PRD 4.4). Each item becomes a
+     * task with status `scheduled`, and it wakes nobody until it starts. No standard guardrail holds it. A person's rule
+     * on `schedule_work` holds the whole list in one request. A second ask while one waits adds its items to it.
+     */
+    async scheduleWork(agent: ActingAgent, input: ScheduleCreate): Promise<ScheduleResult> {
+      const { companyId, agentId } = agent;
+      const found = await findFunction(db, companyId, input.businessFunctionId);
+      if (!found) throw new NotFoundError("Business function not found", { businessFunctionId: input.businessFunctionId });
+      await requireOnTeam(db, companyId, found.id, agentId, () => new ForbiddenError(NOT_YOUR_TEAM, { businessFunctionId: found.id, agentId }));
+      const items = await checkItems(db, companyId, found, input.items, new Date());
+      const outcome = await withOpenRequestAndFunction(db, companyId, found.id, "schedule_work", async (tx, fn, open) => {
+        const rule = await actHold(tx, companyId, fn.id, "schedule_work", placeOf(open));
+        if (!rule) return { kind: "done" as const, made: await scheduleWithin(tx, deps.tasks, companyId, fn, items, agentId, { kind: "agent", id: agentId }) };
+        const asks = [...(waitingEffectOf(open, "schedule_work")?.asks ?? []), { agentId, items }];
+        const made = await openWithin(tx, companyId, agentId, { title: `Change the schedule: ${fn.name}`, detail: await scheduleAsksInWords(tx, companyId, fn.name, asks), businessFunctionId: fn.id, effect: { kind: "schedule_work", businessFunctionId: fn.id, agentId, asks }, rule }, open);
+        return { kind: "held" as const, made, rule };
+      });
+      if (outcome.kind === "done") {
+        log.info("an agent put work on the schedule", { companyId, businessFunctionId: found.id, agentId, count: outcome.made.length });
+        await refreshGoalCards(companyId, items.flatMap((item) => (item.goalId ? [item.goalId] : [])));
+        return { held: false, request: null, message: SCHEDULED(outcome.made.length), items: outcome.made };
+      }
+      log.info("a rule held a change of the schedule", { companyId, businessFunctionId: found.id, agentId, ruleId: outcome.rule.id, requestId: outcome.made.id });
+      return { held: true, request: outcome.made, message: heldSentence("The change of the schedule", outcome.rule), items: [] };
+    },
+
+    /**
+     * schedule_work, for one scheduled task. Any agent of the function's team moves it to a new start time, or cancels
+     * it. The same rule holds it as a new item. A task that is not scheduled gets 409.
+     */
+    async changeScheduledWork(agent: ActingAgent, taskId: string, input: ScheduleChange): Promise<ScheduleResult> {
+      const { companyId, agentId } = agent;
+      const task = await findTask(db, companyId, taskId);
+      if (!task) throw new NotFoundError("Task not found", { taskId });
+      if (task.status !== "scheduled" || !task.businessFunctionId) throw new ConflictError(`The task is ${task.status}. Only a scheduled task moves on the schedule.`, { code: "conflict", taskId, status: task.status });
+      const functionId = task.businessFunctionId;
+      await requireOnTeam(db, companyId, functionId, agentId, () => new ForbiddenError(NOT_YOUR_TEAM, { businessFunctionId: functionId, agentId }));
+      if (input.startsAt !== undefined) requireFuture(input.startsAt, new Date(), "startsAt");
+      const startsAt = input.cancel ? null : input.startsAt!;
+      const outcome = await withOpenRequestAndFunction(db, companyId, functionId, "schedule_work", async (tx, fn, open) => {
+        // The lock order of a yes: the request, the function, then the task.
+        await requireScheduled(tx, companyId, taskId);
+        const rule = await actHold(tx, companyId, fn.id, "schedule_work", placeOf(open));
+        if (!rule) {
+          if (startsAt === null) await deps.tasks.cancelWithin(tx, companyId, taskId, { kind: "agent", id: agentId });
+          else await updateTask(tx, companyId, taskId, { startsAt: new Date(startsAt) });
+          return { kind: "done" as const, task: toTask((await findTask(tx, companyId, taskId))!) };
+        }
+        const asks = [...(waitingEffectOf(open, "schedule_work")?.asks ?? []), { agentId, taskId, startsAt }];
+        const made = await openWithin(tx, companyId, agentId, { title: `Change the schedule: ${fn.name}`, detail: await scheduleAsksInWords(tx, companyId, fn.name, asks), businessFunctionId: fn.id, effect: { kind: "schedule_work", businessFunctionId: fn.id, agentId, asks }, rule }, open);
+        return { kind: "held" as const, made, rule };
+      });
+      if (outcome.kind === "done") {
+        log.info("an agent changed scheduled work", { companyId, businessFunctionId: functionId, agentId, taskId, startsAt });
+        if (task.goalId) await refreshGoalCards(companyId, [task.goalId]);
+        return { held: false, request: null, message: startsAt === null ? CANCELLED_ON_SCHEDULE : MOVED, items: [outcome.task] };
+      }
+      log.info("a rule held a change of the schedule", { companyId, businessFunctionId: functionId, agentId, ruleId: outcome.rule.id, requestId: outcome.made.id });
+      return { held: true, request: outcome.made, message: heldSentence("The change of the schedule", outcome.rule), items: [] };
+    },
+
+    /**
      * The no to a held act that leaves a record behind. A no to a new goal declines it. A no to a change of an active
      * goal changes nothing. Null when nothing is left to do after the commit.
      */
@@ -1035,6 +1157,25 @@ export function createHeldActService(deps: HeldActServiceDeps) {
           const goal = await endGoalWithin(tx, companyId, effect.goalId, effect.status, effect.reason);
           const memory = deps.memory;
           return memory ? () => memory.retainGoal({ companyId, agentId: effect.agentId, goal, event: "status", reason: effect.reason }) : null;
+        }
+        case "schedule_work": {
+          const fn = await findFunctionForUpdate(tx, companyId, effect.businessFunctionId);
+          if (!fn) throw new Error("That business function no longer exists, so the schedule did not change.");
+          const touched: string[] = [];
+          for (const ask of effect.asks) {
+            if ("items" in ask) {
+              const made = await scheduleWithin(tx, deps.tasks, companyId, fn, ask.items, ask.agentId, by);
+              touched.push(...made.flatMap((task) => (task.goalId ? [task.goalId] : [])));
+              continue;
+            }
+            // A task that started or closed after the ask keeps its state. The yes does the other asks.
+            const task = await lockTask(tx, companyId, ask.taskId);
+            if (task?.status !== "scheduled") continue;
+            if (ask.startsAt === null) await deps.tasks.cancelWithin(tx, companyId, task.id, by);
+            else await updateTask(tx, companyId, task.id, { startsAt: new Date(ask.startsAt) });
+            if (task.goalId) touched.push(task.goalId);
+          }
+          return () => refreshGoalCards(companyId, touched);
         }
         case "retire_agent": {
           // The yes can come long after the ask, so the agent may lead something or hold work again.

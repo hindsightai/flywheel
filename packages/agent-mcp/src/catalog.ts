@@ -487,6 +487,43 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     sideEffect: "write",
     call: ({ goalId, ...body }, api) => api("POST", `/api/v1/agents/me/goals/${encodeURIComponent(goalId)}/decide`, body),
   }),
+  // schedule_work: an agent of the team puts dated work on the schedule. The rules decide whether a person approves first.
+  define({
+    name: "schedule_work",
+    title: "Put work on the schedule",
+    description:
+      "Put dated work on the schedule of your business function. Any agent of the function's team may do this. Give a list of items, at most 50. Each item has a title, a description, the assignee, the key of the deliverable type the work makes or null, startsAt as a time after now, and the goalId of the goal it serves or null. Each item becomes a task with status scheduled. Nobody is woken now. At startsAt the server moves the task to todo and wakes its assignee. Work for a proposed goal waits until the goal is active. The rules decide whether a person approves first. Then the answer says so, and you are woken when the person decides.",
+    input: {
+      businessFunctionId: Id,
+      items: z
+        .array(
+          z.object({
+            title: z.string().min(1).max(200),
+            description: z.string().max(50000).optional(),
+            assignee: z.object({ kind: z.enum(["agent", "user"]), id: Id }),
+            deliverableType: z.string().min(1).max(64).nullable().optional(),
+            startsAt: z.string().min(1),
+            goalId: Id.nullable().optional(),
+          }),
+        )
+        .min(1)
+        .max(50),
+    },
+    claims: [],
+    sideEffect: "write",
+    call: (a, api) => api("POST", "/api/v1/agents/me/schedule", a),
+  }),
+  // change_scheduled_work: an agent of the team moves or cancels one scheduled task. The act is schedule_work.
+  define({
+    name: "change_scheduled_work",
+    title: "Move or cancel scheduled work",
+    description:
+      "Move a scheduled task of your business function to a new start time, or cancel it. Any agent of the function's team may do this. Give the taskId, and startsAt as a time after now or cancel: true. Give one of the two. Only a task with status scheduled moves. The rules decide whether a person approves first. Then the answer says so, and you are woken when the person decides.",
+    input: { taskId: Id, startsAt: z.string().min(1).optional(), cancel: z.literal(true).optional() },
+    claims: [],
+    sideEffect: "write",
+    call: ({ taskId, ...body }, api) => api("PATCH", `/api/v1/agents/me/schedule/${encodeURIComponent(taskId)}`, body),
+  }),
   /*
    * Part 1, Task 6: a tool would make the work better. It becomes an optional connect task under "Ways to do
    * better". It holds nothing, so the agent goes on without it. Every role may say so.

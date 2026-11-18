@@ -167,6 +167,8 @@ export const TaskPatch = z
     waitingOn: WaitingOn.nullable().optional(),
     /** How the work finished, in one sentence. A deliverable held for a person keeps it until it goes out. */
     resolution: Resolution.nullable().optional(),
+    /** PRD 4.4: when a scheduled task starts. Only a scheduled task takes it, and the time must not have passed. */
+    startsAt: z.iso.datetime().optional(),
   })
   .strict()
   .refine((patch) => Object.keys(patch).length > 0, "Provide at least one field")

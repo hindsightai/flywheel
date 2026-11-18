@@ -72,6 +72,8 @@ export interface TaskChanges {
   waitingOn?: string | null;
   waitingSince?: Date | null;
   resolution?: string | null;
+  /** PRD 4.4: when a scheduled task starts. */
+  startsAt?: Date | null;
 }
 
 /**

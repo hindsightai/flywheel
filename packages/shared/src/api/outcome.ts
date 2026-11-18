@@ -4,7 +4,7 @@ import { Id, Slug } from "../domain/slug";
 import { Actor } from "./actors";
 import { HeldActResult } from "./held-acts";
 import { Days } from "./pacing";
-import { TaskDescription, TaskTitle } from "./tasks";
+import { Task, TaskDescription, TaskTitle } from "./tasks";
 
 /**
  * A team that owns an outcome: the north star, goals and their pace, the schedule, hypotheses, team tests and the
@@ -204,7 +204,7 @@ export const GoalSetResult = HeldActResult.extend({
 export type GoalSetResult = z.infer<typeof GoalSetResult>;
 
 /** A goal with its pace today. The pace is null for a goal that does not run: proposed, declined or ended. */
-export const GoalRead = Goal.extend({ pace: GoalPace.nullable() }).meta({ id: "GoalRead" });
+export const GoalRead = Goal.extend({ pace: GoalPace.nullable(), warnings: z.array(GoalWarning).default([]) }).meta({ id: "GoalRead" });
 export type GoalRead = z.infer<typeof GoalRead>;
 
 export const GoalList = z.object({ items: z.array(GoalRead) }).meta({ id: "GoalList" });
@@ -255,6 +255,13 @@ export const ScheduleChange = z
   })
   .meta({ id: "ScheduleChange" });
 export type ScheduleChange = z.infer<typeof ScheduleChange>;
+
+/**
+ * What `schedule_work` answers. `items` holds the scheduled tasks as they are now. While a rule holds the act, `items`
+ * is empty and the request waits for a person.
+ */
+export const ScheduleResult = HeldActResult.extend({ items: z.array(Task) }).meta({ id: "ScheduleResult" });
+export type ScheduleResult = z.infer<typeof ScheduleResult>;
 
 // ---- Hypotheses (PRD 4.9) ----
 

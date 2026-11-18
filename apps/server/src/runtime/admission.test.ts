@@ -66,6 +66,11 @@ describe("decideAdmission", () => {
     expect(decideAdmission({ ...base, wake: { reason: "commented", taskId: "t" }, noProgressStreak: 5, lastRunFinishedAt: finished })).toEqual({ kind: "admit" });
     expect(decideAdmission({ ...base, wake: { reason: "continuation", taskId: "t" }, noProgressStreak: 2, lastRunFinishedAt: finished })).toEqual({ kind: "admit" });
   });
+  /** PRD 4.4: a scheduled task is open and not started. The start wake comes when the server moves it to todo. */
+  it("drops a task wake whose task is scheduled", () => {
+    expect(decideAdmission({ ...base, task: { ...base.task!, status: "scheduled" } })).toEqual({ kind: "drop", why: "task_not_started" });
+    expect(decideAdmission({ ...base, wake: { reason: "commented", taskId: "t" }, task: { ...base.task!, status: "scheduled" } })).toEqual({ kind: "drop", why: "task_not_started" });
+  });
   it("drops a task wake whose task is closed or reassigned", () => {
     expect(decideAdmission({ ...base, task: { ...base.task!, status: "done" } })).toEqual({ kind: "drop", why: "task_closed" });
     expect(decideAdmission({ ...base, task: { ...base.task!, assigneeAgentId: "b" } })).toEqual({ kind: "drop", why: "task_reassigned" });

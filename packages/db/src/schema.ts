@@ -566,6 +566,11 @@ export const tasks = hos.table(
     startsAt: tz("starts_at"),
     /** The goal this work serves. Null for work under no goal. */
     goalId: uuid("goal_id").references((): AnyPgColumn => goals.id, { onDelete: "set null" }),
+    /**
+     * PRD 4.4: the deliverable type that scheduled work makes. The server reads its result wait for the warning of
+     * PRD 4.2. Null for work that makes none. The task has no type. A work product carries the type.
+     */
+    plannedTypeId: uuid("planned_type_id").references((): AnyPgColumn => deliverableTypes.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

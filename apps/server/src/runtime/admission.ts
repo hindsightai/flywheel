@@ -28,7 +28,7 @@ export interface AdmissionSnapshot {
 export type AdmissionDecision =
   | { kind: "admit" }
   | { kind: "refuse"; code: BlockedReasonCode; params: BlockedReasonParams; keep: boolean; notBefore?: Date; agentLevel?: boolean; /** Only the dependency gate moves the status (Decisions). */ setStatus?: "blocked"; /** No sentence on the task: the running run already explains it. */ silent?: boolean }
-  | { kind: "drop"; why: "task_closed" | "task_reassigned" | "agent_gone" };
+  | { kind: "drop"; why: "task_closed" | "task_not_started" | "task_reassigned" | "agent_gone" };
 
 const CHILDREN_GATED: readonly WakeReason[] = ["continuation", "children_completed", "timer"];
 /**
@@ -96,6 +96,8 @@ export function decideAdmission(s: AdmissionSnapshot): AdmissionDecision {
     if (s.task.checkout && s.task.checkout.agentId !== s.agent.id) return { kind: "refuse", code: "task_locked", params: { ...agentParams, other: s.task.checkout.agentName }, keep: false };
   } else if (s.task) {
     if (s.task.status === "done" || s.task.status === "cancelled") return { kind: "drop", why: "task_closed" };
+    // PRD 4.4: a scheduled task is open and not started. The server moves it to todo at its start, and wakes its agent then.
+    if (s.task.status === "scheduled") return { kind: "drop", why: "task_not_started" };
     /*
      * The answer on a person's task reaches the agent that asked for it.
      *

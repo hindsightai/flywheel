@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { GoalChange, GoalCreate, GoalDecide, GoalList, GoalSetResult, GoalStatus, HeldActResult, Hypothesis, HypothesisCreate, HypothesisDecide, HypothesisList, HypothesisStatus, NorthStar, NorthStarChange, NorthStarRead, NorthStarSet } from "@hindsight-os/shared";
+import { GoalChange, GoalCreate, GoalDecide, GoalList, GoalSetResult, GoalStatus, HeldActResult, Hypothesis, HypothesisCreate, HypothesisDecide, HypothesisList, HypothesisStatus, NorthStar, NorthStarChange, NorthStarRead, NorthStarSet, ScheduleChange, ScheduleCreate, ScheduleResult } from "@hindsight-os/shared";
 import { requireAgentPrincipal, requireRun, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { GoalService } from "../services/goals";
@@ -13,7 +13,7 @@ export interface OutcomeRouteDeps {
   northStars: NorthStarService;
   hypotheses: HypothesisService;
   goals: GoalService;
-  heldActs: Pick<HeldActService, "changeNorthStar" | "decideHypothesis" | "setGoal" | "changeGoal" | "decideGoal">;
+  heldActs: Pick<HeldActService, "changeNorthStar" | "decideHypothesis" | "setGoal" | "changeGoal" | "decideGoal" | "scheduleWork" | "changeScheduledWork">;
   principal: PrincipalResolver;
 }
 
@@ -175,6 +175,38 @@ const r = {
       409: errorResponse("The goal is not active, or another ask changed the request at the same time"),
     },
   }),
+  schedule: createRoute({
+    method: "post",
+    path: "/api/v1/agents/me/schedule",
+    tags: ["Agent (plan)"],
+    summary: "schedule_work: an agent of the team puts dated work on the schedule. Each item becomes a scheduled task that starts at its time. A rule with the act schedule_work holds the list for a person",
+    request: body(ScheduleCreate),
+    responses: {
+      201: json("The work is on the schedule", ScheduleResult),
+      202: json("A rule holds the list. The request waits for a person", ScheduleResult),
+      400: errorResponse("A start time that has passed, or a deliverable type, goal or assignee the function does not have"),
+      401: errorResponse("No agent key or no run"),
+      403: errorResponse("The function is not the work of the agent's team"),
+      404: errorResponse("Business function not found"),
+      409: errorResponse("Another ask changed the request at the same time"),
+    },
+  }),
+  changeScheduled: createRoute({
+    method: "patch",
+    path: "/api/v1/agents/me/schedule/{id}",
+    tags: ["Agent (plan)"],
+    summary: "change_scheduled_work: an agent of the team moves a scheduled task to a new start time, or cancels it. The act is schedule_work",
+    request: { params: IdParam, ...body(ScheduleChange) },
+    responses: {
+      200: json("The task moved, or it is cancelled", ScheduleResult),
+      202: json("A rule holds the change. The request waits for a person", ScheduleResult),
+      400: errorResponse("A start time that has passed, or both a time and cancel"),
+      401: errorResponse("No agent key or no run"),
+      403: errorResponse("The task's function is not the work of the agent's team"),
+      404: errorResponse("Task not found"),
+      409: errorResponse("The task is not scheduled, or another ask changed the request at the same time"),
+    },
+  }),
 };
 
 export function outcomeRoutes(deps: OutcomeRouteDeps) {
@@ -224,6 +256,16 @@ export function outcomeRoutes(deps: OutcomeRouteDeps) {
   app.openapi(r.decideGoal, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));
     const result = await deps.heldActs.decideGoal({ companyId: p.companyId, agentId: p.agentId, runId: p.runId }, c.req.valid("param").id, c.req.valid("json"));
+    return result.held ? c.json(result, 202) : c.json(result, 200);
+  });
+  app.openapi(r.schedule, async (c) => {
+    const p = requireRun(await requireAgentPrincipal(deps.principal, c));
+    const result = await deps.heldActs.scheduleWork({ companyId: p.companyId, agentId: p.agentId, runId: p.runId }, c.req.valid("json"));
+    return result.held ? c.json(result, 202) : c.json(result, 201);
+  });
+  app.openapi(r.changeScheduled, async (c) => {
+    const p = requireRun(await requireAgentPrincipal(deps.principal, c));
+    const result = await deps.heldActs.changeScheduledWork({ companyId: p.companyId, agentId: p.agentId, runId: p.runId }, c.req.valid("param").id, c.req.valid("json"));
     return result.held ? c.json(result, 202) : c.json(result, 200);
   });
   return app;

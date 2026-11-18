@@ -134,6 +134,9 @@ export interface ChannelPublishSeam {
 const CLOSED: readonly TaskStatus[] = ["done", "cancelled"];
 
 const isClosed = (status: TaskStatus) => CLOSED.includes(status);
+const SCHEDULED_NEEDS_START = "A scheduled task needs a start time. Put work on the schedule with schedule_work.";
+const START_ONLY_WHEN_SCHEDULED = "Only a scheduled task has a start time. Set the status to scheduled with it.";
+const START_HAS_PASSED = "This start time has passed. Give a time after now.";
 /** Part 5: the most notes a look-back wake carries. The newest are kept. */
 export const LOOK_BACK_NOTES = 5;
 
@@ -849,11 +852,13 @@ export function createTaskService(deps: TaskServiceDeps) {
    *
    * `extra.waitingOn` opens the task as waiting on that party. Pass `silentAssign` with it, so the task opens with no wake.
    */
-  async function createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra: { routineRunId?: string; silentAssign?: boolean; createdBy?: Actor; movesMeasureId?: string; setupSlotKey?: string; setupSlot?: SolutionConnection; setupOptional?: boolean; workProduct?: { id: string; stageId: string | null }; waitingOn?: string; repositoryId?: string | null } = {}): Promise<Task & { reused?: true }> {
+  async function createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra: { routineRunId?: string; silentAssign?: boolean; createdBy?: Actor; movesMeasureId?: string; setupSlotKey?: string; setupSlot?: SolutionConnection; setupOptional?: boolean; workProduct?: { id: string; stageId: string | null }; waitingOn?: string; repositoryId?: string | null; startsAt?: Date; goalId?: string | null; plannedTypeId?: string | null } = {}): Promise<Task & { reused?: true }> {
     // Spec 2026-11-03: a task has no type. The work product carries the type, the fields and the stage.
     if (input.deliverableTypeId) {
       throw new ValidationError("A task has no deliverable type. Create the deliverable with create_work_product. Its first stage opens a task for the stage owner.", { field: "deliverableTypeId" });
     }
+    // PRD 4.4: a scheduled task starts at its time. The schedule gives the time, so a scheduled task with none is refused.
+    if (input.status === "scheduled" && !extra.startsAt) throw new ValidationError(SCHEDULED_NEEDS_START, { field: "status" });
     await validateActor(tx, deps.tenancy, companyId, input.assignee, "assignee");
     if (input.parentTaskId) await validateParent(tx, companyId, null, input.parentTaskId);
     const joined = !extra.workProduct && input.workProductId ? await workProductOf(tx, companyId, input.workProductId, input.businessFunctionId ?? null) : null;
@@ -896,12 +901,16 @@ export function createTaskService(deps: TaskServiceDeps) {
       workProductStageId: linked?.stageId ?? null,
       ...(extra.waitingOn ? { waitingOn: extra.waitingOn, waitingSince: new Date() } : {}),
       ...(extra.repositoryId ? { repositoryId: extra.repositoryId } : {}),
+      ...(extra.startsAt ? { startsAt: extra.startsAt } : {}),
+      ...(extra.goalId ? { goalId: extra.goalId } : {}),
+      ...(extra.plannedTypeId ? { plannedTypeId: extra.plannedTypeId } : {}),
     });
     await record(tx, companyId, id, actor, {
       kind: "created",
       data: { identifier, status: input.status, priority: input.priority, assignee: assigneeActor, projectId: input.projectId, ...(linked ? { workProductId: linked.id, workProductStageId: linked.stageId } : {}) },
     });
-    if (assigneeActor?.kind === "agent" && !isClosed(input.status) && !extra.silentAssign) {
+    // A scheduled task wakes nobody now. The start wakes its assignee.
+    if (assigneeActor?.kind === "agent" && !isClosed(input.status) && input.status !== "scheduled" && !extra.silentAssign) {
       await deps.wakes.enqueue(tx, { companyId, agentId: assigneeActor.id, taskId: id, reason: "assigned", detail: id, requestedBy: actor, payload: { mutation: "create" } });
     }
     log.info("task created", { companyId, taskId: inserted.id, identifier: inserted.identifier });
@@ -1060,6 +1069,15 @@ export function createTaskService(deps: TaskServiceDeps) {
           }
           if (JSON.stringify(work.fields) !== JSON.stringify(current.fields)) changes.fields = work.fields;
         }
+        // PRD 4.4: a person moves a scheduled task with startsAt. A scheduled task needs a start time.
+        const statusAfter = patch.status ?? current.status;
+        if (patch.startsAt !== undefined) {
+          if (statusAfter !== "scheduled") throw new ValidationError(START_ONLY_WHEN_SCHEDULED, { field: "startsAt" });
+          if (Date.parse(patch.startsAt) <= Date.now()) throw new ValidationError(START_HAS_PASSED, { field: "startsAt" });
+          changes.startsAt = new Date(patch.startsAt);
+        } else if (patch.status === "scheduled" && current.status !== "scheduled" && current.startsAt === null) {
+          throw new ValidationError(SCHEDULED_NEEDS_START, { field: "startsAt" });
+        }
         if (patch.waitingOn !== undefined && patch.waitingOn !== current.waitingOn) {
           changes.waitingOn = patch.waitingOn;
           changes.waitingSince = patch.waitingOn === null ? null : new Date();
@@ -1100,7 +1118,7 @@ export function createTaskService(deps: TaskServiceDeps) {
         // Wake triggers, after the writes so the gates read the new state.
         // A re-save of the same assignee changes nothing, so it wakes nobody.
         const assigneeChanged = changes.assigneeKind !== undefined && !(current.assigneeKind === updated.assigneeKind && current.assigneeId === updated.assigneeId);
-        if (assigneeChanged && updated.assigneeKind === "agent" && updated.assigneeId && !isClosed(updated.status)) {
+        if (assigneeChanged && updated.assigneeKind === "agent" && updated.assigneeId && !isClosed(updated.status) && updated.status !== "scheduled") {
           const previousAgent = current.assigneeKind === "agent" ? current.assigneeId : null;
           await deps.wakes.enqueue(tx, {
             companyId,
