@@ -1095,8 +1095,8 @@ export const SolutionInstantiated = z
     routineIds: z.array(z.uuid()),
     documentIds: z.array(z.uuid()),
     /**
-     * Every task the install made: one per setup question, one per connection, one per BEGINS line, and the
-     * lead's mission task when the function asks the person nothing.
+     * Every task the install made: one per required field the start left empty, one per job only a person can
+     * do, one per connection, and the lead's plan task when the function asks the person nothing.
      */
     taskIds: z.array(z.uuid()),
     /** One per REPORTS line, and the KPI that reads each one. Neither has a fact yet. */
@@ -1117,7 +1117,7 @@ export const SolutionTeamChoice = z
   .meta({ id: "SolutionTeamChoice" });
 export type SolutionTeamChoice = z.infer<typeof SolutionTeamChoice>;
 
-/** What the person called the function, and the holes they filled. The name is the only one P2 asks for. */
+/** What the person called the function, the holes they filled, and what they set on the Start form. */
 export const SolutionInstantiate = z
   .object({
     /** What this copy of the solution is called. Empty takes the entry's function name. */
