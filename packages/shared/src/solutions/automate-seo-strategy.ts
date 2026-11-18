@@ -51,7 +51,7 @@ const definition: SolutionInput = {
   },
   /** The same type as TRACKS: the function tracks an article and the article is what leaves the company. */
   /** No article starts before the Editor writes the content strategy. The Editor writes it before the plan. */
-  produces: [{ key: "article", label: "Article", completedBy: "publish", filedBy: "writer", needsDocument: "content-strategy" }],
+  produces: [{ key: "article", label: "Article", completedBy: "publish", filedBy: "writer", needsDocument: "content-strategy", resultAfterHours: 672 }],
   behavesLike: "artifact",
   tests: true,
   steps: [
@@ -296,13 +296,6 @@ const definition: SolutionInput = {
   ],
   routines: [
     {
-      key: "weekly-plan",
-      name: "Weekly plan",
-      cron: "30 8 * * 1",
-      ownerRole: "editor",
-      instruction: "Pick this week's three pages from the tiers and the calendar in the content strategy. Write the outline for each one and post the plan. Say which terms you passed over and why.",
-    },
-    {
       key: "term-ranking",
       name: "Term ranking",
       cron: "0 6 * * 1,4",
@@ -451,6 +444,15 @@ const definition: SolutionInput = {
       "A status change is not a lesson.",
     ].join("\n"),
   },
+  /** PRD 4.1 and 8: the measures setup offers for the north star. Each definition says what counts. */
+  northStar: {
+    measures: [
+      { key: "clicks-from-search", definition: "The clicks from search results to the site, as Search Console counts them." },
+      { key: "non-brand-clicks-from-search", definition: "The clicks from searches that do not name the brand, as Search Console counts them." },
+    ],
+  },
+  /** PRD 4.12 and 8: the settings where this work differs from the defaults. Search ranks a new article over weeks. An article settles 28 days after it goes out, so the team plans 28 days ahead and compares 56 days. */
+  pacing: { planAheadDays: 28, trendDays: 56, decisionWindowDays: 56 },
   startingWork: {
     asks: [
       {

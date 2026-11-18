@@ -72,7 +72,7 @@ const definition: SolutionInput = {
    *
    * No size cap of its own. The product's deliverable ceiling applies, so a long video fits as well as a short one.
    */
-  produces: [{ key: "short-video", label: "Video", completedBy: "publish", filedBy: "editor" }],
+  produces: [{ key: "short-video", label: "Video", completedBy: "publish", filedBy: "editor", resultAfterHours: 168 }],
   behavesLike: "artifact",
   tests: true,
   /*
@@ -117,7 +117,7 @@ const definition: SolutionInput = {
       name: "Video production",
       description: "One video end to end: the Producer's brief, the Researcher's fact sheet, the script, the build, a review before it goes out, and the upload.",
       roles: ["producer", "researcher", "editor", "reviewer", "publisher"],
-      routines: ["daily-start"],
+      routines: [],
     },
   ],
   reports: [
@@ -329,13 +329,6 @@ const definition: SolutionInput = {
    */
   routines: [
     {
-      key: "daily-start",
-      name: "Daily start",
-      cron: "0 10 * * *",
-      ownerRole: "producer",
-      instruction: "Plan today. Post the plan, then start today's videos at the cadence this channel set and inside the work in progress cap. Say which slots today's videos are for.",
-    },
-    {
       key: "daily-report",
       name: "Daily report",
       cron: "0 9 * * *",
@@ -433,6 +426,15 @@ const definition: SolutionInput = {
       "A status change is not a lesson.",
     ].join("\n"),
   },
+  /** PRD 4.1 and 8: the measures setup offers for the north star. Each definition says what counts. */
+  northStar: {
+    measures: [
+      { key: "video-views", definition: "The views of all the videos of the channel, as YouTube Studio counts them." },
+      { key: "watch-time", definition: "The average share of a video that a viewer watches, in percent, as YouTube Studio counts it." },
+    ],
+  },
+  /** PRD 4.12 and 8: the settings where this work differs from the defaults. A video settles 7 days after it goes out. The team plans 7 days ahead and reads its trend over 14 days. */
+  pacing: { planAheadDays: 7, trendDays: 14, decisionWindowDays: 14 },
   startingWork: {
     asks: [
       {

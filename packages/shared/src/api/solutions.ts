@@ -5,6 +5,7 @@ import { ClockTime, CommitmentUpsert, DeliverableFields, type FunctionTraits, NO
 import { ActKind, RuleSetting } from "../domain/guardrails";
 import { DetectedHarnessKind } from "./instance";
 import { ConnectorKindKey, findKind } from "../connectors/kinds";
+import { PacingChange } from "./pacing";
 
 /**
  * A solution: one business process, declared, before anybody picks it.
@@ -149,6 +150,11 @@ export const SolutionType = z
      * after the one the install seeded. Null means no wait.
      */
     needsDocument: Slug.nullable().default(null),
+    /**
+     * PRD 4.5 and 8: the hours after one goes out before its result can be read. The install writes it on the type.
+     * The person can change it. Null when the entry does not say.
+     */
+    resultAfterHours: z.number().int().nonnegative().max(87_600).nullable().default(null),
   })
   .meta({ id: "SolutionType" });
 export type SolutionType = z.infer<typeof SolutionType>;
@@ -830,6 +836,11 @@ export const Solution = z
     northStar: SolutionNorthStar.nullable().default(null),
     /** Where the team puts its work for people to read. The plan names each one by its key. */
     deliveries: z.array(SolutionDelivery).max(10).default([]),
+    /**
+     * PRD 4.12 and 8: the settings where this kind of work differs from the defaults. The install writes them as the
+     * function's stored settings. The person can change each one. Null keeps every default.
+     */
+    pacing: PacingChange.nullable().default(null),
   })
   .superRefine((solution, ctx) => {
     const strategyKeys = new Set<string>();

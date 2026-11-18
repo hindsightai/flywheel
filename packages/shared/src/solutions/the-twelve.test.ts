@@ -5,6 +5,7 @@ import { AGENT_ROLE_CAPABILITIES, HOW_YOU_WORK } from "../domain/roles";
 import { FEATURED_SOLUTION_KEYS, SOLUTIONS, START_FROM_NOTHING, findSolution, solutionSummaries } from "./index";
 import { connectionWorkTitle } from "./connection-work";
 import { CONNECTOR_KINDS, findKind } from "../connectors/kinds";
+import { PacingChange } from "../api/pacing";
 
 /**
  * P6.1 task 1.2: the twelve solutions the catalog screen needs, checked as a set.
@@ -44,6 +45,56 @@ const charterOfRole = (solution: Solution, key: string): string => {
 
 /** The measure keys the catalog declares that this server has no count for. See the comment on `COUNTS`. */
 const UNCOUNTABLE = ["amount-outstanding", "amount-approved-this-month", "amount-committed", "open-rate"];
+
+/**
+ * Plan Task N2, PRD section 8: the routines each entry with deliverables keeps. An entry drops each routine that
+ * starts a fixed batch of new work. The plan_ahead wake and the lead's schedule replace it. The check reads keys.
+ */
+const KEPT_ROUTINES: Record<string, string[]> = {
+  "run-a-youtube-channel": ["daily-report", "weekly-review", "results-review", "topic-backlog", "channel-scouting", "studio-reading", "comment-replies"],
+  "automate-seo-strategy": ["term-ranking", "search-console-reading", "results-review", "weekly-review"],
+  "get-recommended-in-ai-tools": ["citation-check", "citation-reading", "weekly-review"],
+  "publish-long-form-content": ["topic-research", "analytics-reading", "weekly-review"],
+  "distribute-content-on-social": ["daily-schedule", "weekly-review"],
+  "run-social-media": ["weekly-review", "comment-sweep"],
+  "write-and-send-the-newsletter": ["send-day", "weekly-review"],
+  "keep-documentation-up-to-date": ["watch-the-releases", "issue-sweep", "weekly-order", "stale-page-sweep"],
+  "watch-competitors": ["watch-the-competitors", "weekly-order", "stale-card-sweep", "weekly-review"],
+  "look-for-investment-opportunities": ["scouting-run", "screening-run", "memo-run", "weekly-review"],
+};
+
+describe("the entries with deliverables and the outcome loop", () => {
+  const withDeliverables = () => Object.values(SOLUTIONS).filter((solution) => solution.produces.length > 0);
+
+  it("are the entries the list of kept routines names", () => {
+    expect(withDeliverables().map((solution) => solution.key).sort()).toEqual(Object.keys(KEPT_ROUTINES).sort());
+  });
+
+  it("each name the measures of the north star", () => {
+    for (const solution of withDeliverables()) expect(solution.northStar?.measures.length ?? 0, solution.key).toBeGreaterThan(0);
+  });
+
+  it("each set a result wait on each deliverable type", () => {
+    for (const solution of withDeliverables()) {
+      for (const type of solution.produces) expect(type.resultAfterHours, `${solution.key}/${type.key}`).toBeGreaterThan(0);
+    }
+    expect(findSolution("automate-seo-strategy")!.produces.find((type) => type.key === "article")!.resultAfterHours).toBe(672);
+  });
+
+  it("each give pacing that a change of the settings accepts, or none", () => {
+    for (const solution of withDeliverables()) {
+      if (solution.pacing !== null) expect(PacingChange.safeParse(solution.pacing).success, solution.key).toBe(true);
+    }
+  });
+
+  it("each keep only the routines the list names, and keep the commitment", () => {
+    for (const solution of withDeliverables()) {
+      expect(solution.routines.map((routine) => routine.key), solution.key).toEqual(KEPT_ROUTINES[solution.key]);
+      for (const strategy of solution.strategies) for (const key of strategy.routines) expect(KEPT_ROUTINES[solution.key], `${solution.key}/${strategy.key}`).toContain(key);
+    }
+    expect(findSolution("automate-seo-strategy")!.promises).toMatchObject({ kind: "rate", count: 3 });
+  });
+});
 
 describe("the twelve solutions", () => {
   it("are all in the catalog, each parsing against the schema", () => {

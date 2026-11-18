@@ -18,7 +18,7 @@ describe("run a YouTube channel", () => {
     expect(findSolution("run-a-youtube-channel")).toBe(RUN_A_YOUTUBE_CHANNEL);
     expect(findSolution("send-invoices")).toBeNull();
     expect(Object.keys(SOLUTIONS)[0]).toBe("run-a-youtube-channel");
-    expect(solutionSummaries()[0]).toEqual({ key: "run-a-youtube-channel", name: "Run a YouTube channel", oneLine: RUN_A_YOUTUBE_CHANNEL.identity.oneLine, category: "marketing", behavesLike: "artifact", roleCount: 5, routineCount: 8, measures: ["Video views", "Watch time", "Video engagement"], tools: ["youtube", "vimeo", "wistia"] });
+    expect(solutionSummaries()[0]).toEqual({ key: "run-a-youtube-channel", name: "Run a YouTube channel", oneLine: RUN_A_YOUTUBE_CHANNEL.identity.oneLine, category: "marketing", behavesLike: "artifact", roleCount: 5, routineCount: 7, measures: ["Video views", "Watch time", "Video engagement"], tools: ["youtube", "vimeo", "wistia"] });
   });
 
   it("declares five roles and five agents, with the models and the effort the catalog records", () => {
@@ -57,18 +57,19 @@ describe("run a YouTube channel", () => {
   });
 
   /**
-   * Eight routines, and none of them names a format.
+   * Seven routines, and none of them names a format. Plan Task N2: the daily start of a fixed batch is gone. The
+   * Producer schedules the videos of each goal.
    *
    * A routine per format meant a Producer per format, and a channel has one Producer who owns it. What the
    * channel makes comes out of the first work item and the Researcher's topic list.
    */
-  it("declares eight routines, all running, each owned by the role that starts it", () => {
+  it("declares seven routines, all running, each owned by the role that starts it", () => {
     const byKey = new Map(RUN_A_YOUTUBE_CHANNEL.routines.map((routine) => [routine.key, routine]));
-    expect(RUN_A_YOUTUBE_CHANNEL.routines).toHaveLength(8);
-    expect(RUN_A_YOUTUBE_CHANNEL.routines.filter((routine) => routine.enabled)).toHaveLength(8);
+    expect(RUN_A_YOUTUBE_CHANNEL.routines).toHaveLength(7);
+    expect(RUN_A_YOUTUBE_CHANNEL.routines.filter((routine) => routine.enabled)).toHaveLength(7);
     // Part E4: the lead reviews the results of the settled videos before the weekly review.
     expect(byKey.get("results-review")).toMatchObject({ name: "Results review", ownerRole: "producer" });
-    expect(byKey.get("daily-start")).toMatchObject({ ownerRole: "producer" });
+    expect(byKey.get("daily-start")).toBeUndefined();
     expect(byKey.get("daily-report")).toMatchObject({ ownerRole: "producer" });
     expect(byKey.get("weekly-review")).toMatchObject({ name: "Weekly review", ownerRole: "producer" });
     expect(byKey.get("topic-backlog")).toMatchObject({ ownerRole: "researcher" });

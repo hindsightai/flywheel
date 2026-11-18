@@ -58,7 +58,7 @@ const definition: SolutionInput = {
     ],
   },
   /** The same type as TRACKS: the function tracks a social post and the post is what leaves the organization. */
-  produces: [{ key: "social-post", label: "Social post", completedBy: "publish", filedBy: "distribution-lead" }],
+  produces: [{ key: "social-post", label: "Social post", completedBy: "publish", filedBy: "distribution-lead", resultAfterHours: 48 }],
   behavesLike: "artifact",
   steps: [
     { key: "piece-picked", name: "Piece picked", ownerRole: "distribution-lead", description: "The published piece, its link, the channel for this version and the slot.", next: ["drafted"] },
@@ -236,7 +236,7 @@ const definition: SolutionInput = {
     { slug: "writing-a-channel-version", roles: ["distribution-lead", "writer"] },
   ],
   /**
-   * Three routines, and not one of them declares `reads`.
+   * Two routines, and not one of them declares `reads`. The lead schedules the versions for its goals.
    *
    * The only number is a count over our own rows, and the server counts it itself.
    */
@@ -247,13 +247,6 @@ const definition: SolutionInput = {
       cron: "0 8 * * *",
       ownerRole: "distribution-lead",
       instruction: "Read the published work the person named. Add each new piece to the schedule. File the Social post task for the next version inside the work in progress cap. Say which piece and which channel it is for.",
-    },
-    {
-      key: "weekly-plan",
-      name: "Weekly plan",
-      cron: "30 8 * * 1",
-      ownerRole: "distribution-lead",
-      instruction: "Plan the week: which published pieces go to which channels, and the slot of each version. Say which pieces you passed over and why.",
     },
     {
       key: "weekly-review",
@@ -318,6 +311,14 @@ const definition: SolutionInput = {
       "A status change is not a lesson.",
     ].join("\n"),
   },
+  /** PRD 4.1 and 8: the measures setup offers for the north star. Each definition says what counts. */
+  northStar: {
+    measures: [
+      { key: "social-posts-published", definition: "The social posts that went out on the channels the person named." },
+    ],
+  },
+  /** PRD 4.12 and 8: the settings where this work differs from the defaults. A social post gets its engagement in 2 days. The team plans 7 days ahead and reads its trend over 14 days. */
+  pacing: { planAheadDays: 7, trendDays: 14, decisionWindowDays: 14 },
   startingWork: {
     asks: [
       {

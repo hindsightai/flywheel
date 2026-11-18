@@ -50,7 +50,7 @@ const definition: SolutionInput = {
     ],
   },
   /** The same type as TRACKS: the function tracks a page and the page is what leaves the company. */
-  produces: [{ key: "page", label: "Page", completedBy: "publish", filedBy: "writer" }],
+  produces: [{ key: "page", label: "Page", completedBy: "publish", filedBy: "writer", resultAfterHours: 168 }],
   behavesLike: "artifact",
   steps: [
     { key: "flagged", name: "Flagged", ownerRole: "watcher", description: "The change that made this page wrong, with a link to it.", next: ["drafted"] },
@@ -295,6 +295,12 @@ const definition: SolutionInput = {
       "Give each lesson the number of times it happened and the date it last happened.",
       "A status change is not a lesson.",
     ].join("\n"),
+  },
+  /** PRD 4.1 and 8: the measures setup offers for the north star. Each definition says what counts. */
+  northStar: {
+    measures: [
+      { key: "open-documentation-issues", definition: "The documentation issues that are open. Fewer is better." },
+    ],
   },
   startingWork: {
     asks: [

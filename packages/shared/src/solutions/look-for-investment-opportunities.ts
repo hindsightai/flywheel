@@ -68,6 +68,7 @@ const definition: SolutionInput = {
   produces: [
     {
       key: "memo",
+      resultAfterHours: 168,
       label: "Memo",
       completedBy: "send the memo",
       filedBy: "analyst",
@@ -321,6 +322,13 @@ const definition: SolutionInput = {
       "Give each lesson the number of times it happened and the date it last happened.",
       "A status change is not a lesson.",
     ].join("\n"),
+  },
+  /** PRD 4.1 and 8: the measures setup offers for the north star. Each definition says what counts. */
+  northStar: {
+    measures: [
+      { key: "opportunities-screened", definition: "The opportunities screened against the rules." },
+      { key: "amount-committed", definition: "The money committed to opportunities." },
+    ],
   },
   startingWork: {
     asks: [

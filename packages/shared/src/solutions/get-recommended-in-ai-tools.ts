@@ -48,7 +48,7 @@ const definition: SolutionInput = {
     ],
   },
   /** The same type as TRACKS: the function tracks a source page and the page is what leaves the organization. */
-  produces: [{ key: "source-page", label: "Source page", completedBy: "publish", filedBy: "ai-lead" }],
+  produces: [{ key: "source-page", label: "Source page", completedBy: "publish", filedBy: "ai-lead", resultAfterHours: 336 }],
   behavesLike: "artifact",
   steps: [
     { key: "question-picked", name: "Question picked", ownerRole: "ai-lead", description: "The tracked question this page is written to win, and why it comes next.", next: ["sources-read"] },
@@ -237,13 +237,6 @@ const definition: SolutionInput = {
   ],
   routines: [
     {
-      key: "weekly-plan",
-      name: "Weekly plan",
-      cron: "30 8 * * 1",
-      ownerRole: "ai-lead",
-      instruction: "Read the citation record. Pick the next question to win, where no AI tool cites us. File its Source page task and post the plan. Say which questions you passed over and why.",
-    },
-    {
       key: "citation-check",
       name: "Citation check",
       cron: "0 6 * * 1,4",
@@ -298,6 +291,14 @@ const definition: SolutionInput = {
       "A status change is not a lesson.",
     ].join("\n"),
   },
+  /** PRD 4.1 and 8: the measures setup offers for the north star. Each definition says what counts. */
+  northStar: {
+    measures: [
+      { key: "questions-that-cite-us", definition: "The tracked questions where the answer of an AI tool cites a page of ours." },
+    ],
+  },
+  /** PRD 4.12 and 8: the settings where this work differs from the defaults. An AI tool cites a new page after weeks. The team plans 28 days ahead and compares 56 days. */
+  pacing: { planAheadDays: 28, decisionWindowDays: 56 },
   startingWork: {
     asks: [
       {

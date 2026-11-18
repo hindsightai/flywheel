@@ -51,7 +51,7 @@ const definition: SolutionInput = {
    *
    * The rule below holds the act in `completedBy`, so the server holds each issue until a person approves it. Sending is the act that cannot be taken back: the list has it the moment it goes.
    */
-  produces: [{ key: "issue", label: "Issue", completedBy: "send the issue", filedBy: "writer" }],
+  produces: [{ key: "issue", label: "Issue", completedBy: "send the issue", filedBy: "writer", resultAfterHours: 72 }],
   behavesLike: "artifact",
   steps: [
     { key: "planned", name: "Planned", ownerRole: "editor", description: "What this issue carries, in order, approved before anybody writes.", next: ["drafted"] },
@@ -221,19 +221,12 @@ const definition: SolutionInput = {
     { slug: "writing-an-issue", roles: ["editor", "writer", "reviewer"] },
   ],
   /**
-   * Three routines, and not one of them declares `reads`.
+   * Two routines, and not one of them declares `reads`. The lead schedules each issue for its goals.
    *
    * Three of the four numbers are counts the server takes from our own rows. The fourth has no count and no
    * reader, so a routine that named it would ask an agent for a number nobody can get.
    */
   routines: [
-    {
-      key: "plan-the-issue",
-      name: "Plan the issue",
-      cron: "0 9 * * 1",
-      ownerRole: "editor",
-      instruction: "Plan this week's issue: what it carries, in what order, and what the reader should do at the end. Post the plan and start the draft.",
-    },
     {
       key: "send-day",
       name: "Send day",
@@ -303,6 +296,13 @@ const definition: SolutionInput = {
       "Give each lesson the number of times it happened and the date it last happened.",
       "A status change is not a lesson.",
     ].join("\n"),
+  },
+  /** PRD 4.1 and 8: the measures setup offers for the north star. Each definition says what counts. */
+  northStar: {
+    measures: [
+      { key: "open-rate", definition: "The share of the people on the list who opened the issue, in percent." },
+      { key: "issues-sent", definition: "The issues that went out to the list." },
+    ],
   },
   startingWork: {
     asks: [

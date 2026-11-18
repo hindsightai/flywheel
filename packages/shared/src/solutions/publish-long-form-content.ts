@@ -56,7 +56,7 @@ const definition: SolutionInput = {
    * The same type as TRACKS: the function tracks a piece and the piece is what leaves the organization.
    * The size limit is the one the YouTube entry sets for a rendered video.
    */
-  produces: [{ key: "long-form-piece", label: "Long-form piece", completedBy: "publish", filedBy: "content-lead", maxBytes: 262_144_000 }],
+  produces: [{ key: "long-form-piece", label: "Long-form piece", completedBy: "publish", filedBy: "content-lead", maxBytes: 262_144_000, resultAfterHours: 336 }],
   behavesLike: "artifact",
   steps: [
     { key: "topic-picked", name: "Topic picked", ownerRole: "content-lead", description: "The topic, the buyer question it answers, the search evidence and the format.", next: ["outline"] },
@@ -259,13 +259,6 @@ const definition: SolutionInput = {
   ],
   routines: [
     {
-      key: "weekly-plan",
-      name: "Weekly plan",
-      cron: "30 8 * * 1",
-      ownerRole: "content-lead",
-      instruction: "Read the topic list. Pick the next piece and its format. File its Long-form piece task, write its outline and post the plan. Say which topics you passed over and why.",
-    },
-    {
       key: "topic-research",
       name: "Topic research",
       cron: "0 9 1 * *",
@@ -354,6 +347,14 @@ const definition: SolutionInput = {
       "A status change is not a lesson.",
     ].join("\n"),
   },
+  /** PRD 4.1 and 8: the measures setup offers for the north star. Each definition says what counts. */
+  northStar: {
+    measures: [
+      { key: "visits-to-long-form-pages", definition: "The visits to the long-form pages, as the analytics tool counts them." },
+    ],
+  },
+  /** PRD 4.12 and 8: the settings where this work differs from the defaults. A long-form piece gets its visits over weeks. The team plans 28 days ahead. */
+  pacing: { planAheadDays: 28 },
   startingWork: {
     asks: [
       {

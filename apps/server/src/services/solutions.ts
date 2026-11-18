@@ -206,7 +206,7 @@ export function typesOf(solution: Solution): DeliverableTypeCreate[] {
     maxBytes: type.maxBytes,
     needsDocument: type.needsDocument,
     isDeliverable,
-    resultAfterHours: null,
+    resultAfterHours: type.resultAfterHours,
   });
   const types = solution.tracks ? [toInput(solution.tracks, false)] : [];
   for (const produced of solution.produces) {
@@ -219,6 +219,7 @@ export function typesOf(solution: Solution): DeliverableTypeCreate[] {
     tracked.completedBy = produced.completedBy;
     tracked.maxBytes = produced.maxBytes;
     tracked.needsDocument = produced.needsDocument;
+    tracked.resultAfterHours = produced.resultAfterHours ?? tracked.resultAfterHours;
     if (produced.fields.length > 0) tracked.fields = produced.fields;
   }
   return types;
@@ -680,6 +681,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       // The entry gives the times and the cap. A promise that names no zone takes the zone of the person who installs.
       commitment: solution.promises ? { ...solution.promises, timezone: solution.promises.timezone ?? zone } : null,
     }, actor, { awaitsPlan: true, leadAgentId });
+    // PRD 4.12 and 8: the entry's settings, where its kind of work differs from the defaults. The person can change each one.
+    if (solution.pacing) await tx.update(functionRows).set({ pacing: solution.pacing }).where(and(eq(functionRows.companyId, companyId), eq(functionRows.id, businessFunctionId)));
     // Every agent the install hires works for this function. A team may hold several functions.
     if (agentIds.length > 0) await tx.update(agentRows).set({ businessFunctionId }).where(and(eq(agentRows.companyId, companyId), inArray(agentRows.id, agentIds)));
     await deps.pipelines.setPipelineFunctionWithin(tx, companyId, pipeline.id, businessFunctionId);

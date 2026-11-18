@@ -50,7 +50,7 @@ const definition: SolutionInput = {
     ],
   },
   /** The same type as TRACKS: the function tracks a post and the post is what leaves the company. */
-  produces: [{ key: "post", label: "Post", completedBy: "publish", filedBy: "writer" }],
+  produces: [{ key: "post", label: "Post", completedBy: "publish", filedBy: "writer", resultAfterHours: 48 }],
   behavesLike: "artifact",
   steps: [
     { key: "idea", name: "Idea", ownerRole: "planner", description: "What this post says, which network it is for, and which slot it fills.", next: ["drafted"] },
@@ -245,26 +245,12 @@ const definition: SolutionInput = {
     { slug: "writing-a-post", roles: ["planner", "writer", "reviewer"] },
   ],
   /**
-   * Four routines, and not one of them declares `reads`.
+   * Two routines, and not one of them declares `reads`. The lead schedules the posts for its goals.
    *
    * All three numbers are counts over our own rows, and the server counts them itself. A routine that named a
    * measure key would tell an agent to post a number the server already holds.
    */
   routines: [
-    {
-      key: "daily-slots-start",
-      name: "Daily slots start",
-      cron: "0 8 * * *",
-      ownerRole: "planner",
-      instruction: "Plan today's three slots. Post the plan, then start today's posts inside the work in progress cap. Say which slot each post is for.",
-    },
-    {
-      key: "weekly-plan",
-      name: "Weekly plan",
-      cron: "30 8 * * 1",
-      ownerRole: "planner",
-      instruction: "Plan the week: the subjects, the networks and the slots. Say what you are repeating because it worked and what you are testing.",
-    },
     {
       key: "weekly-review",
       name: "Weekly review",
@@ -339,6 +325,14 @@ const definition: SolutionInput = {
       "A status change is not a lesson.",
     ].join("\n"),
   },
+  /** PRD 4.1 and 8: the measures setup offers for the north star. Each definition says what counts. */
+  northStar: {
+    measures: [
+      { key: "posts-published", definition: "The posts that went out on the networks." },
+    ],
+  },
+  /** PRD 4.12 and 8: the settings where this work differs from the defaults. A post gets its engagement in 2 days. The team plans 7 days ahead and reads its trend over 14 days. */
+  pacing: { planAheadDays: 7, trendDays: 14, decisionWindowDays: 14 },
   startingWork: {
     asks: [
       {

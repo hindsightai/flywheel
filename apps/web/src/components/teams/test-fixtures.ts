@@ -332,7 +332,7 @@ export const solution = (overrides: Partial<Solution> = {}): Solution =>
   ({
     key: "run-a-youtube-channel",
     identity: { name: "Run a YouTube channel", functionName: "YouTube channel", oneLine: "Publish a short video every day.", forWho: "A company with a channel", category: "marketing", icon: "", variables: [] },
-    tracks: { key: "short-video", label: "Short video", fields: [], completedBy: "publish", maxBytes: null, filedBy: null, needsDocument: null },
+    tracks: { key: "short-video", label: "Short video", fields: [], completedBy: "publish", maxBytes: null, filedBy: null, needsDocument: null, resultAfterHours: null },
     produces: [],
     behavesLike: "artifact",
     tests: false,
@@ -351,6 +351,7 @@ export const solution = (overrides: Partial<Solution> = {}): Solution =>
     mission: "# Mission",
     memory: null,
     northStar: null,
+    pacing: null,
     strategies: [],
     outputs: [],
     firstOutputWithin: "",

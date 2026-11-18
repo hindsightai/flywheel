@@ -1,6 +1,6 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { accessRequests, agentWakeupRequests, agents, businessFunctions, deliverableTypes, documents, facts, pipelineStages, pipelineTransitions, pipelines, routineTriggers, routines, taskInteractions, tasks, teams, users } from "@hindsight-os/db";
-import { ORDER_TO_CASH, ORGANIZATION_GUARDRAILS, RUN_A_YOUTUBE_CHANNEL, SOLUTIONS, STANDARD_GUARDRAILS, Solution, WATCH_COMPETITORS, draftPlanOf, findSolution, suggestedTeamSize, type SolutionInstantiate, type SolutionInstantiated } from "@hindsight-os/shared";
+import { ORDER_TO_CASH, ORGANIZATION_GUARDRAILS, RUN_A_YOUTUBE_CHANNEL, SOLUTIONS, STANDARD_GUARDRAILS, Solution, WATCH_COMPETITORS, draftPlanOf, findSolution, pacingOf, suggestedTeamSize, type SolutionInstantiate, type SolutionInstantiated } from "@hindsight-os/shared";
 import { listCommentsForTask } from "../repos/task-comments";
 import { createCompany } from "../test/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../test/harness";
@@ -72,6 +72,12 @@ describe("reading a solution before anything is written", () => {
     expect(typesOf(RUN_A_YOUTUBE_CHANNEL)[0]?.needsDocument).toBeNull();
   });
 
+  /** Plan Task N2, PRD 4.5 and 8: the entry's result wait goes on the stored type. */
+  it("carries the result wait from the produced type to the stored type", () => {
+    expect(typesOf(RUN_A_YOUTUBE_CHANNEL)[0]?.resultAfterHours).toBe(168);
+    expect(typesOf(findSolution("automate-seo-strategy")!).find((type) => type.key === "article")?.resultAfterHours).toBe(672);
+  });
+
   it("refuses an entry whose type needs a document the entry does not declare", () => {
     const produces = RUN_A_YOUTUBE_CHANNEL.produces.map((type) => ({ ...type, needsDocument: "no-such-document" }));
     expect(Solution.safeParse({ ...RUN_A_YOUTUBE_CHANNEL, produces }).success).toBe(false);
@@ -117,13 +123,29 @@ describe("picking a solution", () => {
     expect((await ctx.services.businessFunctions.get(companyId, made.businessFunctionId)).traits.hasArms).toBe(true);
   });
 
-  it("leaves one team, one function, the lead, eight routines and five setup tasks", async () => {
+  /** Plan Task N2, PRD 4.12 and 8: the install writes the entry's pacing as the function's stored settings. */
+  it("copies the entry's pacing into the function's settings", async () => {
+    expect(RUN_A_YOUTUBE_CHANNEL.pacing).toMatchObject({ planAheadDays: 7 });
+    const [row] = await ctx.db.select({ pacing: businessFunctions.pacing }).from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
+    expect(row!.pacing).toEqual(RUN_A_YOUTUBE_CHANNEL.pacing);
+    expect(pacingOf(row!.pacing).planAheadDays).toBe(7);
+    expect((await ctx.services.businessFunctions.get(companyId, made.businessFunctionId)).pacing.planAheadDays).toBe(7);
+  });
+
+  /** An entry with no pacing keeps every default. */
+  it("stores no pacing for an entry that gives none", async () => {
+    const other = await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "", variables: {} }, { kind: "user", id: operatorId });
+    const [row] = await ctx.db.select({ pacing: businessFunctions.pacing }).from(businessFunctions).where(eq(businessFunctions.id, other.businessFunctionId));
+    expect(row!.pacing).toEqual({});
+  });
+
+  it("leaves one team, one function, the lead, seven routines and six setup tasks", async () => {
     // Five tasks: the four questions and the one account to connect. Task 9.4: no work starts before the plan.
     // UX fixes, Task 3: the install makes no standing task. The list of first tasks names every task.
-    expect(await counts()).toEqual({ teams: 1, functions: 1, agents: 1, routines: 8, tasks: 5 });
+    expect(await counts()).toEqual({ teams: 1, functions: 1, agents: 1, routines: 7, tasks: 6 });
     expect(made.agentIds).toHaveLength(1);
-    expect(made.routineIds).toHaveLength(8);
-    expect(made.taskIds).toHaveLength(5);
+    expect(made.routineIds).toHaveLength(7);
+    expect(made.taskIds).toHaveLength(6);
     expect(made.documentIds).toHaveLength(5);
   });
 
@@ -143,7 +165,7 @@ describe("picking a solution", () => {
     const team = await ctx.db.select().from(agents).where(eq(agents.companyId, companyId));
     expect(team).toHaveLength(5);
     for (const agent of team) expect(agent.heartbeat, agent.name).toMatchObject({ enabled: false, intervalSec: 0, maxConcurrentRuns: 5 });
-    const daily = (await ctx.services.routines.list(companyId)).find((routine) => routine.name === "Daily start")!;
+    const daily = (await ctx.services.routines.list(companyId)).find((routine) => routine.name === "Daily report")!;
     const fired = await ctx.services.routines.runNow(companyId, daily.id, { kind: "user", id: ctx.operator.id });
     expect(fired.taskId).not.toBeNull();
     const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, fired.taskId!));
@@ -190,9 +212,9 @@ describe("picking a solution", () => {
     }
   });
 
-  it("owes five tasks to a person: the one credential and the four questions", async () => {
+  it("owes six tasks to a person: the one credential, the four questions and the north star", async () => {
     const owed = await setupRequestsOf(ctx, companyId, made.businessFunctionId);
-    expect(owed.map(({ task }) => task.title).sort()).toEqual(["Connect video hosting", "How often should the channel publish, and when?", "What do you want the channel to reach?", "What is the channel about, and in what format?", "Which channel, under which handle?"]);
+    expect(owed.map(({ task }) => task.title).sort()).toEqual(["Connect video hosting", "How often should the channel publish, and when?", "Set the north star", "What do you want the channel to reach?", "What is the channel about, and in what format?", "Which channel, under which handle?"]);
     // A setup task is the person's. No agent holds it, and it waits in todo for the answer.
     for (const { task } of owed) expect([task.assigneeKind, task.assigneeId, task.status], task.title).toEqual([null, null, "todo"]);
     // Every task names the function, which is what the Waiting on you queue groups by.
@@ -212,7 +234,7 @@ describe("picking a solution", () => {
     expect(question).toMatchObject({ id: "answer", allowOther: true });
     expect(question?.options.length).toBeGreaterThan(0);
     // One request per setup task, and none on the work the team starts by itself.
-    expect(owed).toHaveLength(5);
+    expect(owed).toHaveLength(6);
   });
 
   it("writes the slot key on each connect task, and no picked tool", async () => {
@@ -367,17 +389,17 @@ describe("picking a solution", () => {
   it("gives each routine its cron, the timezone of the person who installs, and the agent that starts it", async () => {
     await open(made);
     const built = await ctx.services.routines.list(companyId);
-    expect(built).toHaveLength(8);
+    expect(built).toHaveLength(7);
     const byName = new Map(built.map((routine) => [routine.name, routine]));
-    expect(byName.get("Daily start")?.agentName).toBe("Producer");
+    expect(byName.get("Daily report")?.agentName).toBe("Producer");
     expect(byName.get("Topic backlog")?.agentName).toBe("Researcher");
     expect(byName.get("Studio reading")?.agentName).toBe("Publisher");
-    const dailyStart = RUN_A_YOUTUBE_CHANNEL.routines.find((routine) => routine.key === "daily-start")!;
+    const dailyReport = RUN_A_YOUTUBE_CHANNEL.routines.find((routine) => routine.key === "daily-report")!;
     // The operator has no timezone, so the routines run in UTC until the Producer sets the team's own times.
-    expect(byName.get("Daily start")?.triggers[0]?.schedule).toEqual({ kind: "cron", expression: dailyStart.cron, timeZone: "UTC" });
+    expect(byName.get("Daily report")?.triggers[0]?.schedule).toEqual({ kind: "cron", expression: dailyReport.cron, timeZone: "UTC" });
     for (const routine of built) expect(zoneOf(routine), routine.name).toBe("UTC");
     // One line of work, so no routine belongs to a strategy anybody switched off.
-    expect(built.filter((routine) => routine.enabled)).toHaveLength(8);
+    expect(built.filter((routine) => routine.enabled)).toHaveLength(7);
     // Every routine names the function it runs for, which is what the Task Board reads them by.
     for (const routine of built) expect(routine.businessFunctionId, routine.name).toBe(made.businessFunctionId);
     // No routine belongs to an Editor or the Reviewer: their work arrives from the Producer.
@@ -546,7 +568,7 @@ describe("a pick that fails part way through", () => {
   it("leaves the first team untouched when a second is built from the same solution", async () => {
     const first = await pick();
     await pick("Example channel", { kind: "new", name: "Second channel" });
-    expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 2, routines: 16, tasks: 10 });
+    expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 2, routines: 14, tasks: 12 });
     expect((await ctx.services.businessFunctions.get(companyId, first.businessFunctionId)).slug).toBe("example-channel");
   });
 
@@ -583,8 +605,8 @@ describe("a case solution beside the video one", () => {
     );
   }, 60_000);
 
-  it("leaves two teams, two functions, two leads, twelve routines and nine setup tasks", async () => {
-    expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 2, routines: 12, tasks: 9 });
+  it("leaves two teams, two functions, two leads, eleven routines and ten setup tasks", async () => {
+    expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 2, routines: 11, tasks: 10 });
     expect(cash.agentIds).toHaveLength(1);
     expect(cash.routineIds).toHaveLength(4);
     // The plan, the three declared documents and the answers.
@@ -598,7 +620,7 @@ describe("a case solution beside the video one", () => {
     const rows = await ctx.db.select().from(tasks).where(eq(tasks.companyId, companyId));
     const mine = (id: string) => rows.filter((row) => row.businessFunctionId === id).length;
     // Each function's first work. UX fixes, Task 3: no standing task.
-    expect(mine(video.businessFunctionId)).toBe(5);
+    expect(mine(video.businessFunctionId)).toBe(6);
     expect(mine(cash.businessFunctionId)).toBe(4);
     expect(rows.filter((row) => row.businessFunctionId === null)).toEqual([]);
     // Nothing waits on anybody outside yet: the wait is written when a deal reaches the customer.
@@ -752,21 +774,21 @@ describe("the rules a pick writes", () => {
  * after the person accepts the plan. `tasks` is the setup tasks.
  */
 const TWELVE: [key: string, left: { agents: number; team: number; routines: number; tasks: number; documents: number; skills: number; measures: number; rules: number; holds: number; stages: number; types: number }][] = [
-  ["automate-seo-strategy", { agents: 1, team: 4, routines: 5, tasks: 2, documents: 7, skills: 19, measures: 4, rules: 19, holds: 1, stages: 6, types: 1 }],
-  ["get-recommended-in-ai-tools", { agents: 1, team: 3, routines: 4, tasks: 2, documents: 5, skills: 14, measures: 2, rules: 18, holds: 1, stages: 5, types: 1 }],
-  ["publish-long-form-content", { agents: 1, team: 3, routines: 4, tasks: 2, documents: 5, skills: 14, measures: 2, rules: 18, holds: 1, stages: 6, types: 1 }],
-  ["distribute-content-on-social", { agents: 1, team: 2, routines: 3, tasks: 4, documents: 5, skills: 16, measures: 1, rules: 19, holds: 1, stages: 5, types: 1 }],
+  ["automate-seo-strategy", { agents: 1, team: 4, routines: 4, tasks: 3, documents: 7, skills: 19, measures: 4, rules: 19, holds: 1, stages: 6, types: 1 }],
+  ["get-recommended-in-ai-tools", { agents: 1, team: 3, routines: 3, tasks: 3, documents: 5, skills: 14, measures: 2, rules: 18, holds: 1, stages: 5, types: 1 }],
+  ["publish-long-form-content", { agents: 1, team: 3, routines: 3, tasks: 3, documents: 5, skills: 14, measures: 2, rules: 18, holds: 1, stages: 6, types: 1 }],
+  ["distribute-content-on-social", { agents: 1, team: 2, routines: 2, tasks: 5, documents: 5, skills: 16, measures: 1, rules: 19, holds: 1, stages: 5, types: 1 }],
   ["turn-visitors-into-customers", { agents: 1, team: 3, routines: 3, tasks: 2, documents: 4, skills: 16, measures: 3, rules: 20, holds: 0, stages: 3, types: 1 }],
   ["book-qualified-meetings", { agents: 1, team: 2, routines: 5, tasks: 3, documents: 5, skills: 16, measures: 3, rules: 19, holds: 0, stages: 6, types: 1 }],
-  ["run-social-media", { agents: 1, team: 5, routines: 4, tasks: 2, documents: 5, skills: 17, measures: 3, rules: 19, holds: 1, stages: 4, types: 1 }],
-  ["write-and-send-the-newsletter", { agents: 1, team: 3, routines: 3, tasks: 3, documents: 4, skills: 15, measures: 4, rules: 19, holds: 1, stages: 4, types: 1 }],
+  ["run-social-media", { agents: 1, team: 5, routines: 2, tasks: 3, documents: 5, skills: 17, measures: 3, rules: 19, holds: 1, stages: 4, types: 1 }],
+  ["write-and-send-the-newsletter", { agents: 1, team: 3, routines: 2, tasks: 4, documents: 4, skills: 15, measures: 4, rules: 19, holds: 1, stages: 4, types: 1 }],
   ["answer-support-tickets", { agents: 1, team: 4, routines: 4, tasks: 3, documents: 4, skills: 15, measures: 4, rules: 20, holds: 0, stages: 4, types: 1 }],
-  ["keep-documentation-up-to-date", { agents: 1, team: 4, routines: 4, tasks: 2, documents: 5, skills: 15, measures: 3, rules: 18, holds: 1, stages: 4, types: 1 }],
+  ["keep-documentation-up-to-date", { agents: 1, team: 4, routines: 4, tasks: 3, documents: 5, skills: 15, measures: 3, rules: 18, holds: 1, stages: 4, types: 1 }],
   ["process-vendor-invoices", { agents: 1, team: 2, routines: 5, tasks: 5, documents: 5, skills: 15, measures: 4, rules: 20, holds: 0, stages: 6, types: 1 }],
   ["screen-and-schedule-job-applicants", { agents: 1, team: 3, routines: 5, tasks: 5, documents: 5, skills: 15, measures: 3, rules: 20, holds: 0, stages: 5, types: 1 }],
   ["onboard-new-employees", { agents: 1, team: 2, routines: 4, tasks: 4, documents: 4, skills: 15, measures: 3, rules: 19, holds: 0, stages: 5, types: 1 }],
-  ["watch-competitors", { agents: 1, team: 3, routines: 4, tasks: 2, documents: 5, skills: 15, measures: 1, rules: 18, holds: 1, stages: 4, types: 1 }],
-  ["look-for-investment-opportunities", { agents: 1, team: 3, routines: 4, tasks: 2, documents: 5, skills: 15, measures: 3, rules: 19, holds: 1, stages: 6, types: 2 }],
+  ["watch-competitors", { agents: 1, team: 3, routines: 4, tasks: 3, documents: 5, skills: 15, measures: 1, rules: 18, holds: 1, stages: 4, types: 1 }],
+  ["look-for-investment-opportunities", { agents: 1, team: 3, routines: 4, tasks: 3, documents: 5, skills: 15, measures: 3, rules: 19, holds: 1, stages: 6, types: 2 }],
 ];
 
 /**
@@ -1065,7 +1087,7 @@ describe("a function that starts catches up on today's routines", () => {
     const due = new Set(after.filter((row) => row.nextDueAt !== null && row.nextDueAt.getTime() <= clock.getTime()).map((row) => row.name));
     // The four daily ones. A routine that runs on some days only is in or out depending on the date, so this
     // says nothing about those.
-    for (const name of ["Comment replies", "Daily report", "Daily start", "Studio reading"]) expect(due.has(name), name).toBe(true);
+    for (const name of ["Comment replies", "Daily report", "Studio reading"]) expect(due.has(name), name).toBe(true);
     // Every routine the function owns, and nothing else: the catch-up never touches another function's work.
     expect(after).toHaveLength(RUN_A_YOUTUBE_CHANNEL.routines.length);
   });
@@ -1169,7 +1191,8 @@ describe("work that reads the answers", () => {
   it("starts the function once when a blocking and an optional answer arrive together", async () => {
     const made = await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "Battlecards", variables: {} }, actor());
     const owed = await setupRequestsOf(ctx, companyId, made.businessFunctionId);
-    expect(owed.map(({ request }) => request.payload.optional === true).sort()).toEqual([false, true]);
+    // The blocking ask, the north star and the optional ask.
+    expect(owed.map(({ request }) => request.payload.optional === true).sort()).toEqual([false, false, true]);
     // The answers document takes the company lock, which hides the race.
     await ctx.db.delete(documents).where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, "pipeline"), eq(documents.ownerId, made.pipelineId), eq(documents.key, "answers")));
     await Promise.all(owed.map(({ request }) => answerSetupRequest(ctx, companyId, request)));
@@ -1196,8 +1219,8 @@ describe("work that reads the answers", () => {
 
   /** Nothing owed at the pick means no answer ever arrives. So the lead gets the plan task at once. */
   it("gives the lead the plan task at once when the function asks the person nothing", async () => {
-    // The same entry with nothing to ask. It keeps its key, because the skills it ships are found by the key.
-    SOLUTIONS[WATCH_COMPETITORS.key] = Solution.parse({ ...WATCH_COMPETITORS, startingWork: { ...WATCH_COMPETITORS.startingWork, asks: [], connections: [] } });
+    // The same entry with nothing to ask, and no north star. It keeps its key, because the skills it ships are found by the key.
+    SOLUTIONS[WATCH_COMPETITORS.key] = Solution.parse({ ...WATCH_COMPETITORS, northStar: null, startingWork: { ...WATCH_COMPETITORS.startingWork, asks: [], connections: [] } });
     try {
       const made = await ctx.services.solutions.instantiate(companyId, WATCH_COMPETITORS.key, { name: "Battlecards", variables: {} }, actor());
       expect(await beginTasks(made)).toEqual([]);
@@ -1233,8 +1256,13 @@ describe("setup asks for the north star", () => {
   });
 
   it("installs as before when the entry names no north star", async () => {
-    const made = await install();
-    expect(await northStarRequests(made)).toEqual([]);
+    SOLUTIONS[WATCH_COMPETITORS.key] = Solution.parse({ ...WATCH_COMPETITORS, northStar: null });
+    try {
+      const made = await install();
+      expect(await northStarRequests(made)).toEqual([]);
+    } finally {
+      SOLUTIONS[WATCH_COMPETITORS.key] = WATCH_COMPETITORS;
+    }
   });
 
   it("refuses an entry whose north star names a measure it does not report", () => {
@@ -1254,11 +1282,16 @@ describe("only what is required holds a function in setup", () => {
   const install = (key: string) => ctx.services.solutions.instantiate(companyId, key, { name: "", variables: {} }, actor());
   const statusOf = async (made: SolutionInstantiated) => (await ctx.services.businessFunctions.get(companyId, made.businessFunctionId)).status;
   const planTasks = async (made: SolutionInstantiated) => (await ctx.db.select().from(tasks).where(and(eq(tasks.businessFunctionId, made.businessFunctionId), eq(tasks.title, PLAN))));
+  /** Plan Task N2: each entry with deliverables asks for the north star, and the question blocks the start. */
+  const answerNorthStar = async (made: SolutionInstantiated) => {
+    const asked = (await setupRequestsOf(ctx, companyId, made.businessFunctionId)).find(({ task }) => task.title === "Set the north star")!;
+    await answerSetupRequest(ctx, companyId, asked.request, "More sellers win against each competitor.");
+  };
 
   it("asks the SEO entry's site as a blocking task, and Search Console as an optional connect task", async () => {
     const made = await install("automate-seo-strategy");
     const owed = await setupRequestsOf(ctx, companyId, made.businessFunctionId);
-    expect(owed.map(({ task }) => task.title).sort()).toEqual(["Connect search performance", "Which site do we optimize?"]);
+    expect(owed.map(({ task }) => task.title).sort()).toEqual(["Connect search performance", "Set the north star", "Which site do we optimize?"]);
     const site = owed.find(({ task }) => task.title === "Which site do we optimize?")!;
     expect(site.request.payload).toMatchObject({ setup: true });
     expect(site.request.payload.optional).toBeUndefined();
@@ -1279,8 +1312,10 @@ describe("only what is required holds a function in setup", () => {
     expect(rows.map((row) => row.setupSlotKey).filter((key) => key !== null)).toEqual(["search-console"]);
   });
 
-  it("starts the SEO function on the site alone, and gives the lead the plan", async () => {
+  it("starts the SEO function on the site and the north star, and gives the lead the plan", async () => {
     const made = await install("automate-seo-strategy");
+    expect(await statusOf(made)).toBe("setting_up");
+    await answerNorthStar(made);
     expect(await statusOf(made)).toBe("setting_up");
     const site = (await setupRequestsOf(ctx, companyId, made.businessFunctionId)).find(({ task }) => task.title === "Which site do we optimize?")!;
     await answerSetupRequest(ctx, companyId, site.request, "https://example.com");
@@ -1297,12 +1332,13 @@ describe("only what is required holds a function in setup", () => {
     expect(mayWeSay.request.payload).toMatchObject({ setup: true, optional: true });
     const site = owed.find(({ task }) => task.title === "Which site is ours?")!;
     await answerSetupRequest(ctx, companyId, site.request, "https://example.com");
+    await answerNorthStar(made);
     expect(await statusOf(made)).toBe("running");
   });
 
   it("starts a function at install when nothing blocks, and catches up its routines", async () => {
-    // The same entry with only the ask that does not block. It keeps its key, because its skills are found by the key.
-    SOLUTIONS[WATCH_COMPETITORS.key] = Solution.parse({ ...WATCH_COMPETITORS, startingWork: { ...WATCH_COMPETITORS.startingWork, asks: WATCH_COMPETITORS.startingWork.asks.filter((ask) => !ask.blocks) } });
+    // The same entry with only the ask that does not block, and no north star. It keeps its key, because its skills are found by the key.
+    SOLUTIONS[WATCH_COMPETITORS.key] = Solution.parse({ ...WATCH_COMPETITORS, northStar: null, startingWork: { ...WATCH_COMPETITORS.startingWork, asks: WATCH_COMPETITORS.startingWork.asks.filter((ask) => !ask.blocks) } });
     // Monday 2026-11-02 at 12:00 in Chicago. The Monday 06:00 and 09:00 routines fired since this time yesterday.
     // The person who installs is in Chicago, so the routines run on Chicago time.
     await ctx.db.update(users).set({ timezone: "America/Chicago" }).where(eq(users.id, operatorId));
@@ -1325,6 +1361,7 @@ describe("only what is required holds a function in setup", () => {
 
   it("closes an optional task answered later and writes the answer, and starts nothing", async () => {
     const made = await install("automate-seo-strategy");
+    await answerNorthStar(made);
     const owed = await setupRequestsOf(ctx, companyId, made.businessFunctionId);
     await answerSetupRequest(ctx, companyId, owed.find(({ task }) => task.title === "Which site do we optimize?")!.request, "https://example.com");
     const connect = owed.find(({ task }) => task.setupSlotKey === "search-console")!;
@@ -1437,6 +1474,13 @@ describe("the team a pick goes into", () => {
  * question of Watch competitors. The answer started the plan task, and the page said nothing about it.
  */
 describe("what a setup answer did", () => {
+  // These read one blocking ask. The north star is a second blocking question, so this copy of the entry has none.
+  beforeEach(() => {
+    SOLUTIONS[WATCH_COMPETITORS.key] = Solution.parse({ ...WATCH_COMPETITORS, northStar: null });
+  });
+  afterEach(() => {
+    SOLUTIONS[WATCH_COMPETITORS.key] = WATCH_COMPETITORS;
+  });
   const install = () => ctx.services.solutions.instantiate(companyId, WATCH_COMPETITORS.key, { name: "", variables: {} }, { kind: "user", id: operatorId });
   const SITE = "Which site is ours?";
   const MAY_WE_SAY = "What may a seller say about a competitor?";
@@ -1463,7 +1507,7 @@ describe("what a setup answer did", () => {
 
   it("names the question the team waits for when the answer starts nothing", async () => {
     // Both asks block in this copy of the entry. It keeps its key, because its skills are found by the key.
-    SOLUTIONS[WATCH_COMPETITORS.key] = Solution.parse({ ...WATCH_COMPETITORS, startingWork: { ...WATCH_COMPETITORS.startingWork, asks: WATCH_COMPETITORS.startingWork.asks.map((ask) => ({ ...ask, blocks: true })) } });
+    SOLUTIONS[WATCH_COMPETITORS.key] = Solution.parse({ ...WATCH_COMPETITORS, northStar: null, startingWork: { ...WATCH_COMPETITORS.startingWork, asks: WATCH_COMPETITORS.startingWork.asks.map((ask) => ({ ...ask, blocks: true })) } });
     try {
       const made = await install();
       const owed = await setupRequestsOf(ctx, companyId, made.businessFunctionId);

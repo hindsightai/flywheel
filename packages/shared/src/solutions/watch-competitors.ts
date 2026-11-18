@@ -49,7 +49,7 @@ const definition: SolutionInput = {
     ],
   },
   /** The same type as TRACKS: the function tracks a card and the card is what goes out to the sellers. */
-  produces: [{ key: "battlecard", label: "Battlecard", completedBy: "publish", filedBy: "writer" }],
+  produces: [{ key: "battlecard", label: "Battlecard", completedBy: "publish", filedBy: "writer", resultAfterHours: 168 }],
   behavesLike: "artifact",
   steps: [
     { key: "watched", name: "Watched", ownerRole: "watcher", description: "What this competitor changed, with the page and the date it was read.", next: ["drafted"] },
@@ -277,6 +277,12 @@ const definition: SolutionInput = {
       "Give each lesson the number of times it happened and the date it last happened.",
       "A status change is not a lesson.",
     ].join("\n"),
+  },
+  /** PRD 4.1 and 8: the measures setup offers for the north star. Each definition says what counts. */
+  northStar: {
+    measures: [
+      { key: "battlecards-published", definition: "The battlecards that went out to the sellers." },
+    ],
   },
   startingWork: {
     asks: [
