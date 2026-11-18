@@ -116,12 +116,11 @@ describe("order to cash", () => {
   });
 
   it("asks a person two things, needs two tools connected, names two delivery homes, and starts no work before the plan", () => {
-    const { asks, connections, begins } = ORDER_TO_CASH.startingWork;
-    // Task 2.1: the terms are an answer now. Before, they were a hole the pick never filled.
-    expect(asks.map((ask) => ask.key)).toEqual(["our-payment-terms", "vendor-portal-sign-in"]);
-    expect(asks.map((ask) => ask.ask.verb)).toEqual(["do", "do"]);
-    // Each invoice is drafted on our terms, so the terms hold the start. A portal sign-in is per customer and waits.
-    expect(asks.filter((ask) => ask.blocks).map((ask) => ask.key)).toEqual(["our-payment-terms"]);
+    const { asks, jobs, connections, begins } = ORDER_TO_CASH.startingWork;
+    // Each invoice is drafted on our terms, so the terms are a required field of the Start form.
+    expect(asks.map((ask) => [ask.key, ask.field.kind, ask.required])).toEqual([["our-payment-terms", "text", true]]);
+    // A portal sign-in is a job only a person can do. It is a setup task that holds nothing.
+    expect(jobs.map((job) => [job.key, job.blocks])).toEqual([["vendor-portal-sign-in", false]]);
     expect(connections.map((connection) => [connection.key, connection.level])).toEqual([
       ["crm", "required"],
       ["bank", "required"],

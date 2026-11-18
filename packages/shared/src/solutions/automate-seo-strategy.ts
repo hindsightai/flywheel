@@ -453,14 +453,28 @@ const definition: SolutionInput = {
   },
   /** PRD 4.12 and 8: the settings where this work differs from the defaults. Search ranks a new article over weeks. An article settles 28 days after it goes out, so the team plans 28 days ahead and compares 56 days. */
   pacing: { planAheadDays: 28, trendDays: 56, decisionWindowDays: 56 },
+  goals: [
+    {
+      key: "more-visitors",
+      label: "Bring more visitors from search",
+      detail: "More clicks from search results to the whole site.",
+      northStar: { statement: "More people reach the site from search results each week.", measureKey: "clicks-from-search", doneValue: null },
+    },
+    {
+      key: "new-buyers",
+      label: "Reach people who do not know us yet",
+      detail: "Clicks from searches that do not name the brand.",
+      northStar: { statement: "People who do not know the brand find the site through search.", measureKey: "non-brand-clicks-from-search", doneValue: null },
+    },
+  ],
   startingWork: {
     asks: [
       {
         key: "which-site",
         title: "Which site do we optimize?",
         detail: "The team reads the site to learn who reads it and what it sells. Then it researches the subjects those readers search for. Nothing starts until the team has the site.",
-        ask: { verb: "do", instruction: "Give the address of the site the team optimizes.", confirmLabel: "Save the answer", inWords: true },
-        blocks: true,
+        field: { kind: "text" },
+        required: true,
       },
     ],
     connections: [

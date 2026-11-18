@@ -329,14 +329,26 @@ const definition: SolutionInput = {
   northStar: null,
   /** PRD 4.12 and 8: the settings where this work differs from the defaults. A post gets its engagement in 2 days. The team plans 7 days ahead and reads its trend over 14 days. */
   pacing: { planAheadDays: 7, trendDays: 14, decisionWindowDays: 14 },
+  goals: [
+    {
+      key: "grow-an-audience",
+      label: "Grow an audience for the organization",
+      detail: "Posts that people follow and share.",
+    },
+    {
+      key: "bring-people-to-the-offer",
+      label: "Bring people to what we sell",
+      detail: "Posts that send people to the products and services.",
+    },
+  ],
   startingWork: {
     asks: [
       {
         key: "which-networks-and-what-about",
         title: "Which accounts should this team run, and what about?",
         detail: "The networks, the handles and the subject. Every post comes from this answer, so nothing starts until it is here.",
-        ask: { verb: "do", instruction: "Say which networks and handles this team runs, and what the accounts talk about.", confirmLabel: "Save the answer", inWords: true },
-        blocks: true,
+        field: { kind: "text" },
+        required: true,
       },
     ],
     connections: [

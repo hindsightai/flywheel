@@ -302,14 +302,28 @@ const definition: SolutionInput = {
       { key: "open-documentation-issues", definition: "The documentation issues that are open. Fewer is better." },
     ],
   },
+  goals: [
+    {
+      key: "keep-it-current",
+      label: "Keep the documentation right after each release",
+      detail: "Every page matches the product.",
+      northStar: { statement: "Every page of the documentation matches the product after each release.", measureKey: "open-documentation-issues", doneValue: 0 },
+    },
+    {
+      key: "fill-the-gaps",
+      label: "Fill the gaps that readers find",
+      detail: "A page for each question readers bring.",
+      northStar: { statement: "Readers find a page for each question they bring to the documentation.", measureKey: "open-documentation-issues", doneValue: 0 },
+    },
+  ],
   startingWork: {
     asks: [
       {
         key: "where-the-documentation-lives",
         title: "Where does the documentation live, and who reads it?",
         detail: "The product the pages describe, the site, the repository the pages are in, and who the reader is. The Watcher cannot flag a page until it knows where the pages are, so nothing starts until this is here.",
-        ask: { verb: "do", instruction: "Say where the documentation lives, which repository holds the pages, and who reads them.", confirmLabel: "Save the answer", inWords: true },
-        blocks: true,
+        field: { kind: "text" },
+        required: true,
       },
     ],
     connections: [

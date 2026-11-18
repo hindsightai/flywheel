@@ -280,20 +280,34 @@ const definition: SolutionInput = {
   },
   /** PRD 4.1 and 8: the north star is the outcome. No routine reads the outcome the plan names, so setup offers no north star. A count of published cards is an output. */
   northStar: null,
+  goals: [
+    {
+      key: "win-deals",
+      label: "Help sellers win deals against competitors",
+      detail: "A battlecard for each competitor that buyers name.",
+      shows: ["what-we-may-say"],
+    },
+    {
+      key: "know-when-they-change",
+      label: "Know when a competitor changes",
+      detail: "A note when a competitor changes its price, product or message.",
+    },
+  ],
   startingWork: {
     asks: [
       {
         key: "which-site",
         title: "Which site is ours?",
         detail: "The team reads our site to learn what we sell. Then it finds the competitors buyers compare us with. Nothing starts until the team has the site.",
-        ask: { verb: "do", instruction: "Give the address of our site.", confirmLabel: "Save the answer", inWords: true },
-        blocks: true,
+        field: { kind: "text" },
+        required: true,
       },
       {
         key: "what-we-may-say",
         title: "What may a seller say about a competitor?",
         detail: "A card is read out loud to a customer. Only a person can say what the organization is willing to claim about somebody else.",
-        ask: { verb: "do", instruction: "Say what a seller may claim about a competitor, and what we never say.", confirmLabel: "Save the answer", inWords: true },
+        field: { kind: "text" },
+        default: "Sellers claim only facts that have a public source. They say nothing about a competitor's people or finances.",
       },
     ],
     connections: [],

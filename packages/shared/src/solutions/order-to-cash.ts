@@ -286,6 +286,18 @@ const definition: SolutionInput = {
       "A status change is not a lesson.",
     ].join("\n"),
   },
+  goals: [
+    {
+      key: "get-paid-faster",
+      label: "Get paid faster",
+      detail: "Fewer days from a closed deal to cash.",
+    },
+    {
+      key: "cut-what-is-owed",
+      label: "Cut what customers owe us",
+      detail: "Chase the oldest amounts first.",
+    },
+  ],
   startingWork: {
     /**
      * One ask, and the spec raises it per deal.
@@ -299,14 +311,17 @@ const definition: SolutionInput = {
         key: "our-payment-terms",
         title: "What payment terms do we give customers?",
         detail: "The days a customer has to pay. The Collector chases against these terms, and only a person can say what the organization agreed. Each invoice is drafted on these terms, so nothing starts until this answer is here.",
-        ask: { verb: "do", instruction: "Say the payment terms we give customers.", confirmLabel: "Save the answer", inWords: true },
-        blocks: true,
+        field: { kind: "text" },
+        required: true,
       },
+    ],
+    jobs: [
       {
         key: "vendor-portal-sign-in",
         title: "Sign in to the customer's vendor portal and enter our bank details",
         detail: "Some customers take invoices only through a portal such as Coupa or Ariba, and the portal asks for bank details. No agent can enter those. The Collector raises this again for each customer that needs it.",
-        ask: { verb: "do", instruction: "Sign in to the customer's vendor portal and enter our bank details, in the browser this product opens. We never see the password.", confirmLabel: "I entered them" },
+        instruction: "Sign in to the customer's vendor portal and enter our bank details, in the browser this product opens. We never see the password.",
+        confirmLabel: "I entered them",
       },
     ],
     connections: [

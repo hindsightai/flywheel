@@ -29,8 +29,15 @@ import {
   type PipelineStageCreate,
   type PipelineTransition,
   type Solution,
+  type SetupAsk,
   type SolutionAsk,
   type SolutionConnection,
+  type SolutionGoal,
+  type SolutionNorthStarDefault,
+  asksOfGoal,
+  defaultOfAsk,
+  goalOf,
+  northStarOfStart,
   type SolutionInstantiate,
   type SolutionInstantiated,
   type SolutionRole,
@@ -56,6 +63,7 @@ import type { BusinessFunctionService } from "./business-functions";
 import type { OrganizationBanks } from "../slots/banks";
 import type { TeamService } from "./company-teams";
 import { createTeamBanks } from "./team-banks";
+import { activeNorthStarOf, setNorthStarWithin } from "./north-stars";
 import type { DocumentService } from "./documents";
 import type { FactService } from "./facts";
 import { kpiOf } from "./kpis";
@@ -113,7 +121,7 @@ export interface SolutionServiceDeps {
    */
   banks?: OrganizationBanks | undefined;
   /** Part 5, Task 5.5: the team's model "What works". Absent, an install creates none. */
-  memory?: Pick<MemoryService, "createWhatWorks"> | undefined;
+  memory?: Pick<MemoryService, "createWhatWorks" | "retainNorthStar"> | undefined;
 }
 
 /**
@@ -129,10 +137,14 @@ export interface PreparedPick {
   known: HarnessModels;
 }
 
-export type PickInput = Omit<SolutionInstantiate, "strategies" | "harness" | "team"> & {
+export type PickInput = Omit<SolutionInstantiate, "strategies" | "harness" | "team" | "goal" | "answers" | "northStar" | "timezone"> & {
   strategies?: readonly string[] | null;
   harness?: SolutionInstantiate["harness"];
   team?: SolutionInstantiate["team"];
+  goal?: SolutionInstantiate["goal"];
+  answers?: SolutionInstantiate["answers"];
+  northStar?: SolutionInstantiate["northStar"];
+  timezone?: SolutionInstantiate["timezone"];
 };
 
 /** One setup task to write, and the request it carries to the person. */
@@ -140,19 +152,90 @@ interface StartingItem {
   title: string;
   description: string;
   /** The request to the person. */
-  ask: SolutionAsk["ask"];
+  ask: SetupAsk;
   /** The connector slot a connect task came from. Its sign-in request rides beside the task. */
   connection: SolutionConnection | null;
-  /** True when the item holds nothing: a recommended slot, or an ask that does not block. */
+  /** True when the item holds nothing: a recommended slot, or a job that does not block. */
   optional: boolean;
-  /** True for the ask that sets the north star. Its answer writes the north star. */
-  northStar?: boolean;
 }
 
-/** PRD 4.1: the title of the setup ask that sets the north star. */
-export const NORTH_STAR_ASK_TITLE = "Set the north star";
-const NORTH_STAR_ASK_DETAIL =
-  "Write the outcome you want from this team in one sentence. Pick the measure that shows it. Give the value at which the outcome is delivered, if it has one. The team plans how to move the measure.";
+/** What the Start form gave, checked against the entry: the goal, the north star and the answers document text. */
+export interface StartFields {
+  goal: SolutionGoal | null;
+  northStar: { fields: SolutionNorthStarDefault; changed: boolean } | null;
+  /** The sections the install writes in "What the person told the team". */
+  sections: string[];
+  /** The required fields the start left empty. Each one becomes a setup task that holds the start. */
+  missing: SolutionAsk[];
+}
+
+/**
+ * The Start form's fields, checked against the entry, and the sections the team reads.
+ *
+ * A field left empty takes its default, and its section says so. A default the lead decides tells the lead to
+ * decide it. An answer to a field the entry does not show is refused, so a stale form cannot write it. The form
+ * does not start without a required field. A start from elsewhere without one gets a setup task for it.
+ */
+export function startFieldsOf(solution: Solution, input: Pick<PickInput, "goal" | "answers" | "northStar">, values: Record<string, string>): StartFields {
+  const goalKey = input.goal ?? null;
+  const goal = goalOf(solution, goalKey);
+  if (goalKey !== null && !goal) throw new ValidationError("That is not one of the goals of this entry", { field: "goal", goal: goalKey });
+  const asks = asksOfGoal(solution, goal);
+  const answers = input.answers ?? {};
+  for (const key of Object.keys(answers)) {
+    if (!asks.some((ask) => ask.key === key)) throw new ValidationError("That is not one of the fields of this goal", { field: "answers", key });
+  }
+  const change = input.northStar ?? null;
+  if (change) {
+    if (!solution.northStar) throw new ValidationError("This entry sets no north star", { field: "northStar" });
+    if (!solution.northStar.measures.some((measure) => measure.key === change.measureKey)) throw new ValidationError("The north star reads one of the measures this entry offers", { field: "measureKey", measureKey: change.measureKey });
+    if (change.doneValue !== null && !Number.isFinite(change.doneValue)) throw new ValidationError("Give the done value as a number", { field: "doneValue" });
+  }
+  const sections: string[] = [];
+  const missing: SolutionAsk[] = [];
+  if (goal) sections.push(`## The goal\n${sentence(goal.label)}${goal.detail ? ` ${sentence(goal.detail)}` : ""}`);
+  const northStar = northStarOfStart(solution, goal, change);
+  if (northStar) {
+    const { statement, measureKey, doneValue } = northStar.fields;
+    const label = solution.reports.find((report, index) => measureKeyOf(report, index) === measureKey)?.name ?? measureKey;
+    const source = northStar.changed ? "The person set it on the Start form." : "The team set it from the goal. The person did not change it.";
+    sections.push(`## The north star\n${sentence(statement)} The measure: ${label}. The done value: ${doneValue === null ? "none" : doneValue}. ${source}`);
+  }
+  for (const ask of asks) {
+    const answer = (answers[ask.key] ?? "").trim();
+    const title = fillVariables(ask.title, values);
+    if (answer !== "") {
+      if (ask.field.kind === "choice") {
+        const option = ask.field.options.find((candidate) => candidate.key === answer);
+        if (!option) throw new ValidationError("That is not one of the options of this field", { field: ask.key, value: answer });
+        sections.push(`## ${title}\n${option.label}`);
+      } else sections.push(`## ${title}\n${answer}`);
+      continue;
+    }
+    if (ask.required) {
+      missing.push(ask);
+      continue;
+    }
+    const fallback = defaultOfAsk(ask, goal);
+    const words = ask.field.kind === "choice" ? (ask.field.options.find((option) => option.key === fallback)?.label ?? fallback) : fillVariables(fallback, values);
+    sections.push(ask.leadDecides ? `## ${title}\nThe person left this empty. The lead decides it in the plan. The default: ${sentence(words)}` : `## ${title}\nThe person left this empty. The team uses the default: ${sentence(words)}`);
+  }
+  return { goal, northStar, sections, missing };
+}
+
+/** A line that ends as a sentence. */
+const sentence = (text: string) => (/[.!?]$/.test(text.trim()) ? text.trim() : `${text.trim()}.`);
+
+/** The zone the browser sent when it is one the clock knows, else null. */
+function knownZone(zone: string | null | undefined): string | null {
+  if (!zone) return null;
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: zone });
+    return zone;
+  } catch {
+    return null;
+  }
+}
 
 /** The sign-in page of a tool, by identity. Read once from the catalogue. */
 const SIGN_IN_URLS = new Map((catalogue as { connectors: { identity: string; signInUrl?: string | null }[] }).connectors.flatMap((entry) => (entry.signInUrl ? [[entry.identity, entry.signInUrl] as const] : [])));
@@ -440,22 +523,24 @@ export function createSolutionService(deps: SolutionServiceDeps) {
    * Part 9, Task 9.4: no BEGINS line becomes a task. The work starts when the plan is accepted, and the
    * lead files the first task of each process, written for its subject.
    */
-  function startingWork(solution: Solution, values: Record<string, string>): StartingItem[] {
-    const { asks, connections } = solution.startingWork;
+  function startingWork(solution: Solution, values: Record<string, string>, missing: readonly SolutionAsk[]): StartingItem[] {
+    const { jobs, connections } = solution.startingWork;
     const items: StartingItem[] = [];
-    for (const ask of asks) {
-      // The request carries text the person reads, so its holes are filled like the title's.
-      const request: SolutionAsk["ask"] =
-        ask.ask.verb === "decide"
-          ? { verb: "decide", options: ask.ask.options.map((option) => ({ ...option, label: fillVariables(option.label, values), detail: fillVariables(option.detail, values) })) }
-          : { verb: "do", instruction: fillVariables(ask.ask.instruction, values), confirmLabel: fillVariables(ask.ask.confirmLabel, values), inWords: ask.ask.inWords };
-      items.push({ title: fillVariables(ask.title, values), description: fillVariables(ask.detail, values), ask: request, connection: null, optional: !ask.blocks });
+    // A required field the start left empty. Nothing can start without it, so its task holds the start.
+    for (const ask of missing) {
+      const title = fillVariables(ask.title, values);
+      const description = fillVariables(ask.detail, values);
+      items.push({ title, description, ask: { verb: "do", instruction: description || title, confirmLabel: "Save the answer", inWords: true }, connection: null, optional: false });
     }
-    // PRD 4.1: the person sets the north star in setup. It blocks the start, so the lead's plan names it.
-    if (solution.northStar) {
-      const reports = new Map(measuresOf(solution).map((measure) => [measure.key, measure.name]));
-      const options = solution.northStar.measures.map((measure) => ({ key: measure.key, label: reports.get(measure.key) ?? measure.key, detail: fillVariables(measure.definition, values) }));
-      items.push({ title: NORTH_STAR_ASK_TITLE, description: NORTH_STAR_ASK_DETAIL, ask: { verb: "decide", options }, connection: null, optional: false, northStar: true });
+    // A job only a person can do. The questions are fields of the Start form and make no task.
+    for (const job of jobs) {
+      items.push({
+        title: fillVariables(job.title, values),
+        description: fillVariables(job.detail, values),
+        ask: { verb: "do", instruction: fillVariables(job.instruction, values), confirmLabel: fillVariables(job.confirmLabel, values), inWords: false },
+        connection: null,
+        optional: !job.blocks,
+      });
     }
     for (const connection of connections) {
       // A suggested slot is not asked for at setup. The lead raises it later with suggest_connection.
@@ -550,10 +635,11 @@ export function createSolutionService(deps: SolutionServiceDeps) {
      * Every other fact comes from the person, after the pick, in a setup answer. So no entry declares a third
      * hole, and an installed text never shows "{{".
      */
-    const values = { ...input.variables, function_name: input.variables.function_name ?? name, team_name: input.variables.team_name ?? name };
-
-    // The zone a routine or a number uses when the entry names none: the zone of the person who installs.
-    const zone = await zoneOfInstaller(tx, actor);
+    // The zone a routine or a number uses when the entry names none: the browser's, else the zone of the person who installs.
+    const zone = knownZone(input.timezone) ?? (await zoneOfInstaller(tx, actor));
+    const values = { ...input.variables, function_name: input.variables.function_name ?? name, team_name: input.variables.team_name ?? name, timezone: zone };
+    // The Start form's fields, checked before anything is written.
+    const started = startFieldsOf(solution, input, values);
 
     const team = await teamOfPick(tx, companyId, solution, input.team ?? null);
     const teamId = team.id;
@@ -721,6 +807,9 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       kpiIds.push(kpi.id);
     }
 
+    // PRD 4.1: the north star comes from the goal, with the person's change. Nobody is asked for it. It reads a measure written above.
+    if (started.northStar) await setNorthStarWithin(tx, companyId, businessFunctionId, started.northStar.fields);
+
     const routineIds: string[] = [];
     // A routine belonging to a strategy nobody switched on ships disabled: the team is not asked for work the
     // person said they did not want.
@@ -793,7 +882,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         ownerId: pipeline.id,
         key: "answers",
         title: "What the person told the team",
-        body: "# What the person told the team\n\nEach answer the person gave, under the question that asked for it. Newest last.",
+        body: ["# What the person told the team\n\nEach answer the person gave, under the question that asked for it. Newest last.", ...started.sections].join("\n\n"),
         summary: `Started by ${solution.identity.name}`,
       },
       actor,
@@ -806,10 +895,10 @@ export function createSolutionService(deps: SolutionServiceDeps) {
      */
 
     const taskIds: string[] = [];
-    const work = startingWork(solution, values);
+    const work = startingWork(solution, values, started.missing);
     // Part 1: only what blocks is owed. A recommended tool and an ask that does not block are asked, and hold nothing.
     const owesThePerson = work.some((item) => !item.optional);
-    for (const { title, description, ask, connection, optional, northStar } of work) {
+    for (const { title, description, ask, connection, optional } of work) {
       // A setup task is owed to the person. Nobody is assigned: the request on it is what the person answers.
       // P24: the task carries no priority. On the task scale 1 means urgent, and nobody chose that.
       const task = await deps.tasks.createWithin(
@@ -821,7 +910,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         { silentAssign: false, createdBy: SYSTEM_ACTOR, setupOptional: optional, ...(connection ? { setupSlotKey: connection.key } : {}) },
       );
       taskIds.push(task.id);
-      await deps.interactions.raiseSetupWithin(tx, companyId, task.id, setupRequestOf(title, description, ask, { northStar: northStar === true }), { optional });
+      await deps.interactions.raiseSetupWithin(tx, companyId, task.id, setupRequestOf(title, description, ask), { optional });
       // P2.5: the sign-in beside the connect task. It names the task, so saving the login closes it.
       const origin = connection ? originOfSlot(connection) : null;
       if (connection && origin) {
@@ -882,6 +971,9 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     await setTeamObservations(companyId, solution, installed.teamId, installed.businessFunctionSlug);
     // After the strategy, so the model reads the team's observations.
     if (deps.memory) await deps.memory.createWhatWorks(companyId, installed.businessFunctionId);
+    // PRD 4.15.1: the north star the install set goes to the team's memory, as a change of it does.
+    const star = deps.memory ? await activeNorthStarOf(db, companyId, installed.businessFunctionId) : null;
+    if (star && deps.memory) await deps.memory.retainNorthStar({ companyId, agentId: null, northStar: star, reason: null });
   }
 
   /** Task 9.4: the role the hirer's team plan suggests under this key, and the function it belongs to. */

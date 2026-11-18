@@ -299,14 +299,28 @@ const definition: SolutionInput = {
   },
   /** PRD 4.12 and 8: the settings where this work differs from the defaults. An AI tool cites a new page after weeks. The team plans 28 days ahead and compares 56 days. */
   pacing: { planAheadDays: 28, decisionWindowDays: 56 },
+  goals: [
+    {
+      key: "be-recommended",
+      label: "Get recommended when buyers ask AI tools",
+      detail: "Our pages are the source of the answer.",
+      northStar: { statement: "AI tools cite our pages when buyers ask the questions we track.", measureKey: "questions-that-cite-us", doneValue: null },
+    },
+    {
+      key: "beat-competitors",
+      label: "Be cited where competitors are cited now",
+      detail: "Questions where an AI tool names a competitor and not us.",
+      northStar: { statement: "AI tools cite us on the questions where they cite only a competitor now.", measureKey: "questions-that-cite-us", doneValue: null },
+    },
+  ],
   startingWork: {
     asks: [
       {
         key: "which-site",
         title: "Which site should AI tools cite?",
         detail: "The team reads the site to learn who buys and what we sell. Then it researches the questions buyers ask and the AI tools they use. Nothing starts until the team has the site.",
-        ask: { verb: "do", instruction: "Give the address of the site the team writes source pages for.", confirmLabel: "Save the answer", inWords: true },
-        blocks: true,
+        field: { kind: "text" },
+        required: true,
       },
     ],
     connections: [

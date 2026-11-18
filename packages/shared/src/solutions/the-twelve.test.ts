@@ -372,11 +372,11 @@ describe("the twelve solutions", () => {
     expect(entry.tracks!.fields.filter((field) => field.choice)).toEqual([]);
   });
 
-  it("each ask a person at least one question, and one of them blocks everything", () => {
+  it("each ask a person at least one question, and at most one of them is required", () => {
     for (const solution of twelve()) {
       const { asks, connections, begins } = solution.startingWork;
       expect(asks.length, solution.key).toBeGreaterThan(0);
-      expect(asks.filter((ask) => ask.blocks).length, solution.key).toBe(1);
+      expect(asks.filter((ask) => ask.required).length, solution.key).toBeLessThanOrEqual(1);
       expect(connections.length + solution.deliveries.length, solution.key).toBeGreaterThan(0);
       // Task 9.4: the processes of the plan hold the first work. The lead files it after the person accepts.
       expect(begins, solution.key).toEqual([]);
@@ -679,7 +679,7 @@ describe("the entry that starts from nothing", () => {
     const { asks, connections, begins } = entry().startingWork;
     expect(asks).toHaveLength(1);
     expect(asks[0]!.title).toBe("What do you want this team to do first?");
-    expect(asks[0]!.ask.verb).toBe("do");
+    expect(asks[0]).toMatchObject({ field: { kind: "text" }, required: true });
     expect(connections).toEqual([]);
     expect(begins).toEqual([]);
   });
@@ -861,9 +861,9 @@ describe("the sourcing rule", () => {
   });
 });
 
-/** Spec §8: the level of each slot, and the asks that hold the start. A slot is required only when the function can do nothing without it. */
+/** Spec §8: the level of each slot, and the asks the Start form requires. A slot is required only when the function can do nothing without it. */
 const LEVELS: Record<string, { slots: Record<string, "required" | "recommended" | "suggested">; blocking: string[] }> = {
-  "run-a-youtube-channel": { slots: { google: "required" }, blocking: ["what-the-channel-is-about"] },
+  "run-a-youtube-channel": { slots: { google: "required" }, blocking: [] },
   "automate-seo-strategy": { slots: { "search-console": "recommended", "keyword-data": "suggested", "search-results": "suggested" }, blocking: ["which-site"] },
   "get-recommended-in-ai-tools": { slots: { chatgpt: "recommended" }, blocking: ["which-site"] },
   "publish-long-form-content": { slots: { "google-analytics": "recommended" }, blocking: ["which-site"] },
@@ -877,7 +877,7 @@ const LEVELS: Record<string, { slots: Record<string, "required" | "recommended" 
   "process-vendor-invoices": { slots: { accounting: "required", "invoice-inbox": "recommended", bank: "recommended" }, blocking: ["who-approves-what"] },
   "order-to-cash": { slots: { crm: "required", bank: "required" }, blocking: ["our-payment-terms"] },
   "screen-and-schedule-job-applicants": { slots: { calendar: "recommended", email: "recommended", "applicant-tracking": "recommended" }, blocking: ["what-the-bar-is"] },
-  "onboard-new-employees": { slots: { email: "recommended", calendar: "recommended" }, blocking: ["what-a-new-person-needs"] },
+  "onboard-new-employees": { slots: { email: "recommended", calendar: "recommended" }, blocking: [] },
   "watch-competitors": { slots: {}, blocking: ["which-site"] },
   "look-for-investment-opportunities": { slots: { "data-source": "recommended" }, blocking: ["what-the-rules-are"] },
 };
@@ -953,14 +953,14 @@ describe("the level of each slot", () => {
 
   it("blocks the SEO entry only on the site", () => {
     const seo = findSolution("automate-seo-strategy")!;
-    expect(seo.startingWork.asks.filter((ask) => ask.blocks).map((ask) => ask.key)).toEqual(["which-site"]);
+    expect(seo.startingWork.asks.filter((ask) => ask.required).map((ask) => ask.key)).toEqual(["which-site"]);
     expect(seo.startingWork.connections.filter((slot) => slot.level === "required")).toEqual([]);
   });
 
   it.each(Object.entries(LEVELS))("%s gives each slot the level it was given, and blocks only on what the first work needs", (key, want) => {
     const entry = SOLUTIONS[key]!;
     expect(Object.fromEntries(entry.startingWork.connections.map((slot) => [slot.key, slot.level]))).toEqual(want.slots);
-    expect(entry.startingWork.asks.filter((ask) => ask.blocks).map((ask) => ask.key)).toEqual(want.blocking);
+    expect(entry.startingWork.asks.filter((ask) => ask.required).map((ask) => ask.key)).toEqual(want.blocking);
   });
 
   it("refuses a slot that is not required and has no fallback", () => {

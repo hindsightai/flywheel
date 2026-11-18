@@ -355,14 +355,28 @@ const definition: SolutionInput = {
   },
   /** PRD 4.12 and 8: the settings where this work differs from the defaults. A long-form piece gets its visits over weeks. The team plans 28 days ahead. */
   pacing: { planAheadDays: 28 },
+  goals: [
+    {
+      key: "bring-buyers",
+      label: "Bring buyers to the site with long-form pieces",
+      detail: "Pieces on what buyers search for.",
+      northStar: { statement: "Buyers find the long-form pieces through search and read them.", measureKey: "visits-to-long-form-pages", doneValue: null },
+    },
+    {
+      key: "show-what-we-know",
+      label: "Show that we know our subject",
+      detail: "Deep pieces on a few subjects that readers return to.",
+      northStar: { statement: "Readers come to the long-form pieces on our main subjects and come back to them.", measureKey: "visits-to-long-form-pages", doneValue: null },
+    },
+  ],
   startingWork: {
     asks: [
       {
         key: "which-site",
         title: "Which site do we publish on?",
         detail: "The team reads the site to learn who buys and what we sell. Then it researches what buyers search for. Nothing starts until the team has the site.",
-        ask: { verb: "do", instruction: "Give the address of the site the team publishes on.", confirmLabel: "Save the answer", inWords: true },
-        blocks: true,
+        field: { kind: "text" },
+        required: true,
       },
     ],
     connections: [

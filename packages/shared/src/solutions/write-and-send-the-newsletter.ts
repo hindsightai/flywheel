@@ -299,20 +299,33 @@ const definition: SolutionInput = {
   },
   /** PRD 4.1 and 8: the north star is the outcome. No routine reads the opens the plan names, so setup offers no north star. The lead declares the measure when a sending tool can be read. */
   northStar: null,
+  goals: [
+    {
+      key: "keep-readers-informed",
+      label: "Keep subscribers informed",
+      detail: "Issues that readers open and read.",
+    },
+    {
+      key: "turn-readers-into-customers",
+      label: "Turn readers into customers",
+      detail: "Issues that end with one clear next step.",
+    },
+  ],
   startingWork: {
     asks: [
       {
         key: "what-the-newsletter-is-about",
         title: "What should the newsletter be about, and who is on the list?",
         detail: "The subject, the reader, and what you want them to do. Every issue comes from this answer, so nothing starts until it is here.",
-        ask: { verb: "do", instruction: "Say what the newsletter is about, who is on the list, and what you want a reader to do at the end of an issue.", confirmLabel: "Save the answer", inWords: true },
-        blocks: true,
+        field: { kind: "text" },
+        required: true,
       },
       {
         key: "confirm-the-list",
         title: "Confirm which list the issue goes to",
         detail: "A sending tool usually holds several lists, and an issue sent to the wrong one cannot be recalled. Only a person can say which list is the right one.",
-        ask: { verb: "do", instruction: "Open the sending tool and say which list this newsletter goes to, by name.", confirmLabel: "I named the list", inWords: true },
+        field: { kind: "text" },
+        default: "The team sends no issue until a person names the list. The lead asks for it before the first send.",
       },
     ],
     connections: [

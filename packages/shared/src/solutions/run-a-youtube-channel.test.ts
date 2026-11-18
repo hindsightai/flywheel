@@ -195,19 +195,31 @@ describe("run a YouTube channel", () => {
    *
    * `new-channel/SKILL.md` on the live company: "Creating the channel, its handle and its verification are not
    * board steps." An agent with the seller browser and the vault makes the channel under the business Google
-   * login, and the video engine is already on the media runner. So the person signs in once. The person also
-   * says what the channel is about, which handle it has or should have, what it should reach, and how often it
-   * publishes. Only the first answer holds the work.
+   * login, and the video engine is already on the media runner. So the person signs in once. Every other question is
+   * an optional field of the Start form, with a default the team uses when it is empty.
    */
-  it("asks a person four questions and needs one account signed in", () => {
-    const { asks, connections } = RUN_A_YOUTUBE_CHANNEL.startingWork;
-    // Task 2.1: the handle and the goal are answers now. Before, they were holes the pick never filled.
-    expect(asks.map((ask) => ask.key)).toEqual(["what-the-channel-is-about", "which-channel", "what-the-channel-should-reach", "how-often-the-channel-publishes"]);
-    expect(asks.map((ask) => ask.blocks)).toEqual([true, false, false, false]);
-    // The cadence is an answer in the person's words. The Producer sets the promise and the routine times from it.
-    expect(asks[3]!.ask).toMatchObject({ verb: "do", inWords: true });
+  it("asks nothing that holds the start, and needs one account signed in", () => {
+    const { asks, jobs, connections } = RUN_A_YOUTUBE_CHANNEL.startingWork;
+    expect(asks.map((ask) => ask.key)).toEqual(["what-the-channel-is-about", "which-format", "what-you-sell", "which-channel", "how-often-the-channel-publishes"]);
+    expect(asks.filter((ask) => ask.required)).toEqual([]);
+    expect(jobs).toEqual([]);
+    // Empty, the Researcher picks the subject. The format is Shorts and long form. The cadence is one video a day.
+    expect(asks[0]).toMatchObject({ leadDecides: true, default: expect.stringContaining("Researcher") });
+    expect(asks[1]).toMatchObject({ field: { kind: "choice" }, default: "both" });
+    expect(asks[4]!.default).toContain("One video a day");
+    expect(asks[4]!.default).toContain("{{timezone}}");
     expect(connections.map((connection) => connection.key)).toEqual(["google"]);
     expect(connections[0]).toMatchObject({ kind: "video-hosting", suggested: "youtube" });
+  });
+
+  it("offers three goals, and each sets its own north star", () => {
+    expect(RUN_A_YOUTUBE_CHANNEL.goals.map((goal) => [goal.key, goal.northStar?.measureKey])).toEqual([
+      ["monetize", "video-views"],
+      ["sell", "video-views"],
+      ["topic", "watch-time"],
+    ]);
+    // Only the goal to sell shows the field for the offer.
+    expect(RUN_A_YOUTUBE_CHANNEL.goals.filter((goal) => !goal.omits.includes("what-you-sell")).map((goal) => goal.key)).toEqual(["sell"]);
   });
 
   /** Task 9.4: no work starts before the person accepts the plan. The Producer files the first task of each process. */

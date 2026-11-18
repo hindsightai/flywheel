@@ -315,20 +315,37 @@ const definition: SolutionInput = {
   northStar: null,
   /** PRD 4.12 and 8: the settings where this work differs from the defaults. A social post gets its engagement in 2 days. The team plans 7 days ahead and reads its trend over 14 days. */
   pacing: { planAheadDays: 7, trendDays: 14, decisionWindowDays: 14 },
+  goals: [
+    {
+      key: "reach-more-readers",
+      label: "Get each new piece in front of more readers",
+      detail: "One version of each piece for each channel.",
+    },
+    {
+      key: "bring-readers-back",
+      label: "Send readers from social back to the site",
+      detail: "Posts that make a reader click through.",
+      defaults: {
+        "which-channels": "The lead picks the channels where the readers of the site spend time.",
+      },
+    },
+  ],
   startingWork: {
     asks: [
       {
         key: "where-the-published-work-is",
         title: "Where does the organization publish its work?",
         detail: "The site, the feed or the account where each new piece appears. Every post comes from this answer, so nothing starts until it is here.",
-        ask: { verb: "do", instruction: "Name where the organization publishes its work, and the feed or the page that lists each new piece.", confirmLabel: "Save the answer", inWords: true },
-        blocks: true,
+        field: { kind: "text" },
+        required: true,
       },
       {
         key: "which-channels",
         title: "Which social channels should each piece go to?",
         detail: "The channels and the handles. The Writer makes one version of each piece for each channel you name.",
-        ask: { verb: "do", instruction: "Name each social channel and handle this team posts to.", confirmLabel: "Save the answer", inWords: true },
+        field: { kind: "text" },
+        default: "The lead picks the channels from the accounts that the published work links to.",
+        leadDecides: true,
       },
     ],
     connections: [

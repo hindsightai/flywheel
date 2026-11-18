@@ -118,14 +118,26 @@ const definition: SolutionInput = {
       "A status change is not a lesson.",
     ].join("\n"),
   },
+  goals: [
+    {
+      key: "start-new-work",
+      label: "Start a new kind of work",
+      detail: "The lead plans it from what you write.",
+    },
+    {
+      key: "hand-over-my-work",
+      label: "Hand over work I do by hand now",
+      detail: "Say what you do now, and the lead plans how the team does it.",
+    },
+  ],
   startingWork: {
     asks: [
       {
         key: "first-task",
         title: "What do you want this team to do first?",
         detail: "The lead writes the team's plan from your answer. The rules decide whether you accept the plan before anybody is hired.",
-        ask: { verb: "do", instruction: "Say what you want the team to do first, and any limit the team must keep.", confirmLabel: "Give the team this task", inWords: true },
-        blocks: true,
+        field: { kind: "text" },
+        required: true,
       },
     ],
   },

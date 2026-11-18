@@ -166,7 +166,7 @@ describe("an optional setup request in the inbox", () => {
 
     const inbox = await (await ctx.request("GET", `/api/v1/companies/${company.id}/inbox`)).json();
     const decisions = inbox.decisions as { kind: string; interaction?: { title: string }; request?: { taskId: string | null } }[];
-    expect(decisions.filter((d) => d.kind === "question").map((d) => d.interaction?.title).sort()).toEqual(["Set the north star", "Which site do we optimize?"]);
+    expect(decisions.filter((d) => d.kind === "question").map((d) => d.interaction?.title).sort()).toEqual(["Which site do we optimize?"]);
     expect(decisions.filter((d) => d.kind === "access_request" && d.request?.taskId === connect.task.id)).toEqual([]);
     const items = inbox.items as { task: { id: string } }[];
     expect(items.map((item) => item.task.id)).not.toContain(connect.task.id);

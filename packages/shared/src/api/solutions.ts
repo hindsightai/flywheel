@@ -638,19 +638,72 @@ export const SetupAsk = z
   .meta({ id: "SetupAsk" });
 export type SetupAsk = z.infer<typeof SetupAsk>;
 
-/** A question only a person can answer. It becomes a task owed to a person, with a request to answer. */
+/**
+ * The kind of field a setup question is on the Start form.
+ *
+ * `text`: the person answers in their own words. `choice`: the person picks one of the options.
+ */
+export const SetupField = z
+  .discriminatedUnion("kind", [
+    z.object({ kind: z.literal("text") }),
+    z.object({
+      kind: z.literal("choice"),
+      options: z
+        .array(z.object({ key: Slug, label: z.string().min(1).max(200) }))
+        .min(2)
+        .max(20),
+    }),
+  ])
+  .meta({ id: "SetupField" });
+export type SetupField = z.infer<typeof SetupField>;
+
+/**
+ * A setup question. It is a field on the Start form, and it never becomes a task.
+ *
+ * The person may leave a field empty. The team then uses `default`. For a text field, `default` is the words the
+ * team reads. For a choice field, it is the key of an option. A required field has no default: the install
+ * refuses a start without it.
+ */
 export const SolutionAsk = z
+  .object({
+    key: Slug,
+    /** The question, as the label of the field. */
+    title: z.string().min(1).max(200),
+    /** The help under the field. */
+    detail: z.string().max(5000).default(""),
+    field: SetupField,
+    /** True only when no work can start without the answer. */
+    required: z.boolean().default(false),
+    /** What the team uses when the field is empty. A goal can give its own. */
+    default: z.string().max(1000).default(""),
+    /** True when an empty field means the lead decides it in the plan. The default says how. */
+    leadDecides: z.boolean().default(false),
+  })
+  .superRefine((ask, ctx) => {
+    if (!ask.required && ask.default.trim() === "") ctx.addIssue({ code: "custom", path: ["default"], message: `Ask ${ask.key} is optional, so it needs a default` });
+    if (ask.field.kind === "choice" && ask.default !== "" && !ask.field.options.some((option) => option.key === ask.default)) {
+      ctx.addIssue({ code: "custom", path: ["default"], message: `The default of ${ask.key} is not one of its options` });
+    }
+  })
+  .meta({ id: "SolutionAsk" });
+export type SolutionAsk = z.infer<typeof SolutionAsk>;
+
+/**
+ * A job only a person can do, such as a sign-in to a bank. It becomes a setup task owed to a person, with a
+ * request to confirm it is done.
+ */
+export const SolutionJob = z
   .object({
     key: Slug,
     title: z.string().min(1).max(200),
     detail: z.string().max(5000).default(""),
-    /** The verb and what it carries. */
-    ask: SetupAsk,
-    /** True when the function can do nothing until this is answered. */
+    instruction: z.string().min(1).max(5000),
+    confirmLabel: z.string().min(1).max(60),
+    /** True when the function can do nothing until the person does it. */
     blocks: z.boolean().default(false),
   })
-  .meta({ id: "SolutionAsk" });
-export type SolutionAsk = z.infer<typeof SolutionAsk>;
+  .meta({ id: "SolutionJob" });
+export type SolutionJob = z.infer<typeof SolutionJob>;
 
 /** How much a function needs a connection. See `SolutionConnection.level`. */
 export const ConnectionLevel = z.enum(["required", "recommended", "suggested"]);
@@ -738,7 +791,10 @@ export type SolutionDelivery = z.infer<typeof SolutionDelivery>;
 
 export const SolutionStartingWork = z
   .object({
+    /** The questions on the Start form. None becomes a task. */
     asks: z.array(SolutionAsk).max(20).default([]),
+    /** The jobs only a person can do. Each one becomes a setup task. */
+    jobs: z.array(SolutionJob).max(10).default([]),
     connections: z.array(SolutionConnection).max(20).default([]),
     begins: z.array(SolutionBegin).max(20).default([]),
   })
@@ -746,8 +802,8 @@ export const SolutionStartingWork = z
 export type SolutionStartingWork = z.infer<typeof SolutionStartingWork>;
 
 /**
- * PRD 4.1: the measures an entry can propose for the north star. Each key names a REPORTS line, so the install
- * declares it. The definition says what counts, in words the person reads when setup asks for the north star.
+ * PRD 4.1: the measures a north star of this entry can read. Each key names a REPORTS line, so the install
+ * declares it. The definition says what counts, in words the person reads on the Start form.
  */
 export const SolutionNorthStar = z
   .object({
@@ -758,6 +814,41 @@ export const SolutionNorthStar = z
   })
   .meta({ id: "SolutionNorthStar" });
 export type SolutionNorthStar = z.infer<typeof SolutionNorthStar>;
+
+/** A north star as an entry writes it: the outcome in one sentence, the measure, and the done value or null. */
+export const SolutionNorthStarDefault = z
+  .object({
+    statement: z.string().trim().min(1).max(500),
+    measureKey: Slug,
+    doneValue: z.number().nullable().default(null),
+  })
+  .meta({ id: "SolutionNorthStarDefault" });
+export type SolutionNorthStarDefault = z.infer<typeof SolutionNorthStarDefault>;
+
+/**
+ * What the person is trying to do with the team. It is the first field of the Start form.
+ *
+ * The first goal is preselected. The chosen goal sets the north star and the defaults of the other fields, and it
+ * names the fields the form shows up front.
+ */
+export const SolutionGoal = z
+  .object({
+    key: Slug,
+    /** What the person is trying to do, in their words. */
+    label: z.string().min(1).max(120),
+    /** One line under the label. */
+    detail: z.string().max(300).default(""),
+    /** The north star this goal sets. Null only when the entry declares no north star. */
+    northStar: SolutionNorthStarDefault.nullable().default(null),
+    /** The asks the form shows up front for this goal, by key. The rest wait behind "Change the defaults". */
+    shows: z.array(Slug).max(10).default([]),
+    /** The asks this goal leaves out, by key. The form does not show them and the install refuses an answer. */
+    omits: z.array(Slug).max(10).default([]),
+    /** A default per ask, by key, in place of the ask's own default. */
+    defaults: z.record(Slug, z.string().min(1).max(1000)).default({}),
+  })
+  .meta({ id: "SolutionGoal" });
+export type SolutionGoal = z.infer<typeof SolutionGoal>;
 
 /**
  * Part 5, Task 5.4: what the team's memory learns from its work.
@@ -832,8 +923,10 @@ export const Solution = z
     /** What the team's memory learns from. Null: the bank-wide observations apply to the team. */
     memory: SolutionMemory.nullable().default(null),
     startingWork: SolutionStartingWork,
-    /** The measures setup offers for the north star. Null: setup does not ask for one. */
+    /** The measures a north star of this entry can read. Null: the install sets no north star. */
     northStar: SolutionNorthStar.nullable().default(null),
+    /** What a person can be trying to do with the team. The first is the default. Empty: the form shows no goal. */
+    goals: z.array(SolutionGoal).max(4).default([]),
     /** Where the team puts its work for people to read. The plan names each one by its key. */
     deliveries: z.array(SolutionDelivery).max(10).default([]),
     /**
@@ -897,6 +990,24 @@ export const Solution = z
     const measureKeys = new Set(solution.reports.map((report, index) => measureKeyOf(report, index)));
     solution.northStar?.measures.forEach((measure, index) => {
       if (!measureKeys.has(measure.key)) at(["northStar", "measures", index, "key"], `No number called ${measure.key}`);
+    });
+    // The goals: a north star for each when the entry declares measures, and every key a goal names is an ask.
+    const askOf = new Map(solution.startingWork.asks.map((ask) => [ask.key, ask]));
+    if (askOf.size !== solution.startingWork.asks.length) at(["startingWork", "asks"], "Name each ask once");
+    if (solution.goals.length > 0 && solution.goals.length < 2) at(["goals"], "Offer at least two goals, or none");
+    if (new Set(solution.goals.map((goal) => goal.key)).size !== solution.goals.length) at(["goals"], "Name each goal once");
+    const northStarKeys = new Set(solution.northStar?.measures.map((measure) => measure.key) ?? []);
+    if (solution.northStar && solution.goals.length === 0) at(["goals"], "An entry with a north star offers goals, and each goal sets one");
+    solution.goals.forEach((goal, index) => {
+      if (solution.northStar && !goal.northStar) at(["goals", index, "northStar"], `Goal ${goal.key} needs a north star`);
+      if (!solution.northStar && goal.northStar) at(["goals", index, "northStar"], "The entry declares no north star measures");
+      if (goal.northStar && !northStarKeys.has(goal.northStar.measureKey)) at(["goals", index, "northStar", "measureKey"], `No north star measure called ${goal.northStar.measureKey}`);
+      for (const key of [...goal.shows, ...goal.omits]) if (!askOf.has(key)) at(["goals", index], `No ask called ${key}`);
+      for (const [key, value] of Object.entries(goal.defaults)) {
+        const ask = askOf.get(key);
+        if (!ask) at(["goals", index, "defaults", key], `No ask called ${key}`);
+        else if (ask.field.kind === "choice" && !ask.field.options.some((option) => option.key === value)) at(["goals", index, "defaults", key], `${value} is not an option of ${key}`);
+      }
     });
     solution.routines.forEach((routine, index) => {
       if (!roleKeys.has(routine.ownerRole)) at(["routines", index, "ownerRole"], `No role called ${routine.ownerRole}`);
@@ -1041,6 +1152,20 @@ export const SolutionInstantiate = z
      * has that name, the install makes a new team with it. For "Build your own", null always makes a new team.
      */
     team: SolutionTeamChoice.nullable().default(null),
+    /** The goal the person chose, by key. Null takes the entry's first goal. */
+    goal: Slug.nullable().default(null),
+    /**
+     * The fields of the Start form the person filled, by ask key. A field left empty is left out, and the team
+     * uses its default. A text answer is the person's words. A choice answer is the key of an option.
+     */
+    answers: z.record(Slug, z.string().trim().max(2000)).default({}),
+    /** The north star the person changed on the form. Null takes the goal's north star. */
+    northStar: z
+      .object({ statement: z.string().trim().max(500).default(""), measureKey: Slug, doneValue: z.number().nullable().default(null) })
+      .nullable()
+      .default(null),
+    /** The browser's timezone, such as Europe/London. Null takes the timezone of the person who installs. */
+    timezone: z.string().trim().min(1).max(64).nullable().default(null),
   })
   .meta({ id: "SolutionInstantiate" });
 export type SolutionInstantiate = z.infer<typeof SolutionInstantiate>;
@@ -1152,6 +1277,36 @@ export function draftPlanOf(solution: Solution, values: Record<string, string> =
 /** `{{function_name}}` in a template, replaced by what the company supplied. A hole nothing fills is left alone. */
 export function fillVariables(template: string, values: Record<string, string>): string {
   return template.replaceAll(/\{\{([a-z][a-z0-9_]*)\}\}/g, (whole, name: string) => values[name] ?? whole);
+}
+
+/** The goal the person chose, or the entry's first goal for null. Null for a key the entry does not offer. */
+export function goalOf(solution: Pick<Solution, "goals">, key: string | null): SolutionGoal | null {
+  if (key === null) return solution.goals[0] ?? null;
+  return solution.goals.find((goal) => goal.key === key) ?? null;
+}
+
+/** The asks of the Start form under a goal: every ask but the ones the goal leaves out. */
+export function asksOfGoal(solution: Pick<Solution, "startingWork">, goal: SolutionGoal | null): SolutionAsk[] {
+  return solution.startingWork.asks.filter((ask) => !goal?.omits.includes(ask.key));
+}
+
+/** What the team uses when the field is empty: the goal's own default, else the ask's. */
+export function defaultOfAsk(ask: SolutionAsk, goal: SolutionGoal | null): string {
+  return goal?.defaults[ask.key] ?? ask.default;
+}
+
+/** The north star a start sets: the goal's, with the person's change over it. An empty statement keeps the goal's. */
+export function northStarOfStart(
+  solution: Pick<Solution, "northStar">,
+  goal: SolutionGoal | null,
+  change: SolutionInstantiate["northStar"],
+): { fields: SolutionNorthStarDefault; changed: boolean } | null {
+  const base = goal?.northStar ?? null;
+  if (!solution.northStar || !base) return null;
+  if (!change) return { fields: base, changed: false };
+  const fields = { statement: change.statement.trim() || base.statement, measureKey: change.measureKey, doneValue: change.doneValue };
+  const changed = fields.statement !== base.statement || fields.measureKey !== base.measureKey || fields.doneValue !== base.doneValue;
+  return { fields, changed };
 }
 
 /**

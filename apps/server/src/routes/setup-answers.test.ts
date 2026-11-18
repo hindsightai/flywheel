@@ -45,7 +45,10 @@ const json = async <T>(method: string, path: string, body?: unknown) => (await (
 /** A setup task and its request, written the way the install writes them. An optional one holds nothing. */
 async function setupTask(title: string, ask: Parameters<typeof setupRequestOf>[2], under: string | null = functionId, optional = false, northStar = false): Promise<{ task: Task; request: TaskInteraction }> {
   const task = (await createTask(ctx, companyId, { title, ...(under ? { businessFunctionId: under } : {}) })) as Task;
-  const request = await ctx.services.interactions.raiseSetupWithin(ctx.db, companyId, task.id, setupRequestOf(title, "", ask, { northStar }), { optional });
+  const made = setupRequestOf(title, "", ask);
+  // An older install asked for the north star in setup. The answer path still reads such a request.
+  const create = northStar ? { ...made, payload: { ...made.payload, northStar: true } } : made;
+  const request = await ctx.services.interactions.raiseSetupWithin(ctx.db, companyId, task.id, create as typeof made, { optional });
   return { task, request };
 }
 
@@ -68,7 +71,7 @@ const respond = (id: string, answer: { optionIds?: string[]; otherText?: string 
 const accept = (id: string, note?: string) => ctx.request("POST", `${base()}/interactions/${id}/accept`, note === undefined ? {} : { note });
 const reject = (id: string, reason = "") => ctx.request("POST", `${base()}/interactions/${id}/reject`, { reason });
 
-/** PRD 4.1 and AC 1: the setup ask for the north star. The options are the measures the entry names. */
+/** PRD 4.1 and AC 1: the setup ask for the north star that an older install made. The options are the measures the entry names. */
 const northStarAsk = async () => {
   for (const [key, name] of [["readers", "Readers"], ["sign-ups", "Sign-ups"]] as const) await ctx.services.facts.define(companyId, functionId, MeasureDefine.parse({ key, name, source: "agent", from: "An agent of the team" }));
   return setupTask(

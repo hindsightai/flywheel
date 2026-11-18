@@ -1,6 +1,6 @@
 import { and, eq, notInArray, sql } from "drizzle-orm";
 import { businessFunctions, documentRevisions, documents, routineTriggers, routines, taskInteractions, tasks, type Executor } from "@hindsight-os/db";
-import type { Actor, InteractionStatus, Solution, SolutionAsk, SolutionDelivery, Task, TaskComment, TaskCommentCreate, TaskCreateArgs } from "@hindsight-os/shared";
+import type { Actor, InteractionStatus, SetupAsk, Solution, SolutionDelivery, Task, TaskComment, TaskCommentCreate, TaskCreateArgs } from "@hindsight-os/shared";
 import { InteractionCreate, NorthStarAnswer, PLAN_HEADINGS, SYSTEM_ACTOR, findSolution, skippedResolution } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { ValidationError } from "../errors";
@@ -102,29 +102,28 @@ function strategyDocumentOf(solution: Pick<Solution, "plan" | "documents"> | nul
 }
 
 /**
- * The request a setup ask becomes, on its task.
+ * The request a setup job or a connection becomes, on its task.
  *
- * A `decide` is one question with the ask's options. The person may also answer in their own words, so the
- * question allows free text. A `do` is a confirmation: the instruction, the confirm label, and a decline. A `do`
- * the person answers in words carries `inWords`, so the card shows a text field.
+ * A `decide` is one question with the options. The person may also answer in their own words, so the question
+ * allows free text. A `do` is a confirmation: the instruction, the confirm label, and a decline. A `do` the person
+ * answers in words carries `inWords`, so the card shows a text field.
  * The interaction service adds `setup: true` to the payload. That mark is how the answer path and the start find it.
+ *
+ * No install makes the north star question now. The answer path still reads one an older install made.
  */
-export function setupRequestOf(title: string, detail: string, ask: SolutionAsk["ask"], mark: { northStar?: boolean } = {}): InteractionCreate {
+export function setupRequestOf(title: string, detail: string, ask: SetupAsk): InteractionCreate {
   if (ask.verb === "decide") {
-    // The north star takes a measure from the list, so it has no free text in place of an option.
-    const northStar = mark.northStar === true;
     return InteractionCreate.parse({
       kind: "questions",
       title,
       payload: {
-        ...(northStar ? { northStar: true } : {}),
         questions: [
           {
             id: SETUP_QUESTION_ID,
             prompt: detail || title,
             selectionMode: "single",
             required: true,
-            allowOther: !northStar,
+            allowOther: true,
             options: ask.options.map((option) => ({ id: option.key, label: option.label, ...(option.detail ? { description: option.detail } : {}) })),
           },
         ],

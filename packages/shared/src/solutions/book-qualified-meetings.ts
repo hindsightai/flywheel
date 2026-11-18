@@ -280,14 +280,26 @@ const definition: SolutionInput = {
       "A status change is not a lesson.",
     ].join("\n"),
   },
+  goals: [
+    {
+      key: "fill-the-calendar",
+      label: "Fill the sales calendar with qualified meetings",
+      detail: "Meetings with the buyers we sell to now.",
+    },
+    {
+      key: "open-a-new-market",
+      label: "Open a new market",
+      detail: "Meetings with a kind of buyer we do not sell to yet.",
+    },
+  ],
   startingWork: {
     asks: [
       {
         key: "which-site",
         title: "Which site is ours?",
         detail: "The team reads our site to learn what we sell and who we sell it to. It proposes both in the plan. Nothing starts until the team has the site.",
-        ask: { verb: "do", instruction: "Give the address of our site.", confirmLabel: "Save the answer", inWords: true },
-        blocks: true,
+        field: { kind: "text" },
+        required: true,
       },
     ],
     connections: [

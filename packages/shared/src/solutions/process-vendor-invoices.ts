@@ -294,20 +294,35 @@ const definition: SolutionInput = {
       "A status change is not a lesson.",
     ].join("\n"),
   },
+  goals: [
+    {
+      key: "pay-on-time",
+      label: "Pay vendors on time",
+      detail: "Each invoice approved before it is due.",
+    },
+    {
+      key: "catch-wrong-invoices",
+      label: "Catch wrong invoices before we pay",
+      detail: "Each invoice checked against the order and the receipt.",
+    },
+  ],
   startingWork: {
     asks: [
       {
         key: "who-approves-what",
         title: "Who approves an invoice, and up to what amount?",
         detail: "The limits and the days the organization pays on. Nothing may be approved until this answer is here, so it blocks everything.",
-        ask: { verb: "do", instruction: "Say who approves an invoice, up to what amount, and which days the organization pays on.", confirmLabel: "Save the answer", inWords: true },
-        blocks: true,
+        field: { kind: "text" },
+        required: true,
       },
+    ],
+    jobs: [
       {
         key: "bank-payment-sign-in",
         title: "Sign in to the bank and set up the payment run",
         detail: "A bank will not let an agent move money, and most banks need a second device to confirm a payment run. No agent can do this.",
-        ask: { verb: "do", instruction: "Sign in to the bank, in the browser this product opens, and set up the payment run. We never see the password.", confirmLabel: "I set it up" },
+        instruction: "Sign in to the bank, in the browser this product opens, and set up the payment run. We never see the password.",
+        confirmLabel: "I set it up",
       },
     ],
     connections: [

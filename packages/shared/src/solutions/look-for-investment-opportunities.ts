@@ -325,14 +325,26 @@ const definition: SolutionInput = {
   },
   /** PRD 4.1 and 8: the north star is the outcome. No routine reads the outcome the plan names, so setup offers no north star. A count of screened opportunities is an output. */
   northStar: null,
+  goals: [
+    {
+      key: "find-deals-that-fit",
+      label: "Find deals that fit our thesis",
+      detail: "Fewer deals, each one a close fit.",
+    },
+    {
+      key: "screen-more-deals",
+      label: "Screen more deals in less time",
+      detail: "A wide search, screened fast against the rules.",
+    },
+  ],
   startingWork: {
     asks: [
       {
         key: "what-the-rules-are",
         title: "What do we invest in, and what do we always pass on?",
         detail: "The sectors, the stage, the cheque size and the rules. Nothing may be screened until this answer is here, so it blocks everything.",
-        ask: { verb: "do", instruction: "Say what this fund invests in: the sectors, the stage, the cheque size, and what it always passes on.", confirmLabel: "Save the answer", inWords: true },
-        blocks: true,
+        field: { kind: "text" },
+        required: true,
       },
     ],
     connections: [

@@ -75,15 +75,15 @@ describe("ways to do better", () => {
     expect(await improvements()).toEqual([]);
   });
 
-  it("lists an open ask that does not block as an ask", async () => {
-    const other = await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "", variables: {}, harness: { kind: "fake", model: null } }, person);
+  it("lists an open job that does not block as an ask", async () => {
+    const other = await ctx.services.solutions.instantiate(companyId, "process-vendor-invoices", { name: "", variables: {}, harness: { kind: "fake", model: null } }, person);
     const list = await ctx.services.improvements.list(companyId, other.businessFunctionId);
     const ask = list.find((item) => item.kind === "ask");
-    expect(ask).toMatchObject({ label: "What may a seller say about a competitor?", connectorKind: null });
+    expect(ask).toMatchObject({ label: "Sign in to the bank and set up the payment run", connectorKind: null });
   });
 
   it("lists every function's improvements for the organization", async () => {
-    await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "", variables: {}, harness: { kind: "fake", model: null } }, person);
+    await ctx.services.solutions.instantiate(companyId, "process-vendor-invoices", { name: "", variables: {}, harness: { kind: "fake", model: null } }, person);
     const all = await ctx.services.improvements.listForCompany(companyId);
     expect(new Set(all.map((item) => item.businessFunctionId)).size).toBe(2);
   });
@@ -164,9 +164,9 @@ describe("suggest_connection", () => {
   });
 
   it("does not hold the function and does not wait on the person", async () => {
-    // The site and the north star block the start. Both are answered.
+    // The site blocks the start. It is answered.
     const owed = await setupRequestsOf(ctx, companyId, made.businessFunctionId);
-    for (const title of ["Which site do we optimize?", "Set the north star"]) await answerSetupRequest(ctx, companyId, owed.find(({ task }) => task.title === title)!.request, "https://example.com");
+    for (const title of ["Which site do we optimize?"]) await answerSetupRequest(ctx, companyId, owed.find(({ task }) => task.title === title)!.request, "https://example.com");
     await suggest({ slotKey: "keyword-data" });
     const [fn] = await ctx.db.select({ status: businessFunctions.status }).from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
     expect(fn!.status).toBe("running");

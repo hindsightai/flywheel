@@ -195,8 +195,8 @@ describe("waiting on you", () => {
 /**
  * Part 1, Task 5: a recommended connection is not something the person owes.
  *
- * The SEO entry asks for the site and the north star, which block, and for Search Console, which is optional. Only
- * the site and the north star wait on the person. The connect task's sign-in is not owed either.
+ * The SEO entry started without the site asks for it, which blocks, and for Search Console, which is optional. Only
+ * the site waits on the person. The connect task's sign-in is not owed either.
  */
 describe("an optional setup request", () => {
   const install = () => ctx.services.solutions.instantiate(companyId, "automate-seo-strategy", { name: "", variables: {} }, person());
@@ -204,13 +204,13 @@ describe("an optional setup request", () => {
   it("leaves an optional connect request out, and keeps the blocking setup request", async () => {
     const made = await install();
     const group = (await queue()).groups.find((g) => g.businessFunctionId === made.businessFunctionId);
-    expect(group?.questions.map((question) => question.title).sort()).toEqual(["Set the north star", "Which site do we optimize?"]);
+    expect(group?.questions.map((question) => question.title).sort()).toEqual(["Which site do we optimize?"]);
   });
 
   it("lists nothing for the function once only optional requests are left", async () => {
     const made = await install();
     const owed = await setupRequestsOf(ctx, companyId, made.businessFunctionId);
-    for (const title of ["Which site do we optimize?", "Set the north star"]) await answerSetupRequest(ctx, companyId, owed.find(({ task }) => task.title === title)!.request, "https://example.com");
+    for (const title of ["Which site do we optimize?"]) await answerSetupRequest(ctx, companyId, owed.find(({ task }) => task.title === title)!.request, "https://example.com");
     expect((await queue()).groups.find((g) => g.businessFunctionId === made.businessFunctionId)).toBeUndefined();
   });
 });

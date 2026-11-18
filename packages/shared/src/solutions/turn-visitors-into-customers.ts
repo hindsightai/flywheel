@@ -290,14 +290,26 @@ const definition: SolutionInput = {
       "A status change is not a lesson.",
     ].join("\n"),
   },
+  goals: [
+    {
+      key: "more-signups",
+      label: "Get more signups from the same visitors",
+      detail: "Tests on the steps before a signup.",
+    },
+    {
+      key: "find-what-stops-visitors",
+      label: "Find what stops visitors from buying",
+      detail: "Research first, then tests on the worst step.",
+    },
+  ],
   startingWork: {
     asks: [
       {
         key: "which-site",
         title: "Which site do we test on?",
         detail: "The Analyst reads the site to find the step that counts as becoming a customer. It names that step in the plan. Nothing starts until the team has the site.",
-        ask: { verb: "do", instruction: "Give the address of the site the team tests on.", confirmLabel: "Save the answer", inWords: true },
-        blocks: true,
+        field: { kind: "text" },
+        required: true,
       },
     ],
     connections: [

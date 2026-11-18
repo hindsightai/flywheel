@@ -435,43 +435,86 @@ const definition: SolutionInput = {
   },
   /** PRD 4.12 and 8: the settings where this work differs from the defaults. A video settles 7 days after it goes out. The team plans 7 days ahead and reads its trend over 14 days. */
   pacing: { planAheadDays: 7, trendDays: 14, decisionWindowDays: 14 },
+  goals: [
+    {
+      key: "monetize",
+      label: "Grow a channel so I can monetize",
+      detail: "Views and watch time, toward the YouTube Partner Program thresholds.",
+      northStar: {
+        statement: "The channel gets 100,000 views a day, enough to pass the YouTube Partner Program bar of 10 million Shorts views in 90 days.",
+        measureKey: "video-views",
+        doneValue: 100000,
+      },
+      omits: ["what-you-sell"],
+    },
+    {
+      key: "sell",
+      label: "Build a channel to help me sell my products and services",
+      detail: "Videos that bring viewers to what you sell.",
+      northStar: { statement: "Viewers find the channel through search and go on to the products and services it points to.", measureKey: "video-views", doneValue: null },
+      shows: ["what-you-sell"],
+      defaults: {
+        "what-the-channel-is-about": "The Researcher picks subjects that the buyers of the offer search for.",
+        "which-format": "long-form",
+      },
+    },
+    {
+      key: "topic",
+      label: "Make interesting content about a topic I like",
+      detail: "Videos that keep viewers watching and bring them back.",
+      northStar: { statement: "Viewers who care about the topic watch most of each video and come back for the next one.", measureKey: "watch-time", doneValue: 50 },
+      shows: ["what-the-channel-is-about"],
+      omits: ["what-you-sell"],
+      defaults: {
+        "what-the-channel-is-about": "The Researcher proposes three topics with a growing audience. The lead picks one in the plan.",
+      },
+    },
+  ],
   startingWork: {
     asks: [
       {
         key: "what-the-channel-is-about",
-        title: "What is the channel about, and in what format?",
-        detail: "The subject, who it is for, and whether it is Shorts, long form or both. Everything the team makes comes from this answer, so nothing starts until it is here.",
-        /*
-         * A decide, not a do. The person says what they want in their own words, and the options are the help
-         * on offer when they are not sure. Nothing is researched before they answer.
-         */
-        ask: {
-          verb: "decide",
+        title: "What is the channel about, and who is it for?",
+        detail: "The subject and the audience. Everything the team makes comes from this answer.",
+        field: { kind: "text" },
+        default: "The Researcher picks the subject and the audience from search data and from comparable channels.",
+        leadDecides: true,
+      },
+      {
+        key: "which-format",
+        title: "Shorts, long form or both?",
+        field: {
+          kind: "choice",
           options: [
-            { key: "research-it", label: "Research it for me", detail: "The Researcher finds what is being searched for, what is winning on comparable channels, and what nobody covers well. It comes back with a ranked list and the evidence for each one." },
-            { key: "ask-me-questions", label: "Ask me questions", detail: "The Producer asks a few questions about what you know and what you want, and writes the answer from what you say." },
-            { key: "copy-a-channel", label: "Copy a channel I like", detail: "Name a channel. The Researcher reads what it does, says what makes it work, and proposes a version of it that is yours." },
+            { key: "shorts", label: "Shorts" },
+            { key: "long-form", label: "Long form" },
+            { key: "both", label: "Shorts and long form" },
           ],
         },
-        blocks: true,
+        default: "both",
+      },
+      {
+        key: "what-you-sell",
+        title: "What do you sell, and where?",
+        detail: "A link to the product, the service or the site. The videos send viewers there.",
+        field: { kind: "text" },
+        default: "The lead finds the offer on the organization's site. It asks a person only when it finds none.",
+        leadDecides: true,
       },
       {
         key: "which-channel",
         title: "Which channel, under which handle?",
-        detail: "The channel's name and its handle. If the channel does not exist yet, give the handle you want for it.",
-        ask: { verb: "do", instruction: "Say the channel's name and its handle.", confirmLabel: "Save the answer", inWords: true },
-      },
-      {
-        key: "what-the-channel-should-reach",
-        title: "What do you want the channel to reach?",
-        detail: "The result you want, and by when. The Producer plans the videos against it.",
-        ask: { verb: "do", instruction: "Say what the channel should reach, and by when.", confirmLabel: "Save the answer", inWords: true },
+        detail: "If the channel does not exist yet, give the handle you want for it.",
+        field: { kind: "text" },
+        default: "The team picks the name and the handle when it creates the channel.",
+        leadDecides: true,
       },
       {
         key: "how-often-the-channel-publishes",
         title: "How often should the channel publish, and when?",
-        detail: "How many videos a day or a week, the times they go out, and your timezone. The Producer sets the team's schedule from this answer.",
-        ask: { verb: "do", instruction: "Say how often the channel publishes, at what times, and in which timezone.", confirmLabel: "Save the answer", inWords: true },
+        detail: "How many videos a day or a week, and the times they go out. The Producer sets the team's schedule from this answer.",
+        field: { kind: "text" },
+        default: "One video a day, at a time the team picks, in the timezone {{timezone}}.",
       },
     ],
     connections: [

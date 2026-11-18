@@ -292,20 +292,33 @@ const definition: SolutionInput = {
       "A status change is not a lesson.",
     ].join("\n"),
   },
+  goals: [
+    {
+      key: "fill-roles-faster",
+      label: "Fill open roles faster",
+      detail: "Fewer days from an application to an interview.",
+    },
+    {
+      key: "interview-strong-applicants",
+      label: "Interview only strong applicants",
+      detail: "Each applicant screened against the bar of the role.",
+    },
+  ],
   startingWork: {
     asks: [
       {
         key: "what-the-bar-is",
         title: "What does each open role need?",
         detail: "The roles open, what each one needs, and what counts as evidence. No application may be screened until this answer is here, so it blocks everything.",
-        ask: { verb: "do", instruction: "Say which roles are open, what each one needs, and what counts as evidence that an applicant has it.", confirmLabel: "Save the answer", inWords: true },
-        blocks: true,
+        field: { kind: "text" },
+        required: true,
       },
       {
         key: "who-is-on-the-panel",
         title: "Who interviews, and when are they free?",
         detail: "The Coordinator cannot offer a time until it can read the panel's calendar, and only a person can say who the panel is.",
-        ask: { verb: "do", instruction: "Say who interviews for each open role, and give the Coordinator access to their calendars.", confirmLabel: "I named the panel", inWords: true },
+        field: { kind: "text" },
+        default: "The Coordinator asks for the panel before it offers the first interview time.",
       },
     ],
     connections: [

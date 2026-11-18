@@ -46,11 +46,11 @@ describe("GET /api/v1/solutions", () => {
     expect(items.at(-1)).toEqual({ key: "start-from-nothing", name: "Build your own", oneLine: expect.any(String), category: "general", behavesLike: "artifact", roleCount: 1, routineCount: 0, measures: [], tools: [] });
   });
 
-  it("reads one entry with all twenty-three parts, and answers 404 for a key nothing declares", async () => {
+  it("reads one entry with all twenty-four parts, and answers 404 for a key nothing declares", async () => {
     const res = await ctx.request("GET", "/api/v1/solutions/run-a-youtube-channel");
     expect(res.status).toBe(200);
     const solution = await res.json();
-    expect(Object.keys(solution).sort()).toEqual(["behavesLike", "deliveries", "documents", "firstOutputWithin", "identity", "key", "memory", "northStar", "outputs", "pacing", "plan", "produces", "promises", "reports", "roles", "routines", "rules", "skills", "startingWork", "steps", "strategies", "tests", "tracks"]);
+    expect(Object.keys(solution).sort()).toEqual(["behavesLike", "deliveries", "documents", "firstOutputWithin", "goals", "identity", "key", "memory", "northStar", "outputs", "pacing", "plan", "produces", "promises", "reports", "roles", "routines", "rules", "skills", "startingWork", "steps", "strategies", "tests", "tracks"]);
     expect((await ctx.request("GET", "/api/v1/solutions/run-a-tv-channel")).status).toBe(404);
   });
 });
@@ -63,8 +63,8 @@ describe("POST .../solutions/{key}/instantiate", () => {
     expect(body.agentIds).toHaveLength(1);
     expect(body.routineIds).toHaveLength(7);
     expect(body.documentIds).toHaveLength(5);
-    // Six the person owes: four questions, the north star and one sign-in. No work starts before the plan.
-    expect(body.taskIds).toHaveLength(6);
+    // One the person owes: the sign-in. The questions are fields of the Start form. No work starts before the plan.
+    expect(body.taskIds).toHaveLength(1);
     expect(body.caseIds).toBeUndefined();
     // The standard guardrails and the one rule the entry declares.
     expect(body.ruleIds).toHaveLength(STANDARD_GUARDRAILS.length + 1);
@@ -329,18 +329,13 @@ describe("an answered setup", () => {
 
   /** Run five: the answers document held "Save the answer". The person's words are what it holds. */
   it("writes the person's words for each question into the answers document the agents read", async () => {
-    const { body: made } = await instantiate({ name: "Battlecards" }, companyId, "watch-competitors");
-    const base = `/api/v1/companies/${companyId}`;
-    // The north star question has its own answer form. These are the entry's own asks.
-    const questions = (await setupRequestsOf(ctx, companyId, made.businessFunctionId)).filter(({ request }) => !isConnectRequest(request) && request.payload.northStar !== true);
-    expect(questions.map(({ request }) => [request.title, request.kind, request.payload.inWords])).toEqual([
-      ["Which site is ours?", "confirmation", true],
-      ["What may a seller say about a competitor?", "confirmation", true],
-    ]);
+    // The Start form sends one field. The required site is left empty, so a setup task asks for it.
     const words = ["https://hindsight.vectorize.io", "Public sources only. Never name a customer."];
-    for (const [index, { request }] of questions.entries()) {
-      expect((await ctx.request("POST", `${base}/interactions/${request.id}/accept`, { note: words[index] })).status).toBe(200);
-    }
+    const { body: made } = await instantiate({ name: "Battlecards", answers: { "what-we-may-say": words[1] } }, companyId, "watch-competitors");
+    const base = `/api/v1/companies/${companyId}`;
+    const questions = (await setupRequestsOf(ctx, companyId, made.businessFunctionId)).filter(({ request }) => !isConnectRequest(request));
+    expect(questions.map(({ request }) => [request.title, request.kind, request.payload.inWords])).toEqual([["Which site is ours?", "confirmation", true]]);
+    expect((await ctx.request("POST", `${base}/interactions/${questions[0]!.request.id}/accept`, { note: words[0] })).status).toBe(200);
     const [answers] = await ctx.db
       .select({ body: documentRevisions.body })
       .from(documents)

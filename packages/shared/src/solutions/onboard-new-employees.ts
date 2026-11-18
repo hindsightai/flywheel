@@ -265,20 +265,35 @@ const definition: SolutionInput = {
       "A status change is not a lesson.",
     ].join("\n"),
   },
+  goals: [
+    {
+      key: "ready-on-day-one",
+      label: "Get each new hire ready on day one",
+      detail: "Accounts, equipment and first meetings in place.",
+    },
+    {
+      key: "same-for-every-hire",
+      label: "Make onboarding the same for every hire",
+      detail: "One checklist for each kind of role.",
+      shows: ["what-a-new-person-needs"],
+    },
+  ],
   startingWork: {
     asks: [
       {
         key: "what-a-new-person-needs",
         title: "What does a new person need on day one?",
-        detail: "The accounts, the equipment and the first meetings, per role. The Coordinator has no checklist to work until this answer is here, so it blocks everything.",
-        ask: { verb: "do", instruction: "Say what a new person needs on day one: the accounts, the equipment and the first meetings, for each kind of role.", confirmLabel: "Save the answer", inWords: true },
-        blocks: true,
+        detail: "The accounts, the equipment and the first meetings, per role. The Coordinator works from this checklist.",
+        field: { kind: "text" },
+        default: "The Coordinator drafts a day-one checklist for each kind of role. The lead puts it in the plan for a person to accept.",
+        leadDecides: true,
       },
       {
         key: "who-grants-access",
         title: "Who grants each account?",
         detail: "Only a person can say who grants each account a new person needs.",
-        ask: { verb: "do", instruction: "Say who grants each account a new person needs, by name.", confirmLabel: "I named them", inWords: true },
+        field: { kind: "text" },
+        default: "The Coordinator asks who grants an account the first time a new person needs it.",
       },
     ],
     connections: [
