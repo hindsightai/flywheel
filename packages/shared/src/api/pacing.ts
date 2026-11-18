@@ -83,7 +83,7 @@ export const PacingSettings = z
     outcomePromptChars: chars,
     outcomePagesChars: chars,
     learnedPromptChars: chars,
-    pageMaxTokens: z.number().int().min(100).max(20_000),
+    pageMaxTokens: z.number().int().min(200).max(8000),
   })
   .meta({ id: "PacingSettings" });
 export type PacingSettings = z.infer<typeof PacingSettings>;

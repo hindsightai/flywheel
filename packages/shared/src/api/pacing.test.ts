@@ -22,6 +22,13 @@ describe("pacingOf", () => {
     expect(PacingChange.safeParse({ outcomePromptChars: 499 }).success).toBe(false);
     expect(PacingChange.safeParse({ outcomePromptChars: 2000 }).success).toBe(true);
   });
+  it("takes the most tokens in one page from 200 to 8000", () => {
+    expect(PACING_DEFAULTS.pageMaxTokens).toBe(1500);
+    expect(PacingChange.safeParse({ pageMaxTokens: 199 }).success).toBe(false);
+    expect(PacingChange.safeParse({ pageMaxTokens: 200 }).success).toBe(true);
+    expect(PacingChange.safeParse({ pageMaxTokens: 8000 }).success).toBe(true);
+    expect(PacingChange.safeParse({ pageMaxTokens: 8001 }).success).toBe(false);
+  });
   it("the defaults pass the schema", () => {
     expect(PacingSettings.safeParse(PACING_DEFAULTS).success).toBe(true);
   });
