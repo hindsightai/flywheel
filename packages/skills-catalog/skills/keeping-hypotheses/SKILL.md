@@ -68,7 +68,7 @@ Decide with `decide_hypothesis`. Give one of three statuses. A hypothesis is `he
 
 Write the decision with its numbers. Give the value before, the value after, the noise and the days you compared. Give the reason in one sentence.
 
-The rules decide whether a person approves first. Then the answer says so, and you are woken when the person decides.
+The rules decide whether a person approves first. When a person must approve, the answer says so. You are woken when the person decides.
 
 ## 6. Keep the failed ones
 

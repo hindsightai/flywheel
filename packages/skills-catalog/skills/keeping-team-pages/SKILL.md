@@ -64,4 +64,4 @@ You decide whether what a page says is real. No fixed count of events is require
 
 Name the events and the numbers when you act on a page. Do not act on a page alone when its events disagree with it.
 
-The rules decide whether a person approves first. Then the answer says so, and you are woken when the person decides.
+The rules decide whether a person approves first. When a person must approve, the answer says so. You are woken when the person decides.

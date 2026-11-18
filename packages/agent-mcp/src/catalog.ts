@@ -1,4 +1,4 @@
-import { ACT_KINDS, AGENT_ROLES, CLAIMS, ClockTime, COMMITMENT_KINDS, CONNECTOR_KIND_KEYS, EVIDENCE_KINDS, FIELD_KINDS, GOAL_SHAPES, GOAL_STATUSES, HYPOTHESIS_SCOPES, HYPOTHESIS_STATUSES, MEASURE_UNITS, PacingChange, PLAN_HEADINGS, RULE_EFFECTS, RuleTool, type Claim } from "@hindsight-os/shared";
+import { ACT_KINDS, AGENT_ROLES, CLAIMS, ClockTime, COMMITMENT_KINDS, CONNECTOR_KIND_KEYS, EVIDENCE_KINDS, FIELD_KINDS, GOAL_SHAPES, GOAL_STATUSES, HYPOTHESIS_SCOPES, HYPOTHESIS_STATUSES, MEASURE_UNITS, PacingChange, PLAN_HEADINGS, RULE_EFFECTS, RuleTool, Slug, type Claim } from "@hindsight-os/shared";
 import { z } from "zod";
 import { ApiCallError, type ApiCall } from "./client";
 import type { AgentMcpEnv } from "./env";
@@ -123,7 +123,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "cancel_task",
     title: "Cancel a task",
     description:
-      "Cancel an open task that is no longer needed, such as a duplicate or work the plan dropped. You cancel a task you created. As the lead of a function, you cancel any open task of that function. The rules decide whether a person approves first. Then the answer says so, and you are woken when the person decides. Give the reason in one sentence. The person reads it.",
+      "Cancel an open task that is no longer needed, such as a duplicate or work the plan dropped. You cancel a task you created. As the lead of a function, you cancel any open task of that function. The rules decide whether a person approves first. When a person must approve, the answer says so. You are woken when the person decides. Give the reason in one sentence. The person reads it.",
     input: { taskId: Id, reason: z.string().min(1).max(2000) },
     claims: [],
     sideEffect: "write",
@@ -190,7 +190,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "retire_agent",
     title: "Retire an agent",
     description:
-      "Retire an agent of your function whose work the plan no longer needs. Only the lead of the agent's function may do this. You cannot retire an agent that leads a team or a function. Hand its open tasks and routines to another agent first: the refusal names each one. Give agentId and the reason in one sentence. A retired agent takes no more work and gives up its key. The rules decide whether a person approves first. Then the answer says so, and you are woken when the person decides.",
+      "Retire an agent of your function whose work the plan no longer needs. Only the lead of the agent's function may do this. You cannot retire an agent that leads a team or a function. Hand its open tasks and routines to another agent first: the refusal names each one. Give agentId and the reason in one sentence. A retired agent takes no more work and gives up its key. The rules decide whether a person approves first. When a person must approve, the answer says so. You are woken when the person decides.",
     input: { agentId: Id, reason: z.string().min(1).max(2000) },
     claims: [],
     sideEffect: "write",
@@ -201,7 +201,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "create_team",
     title: "Create a team",
     description:
-      "Create a team when the work needs a team that does not exist. Only the lead of a team or a function, or a supervisor, may do this. Give the name, a slug of lowercase letters, digits and hyphens, and the reason in one sentence. The team starts with no lead and no members. The rules decide whether a person approves first. Then the answer says so, and you are woken when the person decides.",
+      "Create a team when the work needs a team that does not exist. Only the lead of a team or a function, or a supervisor, may do this. Give the name, a slug of lowercase letters, digits and hyphens, and the reason in one sentence. The team starts with no lead and no members. The rules decide whether a person approves first. When a person must approve, the answer says so. You are woken when the person decides.",
     input: { name: z.string().min(1).max(120), slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).min(2).max(64), reason: z.string().min(1).max(2000) },
     claims: [],
     sideEffect: "write",
@@ -211,7 +211,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "create_function",
     title: "Create a business function",
     description:
-      "Add a business function to a team when the work has no function yet. Only the lead of that team or of one of its functions, or a supervisor, may do this. Give teamId, the name, a slug and the reason in one sentence. The function starts with the standard guardrails. The rules decide whether a person approves first. Then the answer says so, and you are woken when the person decides.",
+      "Add a business function to a team when the work has no function yet. Only the lead of that team or of one of its functions, or a supervisor, may do this. Give teamId, the name, a slug and the reason in one sentence. The function starts with the standard guardrails. The rules decide whether a person approves first. When a person must approve, the answer says so. You are woken when the person decides.",
     input: { teamId: Id, name: z.string().min(1).max(120), slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).min(2).max(64), reason: z.string().min(1).max(2000) },
     claims: [],
     sideEffect: "write",
@@ -221,7 +221,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "install_catalog_entry",
     title: "Install a catalog entry",
     description:
-      "Install an entry of the catalog, as a person's pick does. The install makes the function, hires its team and writes its standard guardrails. Only the lead of a team or a function, or a supervisor, may do this. Give solutionKey and the reason in one sentence. Give name to name the function. Give team to put it in a team you lead, or in a new team. Leave team out to take the entry's default team. The rules decide whether a person approves first. Then the answer says so, and you are woken when the person decides.",
+      "Install an entry of the catalog, as a person's pick does. The install makes the function, hires its team and writes its standard guardrails. Only the lead of a team or a function, or a supervisor, may do this. Give solutionKey and the reason in one sentence. Give name to name the function. Give team to put it in a team you lead, or in a new team. Leave team out to take the entry's default team. The rules decide whether a person approves first. When a person must approve, the answer says so. You are woken when the person decides.",
     input: {
       solutionKey: z.string().min(1).max(120),
       name: z.string().max(120).optional(),
@@ -336,7 +336,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "change_testing",
     title: "Turn testing on or off",
     description:
-      "Turn testing of your business function on or off. Only the team lead may do this. Give businessFunctionId, tests (true to test what the team tries, false to stop), and the reason in one sentence. It works at any time, also after the plan is accepted and on a catalog function. The rules decide whether a person approves first. Then the answer says so, and you are woken when the person decides.",
+      "Turn testing of your business function on or off. Only the team lead may do this. Give businessFunctionId, tests (true to test what the team tries, false to stop), and the reason in one sentence. It works at any time, also after the plan is accepted and on a catalog function. The rules decide whether a person approves first. When a person must approve, the answer says so. You are woken when the person decides.",
     input: { businessFunctionId: Id, tests: z.boolean(), reason: z.string().min(1).max(2000) },
     claims: [],
     sideEffect: "write",
@@ -347,7 +347,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "change_pacing",
     title: "Change the pacing",
     description:
-      "Change some pacing settings of your business function: the limits, counts and lengths of time the team works by. Any agent of the function's team may do this. Give businessFunctionId, only the settings you change, and the reason in one sentence. A setting you leave out keeps its value. The rules decide whether a person approves first. Then the answer says so, and you are woken when the person decides.",
+      "Change some pacing settings of your business function: the limits, counts and lengths of time the team works by. Any agent of the function's team may do this. Give businessFunctionId, only the settings you change, and the reason in one sentence. A setting you leave out keeps its value. The rules decide whether a person approves first. When a person must approve, the answer says so. You are woken when the person decides.",
     input: { businessFunctionId: Id, ...PacingChange.shape, reason: z.string().min(1).max(2000) },
     claims: [],
     sideEffect: "write",
@@ -358,7 +358,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "read_north_star",
     title: "Read the north star",
     description:
-      "Read the north star of your business function: the outcome the person gave the team, the measure that shows it, and the done value. The answer also gives current, the value of the measure today from settled readings, trend, its change per day, and projectedDoneOn, the day current reaches the done value at that trend. A null north star means the function has none yet.",
+      "Read the north star of your business function. It is the outcome the person gave the team, with its measure and its done value. The answer also gives current: the value of the measure today, from settled readings. It gives trend: the change of the value per day. It gives projectedDoneOn: the day current reaches the done value at that trend. A null north star means the function has none yet.",
     input: { businessFunctionId: Id },
     claims: [],
     sideEffect: "read",
@@ -369,11 +369,11 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "propose_north_star_change",
     title: "Change the north star",
     description:
-      "Change the north star of your business function. Any agent of the function's team may do this. Give businessFunctionId, the statement, the measureKey of a measure the function declares, the doneValue or null, and the reason in one sentence. The change ends the north star of today and sets the new one. The rules decide whether a person approves first. Then the answer says so, and you are woken when the person decides.",
+      "Change the north star of your business function. Any agent of the function's team may do this. Give businessFunctionId, the statement, the measureKey of a measure the function declares, the doneValue or null, and the reason in one sentence. The change ends the north star of today and sets the new one. The rules decide whether a person approves first. When a person must approve, the answer says so. You are woken when the person decides.",
     input: {
       businessFunctionId: Id,
       statement: z.string().min(1).max(500),
-      measureKey: z.string().min(1).max(64),
+      measureKey: Slug,
       doneValue: z.number().nullable().optional(),
       reason: z.string().min(1).max(1000),
     },
@@ -417,7 +417,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "decide_hypothesis",
     title: "Decide a hypothesis",
     description:
-      "Change the status of a hypothesis of your business function. Any agent of the function's team may do this. Give the hypothesisId, the status, and the reason in one sentence. For held, failed or dropped, give the decision with its numbers. Give evidence to add links to goals, tests, readings, look-backs, findings or changes. The server records each decision in the team's memory. The rules decide whether a person approves first. Then the answer says so, and you are woken when the person decides.",
+      "Change the status of a hypothesis of your business function. Any agent of the function's team may do this. Give the hypothesisId, the status, and the reason in one sentence. For held, failed or dropped, give the decision with its numbers. Give evidence to add links to goals, tests, readings, look-backs, findings or changes. The server records each decision in the team's memory. The rules decide whether a person approves first. When a person must approve, the answer says so. You are woken when the person decides.",
     input: {
       hypothesisId: Id,
       status: z.enum(HYPOTHESIS_STATUSES),
@@ -484,7 +484,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "decide_goal",
     title: "End a goal",
     description:
-      "End an active goal of your business function: met, missed or dropped. Any agent of the function's team may do this. Give the goalId, the status, and the reason in one sentence with the numbers. A met goal adds evidence for its hypothesis. A missed goal adds evidence against it. The server records the end in the team's memory. The rules decide whether a person approves first. Then the answer says so, and you are woken when the person decides.",
+      "End an active goal of your business function: met, missed or dropped. Any agent of the function's team may do this. Give the goalId, the status, and the reason in one sentence with the numbers. A met goal adds evidence for its hypothesis. A missed goal adds evidence against it. The server records the end in the team's memory. The rules decide whether a person approves first. When a person must approve, the answer says so. You are woken when the person decides.",
     input: { goalId: Id, status: z.enum(["met", "missed", "dropped"]), reason: z.string().min(1).max(1000) },
     claims: [],
     sideEffect: "write",
@@ -528,7 +528,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "schedule_work",
     title: "Put work on the schedule",
     description:
-      "Put dated work on the schedule of your business function. Any agent of the function's team may do this. Give a list of items, at most 50. Each item has a title, a description, the assignee, the key of the deliverable type the work makes or null, startsAt as a time after now, and the goalId of the goal it serves or null. Each item becomes a task with status scheduled. Nobody is woken now. At startsAt the server moves the task to todo and wakes its assignee. Work for a proposed goal waits until the goal is active. The rules decide whether a person approves first. Then the answer says so, and you are woken when the person decides.",
+      "Put dated work on the schedule of your business function. Any agent of the function's team may do this. Give a list of items, at most 50. Each item has a title, a description, the assignee, the key of the deliverable type the work makes or null, startsAt as a time after now, and the goalId of the goal it serves or null. Each item becomes a task with status scheduled. Nobody is woken now. At startsAt the server moves the task to todo and wakes its assignee. Work for a proposed goal waits until the goal is active. The rules decide whether a person approves first. When a person must approve, the answer says so. You are woken when the person decides.",
     input: {
       businessFunctionId: Id,
       items: z
@@ -554,7 +554,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "change_scheduled_work",
     title: "Move or cancel scheduled work",
     description:
-      "Move a scheduled task of your business function to a new start time, or cancel it. Any agent of the function's team may do this. Give the taskId, and startsAt as a time after now or cancel: true. Give one of the two. Only a task with status scheduled moves. The rules decide whether a person approves first. Then the answer says so, and you are woken when the person decides.",
+      "Move a scheduled task of your business function to a new start time, or cancel it. Any agent of the function's team may do this. Give the taskId, and startsAt as a time after now or cancel: true. Give one of the two. Only a task with status scheduled moves. The rules decide whether a person approves first. When a person must approve, the answer says so. You are woken when the person decides.",
     input: { taskId: Id, startsAt: z.string().min(1).optional(), cancel: z.literal(true).optional() },
     claims: [],
     sideEffect: "write",
@@ -594,7 +594,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "keep_team_page",
     title: "Make a team page",
     description:
-      "Make a team page for your business function. Any agent of the function's team may do this. Follow the keeping-team-pages skill. Give a slug, a name of 3 to 80 characters, the source query of 20 to 1,000 characters as a question about the events in the team's memory, the tags of those events, readBy (all, or the ids of the routines whose runs read it), and the reason. The server adds fn:<slug> to the tags. The function keeps a limited number of team pages. Past that limit the answer is 409 and names the pages. The rules decide whether a person approves first. Then the answer says so, and you are woken when the person decides.",
+      "Make a team page for your business function. Any agent of the function's team may do this. Follow the keeping-team-pages skill. Give a slug, a name of 3 to 80 characters, the source query of 20 to 1,000 characters as a question about the events in the team's memory, the tags of those events, readBy (all, or the ids of the routines whose runs read it), and the reason. The server adds fn:<slug> to the tags. The function keeps a limited number of team pages. Past that limit the answer is 409 and names the pages. The rules decide whether a person approves first. When a person must approve, the answer says so. You are woken when the person decides.",
     input: {
       businessFunctionId: Id,
       slug: z.string().min(2).max(64),
@@ -612,7 +612,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "change_team_page",
     title: "Change a team page",
     description:
-      "Change a team page of your business function. Any agent of the function's team may do this. Give the pageId, the fields that change (name, sourceQuery, tags, readBy) and the reason. A change of the query or the tags refreshes the page now. A page the server keeps cannot change. The rules decide whether a person approves first. Then the answer says so, and you are woken when the person decides.",
+      "Change a team page of your business function. Any agent of the function's team may do this. Give the pageId, the fields that change (name, sourceQuery, tags, readBy) and the reason. A change of the query or the tags refreshes the page now. A page the server keeps cannot change. The rules decide whether a person approves first. When a person must approve, the answer says so. You are woken when the person decides.",
     input: {
       pageId: Id,
       name: z.string().min(3).max(80).optional(),
@@ -629,7 +629,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "retire_team_page",
     title: "Retire a team page",
     description:
-      "Retire a team page of your business function. Any agent of the function's team may do this. Give the pageId and the reason. The page stops its refresh and stays readable with read_team_page. A page the server keeps cannot be retired. The rules decide whether a person approves first. Then the answer says so, and you are woken when the person decides.",
+      "Retire a team page of your business function. Any agent of the function's team may do this. Give the pageId and the reason. The page stops its refresh and stays readable with read_team_page. A page the server keeps cannot be retired. The rules decide whether a person approves first. When a person must approve, the answer says so. You are woken when the person decides.",
     input: { pageId: Id, reason: z.string().min(1).max(500) },
     claims: [],
     sideEffect: "write",
@@ -713,7 +713,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "choose_repository",
     title: "Pick the repository",
     description:
-      "Pick the GitHub repository your business function delivers its work to. Only the team lead may do this. Give businessFunctionId, owner and name as GitHub shows them, and the reason in one sentence. Leave deliveryKey out when the function has one place that takes a repository. A GitHub App of the organization must reach the repository: the refusal says when none does. The server then hires an engineer and adds the Preview and In pull request stages. A function keeps the first repository it delivers to. The rules decide whether a person approves first. Then the answer says so, and you are woken when the person decides.",
+      "Pick the GitHub repository your business function delivers its work to. Only the team lead may do this. Give businessFunctionId, owner and name as GitHub shows them, and the reason in one sentence. Leave deliveryKey out when the function has one place that takes a repository. A GitHub App of the organization must reach the repository: the refusal says when none does. The server then hires an engineer and adds the Preview and In pull request stages. A function keeps the first repository it delivers to. The rules decide whether a person approves first. When a person must approve, the answer says so. You are woken when the person decides.",
     input: { businessFunctionId: Id, owner: z.string().min(1).max(100), name: z.string().min(1).max(100), deliveryKey: z.string().min(1).max(64).optional(), reason: z.string().min(1).max(2000) },
     claims: [],
     sideEffect: "write",
@@ -1046,7 +1046,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "write_skill",
     title: "Write a skill",
     description:
-      "Write a new skill of your team, or a new version of one. Give slug: the name in the frontmatter of SKILL.md. Give files: every file of the skill. A version replaces all the files. SKILL.md starts with frontmatter that gives name and description. Each path is relative to the skill. Give agentIds: the agents of your team that get the skill. Leave agentIds out to keep the agents that have it. A new skill with no agentIds goes to you. Give reason: the findings behind the change, with the pieces of work and the figures that show them. Each agent that has the skill reads the new version in its next run. A rule can hold the change for the person. Then the answer says so, and you are woken when the person decides." + LINK_WORDS,
+      "Write a new skill of your team, or a new version of one. Give slug: the name in the frontmatter of SKILL.md. Give files: every file of the skill. A version replaces all the files. SKILL.md starts with frontmatter that gives name and description. Each path is relative to the skill. Give agentIds: the agents of your team that get the skill. Leave agentIds out to keep the agents that have it. A new skill with no agentIds goes to you. Give reason: the findings behind the change, with the pieces of work and the figures that show them. Each agent that has the skill reads the new version in its next run. A rule can hold the change for the person. When a person must approve, the answer says so. You are woken when the person decides." + LINK_WORDS,
     input: {
       slug: z.string().min(1).max(100),
       files: z.array(z.object({ path: z.string().min(1).max(200), body: z.string().max(200_000) })).min(1).max(100),

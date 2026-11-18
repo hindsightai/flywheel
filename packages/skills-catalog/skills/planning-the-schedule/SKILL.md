@@ -66,7 +66,7 @@ Do not leave a goal of the task with no answer. The server opens the task again 
 
 Write in the task what you scheduled or held for each goal, and why.
 
-The rules decide whether a person approves first. Then the answer says so, and you are woken when the person decides.
+The rules decide whether a person approves first. When a person must approve, the answer says so. You are woken when the person decides.
 
 ## 6. Change the schedule when a goal ends
 
