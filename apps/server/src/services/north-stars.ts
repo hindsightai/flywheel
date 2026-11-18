@@ -92,6 +92,7 @@ export function northStarValuesOf(series: ReadonlyArray<{ day: string; value: nu
   if (doneValue !== null && current !== null) {
     const gap = doneValue - current;
     if (gap === 0) projectedDoneOn = today;
+    // Past the done value and moving away, the gap and the trend have opposite signs. No day is projected then.
     else if (trend !== null && trend !== 0 && Math.sign(gap) === Math.sign(trend)) projectedDoneOn = addDays(today, Math.ceil(gap / trend));
   }
   return { day: today, current, trend, projectedDoneOn };
@@ -100,7 +101,7 @@ export function northStarValuesOf(series: ReadonlyArray<{ day: string; value: nu
 /** The values of one north star at `now`, from settled readings over the function's `trendDays` (PRD 4.1). */
 export async function northStarValuesWithin(db: Executor, companyId: string, fn: Pick<BusinessFunctionRow, "id" | "pacing">, northStar: Pick<NorthStar, "measureKey" | "doneValue">, now: Date): Promise<NorthStarValues> {
   const { trendDays } = pacingOf(fn.pacing, (await findCompanyById(db, companyId))?.pacing);
-  const loaded = await measureValues(db, companyId, fn.id, northStar.measureKey, now);
+  const loaded = await measureValues(db, companyId, fn.id, northStar.measureKey);
   if (!loaded) return northStarValuesOf([], null, northStar.doneValue, dayIn("UTC", now));
   const series = seriesOf(loaded.readings, loaded.combine, new Date(now.getTime() - trendDays * DAY_MS), now, now, loaded.timezone);
   const current = valueOn(loaded.readings, loaded.combine, now, (reading, settleDays) => isSettled(reading, settleDays, now));

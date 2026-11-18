@@ -1,8 +1,8 @@
 import { and, eq } from "drizzle-orm";
 import { businessFunctions, facts, goals, hypotheses, newId, rules, taskInteractions } from "@hindsight-os/db";
-import { MeasureDefine, PACING_LABELS, TAKES_A_CHANGE, type GoalList, type GoalSetResult } from "@hindsight-os/shared";
+import { EVIDENCE_MAX, MeasureDefine, PACING_LABELS, TAKES_A_CHANGE, type GoalList, type GoalSetResult } from "@hindsight-os/shared";
 import { boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, startRun } from "../test/fixtures";
-import { createTestContext, type TestContext } from "../test/harness";
+import { createTestContext, silentLog, type TestContext } from "../test/harness";
 
 /** PRD 4.2, 4.12, 5.1 and AC 3 to 6: goals, set by `set_goal` and ended by `decide_goal`, through the rules. */
 
@@ -87,6 +87,16 @@ describe("POST /agents/me/goals", () => {
     // The goal's hypothesis is under test now.
     expect(await hypothesisRow()).toMatchObject({ status: "testing" });
     expect(await retained(`goal:${body.goal.id}:active`)).toBeDefined();
+  });
+
+  it("with the set_goal guardrail, a yes after the hypothesis failed declines the goal", async () => {
+    const body = (await (await setGoal()).json()) as GoalSetResult;
+    await ctx.db.update(hypotheses).set({ status: "failed", decision: "Readers did not come back." }).where(eq(hypotheses.id, hypothesisId));
+    const [held] = await requestsOf("set_goal");
+    expect((await accept(held!.id)).status).toBe(200);
+    expect(await goalRow(body.goal.id)).toMatchObject({ status: "declined" });
+    expect(await hypothesisRow()).toMatchObject({ status: "failed" });
+    expect(await retained(`goal:${body.goal.id}:declined`)).toBeDefined();
   });
 
   it("with the set_goal guardrail, a no declines the goal and retains one fact", async () => {
@@ -217,6 +227,16 @@ describe("PATCH /agents/me/goals/{id}", () => {
     expect(await goalRow(made.id)).toMatchObject({ endOn: inDays(40) });
   });
 
+  it("a change of an active goal to the values it has answers 200, says nothing changed, and opens no request", async () => {
+    await dropGuardrail();
+    const made = ((await (await setGoal()).json()) as GoalSetResult).goal;
+    await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Ask me before the lead sets or changes a goal.", act: "set_goal" }, person());
+    const res = await changeGoal(made.id, { target: made.target, reason: "Same target." });
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await res.json()).toMatchObject({ held: false, request: null, message: "The goal has these values already. Nothing changed." });
+    expect(await requestsOf("set_goal")).toEqual([]);
+  });
+
   it("an end day on or before the start day gets 400", async () => {
     await dropGuardrail();
     const made = ((await (await setGoal()).json()) as GoalSetResult).goal;
@@ -250,6 +270,20 @@ describe("POST /agents/me/goals/{id}/decide", () => {
     expect((await retained(`goal:${made.id}:met`))?.tags).toEqual(expect.arrayContaining(["result:met"]));
   });
 
+  it("met on a hypothesis with a full list of evidence ends the goal and warns that no link was added", async () => {
+    const made = await anActiveGoal();
+    const full = Array.from({ length: EVIDENCE_MAX }, (_, n) => ({ kind: "finding" as const, ref: `finding-${n}`, note: "" }));
+    await ctx.db.update(hypotheses).set({ evidence: full }).where(eq(hypotheses.id, hypothesisId));
+    const warn = vi.spyOn(silentLog, "warn");
+    try {
+      expect((await decideGoal(made.id, { status: "met", reason: "Readers reached 210." })).status).toBe(200);
+      expect((await hypothesisRow()).evidence).toHaveLength(EVIDENCE_MAX);
+      expect(warn).toHaveBeenCalledWith("the ended goal was not linked to its hypothesis", expect.objectContaining({ goalId: made.id, hypothesisId }));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it("with a person's rule on decide_goal, the end answers 202, and the yes ends the goal", async () => {
     const made = await anActiveGoal();
     await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Ask me before an agent ends a goal.", act: "decide_goal" }, person());
@@ -262,6 +296,18 @@ describe("POST /agents/me/goals/{id}/decide", () => {
     expect(await goalRow(made.id)).toMatchObject({ status: "dropped", decision: "The site moved." });
     expect((await hypothesisRow()).evidence).toEqual([]);
     expect((await retained(`goal:${made.id}:dropped`))?.tags).toEqual(expect.arrayContaining(["result:dropped"]));
+  });
+
+  it("with a person's rule on decide_goal, a second ask joins the request and the yes writes the last end", async () => {
+    const made = await anActiveGoal();
+    await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Ask me before an agent ends a goal.", act: "decide_goal" }, person());
+    expect((await decideGoal(made.id, { status: "dropped", reason: "The site moved." }, writer)).status).toBe(202);
+    expect((await decideGoal(made.id, { status: "missed", reason: "Readers rose 20 against a gap of 100." }, lead)).status).toBe(202);
+    const held = await requestsOf("decide_goal");
+    expect(held).toHaveLength(1);
+    expect(held[0]!.payload).toMatchObject({ effect: { status: "missed", asks: [{ agentId: writer.id, status: "dropped" }, { agentId: lead.id, status: "missed" }] } });
+    expect((await accept(held[0]!.id)).status).toBe(200);
+    expect(await goalRow(made.id)).toMatchObject({ status: "missed" });
   });
 
   it("a goal that is not active gets 409", async () => {

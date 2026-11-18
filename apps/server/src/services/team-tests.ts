@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { teamTests, newId, type Database, type Executor } from "@hindsight-os/db";
-import { PACING_LABELS, pacingOf, SYSTEM_ACTOR, type TeamTest, type TeamTestCreate, type TeamTestDecide, type TeamTestPeriod, type TeamTestPlannedPeriod } from "@hindsight-os/shared";
+import { EVIDENCE_NOTE_MAX, PACING_LABELS, pacingOf, SYSTEM_ACTOR, type TeamTest, type TeamTestCreate, type TeamTestDecide, type TeamTestPeriod, type TeamTestPlannedPeriod } from "@hindsight-os/shared";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findFunction, findFunctionForUpdate } from "../repos/business-functions";
@@ -30,7 +30,6 @@ export const OTHER_CAUSES_LIMIT = "A comparison of periods cannot rule out other
 const NOT_YOUR_TEAM = "This function is not the work of your team.";
 const DAY_MS = 86_400_000;
 /** The longest note of evidence a hypothesis keeps. */
-const NOTE_MAX = 1000;
 
 type TeamTestRow = typeof teamTests.$inferSelect;
 const OPEN: ReadonlyArray<TeamTestRow["status"]> = ["running", "due"];
@@ -198,8 +197,9 @@ export function createTeamTestService(deps: TeamTestServiceDeps) {
         const [locked] = await tx.select().from(teamTests).where(eq(teamTests.id, found.id)).for("update");
         if (!locked || locked.status === "decided") throw new ConflictError("The team test is decided already.", { code: "conflict", teamTestId });
         const [updated] = await tx.update(teamTests).set({ status: "decided", decision: input.decision, reason: input.reason, otherCausesChecked: input.otherCausesChecked, decidedAt: now }).where(eq(teamTests.id, locked.id)).returning();
-        const note = `Team test ${input.decision}: ${input.reason} Other causes checked: ${input.otherCausesChecked}`.slice(0, NOTE_MAX);
-        await addEvidenceWithin(tx, companyId, locked.hypothesisId, { kind: "team-test", ref: locked.id, note });
+        const note = `Team test ${input.decision}: ${input.reason} Other causes checked: ${input.otherCausesChecked}`.slice(0, EVIDENCE_NOTE_MAX);
+        const linked = await addEvidenceWithin(tx, companyId, locked.hypothesisId, { kind: "team-test", ref: locked.id, note });
+        if (!linked) log.warn("the decided team test was not linked to its hypothesis", { companyId, teamTestId: locked.id, hypothesisId: locked.hypothesisId });
         return updated!;
       });
       log.info("team test decided", { companyId, businessFunctionId: row.businessFunctionId, teamTestId: row.id, agentId, decision: input.decision });
@@ -224,7 +224,7 @@ export function createTeamTestService(deps: TeamTestServiceDeps) {
             log.warn("no team test review: the function has no lead", { companyId: due.companyId, teamTestId: due.id, businessFunctionId: due.businessFunctionId });
             continue;
           }
-          const values = await measureValues(db, due.companyId, due.businessFunctionId, due.measureKey, at);
+          const values = await measureValues(db, due.companyId, due.businessFunctionId, due.measureKey);
           const settleDays = values?.combine.settleDays ?? 0;
           const plan = teamTestPlan(due, settleDays);
           const readings = values?.readings ?? [];

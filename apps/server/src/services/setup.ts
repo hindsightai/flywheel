@@ -177,14 +177,26 @@ export function northStarOfAnswer(row: Pick<interactionRepo.InteractionRow, "kin
  * with the person's words when they gave some, or a decline. Any other verb on a setup request is refused.
  */
 export function setupResolutionOf(row: Pick<interactionRepo.InteractionRow, "kind" | "payload">, status: InteractionStatus, result: Record<string, unknown>): string {
-  if (row.kind === "questions") {
-    if (status !== "answered") throw new ValidationError("Answer it with one of the options or your own words.", { field: "answers" });
+  return setupAnswerOf(row, status, result).resolution;
+}
+
+/** The resolution of a setup answer, and the north star it sets. The answer is parsed once. */
+function setupAnswerOf(row: Pick<interactionRepo.InteractionRow, "kind" | "payload">, status: InteractionStatus, result: Record<string, unknown>): { resolution: string; northStar: ReturnType<typeof northStarOfAnswer> } {
+  if (row.kind === "questions" && status === "answered") {
     const northStar = northStarOfAnswer(row, result);
     if (northStar) {
       const { statement, doneValue } = northStar.fields;
       const said = /[.!?]$/.test(statement) ? statement : `${statement}.`;
-      return `The north star: ${said} The measure: ${northStar.label}. The done value: ${doneValue === null ? "none" : doneValue}.`;
+      return { resolution: `The north star: ${said} The measure: ${northStar.label}. The done value: ${doneValue === null ? "none" : doneValue}.`, northStar };
     }
+  }
+  return { resolution: resolutionOf(row, status, result), northStar: null };
+}
+
+/** The resolution of a setup answer that sets no north star. */
+function resolutionOf(row: Pick<interactionRepo.InteractionRow, "kind" | "payload">, status: InteractionStatus, result: Record<string, unknown>): string {
+  if (row.kind === "questions") {
+    if (status !== "answered") throw new ValidationError("Answer it with one of the options or your own words.", { field: "answers" });
     const payload = row.payload as unknown as QuestionPayload;
     const question = payload.questions[0];
     const answers = (result.answers ?? []) as { questionId: string; optionIds?: string[]; otherText?: string }[];
@@ -430,7 +442,7 @@ export function createSetupService(deps: SetupServiceDeps) {
    */
   async function answeredWithin(tx: Executor, row: interactionRepo.InteractionRow, status: InteractionStatus, result: Record<string, unknown>, by: Actor, request: AccessRequestRow | null): Promise<SetupAnswerOutcome> {
     if (!isSetupRequest(row)) return { startedTaskId: null };
-    const resolution = setupResolutionOf(row, status, result);
+    const { resolution, northStar } = setupAnswerOf(row, status, result);
     const task = await findTask(tx, row.companyId, row.taskId);
     if (!task) return { startedTaskId: null };
     // The locked sign-in is still pending, so nobody decided it in between.
@@ -439,7 +451,6 @@ export function createSetupService(deps: SetupServiceDeps) {
     await recordAnswerWithin(tx, row.companyId, task, resolution, by);
     // PRD 4.1: the answer to the north star question sets it. The function lock comes after the company lock and before the task update.
     // NO KEY UPDATE, as in startFunctionWithin: a sign-in at the same time holds KEY SHARE on the function row.
-    const northStar = northStarOfAnswer(row, result);
     let afterCommit: (() => void) | undefined;
     if (northStar && task.businessFunctionId) {
       const before = await activeNorthStarOf(tx, row.companyId, task.businessFunctionId);

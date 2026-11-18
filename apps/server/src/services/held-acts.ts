@@ -203,12 +203,22 @@ export async function withOpenRequestAndFunction<T>(
   throw new ConflictError(ASK_AGAIN, { code: "request_changed", businessFunctionId });
 }
 
+/** The most characters in the detail of a held request. */
+const REQUEST_DETAIL_MAX = 18_000;
+const LEFT_THE_TEAM = "An agent that left the team";
+
+/** The name of each agent that asks, by id. An agent that no longer exists gets a sentence. */
+async function askerNames(tx: Executor, companyId: string, asks: ReadonlyArray<{ agentId: string }>): Promise<Map<string, string>> {
+  const names = new Map<string, string>();
+  for (const id of new Set(asks.map((ask) => ask.agentId))) names.set(id, (await findAgent(tx, companyId, id))?.name ?? LEFT_THE_TEAM);
+  return names;
+}
+
 /** The detail of a held change of the pacing: each ask that waits, with the agent's name, the keys and the reason. */
 async function asksInWords(tx: Executor, companyId: string, functionName: string, asks: ReadonlyArray<{ agentId: string; change: PacingChange; reason: string }>): Promise<string> {
-  const names = new Map<string, string>();
-  for (const id of new Set(asks.map((ask) => ask.agentId))) names.set(id, (await findAgent(tx, companyId, id))?.name ?? "An agent that left the team");
+  const names = await askerNames(tx, companyId, asks);
   const lines = asks.map((ask) => `- ${names.get(ask.agentId)} asks to set ${pacingWords(ask.change)}. The reason: ${ask.reason}`);
-  return `Agents of the team ask to change the pacing of ${functionName}.\n\n${lines.join("\n")}`.slice(0, 18_000);
+  return `Agents of the team ask to change the pacing of ${functionName}.\n\n${lines.join("\n")}`.slice(0, REQUEST_DETAIL_MAX);
 }
 
 const NORTH_STAR_CHANGED = "The north star is changed. No rule holds the change.";
@@ -219,10 +229,9 @@ const northStarWords = (fields: NorthStarFields) => `"${fields.statement}", read
 
 /** The detail of a held change of the north star: each ask that waits, with the agent's name, the north star and the reason. */
 async function northStarAsksInWords(tx: Executor, companyId: string, functionName: string, asks: ReadonlyArray<{ agentId: string; change: NorthStarFields; reason: string }>): Promise<string> {
-  const names = new Map<string, string>();
-  for (const id of new Set(asks.map((ask) => ask.agentId))) names.set(id, (await findAgent(tx, companyId, id))?.name ?? "An agent that left the team");
+  const names = await askerNames(tx, companyId, asks);
   const lines = asks.map((ask) => `- ${names.get(ask.agentId)} asks to set the north star to ${northStarWords(ask.change)}. The reason: ${ask.reason}`);
-  return `Agents of the team ask to change the north star of ${functionName}. A yes sets the last ask.\n\n${lines.join("\n")}`.slice(0, 18_000);
+  return `Agents of the team ask to change the north star of ${functionName}. A yes sets the last ask.\n\n${lines.join("\n")}`.slice(0, REQUEST_DETAIL_MAX);
 }
 
 const HYPOTHESIS_DECIDED = "The hypothesis has its new status. No rule holds the decision.";
@@ -234,10 +243,9 @@ const decisionWords = (change: HypothesisChange) =>
 
 /** The detail of a held decision on a hypothesis: each ask that waits, with the agent's name, the decision and the reason. */
 async function hypothesisAsksInWords(tx: Executor, companyId: string, title: string, asks: ReadonlyArray<{ agentId: string; change: HypothesisChange; reason: string }>): Promise<string> {
-  const names = new Map<string, string>();
-  for (const id of new Set(asks.map((ask) => ask.agentId))) names.set(id, (await findAgent(tx, companyId, id))?.name ?? "An agent that left the team");
+  const names = await askerNames(tx, companyId, asks);
   const lines = asks.map((ask) => `- ${names.get(ask.agentId)} asks to set the hypothesis to ${decisionWords(ask.change)}. The reason: ${ask.reason}`);
-  return `Agents of the team ask to decide the hypothesis "${title}". A yes writes the last ask.\n\n${lines.join("\n")}`.slice(0, 18_000);
+  return `Agents of the team ask to decide the hypothesis "${title}". A yes writes the last ask.\n\n${lines.join("\n")}`.slice(0, REQUEST_DETAIL_MAX);
 }
 
 const GOAL_SET = "The goal is active. No rule holds it.";
@@ -267,8 +275,7 @@ const fieldsInWords = (fields: GoalFields | null) => {
 
 /** The detail of a held goal: the goal, each ask that waits with the agent's name and the reason, and the warnings. */
 async function goalAsksInWords(tx: Executor, companyId: string, goal: GoalRow, asks: ReadonlyArray<{ agentId: string; change: GoalFields | null; reason: string }>, warnings: readonly GoalWarning[]): Promise<string> {
-  const names = new Map<string, string>();
-  for (const id of new Set(asks.map((ask) => ask.agentId))) names.set(id, (await findAgent(tx, companyId, id))?.name ?? "An agent that left the team");
+  const names = await askerNames(tx, companyId, asks);
   const lines = asks.map((ask) => {
     const change = fieldsInWords(ask.change);
     return `- ${names.get(ask.agentId)} asks to ${change ? `change ${change}` : "set this goal"}. The reason: ${ask.reason}`;
@@ -276,15 +283,14 @@ async function goalAsksInWords(tx: Executor, companyId: string, goal: GoalRow, a
   const lead = goal.status === "proposed" ? "Agents of the team ask to set a goal. A yes makes it active, and a no declines it." : "Agents of the team ask to change an active goal. The goal keeps its values until the yes.";
   const warned = warnings.includes("ends-before-results") ? [`Warning: ${ENDS_BEFORE_RESULTS}`] : [];
   // A blank line between the parts, so the card shows each part as its own paragraph.
-  return [lead, await goalInWords(tx, companyId, goal), ...warned, lines.join("\n")].join("\n\n").slice(0, 18_000);
+  return [lead, await goalInWords(tx, companyId, goal), ...warned, lines.join("\n")].join("\n\n").slice(0, REQUEST_DETAIL_MAX);
 }
 
 /** The detail of a held end of a goal: each ask that waits, with the agent's name, the end and the reason. */
 async function goalEndAsksInWords(tx: Executor, companyId: string, goal: GoalRow, asks: ReadonlyArray<{ agentId: string; status: GoalEnd; reason: string }>): Promise<string> {
-  const names = new Map<string, string>();
-  for (const id of new Set(asks.map((ask) => ask.agentId))) names.set(id, (await findAgent(tx, companyId, id))?.name ?? "An agent that left the team");
+  const names = await askerNames(tx, companyId, asks);
   const lines = asks.map((ask) => `- ${names.get(ask.agentId)} asks to mark the goal ${ask.status}. The reason: ${ask.reason}`);
-  return ["Agents of the team ask to end a goal. A yes writes the last ask.", await goalInWords(tx, companyId, goal), lines.join("\n")].join("\n\n").slice(0, 18_000);
+  return ["Agents of the team ask to end a goal. A yes writes the last ask.", await goalInWords(tx, companyId, goal), lines.join("\n")].join("\n\n").slice(0, REQUEST_DETAIL_MAX);
 }
 
 const SCHEDULED = (count: number) => `${count === 1 ? "The task is" : `The ${count} tasks are`} on the schedule. No rule holds the change. Each one starts at its time.`;
@@ -298,7 +304,7 @@ type ScheduleAsk = Extract<RequestEffect, { kind: "schedule_work" }>["asks"][num
 async function scheduleAsksInWords(tx: Executor, companyId: string, functionName: string, asks: readonly ScheduleAsk[]): Promise<string> {
   const names = new Map<string, string>();
   const nameOf = async (id: string) => {
-    if (!names.has(id)) names.set(id, (await findAgent(tx, companyId, id))?.name ?? "An agent that left the team");
+    if (!names.has(id)) names.set(id, (await findAgent(tx, companyId, id))?.name ?? LEFT_THE_TEAM);
     return names.get(id)!;
   };
   const lines: string[] = [];
@@ -316,7 +322,7 @@ async function scheduleAsksInWords(tx: Executor, companyId: string, functionName
       lines.push(ask.startsAt === null ? `- ${asker} asks to cancel "${title}".` : `- ${asker} asks to move "${title}" to start ${startWords(new Date(ask.startsAt))}.`);
     }
   }
-  return `Agents of the team ask to change the schedule of ${functionName}. A yes does each ask.\n\n${lines.join("\n")}`.slice(0, 18_000);
+  return `Agents of the team ask to change the schedule of ${functionName}. A yes does each ask.\n\n${lines.join("\n")}`.slice(0, REQUEST_DETAIL_MAX);
 }
 
 const ONLY_THE_LEAD_RETIRES = "Only the lead of the agent's function retires it. Ask the lead.";
@@ -991,7 +997,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
           if (!row) throw new NotFoundError("Goal not found", { goalId });
           requireActive(row);
           const rule = await actHold(tx, companyId, fn.id, "decide_goal", placeOf(open));
-          if (!rule) return { kind: "done" as const, goal: await endGoalWithin(tx, companyId, goalId, input.status, reason, deps.plan) };
+          if (!rule) return { kind: "done" as const, goal: await endGoalWithin(tx, companyId, goalId, input.status, reason, deps.plan, log) };
           const waiting = waitingEffectOf(open, "decide_goal");
           const asks = [...(waiting?.asks ?? []), { agentId, status: input.status, reason }];
           const made = await openWithin(tx, companyId, agentId, { title: `End a goal: ${fn.name}`, detail: await goalEndAsksInWords(tx, companyId, row, asks), businessFunctionId: fn.id, effect: { kind: "decide_goal", businessFunctionId: fn.id, goalId, status: input.status, agentId, reason, asks }, rule }, open);
@@ -1217,7 +1223,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
         case "set_goal": {
           // The function lock first, as the agent's path takes it: function, goal, hypothesis.
           if (!(await findFunctionForUpdate(tx, companyId, effect.businessFunctionId))) throw new Error("That business function no longer exists, so the goal did not change.");
-          const written = await applyGoalWithin(tx, companyId, effect.goalId, effect.change);
+          const written = await applyGoalWithin(tx, companyId, effect.goalId, effect.change, deps.plan);
           return () => {
             retainWritten(companyId, effect.agentId, written, effect.reason);
             return Promise.resolve();
@@ -1225,7 +1231,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
         }
         case "decide_goal": {
           if (!(await findFunctionForUpdate(tx, companyId, effect.businessFunctionId))) throw new Error("That business function no longer exists, so the goal did not end.");
-          const goal = await endGoalWithin(tx, companyId, effect.goalId, effect.status, effect.reason, deps.plan);
+          const goal = await endGoalWithin(tx, companyId, effect.goalId, effect.status, effect.reason, deps.plan, log);
           const memory = deps.memory;
           return memory ? () => memory.retainGoal({ companyId, agentId: effect.agentId, goal, event: "status", reason: effect.reason }) : null;
         }

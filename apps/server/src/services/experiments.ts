@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { businessFunctions, newId, type Database } from "@hindsight-os/db";
-import { PROGRESS_MAX_DAYS, SYSTEM_ACTOR, type Experiment, type ExperimentDecide, type ExperimentRead, type ExperimentStart } from "@hindsight-os/shared";
+import { EVIDENCE_NOTE_MAX, PROGRESS_MAX_DAYS, SYSTEM_ACTOR, type Experiment, type ExperimentDecide, type ExperimentRead, type ExperimentStart } from "@hindsight-os/shared";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findFunction, typesOfFunctions } from "../repos/business-functions";
@@ -183,7 +183,7 @@ export function createExperimentService(deps: ExperimentServiceDeps) {
         if (current.reviewTaskId) await repo.closeOpenTask(tx, companyId, current.reviewTaskId, input.result);
         // PRD 4.9: the decision of a test is evidence on the hypothesis it tests. An extension decides nothing.
         if (current.hypothesisId && input.decision !== "extended") {
-          const linked = await addEvidenceWithin(tx, companyId, current.hypothesisId, { kind: "test", ref: current.id, note: `${input.decision}: ${input.result}`.slice(0, 1000) });
+          const linked = await addEvidenceWithin(tx, companyId, current.hypothesisId, { kind: "test", ref: current.id, note: `${input.decision}: ${input.result}`.slice(0, EVIDENCE_NOTE_MAX) });
           if (!linked) log.warn("the decided test was not linked to its hypothesis", { companyId, experimentId: id, hypothesisId: current.hypothesisId });
         }
         return repo.updateExperiment(

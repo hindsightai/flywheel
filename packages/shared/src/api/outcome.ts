@@ -297,6 +297,9 @@ export const HypothesisExpected = z
   .meta({ id: "HypothesisExpected" });
 export type HypothesisExpected = z.infer<typeof HypothesisExpected>;
 
+/** The most characters in the note of one link of evidence. */
+export const EVIDENCE_NOTE_MAX = 1000;
+
 export const EVIDENCE_KINDS = ["goal", "test", "team-test", "reading", "look-back", "finding", "change"] as const;
 
 /** One link from a hypothesis to what speaks for it or against it. */
@@ -305,7 +308,7 @@ export const HypothesisEvidence = z
     kind: z.enum(EVIDENCE_KINDS),
     /** The id of the record the link names. */
     ref: z.string().min(1).max(200),
-    note: z.string().max(1000).default(""),
+    note: z.string().max(EVIDENCE_NOTE_MAX).default(""),
   })
   .meta({ id: "HypothesisEvidence" });
 export type HypothesisEvidence = z.infer<typeof HypothesisEvidence>;
@@ -457,6 +460,8 @@ export type TeamTestDecide = z.infer<typeof TeamTestDecide>;
 
 export const DECISION_KINDS = ["goal", "test", "team-test", "hypothesis", "change"] as const;
 export const EFFECTS = ["helped", "hurt", "no-change"] as const;
+/** The most characters of the title that one row of "Decisions from results" shows. */
+export const DECISION_TITLE_MAX = 500;
 
 /** One row of "Decisions from results". */
 export const DecisionRow = z
@@ -464,7 +469,7 @@ export const DecisionRow = z
     kind: z.enum(DECISION_KINDS),
     /** The id of the goal, test, team test, hypothesis or change. */
     subjectId: Id,
-    title: z.string(),
+    title: z.string().max(DECISION_TITLE_MAX),
     decidedOn: CalendarDate,
     decision: z.string(),
     /** The measure the decision is about. Null for a change that names none. */

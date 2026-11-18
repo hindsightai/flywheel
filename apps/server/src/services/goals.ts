@@ -1,7 +1,8 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { goals, type Database, type Executor } from "@hindsight-os/db";
-import { PACING_LABELS, pacingOf, type Goal, type RequestEffect, type GoalCreate, type GoalPace, type GoalRead, type GoalStatus, type GoalWarning, type Hypothesis } from "@hindsight-os/shared";
+import { EVIDENCE_NOTE_MAX, PACING_LABELS, pacingOf, type Goal, type RequestEffect, type GoalCreate, type GoalPace, type GoalRead, type GoalStatus, type GoalWarning, type Hypothesis } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
+import type { Logger } from "../log";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { findFunction, findFunctionForUpdate, type BusinessFunctionRow } from "../repos/business-functions";
 import { findCompanyById } from "../repos/companies";
@@ -96,7 +97,7 @@ export function requireEndAfterStart(row: Pick<GoalRow, "startOn">, fields: Goal
  * is read at the end of the start day, or now when the day has not ended. With no value, the body must give one.
  */
 export async function startValueOf(db: Executor, companyId: string, input: Pick<GoalCreate, "businessFunctionId" | "measureKey" | "startOn" | "startValue">, now: Date): Promise<number> {
-  const loaded = await measureValues(db, companyId, input.businessFunctionId, input.measureKey, now);
+  const loaded = await measureValues(db, companyId, input.businessFunctionId, input.measureKey);
   const endOfDay = new Date(Date.parse(`${input.startOn}T00:00:00Z`) + DAY_MS - 1);
   const at = endOfDay.getTime() < now.getTime() ? endOfDay : now;
   const value = loaded ? valueOn(loaded.readings, loaded.combine, at, (reading, settleDays) => isSettled(reading, settleDays, now)) : null;
@@ -135,12 +136,20 @@ export interface GoalWritten {
  * the fields. A goal with another status is not changed, and the throw becomes the request's error. A goal that
  * becomes active moves its hypothesis from `proposed` to `testing`. The caller holds the function lock.
  */
-export async function applyGoalWithin(tx: Executor, companyId: string, goalId: string, fields: GoalFields | null): Promise<GoalWritten> {
+export async function applyGoalWithin(tx: Executor, companyId: string, goalId: string, fields: GoalFields | null, plan?: PlanHook): Promise<GoalWritten> {
   const row = await findGoal(tx, companyId, goalId, true);
   if (!row) throw new Error("That goal no longer exists, so it did not change.");
   if (row.status !== "proposed" && row.status !== "active") throw new Error(`The goal is ${row.status} now, so it did not change.`);
   if (fields) requireEndAfterStart(row, fields);
   const activates = row.status === "proposed";
+  if (activates) {
+    // A goal tests an open hypothesis. A hypothesis decided while the request waited declines the new goal.
+    const hypothesis = await findHypothesis(tx, companyId, row.hypothesisId);
+    if (hypothesis?.status !== "proposed" && hypothesis?.status !== "testing") {
+      const declined = await declineGoalWithin(tx, companyId, row.id, plan);
+      return { goal: declined ?? toGoal(row), event: declined ? "status" : null, testing: null };
+    }
+  }
   if (!activates && (!fields || sameFields(row, fields))) return { goal: toGoal(row), event: null, testing: null };
   const [updated] = await tx
     .update(goals)
@@ -205,15 +214,16 @@ export function requireActive(row: Pick<GoalRow, "id" | "status">): void {
  * The end of a goal: met, missed or dropped, with the reason. A met goal adds evidence for its hypothesis, a missed
  * goal adds evidence against it. A dropped goal says nothing about the hypothesis. The caller holds the function lock.
  */
-export async function endGoalWithin(tx: Executor, companyId: string, goalId: string, status: GoalEnd, reason: string, plan?: PlanHook): Promise<Goal> {
+export async function endGoalWithin(tx: Executor, companyId: string, goalId: string, status: GoalEnd, reason: string, plan?: PlanHook, log?: Pick<Logger, "warn">): Promise<Goal> {
   const row = await findGoal(tx, companyId, goalId, true);
   if (!row) throw new NotFoundError("Goal not found", { goalId });
   requireActive(row);
   const [updated] = await tx.update(goals).set({ status, decision: reason, updatedAt: new Date() }).where(eq(goals.id, row.id)).returning();
   await onGoalStatus(tx, companyId, row.id, row.status, status, new Date(), plan);
   if (status !== "dropped") {
-    const note = `${status === "met" ? "For: the goal was met." : "Against: the goal was missed."} ${reason}`.slice(0, 1000);
-    await addEvidenceWithin(tx, companyId, row.hypothesisId, { kind: "goal", ref: row.id, note });
+    const note = `${status === "met" ? "For: the goal was met." : "Against: the goal was missed."} ${reason}`.slice(0, EVIDENCE_NOTE_MAX);
+    const linked = await addEvidenceWithin(tx, companyId, row.hypothesisId, { kind: "goal", ref: row.id, note });
+    if (!linked) log?.warn("the ended goal was not linked to its hypothesis", { companyId, goalId: row.id, hypothesisId: row.hypothesisId });
   }
   return toGoal(updated!);
 }
@@ -221,7 +231,7 @@ export async function endGoalWithin(tx: Executor, companyId: string, goalId: str
 /** The pace of an active goal today, from the settled readings of the last `trendDays`, or since `startOn` when that is shorter. */
 export async function paceToday(db: Executor, companyId: string, fn: Pick<BusinessFunctionRow, "id" | "pacing">, row: GoalRow, now: Date): Promise<GoalPace> {
   const settings = pacingOf(fn.pacing, (await findCompanyById(db, companyId))?.pacing);
-  const loaded = await measureValues(db, companyId, fn.id, row.measureKey, now);
+  const loaded = await measureValues(db, companyId, fn.id, row.measureKey);
   const today = dayIn(loaded?.timezone ?? "UTC", now);
   const trendFrom = new Date(now.getTime() - settings.trendDays * DAY_MS);
   const startAt = new Date(`${row.startOn}T00:00:00Z`);

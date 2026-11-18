@@ -46,11 +46,12 @@ export type SettledCheck = (reading: Reading, settleDays: number) => boolean;
 
 /**
  * A reading on a work product that went out is settled when it was read after the result wait of its kind of work.
- * Any other reading is settled when it is `settleDays` old.
+ * Any other reading is settled when it is `settleDays` old. A kind of work with no result wait uses `settleDays`.
  */
 export function isSettled(reading: Pick<Reading, "readAt" | "workProduct">, settleDays: number, now: Date): boolean {
   const sentOutAt = reading.workProduct?.sentOutAt ?? null;
-  if (sentOutAt) return reading.readAt.getTime() >= sentOutAt.getTime() + (reading.workProduct?.resultAfterHours ?? 0) * HOUR_MS;
+  const resultAfterHours = reading.workProduct?.resultAfterHours ?? null;
+  if (sentOutAt && resultAfterHours !== null) return reading.readAt.getTime() >= sentOutAt.getTime() + resultAfterHours * HOUR_MS;
   return reading.readAt.getTime() <= now.getTime() - settleDays * DAY_MS;
 }
 
@@ -110,7 +111,7 @@ export interface MeasureValues {
  * the function's `measureWindowDays`. A measure with no KPI row uses `latest`. Null when the function does not
  * declare the measure.
  */
-export async function measureValues(db: Executor, companyId: string, functionId: string, measureKey: string, _now: Date): Promise<MeasureValues | null> {
+export async function measureValues(db: Executor, companyId: string, functionId: string, measureKey: string): Promise<MeasureValues | null> {
   const fn = await findFunction(db, companyId, functionId);
   if (!fn) return null;
   const [measure] = await repo.measuresByKeys(db, functionId, [measureKey]);

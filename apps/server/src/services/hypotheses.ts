@@ -157,10 +157,16 @@ export async function addEvidenceWithin(tx: Executor, companyId: string, hypothe
 /** The UTC day, as the tests of a function use. */
 export const dayOf = (at: Date) => at.toISOString().slice(0, 10);
 
+/** The most characters of the title that a derived slug keeps, so a number still fits after it. */
+const SLUG_BASE_MAX = 60;
+
+/** How many times a proposal derives its slug again after another function of the team took it at the same moment. */
+const DERIVED_SLUG_ATTEMPTS = 3;
+
 /** A slug from the title that the team does not use. A used slug gets the first free number, such as `-2`. */
 async function freeSlugFrom(tx: Executor, teamId: string, title: string): Promise<string> {
   const derived = slugify(title);
-  const base = Slug.safeParse(derived).success ? derived.slice(0, 60).replace(/-+$/, "") : "hypothesis";
+  const base = Slug.safeParse(derived).success ? derived.slice(0, SLUG_BASE_MAX).replace(/-+$/, "") : "hypothesis";
   const taken = new Set((await tx.select({ slug: hypotheses.slug }).from(hypotheses).where(and(eq(hypotheses.teamId, teamId), like(hypotheses.slug, `${base}%`)))).map((row) => row.slug));
   if (!taken.has(base)) return base;
   for (let n = 2; ; n++) if (!taken.has(`${base}-${n}`)) return `${base}-${n}`;
@@ -203,8 +209,10 @@ export function createHypothesisService(deps: HypothesisServiceDeps) {
       const found = await requireFunctionOfTeam(companyId, agentId, input.businessFunctionId);
       await requireDeclaredMeasure(db, companyId, found.id, input.measureKey);
       requireEvidenceRoom([], input.evidence);
-      let row: HypothesisRow;
-      try {
+      let row: HypothesisRow | undefined;
+      // The slug is unique for the team, and the lock is on one function. Two functions of the team can take the
+      // same derived slug at once. A derived slug that lost that race is derived again.
+      for (let attempt = 1; row === undefined; attempt++) try {
         row = await db.transaction(async (tx) => {
           const fn = await findFunctionForUpdate(tx, companyId, found.id);
           if (!fn) throw new NotFoundError("Business function not found", { companyId, businessFunctionId: found.id });
@@ -235,6 +243,7 @@ export function createHypothesisService(deps: HypothesisServiceDeps) {
           return inserted!;
         });
       } catch (err) {
+        if (isUniqueViolation(err) && input.slug === undefined && attempt < DERIVED_SLUG_ATTEMPTS) continue;
         if (isUniqueViolation(err)) throw new ConflictError(SLUG_TAKEN, { code: "conflict", field: "slug", slug: input.slug ?? null });
         throw err;
       }

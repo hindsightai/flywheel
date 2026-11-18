@@ -31,6 +31,23 @@ describe("the value of a measure", () => {
     expect(isSettled({ readAt: day("2026-11-03"), workProduct: wp }, 0, day("2026-11-10"))).toBe(false);
     expect(isSettled({ readAt: day("2026-11-05"), workProduct: wp }, 0, day("2026-11-10"))).toBe(true);
   });
+  it("a reading at the exact end of the result wait is settled, and one a moment before is not", () => {
+    const wp = { sentOutAt: day("2026-11-01"), resultAfterHours: 72 };
+    const end = new Date(day("2026-11-04").getTime());
+    expect(isSettled({ readAt: end, workProduct: wp }, 0, day("2026-11-10"))).toBe(true);
+    expect(isSettled({ readAt: new Date(end.getTime() - 1), workProduct: wp }, 0, day("2026-11-10"))).toBe(false);
+  });
+  it("a reading on a kind of work with no result wait uses the measure's settle days", () => {
+    const wp = { sentOutAt: day("2026-11-01"), resultAfterHours: null };
+    expect(isSettled({ readAt: day("2026-11-08"), workProduct: wp }, 3, day("2026-11-10"))).toBe(false);
+    expect(isSettled({ readAt: day("2026-11-06"), workProduct: wp }, 3, day("2026-11-10"))).toBe(true);
+  });
+  it("ratio: the sum of the readings over the sum of the denominator's readings, in percent for a percent unit", () => {
+    const below = [r(10, "2026-11-04"), r(10, "2026-11-08")];
+    expect(valueOn(readings, { combine: "ratio", windowDays: 7, unit: "percent", denominator: { readings: below, settleDays: 0 } }, day("2026-11-10"), settledAll)).toBe(70);
+    expect(valueOn(readings, { combine: "ratio", windowDays: 7, unit: "count", denominator: { readings: below, settleDays: 0 } }, day("2026-11-10"), settledAll)).toBe(0.7);
+    expect(valueOn(readings, { combine: "ratio", windowDays: 7, denominator: { readings: [], settleDays: 0 } }, day("2026-11-10"), settledAll)).toBeNull();
+  });
   it("a reading with no work product is settled after the measure's settle days", () => {
     expect(isSettled({ readAt: day("2026-11-08"), workProduct: null }, 3, day("2026-11-10"))).toBe(false);
     expect(isSettled({ readAt: day("2026-11-06"), workProduct: null }, 3, day("2026-11-10"))).toBe(true);
@@ -75,14 +92,14 @@ describe("measureValues", () => {
     const fact = (value: number, d: string, workProductId: string | null = null) => ({ id: newId(), companyId, measureId: measure.id, businessFunctionId: functionId, workProductId, value: String(value), source: "agent" as const, readAt: day(d) });
     await ctx.db.insert(facts).values([fact(4, "2026-11-02", wpId), fact(6, "2026-11-04", wpId), fact(10, "2026-11-05"), fact(100, "2026-11-09")]);
 
-    const values = await measureValues(ctx.db, companyId, functionId, "clicks", day("2026-11-10"));
+    const values = await measureValues(ctx.db, companyId, functionId, "clicks");
     expect(values).not.toBeNull();
     const kpi = (await ctx.db.select().from(kpis).where(eq(kpis.measureId, measure.id)))[0]!;
     expect(values!.combine).toMatchObject({ combine: "sum", windowDays: kpi.windowDays, measureWindowDays: 10, settleDays: 2 });
     // 4 is read before its result wait ends, and 100 is inside the settle days.
     const settled = values!.readings.filter((reading) => isSettled(reading, values!.combine.settleDays, day("2026-11-10"))).map((reading) => reading.value);
     expect(settled.sort((a, b) => a - b)).toEqual([6, 10]);
-    expect(await measureValues(ctx.db, companyId, functionId, "no-such-measure", day("2026-11-10"))).toBeNull();
+    expect(await measureValues(ctx.db, companyId, functionId, "no-such-measure")).toBeNull();
   });
 
   it("a measure declared with settleDays keeps it, and a reading younger than that does not change the value", async () => {
@@ -92,7 +109,7 @@ describe("measureValues", () => {
     const now = day("2026-11-10");
     const fact = (value: number, at: Date) => ({ id: newId(), companyId, measureId: measure.id, businessFunctionId: functionId, value: String(value), source: "agent" as const, readAt: at });
     await ctx.db.insert(facts).values([fact(7, new Date(now.getTime() - 3 * 86_400_000)), fact(9, new Date(now.getTime() - 86_400_000))]);
-    const values = (await measureValues(ctx.db, companyId, functionId, "signups", now))!;
+    const values = (await measureValues(ctx.db, companyId, functionId, "signups"))!;
     expect(valueOn(values.readings, values.combine, now, (reading, settleDays) => isSettled(reading, settleDays, now))).toBe(7);
   });
 

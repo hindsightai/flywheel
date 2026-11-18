@@ -506,7 +506,7 @@ describe("the result check (PRD 4.5, AC 11)", () => {
     await sendOut(workProduct.id, openedTask!.id);
     const measure = (await ctx.db.select().from(measures).where(and(eq(measures.businessFunctionId, functionId), eq(measures.key, "readers"))))[0]!;
     await ctx.db.insert(facts).values({ id: newId(), companyId, measureId: measure.id, businessFunctionId: functionId, workProductId: workProduct.id, value: "40", source: "agent", readAt: new Date() });
-    const values = (await measureValues(ctx.db, companyId, functionId, "readers", new Date()))!;
+    const values = (await measureValues(ctx.db, companyId, functionId, "readers"))!;
     expect(valueOn(values.readings, values.combine, new Date(), (reading, settleDays) => isSettled(reading, settleDays, new Date()))).toBeNull();
   });
 });

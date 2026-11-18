@@ -88,6 +88,23 @@ describe("POST /agents/me/hypotheses", () => {
     expect(await again.json()).toMatchObject({ slug: "longer-pages-keep-readers-2" });
   });
 
+  it("two functions of one team that propose the same title at once each get a free slug", async () => {
+    const [fn] = await ctx.db.select({ teamId: businessFunctions.teamId }).from(businessFunctions).where(eq(businessFunctions.id, functionId));
+    const other = (await createBusinessFunctionWithNoGuardrails(ctx, companyId, { teamId: fn!.teamId!, name: "Blog", slug: "blog" })).id;
+    await ctx.services.facts.define(companyId, other, MeasureDefine.parse({ key: "readers", name: "Readers", source: "agent", from: "An agent of the team" }));
+    const [writerOn, leadOn] = [await on(writer), await on(lead)];
+    for (let round = 0; round < 4; round++) {
+      const title = `Same idea ${round}`;
+      const answers = await Promise.all([
+        ctx.request("POST", "/api/v1/agents/me/hypotheses", aHypothesis({ title }), writerOn),
+        ctx.request("POST", "/api/v1/agents/me/hypotheses", aHypothesis({ title, businessFunctionId: other }), leadOn),
+      ]);
+      for (const answer of answers) expect(answer.status, await answer.clone().text()).toBe(201);
+      const slugs = await Promise.all(answers.map(async (answer) => ((await answer.json()) as { slug: string }).slug));
+      expect(slugs.sort()).toEqual([`same-idea-${round}`, `same-idea-${round}-2`]);
+    }
+  });
+
   it("a hypothesis past maxOpenHypotheses gets 409, and the message names the limit", async () => {
     await ctx.db.update(businessFunctions).set({ pacing: { maxOpenHypotheses: 2 } }).where(eq(businessFunctions.id, functionId));
     const first = (await (await propose(writer, { slug: "one" })).json()) as { id: string };

@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNotNull, or } from "drizzle-orm";
 import { agents, decisionEffects, documentRevisions, documents, experiments, goals, hypotheses, measures, routineRevisions, routines, skills, skillVersions, teamTests, type Database } from "@hindsight-os/db";
-import { pacingOf, PLAN_DOCUMENT, type DecisionList, type DecisionRow } from "@hindsight-os/shared";
+import { DECISION_TITLE_MAX, pacingOf, PLAN_DOCUMENT, type DecisionList, type DecisionRow } from "@hindsight-os/shared";
 import { NotFoundError } from "../errors";
 import { findFunction } from "../repos/business-functions";
 import { findCompanyById } from "../repos/companies";
@@ -121,7 +121,7 @@ export function createDecisionService(deps: DecisionServiceDeps) {
       const decided = (await decidedOf(companyId, fn)).sort((a, b) => (a.decidedOn === b.decidedOn ? a.subjectId.localeCompare(b.subjectId) : b.decidedOn.localeCompare(a.decidedOn)));
 
       const northStar = await activeNorthStarOf(db, companyId, fn.id);
-      const values = northStar ? await measureValues(db, companyId, fn.id, northStar.measureKey, now) : null;
+      const values = northStar ? await measureValues(db, companyId, fn.id, northStar.measureKey) : null;
       const settleDays = values?.combine.settleDays ?? 0;
       // One value for each day, read at the end of the day in UTC, from the first day any row compares.
       const first = decided.at(-1)?.decidedOn;
@@ -140,7 +140,7 @@ export function createDecisionService(deps: DecisionServiceDeps) {
           const up = upOf({ doneValue: northStar.doneValue, start: before.median, goal: row.goal });
           if (up !== null) effect = effectOf({ before: before.median, after: after.median, spread: before.spread ?? 0, up });
         }
-        const shown: DecisionRow = { kind: row.kind, subjectId: row.subjectId, title: row.title.slice(0, 500), decidedOn: row.decidedOn, decision: row.decision, measureKey: row.measureKey, before: northStar ? before.median : null, after: northStar ? after.median : null, settled, effect };
+        const shown: DecisionRow = { kind: row.kind, subjectId: row.subjectId, title: row.title.slice(0, DECISION_TITLE_MAX), decidedOn: row.decidedOn, decision: row.decision, measureKey: row.measureKey, before: northStar ? before.median : null, after: northStar ? after.median : null, settled, effect };
         return { row: shown, links: row.links, spread: before.spread };
       });
       return { fn, northStar, window, items };

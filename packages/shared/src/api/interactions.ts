@@ -90,14 +90,14 @@ export const SuggestedTasksPayload = z.object({ prompt: Prompt.default("Create t
 export type SuggestedTasksPayload = z.infer<typeof SuggestedTasksPayload>;
 
 /** The north star an agent asks for. The rules of each field are those of `NorthStarSet` in `outcome.ts`. */
-const NorthStarAsked = z.object({ statement: z.string().trim().min(1).max(500), measureKey: Slug, doneValue: z.number().nullable() });
+export const NorthStarAsked = z.object({ statement: z.string().trim().min(1).max(500), measureKey: Slug, doneValue: z.number().nullable() });
 
 /**
  * The decision on a hypothesis that an agent asks for. The rules of each field are those of `HypothesisDecide` and
  * `HypothesisEvidence` in `outcome.ts`. `outcome.ts` imports this file through `tasks.ts`, so the lists stay here.
  * `evidence` holds the links the ask adds.
  */
-const HypothesisAsked = z.object({
+export const HypothesisAsked = z.object({
   status: z.enum(["proposed", "testing", "held", "failed", "dropped"]),
   decision: z.string().trim().min(1).max(2000).nullable(),
   evidence: z.array(z.object({ kind: z.enum(["goal", "test", "team-test", "reading", "look-back", "finding", "change"]), ref: z.string().min(1).max(200), note: z.string().max(1000) })).max(200),
