@@ -1227,6 +1227,7 @@ describe("OpenAPI document", () => {
       "WaitingQuestion",
       "WaitingQueue",
       "WaitingRule",
+      "WaitingSignIn",
       "WakeAgentBody",
       "WakeupCreate",
       "WakeupList",

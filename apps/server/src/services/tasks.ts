@@ -302,6 +302,7 @@ export function createTaskService(deps: TaskServiceDeps) {
         });
       }
     }
+    await wakeFiler(tx, companyId, closed, actor, finish);
     for (const blocked of await relations.listBlockedByTask(tx, companyId, closed.id)) {
       if (blocked.assigneeKind !== "agent" || !blocked.assigneeId || isClosed(blocked.status)) continue;
       const stillOpen = await relations.listOpenBlockersForTask(tx, companyId, blocked.id);
@@ -326,6 +327,32 @@ export function createTaskService(deps: TaskServiceDeps) {
     }
     if (closed.status === "done") await afterWorkProductTaskDone(tx, companyId, closed, actor);
     return declined;
+  }
+
+  /**
+   * The agent that filed a task for another agent learns when it closes.
+   *
+   * On 2026-11-18 a Producer filed a topic list for its Researcher with no parent, then closed its own plan task. The
+   * Researcher finished the list, and nothing woke the Producer. The team had no open task and slept. The wake binds
+   * no task, because the filed task is closed, and its payload names the task. A filer whose own open task is the
+   * parent hears through the parent. A task with no agent assignee is a request, and its answer wakes the asker.
+   */
+  async function wakeFiler(tx: Executor, companyId: string, closed: repo.TaskRow, actor: RequestActor, finish: string): Promise<void> {
+    if (closed.createdByKind !== "agent" || !closed.createdById) return;
+    if (closed.assigneeKind !== "agent" || !closed.assigneeId || closed.assigneeId === closed.createdById) return;
+    if (closed.parentTaskId) {
+      const parent = await repo.findTask(tx, companyId, closed.parentTaskId);
+      if (parent && !isClosed(parent.status) && parent.assigneeKind === "agent" && parent.assigneeId === closed.createdById) return;
+    }
+    await deps.wakes.enqueue(tx, {
+      companyId,
+      agentId: closed.createdById,
+      taskId: null,
+      reason: closed.status === "cancelled" ? "cancelled" : "children_completed",
+      detail: `filed:${finish}`,
+      requestedBy: actor,
+      payload: { filedTask: { id: closed.id, identifier: closed.identifier, title: closed.title, status: closed.status } },
+    });
   }
 
   /**

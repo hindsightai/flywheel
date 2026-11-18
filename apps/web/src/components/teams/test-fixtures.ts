@@ -267,6 +267,7 @@ export const waitingGroup = (overrides: Partial<WaitingGroup> = {}): WaitingGrou
   teamId: teamIds.video,
   questions: [waitingQuestion({ id: approvalId, kind: "approve", title: "Send out the Ford video", taskId: deliverableTaskId, taskIdentifier: "MEDA-387", taskTitle: "Ford's $5 day came with home inspectors" })],
   rules: [],
+  signIns: [],
   ...overrides,
 });
 

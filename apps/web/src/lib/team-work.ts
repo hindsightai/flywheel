@@ -90,7 +90,7 @@ export function waitingOnPerson(queue: WaitingQueue | undefined, scope: WaitingS
       if (verb && !verbs.has(question.taskId)) verbs.set(question.taskId, verb);
     }
   }
-  return { groups, count: groups.reduce((total, group) => total + group.questions.length + group.rules.length, 0), taskIds, verbs };
+  return { groups, count: groups.reduce((total, group) => total + group.questions.length + group.rules.length + group.signIns.length, 0), taskIds, verbs };
 }
 
 /**

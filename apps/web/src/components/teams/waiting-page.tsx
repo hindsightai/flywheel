@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Clock } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { TaskWorkProduct, WaitingGroup, WaitingQuestion, WaitingRule } from "@hindsight-os/shared";
+import type { TaskWorkProduct, WaitingGroup, WaitingQuestion, WaitingRule, WaitingSignIn } from "@hindsight-os/shared";
 import { Button, cn, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, SectionLabel } from "@hindsight-os/ui";
 import { useErrorToast } from "@/lib/api/errors";
 import { acceptInteraction } from "@/lib/api/interactions";
@@ -15,7 +15,7 @@ import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
-import { WaitingCard, WaitingRuleCard } from "@/components/teams/waiting-card";
+import { WaitingCard, WaitingRuleCard, WaitingSignInCard } from "@/components/teams/waiting-card";
 
 interface Row {
   request: WaitingQuestion;
@@ -24,6 +24,11 @@ interface Row {
 
 interface RuleRow {
   rule: WaitingRule;
+  functionName: string | null;
+}
+
+interface SignInRow {
+  signIn: WaitingSignIn;
   functionName: string | null;
 }
 
@@ -67,11 +72,12 @@ export function WaitingPage({ teamSlug }: { teamSlug?: string }) {
   const groups: WaitingGroup[] = teamSlug === undefined ? waitingOnPerson(queue, { kind: "organization" }).groups : teams.flatMap((team) => team.waiting);
   // The work product of each request's task. The function tasks carry it, so the page needs no other request.
   const workProductOf = new Map<string, TaskWorkProduct>(teams.flatMap((team) => team.items.flatMap((item) => (item.workProduct ? [[item.id, item.workProduct] as const] : []))));
-  const sizeOf = (group: WaitingGroup) => group.questions.length + group.rules.length;
+  const sizeOf = (group: WaitingGroup) => group.questions.length + group.rules.length + group.signIns.length;
   const total = groups.reduce((count, group) => count + sizeOf(group), 0);
   const shown = functionId === undefined ? groups : groups.filter((group) => group.businessFunctionId === functionId);
   const requests: Row[] = shown.flatMap((group) => group.questions.map((request) => ({ request, functionName: group.businessFunctionName })));
   const rules: RuleRow[] = shown.flatMap((group) => group.rules.map((rule) => ({ rule, functionName: group.businessFunctionName })));
+  const signIns: SignInRow[] = shown.flatMap((group) => group.signIns.map((signIn) => ({ signIn, functionName: group.businessFunctionName })));
   const toAnswer = requests.filter((row) => row.request.verb === "answer");
   const toApprove = requests.filter((row) => row.request.verb === "approve");
   const allApprove = groups.flatMap((group) => group.questions).filter((request) => request.verb === "approve");
@@ -106,14 +112,20 @@ export function WaitingPage({ teamSlug }: { teamSlug?: string }) {
         </div>
       ) : null}
 
-      {requests.length === 0 && rules.length === 0 ? (
+      {requests.length === 0 && rules.length === 0 && signIns.length === 0 ? (
         <EmptyState icon={Clock} title={t("nothingWaiting")} description={t("nothingWaitingDetail")} />
       ) : (
         <>
-          {toAnswer.length + rules.length > 0 ? (
+          {toAnswer.length + rules.length + signIns.length > 0 ? (
             <section className="flex flex-col gap-3" aria-label={t("toAnswer")}>
-              <SectionLabel count={toAnswer.length + rules.length}>{t("toAnswer")}</SectionLabel>
+              <SectionLabel count={toAnswer.length + rules.length + signIns.length}>{t("toAnswer")}</SectionLabel>
               <ul className="flex flex-col gap-2">
+                {/* A sign-in comes first. The agent that asked cannot do the work without it. */}
+                {signIns.map((row) => (
+                  <li key={row.signIn.id}>
+                    <WaitingSignInCard slug={company.slug} signIn={row.signIn} functionName={row.functionName} />
+                  </li>
+                ))}
                 {toAnswer.map((row) => (
                   <li key={row.request.id}>
                     <WaitingCard slug={company.slug} request={row.request} functionName={row.functionName} workProduct={workProductOf.get(row.request.taskId) ?? null} />

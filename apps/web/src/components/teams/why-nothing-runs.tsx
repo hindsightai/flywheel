@@ -36,7 +36,7 @@ export function whyNothingRuns(slug: string, work: TeamWork, agents: readonly Ag
   if (stopped) return { key: "stopped", agent: stopped.name, sentence: renderBlockedSentence(stopped.runtime.blockedReason!), href: companyHref(slug, `agents/${stopped.id}`) };
   // What waits under the functions that set up. A team with two functions counts each one's own requests.
   const settingUp = work.functions.filter((fn) => fn.status === "setting_up");
-  const waitsUnder = (ids: string[]) => work.waiting.filter((group) => group.businessFunctionId !== null && ids.includes(group.businessFunctionId)).reduce((sum, group) => sum + group.questions.length + group.rules.length, 0);
+  const waitsUnder = (ids: string[]) => work.waiting.filter((group) => group.businessFunctionId !== null && ids.includes(group.businessFunctionId)).reduce((sum, group) => sum + group.questions.length + group.rules.length + group.signIns.length, 0);
   const queue = teamHref(slug, work.team.slug, "waiting");
   if (settingUp.length === 1) return { key: "settingUp", fn: settingUp[0]!.name, count: waitsUnder([settingUp[0]!.id]), href: queue };
   if (settingUp.length > 1) return { key: "settingUpMany", functions: settingUp.length, count: waitsUnder(settingUp.map((fn) => fn.id)), href: queue };

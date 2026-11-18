@@ -44,6 +44,18 @@ describe("WaitingPage", () => {
     unmount();
   });
 
+  /** The Video Production team of 2026-11-18: the Producer waited on a sign-in, and this page said nothing waits. */
+  it("lists a sign-in an agent asked for, counts it, and opens its row on Connectors", async () => {
+    const signIn = { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9a01", kind: "sign_in" as const, account: "YouTube channel @example", purpose: "The team uploads to the channel.", agentId: ids.cmo, agentName: "Producer", since: "2026-11-18T20:08:17.617Z" };
+    mockFetch(routes({ groups: [waitingGroup({ questions: [], signIns: [signIn] })] }));
+    renderWithProviders(<WaitingPage />, { company: company() });
+    expect(await screen.findByRole("heading", { name: "1 thing waits on you" })).toBeInTheDocument();
+    const row = screen.getByTestId("waiting-sign-in");
+    expect(within(row).getByRole("link", { name: "Sign in to YouTube channel @example" })).toHaveAttribute("href", `/c/${company().slug}/connectors#access-request-${signIn.id}`);
+    expect(row).toHaveTextContent("The team uploads to the channel.");
+    expect(row).toHaveTextContent("Sign in or decline on Connectors");
+  });
+
   /** A person came here to act. The row leads with what they must do. The work product and its stage follow. */
   it("leads with the request's title, then the work product, then its type, its stage, the agent and the wait", async () => {
     const held: TaskListItem = { ...deliverable({ status: "in_review", completedAt: null }), workProduct: { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a01", title: "Ford Model T in 60 seconds", typeLabel: "Short video", stageId: null, stageName: "Working" }, waitsOnPerson: true, goal: null };

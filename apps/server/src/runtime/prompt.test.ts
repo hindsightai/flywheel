@@ -1202,3 +1202,14 @@ describe("the north star and the goals in the prompt", () => {
     expect(small).not.toContain("more items are not shown");
   });
 });
+
+describe("a task the agent filed closed", () => {
+  it("names the task and sends the agent to read its result, not to a subtask that does not exist", () => {
+    const prompt = buildRunPrompt({ ...base, task: null, wakeReason: "children_completed", wakeComments: [], wakePayload: { filedTask: { id: "t9", identifier: "ACME-9", title: "Topic list", status: "done" } } }).prompt;
+    expect(prompt).toContain('## Why you were woken\nA task you filed is done: ACME-9 "Topic list".');
+    expect(prompt).not.toContain("Every subtask of this task is finished.");
+    expect(prompt).toContain("Read its result with get_task_context");
+    const cancelled = buildRunPrompt({ ...base, task: null, wakeReason: "cancelled", wakeComments: [], wakePayload: { filedTask: { id: "t9", identifier: "ACME-9", title: "Topic list", status: "cancelled" } } }).prompt;
+    expect(cancelled).toContain('A task you filed was cancelled: ACME-9 "Topic list".');
+  });
+});

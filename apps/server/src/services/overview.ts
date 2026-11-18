@@ -154,7 +154,7 @@ export function createOverviewService(deps: OverviewServiceDeps) {
       const workingTeams = new Set(live.items.filter((item) => item.run.status === "running").map((item) => teamOfAgent.get(item.agent.id) ?? null));
 
       // Each waiting item, with when it started to wait and the team of its function.
-      const waits = queue.groups.flatMap((group) => [...group.questions, ...group.rules].map((item) => ({ teamId: group.teamId, since: item.since })));
+      const waits = queue.groups.flatMap((group) => [...group.questions, ...group.rules, ...group.signIns].map((item) => ({ teamId: group.teamId, since: item.since })));
       const oldest = (list: readonly { since: string }[]) => list.reduce<string | null>((min, item) => (min === null || item.since < min ? item.since : min), null);
 
       const rows: OverviewTeam[] = teamRows.map((team) => {

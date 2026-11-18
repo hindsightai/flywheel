@@ -840,7 +840,12 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
   const payload = input.wakePayload ?? {};
   // A lead is paged with its team's stalls. It has no company_status, so the supervisor's words would send it to a tool it cannot call.
   const leadPage = input.wakeReason === "supervision" && typeof payload.teamId === "string";
-  lines.push("", "## Why you were woken", leadPage ? LEAD_PAGE_WORDS : WAKE_WORDS[input.wakeReason]);
+  // A task this agent filed for another agent closed. The wake binds no task, so the payload names it.
+  const filed = typeof payload.filedTask === "object" && payload.filedTask !== null ? (payload.filedTask as Record<string, unknown>) : null;
+  const filedWords = filed
+    ? `A task you filed ${filed.status === "cancelled" ? "was cancelled" : "is done"}: ${String(filed.identifier ?? "?")} ${JSON.stringify(String(filed.title ?? ""))}. Read its result with get_task_context. Then file the work that this result makes possible, or say why none is needed.`
+    : null;
+  lines.push("", "## Why you were woken", leadPage ? LEAD_PAGE_WORDS : (filedWords ?? WAKE_WORDS[input.wakeReason]));
   if (typeof payload.supervisorInstructions === "string" && payload.supervisorInstructions.trim()) {
     // Above the comments and the thread: the supervisor woke this agent to say something, and that something is why the run exists.
     lines.push("", "## The supervisor asks", "The company's supervisor woke you with these instructions. Follow them before anything else on this task.", fence(payload.supervisorInstructions));

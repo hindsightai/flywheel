@@ -1,7 +1,8 @@
 import { and, asc, eq, gte, inArray, isNull } from "drizzle-orm";
 import { rules, tasks, teams, type Database } from "@hindsight-os/db";
-import { ApprovePayload, heldRequestFacts, type InteractionKind, type WaitingGroup, type WaitingQuestion, type WaitingQueue, type WaitingReads, type WaitingRule } from "@hindsight-os/shared";
+import { ApprovePayload, heldRequestFacts, type InteractionKind, type WaitingGroup, type WaitingQuestion, type WaitingQueue, type WaitingReads, type WaitingRule, type WaitingSignIn } from "@hindsight-os/shared";
 import { NotFoundError } from "../errors";
+import { listPendingAccessRequests } from "../repos/access-requests";
 import { listAgents } from "../repos/agents";
 import { listFunctions } from "../repos/business-functions";
 import { findCompanyById } from "../repos/companies";
@@ -24,8 +25,10 @@ export interface WaitingServiceDeps {
  *
  * A task an agent blocked without `needsPerson` is not here. The organization clears it, not the person.
  *
- * This does not replace `services/inbox.ts`, which also counts a spent budget, a held comment, a credential and a
- * sign-in. Task 3.18 settles the two.
+ * A pending sign-in is here too. On 2026-11-18 a Producer asked for a sign-in to its channel and waited for it. The
+ * ask was only on the Connectors page, so this list said "Nothing waits on you" and the team slept.
+ *
+ * This does not replace `services/inbox.ts`, which also counts a spent budget, a held comment and a credential.
  */
 /**
  * What a person must see before they decide an `approve` request.
@@ -88,6 +91,38 @@ export function createWaitingService(deps: WaitingServiceDeps) {
         since: row.pendingSince.toISOString(),
         ageSeconds: Math.max(0, Math.floor((now.getTime() - row.pendingSince.getTime()) / 1000)),
       });
+      byFunction.set(key, list);
+    }
+    for (const list of byFunction.values()) list.sort((a, b) => a.since.localeCompare(b.since));
+    return byFunction;
+  }
+
+  /**
+   * Every pending sign-in, by function, oldest first.
+   *
+   * An ask on a task reads under the task's function. An agent's ask has no task, so it reads under the first
+   * function of the agent's team. A task whose own request still waits shows that request, and the ask is part of
+   * it. An optional task owes nothing, so its ask is not here either.
+   */
+  async function signIns(companyId: string, functions: Array<{ id: string; teamId: string | null }>): Promise<Map<string | null, WaitingSignIn[]>> {
+    const byFunction = new Map<string | null, WaitingSignIn[]>();
+    const asks = await listPendingAccessRequests(db, companyId);
+    if (asks.length === 0) return byFunction;
+    const pending = await listPendingInteractions(db, companyId);
+    const covered = new Set(pending.map((row) => row.taskId));
+    const taskIds = [...new Set(asks.flatMap((ask) => (ask.taskId ? [ask.taskId] : [])))];
+    const taskRows = taskIds.length === 0 ? [] : await db.select({ id: tasks.id, businessFunctionId: tasks.businessFunctionId }).from(tasks).where(and(eq(tasks.companyId, companyId), inArray(tasks.id, taskIds)));
+    const functionOfTask = new Map(taskRows.map((row) => [row.id, row.businessFunctionId]));
+    const agentRows = await listAgents(db, companyId);
+    const agentOf = new Map(agentRows.map((agent) => [agent.id, agent]));
+    const firstOfTeam = new Map<string, string>();
+    for (const fn of functions) if (fn.teamId && !firstOfTeam.has(fn.teamId)) firstOfTeam.set(fn.teamId, fn.id);
+    for (const ask of asks) {
+      if (ask.taskId && covered.has(ask.taskId)) continue;
+      const agent = ask.requestedByKind === "agent" && ask.requestedById ? (agentOf.get(ask.requestedById) ?? null) : null;
+      const key = ask.taskId ? (functionOfTask.get(ask.taskId) ?? null) : agent?.teamId ? (firstOfTeam.get(agent.teamId) ?? null) : null;
+      const list = byFunction.get(key) ?? [];
+      list.push({ id: ask.id, kind: "sign_in", account: ask.account, purpose: ask.purpose, agentId: agent?.id ?? null, agentName: agent?.name ?? null, since: ask.createdAt.toISOString() });
       byFunction.set(key, list);
     }
     for (const list of byFunction.values()) list.sort((a, b) => a.since.localeCompare(b.since));
@@ -160,11 +195,13 @@ export function createWaitingService(deps: WaitingServiceDeps) {
       const asked = await requests(companyId, now);
       const functions = await listFunctions(db, companyId);
       const proposed = await proposedRules(companyId, functions);
+      const signedIn = await signIns(companyId, functions);
       const groups: WaitingGroup[] = [];
       for (const row of functions) {
         const askedHere = asked.get(row.id) ?? [];
         const rulesHere = proposed.get(row.id) ?? [];
-        if (askedHere.length === 0 && rulesHere.length === 0) continue;
+        const signInsHere = signedIn.get(row.id) ?? [];
+        if (askedHere.length === 0 && rulesHere.length === 0 && signInsHere.length === 0) continue;
         groups.push({
           businessFunctionId: row.id,
           businessFunctionName: row.name,
@@ -173,12 +210,14 @@ export function createWaitingService(deps: WaitingServiceDeps) {
           teamId: row.teamId,
           questions: askedHere,
           rules: rulesHere,
+          signIns: signInsHere,
         });
       }
       const askedLoose = asked.get(null) ?? [];
       const rulesLoose = proposed.get(null) ?? [];
-      if (askedLoose.length > 0 || rulesLoose.length > 0) {
-        groups.push({ businessFunctionId: null, businessFunctionName: null, businessFunctionSlug: null, businessFunctionStatus: null, teamId: null, questions: askedLoose, rules: rulesLoose });
+      const signInsLoose = signedIn.get(null) ?? [];
+      if (askedLoose.length > 0 || rulesLoose.length > 0 || signInsLoose.length > 0) {
+        groups.push({ businessFunctionId: null, businessFunctionName: null, businessFunctionSlug: null, businessFunctionStatus: null, teamId: null, questions: askedLoose, rules: rulesLoose, signIns: signInsLoose });
       }
       return { groups, changeRequestedTaskIds: await listChangeRequestedTaskIds(db, companyId) };
     },

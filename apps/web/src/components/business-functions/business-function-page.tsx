@@ -109,7 +109,7 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
 
   const fnWaiting = (team?.waiting ?? [])
     .filter((group) => group.businessFunctionId === fn.id)
-    .reduce((total, group) => total + group.questions.length + group.rules.length, 0);
+    .reduce((total, group) => total + group.questions.length + group.rules.length + group.signIns.length, 0);
   const sentBack = items.filter((item: Task) => team?.changingTaskIds.has(item.id)).length;
   const ruleItems = rules.data?.items ?? [];
   // The approver lines say what the rules hold now. A rule change can remove the hold, or hold one deliverable in some.

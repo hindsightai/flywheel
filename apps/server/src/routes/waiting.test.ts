@@ -1,5 +1,7 @@
 import type { Task, WaitingQueue } from "@hindsight-os/shared";
 import { aWorkProduct, asAgent, stagesForType, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun } from "../test/fixtures";
+import { eq } from "drizzle-orm";
+import { agents } from "@hindsight-os/db";
 import { createTestContext, type TestContext } from "../test/harness";
 import { requireSite, withEntry } from "../test/required-site";
 import { answerSetupRequest, setupRequestsOf } from "../test/setup-requests";
@@ -184,6 +186,38 @@ describe("waiting on you", () => {
     ]);
     expect((await ctx.request("POST", `${base()}/rules/${rule.id}/decline-offer`)).status).toBe(200);
     expect(await queue()).toEqual({ groups: [], changeRequestedTaskIds: [] });
+  });
+
+  /**
+   * The Video Production team of 2026-11-18. The Producer asked for a sign-in to the channel and waited for it. The
+   * ask was only on the Connectors page, so this list said "Nothing waits on you" and the team slept.
+   */
+  it("lists an agent's pending sign-in under the first function of the agent's team, until it is decided", async () => {
+    const fn = await makeFunction("YouTube channel", "youtube-channel");
+    const producer = await hireAgent(ctx, companyId, { name: "Producer", title: "Producer" });
+    await ctx.db.update(agents).set({ teamId }).where(eq(agents.id, producer.id));
+    const asked = await ctx.services.accessRequests.raise(companyId, { account: "YouTube channel @example", purpose: "The team uploads to the channel.", origins: ["https://studio.youtube.com"] }, { kind: "agent", id: producer.id });
+
+    const { groups } = await queue();
+    expect(groups.map((g) => g.businessFunctionId)).toEqual([fn.id]);
+    expect(groups[0]?.signIns).toEqual([{ id: asked.id, kind: "sign_in", account: "YouTube channel @example", purpose: "The team uploads to the channel.", agentId: producer.id, agentName: "Producer", since: expect.any(String) }]);
+
+    await ctx.request("POST", `${base()}/access-requests/${asked.id}/decide`, { status: "declined" });
+    expect((await queue()).groups).toEqual([]);
+  });
+
+  it("leaves out a sign-in whose task still waits on its own request, and lists one whose task waits on nothing", async () => {
+    const fn = await makeFunction("YouTube channel", "youtube-channel");
+    const covered = await anAgentOnATask(fn.id, "Covered");
+    const done = await anAgentOnATask(fn.id, "Done");
+    await askOne(covered.agent.id, covered.task.id);
+    const sign = (taskId: string, account: string) => ctx.db.transaction((tx) => ctx.services.accessRequests.raiseWithin(tx, companyId, { account, purpose: "Sign in.", origins: ["https://accounts.google.com"] }, person(), { taskId }));
+    await sign(covered.task.id, "Google one");
+    await sign(done.task.id, "Google two");
+
+    const { groups } = await queue();
+    expect(groups[0]?.signIns.map((s) => s.account)).toEqual(["Google two"]);
+    expect(groups[0]?.signIns[0]?.agentId).toBeNull();
   });
 
   it("is empty for a company that owes nobody anything, and not found for a company that does not exist", async () => {

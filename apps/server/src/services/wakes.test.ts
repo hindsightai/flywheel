@@ -1,5 +1,5 @@
-import { eq } from "drizzle-orm";
-import { agentWakeupRequests, newId, runs } from "@hindsight-os/db";
+import { eq, inArray } from "drizzle-orm";
+import { agentWakeupRequests, newId, runs, tasks } from "@hindsight-os/db";
 import { listDeferredForTask } from "../repos/wakes";
 import { createCompany, createTask, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -220,6 +220,39 @@ describe("wake enqueue", () => {
     expect(new Set(parentKeys).size).toBe(2);
     expect(blockedKeys).toHaveLength(2);
     expect(new Set(blockedKeys).size).toBe(2);
+  });
+
+  /**
+   * The Video Production team of 2026-11-18. The Producer filed a topic list for the Researcher with no parent, then
+   * closed its own plan task. The Researcher finished the list, and nothing woke the Producer. The team slept.
+   */
+  it("a task an agent filed for another agent wakes the filer when it closes, with no task bound", async () => {
+    const lead = await hireAgent(ctx, companyId, { name: "Producer", title: "Producer" });
+    const researcher = await hireAgent(ctx, companyId, { name: "Researcher", title: "Researcher" });
+    const filed = await createTask(ctx, companyId, { title: "Topic list", assignee: { kind: "agent", id: researcher.id }, status: "todo" });
+    const own = await createTask(ctx, companyId, { title: "Own note", assignee: { kind: "agent", id: lead.id }, status: "todo" });
+    const request = await createTask(ctx, companyId, { title: "Producer wants to run a tool" });
+    await ctx.db.update(tasks).set({ createdByKind: "agent", createdById: lead.id }).where(inArray(tasks.id, [filed.id, own.id, request.id]));
+
+    await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${filed.id}`, { status: "done" });
+    await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${own.id}`, { status: "done" });
+    await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${request.id}`, { status: "done" });
+
+    const told = (await wakesFor(lead.id)).filter((w) => w.reason === "children_completed");
+    expect(told).toHaveLength(1);
+    expect(told[0]).toMatchObject({ taskId: null, status: "pending" });
+    expect(told[0]?.payload).toMatchObject({ filedTask: { id: filed.id, identifier: filed.identifier, title: "Topic list", status: "done" } });
+  });
+
+  it("a filed task under the filer's own open parent wakes the filer through the parent only", async () => {
+    const lead = await hireAgent(ctx, companyId, { name: "Producer", title: "Producer" });
+    const researcher = await hireAgent(ctx, companyId, { name: "Researcher", title: "Researcher" });
+    const parent = await createTask(ctx, companyId, { title: "Parent", assignee: { kind: "agent", id: lead.id }, status: "in_progress" });
+    const child = await createTask(ctx, companyId, { title: "Child", parentTaskId: parent.id, assignee: { kind: "agent", id: researcher.id }, status: "todo" });
+    await ctx.db.update(tasks).set({ createdByKind: "agent", createdById: lead.id }).where(eq(tasks.id, child.id));
+    await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${child.id}`, { status: "done" });
+    const told = (await wakesFor(lead.id)).filter((w) => w.reason === "children_completed");
+    expect(told.map((w) => w.taskId)).toEqual([parent.id]);
   });
 
   it("a duplicate event for the same finish makes one wake", async () => {

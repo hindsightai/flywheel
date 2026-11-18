@@ -4004,7 +4004,10 @@
     "waiting": "Waiting",
     "inStage": "in {stage}",
     "verbOffer": "Ask less",
-    "seeRule": "See the rule"
+    "seeRule": "See the rule",
+    "verbSignIn": "Sign in",
+    "signInTitle": "Sign in to {account}",
+    "signInAction": "Sign in or decline on Connectors"
   },
   "publishedWork": {
     "title": "Published work",

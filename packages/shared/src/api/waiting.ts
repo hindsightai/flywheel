@@ -98,6 +98,27 @@ export const WaitingRule = z
   .meta({ id: "WaitingRule" });
 export type WaitingRule = z.infer<typeof WaitingRule>;
 
+/**
+ * A sign-in an agent or a setup step asked for, that nobody answered yet. The person signs in or declines on the
+ * Connectors page. The agent that asked waits for it, so it waits on the person like a request.
+ */
+export const WaitingSignIn = z
+  .object({
+    /** The id of the access request. */
+    id: Id,
+    kind: z.literal("sign_in"),
+    /** The account the ask names, in the asker's words. */
+    account: z.string(),
+    /** What the team does with the account. */
+    purpose: z.string(),
+    /** The agent that asked. Null when a person's setup step asked. */
+    agentId: Id.nullable(),
+    agentName: z.string().nullable(),
+    since: z.iso.datetime(),
+  })
+  .meta({ id: "WaitingSignIn" });
+export type WaitingSignIn = z.infer<typeof WaitingSignIn>;
+
 export const WaitingGroup = z
   .object({
     /** Null for a task under no function. Those are grouped together and listed last. */
@@ -110,6 +131,8 @@ export const WaitingGroup = z
     questions: z.array(WaitingQuestion),
     /** The rules an agent proposed under this function, oldest first. */
     rules: z.array(WaitingRule),
+    /** The sign-ins asked for under this function, oldest first. */
+    signIns: z.array(WaitingSignIn),
   })
   .meta({ id: "WaitingGroup" });
 export type WaitingGroup = z.infer<typeof WaitingGroup>;

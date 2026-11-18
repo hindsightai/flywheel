@@ -2,7 +2,7 @@
 
 import { ArrowRight } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { TaskWorkProduct, WaitingQuestion, WaitingRule } from "@hindsight-os/shared";
+import type { TaskWorkProduct, WaitingQuestion, WaitingRule, WaitingSignIn } from "@hindsight-os/shared";
 import { Badge, cn, RelativeTime } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useAgentLabel } from "@/components/actor-chip";
@@ -193,6 +193,45 @@ function WaitingOfferCard({ slug, rule, functionName }: { slug: string; rule: Wa
         </Link>
       </p>
       <TrustOffer rule={rule} requestId={null} />
+    </article>
+  );
+}
+
+/** Where a sign-in is answered: its row on the Connectors page, with the ways to connect and the decline. */
+export const waitingSignInHref = (slug: string, signIn: Pick<WaitingSignIn, "id">): string => `/c/${slug}/connectors#access-request-${signIn.id}`;
+
+/**
+ * One sign-in that waits for you. An agent asked for an account and waits for it. The whole row opens its row on
+ * the Connectors page, where the person signs in or declines.
+ */
+export function WaitingSignInCard({ slug, signIn, functionName, oldest = false }: { slug: string; signIn: WaitingSignIn; functionName: string | null; oldest?: boolean }) {
+  const t = useTranslations("waiting");
+  const label = useAgentLabel(useCompany().id);
+  const agentName = signIn.agentId ? label({ id: signIn.agentId, name: signIn.agentName }) : null;
+  return (
+    <article data-testid="waiting-sign-in" className="relative flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-card p-3 transition-colors hover:border-foreground/30">
+      <div className="flex items-start justify-between gap-2">
+        <h3 className="line-clamp-2 min-w-0 break-words text-[13px] font-medium text-foreground">
+          <Link href={waitingSignInHref(slug, signIn)} className="after:absolute after:inset-0 hover:underline">
+            {t("signInTitle", { account: signIn.account })}
+          </Link>
+        </h3>
+        <Badge variant="default" className="shrink-0 uppercase tracking-[0.09em]">
+          {t("verbSignIn")}
+        </Badge>
+      </div>
+      <p className="line-clamp-2 break-words text-[12.5px] text-foreground">{signIn.purpose}</p>
+      <p className="flex items-center gap-2 text-[12px] text-muted-foreground">
+        {signIn.agentId && agentName ? <AgentAvatar id={signIn.agentId} name={agentName} size="xs" /> : null}
+        <span className="min-w-0">
+          {agentName ?? t("anAgent")} · {functionName ?? t("noFunction")} · <RelativeTime at={signIn.since} prefix={t("waiting")} />
+        </span>
+      </p>
+      <p data-testid="waiting-action" className="flex items-center gap-1 text-[12px] font-medium text-primary">
+        {t("signInAction")}
+        <ArrowRight aria-hidden className="size-3" />
+      </p>
+      {oldest ? <OldestMark /> : null}
     </article>
   );
 }

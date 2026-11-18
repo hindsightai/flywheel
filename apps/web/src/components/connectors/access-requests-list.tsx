@@ -55,7 +55,7 @@ function RequestRow({ companyId, slug, request }: { companyId: string; slug: str
   const busy = useSaved.isPending || decline.isPending;
 
   return (
-    <li data-testid={`access-request-${request.id}`} className="flex flex-col gap-3 rounded-[12px] border border-border/60 bg-card px-4 py-3">
+    <li id={`access-request-${request.id}`} data-testid={`access-request-${request.id}`} className="flex flex-col gap-3 rounded-[12px] border border-border/60 bg-card px-4 py-3">
       <div className="min-w-0">
         <span className="text-[14px] font-medium text-foreground">{request.account}</span>
         <p className="text-[13px] leading-[19px] text-muted-foreground">{request.purpose}</p>
