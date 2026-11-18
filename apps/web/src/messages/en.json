@@ -910,6 +910,7 @@
     "parent": "Parent",
     "noParent": "No parent",
     "dueDate": "Due date",
+    "startsAt": "Starts",
     "noDate": "No date",
     "updated": "Task updated",
     "relations": "Relations",
@@ -3713,6 +3714,7 @@
     "waitingForYou": "Waiting on you",
     "nothingWaiting": "Nothing waits on you",
     "nothingWaitingDetail": "The team works on. It asks you when it reaches something only you can answer.",
+    "nextWorkStarts": "Next work starts {day}.",
     "noFunctions": "This team has no business function",
     "noFunctionsDetail": "Pick a solution to give the team one.",
     "routines": "Routines",
@@ -4640,6 +4642,7 @@
     "filterBoard": "Filter the tasks",
     "oneOff": "One-off",
     "column": {
+      "scheduled": "Scheduled",
       "todo": "To do",
       "in_progress": "In progress",
       "in_review": "In review",
@@ -4647,6 +4650,10 @@
       "blocked": "Blocked",
       "done_today": "Done today"
     },
+    "scheduledLine": "Planned work. The team starts each item on its day.",
+    "startsOn": "Starts {day}",
+    "goalLine": "Goal: {measure} to {target} by {day}",
+    "waitsForGoal": "Waits for the goal's approval.",
     "list": {
       "id": "ID",
       "task": "Task",

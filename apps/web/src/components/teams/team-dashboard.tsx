@@ -11,7 +11,8 @@ import { useLiveRuns } from "@/lib/api/runs";
 import { useOverview } from "@/lib/api/overview";
 import { useWorkProducts } from "@/lib/api/work-products";
 import { useArtifacts } from "@/lib/api/artifacts";
-import { isPublishedWork, teamHandOvers, useTeamWork, type TeamWork } from "@/lib/team-work";
+import { formatDay } from "@/lib/format";
+import { isPublishedWork, nextStartOf, teamHandOvers, useTeamWork, type TeamWork } from "@/lib/team-work";
 import { PageContainer, PageHeader, READING_COLUMN } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
@@ -135,6 +136,8 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
   const mainMeasure = overview.data?.teams.find((row) => row.id === team.team.id)?.mainMeasure ?? null;
   const why = whyNothingRuns(company.slug, team, agents.data ?? [], liveAgentIds);
   const single = team.functions.length === 1 ? team.functions[0]! : null;
+  // PRD 4.4: work on the schedule and none in progress. The line tells a quiet team from a stalled one.
+  const nextStart = nextStartOf(team.items);
   const unplaced = handedOver.filter((artifact) => {
     const id = functionIdOf(artifact);
     return single === null && (id === null || !team.functions.some((fn) => fn.id === id));
@@ -151,6 +154,11 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
           {/* The band under this row says what waits on you, so the row says it only when the band does not show. */}
           {state === "waiting" && !why && requests[0] ? null : <TeamStateLine state={state} />}
           <TeamAgents slug={company.slug} team={team} agents={agents.data ?? []} working={running} />
+          {nextStart ? (
+            <p data-testid="next-work-starts" className="text-[12px] text-muted-foreground">
+              {t("nextWorkStarts", { day: formatDay(nextStart) })}
+            </p>
+          ) : null}
         </div>
 
         {/* Setup, one panel per function that has not started. The counts are that function's own tasks. */}

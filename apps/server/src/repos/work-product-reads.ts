@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
-import { agents, artifacts, businessFunctions, deliverableTypes, documentRevisions, documents, facts, measures, pipelineStages, runs, taskInteractions, tasks, users, workProducts, type Executor } from "@hindsight-os/db";
-import { WORK_PRODUCT_DELIVERABLE_KEY, type ActorKind, type BlockedReasonParams, type TaskStatus, type TaskWorkProduct } from "@hindsight-os/shared";
+import { agents, artifacts, businessFunctions, deliverableTypes, documentRevisions, documents, facts, goals, measures, pipelineStages, runs, taskInteractions, tasks, users, workProducts, type Executor } from "@hindsight-os/db";
+import { WORK_PRODUCT_DELIVERABLE_KEY, type ActorKind, type BlockedReasonParams, type TaskGoal, type TaskStatus, type TaskWorkProduct } from "@hindsight-os/shared";
 
 /**
  * The reads behind the Work page, the work product page and the Task Board. Each one is a batch: a list of fifty
@@ -258,10 +258,11 @@ export async function actorNames(db: Executor, companyId: string, actors: Readon
 export async function taskReadsOf(
   db: Executor,
   companyId: string,
-  rows: ReadonlyArray<{ id: string; status: TaskStatus; assigneeKind: ActorKind | null; workProductId: string | null }>,
-): Promise<Map<string, { workProduct: TaskWorkProduct | null; waitsOnPerson: boolean }>> {
+  rows: ReadonlyArray<{ id: string; status: TaskStatus; assigneeKind: ActorKind | null; workProductId: string | null; goalId?: string | null }>,
+): Promise<Map<string, { workProduct: TaskWorkProduct | null; waitsOnPerson: boolean; goal: TaskGoal | null }>> {
   const workProductIds = [...new Set(rows.flatMap((row) => (row.workProductId ? [row.workProductId] : [])))];
-  const [waiting, named] = await Promise.all([
+  const goalIds = [...new Set(rows.flatMap((row) => (row.goalId ? [row.goalId] : [])))];
+  const [waiting, named, goalRows] = await Promise.all([
     tasksWaitingOnPerson(db, companyId, rows),
     workProductIds.length > 0
       ? db
@@ -271,12 +272,16 @@ export async function taskReadsOf(
           .leftJoin(pipelineStages, eq(pipelineStages.id, workProducts.stageId))
           .where(and(eq(workProducts.companyId, companyId), inArray(workProducts.id, workProductIds)))
       : Promise.resolve([]),
+    goalIds.length > 0
+      ? db.select({ id: goals.id, measureKey: goals.measureKey, target: goals.target, endOn: goals.endOn, status: goals.status }).from(goals).where(and(eq(goals.companyId, companyId), inArray(goals.id, goalIds)))
+      : Promise.resolve([]),
   ]);
   const byId = new Map(named.map((row) => [row.id, row]));
+  const goalById = new Map(goalRows.map((row) => [row.id, { id: row.id, measureKey: row.measureKey, target: row.target, endOn: row.endOn, proposed: row.status === "proposed" }]));
   return new Map(
     rows.map((row) => {
       const workProduct = row.workProductId ? byId.get(row.workProductId) : undefined;
-      return [row.id, { workProduct: workProduct ? { id: workProduct.id, title: workProduct.title, typeLabel: workProduct.typeLabel, stageId: workProduct.stageId, stageName: workProduct.stageName } : null, waitsOnPerson: waiting.has(row.id) }];
+      return [row.id, { workProduct: workProduct ? { id: workProduct.id, title: workProduct.title, typeLabel: workProduct.typeLabel, stageId: workProduct.stageId, stageName: workProduct.stageName } : null, waitsOnPerson: waiting.has(row.id), goal: row.goalId ? (goalById.get(row.goalId) ?? null) : null }];
     }),
   );
 }

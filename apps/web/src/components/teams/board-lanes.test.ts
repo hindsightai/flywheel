@@ -1,6 +1,6 @@
 import type { Task, TaskListItem, TaskWorkProduct } from "@hindsight-os/shared";
 import { workProduct as task } from "@/components/teams/test-fixtures";
-import { boardCounts, cardOf, columnOf, columnsOf, DROP_STATUS, LIST_GROUPS, passesFilter, setupStateOf, startOfToday, typeLabelsOf } from "./board-lanes";
+import { boardCounts, cardOf, columnOf, columnsOf, DROP_STATUS, isOpenColumn, LIST_GROUPS, passesFilter, setupStateOf, startOfToday, TASK_COLUMNS, typeLabelsOf } from "./board-lanes";
 
 /** Noon on 3 November 2026, in the reader's own clock. */
 const now = new Date(2026, 10, 3, 12, 0, 0).getTime();
@@ -9,10 +9,11 @@ const otherId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f45";
 const article: TaskWorkProduct = { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a01", title: "Agent memory", typeLabel: "Article", stageId: null, stageName: "Draft" };
 
 /** A task as the list read answers it: with its work product and whether it waits on a person. */
-const item = (overrides: Partial<TaskListItem> = {}): TaskListItem => ({ ...task(), workProduct: null, waitsOnPerson: false, ...overrides });
+const item = (overrides: Partial<TaskListItem> = {}): TaskListItem => ({ ...task(), workProduct: null, waitsOnPerson: false, goal: null, ...overrides });
 
 describe("the column of a task", () => {
   it.each<[string, Partial<TaskListItem>, string | null]>([
+    ["scheduled is Scheduled", { status: "scheduled", startsAt: "2026-11-10T09:00:00.000Z" }, "scheduled"],
     ["triage, backlog and todo are To do", { status: "backlog" }, "todo"],
     ["in_progress is In progress", { status: "in_progress" }, "in_progress"],
     ["in_review that waits on an agent is In review", { status: "in_review", waitsOnPerson: false }, "in_review"],
@@ -29,8 +30,14 @@ describe("the column of a task", () => {
   });
 
   /** Only a request puts a task in Waiting on you, so that column takes no drop. */
-  it("sets a status for a drop on every column but Waiting on you", () => {
-    expect(DROP_STATUS).toEqual({ todo: "todo", in_progress: "in_progress", in_review: "in_review", waiting: null, blocked: "blocked", done_today: "done" });
+  it("sets a status for a drop on every column but Scheduled and Waiting on you", () => {
+    expect(DROP_STATUS).toEqual({ scheduled: null, todo: "todo", in_progress: "in_progress", in_review: "in_review", waiting: null, blocked: "blocked", done_today: "done" });
+  });
+
+  /** PRD 4.4: planned work comes first, and it is not open work yet. */
+  it("puts Scheduled first, and does not count planned work as open", () => {
+    expect(TASK_COLUMNS[0]).toBe("scheduled");
+    expect(isOpenColumn("scheduled")).toBe(false);
   });
 });
 
@@ -85,11 +92,11 @@ describe("the columns and the list groups", () => {
   const newer = cardOf(item({ status: "in_progress", updatedAt: "2026-11-03T09:00:00.000Z" }), today);
   const waiting = cardOf(item({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f46", status: "in_review", waitsOnPerson: true }), today);
 
-  it("draws six columns in order, with a running card first in its column", () => {
+  it("draws seven columns in order, with a running card first in its column", () => {
     const columns = columnsOf([newer, working, waiting]);
-    expect(columns.map((column) => column.key)).toEqual(["todo", "in_progress", "in_review", "waiting", "blocked", "done_today"]);
-    expect(columns[1]!.cards.map((card) => card.id)).toEqual([otherId, task().id]);
-    expect(columns[3]!.cards).toHaveLength(1);
+    expect(columns.map((column) => column.key)).toEqual(["scheduled", "todo", "in_progress", "in_review", "waiting", "blocked", "done_today"]);
+    expect(columns[2]!.cards.map((card) => card.id)).toEqual([otherId, task().id]);
+    expect(columns[4]!.cards).toHaveLength(1);
   });
 
   it("groups the list as the mock does: what moves, what waits, then what is finished", () => {
@@ -99,6 +106,7 @@ describe("the columns and the list groups", () => {
       ["waiting", 1],
       ["blocked", 0],
       ["todo", 0],
+      ["scheduled", 0],
       ["done_today", 0],
     ]);
   });

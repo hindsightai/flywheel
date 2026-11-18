@@ -4,7 +4,7 @@ import { workProductItem } from "@/components/work-products/test-fixtures";
 import { connectionStates, isPublishedWork, markOptional, onBoard, platformOf, splitByTeam, waitingOnPerson } from "./team-work";
 
 /** A task as the list read answers it. */
-const listed = (item: Task): TaskListItem => ({ ...item, workProduct: null, waitsOnPerson: false });
+const listed = (item: Task): TaskListItem => ({ ...item, workProduct: null, waitsOnPerson: false, goal: null });
 
 /** One count of what waits on the person. The rail, the team tile and the board read it. */
 describe("waitingOnPerson", () => {

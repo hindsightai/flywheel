@@ -294,6 +294,7 @@ export function taskDetail(overrides: Partial<TaskDetail> = {}): TaskDetail {
     ...task(),
     workProduct: null,
     waitsOnPerson: false,
+    goal: null,
     parent: null,
     children: [],
     relations: [],

@@ -176,6 +176,20 @@ describe("a person's PATCH /tasks/{id}", () => {
   });
 });
 
+describe("the task read", () => {
+  /** PRD 4.4: the Scheduled column names the goal of each item, and says when the goal waits for a yes. */
+  it("names the goal of a scheduled task, and says while the goal is proposed", async () => {
+    const goal = await aGoal();
+    expect(goal.status).toBe("proposed");
+    const [first] = ((await (await schedule([item({ goalId: goal.id })])).json()) as ScheduleResult).items;
+    const read = async () => (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${first!.id}`)).json()) as { goal: { id: string; measureKey: string; target: number; proposed: boolean } | null };
+    expect((await read()).goal).toMatchObject({ measureKey: "readers", target: 200, proposed: true });
+    const held = (await pendingOf("set_goal")).find((row) => JSON.stringify(row.payload).includes(goal.id));
+    expect((await accept(held!.id)).status).toBe(200);
+    expect((await read()).goal).toMatchObject({ proposed: false });
+  });
+});
+
 describe("endsBeforeResults", () => {
   const goal = { id: "g1", endOn: "2026-12-01" };
   const typesById = new Map([["t-article", { resultAfterHours: 672 }], ["t-post", { resultAfterHours: 2 }]]);

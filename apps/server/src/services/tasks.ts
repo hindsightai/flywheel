@@ -687,7 +687,7 @@ export function createTaskService(deps: TaskServiceDeps) {
         const waitingOnSomething = row.status === "blocked" || row.blockedReasonCode !== null;
         const chain = waitingOnSomething ? await relations.listBlockingChain(tx, companyId, row.id) : [];
         const fromSolution = row.createdByKind === "system" ? await solutionOfTask(tx, companyId, row.id) : null;
-        const extra = (await taskReadsOf(tx, companyId, [row])).get(row.id) ?? { workProduct: null, waitsOnPerson: false };
+        const extra = (await taskReadsOf(tx, companyId, [row])).get(row.id) ?? { workProduct: null, waitsOnPerson: false, goal: null };
         return {
           ...repo.toTask(row),
           ...extra,
@@ -953,7 +953,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       const page = rows.slice(0, query.limit);
       const last = page[page.length - 1];
       const extra = await taskReadsOf(db, companyId, page);
-      return { items: page.map((row) => ({ ...repo.toTask(row), ...(extra.get(row.id) ?? { workProduct: null, waitsOnPerson: false }) })), nextCursor: rows.length > query.limit && last ? encodeCursor(last.id) : null };
+      return { items: page.map((row) => ({ ...repo.toTask(row), ...(extra.get(row.id) ?? { workProduct: null, waitsOnPerson: false, goal: null }) })), nextCursor: rows.length > query.limit && last ? encodeCursor(last.id) : null };
     },
 
     createWithin,

@@ -175,6 +175,11 @@ export function TaskRail({ task, companyId, slug }: { task: TaskDetail; companyI
               </Select>
             </PropertyRow>
           ) : null}
+          {task.status === "scheduled" && task.startsAt ? (
+            <PropertyRow label={t("startsAt")}>
+              <StartsAt value={task.startsAt} onChange={(startsAt) => update({ startsAt })} disabled={busy} />
+            </PropertyRow>
+          ) : null}
           {task.dueDate !== null ? (
             <PropertyRow label={t("dueDate")}>
               <DueDate value={task.dueDate} onChange={(dueDate) => update({ dueDate })} disabled={busy} />
@@ -249,6 +254,34 @@ export function TaskRail({ task, companyId, slug }: { task: TaskDetail; companyI
         </ContextPaneSection>
       </div>
     </ContextPane>
+  );
+}
+
+/** An instant as the value of a `datetime-local` input, in the reader's clock: "2026-11-21T09:00". */
+function localInputValue(iso: string): string {
+  const at = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(at.getHours())}:${pad(at.getMinutes())}`;
+}
+
+/**
+ * PRD 4.4: when a scheduled task starts, in the reader's clock. A change sends the new start time. The server refuses a
+ * time that has passed, and the toast says why.
+ */
+function StartsAt({ value, onChange, disabled }: { value: string; onChange: (startsAt: string) => void; disabled: boolean }) {
+  const t = useTranslations("task");
+  return (
+    <Input
+      type="datetime-local"
+      aria-label={t("startsAt")}
+      value={localInputValue(value)}
+      onChange={(event) => {
+        const at = new Date(event.target.value);
+        if (event.target.value && !Number.isNaN(at.getTime())) onChange(at.toISOString());
+      }}
+      disabled={disabled}
+      className="h-7 w-auto border-transparent bg-transparent px-1.5 text-[13px] shadow-none hover:border-border"
+    />
   );
 }
 

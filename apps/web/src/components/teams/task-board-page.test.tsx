@@ -30,7 +30,7 @@ const render = (extra: Parameters<typeof teamRoutes>[0] = {}, more: MockRoute[] 
 const article: TaskWorkProduct = { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a01", title: "Ford Model T in 60 seconds", typeLabel: "Short video", stageId: null, stageName: "Working" };
 
 /** A task as the list read answers it. The fixture task is open in `todo`. */
-const item = (overrides: Partial<TaskListItem> = {}): TaskListItem => ({ ...task(), workProduct: null, waitsOnPerson: false, ...overrides });
+const item = (overrides: Partial<TaskListItem> = {}): TaskListItem => ({ ...task(), workProduct: null, waitsOnPerson: false, goal: null, ...overrides });
 
 const second = { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f33", identifier: "MEDA-389", title: "Script for the LEGO video" };
 const third = { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f34", identifier: "MEDA-390", title: "Approve the LEGO video" };
@@ -62,13 +62,29 @@ describe("TaskBoardPage", () => {
       ],
     });
     const columns = await screen.findAllByRole("region");
-    expect(columns.map((one) => within(one).getByRole("heading").textContent)).toEqual(["To do", "In progress", "In review", "Waiting on you", "Blocked", "Done today"]);
+    expect(columns.map((one) => within(one).getByRole("heading").textContent)).toEqual(["Scheduled", "To do", "In progress", "In review", "Waiting on you", "Blocked", "Done today"]);
     expect(await within(column("In progress")).findByText("Fact sheet for the Ford video")).toBeInTheDocument();
     expect(within(column("In review")).getByText(second.title)).toBeInTheDocument();
     expect(within(column("Waiting on you")).getByText(third.title)).toBeInTheDocument();
     // A task done before today is off the board.
     expect(screen.queryByText("Old done task")).toBeNull();
     expect(screen.getByRole("heading", { level: 2, name: "3 tasks are open" })).toBeInTheDocument();
+  });
+
+  /** PRD 4.4 and AC 10: the Scheduled column lists each planned task with its day and its goal. */
+  it("lists scheduled work with its day and its goal, says when the goal waits, and takes no drop", async () => {
+    const goal = { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f40", measureKey: "readers", target: 200, endOn: "2026-12-31", proposed: true };
+    render({ tasks: [item({ ...second, status: "scheduled", startsAt: "2026-11-21T09:00:00.000Z", goal }), item({ ...third, status: "scheduled", startsAt: "2026-11-28T09:00:00.000Z", goal: { ...goal, proposed: false } })] });
+    const scheduled = await screen.findByRole("region", { name: "Scheduled" });
+    expect(within(scheduled).getByText("Planned work. The team starts each item on its day.")).toBeInTheDocument();
+    const first = within(scheduled).getByText(second.title).closest("li")!;
+    expect(within(first).getByText("Starts Nov 21, 2026")).toBeInTheDocument();
+    expect(within(first).getByText("Goal: readers to 200 by Dec 31, 2026")).toBeInTheDocument();
+    expect(within(first).getByText("Waits for the goal's approval.")).toBeInTheDocument();
+    const later = within(scheduled).getByText(third.title).closest("li")!;
+    expect(within(later).queryByText("Waits for the goal's approval.")).toBeNull();
+    // A person schedules from the task's day field, so the column takes no drop.
+    expect(scheduled).toHaveAttribute("data-drop-target", "false");
   });
 
   it("names the work product on each card, and says One-off for a task with none", async () => {

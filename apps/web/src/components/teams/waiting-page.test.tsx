@@ -46,7 +46,7 @@ describe("WaitingPage", () => {
 
   /** A person came here to act. The row leads with what they must do. The work product and its stage follow. */
   it("leads with the request's title, then the work product, then its type, its stage, the agent and the wait", async () => {
-    const held: TaskListItem = { ...deliverable({ status: "in_review", completedAt: null }), workProduct: { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a01", title: "Ford Model T in 60 seconds", typeLabel: "Short video", stageId: null, stageName: "Working" }, waitsOnPerson: true };
+    const held: TaskListItem = { ...deliverable({ status: "in_review", completedAt: null }), workProduct: { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a01", title: "Ford Model T in 60 seconds", typeLabel: "Short video", stageId: null, stageName: "Working" }, waitsOnPerson: true, goal: null };
     mockFetch(routes({ tasks: [held], groups: [waitingGroup(), sreGroup()] }));
     renderWithProviders(<WaitingPage />, { company: company() });
     const rows = await screen.findAllByTestId("waiting-card");

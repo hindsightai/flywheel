@@ -31,7 +31,7 @@ const sentFord = () => workProductItem({ stage: inStage("done"), sentOutAt: new 
 /** The LEGO video, in Working. */
 const openLego = (overrides: Parameters<typeof workProductItem>[0] = {}) => workProductItem({ id: workProductIds.second, title: "LEGO in 60 seconds", ...overrides });
 /** The Ford video's task, which names its work product, as the list read answers it. */
-const fordTask = (): TaskListItem => ({ ...deliverable(), workProduct: { id: workProductIds.first, title: "Ford Model T in 60 seconds", typeLabel: "Short video", stageId: inStage("done").id, stageName: "Done" }, waitsOnPerson: false });
+const fordTask = (): TaskListItem => ({ ...deliverable(), workProduct: { id: workProductIds.first, title: "Ford Model T in 60 seconds", typeLabel: "Short video", stageId: inStage("done").id, stageName: "Done" }, waitsOnPerson: false, goal: null });
 
 // The dashboard draws the team's routines. A test that wants one names it. The team has one video out and one open.
 const routes = (extra: Parameters<typeof teamRoutes>[0] = {}) => [{ path: api("/me"), body: me() }, ...teamRoutes({ routines: [], workProducts: [sentFord(), openLego()], ...extra })];
@@ -112,6 +112,24 @@ describe("TeamDashboard", () => {
     expect(empty).toHaveTextContent("The team works on. It asks you when it reaches something only you can answer.");
     expect(screen.queryByTestId("next-action")).toBeNull();
     expect(screen.getAllByText("Nothing waits on you")).toHaveLength(1);
+  });
+
+  /** PRD 4.4: the person can tell a quiet team from a stalled one. */
+  it("says when the next work starts when work waits on the schedule and none is in progress, and does not call the team stalled", async () => {
+    const planned = [
+      workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f47", status: "scheduled", startsAt: "2026-11-28T09:00:00.000Z" }),
+      workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f48", status: "scheduled", startsAt: "2026-11-21T09:00:00.000Z" }),
+    ];
+    mockFetch([...routes({ groups: [], tasks: planned }), { path: api(`/companies/${ids.company}/runs/live`), body: { items: [] } }]);
+    renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
+    expect(await screen.findByTestId("next-work-starts")).toHaveTextContent("Next work starts Nov 21, 2026.");
+    expect(screen.queryByTestId("why-nothing-runs")).toBeNull();
+  });
+
+  it("does not say when the next work starts while work is in progress", async () => {
+    render({ groups: [], tasks: [workProduct({ status: "in_progress" }), workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f47", status: "scheduled", startsAt: "2026-11-21T09:00:00.000Z" })] });
+    await screen.findByTestId("nothing-waits");
+    expect(screen.queryByTestId("next-work-starts")).toBeNull();
   });
 
   /** The oldest request is the next thing to do. */

@@ -10,7 +10,7 @@ import { useAgents } from "@/lib/api/agents";
 import { useRoutineRuns, useRoutines } from "@/lib/api/routines";
 import { useLiveRuns } from "@/lib/api/runs";
 import { useMoveTask } from "@/lib/api/tasks";
-import { formatTime } from "@/lib/format";
+import { formatDate, formatDay, formatTime } from "@/lib/format";
 import { boardTasks, useTeamWork } from "@/lib/team-work";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useActorLabel } from "@/components/actor-chip";
@@ -289,6 +289,7 @@ function Board({
                       onDragOver={dragOver(column.key)}
                       onDragLeave={() => setOver((current) => (current === column.key ? null : current))}
                       onDrop={drop(column.key)}
+                      line={column.key === "scheduled" ? t("scheduledLine") : undefined}
                     >
                       {column.cards.map((card) => (
                         <TaskCard key={card.id} card={card} company={company} {...dragProps(card)} />
@@ -314,6 +315,7 @@ function Board({
 
 /** The column's dot. Amber for what a person owes, red for a block, green at the end, blue while work moves. */
 const DOT: Record<TaskColumn | "agent", string> = {
+  scheduled: "bg-status-scheduled",
   todo: "bg-muted-foreground/50",
   in_progress: "bg-primary",
   in_review: "bg-primary",
@@ -333,10 +335,13 @@ function Column({
   onDragOver,
   onDragLeave,
   onDrop,
+  line,
   children,
 }: {
   columnKey: string;
   name: string;
+  /** One sentence under the heading that says what the column holds. */
+  line?: string | undefined;
   tone: TaskColumn | "agent";
   count: number;
   over: boolean;
@@ -368,6 +373,7 @@ function Column({
         </h3>
         <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">{count}</span>
       </div>
+      {line ? <p className="px-1 text-[11.5px] leading-[1.4] text-muted-foreground">{line}</p> : null}
       {count === 0 ? <p className="px-1 py-3 text-center text-[12px] text-muted-foreground">{t("emptyColumn")}</p> : <ul className="flex flex-col gap-2">{children}</ul>}
     </section>
   );
@@ -445,6 +451,7 @@ function TaskCard({
         {item.title}
       </Link>
       <Origin card={card} slug={company.slug} />
+      {item.status === "scheduled" ? <Planned item={item} /> : null}
       <StateTags verb={card.verb} blocked={card.blocked} after={card.after} cancelled={item.status === "cancelled"} />
       {/* The stall is a full sentence. It does not fit a tag in a narrow column, so it has its own line. */}
       {card.stall ? <span className="line-clamp-2 text-[11.5px] leading-[1.4] text-danger-text">{card.stall}</span> : null}
@@ -453,6 +460,18 @@ function TaskCard({
         <Updated card={card} />
       </span>
     </li>
+  );
+}
+
+/** PRD 4.4: a scheduled card says its day in the reader's clock, the goal it serves, and when the goal waits for a yes. */
+function Planned({ item }: { item: TaskListItem }) {
+  const t = useTranslations("taskBoard");
+  return (
+    <span className="flex flex-col gap-0.5 text-[11.5px] leading-[1.4] text-muted-foreground">
+      {item.startsAt ? <span>{t("startsOn", { day: formatDay(item.startsAt) })}</span> : null}
+      {item.goal ? <span className="line-clamp-2">{t("goalLine", { measure: item.goal.measureKey, target: item.goal.target, day: formatDate(item.goal.endOn) })}</span> : null}
+      {item.goal?.proposed ? <span className="text-warning-text">{t("waitsForGoal")}</span> : null}
+    </span>
   );
 }
 

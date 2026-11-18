@@ -11,20 +11,25 @@ export type AskVerb = "decide" | "do";
 type SetupState = "waiting" | "changing" | "agent" | "blocked" | "settled" | "idle";
 
 /**
- * The six columns of the Task Board. Spec 2026-11-03, section 4.
+ * The seven columns of the Task Board. Spec 2026-11-03, section 4, and PRD 4.4.
  *
- * A task has a status, never a stage. Both review columns hold `in_review` tasks. "Waiting on you" holds those
- * with an open request to a person. "In review" holds the rest, which wait on an agent. Done today holds the
- * tasks done or cancelled since midnight in the reader's clock. A cancelled card says so.
+ * A task has a status, never a stage. Scheduled holds the planned work, which the team starts on its day. Both review
+ * columns hold `in_review` tasks. "Waiting on you" holds those with an open request to a person. "In review" holds the
+ * rest, which wait on an agent. Done today holds the tasks done or cancelled since midnight in the reader's clock. A
+ * cancelled card says so.
  */
-export const TASK_COLUMNS = ["todo", "in_progress", "in_review", "waiting", "blocked", "done_today"] as const;
+export const TASK_COLUMNS = ["scheduled", "todo", "in_progress", "in_review", "waiting", "blocked", "done_today"] as const;
 export type TaskColumn = (typeof TASK_COLUMNS)[number];
 
 /** The order of the groups in the List view: what moves first, then what waits, then what is finished. */
-export const LIST_GROUPS: readonly TaskColumn[] = ["in_progress", "in_review", "waiting", "blocked", "todo", "done_today"];
+export const LIST_GROUPS: readonly TaskColumn[] = ["in_progress", "in_review", "waiting", "blocked", "todo", "scheduled", "done_today"];
 
-/** The status a drop on each column sets. "Waiting on you" has none: only a request puts a task there. */
+/**
+ * The status a drop on each column sets. "Waiting on you" has none: only a request puts a task there. Scheduled has
+ * none: a person schedules from the task's day field, because a scheduled task needs a start time.
+ */
 export const DROP_STATUS: Record<TaskColumn, TaskStatus | null> = {
+  scheduled: null,
   todo: "todo",
   in_progress: "in_progress",
   in_review: "in_review",
@@ -85,6 +90,8 @@ export const startOfToday = (now: number): number => new Date(new Date(now).setH
  */
 export function columnOf(item: TaskListItem, today: number): TaskColumn | null {
   switch (item.status) {
+    case "scheduled":
+      return "scheduled";
     case "triage":
     case "backlog":
     case "todo":
@@ -104,8 +111,8 @@ export function columnOf(item: TaskListItem, today: number): TaskColumn | null {
   }
 }
 
-/** True while the task is not done and not cancelled. The heading and the rail count these. */
-export const isOpenColumn = (column: TaskColumn | null): boolean => column !== null && column !== "done_today";
+/** True while the task is started or waits to be started now. Planned work is not open yet. The heading and the chips count these. */
+export const isOpenColumn = (column: TaskColumn | null): boolean => column !== null && column !== "done_today" && column !== "scheduled";
 
 /**
  * Where a setup task stands. The setup progress bar reads this.

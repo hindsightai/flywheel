@@ -120,8 +120,18 @@ export function boardTasks<T extends Task>(items: readonly T[], functions: reado
   });
 }
 
-/** A task that is not done and not cancelled. */
-export const isOpenTask = (item: Pick<Task, "status">): boolean => item.status !== "done" && item.status !== "cancelled";
+/** A task that is not done, not cancelled and not scheduled. A scheduled task waits for its day, so the stall check leaves it out. */
+export const isOpenTask = (item: Pick<Task, "status">): boolean => item.status !== "done" && item.status !== "cancelled" && item.status !== "scheduled";
+
+/**
+ * PRD 4.4: when the next planned work starts, for tasks with work on the schedule and none in progress. Null when
+ * nothing is scheduled or work is in progress.
+ */
+export function nextStartOf(items: readonly Pick<Task, "status" | "startsAt">[]): string | null {
+  if (items.some((item) => item.status === "in_progress")) return null;
+  const starts = items.flatMap((item) => (item.status === "scheduled" && item.startsAt ? [item.startsAt] : [])).sort((a, b) => Date.parse(a) - Date.parse(b));
+  return starts[0] ?? null;
+}
 
 /** The tasks whose `approve` request the person sent back for a change, read from the queue. */
 export function sentBackTaskIds(queue: WaitingQueue | undefined): Set<string> {

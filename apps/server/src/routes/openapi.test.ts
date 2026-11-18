@@ -1103,6 +1103,7 @@ describe("OpenAPI document", () => {
       "TaskCreate",
       "TaskDetail",
       "TaskDrain",
+      "TaskGoal",
       "TaskHistory",
       "TaskInteraction",
       "TaskInteractionList",

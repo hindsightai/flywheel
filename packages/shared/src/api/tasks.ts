@@ -87,6 +87,12 @@ export const TaskWorkProduct = z
   .meta({ id: "TaskWorkProduct" });
 export type TaskWorkProduct = z.infer<typeof TaskWorkProduct>;
 
+/** PRD 4.4: the goal a task serves, as a card names it. `proposed` is true while the goal waits for a person's yes. */
+export const TaskGoal = z
+  .object({ id: Id, measureKey: z.string(), target: z.number(), endOn: CalendarDate, proposed: z.boolean() })
+  .meta({ id: "TaskGoal" });
+export type TaskGoal = z.infer<typeof TaskGoal>;
+
 /**
  * What a task read adds to the task: its work product, and whether it waits on a person.
  *
@@ -96,6 +102,8 @@ export type TaskWorkProduct = z.infer<typeof TaskWorkProduct>;
 const taskReadShape = {
   workProduct: TaskWorkProduct.nullable().default(null),
   waitsOnPerson: z.boolean().default(false),
+  /** The goal the task serves. Null for a task that serves none. */
+  goal: TaskGoal.nullable().default(null),
 };
 
 /** One task in a task list. */

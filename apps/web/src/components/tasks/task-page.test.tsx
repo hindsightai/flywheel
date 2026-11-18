@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import type { TaskCost, TaskDetail } from "@hindsight-os/shared";
@@ -67,6 +67,23 @@ describe("TaskPage", () => {
     mockFetch([...shared(), ...liveTask(taskDetail({ dueDate: "2026-11-20" }))]);
     open();
     expect(await screen.findByLabelText("Due date")).toHaveValue("2026-11-20");
+  });
+
+  /** PRD 4.4: a person moves a scheduled task from its Starts field. The field is in the reader's clock (TZ=UTC in tests). */
+  it("shows a Starts field on a scheduled task, and sends the new start time", async () => {
+    const calls = mockFetch([...shared(), ...liveTask(taskDetail({ status: "scheduled", startsAt: "2026-11-21T09:00:00.000Z" }))]);
+    open();
+    const starts = await screen.findByLabelText("Starts");
+    expect(starts).toHaveValue("2026-11-21T09:00");
+    fireEvent.change(starts, { target: { value: "2026-11-23T10:30" } });
+    await waitFor(() => expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ startsAt: "2026-11-23T10:30:00.000Z" }));
+  });
+
+  it("has no Starts field on a task that is not scheduled", async () => {
+    mockFetch([...shared(), ...liveTask(taskDetail({ status: "todo", startsAt: null }))]);
+    open();
+    await screen.findByRole("button", { name: "None. Set a parent" });
+    expect(screen.queryByLabelText("Starts")).toBeNull();
   });
 
   /** P31: four icon-only buttons in the header. Each carries its label at 1280 px and wider, and a tooltip below. */
