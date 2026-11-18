@@ -1,5 +1,5 @@
 import { and, desc, eq } from "drizzle-orm";
-import { agentWakeupRequests, businessFunctions, deliverableTypes, pipelines, facts, functionMilestones, goals, hypotheses, measures, newId, tasks as tasksTable, workProducts } from "@hindsight-os/db";
+import { agentWakeupRequests, agents as agentsTable, businessFunctions, deliverableTypes, pipelines, facts, functionMilestones, goals, hypotheses, measures, newId, tasks as tasksTable, workProducts } from "@hindsight-os/db";
 import { MeasureDefine, type PipelineStageCreate } from "@hindsight-os/shared";
 import { createBusinessFunction, createCompany, createTeam, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -453,6 +453,28 @@ describe("the result check (PRD 4.5, AC 11)", () => {
     await sendOut(workProduct.id, openedTask!.id);
     const [check] = await resultChecksOf(workProduct.id);
     expect(check).toMatchObject({ assigneeId: writer.id, goalId: null });
+  });
+
+  it("a retired result reader does not get the check, and the lead gets it", async () => {
+    await articleStages();
+    await ctx.db.update(deliverableTypes).set({ resultAfterHours: 2 }).where(eq(deliverableTypes.id, articleTypeId));
+    await ctx.db.update(businessFunctions).set({ leadAgentId: editor.id, resultReaderAgentId: writer.id }).where(eq(businessFunctions.id, functionId));
+    await ctx.db.update(agentsTable).set({ status: "retired" }).where(eq(agentsTable.id, writer.id));
+    const { workProduct, openedTask } = await anArticle();
+    await sendOut(workProduct.id, openedTask!.id);
+    const [check] = await resultChecksOf(workProduct.id);
+    expect(check).toMatchObject({ assigneeId: editor.id });
+  });
+
+  it("a result reader that left the team does not get the check, and the lead gets it", async () => {
+    await articleStages();
+    await ctx.db.update(deliverableTypes).set({ resultAfterHours: 2 }).where(eq(deliverableTypes.id, articleTypeId));
+    await ctx.db.update(businessFunctions).set({ leadAgentId: editor.id, resultReaderAgentId: writer.id }).where(eq(businessFunctions.id, functionId));
+    await ctx.db.update(agentsTable).set({ teamId: null }).where(eq(agentsTable.id, writer.id));
+    const { workProduct, openedTask } = await anArticle();
+    await sendOut(workProduct.id, openedTask!.id);
+    const [check] = await resultChecksOf(workProduct.id);
+    expect(check).toMatchObject({ assigneeId: editor.id });
   });
 
   it("a type with no resultAfterHours puts no result check on the schedule", async () => {

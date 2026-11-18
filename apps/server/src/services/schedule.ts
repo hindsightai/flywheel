@@ -11,6 +11,7 @@ import { insertActivity } from "../repos/task-activity";
 import { lockTask, type TaskRow } from "../repos/tasks";
 import type { PlanHook } from "./outcome-loop";
 import type { TaskService } from "./tasks";
+import { isOnTeam } from "./team-lead";
 
 /**
  * The schedule of a function (PRD 4.4). The lead puts dated work on it with `schedule_work`. A scheduled task is open
@@ -211,7 +212,7 @@ export function resultCheckDescription(workProduct: { id: string; title: string 
 
 /**
  * PRD 4.5: the work product went out, so its result check goes on the schedule. The check starts at `sentOutAt` plus
- * the type's `resultAfterHours`. Its reader is the function's `resultReaderAgentId`, else the lead. Its goal is the goal
+ * the type's `resultAfterHours`. Its reader is the function's `resultReaderAgentId` while that agent is on the team and not retired, else the lead. Its goal is the goal
  * of the task that made the work product, else the goal of the task that moved it out. A type with no wait gets no
  * check, and a work product gets one check only. A function with no reader and no lead gets none, and the log says so.
  */
@@ -227,7 +228,7 @@ export async function putResultCheckWithin(
   const [existing] = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, workProduct.companyId), eq(tasks.resultOfWorkProductId, workProduct.id))).limit(1);
   if (existing) return null;
   const fn = await findFunction(tx, workProduct.companyId, workProduct.businessFunctionId);
-  const reader = fn?.resultReaderAgentId ?? (await leadOfFunction(tx, workProduct.companyId, workProduct.businessFunctionId));
+  const reader = (await usableReader(tx, workProduct.companyId, workProduct.businessFunctionId, fn?.resultReaderAgentId ?? null)) ?? (await leadOfFunction(tx, workProduct.companyId, workProduct.businessFunctionId));
   if (!reader) {
     log.warn("no result check: the function has no reader and no lead", { companyId: workProduct.companyId, workProductId: workProduct.id });
     return null;
@@ -241,6 +242,14 @@ export async function putResultCheckWithin(
     null,
     { silentAssign: true, createdBy: SYSTEM_ACTOR, startsAt: new Date(workProduct.sentOutAt.getTime() + type.resultAfterHours * HOUR_MS), goalId, resultOfWorkProductId: workProduct.id },
   );
+}
+
+/** The function's result reader, when the agent is on the function's team and is not retired. Else null. */
+async function usableReader(db: Executor, companyId: string, businessFunctionId: string, readerId: string | null): Promise<string | null> {
+  if (!readerId) return null;
+  const agent = await findAgent(db, companyId, readerId);
+  if (!agent || agent.status === "retired") return null;
+  return (await isOnTeam(db, companyId, businessFunctionId, readerId)) ? readerId : null;
 }
 
 /** The goal of the first of these tasks that names one. */
