@@ -143,7 +143,8 @@ class FinalEncodeTest(unittest.TestCase):
             finish(p, 'long', env={k: v for k, v in os.environ.items() if k != 'HEAVY_THREADS'})
             threads = re.search(r' threads=(\d+) ', f' {x264_settings(p / "out" / "v.mp4")} ')
             assert threads is not None
-            self.assertGreater(int(threads.group(1)), 3)
+            # x264 picks about 1.5 threads per core by itself. A CI runner with 2 cores gets 3.
+            self.assertGreaterEqual(int(threads.group(1)), os.cpu_count() or 1)
 
 
 def probe(video: Path, entries: str) -> str:

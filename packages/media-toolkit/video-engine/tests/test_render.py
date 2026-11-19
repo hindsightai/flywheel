@@ -14,6 +14,9 @@ import time
 import unittest
 from pathlib import Path
 
+# A render on a small CI runner with 2 cores took more than 180 s. The limit only stops a hung Chromium.
+RENDER_TIMEOUT_S = 900
+
 ROOT = Path(__file__).resolve().parents[1]
 # These test renders are a second or two each, so on a runner they run at once instead of queueing for a cpu-heavy slot
 # (HeavySlotTest below checks the queueing itself).
@@ -27,7 +30,7 @@ HAS_BROWSER = (bool(shutil.which('node')) and bool(shutil.which('ffmpeg'))
 def render_second(project: Path, start: int, *flags: str) -> bytes:
     """Render one second of the project's 9:16 picture on one worker and return the mp4."""
     res = subprocess.run(['node', str(ROOT / 'engine' / 'render.js'), str(project), '--aspect', '9:16', '--from', str(start),
-                          '--to', str(start + 1), '--workers', '1', *flags], capture_output=True, text=True, cwd=ROOT, timeout=180)
+                          '--to', str(start + 1), '--workers', '1', *flags], capture_output=True, text=True, cwd=ROOT, timeout=RENDER_TIMEOUT_S)
     if res.returncode != 0:
         raise AssertionError(f'render.js failed:\n{res.stderr}')
     if '--capture' not in flags and 'DevTools capture unavailable' in res.stderr:
@@ -153,7 +156,7 @@ class HeavySlotTest(unittest.TestCase):
 
     def render(self, *flags: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(['node', str(ROOT / 'engine' / 'render.js'), str(self.project), '--aspect', '9:16', *flags],
-                              capture_output=True, text=True, cwd=ROOT, timeout=180, env=self.env)
+                              capture_output=True, text=True, cwd=ROOT, timeout=RENDER_TIMEOUT_S, env=self.env)
 
     def test_a_direct_picture_render_queues_and_keeps_to_the_slot_threads(self) -> None:
         res = self.render('--from', '0', '--to', '1', '--workers', '4')
@@ -261,7 +264,7 @@ class JoinPartsTest(unittest.TestCase):
         # 0.05 s is frame 1.5: the part before it and the part after it both take frame 2 as the boundary
         for a, b in (('0', '0.05'), ('0.05', '0.1')):
             res = subprocess.run(['node', str(ROOT / 'engine' / 'render.js'), str(self.project), '--from', a, '--to', b,
-                                  '--part', '--workers', '1'], capture_output=True, text=True, cwd=ROOT, timeout=180)
+                                  '--part', '--workers', '1'], capture_output=True, text=True, cwd=ROOT, timeout=RENDER_TIMEOUT_S)
             self.assertEqual(res.returncode, 0, res.stderr)
         self.assertEqual(sorted(p.name for p in self.parts.glob('*.json')), ['p000000-000002.json', 'p000002-000003.json'])
 
@@ -292,7 +295,7 @@ class ImageLoaderTest(unittest.TestCase):
 
     def still(self, project: Path) -> subprocess.CompletedProcess[str]:
         return subprocess.run(['node', str(ROOT / 'engine' / 'render.js'), str(project), '--aspect', '9:16',
-                               '--stills', '0.5'], capture_output=True, text=True, cwd=ROOT, timeout=180)
+                               '--stills', '0.5'], capture_output=True, text=True, cwd=ROOT, timeout=RENDER_TIMEOUT_S)
 
     def test_a_project_image_is_drawn_on_the_first_frame(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -342,7 +345,7 @@ class ChannelOnScreenTest(unittest.TestCase):
         subprocess.run([sys.executable, str(ROOT / 'engine' / 'voice.py'), str(root), '--no-voice'], check=True,
                        capture_output=True, timeout=120)
         return subprocess.run(['node', str(ROOT / 'engine' / 'render.js'), str(root), '--aspect', '9:16',
-                               '--stills', '0.5'], capture_output=True, text=True, cwd=ROOT, timeout=180)
+                               '--stills', '0.5'], capture_output=True, text=True, cwd=ROOT, timeout=RENDER_TIMEOUT_S)
 
     def test_scenes_read_the_name_and_handle_of_the_scripts_channel(self) -> None:
         for channel, name, handle in (('signal-archive', 'Sample Mysteries', '@SampleMysteries'),
