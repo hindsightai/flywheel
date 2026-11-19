@@ -133,7 +133,8 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
   };
   // The newest video or picture of each work product. A team that has one sees its work playing on the dashboard.
   const media = newestMediaByWorkProduct(handed.data?.items ?? [], (taskId) => workProductOf.get(taskId)?.id ?? null);
-  const showsMedia = media.size > 0;
+  // The artifact list is the whole organization's, so only this team's own work products count.
+  const showsMedia = allWork.some((item) => media.has(item.id));
   const tabs = workTabs(team.functions, pipelines.data?.items ?? [], allWork);
   const inProgress = inProgressOrder(inFlight);
   const workHref = teamHref(company.slug, team.team.slug, "work");

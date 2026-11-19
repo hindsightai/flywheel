@@ -832,6 +832,13 @@ describe("TeamDashboard of a team that makes videos", () => {
     expect(lego).toHaveTextContent("Nothing to watch yet.");
   });
 
+  /** 2026-11-19: the Marketing team got the video grid because Video Production had videos. */
+  it("keeps the dashboard as it was when the only video is another team's", async () => {
+    render({ artifacts: [videoArtifact({ workProductId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9fff", taskId: null })] });
+    expect(await screen.findByTestId("team-work")).toBeInTheDocument();
+    expect(screen.queryByTestId("team-deliverables")).toBeNull();
+  });
+
   it("keeps the dashboard of a team with no video or picture as it was", async () => {
     render({ artifacts: [] });
     expect(await screen.findByTestId("team-work")).toBeInTheDocument();
