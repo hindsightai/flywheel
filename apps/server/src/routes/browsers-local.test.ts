@@ -2,7 +2,7 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { and, eq, inArray } from "drizzle-orm";
-import { accessRequests, browserIdentities, browserSessions, costEvents, environmentLeases } from "@hindsight-os/db";
+import { accessRequests, browserIdentities, browserSessions, costEvents, environmentLeases, toolCatalogEntries } from "@hindsight-os/db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { LOCAL_BROWSER_IDENTITY, type TaskBrowser, type ToolConnection } from "@hindsight-os/shared";
 import type { BrowserLauncher, BrowserLaunchOptions } from "../services/browser-launcher";
@@ -191,6 +191,15 @@ describe("the connection", () => {
     expect(connection).toMatchObject({ transport: "rest_api", authKind: "none", health: "healthy", config: { url: "hindsight://browser" } });
     const catalog = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/catalog`)).json()).items as Array<{ toolName: string }>;
     expect(catalog.map((t) => t.toolName).sort()).toEqual(["browser_click", "browser_end", "browser_navigate", "browser_press", "browser_profiles", "browser_read", "browser_screenshot", "browser_scroll", "browser_sessions", "browser_start", "browser_status", "browser_type", "browser_upload"]);
+  });
+
+  /** 2026-11-19: next.48 added browser_upload, and the Publisher did not have it, because the catalog was from the day before. */
+  it("gets a tool a release added once the server ticks after it starts", async () => {
+    await ctx.db.delete(toolCatalogEntries).where(and(eq(toolCatalogEntries.connectionId, connection.id), eq(toolCatalogEntries.toolName, "browser_upload")));
+    const names = async () => ((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/catalog`)).json()).items as Array<{ toolName: string }>).map((t) => t.toolName);
+    expect(await names()).not.toContain("browser_upload");
+    await ctx.runtime.tick();
+    expect(await names()).toContain("browser_upload");
   });
 
   it("says plainly when there is no Chromium on the machine", async () => {

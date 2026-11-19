@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { randomUUID } from "node:crypto";
 import type { Database } from "@hindsight-os/db";
+import { toolConnections as toolConnectionsTable } from "@hindsight-os/db";
 import type { HindsightBanks } from "@hindsight-os/hindsight-client";
 import { SYSTEM_ACTOR, TaskCreate, TaskListQuery, type Actor, type AgentHarness } from "@hindsight-os/shared";
 import type postgres from "postgres";
@@ -869,6 +870,21 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   runtime.registerPhase("browser-sessions", { everyMs: 10_000, run: (now) => browsers.sweep(now).then(() => undefined) });
   // Saved logins (D7): each one an agent may open is checked once a day, a few per company per hour, so a login
   // that lapsed is in the attention feed before a task fails on it. Hourly, because the check opens a browser.
+  // A release can add a browser tool. The catalog is read only when a connection is made or refreshed, so each
+  // browser connection is refreshed once after the server starts. On 2026-11-19 the Publisher had no browser_upload
+  // after next.48 shipped it, because the catalog was from 18 November.
+  const browserCatalogsRefreshed = new Set<string>();
+  runtime.registerPhase("browser-catalogs", {
+    everyMs: 60_000,
+    run: async () => {
+      const rows = await deps.db.select({ id: toolConnectionsTable.id, companyId: toolConnectionsTable.companyId, config: toolConnectionsTable.config }).from(toolConnectionsTable);
+      for (const row of rows) {
+        if (browserCatalogsRefreshed.has(row.id) || !browsers.isBrowserConnection(row)) continue;
+        browserCatalogsRefreshed.add(row.id);
+        await toolConnections.refreshCatalog(row.companyId, row.id).catch((error: unknown) => deps.log.warn("browser catalog refresh failed", { connectionId: row.id, message: error instanceof Error ? error.message : String(error) }));
+      }
+    },
+  });
   runtime.registerPhase("browser-identity-checks", { everyMs: 3_600_000, run: (now) => browsers.checkDueIdentities(now).then(() => undefined) });
   /** The plugin job clock, on the same tick for the same reason; the log cap rides along. */
   runtime.registerPhase("plugin-jobs", {
