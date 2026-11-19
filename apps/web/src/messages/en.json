@@ -3544,6 +3544,9 @@
     "cancelRun": "Stop this run",
     "keepOpen": "Keep open",
     "closeBrowser": "Close browser",
+    "closedHint": "This browser is closed. A new browser opens signed in to every site you signed in to before.",
+    "reopen": "Open a browser",
+    "reopening": "Opening…",
     "takeoverHint": "Click and type in the browser to sign in or take over. The agent carries on when you stop.",
     "settings": {
       "heading": "Browser",

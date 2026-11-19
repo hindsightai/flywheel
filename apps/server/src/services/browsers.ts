@@ -145,6 +145,8 @@ const identityKeys = (id: string) => {
   const hex = id.replace(/-/g, "").toUpperCase();
   return { state: `BROWSER_IDENTITY_${hex}_STATE`, proxy: `BROWSER_IDENTITY_${hex}_PROXY` };
 };
+/** The vault key a connection's cookie jar is under: every cookie its browsers held, on every site. */
+const cookieJarKey = (connectionId: string) => `BROWSER_CONNECTION_${connectionId.replace(/-/g, "").toUpperCase()}_COOKIES`;
 /** The vault key the company's egress proxy is under (D6); the settings JSON says only whether it is set. */
 export const EGRESS_PROXY_KEY = "BROWSER_EGRESS_PROXY";
 /** The meter's unit (D7): a self-hosted browser is booked by the whole minute, the last partial one rounded up at close. */
@@ -548,6 +550,69 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       log.warn("a saved login could not be written back", { identityId: identity.id, message: err instanceof Error ? err.message : String(err) });
     }
   }
+  /*
+   * The cookie jar.
+   *
+   * On 2026-11-18 a person signed in to Google in one browser. The next browser asked for the password again,
+   * because each browser started empty and a saved login kept only its own sites' cookies. Now every browser of
+   * a connection starts with every cookie any earlier one held, and saves its cookies back as it works and when it
+   * closes. A save writes only the cookies that changed in that browser since it opened or last saved, so a
+   * browser that has been open for an hour does not put back cookies another browser has since replaced.
+   */
+  type Cookie = Record<string, unknown>;
+  const cookieId = (c: Cookie) => `${String(c.name)}\u0000${String(c.domain ?? "").toLowerCase()}\u0000${String(c.path ?? "/")}`;
+  const expired = (c: Cookie, now: number) => typeof c.expires === "number" && c.expires > 0 && c.expires * 1000 <= now;
+  const fingerprintOf = (cookies: Cookie[]) => new Map(cookies.map((c) => [cookieId(c), JSON.stringify(c)]));
+  /** What each browser held when it opened or last saved, by session. */
+  const jarBaselines = new Map<string, Map<string, string>>();
+  /** One save at a time per connection in this process, so two browsers that save together keep each other's cookies. */
+  const jarSaves = new Map<string, Promise<void>>();
+  async function readJar(companyId: string, connectionId: string): Promise<Cookie[]> {
+    const raw = await deps.secrets.readValue(companyId, cookieJarKey(connectionId)).catch(() => null);
+    const now = Date.now();
+    if (!raw) return (await seedJar(companyId, connectionId)).filter((c) => !expired(c, now));
+    try {
+      return (JSON.parse(raw) as Cookie[]).filter((c) => !expired(c, now));
+    } catch {
+      log.warn("a connection's cookie jar could not be read; browsers open without it", { connectionId });
+      return [];
+    }
+  }
+  /** A jar never saved starts with the cookies of every saved login, so the logins made before the jar count too. */
+  async function seedJar(companyId: string, connectionId: string): Promise<Cookie[]> {
+    const rows = await db.select().from(browserIdentities).where(and(eq(browserIdentities.companyId, companyId), eq(browserIdentities.connectionId, connectionId), eq(browserIdentities.hasState, true)));
+    const jar = new Map<string, Cookie>();
+    for (const row of rows.sort((a, b) => (a.lastSavedAt?.getTime() ?? 0) - (b.lastSavedAt?.getTime() ?? 0))) {
+      const state = await deps.secrets.readValue(companyId, identityKeys(row.id).state).catch(() => null);
+      if (!state) continue;
+      try {
+        for (const c of (JSON.parse(state) as StorageState).cookies) jar.set(cookieId(c), c);
+      } catch {
+        // A state that cannot be read adds nothing; the login itself says so when it is opened.
+      }
+    }
+    return [...jar.values()];
+  }
+  function saveJar(s: SessionRow, handle: LocalBrowserSession): Promise<void> {
+    const save = (jarSaves.get(s.connectionId) ?? Promise.resolve())
+      .then(async () => {
+        const held = await handle.cookies();
+        const now = fingerprintOf(held);
+        const before = jarBaselines.get(s.id);
+        // A browser this process did not open has no baseline: all it holds is written, and nothing is removed.
+        const changed = held.filter((c) => before?.get(cookieId(c)) !== now.get(cookieId(c)));
+        const removed = before ? [...before.keys()].filter((id) => !now.has(id)) : [];
+        if (changed.length === 0 && removed.length === 0) return;
+        const jar = new Map((await readJar(s.companyId, s.connectionId)).map((c) => [cookieId(c), c]));
+        for (const c of changed) jar.set(cookieId(c), c);
+        for (const id of removed) jar.delete(id);
+        await deps.secrets.put(s.companyId, cookieJarKey(s.connectionId), JSON.stringify([...jar.values()]));
+        jarBaselines.set(s.id, now);
+      })
+      .catch((err: unknown) => log.warn("a browser's cookies could not be saved to the jar; the next save tries again", { sessionId: s.id, message: messageOf(err) }));
+    jarSaves.set(s.connectionId, save);
+    return save;
+  }
   async function defaultDevice(handle: LocalBrowserSession): Promise<BrowserDevice> {
     return { userAgent: await handle.userAgent(), width: DEFAULT_VIEWPORT.width, height: DEFAULT_VIEWPORT.height, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC", locale: "en-US" };
   }
@@ -628,7 +693,8 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       // The login's proxy, else the company's egress (D6), else none: decided here, where both are known.
       const identity = input.identity ? await identityInput(input.identity) : undefined;
       const proxyUrl = identity?.proxyUrl ? undefined : ((await egressProxyFor(connection.companyId, starting.egress)) ?? undefined);
-      handle = await local.open(id, { ...DEFAULT_VIEWPORT, launcher: placement.launcher, identity, proxyUrl });
+      handle = await local.open(id, { ...DEFAULT_VIEWPORT, launcher: placement.launcher, identity, proxyUrl, cookies: await readJar(connection.companyId, connection.id) });
+      jarBaselines.set(id, fingerprintOf(await handle.cookies().catch(() => [])));
     } catch (err) {
       // A launch that threw has already settled its own row (`failed`, or `pending_cleanup` with the id it got);
       // a browser that launched and then could not be reached was killed by the host and is released here.
@@ -694,6 +760,8 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     // the meter runs past the clock, and it must not be lost to a write-back or a relay that fails below.
     await bill(s, now, { closing: true });
     try {
+      if (handle) await saveJar(s, handle);
+      jarBaselines.delete(s.id);
       if (handle && s.identityId) {
         const [identity] = await db.select().from(browserIdentities).where(eq(browserIdentities.id, s.identityId)).limit(1).catch(() => []);
         if (identity) await writeBack(s, handle, identity);
@@ -861,6 +929,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
         // A browser nothing could reach may still be a Chromium the relay holds: told before the endpoint goes
         // with the lease. A lease that ended took the pod with it, and there is nothing left to tell.
         if (reason === "unreachable") await endAtRelay(s);
+        jarBaselines.delete(s.id);
         await db.update(browserInstances).set({ status: "stopped" }).where(eq(browserInstances.sessionId, s.id));
         await db.update(browserSessions).set(touch({ status: "closed", idleDeadline: null, error })).where(eq(browserSessions.id, s.id));
         // Should this process not get to the lease, the row just went `closed`, which is what the reaper's
@@ -917,6 +986,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       // on its lease moves forward, so a browser somebody is still using is never cut at hour six and one whose
       // process died stops being renewed. Reached is also what starts the attach count over, for every replica.
       await bill(s, now);
+      await saveJar(s, handle);
       await keepSignIn(s, handle, now);
       if (s.environmentLeaseId && (s.status === "running" || s.status === "idle")) await deps.environments.renewBrowserLease(s.environmentLeaseId, now);
       await db.update(browserSessions).set({ attachFailures: 0, nextPollAt: new Date(now.getTime() + POLL_MS) }).where(eq(browserSessions.id, s.id));

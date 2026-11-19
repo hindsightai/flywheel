@@ -367,7 +367,8 @@ describe("saved logins", () => {
     expect(order.indexOf("Emulation.setUserAgentOverride")).toBeGreaterThan(-1);
     expect(order.indexOf("Network.setCookies")).toBeLessThan(order.indexOf("Page.navigate"));
     expect(sent("Emulation.setUserAgentOverride")[0]!.params).toMatchObject({ userAgent: "Mozilla/5.0 (Macintosh) Chrome/155.0 Safari/537.36", acceptLanguage: "en-US" });
-    expect(chromium.state.cookies.map((c) => c.name)).toEqual(["SID"]);
+    // The login's own cookie, and the organization's cookie jar after it: the earlier browser's other site too.
+    expect(chromium.state.cookies.map((c) => c.name)).toEqual(["SID", "other"]);
     // The site rotated the session cookie while the agent worked; closing the browser keeps the new one.
     chromium.state.cookies = [{ name: "SID", value: "session-secret-2", domain: ".youtube.com", path: "/" }];
     await call("browser_end", { sessionId: (again.result as { sessionId: string }).sessionId });
@@ -456,6 +457,45 @@ describe("the company's browsers", () => {
     const items = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/browsers`)).json()).items;
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({ taskId: task.id, taskIdentifier: expect.stringMatching(/^[A-Z]+-\d+$/), taskTitle: "Read the example page", agentName: "Operator", identityName: null, status: "running" });
+  });
+
+  it("starts every browser with every cookie an earlier one held, on every site, and keeps a sign-out", async () => {
+    const jar = async () => JSON.parse((await ctx.services.secrets.readValue(companyId, `BROWSER_CONNECTION_${connection.id.replace(/-/g, "").toUpperCase()}_COOKIES`)) ?? "[]") as Array<{ name: string; value: string }>;
+    const google = { name: "SID", value: "google-secret", domain: ".google.com", path: "/", expires: 4102444800 };
+    const studio = { name: "LOGIN_INFO", value: "studio-secret", domain: ".youtube.com", path: "/", expires: 4102444800 };
+    const stale = { name: "old", value: "gone", domain: "example.org", path: "/", expires: 1 };
+
+    // A person's browser, with no saved login: the person signs in to two sites. The sweep saves both while it is open.
+    const where = await (await ctx.request("POST", `/api/v1/companies/${companyId}/browsers`, { url: "https://accounts.google.com/" })).json();
+    chromium.state.cookies = [google, studio, stale];
+    await ctx.services.browsers.sweep(new Date(Date.now() + 60_000));
+    expect((await jar()).map((c) => c.name).sort()).toEqual(["LOGIN_INFO", "SID", "old"]);
+    await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${where.taskId}/browsers/${where.browserId}/control`, { action: "end" });
+
+    // An agent's browser, with no saved login either, starts with both sites and without the cookie that expired.
+    chromium.state.cookies = [];
+    chromium.state.commands.length = 0;
+    const { sessionId } = (await call("browser_start", { url: "https://studio.youtube.com/" })).result as { sessionId: string };
+    expect(chromium.state.cookies.map((c) => c.name).sort()).toEqual(["LOGIN_INFO", "SID"]);
+    const order = chromium.state.commands.map((c) => c.method);
+    expect(order.indexOf("Network.setCookies")).toBeLessThan(order.indexOf("Page.navigate"));
+
+    // The agent signs out of the studio and the site renews the Google cookie. Closing the browser keeps both.
+    chromium.state.cookies = [{ ...google, value: "google-renewed" }];
+    await call("browser_end", { sessionId });
+    expect(await jar()).toEqual([expect.objectContaining({ name: "SID", value: "google-renewed" })]);
+  });
+
+  it("starts the jar from every saved login's cookies the first time, so logins made before the jar count", async () => {
+    const make = async (name: string, origin: string, cookie: Record<string, unknown>) => {
+      const row = await (await ctx.request("POST", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities`, { name, origins: [origin] })).json();
+      await ctx.services.secrets.put(companyId, `BROWSER_IDENTITY_${row.id.replace(/-/g, "").toUpperCase()}_STATE`, JSON.stringify({ cookies: [cookie], origins: [] }));
+      await ctx.db.update(browserIdentities).set({ hasState: true, lastSavedAt: new Date() }).where(eq(browserIdentities.id, row.id));
+    };
+    await make("Google", "https://accounts.google.com", { name: "SID", value: "g", domain: ".google.com", path: "/" });
+    await make("YouTube Channel", "https://studio.youtube.com", { name: "LOGIN_INFO", value: "y", domain: ".youtube.com", path: "/" });
+    await call("browser_start", { url: "https://studio.youtube.com/" });
+    expect(chromium.state.cookies.map((c) => c.name).sort()).toEqual(["LOGIN_INFO", "SID"]);
   });
 
   it("opens one for the person, on the sign-in task, with no agent behind it", async () => {

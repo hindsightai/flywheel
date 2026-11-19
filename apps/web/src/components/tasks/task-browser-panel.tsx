@@ -5,7 +5,10 @@ import { ExternalLink, RefreshCw } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { BROWSER_VIEWPORT_PRESETS, type BrowserViewportPreset } from "@hindsight-os/shared";
 import { Badge, Button, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@hindsight-os/ui";
-import { isLiveBrowser, useBrowserControl, useBrowserNavigate, useBrowserPage, useBrowserPresence, useBrowserViewer, useBrowserViewport, useBrowserWindow, useTaskBrowsers } from "@/lib/api/browsers";
+import { useRouter } from "@/i18n/navigation";
+import { useCompany } from "@/components/company-context";
+import { companyHref } from "@/components/nav-items";
+import { isLiveBrowser, useOpenBrowser, useBrowserControl, useBrowserNavigate, useBrowserPage, useBrowserPresence, useBrowserViewer, useBrowserViewport, useBrowserWindow, useTaskBrowsers } from "@/lib/api/browsers";
 import { ErrorState } from "@/components/error-state";
 import { LocalBrowserView } from "@/components/tasks/local-browser-view";
 import { SaveLoginDialog } from "@/components/tasks/save-login-dialog";
@@ -29,6 +32,9 @@ export function TaskBrowserPanel({ companyId, taskId, browserId }: { companyId: 
   const control = useBrowserControl(companyId, taskId);
   const viewport = useBrowserViewport(companyId, taskId);
   const asWindow = useBrowserWindow(companyId, taskId);
+  const reopen = useOpenBrowser(companyId);
+  const company = useCompany();
+  const router = useRouter();
   const [preset, setPreset] = useState<BrowserViewportPreset>("fit");
   const [view, setView] = useState<{ browserId: string; url: string } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -94,7 +100,7 @@ export function TaskBrowserPanel({ companyId, taskId, browserId }: { companyId: 
         {watchable?.view === "full" ? <Badge variant="outline" data-testid="browser-view-full">{t("fullView")}</Badge> : null}
         {current.runStatus ? <span className="text-muted-foreground">{t(`run.${current.runStatus}`)}</span> : null}
         <span className="text-muted-foreground">{t("cost", { amount: cents(current.costCents) })}</span>
-        {current.keepOpen ? <Badge variant="outline">{t("keptOpen")}</Badge> : current.idleDeadline && current.status === "idle" ? <span className="text-muted-foreground">{t("closesAt", { when: new Date(current.idleDeadline).toLocaleTimeString() })}</span> : null}
+        {current.keepOpen && isLiveBrowser(current) ? <Badge variant="outline">{t("keptOpen")}</Badge> : current.idleDeadline && current.status === "idle" ? <span className="text-muted-foreground">{t("closesAt", { when: new Date(current.idleDeadline).toLocaleTimeString() })}</span> : null}
         <div className="flex-1" />
         {watchable ? (
           <Select value={preset} onValueChange={(next) => { const p = next as BrowserViewportPreset; setPreset(p); viewport.mutate({ browserId: watchable.id, preset: p }); }}>
@@ -180,6 +186,24 @@ export function TaskBrowserPanel({ companyId, taskId, browserId }: { companyId: 
             </>
           ) : null}
           <span className="text-[12px] text-muted-foreground">{hint}</span>
+        </div>
+      ) : null}
+      {/* A closed browser is not a dead end: a new one opens with every cookie the organization's browsers saved. */}
+      {!isLiveBrowser(current) && current.provider === "self_hosted" ? (
+        <div className="flex flex-wrap items-center gap-2 rounded-[10px] border border-dashed border-border/60 p-4" data-testid="browser-closed">
+          <p className="min-w-0 flex-1 text-[13px] text-muted-foreground">{t("closedHint")}</p>
+          <Button
+            size="sm"
+            variant="gradient"
+            disabled={reopen.isPending}
+            onClick={() =>
+              reopen.mutate(current.identityId ? { identityId: current.identityId } : {}, {
+                onSuccess: (where) => router.push(`${companyHref(company.slug, `tasks/${where.taskIdentifier}`)}?tab=browser&browser=${where.browserId}`),
+              })
+            }
+          >
+            {reopen.isPending ? t("reopening") : t("reopen")}
+          </Button>
         </div>
       ) : null}
     </section>

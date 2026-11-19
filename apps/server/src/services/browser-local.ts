@@ -147,15 +147,19 @@ export function renderAxTree(nodes: AxNode[]): { tree: string; refs: Map<string,
   return { tree: lines.join("\n"), refs };
 }
 
+type Call = <T = Record<string, unknown>>(method: string, params?: Record<string, unknown>) => Promise<T>;
+
+/** A cookie as `Network.getAllCookies` answers it, less the fields `Network.setCookies` refuses. */
+function settable(cookies: Array<Record<string, unknown>>): Array<Record<string, unknown>> {
+  return cookies.map((c) => {
+    const { size: _size, session: _session, priority: _priority, sourceScheme: _ss, sourcePort: _sp, partitionKey: _pk, partitionKeyOpaque: _pko, ...rest } = c;
+    return rest;
+  });
+}
+
 /** Cookies go in directly; localStorage needs its origin loaded, so each one is visited once and written through the page. */
-async function importState(call: <T = Record<string, unknown>>(method: string, params?: Record<string, unknown>) => Promise<T>, state: StorageState): Promise<void> {
-  if (state.cookies.length) {
-    const cookies = state.cookies.map((c) => {
-      const { size: _size, session: _session, priority: _priority, sourceScheme: _ss, sourcePort: _sp, partitionKey: _pk, partitionKeyOpaque: _pko, ...rest } = c as Record<string, unknown>;
-      return rest;
-    });
-    await call("Network.setCookies", { cookies });
-  }
+async function importState(call: Call, state: StorageState): Promise<void> {
+  if (state.cookies.length) await call("Network.setCookies", { cookies: settable(state.cookies) });
   for (const entry of state.origins) {
     if (entry.localStorage.length === 0) continue;
     await call("Page.navigate", { url: entry.origin });
@@ -183,6 +187,8 @@ export interface LocalBrowserSession {
   resize(width: number, height: number, mobile: boolean): Promise<void>;
   /** The storage state for these origins, for saving a login. */
   exportState(origins: string[]): Promise<StorageState>;
+  /** Every cookie the browser holds, on every site: what the organization's cookie jar is saved from. */
+  cookies(): Promise<Array<Record<string, unknown>>>;
   /** The current page's origin, so a login can be saved without the person typing it. */
   currentOrigin(): Promise<string | null>;
   /** The browser's own user agent, with the headless mark removed: what a saved login's device starts from. */
@@ -204,6 +210,11 @@ export interface OpenOptions {
   width: number;
   height: number;
   identity?: BrowserIdentityInput | undefined;
+  /**
+   * The organization's cookie jar: every cookie its browsers held when they last saved. It goes in after the
+   * login's own state, so a browser starts signed in to every site any earlier browser was signed in to.
+   */
+  cookies?: Array<Record<string, unknown>> | undefined;
   /**
    * The company's egress proxy (D6), for a browser opened with no saved login or with one that carries no proxy
    * of its own; a login's own proxy wins, because the site tied that login to that address. The same shape as a
@@ -358,6 +369,12 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
       await call("Emulation.setTimezoneOverride", { timezoneId: d.timezone }).catch(() => undefined);
       await call("Emulation.setLocaleOverride", { locale: d.locale }).catch(() => undefined);
       if (options.identity.state && mode === "open") await importState(call, options.identity.state);
+    }
+    if (options.cookies?.length && mode === "open") {
+      // One cookie the browser refuses fails the whole call; then each goes in alone, and only the bad one is lost.
+      await call("Network.setCookies", { cookies: settable(options.cookies) }).catch(async () => {
+        for (const cookie of settable(options.cookies!)) await call("Network.setCookies", { cookies: [cookie] }).catch(() => undefined);
+      });
     }
     // The proxy's credentials, whether the login's or the company's (D6): answered when the proxy asks, over the
     // session, so they are never an argument. Outside the identity block because a company proxy applies to a
@@ -588,6 +605,10 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
           }
         }
         return { cookies: kept, origins: stores };
+      },
+      async cookies() {
+        const { cookies } = await call<{ cookies?: Array<Record<string, unknown>> }>("Network.getAllCookies");
+        return cookies ?? [];
       },
       async userAgent() {
         const { userAgent } = await cdp.send<{ userAgent?: string }>("Browser.getVersion");
