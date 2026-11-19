@@ -6,6 +6,9 @@ import {
   connectorScopeTeams,
   connectorScopes,
   documents,
+  experiments,
+  goals,
+  hypotheses,
   measures,
   pipelines,
   routines,
@@ -251,6 +254,12 @@ export function createFunctionRemovalService(deps: FunctionRemovalDeps) {
       await deleteLinks(tx, companyId, "document", documentIds);
       await tx.delete(pipelines).where(and(eq(pipelines.companyId, companyId), eq(pipelines.id, pipelineId)));
     }
+    // The function's tests, goals and hypotheses go first, each in its own statement. An agent hired for one of them
+    // points at it and at the function. One delete of the function cleared both links on the same row, and Postgres
+    // refused that row: the Video Production team on the VM could not be deleted.
+    await tx.delete(experiments).where(and(eq(experiments.companyId, companyId), eq(experiments.businessFunctionId, fn.id)));
+    await tx.delete(goals).where(and(eq(goals.companyId, companyId), eq(goals.businessFunctionId, fn.id)));
+    await tx.delete(hypotheses).where(and(eq(hypotheses.companyId, companyId), eq(hypotheses.businessFunctionId, fn.id)));
     await tx.delete(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, fn.id)));
   }
 

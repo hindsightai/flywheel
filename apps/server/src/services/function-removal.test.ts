@@ -1,5 +1,5 @@
 import { and, eq, inArray } from "drizzle-orm";
-import { agents, businessFunctions, connectorScopeTeams, connectorScopes, deliverableTypes, documents, facts, kpis, measures, pipelines, routines, rules, runs, taskInteractions, tasks, teams, workProductActivity, workProducts } from "@hindsight-os/db";
+import { agents, businessFunctions, connectorScopeTeams, hypotheses, newId, connectorScopes, deliverableTypes, documents, facts, kpis, measures, pipelines, routines, rules, runs, taskInteractions, tasks, teams, workProductActivity, workProducts } from "@hindsight-os/db";
 import { HindsightError } from "@hindsight-os/hindsight-client";
 import type { Actor, SolutionInstantiated } from "@hindsight-os/shared";
 import { aConnection, aWorkProduct, createCompany, createTeam, hireAgent, startRun } from "../test/fixtures";
@@ -199,6 +199,20 @@ describe("delete a team", () => {
     expect(await ctx.db.select().from(pipelines).where(inArray(pipelines.id, [made.pipelineId, second.pipelineId]))).toEqual([]);
     expect(await openTasks()).toBe(0);
     for (const row of await everyAgent()) expect(row.status).toBe("retired");
+  });
+
+  /**
+   * The VM's Video Production team: the lead hired an agent for a hypothesis. The function delete sets the agent's
+   * function to null and deletes the hypothesis in one statement, and Postgres refused the agent's row.
+   */
+  it("deletes a team whose agent was hired for one of its hypotheses", async () => {
+    const hypothesisId = newId();
+    await ctx.db.insert(hypotheses).values({ id: hypothesisId, companyId, teamId: made.teamId, businessFunctionId: made.businessFunctionId, slug: "short-hooks", title: "Short hooks", statement: "A short hook keeps viewers.", measureKey: "views", expected: {}, scope: "team" });
+    await ctx.db.update(agents).set({ reasonHypothesisId: hypothesisId }).where(inArray(agents.id, made.agentIds));
+    await removeTeam();
+    expect(await functionsLeft()).toBe(0);
+    expect(await teamLeft()).toBe(0);
+    for (const row of await everyAgent()) expect(row).toMatchObject({ status: "retired", reasonHypothesisId: null });
   });
 
   it("retires the team lead and every agent of the team with no function", async () => {
