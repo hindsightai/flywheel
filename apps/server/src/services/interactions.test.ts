@@ -58,3 +58,24 @@ describe("the answer's delivery retry", () => {
     expect((await wakesFor(ctx, companyId, agent.id)).filter((w) => w.reason === "question_answered" && w.status !== "refused")).toHaveLength(0);
   });
 });
+
+describe("whom an answer wakes", () => {
+  /** 2026-11-19: the Producer asked on the Publisher's task. The answer woke the Producer, admission refused it, and nobody worked. */
+  it("wakes the agent that has the task when another agent asked the question", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const publisher = (await hireAgent(ctx, company.id, { role: "engineer", name: "Publisher" })) as { id: string; apiKey: { token: string } };
+    const producer = (await hireAgent(ctx, company.id, { role: "engineer", name: "Producer" })) as { id: string };
+    const task = (await createTask(ctx, company.id, { title: "Upload Short 1", assignee: { kind: "agent", id: publisher.id } })) as { id: string };
+    await ctx.runtime.tick();
+    await ctx.runtime.drain();
+    const asked = (await (await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/interactions`, { kind: "confirmation", title: "Attach the file?", payload: { prompt: "Attach the file?" } }, asAgent(publisher.apiKey.token))).json()) as { id: string };
+    // The lead asked it: the question names the Producer as the agent that asked.
+    await ctx.db.update(taskInteractions).set({ requestedByAgentId: producer.id }).where(eq(taskInteractions.id, asked.id));
+
+    const answered = (await (await ctx.request("POST", `/api/v1/companies/${company.id}/interactions/${asked.id}/accept`, {})).json()) as TaskInteraction;
+    expect(answered).toMatchObject({ status: "accepted", delivery: "pending" });
+    const live = (agentId: string) => wakesFor(ctx, company.id, agentId).then((wakes) => wakes.filter((w) => w.reason === "question_answered" && w.status !== "refused"));
+    expect(await live(publisher.id)).toHaveLength(1);
+    expect(await live(producer.id)).toHaveLength(0);
+  });
+});

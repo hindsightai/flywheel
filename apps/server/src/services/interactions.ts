@@ -210,9 +210,15 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     if (!row.requestedByAgentId) return "failed";
     const task = await findTask(tx, row.companyId, row.taskId);
     if (!task || task.status === "done" || task.status === "cancelled") return "not_applicable";
+    /*
+     * The agent that has the task does the work the answer is for. On 2026-11-19 the Producer, as lead, asked the
+     * person a question on the Publisher's task. The answer woke the Producer, admission refused the wake because
+     * the task is the Publisher's, and nobody was woken. An answer on another agent's task wakes that agent.
+     */
+    const agentId = task.assigneeKind === "agent" && task.assigneeId ? task.assigneeId : row.requestedByAgentId;
     const outcome = await deps.wakes.enqueue(tx, {
       companyId: row.companyId,
-      agentId: row.requestedByAgentId,
+      agentId,
       taskId: row.taskId,
       reason: "question_answered",
       detail: `interaction:${row.id}`,
