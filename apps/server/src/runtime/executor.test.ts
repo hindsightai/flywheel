@@ -5,7 +5,7 @@ import { aGrantedCatalog, aWorkProduct, asAgent, boundAgent, createBusinessFunct
 import { openThePlan } from "../test/open-the-plan";
 import { answerSetupRequest, setupRequestsOf } from "../test/setup-requests";
 import { createTestContext, type TestContext } from "../test/harness";
-import { SESSION_MAX_CONTEXT_TOKENS } from "./executor";
+import { MAX_CARRY_ONS, SESSION_MAX_CONTEXT_TOKENS } from "./executor";
 import { PLAN_LEAD, PLAN_NOT_ACCEPTED } from "./prompt";
 
 // A test waits up to 5 s for a retain that runs after the commit. The test timeout must be longer than that wait.
@@ -53,13 +53,34 @@ describe("result contract", () => {
    * and then nothing in the system had anything to say about it. The runtime's own sentence is still cleared — what
    * replaces it says the one thing that is true, which is that nothing else is scheduled.
    */
-  it("a run that comments is `advanced`, and the task says nothing else is scheduled rather than nothing at all", async () => {
+  it("a run that comments is `advanced`, and the agent is woken to carry on, three times in a row, before the task says it stopped", async () => {
     const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
     await run();
     expect(await latestRun(t.id)).toMatchObject({ status: "completed", outcome: "advanced", effects: { comments: 1, taskPatches: 0 } });
+    // The agent asked the person nothing, so nothing waits on the person: the agent carries on.
+    expect((await task(t.id)).blockedReason).toBeNull();
+    for (let i = 0; i < MAX_CARRY_ONS; i++) {
+      await run();
+      expect(ctx.fakeAdapter.calls.at(-1)!.prompt).toContain("Do the next step you named in the thread.");
+    }
+    const runs = await (await ctx.request("GET", `/api/v1/companies/${companyId}/runs?taskId=${t.id}`)).json();
+    expect(runs.items.map((r: { invocationSource: string }) => r.invocationSource)).toEqual(["continuation", "continuation", "continuation", "assigned"]);
     const reason = (await task(t.id)).blockedReason;
     expect(reason).toMatchObject({ code: "awaiting_reply", params: { agent: "Writer" } });
     expect(isNeedsYou(reason)).toBe(true);
+    // Nothing more is queued: the fourth carry-on is the person's to start.
+    await run();
+    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/runs?taskId=${t.id}`)).json()).items).toHaveLength(4);
+  });
+
+  it("a person's comment replaces the carry-on, so the run says the person commented", async () => {
+    const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
+    await run();
+    await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${t.id}/comments`, { body: "Use the second voice." });
+    await run();
+    const call = ctx.fakeAdapter.calls.at(-1)!;
+    expect(call.env.HOS_WAKE_REASON).toBe("commented");
+    expect(call.prompt).not.toContain("Do the next step you named in the thread.");
   });
 
   /**
@@ -79,12 +100,12 @@ describe("result contract", () => {
   /** And a task whose next move already belongs to somebody else keeps that sentence; this one never overwrites it. */
   it("does not overwrite a sentence the task already carries", async () => {
     const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
-    await run();
+    for (let i = 0; i <= MAX_CARRY_ONS; i++) await run();
     expect((await task(t.id)).blockedReason).toMatchObject({ code: "awaiting_reply" });
     // A second run on the same task: the release clears the runtime's own sentence first, so this is still a fresh
     // decision rather than a no-op, and it must land on exactly one open blocker rather than stacking them.
     await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${t.id}/comments`, { body: "Keep going." });
-    await run();
+    for (let i = 0; i <= MAX_CARRY_ONS; i++) await run();
     const blockers = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${t.id}/blockers`)).json()) as { items: { cause: string; resolvedAt: string | null }[] };
     expect(blockers.items.filter((b) => b.resolvedAt === null).map((b) => b.cause)).toEqual(["awaiting_reply"]);
   });

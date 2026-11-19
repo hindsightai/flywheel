@@ -165,16 +165,17 @@ test.describe.serial("P4a flow: somewhere for work to run, and a run that takes 
       // The assignment is the wake. The run is waited for over the API, because what is being proved is where it
       // ran; the page is read once it is over.
       const taskRuns = () => json<{ items: RunJson[] }>(request.get(`${apiUrl}/api/v1/companies/${companyId}/tasks/${task.id}/runs`));
-      await expect.poll(async () => (await taskRuns()).items.filter((run) => run.status === "completed").length, { timeout: 60_000 }).toBe(1);
+      // The run moved the work and stopped, so the agent is woken to carry on three times: four runs in all.
+      await expect.poll(async () => (await taskRuns()).items.filter((run) => run.status === "completed").length, { timeout: 60_000 }).toBe(4);
       expect((await taskRuns()).items[0]).toMatchObject({ failureCode: null });
 
       await page.goto(`/c/${company.slug}/tasks/${task.identifier}`);
       const thread = page.getByRole("list", { name: "Thread" });
       // A finished run folds into one "Worked" line. Opening it shows the run's block.
       await thread.getByRole("button", { name: /Worked/ }).first().click();
-      await expect(thread.getByRole("article", { name: "Finished" })).toBeVisible();
-      await expect(thread.getByRole("article", { name: "Runner", exact: true })).toContainText("Fake agent received");
-      // Nothing stalled. The one sentence there is the one every finished run leaves: the work moved and nothing
+      await expect(thread.getByRole("article", { name: "Finished" }).first()).toBeVisible();
+      await expect(thread.getByRole("article", { name: "Runner", exact: true }).first()).toContainText("Fake agent received");
+      // Nothing stalled. The one sentence there is the one the last carry-on leaves: the work moved and nothing
       // else is scheduled, so the next move is the operator's. Asserted by name rather than by absence, because
       // "no sentence at all" is exactly the silence that made a first company's task look like it was still working.
       await expect(page.locator('[data-blocked-code]:not([data-blocked-code="awaiting_reply"])')).toHaveCount(0);
@@ -183,8 +184,9 @@ test.describe.serial("P4a flow: somewhere for work to run, and a run that takes 
 
     await test.step("the lease is on the environment page, and it is closed", async () => {
       const leases = (await json<{ items: LeaseJson[] }>(request.get(`${apiUrl}/api/v1/companies/${companyId}/environments/${cloudId}/leases`))).items;
-      expect(leases).toHaveLength(1);
-      expect(leases[0]).toMatchObject({ status: "released" });
+      // One lease for each of the four runs.
+      expect(leases).toHaveLength(4);
+      expect(leases.every((lease) => lease.status === "released")).toBe(true);
       expect(leases[0]?.runId).not.toBeNull();
       // The provider's own id for the thing it made, which is what an operator reading this table came for.
       const providerLeaseId = leases[0]?.providerLeaseId ?? "";
@@ -222,9 +224,10 @@ test.describe.serial("P4a flow: somewhere for work to run, and a run that takes 
       const local = (await settled()).find((run) => run.status === "failed");
       expect(local).toMatchObject({ failureCode: "configuration", failureMessage: `Command not found: ${COMMAND}` });
 
-      // Two leases on the sandbox now, both closed, and one on `Local` for the run that failed there.
+      // Five leases on the sandbox now, all closed: four for the task's runs and one for the probe. The run that
+      // failed on `Local` took none there.
       const cloudLeases = (await json<{ items: LeaseJson[] }>(request.get(`${apiUrl}/api/v1/companies/${companyId}/environments/${cloudId}/leases`))).items;
-      expect(cloudLeases).toHaveLength(2);
+      expect(cloudLeases).toHaveLength(5);
       expect(cloudLeases.every((lease) => lease.status === "released")).toBe(true);
     });
   });

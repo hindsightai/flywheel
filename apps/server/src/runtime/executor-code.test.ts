@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
-import { agents, agentTaskSessions, newId, pipelineStages, pullRequests, runs, tasks } from "@hindsight-os/db";
+import { agents, agentTaskSessions, agentWakeupRequests, newId, pipelineStages, pullRequests, runs, tasks } from "@hindsight-os/db";
 import { aClone, aCodeRepository, aCodeWorkProduct, commitIn, giveCodeAccess, git, nameRepository, type CodeRepository } from "../test/code-repository";
 import { GitError } from "../services/git-run";
 import { createTestContext, silentLog, type TestContext } from "../test/harness";
@@ -371,12 +371,14 @@ describe("M9 and M10: the prepare", () => {
 });
 
 describe("a run with no repository", () => {
-  it("a waiting party changes nothing: the task still gets the sentence that nothing is next", async () => {
+  it("a waiting party changes nothing: the agent is still woken to carry on, with no sentence for the person", async () => {
     await nameRepository(ctx, setup.task.id, null);
     await ctx.db.update(tasks).set({ waitingOn: "A supplier", waitingSince: new Date() }).where(eq(tasks.id, setup.task.id));
     ctx.fakeAdapter.behave({ script: [{ method: "POST", path: `/api/v1/companies/${setup.company.id}/tasks/${setup.task.id}/comments`, body: { body: "A note." } }] });
     await drive();
     expect((await lastRun(ctx, setup.company.id)).outcome).toBe("advanced");
-    expect((await taskRow()).blockedReasonCode).toBe("awaiting_reply");
+    expect((await taskRow()).blockedReasonCode).toBeNull();
+    const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, setup.task.id));
+    expect(wakes.find((w) => w.reason === "continuation")).toMatchObject({ status: "pending", payload: { carryOn: true } });
   });
 });

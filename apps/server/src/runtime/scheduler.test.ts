@@ -242,14 +242,15 @@ describe("scheduler tick", () => {
     // The contention is over; the same pending wake is claimed and the work runs, without the operator having touched anything.
     expect(await ctx.runtime.tick()).toMatchObject({ claimed: 1, admitted: 1, lockContention: 0 });
     await ctx.runtime.drain();
-    const [wake] = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.agentId, agent.id));
-    expect(wake).toMatchObject({ status: "claimed", claimAttempts: 2 });
+    const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.agentId, agent.id));
+    expect(wakes.find((w) => w.reason === "assigned")).toMatchObject({ status: "claimed", claimAttempts: 2 });
     const runs = await (await ctx.request("GET", `/api/v1/companies/${companyId}/runs?taskId=${task.id}`)).json();
     expect(runs.items.map((r: { status: string }) => r.status)).toEqual(["completed"]);
     // Nothing the contention did is left on the task. What is there is what any finished run leaves: the run moved
-    // the work and stopped, so the task says nothing else is scheduled. The claim's own silence is asserted above,
-    // while it was still retrying — that is the part this test is about, and it is unchanged.
-    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}`)).json()).blockedReason).toMatchObject({ code: "awaiting_reply" });
+    // the work and stopped, so the agent is woken to carry on. The claim's own silence is asserted above, while it
+    // was still retrying. That is the part this test is about, and it is unchanged.
+    expect(wakes.find((w) => w.reason === "continuation")).toMatchObject({ status: "pending", payload: { carryOn: true } });
+    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}`)).json()).blockedReason).toBeNull();
   });
 
   /**

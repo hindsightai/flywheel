@@ -78,8 +78,8 @@ test("P2 flow: assign to an agent and watch the run, then pause it and read the 
       const thread = page.getByRole("list", { name: "Thread" });
       // The run block names itself by what it is doing ("<agent> is working", then "Finished"); a comment by its author.
       await expect(thread.getByRole("article", { name: /is working|is about to start/ })).toBeVisible();
-      await expect(thread.getByRole("article", { name: engineer.name, exact: true })).toContainText("Fake agent received", { timeout: 30_000 });
-      const finished = thread.getByRole("article", { name: "Finished" });
+      await expect(thread.getByRole("article", { name: engineer.name, exact: true }).first()).toContainText("Fake agent received", { timeout: 30_000 });
+      const finished = thread.getByRole("article", { name: "Finished" }).first();
       await expect(finished).toBeVisible({ timeout: 30_000 });
       // One comment is one comment. This read "1 comments" on a real screen; the catalogue now carries a plural and
       // this is the only place the real formatter renders it, since the jest translator is a stand-in.
@@ -87,9 +87,9 @@ test("P2 flow: assign to an agent and watch the run, then pause it and read the 
       await expect(finished).not.toContainText("1 comments");
       const header = page.getByTestId("task-header");
       await expect(header).toContainText("In progress");
-      // The run advanced the task and scheduled nothing more, so the one sentence says the person is next. No other
-      // cause is on screen anywhere (the sentence is the only place one would show).
-      await expect(page.locator('[data-blocked-code="awaiting_reply"]').first()).toBeVisible();
+      // The run advanced the task and scheduled nothing more. The engineer is woken to carry on three times, and then
+      // the one sentence says it stopped. No other cause is on screen anywhere (the sentence is the only place one would show).
+      await expect(page.locator('[data-blocked-code="awaiting_reply"]').first()).toBeVisible({ timeout: 60_000 });
       await expect(page.locator('[data-blocked-code]:not([data-blocked-code="awaiting_reply"])')).toHaveCount(0);
 
     });
@@ -119,7 +119,10 @@ test("P2 flow: assign to an agent and watch the run, then pause it and read the 
         )
         .toBeGreaterThan(0);
       await page.reload();
-      await expect(page.getByRole("list", { name: "Thread" }).getByRole("article", { name: engineer.name, exact: true })).toContainText("Fake agent received");
+      await expect(page.getByRole("list", { name: "Thread" }).getByRole("article", { name: engineer.name, exact: true }).first()).toContainText("Fake agent received");
+      // The engineer carries on three times, then stops. The company is removed only once nothing runs.
+      const task = () => json<{ blockedReason: { code: string } | null }>(request.get(`${apiUrl}/api/v1/companies/${companyId}/tasks/${second.id}`));
+      await expect.poll(async () => (await task()).blockedReason?.code ?? null, { timeout: 60_000 }).toBe("awaiting_reply");
     });
   } finally {
     await removeCompany(request, companyId);

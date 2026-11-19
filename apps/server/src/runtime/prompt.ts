@@ -265,6 +265,9 @@ export function fence(text: string): string {
   return `${ticks}\n${text}\n${ticks}`;
 }
 
+/** A continuation after a run that moved the work: the agent stopped with nothing scheduled and asked nobody anything. */
+const CARRY_ON_WORDS = "Your last run moved this task forward, then stopped with nothing scheduled. Do the next step you named in the thread. When only a person can decide something, ask with ask_user_questions or request_approval. A comment does not reach them.";
+
 const WAKE_WORDS: Record<WakeReason, string> = {
   assigned: "This task was assigned to you.",
   reassigned: "This task was handed to you from another agent.",
@@ -859,7 +862,8 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
   const filedWords = filed
     ? `A task you filed ${filed.status === "cancelled" ? "was cancelled" : "is done"}: ${String(filed.identifier ?? "?")} ${JSON.stringify(String(filed.title ?? ""))}. Read its result with get_task_context. Then file the work that this result makes possible, or say why none is needed.`
     : null;
-  lines.push("", "## Why you were woken", leadPage ? LEAD_PAGE_WORDS : (filedWords ?? WAKE_WORDS[input.wakeReason]));
+  const carryOn = input.wakeReason === "continuation" && payload.carryOn === true ? CARRY_ON_WORDS : null;
+  lines.push("", "## Why you were woken", leadPage ? LEAD_PAGE_WORDS : (filedWords ?? carryOn ?? WAKE_WORDS[input.wakeReason]));
   if (typeof payload.supervisorInstructions === "string" && payload.supervisorInstructions.trim()) {
     // Above the comments and the thread: the supervisor woke this agent to say something, and that something is why the run exists.
     lines.push("", "## The supervisor asks", "The company's supervisor woke you with these instructions. Follow them before anything else on this task.", fence(payload.supervisorInstructions));
@@ -1012,6 +1016,7 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
       // The gallery is what the Boss opens to see what he got. It used to fill itself from every document an agent
       // wrote, so one company's held 93 working notes and not the 31 MB guide it had actually made, because no
       // agent had any way to hand a file over. Declaring is now the whole of it, so it has to be taught.
+      "- `attach_file` when a person must see, hear or open a file: a sample, a render, a contact sheet. A person cannot open a path on the server, so never name one to them. Put what they should do with it in its comment.",
       "- `hand_over` when you finish something the person asked for: the guide, the report, the video, the deck. Give it a title a person would recognise and either the path to the file you built or the document that is the deliverable. Your working notes are not this. If nobody outside the company would want to open it, it is a document on the task and not a handover. On a task of a work product, a handed-over text becomes a new version of its deliverable.",
       "- `inbox` lists your own tasks and anything in review by somebody who reports to you. Reading theirs is your work: send it back with what to change, or mark it done and give them the next task.",
       "- `request_review` when a rule or the person asks to see the work before it closes; `block_task` with one sentence when you cannot continue; `update_task` with status done when it is finished.",

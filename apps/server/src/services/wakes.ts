@@ -114,10 +114,18 @@ export function createWakeService(deps: WakeServiceDeps) {
         // Part 5: a look-back is never folded into another wake. That wake's reason would drop it on the closed task.
         // No other wake is folded into a look-back. Its payload would reach the look-back run, and its reason would be lost.
         const pending = input.reason === "look_back" ? null : await findPendingWakeForTask(tx, input.companyId, input.agentId, input.taskId, { notReason: "look_back", lock: true });
+        // A carry-on is the runtime's own nudge. Any other wake replaces it, so a person's answer or comment keeps its reason.
+        if (pending && pending.reason === "continuation" && pending.payload.carryOn === true && input.reason !== "continuation") {
+          const row = await insertWake(tx, { ...baseRow(input, "pending"), notBefore: input.notBefore ?? null });
+          if (!row) return { kind: "duplicate" };
+          await updateWake(tx, pending.id, { status: "coalesced", coalescedIntoId: row.id, resolvedAt: new Date() });
+          return { kind: "enqueued", wake: toWakeupRequest(row) };
+        }
         if (pending) {
           const row = await insertWake(tx, { ...baseRow(input, "coalesced"), coalescedIntoId: pending.id, resolvedAt: new Date() });
           if (!row) return { kind: "duplicate" };
-          await bumpCoalesced(tx, pending.id, mergePayload(pending.payload, input.payload));
+          // The base row's payload, so a forced fresh session survives the fold.
+          await bumpCoalesced(tx, pending.id, mergePayload(pending.payload, row.payload));
           // A wake the scheduler parked (slot_full, throttled, a daily cap) keeps that sentence: it says why nothing moves; "folded into the next run" would not.
           if (!pending.refusedCode && saysWhyItWaits) await blockers.block(tx, { companyId: input.companyId, taskId: input.taskId, cause: "coalesced", params: { agent: agent.name }, wakeId: pending.id });
           return { kind: "coalesced", into: toWakeupRequest({ ...pending, coalescedCount: pending.coalescedCount + 1 }) };

@@ -44,7 +44,7 @@ import { countRevisionsForRun, deleteDocumentsByOwner } from "../repos/documents
 import { deleteLinks } from "../repos/hindsight-links";
 import { approvePendingOnTask, listInteractionsForTask, personOwesOnTask, toTaskInteraction, withdrawPendingForTask, type InteractionRow } from "../repos/interactions";
 import { findProject, lockProject, setProjectNextTaskNumber } from "../repos/projects";
-import { countRunsForTaskBySource } from "../repos/runs";
+import { countNoProgressContinuations } from "../repos/runs";
 import { countActivityMarked, insertActivity, listActivityForRun, listActivityForTask, toTaskActivity, type ActivityRow } from "../repos/task-activity";
 import * as comments from "../repos/task-comments";
 import * as relations from "../repos/task-relations";
@@ -1353,9 +1353,9 @@ export function createTaskService(deps: TaskServiceDeps) {
     async countTasksCreatedByRun(companyId: string, runId: string): Promise<number> {
       return repo.countTasksCreatedByRun(db, companyId, runId);
     },
-    /** Runs on the task with invocation_source = continuation, for the MAX_CONTINUATIONS cap. */
+    /** Continuation runs after a run with no progress, for the MAX_CONTINUATIONS cap; carry-on runs are not counted. */
     async countContinuationRunsForTask(companyId: string, taskId: string): Promise<number> {
-      return countRunsForTaskBySource(db, companyId, taskId, "continuation");
+      return countNoProgressContinuations(db, companyId, taskId);
     },
 
     /**

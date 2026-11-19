@@ -14,7 +14,7 @@ import { findRevisionById, listDocumentsByOwner } from "../repos/documents";
 import { functionOfTask, leadOfPipeline, leadsATeam, pipelineOfFunction, scopeOfCall, stagesOfPipeline, workProductOfTask } from "../repos/function-of-task";
 import { listInteractionsForTask, toTaskInteraction } from "../repos/interactions";
 import { listActiveRules } from "../repos/rules";
-import { findRunById, listPastDeadline, updateRun, type RunRow } from "../repos/runs";
+import { findRunById, listPastDeadline, listRecentRunsForTask, updateRun, type RunRow } from "../repos/runs";
 import { deleteSession, findSession, lastSessionRecordOf, upsertSession } from "../repos/sessions";
 import { listCommentsForTask } from "../repos/task-comments";
 import { listDoneBlockersForTask } from "../repos/task-relations";
@@ -114,6 +114,14 @@ export async function loadHarnessSecrets(secrets: Pick<SecretsService, "readValu
 }
 
 export const MAX_CONTINUATIONS = 2;
+/**
+ * How many runs in a row an agent is woken to carry on after it moved the work and stopped with nothing next.
+ *
+ * On 2026-11-19 the Publisher read 28 days of views, wrote "I read them next", and stopped at 141k tokens. Nothing
+ * woke it, and the task told the person the Publisher was waiting on them. It was waiting on nobody. Now the agent
+ * is woken to carry on, three times in a row at most, and after that the person is told it stopped.
+ */
+export const MAX_CARRY_ONS = 3;
 const FINALIZE_DEADLINE_MS = 60_000;
 const PREPARE_BEAT_MS = 60_000;
 const CANCEL_POLL_MS = 200;
@@ -702,6 +710,15 @@ export function createExecutor(deps: ExecutorDeps) {
     // A task with a repository names who holds the work: its pull request on GitHub. The person owes nothing here.
     if (fresh.waitingOn && fresh.repositoryId && !(await deps.pullRequests.approvalOwed(run.companyId, fresh))) return;
     if (await findPendingWakeForTask(db, run.companyId, agent.id, task.id)) return;
+    // Wakes that arrived during the run come back as the next run once it ends: that run is what is next.
+    if ((await listDeferredForTask(db, run.companyId, task.id)).length > 0) return;
+    // A question or an approval it asked for has its own sentence above, so the agent asked the person nothing. It carries on.
+    const recent = await listRecentRunsForTask(db, task.id, MAX_CARRY_ONS);
+    const streak = recent.findIndex((r) => r.invocationSource !== "continuation");
+    if ((streak === -1 ? recent.length : streak) < MAX_CARRY_ONS) {
+      await deps.wakes.enqueue(null, { companyId: run.companyId, agentId: agent.id, taskId: task.id, reason: "continuation", detail: run.id, requestedBy: null, payload: { carryOn: true } });
+      return;
+    }
     await deps.blockers.block(null, { companyId: run.companyId, taskId: task.id, cause: "awaiting_reply", params: { agent: agent.name }, runId: run.id });
   }
 

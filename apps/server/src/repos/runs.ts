@@ -1,5 +1,5 @@
 import { and, asc, count, desc, eq, gte, inArray, lt, lte, sql, type SQL } from "drizzle-orm";
-import { agentActionAudit, agents, documentRevisions, documents, runs, taskActivity, tasks, type Executor } from "@hindsight-os/db";
+import { agentActionAudit, agentWakeupRequests, agents, documentRevisions, documents, runs, taskActivity, tasks, type Executor } from "@hindsight-os/db";
 import type { Run, RunMarks, RunStatus, WakeReason } from "@hindsight-os/shared";
 import type { AgentRow } from "./agents";
 import type { TaskRow } from "./tasks";
@@ -235,6 +235,19 @@ export async function agentRanOnTask(db: Executor, companyId: string, taskId: st
 /** Runs on the task with this invocation source (the executor caps `continuation` at MAX_CONTINUATIONS). */
 export async function countRunsForTaskBySource(db: Executor, companyId: string, taskId: string, source: WakeReason): Promise<number> {
   const [row] = await db.select({ n: count() }).from(runs).where(and(eq(runs.companyId, companyId), eq(runs.taskId, taskId), eq(runs.invocationSource, source)));
+  return row?.n ?? 0;
+}
+
+/**
+ * The continuation runs that followed a run with no progress, for the MAX_CONTINUATIONS cap. A carry-on wake also
+ * runs as a continuation, after a run that moved the work; it is not a try that failed, so it is not counted here.
+ */
+export async function countNoProgressContinuations(db: Executor, companyId: string, taskId: string): Promise<number> {
+  const [row] = await db
+    .select({ n: count() })
+    .from(runs)
+    .leftJoin(agentWakeupRequests, eq(agentWakeupRequests.id, runs.wakeId))
+    .where(and(eq(runs.companyId, companyId), eq(runs.taskId, taskId), eq(runs.invocationSource, "continuation"), sql`coalesce(${agentWakeupRequests.payload}->>'carryOn', '') <> 'true'`));
   return row?.n ?? 0;
 }
 
