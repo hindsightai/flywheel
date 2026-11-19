@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import { Copy } from "lucide-react";
 import { toast } from "sonner";
 import type { RemovalPreview } from "@hindsight-os/shared";
-import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input, Label } from "@hindsight-os/ui";
+import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input } from "@hindsight-os/ui";
 import { useRouter } from "@/i18n/navigation";
 import { useApiErrorMessage } from "@/lib/api/errors";
 import { useDeleteRemoval, useRemovalPreview, type RemovalKind } from "@/lib/api/removal";
@@ -68,25 +68,31 @@ export function DeleteDialog({ kind, id, name, next, open, onOpenChange }: { kin
         ) : null}
         {preview.data ? <Counts kind={kind} preview={preview.data} /> : null}
         <form className="flex flex-col gap-3" onSubmit={submit}>
-          {/* The name shows in a code box with a copy button, so the person types or pastes the exact text. */}
+          {/* The name shows in a code box with its copy button right after it, so the person types or pastes the exact text. */}
           <div className="flex flex-col gap-1.5">
-            <div className="flex flex-wrap items-center gap-1.5 text-[13px] font-medium text-foreground">
-              <Label htmlFor="delete-name" className="text-[13px]">
-                {t.rich("typeName", { target, name: (chunks) => <code className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[12.5px] text-foreground">{chunks}</code> })}
-              </Label>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="size-7"
-                aria-label={t("copyName", { name: target })}
-                title={t("copyName", { name: target })}
-                onClick={() => void navigator.clipboard.writeText(target).then(() => toast.success(t("copied")))}
-              >
-                <Copy className="size-3.5" aria-hidden />
-              </Button>
-            </div>
-            <Input id="delete-name" autoComplete="off" value={typed} onChange={(event) => setTyped(event.target.value)} />
+            {/* A label element would also name the copy button inside it, so the input names this line by its id. */}
+            <p id="delete-name-label" className="flex flex-wrap items-center gap-1 text-[13px] font-medium text-foreground">
+              {t.rich("typeName", {
+                target,
+                name: (chunks) => (
+                  <span className="inline-flex items-center gap-0.5">
+                    <code className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[12.5px] text-foreground">{chunks}</code>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="size-7"
+                      aria-label={t("copyName", { name: target })}
+                      title={t("copyName", { name: target })}
+                      onClick={() => void navigator.clipboard.writeText(target).then(() => toast.success(t("copied")))}
+                    >
+                      <Copy className="size-3.5" aria-hidden />
+                    </Button>
+                  </span>
+                ),
+              })}
+            </p>
+            <Input id="delete-name" aria-labelledby="delete-name-label" autoComplete="off" value={typed} onChange={(event) => setTyped(event.target.value)} />
           </div>
           {remove.error ? (
             <p role="alert" className="text-[13px] text-danger-text">
