@@ -1,3 +1,6 @@
+import { mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { and, eq, inArray } from "drizzle-orm";
 import { accessRequests, browserIdentities, browserSessions, costEvents, environmentLeases } from "@hindsight-os/db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -39,6 +42,8 @@ function fakeChromium() {
     holdLaunch: null as Promise<void> | null,
     /** When set, every navigation fails the way a proxy that is down or a name that does not resolve does. */
     navigateFails: false,
+    /** When set, a click opens a file dialog, as Select files in YouTube Studio does. */
+    chooserOnClick: false,
   };
   const keptCookies = new Map<string, typeof state.cookies>();
   const launcher: BrowserLauncher = {
@@ -100,6 +105,11 @@ function fakeChromium() {
             return answer({});
           }
           case "Browser.close": state.closed++; return answer({});
+          case "DOM.describeNode": return answer({ node: { nodeName: "BUTTON", attributes: [] } });
+          case "Input.dispatchMouseEvent": {
+            if (params.type === "mousePressed" && state.chooserOnClick) setTimeout(() => state.emit({ method: "Page.fileChooserOpened", params: { frameId: "f1", mode: "selectSingle", backendNodeId: 77 }, sessionId }), 5);
+            return answer({});
+          }
           default: return answer({});
         }
       },
@@ -180,7 +190,7 @@ describe("the connection", () => {
   it("is healthy where a Chromium was found, and offers the page-level tools", async () => {
     expect(connection).toMatchObject({ transport: "rest_api", authKind: "none", health: "healthy", config: { url: "hindsight://browser" } });
     const catalog = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/catalog`)).json()).items as Array<{ toolName: string }>;
-    expect(catalog.map((t) => t.toolName).sort()).toEqual(["browser_click", "browser_end", "browser_navigate", "browser_press", "browser_profiles", "browser_read", "browser_screenshot", "browser_scroll", "browser_sessions", "browser_start", "browser_status", "browser_type"]);
+    expect(catalog.map((t) => t.toolName).sort()).toEqual(["browser_click", "browser_end", "browser_navigate", "browser_press", "browser_profiles", "browser_read", "browser_screenshot", "browser_scroll", "browser_sessions", "browser_start", "browser_status", "browser_type", "browser_upload"]);
   });
 
   it("says plainly when there is no Chromium on the machine", async () => {
@@ -200,6 +210,30 @@ describe("the connection", () => {
 });
 
 describe("the agent drives it", () => {
+  /** 2026-11-19: Select files in YouTube Studio opened a dialog nobody could answer, and the Publisher asked the person. */
+  it("puts a file from the workspace into the dialog a button opens, and refuses a path with no file", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "upload-"));
+    const file = join(dir, "short-1.mp4");
+    await writeFile(file, "video");
+    const started = await call("browser_start", { url: "https://example.com/" });
+    const sessionId = started.result!.sessionId as string;
+    expect(sent("Page.setInterceptFileChooserDialog").at(-1)!.params).toEqual({ enabled: true });
+
+    chromium.state.chooserOnClick = true;
+    try {
+      const uploaded = await call("browser_upload", { sessionId, ref: "e1", paths: [file] });
+      expect(uploaded.status, uploaded.message).toBe("ok");
+      expect(sent("DOM.setFileInputFiles").at(-1)!.params).toEqual({ files: [file], backendNodeId: 77 });
+
+      const missing = await call("browser_upload", { sessionId, ref: "e1", paths: [join(dir, "gone.mp4")] });
+      expect(missing.status).not.toBe("ok");
+      expect(missing.message).toContain("There is no file at");
+    } finally {
+      chromium.state.chooserOnClick = false;
+      await call("browser_end", { sessionId });
+    }
+  });
+
   it("opens a browser at a URL, reads the tree, clicks a ref, types into a field, and the person sees it on the task", async () => {
     const started = await call("browser_start", { url: "https://example.com/" });
     expect(started.status, started.message).toBe("ok");

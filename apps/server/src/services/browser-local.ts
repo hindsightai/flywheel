@@ -33,6 +33,8 @@ export interface PageSnapshot {
   title: string;
   /** The accessibility tree, one line per element, refs on what can be acted on. */
   tree: string;
+  /** A file dialog the page opened and nobody answered yet. `browser_upload` answers it. */
+  fileChooser?: boolean | undefined;
 }
 export interface ScreencastFrame {
   /** Base64 JPEG. */
@@ -182,6 +184,12 @@ export interface LocalBrowserSession {
   click(target: { ref: string } | { x: number; y: number }): Promise<PageSnapshot>;
   type(text: string, options?: { ref?: string | undefined; submit?: boolean | undefined }): Promise<PageSnapshot>;
   press(key: string): Promise<PageSnapshot>;
+  /**
+   * Put files into the page, as a person picks them in a file dialog. With a ref, the element is a file input, or
+   * a button that opens the dialog. Without one, the dialog the page already opened is answered. Each path is a
+   * file on the machine where the browser runs; Chrome reads it from there.
+   */
+  upload(paths: string[], target?: { ref: string } | undefined): Promise<PageSnapshot>;
   scroll(deltaY: number): Promise<PageSnapshot>;
   screenshot(): Promise<{ data: string; mimeType: "image/jpeg" }>;
   resize(width: number, height: number, mobile: boolean): Promise<void>;
@@ -364,6 +372,7 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
         })();`,
       }).catch(() => undefined);
 
+      await call("Page.setInterceptFileChooserDialog", { enabled: true }).catch(() => undefined);
       await deviceOverrides();
       if (proxyAuth) await call("Fetch.enable", { handleAuthRequests: true, patterns: [{ urlPattern: "*" }] });
     };
@@ -376,6 +385,20 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
       if (event.sessionId !== sessionId) return;
       const dialog = event.params as { type?: string };
       void call("Page.handleJavaScriptDialog", { accept: dialog.type === "beforeunload" }).catch(() => undefined);
+    });
+    /*
+     * A file dialog is the operating system's, and a browser with no screen never shows it: on 2026-11-19 the
+     * Publisher clicked Select files in YouTube Studio, nothing happened, and it asked the person to upload the
+     * video by hand. Paperclip's browser answers the dialog with a path through Playwright, which calls
+     * `DOM.setFileInputFiles`. This browser does the same: the dialog is caught, and `upload` answers it.
+     */
+    let chooser: { backendNodeId: number } | null = null;
+    const choosers = new Set<(found: { backendNodeId: number }) => void>();
+    cdp.on("Page.fileChooserOpened", (event) => {
+      if (event.sessionId !== sessionId) return;
+      const opened = { backendNodeId: Number((event.params as { backendNodeId?: number }).backendNodeId) };
+      chooser = opened;
+      for (const waiter of choosers) waiter(opened);
     });
 
     const headful = async (userAgent: string, locale: string): Promise<void> => {
@@ -535,7 +558,7 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
           return {};
         }
       })();
-      return { url: page.url ?? "about:blank", title: page.title ?? "", tree: rendered.tree };
+      return { url: page.url ?? "about:blank", title: page.title ?? "", tree: rendered.tree, ...(chooser ? { fileChooser: true } : {}) };
     };
     const centerOf = async (ref: string): Promise<{ x: number; y: number }> => {
       const backendNodeId = refs.get(ref);
@@ -615,6 +638,42 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
           await keyEvent("keyUp", "Enter", "Enter");
           await settle(800);
         } else await settle(200);
+        return snapshot();
+      },
+      async upload(paths, target) {
+        let input = target ? null : chooser;
+        if (target) {
+          const backendNodeId = refs.get(target.ref);
+          if (backendNodeId === undefined) throw new Error(`No element on the page has ref ${target.ref}; take a fresh snapshot with browser_status`);
+          const { node } = await call<{ node: { nodeName?: string; attributes?: string[] } }>("DOM.describeNode", { backendNodeId });
+          const attributes = node.attributes ?? [];
+          const typeAt = attributes.indexOf("type");
+          const fileInput = node.nodeName === "INPUT" && typeAt >= 0 && attributes[typeAt + 1] === "file";
+          if (fileInput) input = { backendNodeId };
+          else {
+            // A button that opens the dialog: click it and take the dialog it opens.
+            chooser = null;
+            const opened = new Promise<{ backendNodeId: number } | null>((resolve) => {
+              const waiter = (found: { backendNodeId: number }) => {
+                choosers.delete(waiter);
+                resolve(found);
+              };
+              choosers.add(waiter);
+              setTimeout(() => {
+                choosers.delete(waiter);
+                resolve(null);
+              }, 5000);
+            });
+            const at = await centerOf(target.ref);
+            await clickAt(at.x, at.y);
+            input = await opened;
+            if (!input) throw new Error(`Clicking ${target.ref} opened no file dialog. Give the ref of the button that opens it, or of the file input`);
+          }
+        }
+        if (!input) throw new Error("No file dialog is open. Give the ref of the button that opens it, or of the file input");
+        await call("DOM.setFileInputFiles", { files: paths, backendNodeId: input.backendNodeId });
+        chooser = null;
+        await settle(1000);
         return snapshot();
       },
       async press(key) {
@@ -751,6 +810,7 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
       targetId = next;
       sessionId = attached.sessionId;
       refs = new Map();
+      chooser = null;
       viewportMatched = false;
       await preparePage().catch((err: Error) => deps.log.warn("a page the browser opened could not be prepared", { sessionId: id, message: err.message }));
       if (casting) void call("Page.startScreencast", { format: "jpeg", quality: 60, maxWidth: 1920, maxHeight: 1200, everyNthFrame: 1 }).catch(() => undefined);

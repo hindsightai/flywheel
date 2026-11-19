@@ -1,3 +1,5 @@
+import { stat } from "node:fs/promises";
+import { isAbsolute } from "node:path";
 import { and, asc, count, desc, eq, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { agents, browserIdentities, browserInstances, browserRuns, browserSessions, browserSettings, newId, tasks, toolConnections, type Database } from "@hindsight-os/db";
 import { BROWSER_IDLE_MS, BROWSER_VIEWPORT_PRESETS, type BrowserControl, type CompanyBrowserEgress, type BrowserDevice, type BrowserIdentity, type BrowserIdentityCreate, type BrowserIdentityPatch, type BrowserInputEvent, type BrowserProvider, type BrowserRunStatus, type BrowserSaveLogin, type BrowserSessionStatus, type BrowserSettings, type BrowserSignIn, type BrowserView, type BrowserViewer, type BrowserViewportPreset, type CompanyBrowser, type BrowserOpen, type TaskBrowser } from "@hindsight-os/shared";
@@ -174,6 +176,7 @@ const ATTACH_FAILURES_BEFORE_CLOSE = 3;
 const NavigateArgs = z.object({ sessionId: z.string().min(1), url: z.string().url() });
 const ClickArgs = z.object({ sessionId: z.string().min(1), ref: Ref.optional(), x: z.number().finite().optional(), y: z.number().finite().optional() });
 const TypeArgs = z.object({ sessionId: z.string().min(1), text: z.string().min(1).max(10_000), ref: Ref.optional(), submit: z.boolean().optional() });
+const UploadArgs = z.object({ sessionId: z.string().min(1), paths: z.array(z.string().min(1).max(1024)).min(1).max(20), ref: Ref.optional() });
 const PressArgs = z.object({ sessionId: z.string().min(1), key: z.string().min(1).max(32) });
 const ScrollArgs = z.object({ sessionId: z.string().min(1), deltaY: z.number().finite().default(600) });
 
@@ -201,6 +204,7 @@ export const LOCAL_BROWSER_TOOLS: McpToolDescriptor[] = [
   { name: "browser_status", description: "A fresh snapshot of the page: its URL, title, and accessibility tree with refs (e12) on everything you can click or type into. Refs change when the page changes; take a fresh snapshot before acting.", inputSchema: { type: "object", properties: { sessionId: { type: "string" } }, required: ["sessionId"] }, annotations: { readOnlyHint: true, destructiveHint: false } },
   { name: "browser_navigate", description: "Go to a URL on the public web and answer the snapshot once it has loaded.", inputSchema: { type: "object", properties: { sessionId: { type: "string" }, url: { type: "string" } }, required: ["sessionId", "url"] }, annotations: { readOnlyHint: false, destructiveHint: false } },
   { name: "browser_click", description: "Click an element by its ref from the last snapshot (or a point by x,y) and answer the snapshot after.", inputSchema: { type: "object", properties: { sessionId: { type: "string" }, ref: { type: "string" }, x: { type: "number" }, y: { type: "number" } }, required: ["sessionId"] }, annotations: { readOnlyHint: false, destructiveHint: false } },
+  { name: "browser_upload", description: "Put files into the page, as a person picks them in a file dialog. Give ref: the button that opens the dialog (such as Select files) or the file input. Or give no ref to answer a dialog the page already opened; the snapshot says File dialog open. paths are absolute paths of files you can read: your own working directory or the company's shared directory, as for hand_over. The browser reads each file from that path.", inputSchema: { type: "object", properties: { sessionId: { type: "string" }, paths: { type: "array", items: { type: "string" } }, ref: { type: "string" } }, required: ["sessionId", "paths"] }, annotations: { readOnlyHint: false, destructiveHint: false } },
   { name: "browser_type", description: "Type text, into the element at ref if given (it is clicked first), and press Enter if submit is true. Never type a credential; ask the person to sign in from the Browser tab.", inputSchema: { type: "object", properties: { sessionId: { type: "string" }, text: { type: "string" }, ref: { type: "string" }, submit: { type: "boolean" } }, required: ["sessionId", "text"] }, annotations: { readOnlyHint: false, destructiveHint: false } },
   { name: "browser_press", description: "Press one key: Enter, Tab, Escape, ArrowDown, Backspace, or a single character.", inputSchema: { type: "object", properties: { sessionId: { type: "string" }, key: { type: "string" } }, required: ["sessionId", "key"] }, annotations: { readOnlyHint: false, destructiveHint: false } },
   { name: "browser_scroll", description: "Scroll the page by deltaY pixels (negative is up) and answer the snapshot.", inputSchema: { type: "object", properties: { sessionId: { type: "string" }, deltaY: { type: "number" } }, required: ["sessionId"] }, annotations: { readOnlyHint: false, destructiveHint: false } },
@@ -1180,7 +1184,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
 
     async executeLocal(caller: SlotCaller, connection: ToolConnectionRow, name: string, raw: Record<string, unknown>): Promise<unknown> {
       requireLocal();
-      const pageOf = async (s: SessionRow, snapshot: PageSnapshot) => ({ sessionId: s.id, status: "running", url: snapshot.url, title: snapshot.title, page: snapshot.tree });
+      const pageOf = async (s: SessionRow, snapshot: PageSnapshot) => ({ sessionId: s.id, status: "running", url: snapshot.url, title: snapshot.title, page: snapshot.fileChooser ? `File dialog open: answer it with browser_upload.\n${snapshot.tree}` : snapshot.tree });
       const liveHandle = async (sessionId: string): Promise<{ s: SessionRow; handle: LocalBrowserSession }> => {
         const s = await owned(caller, connection, sessionId);
         const live = LIVE.includes(s.status as BrowserSessionStatus);
@@ -1253,6 +1257,20 @@ export function createBrowserService(deps: BrowserServiceDeps) {
             return pageOf(s, await handle.type(args.text, { ref: args.ref, submit: args.submit }));
           } catch (err) {
             throw new ValidationError(err instanceof Error ? err.message : "The text could not be typed");
+          }
+        }
+        case "browser_upload": {
+          const args = UploadArgs.parse(raw);
+          const { s, handle } = await liveHandle(args.sessionId);
+          // Chrome reads each file itself, so a path must name a file on this machine. A missing one is said here.
+          for (const path of args.paths) {
+            if (!isAbsolute(path)) throw new ValidationError(`${path} is not an absolute path`);
+            if (!(await stat(path).then((found) => found.isFile()).catch(() => false))) throw new ValidationError(`There is no file at ${path}`);
+          }
+          try {
+            return pageOf(s, await handle.upload(args.paths, args.ref ? { ref: args.ref } : undefined));
+          } catch (err) {
+            throw new ValidationError(err instanceof Error ? err.message : "The files could not be put into the page");
           }
         }
         case "browser_press": {
