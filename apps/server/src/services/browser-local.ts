@@ -230,6 +230,32 @@ export interface OpenOptions {
 export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
   const sessions = new Map<string, LocalBrowserSession>();
   const endpoints = new Map<string, BrowserEndpoint>();
+  /**
+   * One browser per kept profile, as a person has one browser with many tabs. On 2026-11-19 the person signed in
+   * to Google in the sign-in browser of a connection. The Publisher's browser opened two minutes later in another
+   * profile, because Chrome locks a profile to one process, and showed the person signed out. Now a second
+   * session of the profile is a new tab in the browser that already runs it. The browser ends with its last tab.
+   */
+  const shared = new Map<string, { launched: LaunchedBrowser; tabs: Set<string> }>();
+  /** The pages this process made for its sessions. A tab of one session is never a popup of another. */
+  const made = new Set<string>();
+
+  /** A handle on a shared browser for one session: its kill lets go of the tab, and the last one ends the browser. */
+  const tabOf = (profileId: string, id: string): LaunchedBrowser => {
+    const browser = shared.get(profileId)!;
+    browser.tabs.add(id);
+    return {
+      endpoint: browser.launched.endpoint,
+      kill: async () => {
+        browser.tabs.delete(id);
+        if (browser.tabs.size > 0) return;
+        shared.delete(profileId);
+        await browser.launched.kill();
+      },
+    };
+  };
+  /** Whether other sessions still have tabs in this session's browser. Their tabs must outlive this one. */
+  const othersIn = (id: string): boolean => [...shared.values()].some((browser) => browser.tabs.has(id) && browser.tabs.size > 1);
 
   // A saved login's device is the browser's size: the site fingerprints it, and the window must match the login's.
   const sized = (options: OpenOptions) => (options.identity ? { ...options, width: options.identity.device.width, height: options.identity.device.height } : options);
@@ -242,8 +268,14 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
     if (sessions.has(id)) return sessions.get(id)!;
     const options = sized(input);
     const proxy = proxyOf(options);
+    if (input.profileId && shared.has(input.profileId)) {
+      // The browser already holds the profile's sign-ins, so nothing is copied in.
+      return drive(id, tabOf(input.profileId, id), { ...options, warmProfile: true }, "open");
+    }
     const launched = await input.launcher.launch({ sessionId: id, width: options.width, height: options.height, proxyServer: proxy ? `${proxy.protocol}//${proxy.host}` : undefined, profileId: options.profileId });
-    return drive(id, launched, options, "open");
+    if (!input.profileId) return drive(id, launched, options, "open");
+    shared.set(input.profileId, { launched, tabs: new Set() });
+    return drive(id, tabOf(input.profileId, id), options, "open");
   }
 
   /**
@@ -271,6 +303,7 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
     // The page: made here on an open, named by the endpoint on an attach. Never "the first page target": Chromium
     // starts with an about:blank tab beside the one `open` made, and a guess lands on either.
     const firstTarget = mode === "open" ? (await cdp.send<{ targetId: string }>("Target.createTarget", { url: "about:blank" })).targetId : launched.endpoint.targetId;
+    if (mode === "open" && firstTarget) made.add(firstTarget);
     if (!firstTarget) {
       cdp.close();
       throw new Error("The browser's endpoint names no page to attach to");
@@ -536,8 +569,11 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
       closed = true;
       sessions.delete(id);
       endpoints.delete(id);
+      made.delete(firstTarget);
       try {
-        await Promise.race([cdp.send("Browser.close"), settle(2000)]);
+        // A browser that other sessions use loses only this session's tab.
+        if (othersIn(id)) await Promise.race([cdp.send("Target.closeTarget", { targetId: firstTarget }), settle(2000)]);
+        else await Promise.race([cdp.send("Browser.close"), settle(2000)]);
       } catch {
         // The process is killed below either way.
       }
@@ -724,9 +760,9 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
     // Turning discovery on reports every page already open before it answers. Those are not new, and none is followed.
     const known = new Set<string>();
     let discovering = true;
-    cdp.on("Target.targetCreated", (event) => {
+    cdp.on("Target.targetCreated", async (event) => {
       if (event.sessionId) return;
-      const info = (event.params as { targetInfo?: { targetId: string; type: string } }).targetInfo;
+      const info = (event.params as { targetInfo?: { targetId: string; type: string; openerId?: string } }).targetInfo;
       if (!info) return;
       if (discovering) {
         known.add(info.targetId);
@@ -734,6 +770,13 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
       }
       if (info.type !== "page" || known.has(info.targetId) || shown.includes(info.targetId)) return;
       known.add(info.targetId);
+      // A page another page of a shared browser opened belongs to the session that shows that page.
+      if (info.openerId && !shown.includes(info.openerId)) return;
+      if (!info.openerId) {
+        // A page with no opener can be another session's new tab. Its creator names it once its call answers.
+        await settle(300);
+        if (made.has(info.targetId)) return;
+      }
       shown.push(info.targetId);
       void show(info.targetId).catch((err: Error) => deps.log.warn("a page the browser opened could not be shown", { sessionId: id, message: err.message }));
     });
@@ -754,6 +797,7 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
       closed = true;
       sessions.delete(id);
       endpoints.delete(id);
+      made.delete(firstTarget);
       if (mode === "attach") {
         // This replica's socket, not the browser: whoever launched it, or the row and the vault, still has it.
         deps.log.info("the socket to a browser this process attached to closed; the browser stays", { sessionId: id });
@@ -779,6 +823,10 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
     /** Where the session's browser is reachable, for the row to keep; null once it is closed or never opened here. */
     endpointOf(id: string): BrowserEndpoint | null {
       return endpoints.get(id) ?? null;
+    },
+    /** Whether a browser of this process runs in the kept profile now. A new session of it is a tab in that browser. */
+    runs(profileId: string): boolean {
+      return shared.has(profileId);
     },
     /** The kept profiles where this instance's own browsers run: the launcher's, since only it knows where that is. */
     async profiles(): Promise<string[]> {

@@ -696,12 +696,13 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       /*
        * Every browser of a connection runs in one kept profile, as a person's own browser does. On 2026-11-19 each
        * browser had a new profile with the saved cookies copied in, and Google signed the account out: its sign-in
-       * belongs to the profile that made it. A second browser open at the same time cannot share the profile, which
-       * Chrome locks. It gets a profile of its own with the cookies copied in, as before.
+       * belongs to the profile that made it. A second browser of the connection is a new tab in the browser that
+       * runs the profile. Only a browser another process runs, which Chrome's lock keeps out of reach, gets a
+       * profile of its own with the cookies copied in.
        */
       const profileId = `connection-${connection.id}`;
       const [other] = await db.select({ id: browserSessions.id }).from(browserSessions).where(and(eq(browserSessions.connectionId, connection.id), eq(browserSessions.provider, "self_hosted"), inArray(browserSessions.status, LIVE), ne(browserSessions.id, id))).limit(1);
-      const kept = other ? null : profileId;
+      const kept = other && !local.runs(profileId) ? null : profileId;
       const warmProfile = kept !== null && (await local.profiles()).includes(kept);
       handle = await local.open(id, { ...DEFAULT_VIEWPORT, launcher: placement.launcher, identity, proxyUrl, cookies: await readJar(connection.companyId, connection.id), ...(kept ? { profileId: kept, warmProfile } : {}) });
       jarBaselines.set(id, fingerprintOf(await handle.cookies().catch(() => [])));

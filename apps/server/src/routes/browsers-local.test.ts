@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { accessRequests, browserIdentities, browserSessions, costEvents, environmentLeases } from "@hindsight-os/db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { LOCAL_BROWSER_IDENTITY, type TaskBrowser, type ToolConnection } from "@hindsight-os/shared";
@@ -513,11 +513,22 @@ describe("the company's browsers", () => {
     expect(two!.profileId).toBe(one!.profileId);
     expect(chromium.state.commands.some((c) => c.method === "Network.setCookies")).toBe(false);
 
-    // A second browser open at the same time cannot share the locked profile. It gets its own, with the cookies copied.
+    // A second browser open at the same time is a new tab in the browser that runs the profile, as a person's is.
+    // On 2026-11-19 it got a profile of its own, and the person who had just signed in saw it signed out.
     chromium.state.commands.length = 0;
-    await call("browser_start", { url: "https://studio.youtube.com/" });
-    expect(chromium.state.launches[2]!.profileId).toBeUndefined();
-    expect(chromium.state.commands.some((c) => c.method === "Network.setCookies")).toBe(true);
+    const third = (await call("browser_start", { url: "https://studio.youtube.com/" })).result as { sessionId: string };
+    expect(chromium.state.launches).toHaveLength(2);
+    expect(chromium.state.commands.some((c) => c.method === "Target.createTarget")).toBe(true);
+    expect(chromium.state.commands.some((c) => c.method === "Network.setCookies")).toBe(false);
+
+    // Closing one tab leaves the browser running for the other. The last tab ends the browser.
+    const { killed, closed } = chromium.state;
+    await call("browser_end", { sessionId: third.sessionId });
+    expect(chromium.state.commands.some((c) => c.method === "Target.closeTarget")).toBe(true);
+    expect(chromium.state).toMatchObject({ killed, closed });
+    const [second] = (await ctx.db.select({ id: browserSessions.id }).from(browserSessions).where(and(eq(browserSessions.companyId, companyId), inArray(browserSessions.status, ["starting", "running"]))));
+    await call("browser_end", { sessionId: second!.id });
+    expect(chromium.state).toMatchObject({ killed: killed + 1, closed: closed + 1 });
   });
 
   it("starts the jar from every saved login's cookies the first time, so logins made before the jar count", async () => {
