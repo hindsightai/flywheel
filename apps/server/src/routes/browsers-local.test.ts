@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { accessRequests, browserIdentities, browserSessions, costEvents, environmentLeases } from "@hindsight-os/db";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { LOCAL_BROWSER_IDENTITY, type TaskBrowser, type ToolConnection } from "@hindsight-os/shared";
 import type { BrowserLauncher, BrowserLaunchOptions } from "../services/browser-launcher";
 import { assertPublicHttpUrl, createLocalBrowserHost, renderAxTree } from "../services/browser-local";
@@ -26,7 +26,7 @@ function fakeChromium() {
   const state = {
     launches: [] as BrowserLaunchOptions[],
     killed: 0,
-    commands: [] as Array<{ method: string; params: Record<string, unknown> }>,
+    commands: [] as Array<{ method: string; params: Record<string, unknown>; sessionId?: string | undefined }>,
     url: "about:blank",
     title: "",
     emit: (_event: CdpEvent) => {},
@@ -55,12 +55,12 @@ function fakeChromium() {
     };
     return {
       async send<T>(method: string, params: Record<string, unknown> = {}, sessionId?: string): Promise<T> {
-        state.commands.push({ method, params });
+        state.commands.push({ method, params, sessionId });
         const answer = (v: unknown) => v as T;
         switch (method) {
           case "Target.createTarget": return answer({ targetId: "t1" });
           case "Target.getTargets": return answer({ targetInfos: [{ targetId: "t1", type: "page", url: state.url }] });
-          case "Target.attachToTarget": return answer({ sessionId: "s1" });
+          case "Target.attachToTarget": return answer({ sessionId: params.targetId === "t1" ? "s1" : `s-${String(params.targetId)}` });
           case "Accessibility.getFullAXTree": return answer({ nodes: AX_TREE });
           case "Runtime.evaluate": {
             const expression = String(params.expression);
@@ -496,6 +496,21 @@ describe("the company's browsers", () => {
     await make("YouTube Channel", "https://studio.youtube.com", { name: "LOGIN_INFO", value: "y", domain: ".youtube.com", path: "/" });
     await call("browser_start", { url: "https://studio.youtube.com/" });
     expect(chromium.state.cookies.map((c) => c.name).sort()).toEqual(["LOGIN_INFO", "SID"]);
+  });
+
+  it("shows and drives a popup the page opens, and goes back to the page when the popup closes", async () => {
+    const { sessionId } = (await call("browser_start", { url: "https://studio.youtube.com/" })).result as { sessionId: string };
+    chromium.state.commands.length = 0;
+    // Studio's "Verify it's you" opens the Google sign-in in a new window.
+    chromium.state.emit({ method: "Target.targetCreated", params: { targetInfo: { targetId: "popup", type: "page", openerId: "t1", url: "about:blank" } } });
+    await vi.waitFor(() => expect(sent("Target.attachToTarget").map((c) => c.params.targetId)).toEqual(["popup"]));
+    await vi.waitFor(() => expect(chromium.state.commands.some((c) => c.method === "Page.enable" && c.sessionId === "s-popup")).toBe(true));
+    // What the agent and the person do next goes to the popup.
+    await call("browser_click", { sessionId, x: 10, y: 10 });
+    expect(chromium.state.commands.filter((c) => c.method === "Input.dispatchMouseEvent").every((c) => c.sessionId === "s-popup")).toBe(true);
+    // The popup closes once the sign-in is done: the page that opened it is shown again.
+    chromium.state.emit({ method: "Target.targetDestroyed", params: { targetId: "popup" } });
+    await vi.waitFor(() => expect(sent("Target.attachToTarget").map((c) => c.params.targetId)).toEqual(["popup", "t1"]));
   });
 
   it("opens one for the person, on the sign-in task, with no agent behind it", async () => {

@@ -151,6 +151,8 @@ describe("the task's Browser tab", () => {
     expect(screen.getByText(/use your own mouse and keyboard/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Stop this run" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Keep open" })).toBeInTheDocument();
+    // A page view has no window to open in a tab, so the button is not offered.
+    expect(screen.queryByRole("button", { name: "Open in a tab" })).not.toBeInTheDocument();
   });
 
   it("says when the live view is the whole window, and nothing when it is the page", async () => {

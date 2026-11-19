@@ -169,16 +169,19 @@ export function TaskBrowserPanel({ companyId, taskId, browserId }: { companyId: 
           {current.provider === "self_hosted" && watchable ? (
             <>
               {/* The browser itself, in a tab: a page this server serves, with the person's own mouse and keys
-                  going straight to it. Offered only where the browser has a window to open. */}
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={asWindow.isPending}
-                onClick={() => asWindow.mutate(watchable.id, { onSuccess: (where) => window.open(where.url, "_blank", "noopener") })}
-              >
-                <ExternalLink />
-                {t("openWindow")}
-              </Button>
+                  going straight to it. Offered only where the browser has a window to open, which is a browser in
+                  the full image. On a page view the button only answered with an error. */}
+              {watchable.view === "full" ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={asWindow.isPending}
+                  onClick={() => asWindow.mutate(watchable.id, { onSuccess: (where) => window.open(where.url, "_blank", "noopener") })}
+                >
+                  <ExternalLink />
+                  {t("openWindow")}
+                </Button>
+              ) : null}
               <Button variant="outline" size="sm" onClick={() => setSaving(true)}>
                 {t("saveLoginButton")}
               </Button>

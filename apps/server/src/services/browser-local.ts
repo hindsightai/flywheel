@@ -268,11 +268,13 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
     }
     // The page: made here on an open, named by the endpoint on an attach. Never "the first page target": Chromium
     // starts with an about:blank tab beside the one `open` made, and a guess lands on either.
-    const targetId = mode === "open" ? (await cdp.send<{ targetId: string }>("Target.createTarget", { url: "about:blank" })).targetId : launched.endpoint.targetId;
-    if (!targetId) {
+    const firstTarget = mode === "open" ? (await cdp.send<{ targetId: string }>("Target.createTarget", { url: "about:blank" })).targetId : launched.endpoint.targetId;
+    if (!firstTarget) {
       cdp.close();
       throw new Error("The browser's endpoint names no page to attach to");
     }
+    /** The page everybody is looking at: the first one, or the newest popup it opened. Every handler below reads these two. */
+    let targetId: string = firstTarget;
     let sessionId: string;
     try {
       ({ sessionId } = await cdp.send<{ sessionId: string }>("Target.attachToTarget", { targetId, flatten: true }));
@@ -284,47 +286,52 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
       throw new Error(`The browser no longer has the page this session was on: ${err instanceof Error ? err.message : String(err)}`);
     }
     const call = <T = Record<string, unknown>>(method: string, params: Record<string, unknown> = {}) => cdp.send<T>(method, params, sessionId);
-    await call("Page.enable");
-    await call("Runtime.enable");
-    await call("DOM.enable");
-    await call("DOMStorage.enable").catch(() => undefined);
-    await call("Accessibility.enable");
-    await call("Emulation.setDeviceMetricsOverride", { width: options.width, height: options.height, deviceScaleFactor: 1, mobile: false });
-    /*
-     * What the browser says it is.
-     *
-     * A headless Chromium announces itself as `HeadlessChrome` and its brand list has no Google Chrome in it.
-     * Sites that care read both, and a person trying to sign in to their own Google account is told "this
-     * browser or app may not be secure" and stopped. The browser is a real Chromium driven by a real person, so
-     * it says Chrome and carries the brands Chrome carries. `--disable-blink-features=AutomationControlled`
-     * (see `chromium.ts`) is the other half: without it `navigator.webdriver` is true and the answer is the same.
-     */
-    /*
-     * No passkey prompt, and no dialog that cannot be answered.
-     *
-     * A passkey is a thing the person's own device holds. This browser has none, so a site that offers one puts
-     * up a prompt the person cannot satisfy, drawn by the browser rather than the page: it does not appear in
-     * the live view, and while it is up Chromium swallows every click, so "Try another way" cannot be pressed
-     * either. Telling the site there is no authenticator makes it offer a password instead, which is a thing
-     * the person can actually give.
-     */
-    await call("Page.addScriptToEvaluateOnNewDocument", {
-      source: `(() => {
-        const credentials = navigator.credentials;
-        if (credentials) {
-          for (const name of ["get", "create"]) {
-            const original = credentials[name] && credentials[name].bind(credentials);
-            if (!original) continue;
-            credentials[name] = (options) => (options && options.publicKey ? Promise.reject(new DOMException("No authenticator is available here", "NotAllowedError")) : original(options));
+    /** What every page this session shows is given before anybody sees it. */
+    const preparePage = async (): Promise<void> => {
+      await call("Page.enable");
+      await call("Runtime.enable");
+      await call("DOM.enable");
+      await call("DOMStorage.enable").catch(() => undefined);
+      await call("Accessibility.enable");
+      await call("Emulation.setDeviceMetricsOverride", { width: options.width, height: options.height, deviceScaleFactor: 1, mobile: false });
+      /*
+       * What the browser says it is.
+       *
+       * A headless Chromium announces itself as `HeadlessChrome` and its brand list has no Google Chrome in it.
+       * Sites that care read both, and a person trying to sign in to their own Google account is told "this
+       * browser or app may not be secure" and stopped. The browser is a real Chromium driven by a real person, so
+       * it says Chrome and carries the brands Chrome carries. `--disable-blink-features=AutomationControlled`
+       * (see `chromium.ts`) is the other half: without it `navigator.webdriver` is true and the answer is the same.
+       */
+      /*
+       * No passkey prompt, and no dialog that cannot be answered.
+       *
+       * A passkey is a thing the person's own device holds. This browser has none, so a site that offers one puts
+       * up a prompt the person cannot satisfy, drawn by the browser rather than the page: it does not appear in
+       * the live view, and while it is up Chromium swallows every click, so "Try another way" cannot be pressed
+       * either. Telling the site there is no authenticator makes it offer a password instead, which is a thing
+       * the person can actually give.
+       */
+      await call("Page.addScriptToEvaluateOnNewDocument", {
+        source: `(() => {
+          const credentials = navigator.credentials;
+          if (credentials) {
+            for (const name of ["get", "create"]) {
+              const original = credentials[name] && credentials[name].bind(credentials);
+              if (!original) continue;
+              credentials[name] = (options) => (options && options.publicKey ? Promise.reject(new DOMException("No authenticator is available here", "NotAllowedError")) : original(options));
+            }
           }
-        }
-        if (window.PublicKeyCredential) {
-          window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable = () => Promise.resolve(false);
-          window.PublicKeyCredential.isConditionalMediationAvailable = () => Promise.resolve(false);
-        }
-      })();`,
-    }).catch(() => undefined);
+          if (window.PublicKeyCredential) {
+            window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable = () => Promise.resolve(false);
+            window.PublicKeyCredential.isConditionalMediationAvailable = () => Promise.resolve(false);
+          }
+        })();`,
+      }).catch(() => undefined);
 
+      await deviceOverrides();
+      if (proxyAuth) await call("Fetch.enable", { handleAuthRequests: true, patterns: [{ urlPattern: "*" }] });
+    };
     /*
      * An alert, a confirm or a prompt stops the page until somebody answers it, and nobody can: the live view
      * shows the page, not the browser's own furniture. So they are answered here. A `beforeunload` is accepted,
@@ -357,19 +364,22 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
         },
       }).catch(() => undefined);
     };
-    if (!options.identity) {
-      // A browser that does not answer for its own version gets no override; the default is a working browser.
-      const said = await cdp.send<{ userAgent?: string }>("Browser.getVersion").catch(() => ({}) as { userAgent?: string });
-      if (said.userAgent) await headful(said.userAgent, "en-US,en");
-    }
-    if (options.identity) {
+    const deviceOverrides = async (): Promise<void> => {
+      if (!options.identity) {
+        // A browser that does not answer for its own version gets no override; the default is a working browser.
+        const said = await cdp.send<{ userAgent?: string }>("Browser.getVersion").catch(() => ({}) as { userAgent?: string });
+        if (said.userAgent) await headful(said.userAgent, "en-US,en");
+        return;
+      }
       // The same device every time: the site fingerprints it, and a login made on one must be used on the same one.
       const d = options.identity.device;
       await headful(d.userAgent, d.locale);
       await call("Emulation.setTimezoneOverride", { timezoneId: d.timezone }).catch(() => undefined);
       await call("Emulation.setLocaleOverride", { locale: d.locale }).catch(() => undefined);
-      if (options.identity.state && mode === "open") await importState(call, options.identity.state);
-    }
+    };
+    const proxyAuth = Boolean(proxy && (proxy.username || proxy.password));
+    await preparePage();
+    if (options.identity?.state && mode === "open") await importState(call, options.identity.state);
     if (options.cookies?.length && mode === "open") {
       // One cookie the browser refuses fails the whole call; then each goes in alone, and only the bad one is lost.
       await call("Network.setCookies", { cookies: settable(options.cookies) }).catch(async () => {
@@ -379,8 +389,7 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
     // The proxy's credentials, whether the login's or the company's (D6): answered when the proxy asks, over the
     // session, so they are never an argument. Outside the identity block because a company proxy applies to a
     // browser with no login at all.
-    if (proxy && (proxy.username || proxy.password)) {
-      await call("Fetch.enable", { handleAuthRequests: true, patterns: [{ urlPattern: "*" }] });
+    if (proxy && proxyAuth) {
       cdp.on("Fetch.authRequired", (event) => {
         if (event.sessionId !== sessionId) return;
         const p = event.params as { requestId: string; authChallenge: { source: string } };
@@ -688,6 +697,55 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
       close: mode === "open" ? end : async () => detach(),
       end,
     };
+    /*
+     * A popup is the page.
+     *
+     * On 2026-11-19 Google asked "Verify it's you" in YouTube Studio. Its Next button opened the sign-in in a new
+     * window. The live view stayed on Studio, so the person pressed Next and nothing seemed to happen. Now a page
+     * that another page opens becomes the page everybody sees and drives. When it closes, the page that opened
+     * it comes back.
+     */
+    const shown: string[] = [firstTarget];
+    const show = async (next: string): Promise<void> => {
+      const before = sessionId;
+      const attached = await cdp.send<{ sessionId: string }>("Target.attachToTarget", { targetId: next, flatten: true });
+      targetId = next;
+      sessionId = attached.sessionId;
+      refs = new Map();
+      viewportMatched = false;
+      await preparePage().catch((err: Error) => deps.log.warn("a page the browser opened could not be prepared", { sessionId: id, message: err.message }));
+      if (casting) void call("Page.startScreencast", { format: "jpeg", quality: 60, maxWidth: 1920, maxHeight: 1200, everyNthFrame: 1 }).catch(() => undefined);
+      endpoints.set(id, { ...launched.endpoint, targetId });
+      void cdp.send("Target.detachFromTarget", { sessionId: before }).catch(() => undefined);
+    };
+    // Turning discovery on reports every page already open before it answers. Those are not new, and none is followed.
+    const known = new Set<string>();
+    let discovering = true;
+    cdp.on("Target.targetCreated", (event) => {
+      if (event.sessionId) return;
+      const info = (event.params as { targetInfo?: { targetId: string; type: string } }).targetInfo;
+      if (!info) return;
+      if (discovering) {
+        known.add(info.targetId);
+        return;
+      }
+      if (info.type !== "page" || known.has(info.targetId) || shown.includes(info.targetId)) return;
+      known.add(info.targetId);
+      shown.push(info.targetId);
+      void show(info.targetId).catch((err: Error) => deps.log.warn("a page the browser opened could not be shown", { sessionId: id, message: err.message }));
+    });
+    cdp.on("Target.targetDestroyed", (event) => {
+      if (event.sessionId) return;
+      const gone = String((event.params as { targetId?: string }).targetId ?? "");
+      const at = shown.indexOf(gone);
+      if (at <= 0) return;
+      shown.splice(at, 1);
+      const back = shown.at(-1);
+      if (gone === targetId && back) void show(back).catch(() => undefined);
+    });
+    await cdp.send("Target.setDiscoverTargets", { discover: true }).catch(() => undefined);
+    discovering = false;
+
     cdp.onClose(() => {
       if (closed) return;
       closed = true;
