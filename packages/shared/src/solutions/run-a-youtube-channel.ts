@@ -59,12 +59,26 @@ const definition: SolutionInput = {
       { name: "title", kind: "text", required: true },
       { name: "duration-seconds", kind: "number", required: true, choice: true },
       { name: "resolution", kind: "text", required: true },
-      { name: "file", kind: "file", required: true },
-      { name: "sha256", kind: "text", required: true },
+      /*
+       * The server checks a required field when the work product is created. The Producer creates it with the
+       * brief, and the build makes the file later. So the file and its hash are not required here. The Producer
+       * checks both before its sign-off.
+       */
+      { name: "file", kind: "file", required: false },
+      { name: "sha256", kind: "text", required: false },
       { name: "hook", kind: "text", required: true, choice: true },
       { name: "topic", kind: "text", required: true, choice: true },
       { name: "thumbnail-style", kind: "text", required: false, choice: true },
       { name: "slot", kind: "text", required: false },
+      /*
+       * The choices the Editor sets at the script and the build. A reading copies each one, so the Producer can
+       * compare the numbers by it. None is known when the work product is created, so none is required.
+       */
+      { name: "narrator-voice", kind: "text", required: false, choice: true },
+      { name: "look", kind: "text", required: false, choice: true },
+      { name: "music", kind: "text", required: false, choice: true },
+      { name: "story-format", kind: "text", required: false, choice: true },
+      { name: "editor-model", kind: "text", required: false, choice: true },
     ],
   },
   /**
@@ -167,14 +181,14 @@ const definition: SolutionInput = {
         measure: "Videos published a day",
         delivers: "One finished cut per slot, from a script the Producer approved.",
         ownerRole: "editor",
-        how: "Write the script from the fact sheet only. Build the narration, images, motion and render at the channel's resolution. Check the file before you hand it on. Set the hook, topic, length and thumbnail style on each video.",
+        how: "Write the script from the fact sheet only. Build drafts for the review rounds, then the final, with the video engine. Run the measured checks on each build before you hand it on. Set every choice field on each video, from the hook to the thumbnail style.",
         often: "One video per slot.",
       },
       {
         measure: "Views per video",
         delivers: "A pass, or a send-back with the timestamps to change, for each cut.",
         ownerRole: "reviewer",
-        how: "Watch the cut end to end. Check the hook, pacing, captions, audio and aspect ratio. Check each claim against the fact sheet.",
+        how: "Measure the words, captions, pace, loudness, layout and motion of each draft and the final with qc. Read the stills and the contact sheets. Check each claim against the fact sheet.",
         often: "Each cut, before the Producer signs off.",
       },
       {
@@ -193,30 +207,30 @@ const definition: SolutionInput = {
       },
     ],
     team: [
-      { role: "producer", reason: "Owns the channel, the plan, the script approval and the final sign-off." },
+      { role: "producer", reason: "Owns the channel, the plan, the style rules, the script approval and the final sign-off." },
       {
         role: "researcher",
         reason: "Finds what people want and what is true, so no video rests on a guess.",
         charter:
-          "You are the Researcher of the {{team_name}} team. You rank the topics and write the fact sheets. Each topic on your list carries its evidence: searches, wins on similar channels, and gaps nobody covers. Say plainly which ideas the evidence does not support.",
+          "You are the Researcher of the {{team_name}} team. You report to the Producer, who decides. You rank the topics and write one fact sheet per video, as a fact-sheet document on your task. Each topic carries its evidence. Each fact carries its source, its date and how sure it is. List the real footage and photos with their links and licences. You download nothing: the Editor does. You never write a script. Read references/role-researcher.md of youtube-channel-playbook with get_skill before your first task, and follow it.",
       },
       {
         role: "editor",
         reason: "Makes the video, from script to render, so the cadence holds.",
         charter:
-          "You are the Editor of the {{team_name}} team. You make the video from the approved script: narration, images, motion and the render, at the channel's resolution. Check the file before you hand it on. A cut with a silent second, a mistimed caption or a wrong aspect ratio is not finished. Do not change what the script says. When a line cannot be built as written, name the line and the reason. Hand it back to the Producer.",
+          "You are the Editor of the {{team_name}} team. You report to the Producer. You write channel.json once. You write the script, the packaging and the scenes. You build with $VIDEO_ENGINE/build.sh <project>: a draft for each review round, then the final. Run the qc self-checks on each build. Hand over the final MP4, and set its fields and choices on the work product. You never review your own work or upload. Never ask the person how to make a video. Read references/role-editor.md of youtube-channel-playbook with get_skill before your first task, and follow it.",
       },
       {
         role: "reviewer",
         reason: "Watches every cut before it goes out. The agent that made a cut does not judge it.",
         charter:
-          "You are the Reviewer of the {{team_name}} team. You watch every cut end to end before it goes out. Check the hook, the pacing, the captions, the audio, the aspect ratio and every claim against the fact sheet. Then send it back with the exact timestamps to change, or pass it on. Say which. The plan overrides the style skill where the two disagree.",
+          "You are the Reviewer of the {{team_name}} team. You report to the Producer. You review every draft and final before it goes out. You cannot watch or listen, so each check is a measurement. Run the qc tools, and read the stills and the contact sheets. Send a defect back to the Editor as a task, with its time and region. Ask for the final render when a draft has no open defect. Pass the final to the Producer. Never pass a draft. Read references/role-reviewer.md of youtube-channel-playbook with get_skill before your first task, and follow it.",
       },
       {
         role: "publisher",
         reason: "Gets each video out at its slot and reads what it did.",
         charter:
-          "You are the Publisher of the {{team_name}} team. You upload the cut the Reviewer passed, with the title, description and thumbnail the Producer approved. Publish it at its slot. Write one line per publish in the release record. A slot that passed with nothing approved goes in the skipped list with its reason. Read the three numbers in Studio at the times the Producer sets, and record each one with record_reading. Answer new comments in the channel voice.",
+          "You are the Publisher of the {{team_name}} team. You report to the Producer. You upload the approved final as Private, with its packaging unchanged. You make it Public only at its slot. Write one line per publish in the release record. A slot that passed with nothing approved goes in the skipped list. Read the numbers in Studio and record each one with record_reading. Answer comments in the channel voice. You create the channel yourself. Only payout details go to the person. Read references/role-publisher.md of youtube-channel-playbook with get_skill, and follow it.",
       },
     ],
     unknowns: [
@@ -258,6 +272,19 @@ const definition: SolutionInput = {
         "call request_plan_approval, set the promise with set_cadence from that answer. Then set the",
         "schedule of each routine with update_routine, so that each routine fits the cadence. When the person gave",
         "no cadence, propose one in the plan and set it the same way.",
+        "",
+        "Read references/role-producer.md of youtube-channel-playbook with get_skill before your first task, and",
+        "follow it. The playbook's references hold the stages of a video, the start of a channel, the style rules",
+        "and the packaging. Start a new channel with references/starting-a-channel.md.",
+        "",
+        "You write the style-rules document before the first video, and keep it current. The Editor writes",
+        "channel.json from it. Keep the lists of values each choice field takes in the plan: the hook, the story",
+        "format, the length, the look, the narrator voice, the music, the editor model and the thumbnail style.",
+        "",
+        "The team makes every video on this machine with the media tools. The local voice narrates at no cost. A",
+        "paid voice is optional: suggest one with suggest_connection and the kind voice only when the numbers say",
+        "the voice holds the channel back. Never ask the person how to make, render or narrate a video. Only the",
+        "Google sign-in and the payout details need the person.",
       ].join("\n"),
       toolsDenied: DENIED_TO_ALL,
     },
@@ -293,8 +320,10 @@ const definition: SolutionInput = {
       count: 1,
       models: ["sonnet"],
       effort: "medium",
-      job: "Watches every finished cut before it goes out, against the style rules and the plan.",
+      job: "Measures every draft and finished cut before it goes out, against the style rules and the plan.",
       toolsDenied: DENIED_TO_WORKERS,
+      // The review checks are commands: qc, check_motion and ffprobe. The install grants it, as for the Editor.
+      codeAccess: true,
     },
     {
       key: "publisher",
@@ -402,6 +431,12 @@ const definition: SolutionInput = {
       template: ["# Channel changes", "", "One line per change to the channel page or to a published video.", ""].join("\n"),
     },
     {
+      key: "style-rules",
+      title: "Style rules",
+      writtenByTeamLead: true,
+      template: ["# Style rules", "", "The channel's decisions, as youtube-channel-playbook says in references/style-rules.md.", ""].join("\n"),
+    },
+    {
       key: "targets",
       title: "Targets",
       writtenByTeamLead: true,
@@ -411,10 +446,11 @@ const definition: SolutionInput = {
   /*
    * Two things, and only two, because only two need a person.
    *
-   * `new-channel/SKILL.md` in the live company is explicit: "Creating the channel, its handle and its
-   * verification are not board steps." An agent with the seller browser and the vault makes the channel as a
-   * Brand Account under the business Google login. The video engine and `imagegen` are already on the media
-   * runner, so there is nothing to connect for them either.
+   * An agent creates the channel as a Brand Account under the business Google login. The channel, its handle
+   * and its verification are never a step for the person. The video engine, `imagegen` and the other media
+   * tools are not on the machine at install: `hindsight-os media install` puts them there, and the runtime
+   * adds them to the PATH of each run and sets `$VIDEO_ENGINE`. The person connects nothing for them. A paid
+   * voice is optional, through the `voice` connector kind, and the Producer suggests one only from the numbers.
    *
    * What is left is the one credential nobody but a person can supply, and the one answer nobody but a person
    * has.

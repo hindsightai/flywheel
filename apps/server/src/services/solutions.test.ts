@@ -64,7 +64,7 @@ describe("reading a solution before anything is written", () => {
     expect(types[0]).toMatchObject({ key: "short-video", isDeliverable: true, completedBy: "publish" });
     expect(types[0]?.fields.map((field) => field.name)).toContain("sha256");
     // Part 4: the stored type keeps each choice, so a reading can copy it.
-    expect(types[0]?.fields.filter((field) => field.choice).map((field) => field.name)).toEqual(["duration-seconds", "hook", "topic", "thumbnail-style"]);
+    expect(types[0]?.fields.filter((field) => field.choice).map((field) => field.name)).toEqual(["duration-seconds", "hook", "topic", "thumbnail-style", "narrator-voice", "look", "music", "story-format", "editor-model"]);
   });
 
   it("carries needsDocument from the produced type to the stored type", () => {
@@ -224,7 +224,7 @@ describe("picking a solution", () => {
     expect(made.agentIds).toHaveLength(1);
     expect(made.routineIds).toHaveLength(7);
     expect(made.taskIds).toHaveLength(1);
-    expect(made.documentIds).toHaveLength(5);
+    expect(made.documentIds).toHaveLength(6);
   });
 
   /** Task 9.4: the lead hires the other four after the person accepts the plan, each by its role key. */
@@ -497,9 +497,9 @@ describe("picking a solution", () => {
     expect(owners).toEqual(new Set(["Producer", "Researcher", "Publisher"]));
   });
 
-  it("keeps the plan, the three declared documents and the answers document on the function's own pipeline, each with its starting template", async () => {
+  it("keeps the plan, the four declared documents and the answers document on the function's own pipeline, each with its starting template", async () => {
     const rows = await ctx.db.select().from(documents).where(and(eq(documents.companyId, companyId), eq(documents.ownerId, made.pipelineId)));
-    expect(rows.map((row) => row.key).sort()).toEqual(["answers", "channel-changes", "plan", "release-record", "targets"]);
+    expect(rows.map((row) => row.key).sort()).toEqual(["answers", "channel-changes", "plan", "release-record", "style-rules", "targets"]);
     for (const row of rows) expect(row.ownerKind).toBe("pipeline");
     const detail = await ctx.services.documents.get(companyId, made.documentIds[1]!);
     expect(detail.currentRevision.revisionNumber).toBe(1);
@@ -1627,7 +1627,7 @@ describe("code access a catalog role declares", () => {
 
   it("install grants the declared roles", async () => {
     const made = await installOnClaude();
-    expect(await grantOf(made)).toEqual(["editor"]);
+    expect(await grantOf(made)).toEqual(["editor", "reviewer"]);
     // The Producer declares no code access, so the install gives it none.
     expect((await configOf("Producer")).codeAccess).toBeUndefined();
   });
@@ -1635,7 +1635,8 @@ describe("code access a catalog role declares", () => {
   it("gives each hire of a granted role code access, and no other hire", async () => {
     await open(await installOnClaude());
     expect(await configOf("Editor")).toMatchObject({ codeAccess: true });
-    for (const name of ["Producer", "Researcher", "Reviewer", "Publisher"]) expect((await configOf(name)).codeAccess).toBeUndefined();
+    expect(await configOf("Reviewer")).toMatchObject({ codeAccess: true });
+    for (const name of ["Producer", "Researcher", "Publisher"]) expect((await configOf(name)).codeAccess).toBeUndefined();
   });
 
   it("gives the hire the harness of its role", async () => {

@@ -215,8 +215,9 @@ describe("the harness a role names", () => {
     expect(SolutionRole.safeParse({ ...editor, env: [{ name: "key", value: "x" }] }).success).toBe(false);
   });
 
-  it("gives the Editor of the YouTube entry code access, and no other role of it", () => {
-    expect(RUN_A_YOUTUBE_CHANNEL.roles.filter((role) => role.codeAccess).map((role) => role.key)).toEqual(["editor"]);
+  /** The Editor builds and the Reviewer measures. Both run commands on this machine. */
+  it("gives the Editor and the Reviewer of the YouTube entry code access, and no other role of it", () => {
+    expect(RUN_A_YOUTUBE_CHANNEL.roles.filter((role) => role.codeAccess).map((role) => role.key)).toEqual(["editor", "reviewer"]);
   });
 });
 

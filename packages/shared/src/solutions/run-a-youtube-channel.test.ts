@@ -7,7 +7,7 @@ import { SOLUTIONS, findSolution, solutionSummaries } from "./index";
  * The catalog entry, against the schema and against the spec's own figures.
  *
  * The constant parses at import, so a broken entry fails every suite that touches it. These tests say which
- * figure moved when one does: five agents, eleven skills, seven routines, three documents and the draft plan.
+ * figure moved when one does: five agents, eighteen skills, seven routines, four documents and the draft plan.
  */
 describe("run a YouTube channel", () => {
   it("parses against the schema", () => {
@@ -121,17 +121,24 @@ describe("run a YouTube channel", () => {
     expect(RUN_A_YOUTUBE_CHANNEL.tracks!.key).toBe("short-video");
     expect(RUN_A_YOUTUBE_CHANNEL.tracks!.label).toBe("Video");
     expect(RUN_A_YOUTUBE_CHANNEL.produces[0]!.label).toBe("Video");
-    expect(RUN_A_YOUTUBE_CHANNEL.tracks!.fields.map((field) => field.name)).toEqual(["title", "duration-seconds", "resolution", "file", "sha256", "hook", "topic", "thumbnail-style", "slot"]);
+    expect(RUN_A_YOUTUBE_CHANNEL.tracks!.fields.map((field) => field.name)).toEqual(["title", "duration-seconds", "resolution", "file", "sha256", "hook", "topic", "thumbnail-style", "slot", "narrator-voice", "look", "music", "story-format", "editor-model"]);
+    // The server checks a required field at create. The Producer creates the video before the build makes the file.
+    const byName = new Map(RUN_A_YOUTUBE_CHANNEL.tracks!.fields.map((field) => [field.name, field]));
+    expect(byName.get("file")).toMatchObject({ required: false });
+    expect(byName.get("sha256")).toMatchObject({ required: false });
     expect(RUN_A_YOUTUBE_CHANNEL.produces).toHaveLength(1);
     expect(RUN_A_YOUTUBE_CHANNEL.produces[0]).toMatchObject({ key: "short-video", completedBy: "publish" });
   });
 
   /** Part 4: a reading of a video copies these into its dimensions, so a number splits by the choice. */
-  it("records four choices on a video: the hook, the length, the topic and the thumbnail style", () => {
+  it("records nine choices on a video, and requires only the ones the Producer knows at create", () => {
     const choices = RUN_A_YOUTUBE_CHANNEL.tracks!.fields.filter((field) => field.choice);
-    expect(choices.map((field) => field.name)).toEqual(["duration-seconds", "hook", "topic", "thumbnail-style"]);
+    expect(choices.map((field) => field.name)).toEqual(["duration-seconds", "hook", "topic", "thumbnail-style", "narrator-voice", "look", "music", "story-format", "editor-model"]);
+    expect(choices.filter((field) => field.required).map((field) => field.name)).toEqual(["duration-seconds", "hook", "topic"]);
     expect(choices.find((field) => field.name === "topic")).toMatchObject({ kind: "text", required: true });
-    expect(choices.find((field) => field.name === "thumbnail-style")).toMatchObject({ kind: "text", required: false });
+    for (const name of ["thumbnail-style", "narrator-voice", "look", "music", "story-format", "editor-model"]) {
+      expect(choices.find((field) => field.name === name), name).toMatchObject({ kind: "text", required: false });
+    }
   });
 
   /**
@@ -182,21 +189,31 @@ describe("run a YouTube channel", () => {
     expect(RUN_A_YOUTUBE_CHANNEL.roles.find((role) => role.key === "producer")!.charter).toMatch(/write_plan/);
   });
 
-  it("keeps three documents, and says who writes each", () => {
-    expect(RUN_A_YOUTUBE_CHANNEL.documents.map((doc) => doc.key)).toEqual(["release-record", "channel-changes", "targets"]);
+  it("keeps four documents, and says who writes each", () => {
+    expect(RUN_A_YOUTUBE_CHANNEL.documents.map((doc) => doc.key)).toEqual(["release-record", "channel-changes", "style-rules", "targets"]);
     const byKey = new Map(RUN_A_YOUTUBE_CHANNEL.documents.map((doc) => [doc.key, doc]));
     expect(byKey.get("release-record")).toMatchObject({ writtenByRoles: ["publisher"] });
     expect(byKey.get("channel-changes")).toMatchObject({ writtenByRoles: ["publisher"] });
     expect(byKey.get("targets")).toMatchObject({ writtenByTeamLead: true, writtenByRoles: [] });
+    expect(byKey.get("style-rules")).toMatchObject({ writtenByTeamLead: true, writtenByRoles: [] });
+  });
+
+  /** Each suggested charter points to its role's reference file, because only SKILL.md reaches the prompt. */
+  it("points each role to its reference file in the playbook", () => {
+    for (const member of RUN_A_YOUTUBE_CHANNEL.plan!.team.slice(1)) expect(member.charter, member.role).toContain(`references/role-${member.role}.md`);
+    const producer = RUN_A_YOUTUBE_CHANNEL.roles.find((role) => role.key === "producer")!.charter;
+    expect(producer).toContain("references/role-producer.md");
+    expect(producer).toContain("style-rules");
+    expect(producer).toMatch(/suggest_connection and the kind voice/);
   });
 
   /**
    * Five pieces of setup: one sign-in and four answers.
    *
-   * `new-channel/SKILL.md` on the live company: "Creating the channel, its handle and its verification are not
-   * board steps." An agent with the seller browser and the vault makes the channel under the business Google
-   * login, and the video engine is already on the media runner. So the person signs in once. Every other question is
-   * an optional field of the Start form, with a default the team uses when it is empty.
+   * An agent makes the channel under the business Google login. The channel, its handle and its verification are
+   * never a step for the person. `hindsight-os media install` puts the media tools on the machine, so the person
+   * connects nothing for them. So the person signs in once. Every other question is an optional field of the Start
+   * form, with a default the team uses when it is empty.
    */
   it("asks nothing that holds the start, and needs one account signed in", () => {
     const { asks, jobs, connections } = RUN_A_YOUTUBE_CHANNEL.startingWork;
