@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { agents, browserIdentities, browserInstances, browserRuns, browserSessions, browserSettings, newId, tasks, toolConnections, type Database } from "@hindsight-os/db";
 import { BROWSER_IDLE_MS, BROWSER_VIEWPORT_PRESETS, type BrowserControl, type CompanyBrowserEgress, type BrowserDevice, type BrowserIdentity, type BrowserIdentityCreate, type BrowserIdentityPatch, type BrowserInputEvent, type BrowserProvider, type BrowserRunStatus, type BrowserSaveLogin, type BrowserSessionStatus, type BrowserSettings, type BrowserSignIn, type BrowserView, type BrowserViewer, type BrowserViewportPreset, type CompanyBrowser, type BrowserOpen, type TaskBrowser } from "@hindsight-os/shared";
 import { randomUUID } from "node:crypto";
@@ -693,7 +693,17 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       // The login's proxy, else the company's egress (D6), else none: decided here, where both are known.
       const identity = input.identity ? await identityInput(input.identity) : undefined;
       const proxyUrl = identity?.proxyUrl ? undefined : ((await egressProxyFor(connection.companyId, starting.egress)) ?? undefined);
-      handle = await local.open(id, { ...DEFAULT_VIEWPORT, launcher: placement.launcher, identity, proxyUrl, cookies: await readJar(connection.companyId, connection.id) });
+      /*
+       * Every browser of a connection runs in one kept profile, as a person's own browser does. On 2026-11-19 each
+       * browser had a new profile with the saved cookies copied in, and Google signed the account out: its sign-in
+       * belongs to the profile that made it. A second browser open at the same time cannot share the profile, which
+       * Chrome locks. It gets a profile of its own with the cookies copied in, as before.
+       */
+      const profileId = `connection-${connection.id}`;
+      const [other] = await db.select({ id: browserSessions.id }).from(browserSessions).where(and(eq(browserSessions.connectionId, connection.id), eq(browserSessions.provider, "self_hosted"), inArray(browserSessions.status, LIVE), ne(browserSessions.id, id))).limit(1);
+      const kept = other ? null : profileId;
+      const warmProfile = kept !== null && (await local.profiles()).includes(kept);
+      handle = await local.open(id, { ...DEFAULT_VIEWPORT, launcher: placement.launcher, identity, proxyUrl, cookies: await readJar(connection.companyId, connection.id), ...(kept ? { profileId: kept, warmProfile } : {}) });
       jarBaselines.set(id, fingerprintOf(await handle.cookies().catch(() => [])));
     } catch (err) {
       // A launch that threw has already settled its own row (`failed`, or `pending_cleanup` with the id it got);

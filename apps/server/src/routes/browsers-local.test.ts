@@ -40,12 +40,24 @@ function fakeChromium() {
     /** When set, every navigation fails the way a proxy that is down or a name that does not resolve does. */
     navigateFails: false,
   };
+  const keptCookies = new Map<string, typeof state.cookies>();
   const launcher: BrowserLauncher = {
     kind: "local",
     async launch(options) {
       state.launches.push(options);
       if (state.holdLaunch) await state.holdLaunch;
-      return { endpoint: { launcher: "local", wsUrl: "ws://127.0.0.1:1/devtools/browser/fake", portable: false }, kill: async () => void state.killed++ };
+      // A kept profile keeps its cookies on disk between browsers, as Chrome's does.
+      const kept = options.profileId ? keptCookies.get(options.profileId) : undefined;
+      if (kept) state.cookies = kept.filter((cookie) => typeof cookie.expires !== "number" || cookie.expires <= 0 || cookie.expires * 1000 > Date.now());
+      const kill = async () => {
+        state.killed++;
+        if (options.profileId) keptCookies.set(options.profileId, [...state.cookies]);
+      };
+      return { endpoint: { launcher: "local", wsUrl: "ws://127.0.0.1:1/devtools/browser/fake", portable: false }, kill };
+    },
+    // A kept profile exists once a browser ran in it, as its directory does on disk.
+    async profiles() {
+      return [...new Set(state.launches.flatMap((launch) => (launch.profileId ? [launch.profileId] : [])))];
     },
   };
   const connect: CdpConnect = async () => {
@@ -194,7 +206,8 @@ describe("the agent drives it", () => {
     expect(started.result).toMatchObject({ status: "running", url: "https://example.com/", title: "Example Domain" });
     expect(started.result!.page).toContain('link "More information..." [ref=e1]');
     const sessionId = started.result!.sessionId as string;
-    expect(chromium.state.launches[0]).toMatchObject({ sessionId, width: 1280, height: 800, profileId: undefined });
+    // Every browser of the connection runs in its one kept profile, as a person's own browser does.
+    expect(chromium.state.launches[0]).toMatchObject({ sessionId, width: 1280, height: 800, profileId: expect.stringMatching(/^connection-/) });
     expect(sent("Page.navigate")[0]!.params.url).toBe("https://example.com/");
 
     const clicked = await call("browser_click", { sessionId, ref: "e1" });
@@ -484,6 +497,27 @@ describe("the company's browsers", () => {
     chromium.state.cookies = [{ ...google, value: "google-renewed" }];
     await call("browser_end", { sessionId });
     expect(await jar()).toEqual([expect.objectContaining({ name: "SID", value: "google-renewed" })]);
+  });
+
+  /** 2026-11-19: Google signed out a login copied into a new profile. A person's browser keeps its profile. */
+  it("runs every browser of the connection in one kept profile, and copies no cookie into it once it has its own", async () => {
+    await ctx.services.secrets.put(companyId, `BROWSER_CONNECTION_${connection.id.replace(/-/g, "").toUpperCase()}_COOKIES`, JSON.stringify([{ name: "SID", value: "older", domain: ".google.com", path: "/", expires: 4102444800 }]));
+    const first = (await call("browser_start", { url: "https://studio.youtube.com/" })).result as { sessionId: string };
+    // The first browser in the profile starts it from the saved cookies.
+    expect(chromium.state.commands.some((c) => c.method === "Network.setCookies")).toBe(true);
+    await call("browser_end", { sessionId: first.sessionId });
+
+    chromium.state.commands.length = 0;
+    await call("browser_start", { url: "https://studio.youtube.com/" });
+    const [one, two] = chromium.state.launches;
+    expect(two!.profileId).toBe(one!.profileId);
+    expect(chromium.state.commands.some((c) => c.method === "Network.setCookies")).toBe(false);
+
+    // A second browser open at the same time cannot share the locked profile. It gets its own, with the cookies copied.
+    chromium.state.commands.length = 0;
+    await call("browser_start", { url: "https://studio.youtube.com/" });
+    expect(chromium.state.launches[2]!.profileId).toBeUndefined();
+    expect(chromium.state.commands.some((c) => c.method === "Network.setCookies")).toBe(true);
   });
 
   it("starts the jar from every saved login's cookies the first time, so logins made before the jar count", async () => {

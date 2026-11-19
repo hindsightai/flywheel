@@ -215,6 +215,8 @@ export interface OpenOptions {
    * login's own state, so a browser starts signed in to every site any earlier browser was signed in to.
    */
   cookies?: Array<Record<string, unknown>> | undefined;
+  /** The kept profile already holds its own cookies and storage. Nothing is copied into it: copies are older than what it has. */
+  warmProfile?: boolean | undefined;
   /**
    * The company's egress proxy (D6), for a browser opened with no saved login or with one that carries no proxy
    * of its own; a login's own proxy wins, because the site tied that login to that address. The same shape as a
@@ -379,8 +381,9 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
     };
     const proxyAuth = Boolean(proxy && (proxy.username || proxy.password));
     await preparePage();
-    if (options.identity?.state && mode === "open") await importState(call, options.identity.state);
-    if (options.cookies?.length && mode === "open") {
+    const seed = mode === "open" && !options.warmProfile;
+    if (options.identity?.state && seed) await importState(call, options.identity.state);
+    if (options.cookies?.length && seed) {
       // One cookie the browser refuses fails the whole call; then each goes in alone, and only the bad one is lost.
       await call("Network.setCookies", { cookies: settable(options.cookies) }).catch(async () => {
         for (const cookie of settable(options.cookies!)) await call("Network.setCookies", { cookies: [cookie] }).catch(() => undefined);
