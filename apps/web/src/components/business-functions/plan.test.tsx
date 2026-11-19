@@ -387,21 +387,13 @@ describe("The plan request", () => {
 });
 
 describe("The plan on the team pages", () => {
-  /** The owner's layout of 2026-11-07: the team page names the function and links its plan. The summary is on the function page. */
-  it("links each function's plan from the team page, beside the function's name", async () => {
+  /** 2026-11-19: the dashboard shows the work and the numbers. The plan is on the function page and the team settings. */
+  it("leaves the plan off the team dashboard", async () => {
     mockFetch(withTeam(planRoutes().routes));
     renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
-    const heading = await screen.findByTestId("function-heading");
-    expect(await within(heading).findByRole("link", { name: "Read the plan" })).toHaveAttribute("href", "/c/acme/f/example-channel/plan");
+    expect(await screen.findByTestId("team-progress")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Read the plan" })).toBeNull();
     expect(screen.queryByText("Grow the channel to 100,000 views a day. Measured by the views of the last 7 days.")).toBeNull();
-  });
-
-  it("opens the task on the plan from every Read the plan link while the plan request waits", async () => {
-    const waiting = { request: planRequest({ status: "pending" }), acceptedAt: null, acceptedRevisionNumber: null };
-    mockFetch(withTeam(planRoutes({ plan: waiting }).routes));
-    renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
-    const heading = await screen.findByTestId("function-heading");
-    await waitFor(() => expect(within(heading).getByRole("link", { name: "Read the plan" })).toHaveAttribute("href", `/c/acme/tasks/ACME-1?document=${planId}`));
   });
 
   it("opens the task on the plan from the function page while the plan request waits", async () => {

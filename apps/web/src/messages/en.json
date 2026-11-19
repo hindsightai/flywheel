@@ -3820,6 +3820,14 @@
     "seeAllPublished": "See all published work",
     "allActivity": "All activity",
     "thisWeek": "This week",
+    "deliverables": {
+      "title": "What the team made",
+      "all": "All published work",
+      "inStage": "In {stage}. Nothing to watch yet.",
+      "noFile": "Nothing to watch yet.",
+      "waitsOnYou": "Waits on you",
+      "published": "Published"
+    },
     "weekFunction": "{fn}:",
     "weekPublishedCount": "{count, plural, =0 {No {other} published this week.} one {# {one} published this week.} other {# {other} published this week.}}",
     "weekProgress": "{count, plural, =0 {Nothing in progress.} other {# in progress.}}",

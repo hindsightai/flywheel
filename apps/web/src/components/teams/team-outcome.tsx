@@ -14,7 +14,7 @@ import { NorthStarTile } from "@/components/teams/north-star-tile";
  * PRD 5.2: what each function of the team works toward. For each function: the north star, the active and proposed
  * goals, and the hypotheses. The values come from the function's progress, which the chart under it reads too.
  */
-export function TeamOutcome({ functions, settingsHref }: { functions: readonly BusinessFunction[]; settingsHref: string }) {
+export function TeamOutcome({ functions, settingsHref, numbersOnly = false }: { functions: readonly BusinessFunction[]; settingsHref: string; numbersOnly?: boolean }) {
   const company = useCompany();
   const t = useTranslations("outcome");
   const progress = useQueries({ queries: functions.map((fn) => progressQuery(company.id, fn.id)) });
@@ -37,13 +37,29 @@ export function TeamOutcome({ functions, settingsHref }: { functions: readonly B
                 <GoalTiles goals={goals} measures={measures} />
               </div>
             ) : null}
-            <div className="flex flex-col gap-2">
-              <SectionLabel>{t("hypotheses.title")}</SectionLabel>
-              <HypothesesList hypotheses={hypotheses} />
-            </div>
+            {numbersOnly ? null : (
+              <div className="flex flex-col gap-2">
+                <SectionLabel>{t("hypotheses.title")}</SectionLabel>
+                <HypothesesList hypotheses={hypotheses} />
+              </div>
+            )}
           </div>
         );
       })}
+    </section>
+  );
+}
+
+/** The hypotheses of one function, as the function page lists them. */
+export function FunctionHypotheses({ fn }: { fn: BusinessFunction }) {
+  const company = useCompany();
+  const t = useTranslations("outcome");
+  const [progress] = useQueries({ queries: [progressQuery(company.id, fn.id)] });
+  if (!progress?.data) return progress?.isPending ? <Skeleton className="h-24 w-full rounded-lg" /> : null;
+  return (
+    <section data-testid="function-hypotheses" className="flex flex-col gap-2">
+      <SectionLabel>{t("hypotheses.title")}</SectionLabel>
+      <HypothesesList hypotheses={progress.data.hypotheses} />
     </section>
   );
 }

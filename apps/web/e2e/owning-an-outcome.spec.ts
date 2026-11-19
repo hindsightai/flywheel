@@ -5,8 +5,8 @@ import { endEveryRun, liveRunOf } from "./live-run";
 // Plan Task O1: a team that owns an outcome. The person sets the north star and the pacing in the team's settings.
 // The lead proposes a goal, and the person approves it from Waiting on you. The person removes the goal guardrail,
 // and the next goal is active at once. The lead schedules work, and the work starts at its time. The team page
-// shows the north star, the goals, the hypotheses and the decisions. The function page lists the pages Hindsight
-// keeps. The lead calls the agent API with its own key and a live run.
+// shows the north star and the goals. The function page shows the hypotheses and the decisions, and lists the pages
+// Hindsight keeps. The lead calls the agent API with its own key and a live run.
 const apiUrl = `http://localhost:${process.env.HOS_E2E_SERVER_PORT ?? "4810"}`;
 const stamp = Date.now().toString(36);
 const name = `E2E outcome ${stamp}`;
@@ -199,7 +199,7 @@ test.describe.serial("a team owns an outcome: north star, goals, schedule, and w
     await expect(page.getByTestId("next-work-starts")).toHaveText(`Next work starts ${shownDay(scheduled[1]!.startsAt)}.`);
   });
 
-  test("the team page shows the north star, the goal tiles, the hypotheses, and the decisions from results", async ({ page }) => {
+  test("the team page shows the north star and the goal tiles, and the function page the hypotheses and the decisions from results", async ({ page }) => {
     // A second hypothesis, dropped by the lead, is a decision from results.
     const second = await json<{ id: string }>(
       request_.post(`${apiUrl}/api/v1/agents/me/hypotheses`, {
@@ -227,7 +227,10 @@ test.describe.serial("a team owns an outcome: north star, goals, schedule, and w
       await expect(one.getByText(`Hypothesis: ${HYPOTHESIS.title}`)).toBeVisible();
     }
 
-    const hypotheses = outcome.getByTestId("hypotheses");
+    // The dashboard shows the work and the numbers. The hypotheses and the decisions are on the function page.
+    await expect(outcome.getByTestId("hypotheses")).toHaveCount(0);
+    await page.goto(`/c/${company.slug}/f/outcome-work-${stamp}`);
+    const hypotheses = page.getByTestId("function-hypotheses").getByTestId("hypotheses");
     // An active goal tests its hypothesis, so the hypothesis is in "Testing".
     await expect(hypotheses.locator('[data-status="testing"]').getByTestId("hypothesis-row").filter({ hasText: HYPOTHESIS.title })).toBeVisible();
     await expect(hypotheses.locator('[data-status="dropped"]').getByTestId("hypothesis-row").filter({ hasText: "Short pages bring readers" })).toContainText("Long pages come first.");

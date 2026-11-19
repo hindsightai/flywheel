@@ -30,6 +30,8 @@ import { CardSkeleton } from "@/components/page-skeleton";
 import { CommitmentLine, deliverableLabels, promises } from "@/components/business-functions/commitment";
 import { KpiTiles } from "@/components/teams/kpi-tiles";
 import { TeamLearned } from "@/components/teams/team-learned";
+import { DecisionsFromResults } from "@/components/teams/decisions-from-results";
+import { FunctionHypotheses } from "@/components/teams/team-outcome";
 import { EFFECT_WORDS, effectOf } from "@/components/teams/team-rules";
 import { WorkTable } from "@/components/teams/work-table";
 import { stripBoxes } from "@/components/teams/work-board";
@@ -237,6 +239,9 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
       <div className="grid gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <div className="flex min-w-0 flex-col gap-4">
           {/* UX spec section 5.3: the left column holds what the team learned. */}
+          {/* The hypotheses and the decisions from results. The team dashboard shows only the work and the numbers. */}
+          <FunctionHypotheses fn={fn} />
+          <DecisionsFromResults functions={[fn]} />
           <TeamLearned functions={[fn]} />
         </div>
 
