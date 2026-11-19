@@ -593,6 +593,28 @@ export function createTaskService(deps: TaskServiceDeps) {
   }
 
   /** blocked → todo with activity; the dependency-cleared trigger calls this. */
+  /**
+   * A relation changed on a task that waits on a dependency. With a blocker still open, the sentence names the open
+   * ones. With none open, the task is released and its agent woken, as when the last blocker closes.
+   *
+   * On 2026-11-19 the Producer moved MYORGA-431 from MYORGA-428 to MYORGA-463, which was already done. Only a
+   * blocker closing released a task, so MYORGA-431 stayed blocked on MYORGA-428 after both were done.
+   */
+  async function restateDependency(tx: Executor, companyId: string, taskId: string, actor: RequestActor, detail: string): Promise<void> {
+    const blocked = await repo.findTask(tx, companyId, taskId);
+    if (!blocked || isClosed(blocked.status) || blocked.blockedReasonCode !== "dependency") return;
+    const open = await relations.listOpenBlockersForTask(tx, companyId, blocked.id);
+    if (open.length > 0) {
+      await deps.blockers.block(tx, { companyId, taskId: blocked.id, cause: "dependency", params: { ...(blocked.blockedReasonParams ?? {}), blocker: open.map((b) => b.identifier).join(", ") } });
+      return;
+    }
+    if (blocked.assigneeKind === "agent" && blocked.assigneeId) {
+      await deps.wakes.enqueue(tx, { companyId, agentId: blocked.assigneeId, taskId: blocked.id, reason: "dependency_cleared", detail, requestedBy: actor, payload: {} });
+    }
+    await deps.governance.release(tx, { companyId, taskId: blocked.id, codes: ["dependency"], resolvedBy: actor.kind === "user" ? "operator" : "run_advanced" });
+    await unblockStatus(tx, companyId, blocked.id, actor);
+  }
+
   async function unblockStatus(tx: Executor, companyId: string, taskId: string, actor: RequestActor): Promise<void> {
     const current = await load(tx, companyId, taskId);
     if (current.status !== "blocked") return;
@@ -1299,15 +1321,7 @@ export function createTaskService(deps: TaskServiceDeps) {
          * refuse the task between two of them, and its sentence then names only the blockers it saw. Nothing restated
          * the sentence, so the card said "After SPEEDC-4" for a task that waited on 4, 5 and 6.
          */
-        if (inserted.kind === "blocks") {
-          const blocked = await repo.findTask(tx, companyId, inserted.relatedTaskId);
-          if (blocked && !isClosed(blocked.status) && blocked.blockedReasonCode === "dependency") {
-            const open = await relations.listOpenBlockersForTask(tx, companyId, blocked.id);
-            if (open.length > 0) {
-              await deps.blockers.block(tx, { companyId, taskId: blocked.id, cause: "dependency", params: { ...(blocked.blockedReasonParams ?? {}), blocker: open.map((b) => b.identifier).join(", ") } });
-            }
-          }
-        }
+        if (inserted.kind === "blocks") await restateDependency(tx, companyId, inserted.relatedTaskId, actor, `relation:${inserted.id}`);
         return inserted;
       }));
       return relations.toTaskRelation(row);
@@ -1321,6 +1335,7 @@ export function createTaskService(deps: TaskServiceDeps) {
         const event: ActivityEvent = { kind: "relation_removed", data: { relationId: removed.id, kind: removed.kind, taskId: removed.taskId, relatedTaskId: removed.relatedTaskId } };
         await record(tx, companyId, removed.taskId, actor, event);
         await record(tx, companyId, removed.relatedTaskId, actor, event);
+        if (removed.kind === "blocks") await restateDependency(tx, companyId, removed.relatedTaskId, actor, `relation:${removed.id}`);
       }));
     },
 

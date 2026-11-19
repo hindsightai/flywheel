@@ -116,4 +116,29 @@ describe("a blocks relation on a task that waits", () => {
     expect(reason.code).toBe("dependency");
     expect(reason.params).toEqual({ agent: "Writer", blocker: [first, second].sort((x, y) => x.id.localeCompare(y.id)).map((t) => t.identifier).join(", ") });
   });
+
+  /** 2026-11-19: the Producer moved MYORGA-431 from MYORGA-428 to MYORGA-463, which was already done. MYORGA-431 stayed blocked on MYORGA-428. */
+  it("releases the task when its open blocker is swapped for one that is already done", async () => {
+    const old = await createTask(ctx, companyId, { title: "old review" });
+    const finished = await createTask(ctx, companyId, { title: "new review" });
+    const after = await createTask(ctx, companyId, { title: "sign off" });
+    await ctx.request("PATCH", `${base()}/tasks/${finished.id}`, { status: "done" });
+    const { body: relation } = await relate(old.id, { relatedTaskId: after.id, kind: "blocks" });
+    // As admission leaves it: blocked, with the dependency sentence.
+    await ctx.request("PATCH", `${base()}/tasks/${after.id}`, { status: "blocked" });
+    await ctx.services.blockers.block(null, { companyId, taskId: after.id, cause: "dependency", params: { agent: "Producer", blocker: old.identifier } });
+    expect((await detail(after.id)).blockedReason.code).toBe("dependency");
+
+    await ctx.request("DELETE", `${base()}/relations/${relation.id}`);
+    // The old blocker is gone and nothing else blocks it yet: the task is free.
+    let now = await detail(after.id);
+    expect(now.blockedReason).toBeNull();
+    expect(now.status).not.toBe("blocked");
+
+    // A blocker that is already done does not block it again.
+    await relate(finished.id, { relatedTaskId: after.id, kind: "blocks" });
+    now = await detail(after.id);
+    expect(now.blockedReason).toBeNull();
+    expect(now.status).not.toBe("blocked");
+  });
 });
