@@ -63,7 +63,7 @@ describe("POST .../solutions/{key}/instantiate", () => {
     // Task 9.4: only the lead. The lead hires the rest after the person accepts the plan.
     expect(body.agentIds).toHaveLength(1);
     expect(body.routineIds).toHaveLength(7);
-    expect(body.documentIds).toHaveLength(5);
+    expect(body.documentIds).toHaveLength(6);
     // One the person owes: the sign-in. The questions are fields of the Start form. No work starts before the plan.
     expect(body.taskIds).toHaveLength(1);
     expect(body.caseIds).toBeUndefined();

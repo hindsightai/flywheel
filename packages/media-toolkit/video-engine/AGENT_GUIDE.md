@@ -113,9 +113,9 @@ Titles name the topic; no part numbers. Keep every visible name fictional unless
 - Each video's music is written for that video: write `SCORE` in `script.py` (README, Written scores; start from
   `examples/scores/`). The library styles (`MUSIC = {'style': ...}`) are a fallback, and a build that uses one warns.
   This is the default from the person's feedback (2026-10-13): videos kept the same songs, and some did not fit their
-  channel (an eerie bed under an Example Explainers explainer).
-- Write for the channel and for the beats of this video. Example Explainers is curious, inventive, workshop and playful;
-  Sample Mysteries is eerie and tense. Name the channel and mood in the score; the build warns when the mood, a
+  channel (an eerie bed under a playful explainer).
+- Write for the channel and for the beats of this video. The moods come from the channel file (`channel.json`).
+  Name the channel and mood in the score; the build warns when the mood, a
   section, a hit or an instrument does not fit, and when the score is too close to the channel's recent videos.
 - Lock the music to the story: a section per chapter or beat, starting on its scene or cue (each section's tempo is
   fitted so it starts on a downbeat), a stab, impact or drop on the moment the picture lands, a riser into a reveal,
@@ -185,7 +185,7 @@ Workflow:
 6. Sound: declare `sfx()` next to the motion it belongs to, in the scene's build function. One sound per visible
    event; whoosh peaks land on arrivals (the palette anchors handle it).
 7. Check: `check_motion.py` on the finished video (no blank frames; the pace of change is the
-   channel's, for Example Explainers 90 percent or more of half-seconds and a big change every 2 to 3 s), contact sheets at phone size, the flicker check, the layout check (`qc layout`,
+   one the channel set in its style rules), contact sheets at phone size, the flicker check, the layout check (`qc layout`,
    run by the build), `qc pace build/timeline.json`, `qc seams build/timeline.json`, `qc loudness out/<video>.mp4`
    (the format's targets, read from the timeline). Then critique
    the sheets against reference frames, fix the three worst problems, and repeat at least twice.

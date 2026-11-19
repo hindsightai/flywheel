@@ -62,9 +62,9 @@ that channel's documents, not here.
   around them. Default: degrade a too-clean still (grain, softness, slight
   blur and wear, the episode's grade) until it can sit next to a 1912 print.
   Reason: a crisp, perfect "4K" still next to period scans reads as generated
-  and breaks the spell (the Villisca bacon, MEDAA-389). No `qc` check: sharpness
-  and flat-area noise measured on Villisca's graded stills did not set the
-  bacon apart from the stills the person accepted (MEDAA-436), so this is a
+  and breaks the spell. No `qc` check: sharpness
+  and flat-area noise did not set such a still apart from the stills the
+  person accepted, so this is a
   judgment at phone size and at 100%, beside the nearest real scan.
 
 ### Legibility at real sizes
@@ -100,7 +100,7 @@ that channel's documents, not here.
 - Scene joins: play every change of place or time with the sound on. Default: the new picture lands in the pause,
   about 0.25 s or more before the next line (`qc joins`, which reads crossfades and wipes too, at the point half done), the old shot has stopped moving by then, and the incoming
   line says how we got there; a verbless fragment opening a new place ("Seat eighteen E, last row.") is a defect.
-  Why: the person, MEDAA-417. Cuts landing on the word felt like "weird, too-quick cuts" on more than one video.
+  Why: the person said so. Cuts landing on the word felt like "weird, too-quick cuts" on more than one video.
 - On-screen text stays up at least 0.3 s per word and never under 1.2 s.
 - At most 3 flashes in any second.
 - Check frames around every cue (`qc frames`), not only scene starts.
@@ -123,8 +123,7 @@ that channel's documents, not here.
 - Listen to every narration join and scene change with headphones on.
   Default: no chop, gap or double word between takes, and beds fade in under
   the cut. Reason: a viewer hears a hard join as an edit mistake, even where
-  every check on pause length passes (MEDAA-389: a chop at 1:22 and "remember
-  that depot" stuttering at 6:16, both with `qc pace` passing).
+  every check on pause length passes (a chop and a stutter both reached a video with `qc pace` passing).
 
 ## Looking at a video
 
@@ -208,9 +207,7 @@ reviewer runs it again.
   thing. Each real item carries its source tag and is credited in the
   upload text. Reason: the person found a long form hard to watch when it
   is only animation for 10 minutes and asked for real photos, archive
-  footage and clips through every chapter, not one near the start
-  (MEDAA-419, 2026-10-14). Sample Mysteries' real-footage limits below stay
-  as they are.
+  footage and clips through every chapter, not one near the start. The real-footage limits are under "Take joins and the look of generated images".
 - Consistency between scenes: the same palette, line widths (scaled with
   zoom), type faces and sizes, label style, and character designs from the
   first chapter to the last, unless a change is planned and means
@@ -223,96 +220,25 @@ reviewer runs it again.
 - Shorts cut from it: each vertical cut-down is its own project with
   `FORMAT = 'short'`, checked like any other video.
 
-## Example channels
+## Telling it as one story
 
-The sections below hold the checks of the two example channels in `video-engine/examples/channels.json`. They show
-how a channel's own checks read. A team keeps its own channel's checks in its own documents.
+Read the narration as one paragraph, with no beat numbers and no line breaks. Line breaks hide the jumps. Each of these blocks the script:
 
-## Sample Mysteries (formerly Signal Archive): framing and real footage (MEDAA-405, MEDAA-414, MEDAA-512)
+- Same-shape runs: three or more sentences in a row with one shape, a list of dates or verbs, three or more fragments in a row, or "First", "Next", "Then" on every step. Quote the run with its line ids. A line of 2 to 5 words after a big fact is fine.
+- A beat sheet or research notes read out as lines, with no cause that joins them.
+- Three or more beats in a row whose only link to the one before is a time or "then", with no "but", "so" or "because" between them. A clock time is fine where the time itself is the point.
+- A story with nobody the viewer stays with, such as a new subject in every sentence.
+- A stretch of more than about 30 s with no open question.
+- The turn given away, such as a "short answer" right after the hook, or a surprising detail explained in the very next line. A plain explanation at its place in the story is fine.
+- A strange or surprising detail cancelled in the next line by a hedge, a joke or "nobody knows why". Tell the explanation honestly, but later, as what it is.
 
-Block on both (a miss is a defect):
-- No archive or tape framing, in narration, on-screen text, props or
-  sound: "this tape", "the archive has", item cards or numbers, shelves
-  or a tape library, pulling or ejecting a tape, our own tape labels, an
-  archive desk. No catalogue entry in the upload text. Retired closers:
-  "Don't play it twice", "Still on the shelf", "Nobody signed for this
-  one", "Some tapes don't rewind". Allowed: an invented found-footage
-  piece the narrator never owns, real facts about recordings, source
-  tags on real clips.
-- Real footage limits: each claim-risk clip (news, documentary, YouTube)
-  about 15 s at most in a Short, 30 s in long form, with narration
-  around it; footage from other owners about a third of running time at
-  most; nothing from the `topics` Never list; no clip's music under our
-  score; each clip has an on-screen source tag and a credit line in the
-  description, checked against the editor's clip list.
-- Real media used (the person's requirement, MEDAA-512, 2026-10-14): run `qc
-  realmedia <video> --timeline <project>/build/timeline.json` on every
-  build, Shorts with `--format short`, and quote its summary line. Check
-  the cut against the fact sheet's real footage and photos (its `Real
-  media:` line): an item the fact sheet found and the cut left out, with
-  no reason in the hand-in, is a defect. A fact sheet that says `Real
-  media: none exists` lets the video fall back to generated images. Which
-  clip, where and how it is framed is the editor's taste; block only on a
-  silent omission or a broken limit. Reason: the owner on the Chicago 1987
-  Short, the real news clips "really sold it"; "I felt like I was
-  watching a real documentary."
-Not a blocker: the creepier ending for solved or well-known cases.
+Reason: viewers leave a video that reads as a list. The person sent back scripts as "listy" four times before these checks were written.
 
-## Example Explainers: one story, take joins, style reference (MEDAA-437, the person's MEDAA-434)
+## Take joins and the look of generated images
 
-Source: `targets` on MEDAA-1 (Narration and images, rev 1754a0ab); `direction` on MEDAA-309
-(Tell it as one story, Style reference). Where script-craft disagrees, these win.
-Not reworked: published, approved-queue, giraffe (MEDAA-140), flying buttresses (MEDAA-143)
-(their joins still get a listen). All five apply to MEDAA-323, -339, -427, -428.
+- Every take join and scene change: run `qc seams <project>/build/timeline.json` and read each join it reports. A chop, digital silence, a clipped breath, a doubled word, a pitch restart, or a loudness or room jump is a defect. Give the time and the line ids. Start a new take (`TAKE_STARTS`) only at a long-form chapter change, never in a Short.
+- The channel's style reference: the team keeps a few reference images of its look in its documents. Every generated image matches them in grade, grain and framing, and its sidecar `.json` lists the reference files it was made with. A frame that breaks the look goes back. A real photo or clip gets the grade and the grain, not a redraw.
+- Real footage from other owners (news, documentaries, other channels): about 15 s at most for each clip in a Short and 30 s in long form, with narration around it. About a third of the running time at most in all. No clip's music under the score. Each clip has an on-screen source tag and a credit line in the description.
+- Real media the fact sheet found: an item that the cut left out with no reason in the hand-in is a defect. Which clip goes where is the editor's choice. Block only on a silent omission or a broken limit.
 
-Cold read, narration as one paragraph (blocking):
-1. Same-shape runs: 3+ sentences in a row of one shape, or "First/Next/Then" on every step.
-   Quote the run with line ids. A 2 to 5 word line after a big fact is fine.
-2. Beat sheet read out as lines, no joins between items.
-3. Turn given away (a "short answer" thesis after the hook) or a surprising detail explained
-   in the very next line. A plain explanation at its place in the story is fine.
-Build review (blocking):
-4. Listen to every take join and scene transition (timeline.json cues, long-form chapter
-   starts): chop, clipped breath, pitch restart, loudness or room jump. Give time + line ids.
-   `NARRATION` has 'context': True; `TAKE_STARTS` only at long-form chapter changes, never in a Short.
-5. Style reference: every generated image matches /workspace/example-explainers/style-reference/
-   (01 World on warm paper, 02 Blueprint, 03 Luna on paper): same grade, grain, framing.
-   Hand-in lists each generated image with its --ref files (sidecar .json). Real photos/footage
-   sit in as taped prints or source-tagged footage.
-
-## Sample Mysteries (formerly Signal Archive): one story, suspense, take joins, style reference (MEDAA-435, the person's MEDAA-402)
-
-Source: `targets` on MEDAA-1 (Narration and images, rev 1754a0ab); `identity-and-style` and
-`sound-and-voice` on MEDAA-321 (Tell it as one story, Let the eerie land, One continuous read,
-Style reference). Where script-craft disagrees, these win.
-Not reworked: published videos, the approved queue, and builds whose narration was recorded
-before 2026-10-14 (D. B. Cooper MEDAA-413, Gevaudan MEDAA-412, Philadelphia MEDAA-370); their
-joins still get a listen. All five apply to Villisca (MEDAA-387/389), Somerton (MEDAA-374/376),
-Hopkinsville (MEDAA-360), the Chicago round 2 (MEDAA-410/411) and every new video.
-
-Cold read, narration as one paragraph (blocking):
-1. Same-shape runs: 3+ sentences in a row of one shape ("He did X. He did Y. He did Z."), a
-   chronicle of dates or verbs, or 3+ fragments in a row (an inventory). Quote the run with
-   line ids. A 2 to 5 word line after a big fact is fine.
-2. Beat sheet or research notes read out as lines, no cause joining them.
-2b. Story shape (MEDAA-509, the person's "listy" note x4): 3+ beats or scene openings in a row whose
-   only link to the one before is a time or "then" ("By winter", "In January", "Just before six",
-   "At about seven forty"), with no but / so / because between them. Also blocking: a story with
-   nobody the viewer stays with (a new subject every sentence), or a stretch of more than about
-   30 s with no open question. Quote the run with line ids. A clock time where the time itself
-   is the eerie part (8:13 pm) is fine. Model and worked examples: `story-shape` on MEDAA-509.
-3. Eerie detail dismissed: a strange or creepy detail followed in the next line by a hedge, an
-   explanation, a joke or "nobody knows why". A plain explanation is told honestly, but later,
-   as what it is, and never cancels what is still open; the video ends on what remains open.
-Build review (blocking):
-4. Listen to every take join and scene transition with sound on (timeline.json cues, chapter
-   starts): chop, digital silence, clipped breath, scrap or doubled word, pitch restart,
-   loudness or room jump. Give time + line ids. `NARRATION` has 'context': True and no Qwen
-   `fallback`; `TAKE_STARTS` only at long-form chapter changes, never in a Short; character
-   `VOICES` lines only where the story needs them.
-5. Style reference: every generated image matches /workspace/mysteries/style-reference/
-   (01 house at night, 02 interior stairs, 03 landscape rails, 04 Short vertical night road):
-   near black and white, crushed blacks, fine grain, soft real-photo lens. Its sidecar .json
-   lists those --ref files. A frame that breaks it (a clean 4K still among gritty ones, a
-   colourful or cartoon frame outside a recorded look test) goes back. Real photos and footage
-   get the grade and grain, not a redraw.
+Reason: these defects came back on several videos before they became checks.
