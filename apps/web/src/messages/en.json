@@ -3580,6 +3580,7 @@
     "viewLost": "The live view was lost. Reconnecting…",
     "takeoverHintLocal": "Click into the view and use your own mouse and keyboard to sign in or take over. When you have signed in, click Save login. The team reuses that session, and the account you were asked for is answered.",
     "saveLoginButton": "Save login",
+    "takeoverHintSignIn": "Click into the view and use your own mouse and keyboard to sign in. The team saves the login as you go.",
     "saveLogin": {
       "title": "Save this login",
       "description": "Keep the sign-in you just made so agents can open this site signed in. The cookies go to the vault; nobody sees them, including the agents.",
@@ -3644,8 +3645,9 @@
     "openWindow": "Open in a tab",
     "signInStatus": {
       "waiting": "Sign in to {account} in the browser below. The team saves the login as you go. This line says when you are done.",
-      "done": "You are signed in to {account}. The team keeps this login. You are done.",
-      "close": "Close the browser",
+      "done": "You are signed in to {account}. You are done. Leave this browser open: the team's browsers open as tabs in it.",
+      "doneClosed": "You are signed in to {account}. You are done.",
+      "close": "Done",
       "closedNotDone": "This browser closed before the sign-in to {account} was confirmed. Open the ask again to sign in.",
       "theAccount": "the account"
     }

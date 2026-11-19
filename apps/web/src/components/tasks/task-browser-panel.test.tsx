@@ -219,11 +219,18 @@ describe("saving a login from the Browser tab", () => {
     mockFetch(routes("needs_sign_in"));
     const { unmount } = open();
     expect(await screen.findByText(/Sign in to Google in the browser below/)).toBeInTheDocument();
+    // The browser saves the login as the person works and has no idle clock, so neither button is offered.
+    expect(await screen.findByRole("button", { name: "Close browser" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save login" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Keep open" })).toBeNull();
     unmount();
 
+    // Done closes the panel. The browser stays open.
     mockFetch(routes("signed_in"));
-    open();
-    expect(await screen.findByText("You are signed in to Google. The team keeps this login. You are done.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Close the browser" })).toBeInTheDocument();
+    const onDone = jest.fn();
+    renderWithProviders(<TaskBrowserPanel companyId={ids.company} taskId={ids.task1} onDone={onDone} />, { company: co });
+    expect(await screen.findByText("You are signed in to Google. You are done. Leave this browser open: the team's browsers open as tabs in it.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(onDone).toHaveBeenCalledTimes(1);
   });
 });

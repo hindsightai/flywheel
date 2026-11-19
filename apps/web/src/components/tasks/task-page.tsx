@@ -350,7 +350,7 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
               </SheetHeader>
               <div className="mt-4">
                 {panel === "files" ? <TaskAttachments companyId={companyId} taskId={task.id} /> : null}
-                {panel === "browser" ? <TaskBrowserPanel companyId={companyId} taskId={task.id} browserId={requestedBrowser} /> : null}
+                {panel === "browser" ? <TaskBrowserPanel companyId={companyId} taskId={task.id} browserId={requestedBrowser} onDone={() => setPanel(null)} /> : null}
               </div>
             </>
           ) : null}

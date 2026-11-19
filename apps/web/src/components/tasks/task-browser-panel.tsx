@@ -24,7 +24,10 @@ const cents = (n: number) => `$${(n / 100).toFixed(2)}`;
  * state only. While the tab is open and the page visible, a presence ping every minute keeps an idle browser
  * from closing; "Keep open" waives the clock altogether.
  */
-export function TaskBrowserPanel({ companyId, taskId, browserId }: { companyId: string; taskId: string; browserId?: string | undefined }) {
+/**
+ * `onDone` closes whatever holds the panel. Without it, Done is not shown: the Browser page has nothing to close.
+ */
+export function TaskBrowserPanel({ companyId, taskId, browserId, onDone }: { companyId: string; taskId: string; browserId?: string | undefined; onDone?: (() => void) | undefined }) {
   const t = useTranslations("browsers");
   const browsers = useTaskBrowsers(companyId, taskId, browserId);
   const viewer = useBrowserViewer(companyId, taskId);
@@ -90,7 +93,8 @@ export function TaskBrowserPanel({ companyId, taskId, browserId }: { companyId: 
    */
   const frameStyle = size ? { width: `${size.width}px`, height: `${size.height}px`, maxWidth: "100%" } : { width: "100%", aspectRatio: "16 / 10" };
   const imageStyle = size ? { width: `${size.width}px`, maxWidth: "100%", height: "auto" } : { maxWidth: "100%", height: "auto" };
-  const hint = current.provider === "self_hosted" ? t("takeoverHintLocal") : t("takeoverHint");
+  const signingIn = current.agentId === null && current.identityId !== null;
+  const hint = signingIn ? t("takeoverHintSignIn") : current.provider === "self_hosted" ? t("takeoverHintLocal") : t("takeoverHint");
 
   return (
     <section className="flex flex-col gap-3" data-testid="task-browser-panel">
@@ -119,8 +123,8 @@ export function TaskBrowserPanel({ companyId, taskId, browserId }: { companyId: 
         ) : null}
       </div>
       {/* A person's sign-in browser says, in one line, whether the sign-in is done. */}
-      {current.agentId === null && current.identityId ? (
-        <SignInStatus companyId={companyId} connectionId={current.connectionId} identityId={current.identityId} name={null} live={isLiveBrowser(current)} onClose={() => control.mutate({ browserId: current.id, action: "end" })} closing={control.isPending} />
+      {signingIn && current.identityId ? (
+        <SignInStatus companyId={companyId} connectionId={current.connectionId} identityId={current.identityId} name={null} live={isLiveBrowser(current)} onDone={onDone} />
       ) : null}
       {watchable ? <AddressBar companyId={companyId} taskId={taskId} browserId={watchable.id} /> : null}
       {current.progress ? <p className="text-[13px] leading-[19px]" data-testid="browser-progress">{current.progress}</p> : null}
@@ -158,7 +162,8 @@ export function TaskBrowserPanel({ companyId, taskId, browserId }: { companyId: 
               {t("cancelRun")}
             </Button>
           ) : null}
-          {!current.keepOpen ? (
+          {/* A person's browser has no idle clock, so Keep open would change nothing. */}
+          {!current.keepOpen && current.agentId !== null ? (
             <Button variant="outline" size="sm" disabled={control.isPending} onClick={() => control.mutate({ browserId: current.id, action: "keep_open" })}>
               {t("keepOpen")}
             </Button>
@@ -182,9 +187,12 @@ export function TaskBrowserPanel({ companyId, taskId, browserId }: { companyId: 
                   {t("openWindow")}
                 </Button>
               ) : null}
-              <Button variant="outline" size="sm" onClick={() => setSaving(true)}>
-                {t("saveLoginButton")}
-              </Button>
+              {/* A sign-in browser saves the login as the person works, and the line above says when it holds. */}
+              {signingIn ? null : (
+                <Button variant="outline" size="sm" onClick={() => setSaving(true)}>
+                  {t("saveLoginButton")}
+                </Button>
+              )}
               <SaveLoginDialog open={saving} onOpenChange={setSaving} companyId={companyId} taskId={taskId} browserId={watchable.id} connectionId={current.connectionId} identityId={current.identityId} />
             </>
           ) : null}
@@ -220,17 +228,19 @@ export function TaskBrowserPanel({ companyId, taskId, browserId }: { companyId: 
  * done, and the Save button sat among four others. The server now saves the login as the person works and checks
  * it when the page looks signed in. This line reads the saved login every few seconds and says when it holds.
  */
-function SignInStatus({ companyId, connectionId, identityId, name, live, onClose, closing }: { companyId: string; connectionId: string; identityId: string; name: string | null; live: boolean; onClose: () => void; closing: boolean }) {
+function SignInStatus({ companyId, connectionId, identityId, name, live, onDone }: { companyId: string; connectionId: string; identityId: string; name: string | null; live: boolean; onDone?: (() => void) | undefined }) {
   const t = useTranslations("browsers.signInStatus");
   const identities = useBrowserIdentities(companyId, connectionId, true, 5000);
   const login = identities.data?.items.find((row) => row.id === identityId) ?? null;
   const account = name ?? login?.name ?? t("theAccount");
   if (login?.status === "signed_in") {
+    // 2026-11-19: the line said "Close the browser", and the button closed the browser but left the panel open.
+    // The browser stays open: the team's browsers open as tabs in it, with this sign-in. Done closes the panel.
     return (
       <div data-testid="sign-in-status" data-done="true" className="flex flex-wrap items-center gap-3 rounded-[10px] border border-success/40 bg-success/10 px-3 py-2">
-        <p className="min-w-0 flex-1 text-[13px] font-medium text-foreground">{t("done", { account })}</p>
-        {live ? (
-          <Button size="sm" disabled={closing} onClick={onClose}>
+        <p className="min-w-0 flex-1 text-[13px] font-medium text-foreground">{live ? t("done", { account }) : t("doneClosed", { account })}</p>
+        {onDone ? (
+          <Button size="sm" onClick={onDone}>
             {t("close")}
           </Button>
         ) : null}
