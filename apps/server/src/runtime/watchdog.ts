@@ -50,7 +50,12 @@ export function createWatchdog(deps: { db: Database; log: Logger; runs: RunServi
         }
         if (level === "suspicious" || level === "critical") {
           counts[level] += 1;
-          if (run.taskId) {
+          /*
+           * A task that says another reason keeps it. On 2026-11-19 a Reviewer blocked MYORGA-416 with its reason, then
+           * its run hung on a shell command. The silence sentence replaced the reason, and the board showed To do.
+           */
+          const task = run.taskId ? await findTask(db, run.companyId, run.taskId) : null;
+          if (run.taskId && (!task?.blockedReasonCode || task.blockedReasonCode === "inactivity")) {
             const agent = await findAgent(db, run.companyId, run.agentId);
             const minutes = Math.round((now.getTime() - silenceClock(run).getTime()) / 60_000); // nearest minute: the clock starts a few ms after the run is `running`
             await deps.blockers.block(null, { companyId: run.companyId, taskId: run.taskId, cause: "inactivity", params: { agent: agent?.name ?? "The agent", minutes, level }, runId: run.id });

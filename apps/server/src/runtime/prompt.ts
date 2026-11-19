@@ -1,6 +1,7 @@
 import { CHARTER_DOCUMENT, CHARTER_MAX_CHARS, HOW_YOU_WORK, PACING_DEFAULTS, type PacingSettings, MISSION_MAX_CHARS, ORGANIZATION_MISSION_DOCUMENT, PLAN_HEADINGS, PLAN_MAX_CHARS, emptyPlanSections, WRITING_STYLE_INSTRUCTION, findKind, GOAL_WARNING_WORDS, type AgentAbilities, type GoalPace, type GoalWarning, type HypothesisStatus, type InteractionKind, type MeasureUnit, type ReachedConnection, type RuleEffect, type RuleTool, type TaskStatus, type WakeReason } from "@hindsight-os/shared";
 import { createHash } from "node:crypto";
 import { numberWords, paceWords } from "../services/pace";
+import type { TeamOpenTask } from "../repos/function-of-task";
 
 /** What done on the task does to its work product. The repo works it out from the type's stages and the open tasks. */
 export type TaskDone =
@@ -179,6 +180,8 @@ export interface PromptInput {
    * any wake the supervisor made carries `supervisorInstructions`, which the woken agent reads at the top.
    */
   wakePayload?: Record<string, unknown> | undefined;
+  /** A run with no task: the open tasks of the agent's team, and whether it leads the team. */
+  teamWork?: { leads: boolean; tasks: TeamOpenTask[] } | null | undefined;
   /**
    * The function this run works for, when it works for one.
    *
@@ -295,6 +298,24 @@ const WAKE_WORDS: Record<WakeReason, string> = {
   goal_ended: "A goal reached its end day. Review the goal.",
   strategy_review: "Review the strategy against the north star.",
 };
+
+const TEAM_WORK_LEAD =
+  "You lead this team. Get each open task moving. A blocked task names what its agent needs: do it, or open the task it needs with create_task, or tell the agent the next step in a comment on the task. A task with no movement needs a comment that names the next step, or a new assignee. Close a task whose work is done with update_task.";
+const TEAM_WORK_MEMBER =
+  "These are your team's open tasks. Work any task assigned to you. When a blocked task waits on work you own, do that work. A comment does not wake the lead: block your own task with block_task to reach it.";
+
+/** The team's open tasks, with the agent's words on each blocked one. */
+function teamWorkSection(work: { leads: boolean; tasks: TeamOpenTask[] }): string[] {
+  const lines = ["", "## Your team's open work"];
+  if (work.tasks.length === 0) return [...lines, "Your team has no open task."];
+  lines.push(work.leads ? TEAM_WORK_LEAD : TEAM_WORK_MEMBER);
+  for (const task of work.tasks) {
+    lines.push(`- ${task.identifier} ${JSON.stringify(task.title)}: ${task.status}, ${task.assignee ?? "nobody"}${task.blockedReasonCode ? `, blocked (${task.blockedReasonCode})` : ""}`);
+    const detail = task.blockedReasonParams?.detail;
+    if (typeof detail === "string" && detail.trim()) lines.push(fence(detail));
+  }
+  return lines;
+}
 
 const LEAD_PAGE_WORDS =
   "You lead this team. Nobody moves the team tasks listed below. Read each task and its thread with get_task_context. When its work is done, close it with update_task. When it is not done, add a comment that tells its assignee the next step, or reassign it.";
@@ -872,8 +893,17 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
     const stalls = Array.isArray(payload.stalls) ? (payload.stalls as Array<Record<string, unknown>>) : [];
     lines.push("", "## What looks stuck");
     if (stalls.length === 0) lines.push("Nothing specific paged you; this is your schedule. Look at the company and decide what, if anything, needs you.");
-    for (const stall of stalls) lines.push(`- ${JSON.stringify(String(stall.taskIdentifier ?? "?"))}: ${String(stall.cause ?? "unknown")}${typeof stall.stoppedForMinutes === "number" ? `, stopped ${stall.stoppedForMinutes} min` : ""}`);
+    for (const stall of stalls) {
+      lines.push(`- ${JSON.stringify(String(stall.taskIdentifier ?? "?"))}: ${String(stall.cause ?? "unknown")}${typeof stall.stoppedForMinutes === "number" ? `, stopped ${stall.stoppedForMinutes} min` : ""}`);
+      // An agent that blocked its task for the lead says what it needs. The lead does that, or tells it how.
+      if (typeof stall.detail === "string" && stall.detail.trim()) lines.push(`  ${String(stall.agent ?? "The agent")} blocked it and wrote:`, fence(stall.detail));
+    }
   }
+  /*
+   * A run with no task shows the team's open work. On 2026-11-19 the Editor and the Producer were woken by hand, read
+   * only "The operator woke you", and ended with "I have no open task" while three tasks of the team waited on them.
+   */
+  if (!t && input.teamWork && input.wakeReason !== "supervision") lines.push(...teamWorkSection(input.teamWork));
   // A person sent a deliverable back. The note is why the run exists, so it comes before the thread.
   const sentBack = typeof payload.sentBack === "object" && payload.sentBack !== null ? (payload.sentBack as Record<string, unknown>) : null;
   // Part 5: a look-back run is about a deliverable that went out. A send-back on it is history, not a change to make.

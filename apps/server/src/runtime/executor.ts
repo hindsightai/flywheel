@@ -11,7 +11,7 @@ import type { Logger } from "../log";
 import { findAgent, listAgents, type AgentRow } from "../repos/agents";
 import { findCompanyById, type CompanyRow } from "../repos/companies";
 import { findRevisionById, listDocumentsByOwner } from "../repos/documents";
-import { functionOfTask, leadOfPipeline, leadsATeam, pipelineOfFunction, scopeOfCall, stagesOfPipeline, workProductOfTask } from "../repos/function-of-task";
+import { functionOfTask, leadOfPipeline, leadsATeam, pipelineOfFunction, scopeOfCall, stagesOfPipeline, teamOpenWork, workProductOfTask } from "../repos/function-of-task";
 import { listInteractionsForTask, toTaskInteraction } from "../repos/interactions";
 import { listActiveRules } from "../repos/rules";
 import { findRunById, listPastDeadline, listRecentRunsForTask, updateRun, type RunRow } from "../repos/runs";
@@ -573,6 +573,7 @@ export function createExecutor(deps: ExecutorDeps) {
       abilities: agentAbilities(agent.harness as AgentHarness | null),
       sharedDir: ensureCompanySharedDir({ instanceDir: deps.config.instanceDir, companyId: run.companyId }),
       wakePayload: payload as Record<string, unknown>,
+      teamWork: task ? null : await teamOpenWork(db, run.companyId, agent.id),
     };
     return { ...buildRunPrompt(input), input, task, wakeCommentId: payload.commentIds?.at(-1) ?? null };
   }

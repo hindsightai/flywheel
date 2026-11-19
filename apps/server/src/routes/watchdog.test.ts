@@ -63,6 +63,18 @@ describe("watchdog over a silent run", () => {
     expect((await ctx.request("POST", `/api/v1/companies/${companyId}/runs/${run.id}/watchdog-decisions`, { decision: "snooze" })).status).toBe(400);
   });
 
+  it("leaves the reason of an agent that blocked its own task, and still marks the run", async () => {
+    const t = await createTask(ctx, companyId, { title: "T", assignee: { kind: "agent", id: agentId }, status: "todo" });
+    ctx.fakeAdapter.behave({ sleepMs: 60 * 60_000, silent: true });
+    await ctx.runtime.tick();
+    const run = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/runs/live`)).json()).items[0].run;
+    await ctx.runtime.blockers.block(null, { companyId, taskId: t.id, cause: "agent_blocked", params: { agent: "Writer", lead: "Lead", detail: "I need the lead to open the fix task." } });
+    await ctx.runtime.tick(later(6));
+    expect((await ctx.runtime.runs.get(companyId, run.id)).watchdog).toBe("suspicious");
+    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${t.id}`)).json()).blockedReason.code).toBe("agent_blocked");
+    await ctx.fakeAdapter.releaseAll();
+    await ctx.runtime.drain();
+  });
   it("clears only its own `inactivity` sentence: output resuming resolves it as run_advanced, and a snooze leaves another cause in place", async () => {
     const t = await createTask(ctx, companyId, { title: "T", assignee: { kind: "agent", id: agentId }, status: "todo" });
     ctx.fakeAdapter.behave({ sleepMs: 60 * 60_000, silent: true });

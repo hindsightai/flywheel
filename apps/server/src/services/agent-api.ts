@@ -7,7 +7,7 @@ import { toActor } from "../db/actors";
 import { ConflictError, ForbiddenError, NotFoundError, UnauthorizedError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
-import { findDeliverableType, type DeliverableTypeRow } from "../repos/business-functions";
+import { findDeliverableType, findFunction, type DeliverableTypeRow } from "../repos/business-functions";
 import { listMeasures } from "../repos/facts";
 import { functionOfAgent, functionOfTask, leadOfFunction, scopeOfCall } from "../repos/function-of-task";
 import { findPendingForTask } from "../repos/interactions";
@@ -780,7 +780,15 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
           ? ({ cause: "dependency", params: { agent: who, blocker: open.map((b) => b.identifier).join(", ") } } as const)
           : ({ cause: "agent_blocked", params: { agent: who, detail, ...(lead ? { lead: lead.name } : {}) } } as const);
         if (!heldByRequest) await deps.blockers.block(tx, { companyId: p.companyId, taskId, ...stall, runId: p.runId });
-        if (lead) await deps.wakes.enqueue(tx, { companyId: p.companyId, agentId: lead.id, taskId, reason: "mentioned", detail: said.id, requestedBy: actor, payload: { commentIds: [said.id] } });
+        /*
+         * The lead gets a lead page about this task. On 2026-11-19 the wake was `mentioned`, and the wake queue drops
+         * every mention. Three blocks for the Producer on MYORGA-393, 416 and 417 woke nobody.
+         */
+        if (lead && blocked?.businessFunctionId) {
+          const teamId = (await findFunction(tx, p.companyId, blocked.businessFunctionId))?.teamId ?? null;
+          const stalls = [{ taskIdentifier: blocked.identifier, cause: "agent_blocked", stoppedForMinutes: 0, agent: who, detail }];
+          await deps.wakes.enqueue(tx, { companyId: p.companyId, agentId: lead.id, taskId: null, reason: "supervision", detail: `blocked:${said.id}`, requestedBy: actor, payload: { stalls, agents: [], supervisorAgentId: lead.id, ...(teamId ? { teamId } : {}) } });
+        }
       });
       await mergeMarks(db, p.runId, { blocked: true });
       return deps.tasks.getPlain(p.companyId, taskId);

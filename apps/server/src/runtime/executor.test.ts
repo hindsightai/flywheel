@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { agentApiKeys, agents, businessFunctions, documents, goals, hypotheses, memoryPages, newId, northStars, pipelineStages, runs as runRows, taskActivity, tasks, teams } from "@hindsight-os/db";
+import { agentApiKeys, agentWakeupRequests, agents, businessFunctions, documents, goals, hypotheses, memoryPages, newId, northStars, pipelineStages, runs as runRows, taskActivity, tasks, teams } from "@hindsight-os/db";
 import { MeasureDefine, TaskCreate, isNeedsYou } from "@hindsight-os/shared";
 import { aGrantedCatalog, aWorkProduct, asAgent, boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTask, createTeam, finishRun, hireAgent, startRun, wakesFor } from "../test/fixtures";
 import { openThePlan } from "../test/open-the-plan";
@@ -1089,5 +1089,31 @@ describe("the north star and the goals in the run prompt", () => {
     const prompt = await promptOf(leadId, null);
     expect(prompt).toContain(heading);
     expect(prompt).toContain(`Goal ${goalId}`);
+  });
+});
+
+/** 2026-11-19: the Editor and the Producer, woken by hand, read only "The operator woke you" and did nothing. */
+describe("a run with no task", () => {
+  it("shows a lead its team's open work, and the words of the agent that blocked a task", async () => {
+    const reviewer = await hireAgent(ctx, companyId, { name: "Reviewer", title: "R", harness: { kind: "fake", config: {} } });
+    const team = await createTeam(ctx, companyId, { name: "Video", slug: "video", leadAgentId: agentId, agentIds: [agentId, reviewer.id] });
+    const fn = await createBusinessFunctionWithNoGuardrails(ctx, companyId, { teamId: team.id, name: "Channel", slug: "channel" });
+    const review = (await createTask(ctx, companyId, { title: "Review the draft", status: "in_progress", businessFunctionId: fn.id, assignee: { kind: "agent", id: reviewer.id } })) as { id: string; identifier: string };
+    const run = await startRun(ctx, companyId, reviewer.id, review.id);
+    expect((await ctx.request("POST", `/api/v1/agents/me/tasks/${review.id}/block`, { reason: "Open the Editor's fix task with my list." }, boundAgent(reviewer.apiKey.token, run.id))).status).toBe(200);
+    await finishRun(ctx, run.id);
+    // The Reviewer's own wake from the task's creation would take the task back. The Reviewer has blocked it.
+    await ctx.db.delete(agentWakeupRequests).where(eq(agentWakeupRequests.agentId, reviewer.id));
+
+    await ctx.runtime.wakes.enqueue(null, { companyId, agentId, taskId: null, reason: "manual", detail: "by hand", requestedBy: null, payload: {} });
+    await ctx.runtime.tick();
+    await ctx.runtime.drain();
+    // The lead page about the block runs first, with the Reviewer's words.
+    expect(ctx.fakeAdapter.calls.find((call) => call.prompt.includes("## What looks stuck"))!.prompt).toContain("Open the Editor's fix task with my list");
+    const prompt = ctx.fakeAdapter.calls.find((call) => call.prompt.includes("The operator woke you."))!.prompt;
+    expect(prompt).toContain("## Your team's open work");
+    expect(prompt).toContain("You lead this team. Get each open task moving.");
+    expect(prompt).toContain(`${review.identifier} "Review the draft": blocked, Reviewer, blocked (agent_blocked)`);
+    expect(prompt).toContain("Open the Editor's fix task with my list");
   });
 });

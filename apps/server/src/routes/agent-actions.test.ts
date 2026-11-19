@@ -86,8 +86,10 @@ describe("agent action routes", () => {
     const { id: fnId } = await ctx.db.transaction((tx) => ctx.services.businessFunctions.createWithin(tx, companyId, BusinessFunctionCreate.parse({ teamId: team.id, name: "Pages", slug: "pages", status: "running" }), { kind: "user", id: ctx.operator.id }, { leadAgentId: editor.id }));
     await ctx.db.update(tasks).set({ businessFunctionId: fnId }).where(eq(tasks.id, task.id));
     await me(`/tasks/${task.id}/block`, { reason: "The draft must go back to Draft." });
-    const wakes = (await ctx.runtime.wakes.list(companyId, editor.id)).items.filter((w) => w.taskId === task.id);
+    // A lead page, not a mention: the wake queue drops every mention, and three blocks woke nobody on 2026-11-19.
+    const wakes = (await ctx.runtime.wakes.list(companyId, editor.id)).items.filter((w) => w.reason === "supervision");
     expect(wakes).toHaveLength(1);
+    expect(wakes[0]).toMatchObject({ status: "pending", taskId: null, payload: { teamId: team.id, stalls: [expect.objectContaining({ cause: "agent_blocked", detail: "The draft must go back to Draft" })] } });
     expect((await getTask()).blockedReason).toMatchObject({ code: "agent_blocked", params: { agent: "Writer", lead: "Editor" } });
   });
 

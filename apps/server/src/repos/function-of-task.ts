@@ -436,3 +436,32 @@ export async function deliverableTypesOfTeam(db: Executor, companyId: string, ag
 export async function holdScopeOfCall(db: Executor, companyId: string, call: { agentId: string; taskId: string | null }, riskLevel: ToolRiskLevel): Promise<CallScope> {
   return riskLevel === "read" ? { functionIds: [], key: "organization", businessFunctionId: null } : scopeOfCall(db, companyId, call);
 }
+
+/** One open task of the agent's team, as a run with no task lists it. */
+export interface TeamOpenTask {
+  identifier: string;
+  title: string;
+  status: string;
+  assignee: string | null;
+  blockedReasonCode: string | null;
+  blockedReasonParams: Record<string, unknown> | null;
+}
+
+/**
+ * The open tasks of the agent's team, oldest change first, and whether the agent leads it. A task is in the team when
+ * its function is, or, with no function, when its assignee is. Null when the agent is in no team.
+ */
+export async function teamOpenWork(db: Executor, companyId: string, agentId: string, limit = 25): Promise<{ leads: boolean; tasks: TeamOpenTask[] } | null> {
+  const [me] = await db.select({ teamId: agents.teamId }).from(agents).where(and(eq(agents.companyId, companyId), eq(agents.id, agentId))).limit(1);
+  if (!me?.teamId) return null;
+  const [team] = await db.select({ leadAgentId: teams.leadAgentId }).from(teams).where(eq(teams.id, me.teamId)).limit(1);
+  const rows = await db
+    .select({ identifier: tasks.identifier, title: tasks.title, status: tasks.status, assignee: agents.name, blockedReasonCode: tasks.blockedReasonCode, blockedReasonParams: tasks.blockedReasonParams })
+    .from(tasks)
+    .leftJoin(businessFunctions, eq(businessFunctions.id, tasks.businessFunctionId))
+    .leftJoin(agents, and(eq(tasks.assigneeKind, "agent"), eq(agents.id, tasks.assigneeId)))
+    .where(and(eq(tasks.companyId, companyId), sql`${tasks.status} not in ('done', 'cancelled')`, sql`coalesce(${businessFunctions.teamId}, ${agents.teamId}) = ${me.teamId}`))
+    .orderBy(asc(tasks.updatedAt))
+    .limit(limit);
+  return { leads: team?.leadAgentId === agentId, tasks: rows.map((row) => ({ ...row, blockedReasonParams: (row.blockedReasonParams as Record<string, unknown> | null) ?? null })) };
+}
