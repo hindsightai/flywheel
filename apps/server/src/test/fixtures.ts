@@ -53,7 +53,7 @@ export async function stagesForType(
   ctx: TestContext,
   companyId: string,
   typeId: string,
-  stages: Array<{ key: string; name?: string; ownerAgentId?: string | null }>,
+  stages: Array<{ key: string; name?: string; ownerAgentId?: string | null; description?: string }>,
   edges: Array<[string, string]> = [],
 ): Promise<Map<string, string>> {
   const pipeline = await ctx.services.pipelines.createPipeline(
@@ -63,7 +63,7 @@ export async function stagesForType(
       name: "Stages",
       description: "",
       intakeForm: [],
-      stages: stages.map((stage, index) => ({ key: stage.key, name: stage.name ?? stage.key, description: "", ownerAgentId: stage.ownerAgentId ?? null, isTerminal: index === stages.length - 1, slaMinutes: null, position: index })),
+      stages: stages.map((stage, index) => ({ key: stage.key, name: stage.name ?? stage.key, description: stage.description ?? "", ownerAgentId: stage.ownerAgentId ?? null, isTerminal: index === stages.length - 1, slaMinutes: null, position: index })),
     },
     { kind: "user", id: ctx.operator.id },
   );

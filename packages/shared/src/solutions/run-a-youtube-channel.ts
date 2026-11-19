@@ -100,7 +100,7 @@ const definition: SolutionInput = {
     { key: "fact-sheet", name: "Fact sheet", ownerRole: "researcher", description: "The claims about the real world that the script may use.", next: ["script"] },
     { key: "script", name: "Script", ownerRole: "editor", description: "The hook and the narration. The Producer reviews it before anybody builds.", next: ["build"] },
     { key: "build", name: "Build", ownerRole: "editor", description: "Voices, images, animation and the render. The Reviewer watches it, then the Producer.", next: ["upload"] },
-    { key: "upload", name: "Upload", ownerRole: "publisher", description: "Uploaded and scheduled for its slot.", next: [] },
+    { key: "upload", name: "Upload", ownerRole: "publisher", description: "The Publisher uploads it to YouTube as Private and schedules it for its slot.", next: [] },
   ],
   /*
    * No promise. The cadence is the person's answer. The Producer sets the promise with set_cadence from it,

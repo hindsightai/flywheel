@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { newId } from "@hindsight-os/db";
-import { agentWakeupRequests, businessFunctions, companies, deliverableTypes, rules, taskActivity, taskInteractions } from "@hindsight-os/db";
+import { agentWakeupRequests, artifacts, businessFunctions, companies, deliverableTypes, rules, taskActivity, taskInteractions } from "@hindsight-os/db";
 import { PACING_DEFAULTS, SERVER_HELD_ACTS, type Rule, type RuleSetting, type Task } from "@hindsight-os/shared";
 import { aWorkProduct, asAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent, stagesForType } from "../test/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../test/harness";
@@ -471,7 +471,7 @@ describe("an agent marking a deliverable task done", () => {
     expect(res.status).toBe(409);
     const body = (await res.json()) as { error: { code: string; message: string; details: { requestId: string; ruleId: string; taskId: string } } };
     expect(body.error.code).toBe("held");
-    expect(body.error.message).toContain(`${SEND_OUT} waits for a person. The rule says: ${HOLD_EVERY_ONE}`);
+    expect(body.error.message).toContain(`${SEND_OUT} waits for a person. Approve moves it to Published, and it goes out. The rule says: ${HOLD_EVERY_ONE}`);
     expect(body.error.message).not.toContain(body.error.details.requestId);
     expect(body.error.details).toMatchObject({ ruleId: rule.id, taskId: video.id });
 
@@ -1246,5 +1246,55 @@ describe("holdsToolCall with an allow rule", () => {
     expect(await check(functionId, meta, {})).toBeNull();
     expect(await check(functionId, meta, { tools: "{not json" })).toBeNull();
     expect(await check(functionId, meta, { tools: [{ tool_slug: 5 }] })).toBeNull();
+  });
+});
+
+/** 2026-11-19: the person was asked to approve a Short with no video to watch, and the approval would have uploaded nothing. */
+describe("a video with an Upload stage", () => {
+  async function theUploadChannel() {
+    const made = await createBusinessFunctionWithNoGuardrails(ctx, companyId, {
+      teamId,
+      name: "Shorts",
+      slug: "shorts",
+      traits: { reviewableOutput: true, hasStages: true, owedToAPerson: true },
+      deliverableTypes: [{ key: "short-video", label: "Video", completedBy: "publish", isDeliverable: true, fields: [{ kind: "file", name: "file", required: false, choice: false, identity: false }] }],
+    });
+    const typeId = made.deliverableTypes[0]!.id;
+    maker = (await hireAgent(ctx, companyId, { role: "designer", name: "Maker" })) as { id: string };
+    const uploader = (await hireAgent(ctx, companyId, { role: "designer", name: "Uploader" })) as { id: string };
+    await stagesForType(ctx, companyId, typeId, [{ key: "build", name: "Build", ownerAgentId: maker.id }, { key: "upload", name: "Upload", ownerAgentId: uploader.id, description: "Uploaded and scheduled for its slot." }]);
+    return { functionId: made.id, typeId, uploader };
+  }
+
+  it("refuses the held done until the file is handed over, then names the stage and its owner in the request", async () => {
+    const { functionId, typeId } = await theUploadChannel();
+    await writeHold(functionId);
+    const { workProduct, task } = await aWorkProduct(ctx, companyId, { functionId, typeId, title: "Short 1" });
+    const key = await aPublisher();
+    const first = await done(task!.id, key);
+    expect(first.status).toBe(409);
+    // The stage before the last makes the file. Its owner's done waits for the hand-over, before any rule asks.
+    expect((await first.json()).error).toMatchObject({ code: "nothing_handed_over" });
+    expect(await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.taskId, task!.id))).toHaveLength(0);
+
+    await ctx.db.insert(artifacts).values({ id: newId(), companyId, kind: "text", title: "Short 1", body: "the render", workProductId: workProduct.id });
+    const second = await done(task!.id, key);
+    expect(second.status).toBe(409);
+    const body = await second.json();
+    expect(body.error.code).toBe("held");
+    expect(body.error.message).toContain("Approve moves it to Upload, and Uploader gets the task: Uploaded and scheduled for its slot.");
+  });
+
+  it("opens a task for the owner of a last stage, and the video goes out when that task is done", async () => {
+    const { functionId, typeId, uploader } = await theUploadChannel();
+    const { workProduct, task } = await aWorkProduct(ctx, companyId, { functionId, typeId, title: "Short 1" });
+    expect((await ctx.request("PATCH", `${base()}/tasks/${task!.id}`, { status: "done", resolution: "Built." })).status).toBe(200);
+    const inUpload = await ctx.services.workProducts.get(companyId, workProduct.id);
+    expect(inUpload.stage?.key).toBe("upload");
+    expect(inUpload.sentOutAt).toBeNull();
+    const upload = inUpload.tasks.items.find((item) => item.status === "todo" && item.assignee?.id === uploader.id)!;
+    expect(upload).toBeDefined();
+    expect((await ctx.request("PATCH", `${base()}/tasks/${upload.id}`, { status: "done", resolution: "Uploaded." })).status).toBe(200);
+    expect((await ctx.services.workProducts.get(companyId, workProduct.id)).sentOutAt).not.toBeNull();
   });
 });

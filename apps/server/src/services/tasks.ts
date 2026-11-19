@@ -114,6 +114,7 @@ export interface TaskWorkProductSeam {
   sendBackWithin: WorkProductService["sendBackWithin"];
   serverMovesOut: WorkProductService["serverMovesOut"];
   previewRefusal: WorkProductService["previewRefusal"];
+  fileRefusal: WorkProductService["fileRefusal"];
   approvalRefusal: WorkProductService["approvalRefusal"];
   leadsToServerStage: WorkProductService["leadsToServerStage"];
   recordApprovalWithin: WorkProductService["recordApprovalWithin"];
@@ -1060,6 +1061,8 @@ export function createTaskService(deps: TaskServiceDeps) {
           if (await deps.workProducts.serverMovesOut(tx, asked)) throw new ConflictError("A merge moves this forward. The engineer merges with merge_pull_request. The rules decide whether a person approves the merge.", { code: "merge_moves_this", taskId: id });
           const refusal = await deps.workProducts.previewRefusal(tx, asked, actor);
           if (refusal) throw new ConflictError(refusal, { code: "preview_not_ready", taskId: id });
+          const noFile = await deps.workProducts.fileRefusal(tx, asked, actor);
+          if (noFile) throw new ConflictError(noFile, { code: "nothing_handed_over", taskId: id });
         }
         if (patch.status === "done" && asked.status !== "done" && deps.holds) {
           held = await deps.holds.guardTaskWithin(tx, companyId, current, actor);

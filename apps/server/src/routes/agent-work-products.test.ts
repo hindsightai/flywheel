@@ -164,6 +164,40 @@ describe("move_work_product", () => {
     expect((await json<TaskDetail>("GET", `/tasks/${rework[0]!.id}`)).description).toBe("Cite the pricing page.");
   });
 
+  it("sends a work product back to the owner of the stage it is in, after a review inside that stage", async () => {
+    const { key: watcherKey } = await watcherOnItsRoutine();
+    const card = (await (await createCard(watcherKey)).json()) as WorkProductDetail;
+    const first = card.tasks.items.find((task) => task.status === "todo")!;
+    expect((await ctx.request("PATCH", `${base()}/tasks/${first.id}`, { status: "done", resolution: "Done." })).status).toBe(200);
+    // In Drafted, the Writer files a review of its draft for the Analyst, in the same stage, and finishes its own task.
+    const drafting = ((await (await ctx.request("GET", `${base()}/work-products/${card.id}`)).json()) as WorkProductDetail).tasks.items.find((task) => task.status === "todo" && task.assignee?.id === writer.id)!;
+    const writerKey = boundAgent(writer.apiKey.token, (await startRun(ctx, companyId, writer.id, drafting.id)).id);
+    const filed = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Review the draft", assigneeAgentId: analyst.id, workProductId: card.id, parentTaskId: null }, writerKey);
+    expect(filed.status, await filed.clone().text()).toBe(201);
+    const review = (await filed.json()) as Task;
+    expect((await ctx.request("PATCH", `${base()}/tasks/${drafting.id}`, { status: "done", resolution: "Drafted." })).status).toBe(200);
+
+    // The Analyst finds defects and sends it back to Drafted, the stage it is in.
+    const analystKey = boundAgent(analyst.apiKey.token, (await startRun(ctx, companyId, analyst.id, review.id)).id);
+    const res = await ctx.request("POST", `/api/v1/agents/me/work-products/${card.id}/move`, { stageKey: "drafted", note: "Fix the 4 defects in my comment." }, analystKey);
+    expect(res.status, await res.clone().text()).toBe(200);
+    const moved = (await res.json()) as WorkProductDetail;
+    expect(moved.stage?.key).toBe("drafted");
+    expect(moved.activity[0]).toMatchObject({ kind: "sent_back", fromStage: { name: "Drafted" }, toStage: { name: "Drafted" }, note: "Fix the 4 defects in my comment." });
+    const rework = moved.tasks.items.filter((task) => task.assignee?.id === writer.id && task.status === "todo");
+    expect(rework).toHaveLength(1);
+    expect((await json<TaskDetail>("GET", `/tasks/${rework[0]!.id}`)).description).toBe("Fix the 4 defects in my comment.");
+
+    // The review is done, and the work product waits for the Writer's fix rather than moving on.
+    expect((await ctx.request("PATCH", `${base()}/tasks/${review.id}`, { status: "done", resolution: "Sent back." })).status).toBe(200);
+    expect(((await (await ctx.request("GET", `${base()}/work-products/${card.id}`)).json()) as WorkProductDetail).stage?.key).toBe("drafted");
+
+    // The owner of the stage cannot send it back to itself, and a move with no note is refused with the way to do it.
+    const again = await ctx.request("POST", `/api/v1/agents/me/work-products/${card.id}/move`, { stageKey: "drafted" }, writerKey);
+    expect(again.status).toBe(409);
+    expect(await messageOf(again)).toContain("To send it back to the owner of Drafted, move it to Drafted from your own open task of it, with a note");
+  });
+
   it("refuses a move by an agent that owns no stage of it and holds no task of it, and names the owner", async () => {
     const { card } = await aCardInReview();
     const task = (await createTask(ctx, companyId, { title: "Watch", businessFunctionId: functionId, assignee: { kind: "agent", id: watcher.id } })) as Task;

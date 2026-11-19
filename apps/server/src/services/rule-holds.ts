@@ -1,5 +1,5 @@
 import { and, eq, exists, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
-import { businessFunctions, deliverableTypes, pipelineStages, pullRequests, taskInteractions, tasks, workProductActivity, workProducts, type Database, type Executor } from "@hindsight-os/db";
+import { artifacts, businessFunctions, deliverableTypes, pipelineStages, pullRequests, taskInteractions, tasks, workProductActivity, workProducts, type Database, type Executor } from "@hindsight-os/db";
 import { heldRequestTitle, pacingOf, SERVER_HELD_ACTS, SYSTEM_ACTOR, type ActKind, type Actor, type HoldDecision, type Rule, type RuleOffer, type ToolRiskLevel } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { ConflictError, NotFoundError } from "../errors";
@@ -21,7 +21,7 @@ export interface RuleHoldServiceDeps {
   /** Part 3, Task 3.14: a held deliverable task waits on an `approve` request. The sweep approves through it too. */
   requests: Pick<InteractionService, "requestApprovalWithin" | "reopenWithin" | "refreshApprovalWithin" | "approveIfStillPending">;
   /** Spec 2026-11-03, rule 7: the hold sits on the task whose done would send its work product out. */
-  workProducts: Pick<WorkProductService, "wouldSendOut" | "wouldHoldForApproval" | "previewSentence" | "previewCommit">;
+  workProducts: Pick<WorkProductService, "wouldSendOut" | "wouldHoldForApproval" | "previewSentence" | "previewCommit" | "nextStageOf">;
 }
 
 /**
@@ -652,7 +652,7 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
     // Only a done that sends a work product out is held. Other work stays inside the organization.
     if (!(await deps.workProducts.wouldHoldForApproval(tx, task))) return null;
     const [type] = await tx
-      .select({ label: deliverableTypes.label })
+      .select({ label: deliverableTypes.label, fields: deliverableTypes.fields })
       .from(workProducts)
       .innerJoin(deliverableTypes, eq(deliverableTypes.id, workProducts.typeId))
       .where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, task.workProductId)))
@@ -669,13 +669,29 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
     if (!task.businessFunctionId) return null;
     const rule = await holdOf(tx, companyId, task.businessFunctionId);
     if (!rule) return null;
+    /*
+     * A person approves what they can see. On 2026-11-19 the Editor rendered a Short and never handed it over. The
+     * Reviewer's done opened "Send out the video", and the review page showed the script and no video. Now the hold
+     * opens only when the work product or one of its tasks has a handed-over file. Only a type with a file field
+     * delivers a file. A written type delivers its document, which the review page always shows.
+     */
+    const deliversFile = (type?.fields ?? []).some((field) => (field as { kind?: string }).kind === "file");
+    const [shown] = !deliversFile ? [{ id: "" }] : await tx
+      .select({ id: artifacts.id })
+      .from(artifacts)
+      .where(and(eq(artifacts.companyId, companyId), or(eq(artifacts.workProductId, task.workProductId!), inArray(artifacts.taskId, tx.select({ id: tasks.id }).from(tasks).where(eq(tasks.workProductId, task.workProductId!))))))
+      .limit(1);
+    if (!shown) throw new ConflictError(`${actWords(label)} needs a person's approval, and the person sees only what was handed over. Nothing was handed over for this work product. Call hand_over with the path of the finished file and workProductId ${task.workProductId}. Then mark this task done again.`, { code: "nothing_to_approve", taskId: task.id, workProductId: task.workProductId });
     // A second try waits for the request the first opened. Two requests for one act ask the person twice.
     // It is read before the sample, because later sends move the count and must not let a held task go.
     const open = await findOpenApproveForTaskEffect(tx, companyId, "send_out", task.id);
     if (!open && (await decideFor(tx, companyId, rule, task)) !== "wait") return null;
 
     const act = actWords(label);
-    const sentence = `${act} waits for a person. The rule says: ${rule.text}`;
+    // The person reads what an approval starts: the stage it goes to and who works it there.
+    const next = await deps.workProducts.nextStageOf(tx, task);
+    const starts = next ? (next.owner ? ` Approve moves it to ${next.name}, and ${next.owner} gets the task${next.description ? `: ${next.description.replace(/[.!?]+$/, "")}` : ""}.` : ` Approve moves it to ${next.name}, and it goes out.`) : "";
+    const sentence = `${act} waits for a person.${starts} The rule says: ${rule.text}`;
     const refusal = refusalOf(sentence);
     if (open) {
       // A try after a change asked is the change made. The same request goes back to the person.
