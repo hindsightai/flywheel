@@ -4,6 +4,7 @@ import { useRef } from "react";
 import { Paperclip, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
+import type { TaskAttachment } from "@hindsight-os/shared";
 import { Button, IconButton } from "@hindsight-os/ui";
 import { useAttachFile, useDetachFile, useTaskAttachments } from "@/lib/api/attachments";
 
@@ -15,11 +16,44 @@ function size(bytes: number): string {
 }
 
 /**
+ * A sound or a video plays where it is.
+ *
+ * On 2026-11-19 an agent asked the person to listen to two voice samples, and the person had no way to hear them.
+ * An `<audio>` or `<video>` element only decodes media; it runs nothing, so it does not open the hole the
+ * download headers close. Every other file stays a download.
+ */
+export function AttachmentPlayer({ asset }: { asset: TaskAttachment["asset"] }) {
+  if (asset.contentType.startsWith("audio/")) return <audio controls preload="metadata" src={asset.url} className="h-8 w-full max-w-[360px]" />;
+  if (asset.contentType.startsWith("video/")) return <video controls preload="metadata" src={asset.url} className="w-full max-w-[480px] rounded-[8px]" />;
+  return null;
+}
+
+/** The files an agent put under one comment, in the thread, so the person meets them where they are asked about. */
+export function CommentAttachments({ companyId, taskId, commentId }: { companyId: string; taskId: string; commentId: string }) {
+  const t = useTranslations("attachments");
+  const attachments = useTaskAttachments(companyId, taskId);
+  const items = (attachments.data?.items ?? []).filter((attachment) => attachment.commentId === commentId);
+  if (items.length === 0) return null;
+  return (
+    <ul className="mt-2 flex flex-col gap-2" data-testid="comment-attachments">
+      {items.map((attachment) => (
+        <li key={attachment.id} className="flex flex-col gap-1">
+          <a href={attachment.asset.url} download className="truncate text-[13px] text-primary underline">
+            {attachment.asset.filename ?? t("unnamed")}
+          </a>
+          <AttachmentPlayer asset={attachment.asset} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
  * What is attached to a task, and how to add one.
  *
  * Every file is a download — the server sends `Content-Disposition: attachment` and a sandbox policy — so
- * the link here does not try to preview anything. A preview that worked for a PNG and silently rendered an
- * uploaded page would be the hole those headers exist to close.
+ * the link here does not try to preview anything but sound and video. A preview that worked for a PNG and silently
+ * rendered an uploaded page would be the hole those headers exist to close.
  */
 export function TaskAttachments({ companyId, taskId }: { companyId: string; taskId: string }) {
   const t = useTranslations("attachments");
@@ -55,14 +89,17 @@ export function TaskAttachments({ companyId, taskId }: { companyId: string; task
       ) : (
         <ul className="flex flex-col gap-1">
           {items.map((attachment) => (
-            <li key={attachment.id} className="flex items-center gap-2">
-              <a href={attachment.asset.url} download className="min-w-0 flex-1 truncate text-[13px] text-primary underline">
-                {attachment.asset.filename ?? t("unnamed")}
-              </a>
-              <span className="shrink-0 text-[12px] tabular-nums text-muted-foreground">{size(attachment.asset.byteSize)}</span>
-              <IconButton aria-label={t("remove", { name: attachment.asset.filename ?? t("unnamed") })} disabled={detach.isPending} onClick={() => detach.mutate(attachment.id)}>
-                <X />
-              </IconButton>
+            <li key={attachment.id} className="flex flex-col gap-1">
+              <div className="flex items-center gap-2">
+                <a href={attachment.asset.url} download className="min-w-0 flex-1 truncate text-[13px] text-primary underline">
+                  {attachment.asset.filename ?? t("unnamed")}
+                </a>
+                <span className="shrink-0 text-[12px] tabular-nums text-muted-foreground">{size(attachment.asset.byteSize)}</span>
+                <IconButton aria-label={t("remove", { name: attachment.asset.filename ?? t("unnamed") })} disabled={detach.isPending} onClick={() => detach.mutate(attachment.id)}>
+                  <X />
+                </IconButton>
+              </div>
+              <AttachmentPlayer asset={attachment.asset} />
             </li>
           ))}
         </ul>

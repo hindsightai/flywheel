@@ -1,5 +1,6 @@
 "use client";
 
+import { CommentAttachments } from "@/components/tasks/task-attachments";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Copy, MessageSquare, Pencil, ThumbsDown, ThumbsUp, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -556,6 +557,7 @@ function CommentEntry({ comment, companyId, own }: { comment: TaskComment; compa
       ) : (
         <Markdown slug={company.slug}>{comment.body}</Markdown>
       )}
+      <CommentAttachments companyId={companyId} taskId={comment.taskId} commentId={comment.id} />
     </article>
   );
 }

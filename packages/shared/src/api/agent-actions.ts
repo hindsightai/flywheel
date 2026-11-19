@@ -40,6 +40,7 @@ export const AGENT_ACTION_SENTENCES = Object.freeze({
   "POST /agents/me/pull-requests/{id}/merge": "mergePullRequest",
   "POST /agents/me/pull-requests/{id}/close": "closePullRequest",
   "POST /agents/me/artifacts": "handOver",
+  "POST /agents/me/tasks/{id}/attachments": "attachFile",
   "POST /agents/me/tasks/{id}/interactions": "askPerson",
   "POST /agents/me/tasks/{id}/request-review": "requestReview",
   "POST /agents/me/tasks/{id}/block": "blockTask",

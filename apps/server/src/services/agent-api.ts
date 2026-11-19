@@ -1,7 +1,7 @@
 import { businessFunctions, deliverableTypes, newId, workProducts, type Database, type Executor } from "@hindsight-os/db";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { WORK_PRODUCT_DELIVERABLE_KEY, type WorkProductDeliverable } from "@hindsight-os/shared";
-import type { Actor, AgentInbox, AgentMe, Artifact, DocumentDetail, DocumentOwnerKind, QueuedComment, QueuedCommentCreate, Task, TaskCheckout, TaskComment, TaskDetail, WakeupResult, WorkProductDetail, WorkProductList } from "@hindsight-os/shared";
+import type { Actor, AgentInbox, AgentMe, Artifact, TaskAttachment, DocumentDetail, DocumentOwnerKind, QueuedComment, QueuedCommentCreate, Task, TaskCheckout, TaskComment, TaskDetail, WakeupResult, WorkProductDetail, WorkProductList } from "@hindsight-os/shared";
 import type { AgentPrincipal, RequestActor } from "../auth/current-actor";
 import { toActor } from "../db/actors";
 import { ConflictError, ForbiddenError, NotFoundError, UnauthorizedError, ValidationError } from "../errors";
@@ -49,7 +49,7 @@ export interface AgentApiServiceDeps {
   /** A reviewed agent's document is quarantined on the way in, like its comments. */
   trust: TrustService;
   /** Handing over a file: the bytes become an asset, the asset becomes the artifact. */
-  attachments: Pick<AttachmentService, "upload">;
+  attachments: Pick<AttachmentService, "upload" | "attach">;
   artifacts: Pick<ArtifactService, "create">;
   /** `instanceDir` is how a path an agent names is resolved back to the directory its run was given. */
   config: Pick<Config, "instanceDir">;
@@ -575,6 +575,28 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       const contentType = CONTENT_TYPE_BY_EXTENSION[extension] ?? "application/octet-stream";
       const asset = await deps.attachments.upload(p.companyId, { filename, contentType, bytes, by: { kind: "agent", id: p.agentId }, as: "deliverable" });
       return deps.artifacts.create(p.companyId, { kind: artifactKindFor(contentType), title: input.title, assetId: asset.id, documentId: null, body: null, taskId, workProductId }, by);
+    },
+
+    /**
+     * A file from the run's directories, on a task, where a person can open it.
+     *
+     * On 2026-11-19 the Producer asked the person to listen to `am_michael.wav` in `_shared/machine-check/`. That is
+     * a directory on the server, and no screen reaches it. The file now goes on the task, under the comment that
+     * says what to do with it, and the task page plays it.
+     */
+    async attachFile(p: BoundAgent, taskId: string, input: { path: string; comment?: string | undefined }): Promise<TaskAttachment> {
+      await deps.trust.assertInsideBoundary(p, { taskId });
+      const full = resolveHandoverPath({ instanceDir: deps.config.instanceDir, companyId: p.companyId, taskId: p.taskId, path: input.path });
+      if (!full) throw new ValidationError("A file you attach must be in your own working directory or the company's shared directory", { fields: [{ path: "path", message: "outside the directories this run may read" }] });
+      const bytes = await readFile(full).catch(() => null);
+      if (!bytes) throw new NotFoundError("There is no file at that path", { path: input.path });
+      const filename = basename(full);
+      const extension = filename.includes(".") ? (filename.split(".").pop() ?? "").toLowerCase() : "";
+      const contentType = CONTENT_TYPE_BY_EXTENSION[extension] ?? "application/octet-stream";
+      const asset = await deps.attachments.upload(p.companyId, { filename, contentType, bytes, by: { kind: "agent", id: p.agentId }, as: "deliverable" });
+      const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
+      const said = input.comment?.trim() ? await deps.tasks.addComment(p.companyId, taskId, { body: input.comment.trim() }, actor) : null;
+      return deps.attachments.attach(p.companyId, taskId, asset.id, said?.id ?? null);
     },
 
     /**

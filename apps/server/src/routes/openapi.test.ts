@@ -80,6 +80,7 @@ describe("OpenAPI document", () => {
       "/api/v1/agents/me/supervision/tasks/{id}/reassign",
       "/api/v1/agents/me/supervision/wake",
       "/api/v1/agents/me/tasks",
+      "/api/v1/agents/me/tasks/{id}/attachments",
       "/api/v1/agents/me/tasks/{id}/block",
       "/api/v1/agents/me/tasks/{id}/cancel",
       "/api/v1/agents/me/tasks/{id}/checkout",

@@ -110,6 +110,29 @@ describe("the artifact gallery", () => {
     expect(await out.json()).toMatchObject({ error: { message: "A file you hand over must be in your own working directory or the company's shared directory" } });
   });
 
+  it("attaches a sound from the shared directory to the task, under the comment that asks about it, where a person can play it", async () => {
+    const agent = await hireAgent(ctx, companyId, { role: "researcher", name: "Producer" });
+    const task = await createTask(ctx, companyId, { title: "Pick a voice" });
+    const run = await startRun(ctx, companyId, agent.id, task.id);
+    const as = boundAgent(agent.apiKey.token, run.id);
+    const shared = companySharedDir({ instanceDir, companyId });
+    await mkdir(join(shared, "machine-check"), { recursive: true });
+    await writeFile(join(shared, "machine-check", "am_michael.wav"), Buffer.from("RIFF0000WAVEfmt "));
+
+    const res = await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/attachments`, { path: join(shared, "machine-check", "am_michael.wav"), comment: "Listen to this voice." }, as);
+    expect(res.status, await res.clone().text()).toBe(201);
+    const attached = await res.json();
+    expect(attached.asset).toMatchObject({ filename: "am_michael.wav", contentType: "audio/wav" });
+    const listed = (await (await ctx.request("GET", `${base()}/tasks/${task.id}/attachments`)).json()).items;
+    expect(listed).toEqual([expect.objectContaining({ id: attached.id, commentId: expect.any(String) })]);
+    const thread = (await (await ctx.request("GET", `${base()}/tasks/${task.id}/thread`)).json()).items as Array<{ type: string; comment?: { id: string; body: string } }>;
+    expect(thread.find((item) => item.comment?.id === attached.commentId)?.comment?.body).toBe("Listen to this voice.");
+    expect((await ctx.request("GET", attached.asset.url)).status).toBe(200);
+
+    const out = await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/attachments`, { path: "../../../../etc/passwd" }, as);
+    expect(out.status).toBe(400);
+  });
+
   it("says so when there is no file at the path, and refuses two sources at once", async () => {
     const agent = await hireAgent(ctx, companyId, { role: "researcher", name: "Maker" });
     const task = await createTask(ctx, companyId, { title: "Build it" });
