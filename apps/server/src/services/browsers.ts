@@ -175,7 +175,7 @@ type StoredEndpoint = Pick<BrowserEndpoint, "launcher" | "wsUrl" | "token" | "re
 const ATTACH_FAILURES_BEFORE_CLOSE = 3;
 const NavigateArgs = z.object({ sessionId: z.string().min(1), url: z.string().url() });
 const ClickArgs = z.object({ sessionId: z.string().min(1), ref: Ref.optional(), x: z.number().finite().optional(), y: z.number().finite().optional() });
-const TypeArgs = z.object({ sessionId: z.string().min(1), text: z.string().min(1).max(10_000), ref: Ref.optional(), submit: z.boolean().optional() });
+const TypeArgs = z.object({ sessionId: z.string().min(1), text: z.string().min(1).max(10_000), ref: Ref.optional(), submit: z.boolean().optional(), clear: z.boolean().optional() });
 const UploadArgs = z.object({ sessionId: z.string().min(1), paths: z.array(z.string().min(1).max(1024)).min(1).max(20), ref: Ref.optional() });
 const PressArgs = z.object({ sessionId: z.string().min(1), key: z.string().min(1).max(32) });
 const ScrollArgs = z.object({ sessionId: z.string().min(1), deltaY: z.number().finite().default(600) });
@@ -205,8 +205,8 @@ export const LOCAL_BROWSER_TOOLS: McpToolDescriptor[] = [
   { name: "browser_navigate", description: "Go to a URL on the public web and answer the snapshot once it has loaded.", inputSchema: { type: "object", properties: { sessionId: { type: "string" }, url: { type: "string" } }, required: ["sessionId", "url"] }, annotations: { readOnlyHint: false, destructiveHint: false } },
   { name: "browser_click", description: "Click an element by its ref from the last snapshot (or a point by x,y) and answer the snapshot after.", inputSchema: { type: "object", properties: { sessionId: { type: "string" }, ref: { type: "string" }, x: { type: "number" }, y: { type: "number" } }, required: ["sessionId"] }, annotations: { readOnlyHint: false, destructiveHint: false } },
   { name: "browser_upload", description: "Put files into the page, as a person picks them in a file dialog. Give ref: the button that opens the dialog (such as Select files) or the file input. Or give no ref to answer a dialog the page already opened; the snapshot says File dialog open. paths are absolute paths of files you can read: your own working directory or the company's shared directory, as for hand_over. The browser reads each file from that path.", inputSchema: { type: "object", properties: { sessionId: { type: "string" }, paths: { type: "array", items: { type: "string" } }, ref: { type: "string" } }, required: ["sessionId", "paths"] }, annotations: { readOnlyHint: false, destructiveHint: false } },
-  { name: "browser_type", description: "Type text, into the element at ref if given (it is clicked first), and press Enter if submit is true. Never type a credential; ask the person to sign in from the Browser tab.", inputSchema: { type: "object", properties: { sessionId: { type: "string" }, text: { type: "string" }, ref: { type: "string" }, submit: { type: "boolean" } }, required: ["sessionId", "text"] }, annotations: { readOnlyHint: false, destructiveHint: false } },
-  { name: "browser_press", description: "Press one key: Enter, Tab, Escape, ArrowDown, Backspace, or a single character.", inputSchema: { type: "object", properties: { sessionId: { type: "string" }, key: { type: "string" } }, required: ["sessionId", "key"] }, annotations: { readOnlyHint: false, destructiveHint: false } },
+  { name: "browser_type", description: "Type text, into the element at ref if given (it is clicked first). If clear is true, the field is emptied first, so the text replaces what is there. Press Enter if submit is true. Never type a credential; ask the person to sign in from the Browser tab.", inputSchema: { type: "object", properties: { sessionId: { type: "string" }, text: { type: "string" }, ref: { type: "string" }, submit: { type: "boolean" }, clear: { type: "boolean" } }, required: ["sessionId", "text"] }, annotations: { readOnlyHint: false, destructiveHint: false } },
+  { name: "browser_press", description: "Press one key or a combination: Enter, Tab, Escape, ArrowDown, Backspace, a single character, or keys joined with +, such as Control+a or Shift+Home.", inputSchema: { type: "object", properties: { sessionId: { type: "string" }, key: { type: "string" } }, required: ["sessionId", "key"] }, annotations: { readOnlyHint: false, destructiveHint: false } },
   { name: "browser_scroll", description: "Scroll the page by deltaY pixels (negative is up) and answer the snapshot.", inputSchema: { type: "object", properties: { sessionId: { type: "string" }, deltaY: { type: "number" } }, required: ["sessionId"] }, annotations: { readOnlyHint: false, destructiveHint: false } },
   { name: "browser_read", description: "The page's visible text, for reading an article or a table rather than acting on it.", inputSchema: { type: "object", properties: { sessionId: { type: "string" } }, required: ["sessionId"] }, annotations: { readOnlyHint: true, destructiveHint: false } },
   { name: "browser_screenshot", description: "A screenshot of the page, as an image, for when the tree is not enough.", inputSchema: { type: "object", properties: { sessionId: { type: "string" } }, required: ["sessionId"] }, annotations: { readOnlyHint: true, destructiveHint: false } },
@@ -1254,7 +1254,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
           const args = TypeArgs.parse(raw);
           const { s, handle } = await liveHandle(args.sessionId);
           try {
-            return pageOf(s, await handle.type(args.text, { ref: args.ref, submit: args.submit }));
+            return pageOf(s, await handle.type(args.text, { ref: args.ref, submit: args.submit, clear: args.clear }));
           } catch (err) {
             throw new ValidationError(err instanceof Error ? err.message : "The text could not be typed");
           }
@@ -1276,7 +1276,11 @@ export function createBrowserService(deps: BrowserServiceDeps) {
         case "browser_press": {
           const args = PressArgs.parse(raw);
           const { s, handle } = await liveHandle(args.sessionId);
-          return pageOf(s, await handle.press(args.key));
+          try {
+            return pageOf(s, await handle.press(args.key));
+          } catch (err) {
+            throw new ValidationError(err instanceof Error ? err.message : "The key could not be pressed");
+          }
         }
         case "browser_scroll": {
           const args = ScrollArgs.parse(raw);

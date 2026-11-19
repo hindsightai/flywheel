@@ -59,6 +59,10 @@ export type InputEvent =
   | { type: "key"; kind: "down" | "up"; key: string; code: string; modifiers?: number | undefined }
   | { type: "text"; text: string };
 
+/** The modifier bits of CDP's Input.dispatchKeyEvent. */
+const MODIFIERS = { Alt: 1, Control: 2, Meta: 4, Shift: 8 } as const;
+/** The editing command each Control or Meta shortcut runs. */
+const EDIT_COMMANDS: Record<string, string> = { a: "selectAll", c: "copy", x: "cut", v: "paste", z: "undo", y: "redo" };
 const VIRTUAL_KEYS: Record<string, number> = { Enter: 13, Backspace: 8, Tab: 9, Escape: 27, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Delete: 46, Home: 36, End: 35, PageUp: 33, PageDown: 34, " ": 32, Shift: 16, Control: 17, Alt: 18, Meta: 91 };
 const KEY_TEXT: Record<string, string> = { Enter: "\r", Tab: "\t", " ": " " };
 /** CDP's `buttons` mask: which buttons are down while this event happens, which is what makes a drag a drag. */
@@ -182,7 +186,7 @@ export interface LocalBrowserSession {
   snapshot(): Promise<PageSnapshot>;
   text(): Promise<string>;
   click(target: { ref: string } | { x: number; y: number }): Promise<PageSnapshot>;
-  type(text: string, options?: { ref?: string | undefined; submit?: boolean | undefined }): Promise<PageSnapshot>;
+  type(text: string, options?: { ref?: string | undefined; submit?: boolean | undefined; clear?: boolean | undefined }): Promise<PageSnapshot>;
   press(key: string): Promise<PageSnapshot>;
   /**
    * Put files into the page, as a person picks them in a file dialog. With a ref, the element is a file input, or
@@ -573,9 +577,26 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
       await call("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
       await call("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
     };
-    const keyEvent = async (type: "keyDown" | "keyUp", key: string, code: string, modifiers = 0) => {
-      const text = type === "keyDown" ? (KEY_TEXT[key] ?? (key.length === 1 ? key : undefined)) : undefined;
-      await call("Input.dispatchKeyEvent", { type, key, code, modifiers, ...(VIRTUAL_KEYS[key] !== undefined ? { windowsVirtualKeyCode: VIRTUAL_KEYS[key], nativeVirtualKeyCode: VIRTUAL_KEYS[key] } : {}), ...(text ? { text, unmodifiedText: text } : {}) });
+    const keyEvent = async (type: "keyDown" | "keyUp", key: string, code: string, modifiers = 0, commands: readonly string[] = []) => {
+      // A key pressed with Control or Meta types no text: it is a shortcut.
+      const text = type === "keyDown" && (modifiers & (MODIFIERS.Control | MODIFIERS.Meta)) === 0 ? (KEY_TEXT[key] ?? (key.length === 1 ? key : undefined)) : undefined;
+      await call("Input.dispatchKeyEvent", { type, key, code, modifiers, ...(VIRTUAL_KEYS[key] !== undefined ? { windowsVirtualKeyCode: VIRTUAL_KEYS[key], nativeVirtualKeyCode: VIRTUAL_KEYS[key] } : {}), ...(text ? { text, unmodifiedText: text } : {}), ...(type === "keyDown" && commands.length ? { commands } : {}) });
+    };
+    /** One key or a combination such as Control+a or Shift+Home, pressed and released. */
+    const pressKeys = async (combo: string) => {
+      const parts = combo.length > 1 && combo.includes("+") ? combo.split("+") : [combo];
+      const key = parts.pop()!;
+      let modifiers = 0;
+      for (const part of parts) {
+        const bit = MODIFIERS[part as keyof typeof MODIFIERS];
+        if (bit === undefined) throw new Error(`${part} is not a modifier. Use Control, Meta, Alt or Shift`);
+        modifiers |= bit;
+      }
+      const code = key === " " ? "Space" : key.length === 1 ? `Key${key.toUpperCase()}` : key;
+      // Chrome with no screen runs no editing shortcut from a key event alone, so the event names the command too.
+      const command = modifiers & (MODIFIERS.Control | MODIFIERS.Meta) ? EDIT_COMMANDS[key.toLowerCase()] : undefined;
+      await keyEvent("keyDown", key, code, modifiers, command ? [command] : []);
+      await keyEvent("keyUp", key, code, modifiers);
     };
 
     /** Drop the handle without touching the browser: the socket closes, the maps forget, nothing is killed. */
@@ -632,6 +653,10 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
           await clickAt(at.x, at.y);
           await settle(100);
         }
+        if (options.clear) {
+          await pressKeys("Control+a");
+          await pressKeys("Backspace");
+        }
         await call("Input.insertText", { text });
         if (options.submit) {
           await keyEvent("keyDown", "Enter", "Enter");
@@ -677,8 +702,7 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
         return snapshot();
       },
       async press(key) {
-        await keyEvent("keyDown", key, key === " " ? "Space" : key.length === 1 ? `Key${key.toUpperCase()}` : key);
-        await keyEvent("keyUp", key, key === " " ? "Space" : key.length === 1 ? `Key${key.toUpperCase()}` : key);
+        await pressKeys(key);
         await settle(400);
         return snapshot();
       },

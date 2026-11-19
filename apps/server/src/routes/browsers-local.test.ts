@@ -263,6 +263,21 @@ describe("the agent drives it", () => {
     expect(sent("Input.insertText").at(-1)!.params).toEqual({ text: "renewal" });
     expect(sent("Input.dispatchKeyEvent").some((c) => c.params.key === "Enter" && c.params.type === "keyDown")).toBe(true);
 
+    // 2026-11-19: Studio filled the title from the file name, and the Publisher could not empty the field.
+    const before = chromium.state.commands.length;
+    const replaced = await call("browser_type", { sessionId, text: "The approved title", ref: "e2", clear: true });
+    expect(replaced.status, replaced.message).toBe("ok");
+    const after = chromium.state.commands.slice(before).filter((c) => (c.method === "Input.dispatchKeyEvent" && c.params.type === "keyDown") || c.method === "Input.insertText");
+    expect(after.map((c) => c.params.key ?? c.params.text)).toEqual(["a", "Backspace", "The approved title"]);
+    expect(after[0]!.params).toMatchObject({ modifiers: 2, commands: ["selectAll"] });
+    expect(after[0]!.params.text).toBeUndefined();
+
+    const combo = await call("browser_press", { sessionId, key: "Shift+Home" });
+    expect(combo.status, combo.message).toBe("ok");
+    expect(sent("Input.dispatchKeyEvent").at(-1)!.params).toMatchObject({ type: "keyUp", key: "Home", modifiers: 8 });
+    const wrong = await call("browser_press", { sessionId, key: "Hyper+a" });
+    expect(wrong).toMatchObject({ status: "failed", message: expect.stringContaining("Hyper is not a modifier") });
+
     const read = await call("browser_read", { sessionId });
     expect(read.result).toMatchObject({ text: expect.stringContaining("This domain is for use in examples.") });
     const shot = await call("browser_screenshot", { sessionId });
