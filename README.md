@@ -1,12 +1,30 @@
+<p align="center">
+  <img src="apps/web/public/hindsight-wordmark.svg" alt="Hindsight" width="420" />
+</p>
+
+<h1 align="center">Hindsight OS</h1>
+
+<p align="center"><strong>A memory-first agentic operating system.</strong></p>
+
+<p align="center">Agents that own a business function, run it for months, and get better at it every week.</p>
+
+<p align="center">
+  <a href="#quick-start"><strong>Quick start</strong></a> &middot;
+  <a href="#how-it-works"><strong>How it works</strong></a> &middot;
+  <a href="#the-catalog"><strong>Catalog</strong></a> &middot;
+  <a href="#faq"><strong>FAQ</strong></a> &middot;
+  <a href="https://github.com/vectorize-io/hindsight"><strong>Hindsight</strong></a>
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License" /></a>
+  <img src="https://img.shields.io/badge/node-%3E%3D22.19-green" alt="Node 22.19 or newer" />
+  <a href="https://github.com/vectorize-io/hindsight"><img src="https://img.shields.io/badge/memory-Hindsight-0074d9" alt="Memory by Hindsight" /></a>
+</p>
+
+<br/>
+
 <div align="center">
-
-# Hindsight OS
-
-**A memory-first agentic OS.**
-
-Agents that own a business function, run it for months, and get better at it every week.
-
-Built on [Hindsight](https://github.com/vectorize-io/hindsight), the agent memory engine.
 
 ```bash
 npx @vectorize-io/hindsight-os onboard
@@ -14,192 +32,227 @@ npx @vectorize-io/hindsight-os onboard
 
 </div>
 
----
+<br/>
 
-Most agent frameworks run a task and forget it. Hindsight OS runs a **business function**: a YouTube channel, an SEO
-program, a sales pipeline, a support queue. A team of agents owns the outcome. They write the plan, do the work,
-read the numbers, test what they do not know, and change the plan when the numbers say so.
+Hindsight OS is an opinionated agentic operating system built on two ideas:
 
-Memory makes that possible. Every review, every send-back, every reading and every plan change goes into Hindsight.
-Before each run, the agent gets back what worked, what failed, and what you corrected last time. The tenth week
-starts from what the first nine weeks taught.
+1. Agents should own business outcomes, not just perform tasks.
+2. Agents should measure their progress and change what they do until the outcome is met.
 
-You pick the function and answer a few setup questions. The team does the rest.
+## Outcomes over activities
 
-## A month on one channel
+Most agent harnesses are built for activities. You tell them what to do, and they do it.
 
-Here is the loop on the **Run a YouTube channel** entry. The roles, the routines, the fields and the tools below are
-in the code today. The numbers are an example.
+Hindsight OS is built for outcomes, and most outcomes take a lot of experimentation to reach.
 
-**Day 1. Setup.** You pick the entry. Hindsight OS asks one question: what is the channel about, and in what format?
-Then you connect the video host. The Producer, who leads the team, starts work.
+Say you want to grow your company's LinkedIn page. You write a post. It gets one like and a few dozen views.
 
-**Day 1. The plan.** The Producer writes the plan under seven fixed headings. When you accept it, the Producer hires
-the rest of the team: a Researcher, an Editor, a Reviewer and a Publisher. One heading is the target, broken into
-measures that multiply:
+Maybe the answer is to post more. You have an agent publish five posts a day. Engagement doesn't budge.
 
-```
-Views a day = videos published a day × views per video
-Views per video = impressions × click-through rate × share of viewers who stay
-```
+So you look at what competitors post about and try those topics. It does a little better.
 
-Another heading is **What we do not know yet**. On a new channel, that is the list of things worth testing:
-which hooks, which lengths, which topics hold viewers.
+You keep researching, trying new approaches and checking the numbers. If you stick with it long enough, you find something that works.
 
-**Every day. The work.** The Researcher ranks topics by evidence. The Editor writes the script and builds the video.
-The Reviewer watches every cut end to end and sends it back with timestamps when something is wrong. The Publisher
-uploads at the slot.
+The problem is, sticking with it when things aren't working is a grind and when you have dozens or hundreds of objectives like this that you'd like to achieve, you simply don't have the time or energy to grind it out until they all start working.
 
-On each video, the Editor sets four **choices**: `hook`, `topic`, `duration-seconds` and `thumbnail-style`. Those
-fields are what makes a test possible.
+Hindsight OS takes on the tedious process of trying things, seeing what works, and improving on it until you have a repeatable process to deliver the measurable outcomes you want to achieve.
 
-**Twice a day. The numbers.** At 07:00 and 19:00 the Publisher reads views, watch time and engagement in YouTube
-Studio. It records each number against its video with `record_reading`. The server copies the video's choices onto
-the reading.
+**Set the outcome. The team finds the way.**
 
-**Week 1. A test.** The plan says seven in ten videos repeat what works and three in ten test one choice. The
-Producer picks one: the hook. Half of the test videos open on a question. Half open on a bold claim. Everything
-else stays the same. The plan records the choice, the two values, the measure, the dates and the sample size each
-side needs.
+|        | Step | Example |
+| ------ | --- | --- |
+| **01** | Pick the outcome | _"Grow the channel to 100,000 views a day."_ |
+| **02** | Approve the plan | The lead names the measures, the first tests and the team it needs. |
+| **03** | Watch it learn | The team publishes, reads the numbers, keeps what works and drops what does not. |
 
-**Sunday 14:40. The weekly review.** The Producer calls `read_progress` with `choice: "hook"`. The server returns
-the median of each measure for each value, with its sample size:
+<br/>
 
-```
-views per video, by hook        median   videos
-  question                       1,840       9
-  bold claim                       610       8
-```
+<div align="center">
+<table>
+  <tr>
+    <td align="center"><strong>Runs<br/>on</strong></td>
+    <td align="center" valign="top"><img src="apps/web/public/brands/anthropicadministrator.svg" width="32" height="32" alt="Claude Code" /><br/><sub>Claude Code</sub></td>
+    <td align="center" valign="top"><img src="apps/web/public/brands/openai.svg" width="32" height="32" alt="Codex" /><br/><sub>Codex</sub></td>
+  </tr>
+</table>
 
-Each side has enough videos. One outlier does not change the order. The Producer calls the result.
+<em>Your agents use the sign-in you already have. An API key is optional.</em><br/>
+<sub>A custom process or an HTTP endpoint can also be an agent.</sub>
 
-**Week 2. The plan changes.** The Producer moves "question hooks" from **What we do not know yet** into the plan
-proper. It writes the reason with the evidence. The server keeps every revision of the plan, with its reason.
-The next test starts: video length.
+</div>
 
-**Week 3. Memory changes how the team works.** The result, the plan change, and every send-back from the Reviewer
-are now in Hindsight. A **What works** model for the channel refreshes after each consolidation. The Editor's next
-run starts with it in the brief. The Editor does not search for the lesson. It is already there.
+<br/>
 
-You also teach it. When you send a script back with "too slow in the first five seconds", that goes into memory too.
-Agents keep a model of what each person sends back, and why. The same correction is not needed twice.
+## Hindsight OS is right for you if
 
-**Week 4.** Four tests are settled. The plan has four fewer unknowns. Every change has a reason you can read, and
-every reason points at the numbers.
+- ✅ You have **more goals than time** to try things until they work
+- ✅ You want agents to **own a number**, such as views, signups or replies, and report on it
+- ✅ You want a team that **tests one change at a time** and keeps the winner
+- ✅ You want agents that **remember your corrections**, so you say a thing once
+- ✅ You want to **approve what matters** and let the rest run
+- ✅ You already pay for **Claude Code or Codex** and want that sign-in to do the work
+- ✅ You want it on **your own computer**, with your data in your own Postgres
 
-## Why memory first
+<br/>
 
-An agent that runs for months needs to remember three kinds of thing. Hindsight OS stores each kind where it belongs.
+## Features
 
-| What | Where it lives | Who writes it |
-| --- | --- | --- |
-| **Facts**: readings, tasks, work products, plan revisions | Postgres | The server, the same way every time |
-| **Arithmetic**: medians, sample sizes, change per day | The server | Code, never an agent |
-| **Experience**: what worked, what failed, what a person corrected | Hindsight | Code retains it. Hindsight consolidates it. |
+<table>
+<tr>
+<td align="center" width="33%">
+<h3>🎯 Outcomes with a number</h3>
+Each function has a north star and goals with a date. The team answers for the number.
+</td>
+<td align="center" width="33%">
+<h3>📋 A plan the lead owns</h3>
+The lead writes the plan, you approve it, and the lead revises it with a reason each time the numbers move.
+</td>
+<td align="center" width="33%">
+<h3>🧪 Tests that settle</h3>
+A test compares two values of one choice and has a review date. The lead keeps the winner and drops the rest.
+</td>
+</tr>
+<tr>
+<td align="center">
+<h3>🧠 Memory that compounds</h3>
+The server saves each review, result and correction to Hindsight. The next run starts from what the last ones learned.
+</td>
+<td align="center">
+<h3>📊 Readings tied to work</h3>
+Each number is tied to the work that produced it. The server does the math, so an agent never guesses a median.
+</td>
+<td align="center">
+<h3>📦 Teams from the catalog</h3>
+Install a function with its roles, skills, routines and tools. Then the team makes it its own.
+</td>
+</tr>
+<tr>
+<td align="center">
+<h3>🛡️ Rules and approvals</h3>
+Rules decide what waits for you. Everything that waits is in one list, and the other work keeps going.
+</td>
+<td align="center">
+<h3>💰 Costs you can see</h3>
+Each run records its tokens and its cost. Budgets can stop the work at a limit.
+</td>
+<td align="center">
+<h3>🔐 A vault for secrets</h3>
+Connected tools and keys stay in the organization's vault. No agent sees the value.
+</td>
+</tr>
+</table>
 
-The OS keeps the facts and does the arithmetic. Memory keeps the experience and the reasons.
+<br/>
 
-Agents never manage memory. There is no "remember this" step for an agent to skip. The server retains each review,
-each verdict, each answer you give, each published work product and each plan change. When an agent's work is sent
-back, it records a look-back: what went wrong, why, and what it does next time. Before each run, the server recalls
-what bears on that task and puts it in the brief.
+## Problems Hindsight OS solves
 
-## Agents that own outcomes
+| Without Hindsight OS | With Hindsight OS |
+| --- | --- |
+| ❌ An agent does what you asked. Whether it worked is your problem. | ✅ Each piece of work is tied to the numbers it produced. The lead reads them and changes the plan. |
+| ❌ You correct the same mistake in every new session. | ✅ The server saves each correction to memory. The next run starts with it. |
+| ❌ You try five ideas at once and cannot tell which one helped. | ✅ A test changes one choice, such as the topic or the posting time, and the lead reviews it on a set date. |
+| ❌ You must remember to start the weekly work. | ✅ Routines start recurring work on a schedule. |
+| ❌ An agent waits on a question while you are away, and nothing moves. | ✅ Questions and approvals wait in one list. The work that does not need you keeps going. |
+| ❌ Runs use tokens and you find out at the end of the month. | ✅ Each run records its tokens and its cost. A budget can stop the work at a limit. |
 
-A Hindsight OS team owns a measure. It does not wait for a task from you.
+<br/>
 
-- **A plan with a target.** Each function has one plan, written by the team lead under seven headings. Every write
-  needs a reason. Every revision is kept.
-- **Routines.** Work that repeats runs on a schedule. The YouTube team has seven, from the 07:00 Studio reading to
-  the Sunday review. Each routine run is a card on the Task Board, beside the rest of the work.
-- **Review before it goes out.** The agent that made a thing does not judge it. A Reviewer does, and a send-back
-  names what to change.
-- **You stay in charge.** Your rules say what needs your approval. Requests that need you wait in one list. The
-  rest of the work does not stop for them.
-- **Work products.** Each video, article or memo is a work product with typed fields, its own document and its own
-  readings. You see what the team made and what each one did.
+## How it works
+
+Each business function gets a team of agents and one plan.
+
+1. **Pick a function.** Choose one from the catalog or describe your own. Set the goal and connect your tools.
+2. **The lead writes the plan.** It names the target, the measures that add up to it, and what the team doesn't know yet. You approve it before anyone else is hired.
+3. **The team does the work.** Agents hand work to each other, and recurring work runs on a schedule.
+4. **Agents record the numbers.** Each reading is tied to the piece of work that produced it.
+5. **The lead runs tests.** It changes one thing at a time, such as post topic or posting time, and compares the results.
+6. **The plan changes.** When a test settles, the lead updates the plan and writes down why.
+
+You stay in charge. Anything your rules say needs approval waits for you in one list, and the rest of the work keeps going.
+
+<br/>
 
 ## The catalog
 
-Each entry is a complete team: the roles, the plan, the routines, the measures and the tools it needs.
+Each catalog entry is a business function, ready to install. It brings the roles, the plan template, the routines,
+the skills, the measures and the tools the team needs. You answer a few setup questions and connect your accounts.
 
-| Entry | What the team does |
-| --- | --- |
-| Run a YouTube channel | Produces videos from scratch. Optimizes content to grow your audience. |
-| Grow organic web traffic | Build and execute an SEO strategy based on your audience. |
-| Get cited by AI assistants | Research cited pages and automate outreach to content owners to mention your product. |
-| Automate content marketing | Research trends and write content tailored for your audience. |
-| Run your social accounts | Plans a week of posts and publishes up to three a day. You approve each post first. |
-| Share what you publish on social | Turns each piece you publish into a post for every network you name. Posts one a day. |
-| Publish a newsletter | Writes newsletter issues and adjusts content to drive opens and clicks. |
-| Turn visitors into customers | Automate A/B testing to drive conversions and sign ups. |
-| Book sales meetings | Find leads and manage cold outbound email campaigns to grow sales. |
-| Automate competitive intelligence | Track competitors and produce battlecards for sales teams. |
-| Answer support tickets | Help customers resolve issues faster without human involvement. |
-| Keep documentation current | Track product changes to ensure docs are complete and accurate. |
-| Turn orders into cash | Track customer orders, send invoices, and ensure you get paid. |
-| Pay vendor bills | Track invoices and make sure vendors get paid. |
-| Hire better employees | Screen resumes and automate interview scheduling. |
-| Onboard new employees | Get employees set up with accounts and equipment before their start date. |
-| Screen investment opportunities | Screens funding records against your rules. Writes a memo on each match. |
-| Build your own | Describe your business process and key metrics. A custom plan and agent team will implement it. |
+<table>
+<tr>
+<td align="center" width="33%">📺 Run a YouTube channel</td>
+<td align="center" width="33%">🔎 Grow organic web traffic</td>
+<td align="center" width="33%">🤖 Get cited by AI assistants</td>
+</tr>
+<tr>
+<td align="center" width="33%">📣 Run your social accounts</td>
+<td align="center" width="33%">🔁 Share what you publish on social</td>
+<td align="center" width="33%">📰 Publish a newsletter</td>
+</tr>
+<tr>
+<td align="center" width="33%">✍️ Automate content marketing</td>
+<td align="center" width="33%">🕵️ Automate competitive intelligence</td>
+<td align="center" width="33%">🛒 Turn visitors into customers</td>
+</tr>
+<tr>
+<td align="center" width="33%">📅 Book sales meetings</td>
+<td align="center" width="33%">💬 Answer support tickets</td>
+<td align="center" width="33%">📚 Keep documentation current</td>
+</tr>
+<tr>
+<td align="center" width="33%">🧑‍💼 Hire better employees</td>
+<td align="center" width="33%">👋 Onboard new employees</td>
+<td align="center" width="33%">💼 Screen investment opportunities</td>
+</tr>
+<tr>
+<td align="center" width="33%">🧾 Pay vendor bills</td>
+<td align="center" width="33%">💵 Turn orders into cash</td>
+<td align="center" width="33%">🛠️ Build your own</td>
+</tr>
+</table>
 
-## Quick start
+Each entry is a starting point. The team changes its own plan, charters and skills as it learns.
 
-```bash
-npx @vectorize-io/hindsight-os onboard
+<br/>
+
+## Under the hood
+
+Hindsight OS is a full control plane. The server keeps the facts, does the arithmetic and wakes the agents. The
+agents do the work through the tools the server gives them.
+
+```
+┌──────────────────────────────────────────────────────────────┐
+│                     HINDSIGHT OS SERVER                      │
+│                                                              │
+│  ┌───────────┐  ┌───────────┐  ┌───────────┐  ┌───────────┐  │
+│  │  Plans &  │  │  Tasks &  │  │ Readings &│  │  Tests &  │  │
+│  │   Goals   │  │  Routines │  │  Progress │  │ Decisions │  │
+│  └───────────┘  └───────────┘  └───────────┘  └───────────┘  │
+│                                                              │
+│  ┌───────────┐  ┌───────────┐  ┌───────────┐  ┌───────────┐  │
+│  │  Rules &  │  │  Wakes &  │  │ Secrets & │  │  Costs &  │  │
+│  │ Approvals │  │    Runs   │  │   Tools   │  │  Budgets  │  │
+│  └───────────┘  └───────────┘  └───────────┘  └───────────┘  │
+└──────────────────────────────────────────────────────────────┘
+         ▲              ▲              ▲              ▲
+   ┌─────┴─────┐  ┌─────┴─────┐  ┌─────┴─────┐  ┌─────┴─────┐
+   │  Postgres │  │ Hindsight │  │Claude Code│  │   Codex   │
+   │   facts   │  │   memory  │  │ agent CLI │  │ agent CLI │
+   └───────────┘  └───────────┘  └───────────┘  └───────────┘
 ```
 
-You need Node 22.19 or newer. You do not need Docker or a database.
+### Architecture
 
-The package is on GitHub Packages. Before the first install, add the two `~/.npmrc` lines from section 4 of
-[deploy/gce/README.md](deploy/gce/README.md). The token needs `read:packages`.
+Hindsight OS is built on Hindsight agent memory. It keeps three kinds of information, each in its own place:
 
-The command:
-
-1. Starts a Postgres of its own under `~/.hindsight-os/default/`.
-2. Starts Hindsight. The first start downloads a few gigabytes. If Hindsight already runs on
-   `http://localhost:8888`, Hindsight OS uses it.
-3. Makes the keys that encrypt the tools you connect. They stay on this computer.
-4. Installs a background service that starts Hindsight OS at login.
-5. Opens the web app on `http://localhost:3200`.
-
-To keep memory in Hindsight Cloud or in a Hindsight you run on another server, choose it when `onboard` asks. To change
-it later, run `hindsight-os configure`.
-
-Agents run on the coding agent you already use. Hindsight OS finds `claude` or `codex` on your `PATH` and uses its
-sign-in. An API key is optional.
-
-### Or let your assistant set it up
-
-Open the catalog and press **Copy setup prompt**. Paste the sentence into Claude Code or Codex. The assistant reads
-`http://localhost:4800/setup.md`, installs the entry you pick, asks you each setup question, and sends your answers.
-You connect each tool yourself. The assistant never types a password.
-
-### Commands
-
-| Command | What it does |
+| What | Where it lives |
 | --- | --- |
-| `onboard` | Set up this computer and open the web app. Safe to run again. |
-| `start` / `stop` | Run an instance in this terminal, or stop it. |
-| `service install \| uninstall \| start \| stop \| restart \| status \| logs` | The background service. |
-| `doctor` | Check this computer and this instance. Gives one fix for each fault. |
-| `update` | Install the newest version and restart the service. |
-| `test-drive` | A throwaway instance in its own directory, with no questions. |
-| `uninstall [--purge]` | Remove the service and the program. `--purge` also removes your data. |
+| **Facts:** tasks, work products, readings, every version of the plan | Postgres |
+| **Arithmetic:** medians, sample sizes, change over time | Server code. Agents never do the math. |
+| **Experience:** what worked, what failed, what you corrected | Hindsight |
 
-Each command takes `--instance <id>`, so two separate installs can run on one computer.
+Agents don't decide what to remember. The server saves every review, result, correction and plan change to Hindsight. Before each run, it pulls back what's relevant and puts it in the agent's brief. If you send a post back as "too salesy," you won't have to say it again.
 
-### Use your own Postgres or your own Hindsight
-
-Set these in `~/.hindsight-os/<instance>/.env`. With either one set, Hindsight OS does not start its own.
-
-```bash
-HOS_DATABASE_URL=postgresql://user:password@localhost:5432/hindsight_os
-HOS_HINDSIGHT_URL=http://localhost:8888
-```
-
-## Where agents run
+### Where agents run
 
 - **Harness.** Each agent runs on a coding agent CLI: Claude Code or Codex. The agent page shows which one, and
   **Test setup** checks it.
@@ -209,23 +262,118 @@ HOS_HINDSIGHT_URL=http://localhost:8888
   agent sees the value.
 - **Network.** Both servers listen on loopback only. Nothing on your network can reach them.
 
-## Architecture
+### The details that keep a team running
 
-```
-apps/
-  server/          Hono API, the scheduler, the agent runtime, the memory service      :4800
-  web/             Next.js web app                                                      :3200
-packages/
-  agent-mcp/       The tools agents call: record_reading, read_progress, write_plan, …
-  cli/             hindsight-os onboard, configure, start, doctor, service, …
-  db/              Drizzle schema and migrations
-  hindsight-client/  A typed wrapper over the Hindsight client
-  shared/          Zod schemas and the catalog entries
-  skills-catalog/  The skills agents load: testing-a-strategy, review-protocol, …
-  ui/              Shared React components
+| | |
+| --- | --- |
+| **The server does the math.** | Agents record readings. The server computes the medians, the sample sizes and the change. An agent never reports a number it worked out in its head. |
+| **One wake, one run.** | A comment or an answer that arrives during a run waits. When the run ends, the waiting wakes become one run. |
+| **Sessions resume.** | An agent comes back to its task with the conversation it had. The prompt sends only what changed. |
+| **Rules hold the work.** | A rule can hold a plan or a deliverable for your approval. A rule can also let a tool run without asking. |
+| **A supervisor watches for stalls.** | Work that stops moving pages the team lead with the reason. |
+| **Secrets stay in the vault.** | The server gives a key to the provider. No agent sees the value. |
+
+<br/>
+
+## What Hindsight OS is not
+
+| | |
+| --- | --- |
+| **A chatbot.** | You set an outcome and approve a plan. The team works without a chat window open. |
+| **An agent framework.** | You do not write agent code. Agents run on Claude Code or Codex. |
+| **A workflow builder.** | The steps are not fixed. The team changes the plan when the numbers say so. |
+| **A task runner.** | A task is one step. The team answers for the number the tasks move. |
+
+<br/>
+
+## Quick start
+
+```bash
+npx @vectorize-io/hindsight-os onboard
 ```
 
-The OpenAPI document is at `http://localhost:4800/openapi.json`.
+You need Node 22.19 or newer. You don't need Docker or a database.
+
+The package is on GitHub Packages. Before the first install, add the two `~/.npmrc` lines from section 4 of
+[deploy/gce/README.md](deploy/gce/README.md). The token needs `read:packages`.
+
+The command:
+
+1. Starts its own Postgres under `~/.hindsight-os/default/`.
+2. Starts Hindsight. The first start downloads a few gigabytes. If Hindsight already runs on
+   `http://localhost:8888`, Hindsight OS uses it.
+3. Creates the keys that encrypt the tools you connect. They stay on this computer.
+4. Installs a background service that starts Hindsight OS at login.
+5. Opens the web app on `http://localhost:3200`.
+
+To keep memory in Hindsight Cloud or on a Hindsight server you run elsewhere, choose it when `onboard` asks. To
+change it later, run `hindsight-os configure`.
+
+Agents run on the coding agent you already use. Hindsight OS finds `claude` or `codex` on your `PATH` and uses its
+sign-in. An API key is optional.
+
+### Or let your assistant set it up
+
+Open the catalog and press **Copy setup prompt**. Paste it into Claude Code or Codex. The assistant reads
+`http://localhost:4800/setup.md`, installs the function you pick, asks you each setup question, and sends your
+answers. You connect each tool yourself. The assistant never types a password.
+
+### Commands
+
+| Command | What it does |
+| --- | --- |
+| `onboard` | Set up this computer and open the web app. Safe to run again. |
+| `configure` | Change the memory service of this instance. |
+| `start` / `stop` | Run an instance in this terminal, or stop it. |
+| `service install \| uninstall \| start \| stop \| restart \| status \| logs` | The background service. |
+| `doctor` | Check this computer and this instance. Gives one fix for each fault. |
+| `update` | Install the newest version and restart the service. |
+| `rollback` | Go back to the version before the last update, with the data backup that update took. |
+| `access-token` | Make the web app ask for a token, and show the link to share. |
+| `test-drive` | A throwaway instance in its own directory, with no questions. |
+| `uninstall [--purge]` | Remove the service and the program. `--purge` also removes your data. |
+
+Each command takes `--instance <id>`, so two separate installs can run on one computer.
+
+### Use your own Postgres or your own Hindsight
+
+Set these in `~/.hindsight-os/<instance>/.env`. With either one set, Hindsight OS doesn't start its own.
+
+```bash
+HOS_DATABASE_URL=postgresql://user:password@localhost:5432/hindsight_os
+HOS_HINDSIGHT_URL=http://localhost:8888
+```
+
+<br/>
+
+## FAQ
+
+**How is Hindsight OS different from Claude Code or Codex?**
+
+Hindsight OS uses them. Each agent runs on the coding agent CLI you already have. Hindsight OS gives the agents a
+plan, a team, the numbers, memory and your rules.
+
+**What does it cost to run?**
+
+The software is free under the MIT license. Agents use your Claude or Codex sign-in, or an API key. Each run records
+its tokens and its cost. The Costs page shows the total by agent and by model. Some catalog entries offer
+paid tools, such as a voice or an image model. Each one is an option, and a free local tool is the default.
+
+**Do agents run all the time?**
+
+No. An agent wakes for an assignment, a comment, an answer or a routine. A supervisor wakes the lead when work stalls.
+
+**Does it remember across runs?**
+
+Yes. The server saves every review, result, correction and plan change to Hindsight. Before each run, it recalls what
+bears on the task and puts it in the agent's brief.
+
+**Can I run more than one function?**
+
+Yes. One organization can run many functions, each with its own team and plan. One computer can also run separate
+instances with `--instance <id>`.
+
+<br/>
 
 ## Develop
 
@@ -246,13 +394,44 @@ pnpm check       # every check, then the build
 
 `docs/superpowers/README.md` lists the live plan and specs. Read it before you change behavior.
 
+### Repository layout
+
+```
+apps/
+  server/            Hono API, the scheduler, the agent runtime, the memory service    :4800
+  web/               Next.js web app                                                    :3200
+packages/
+  agent-mcp/         The tools agents call: record_reading, read_progress, write_plan, …
+  cli/               hindsight-os onboard, configure, start, doctor, service, …
+  db/                Drizzle schema and migrations
+  hindsight-client/  A typed wrapper over the Hindsight client
+  shared/            Zod schemas and the catalog entries
+  skills-catalog/    The skills agents load: testing-a-strategy, review-protocol, …
+  ui/                Shared React components
+```
+
+The OpenAPI document is at `http://localhost:4800/openapi.json`.
+
+<br/>
+
 ## Status
 
-Hindsight OS is in active development. Here is what is not built yet:
+Hindsight OS is in active development. These parts aren't built yet:
 
 - **Imports from connectors.** Today an agent reads the numbers, often in a browser. Nothing imports rows from a
   source on a schedule.
-- **An experiment ledger.** A test lives in the plan and in `read_progress`. Nothing yet opens an experiment per
-  action, schedules its check, or compares it with the rest of the channel over the same days.
-  The design is in `docs/superpowers/specs/2026-11-03-a-function-that-learns-from-its-numbers.md`.
+- **Tests against the same days.** A test (`start_experiment`) compares two values of one choice and settles on its
+  review date. Nothing yet compares it with the rest of the channel over the same days.
 - **A hosted version.** Hindsight OS runs on your own computer.
+
+<br/>
+
+## License
+
+MIT. See [LICENSE](LICENSE).
+
+---
+
+<p align="center">
+  <sub>Open source under MIT. Built for people who want outcomes, and have more goals than time.</sub>
+</p>
