@@ -83,6 +83,8 @@ export interface MeasureItem {
   /** The value before `latest`. Null when there is one reading or none. */
   previous: number | null;
   better: MeasureBetter;
+  /** The active goal on this measure, drawn as a line across the chart. Set only where the caller asks for it. */
+  goal?: { target: number; endOn: string } | null;
 }
 
 /**
@@ -139,7 +141,7 @@ export const verdictOf = (item: MeasureItem): boolean | null => (item.latest && 
  * Better or Worse, and the change since the first reading of the period. The panel under the tabs draws the chart
  * of the pressed measure. The panel opens on the main measure, which the organization overview shows.
  */
-export function TeamProgress({ functions, main = null }: { functions: readonly BusinessFunction[]; main?: OverviewMeasure | null }) {
+export function TeamProgress({ functions, main = null, goalLines = false }: { functions: readonly BusinessFunction[]; main?: OverviewMeasure | null; goalLines?: boolean }) {
   const company = useCompany();
   const t = useTranslations("progress");
   const errorMessage = useApiErrorMessage();
@@ -167,6 +169,13 @@ export function TeamProgress({ functions, main = null }: { functions: readonly B
       main,
       (fn, key) => betterOf(solutionOf.get(fn.solutionKey), key),
     );
+    // The active goal of each measure, as a line across its chart, in place of the goal's own tile.
+    if (goalLines) {
+      for (const item of items) {
+        const goal = progress[functions.indexOf(item.fn)]?.data?.goals.find((row) => row.status === "active" && row.measureKey === item.measure.key);
+        item.goal = goal ? { target: goal.target, endOn: goal.endOn } : null;
+      }
+    }
     const failed = progress.find((query) => query.error)?.error ?? null;
     if (items.length === 0) {
       body = (
@@ -382,7 +391,9 @@ function MeasureDetail({ item }: { item: MeasureItem }) {
         ) : null}
       </p>
       <p data-testid="target-line">
-        {targetLine(t, measure, (value) => formatMeasureValue(value, measure.unit))}
+        {item.goal && measure.target == null
+          ? t("goalLine", { target: formatMeasureValue(item.goal.target, measure.unit), date: formatCalendarDay(item.goal.endOn) })
+          : targetLine(t, measure, (value) => formatMeasureValue(value, measure.unit))}
       </p>
     </div>
   );
@@ -409,11 +420,11 @@ function MeasureView({ item }: { item: MeasureItem }) {
   }
   const end = measure.points.at(-1)!.day;
   const stale = (Date.parse(`${end}T00:00:00Z`) - Date.parse(`${points.at(-1)!.day}T00:00:00Z`)) / DAY_MS > STALE_DAYS;
-  return <MeasureChart measure={measure} points={points} better={item.better} stale={stale} />;
+  return <MeasureChart measure={measure} points={points} better={item.better} stale={stale} goal={item.goal ?? null} />;
 }
 
 /** The chart of one measure, from its first reading to its last. A lower-is-better measure turns its axis over. */
-function MeasureChart({ measure, points, better, stale }: { measure: ProgressMeasure; points: ProgressMeasure["points"]; better: MeasureBetter; stale: boolean }) {
+function MeasureChart({ measure, points, better, stale, goal }: { measure: ProgressMeasure; points: ProgressMeasure["points"]; better: MeasureBetter; stale: boolean; goal: { target: number; endOn: string } | null }) {
   const t = useTranslations("progress");
   const [hover, setHover] = useState<number | null>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -434,7 +445,8 @@ function MeasureChart({ measure, points, better, stale }: { measure: ProgressMea
   const n = points.length;
   const xOf = (index: number) => (n <= 1 ? (LEFT + right) / 2 : LEFT + (index * (right - LEFT)) / (n - 1));
   const valued = points.map((point, index) => ({ point, index })).filter((entry) => entry.point.value !== null);
-  const { low, high, ticks } = axisOf(valued.map(({ point }) => point.value!));
+  // The axis reaches the goal, so its line is on the chart.
+  const { low, high, ticks } = axisOf([...valued.map(({ point }) => point.value!), ...(goal ? [goal.target] : [])]);
   // Up is better. A lower-is-better measure puts its low values at the top.
   const share = (value: number) => (value - low) / (high - low);
   const yOf = (value: number) => (better === "lower" ? TOP + share(value) * (BOTTOM - TOP) : BOTTOM - share(value) * (BOTTOM - TOP));
@@ -488,6 +500,14 @@ function MeasureChart({ measure, points, better, stale }: { measure: ProgressMea
               {formatCalendarMonthDay(points[index]!.day)}
             </text>
           ))}
+          {goal ? (
+            <g data-testid="goal-line">
+              <line x1={LEFT} x2={right} y1={yOf(goal.target)} y2={yOf(goal.target)} className="stroke-success" strokeWidth={1.5} strokeDasharray="6 4" />
+              <text x={right} y={yOf(goal.target) - 6} textAnchor="end" className="fill-success-text text-[11px] font-medium">
+                {t("goalLine", { target: formatMeasureValue(goal.target, measure.unit), date: formatCalendarDay(goal.endOn) })}
+              </text>
+            </g>
+          ) : null}
           {hovered && hover !== null ? <line x1={xOf(hover)} x2={xOf(hover)} y1={TOP} y2={BOTTOM} className="stroke-muted-foreground/50" strokeWidth={1} /> : null}
           <polyline points={line} fill="none" className="stroke-primary" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
           {dotted.map(({ point, index }) => (

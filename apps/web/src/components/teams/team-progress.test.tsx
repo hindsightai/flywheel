@@ -5,6 +5,7 @@ import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { businessFunction, functionIds, measureIds, solution } from "@/components/teams/test-fixtures";
 import { TeamProgress } from "./team-progress";
+import { aGoal } from "@/components/teams/outcome-fixtures";
 
 const days = ["2026-10-17", "2026-10-18", "2026-10-19", "2026-10-20"];
 
@@ -267,5 +268,30 @@ describe("TeamProgress", () => {
     expect(await screen.findByRole("tab", { name: /^Impressions/ })).toBeInTheDocument();
     expect(screen.getByTestId("progress-chart")).toHaveAttribute("data-measure", "impressions");
     expect(screen.queryByRole("tab", { name: /^Video views/ })).toBeNull();
+  });
+});
+
+/** 2026-11-19: on the dashboard of a team that makes videos, the goal is a line on the chart, not a tile of text. */
+describe("TeamProgress with goal lines", () => {
+  const withGoal = () => progress({ goals: [aGoal({ measureKey: "video-views", target: 60_000, endOn: "2027-01-31", status: "active" })] });
+  const show = (goalLines: boolean) => {
+    mockFetch([
+      { path: api(`/companies/${ids.company}/business-functions/${functionIds.shorts}/progress`), body: withGoal() },
+      { path: api("/me"), body: me() },
+    ]);
+    renderWithProviders(<TeamProgress functions={[businessFunction()]} goalLines={goalLines} />, { company: company() });
+  };
+
+  it("draws the active goal of the measure as a line, and names it over the chart", async () => {
+    show(true);
+    const chart = await screen.findByTestId("progress-chart");
+    expect(within(chart).getByTestId("goal-line")).toHaveTextContent("Goal 60,000 by 31 Jan 2027");
+    expect(within(figure()).getByTestId("target-line")).toHaveTextContent("Goal 60,000 by 31 Jan 2027");
+  });
+
+  it("draws no goal line where the caller does not ask for one", async () => {
+    show(false);
+    const chart = await screen.findByTestId("progress-chart");
+    expect(within(chart).queryByTestId("goal-line")).toBeNull();
   });
 });

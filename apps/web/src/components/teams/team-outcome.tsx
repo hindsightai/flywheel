@@ -14,7 +14,7 @@ import { NorthStarTile } from "@/components/teams/north-star-tile";
  * PRD 5.2: what each function of the team works toward. For each function: the north star, the active and proposed
  * goals, and the hypotheses. The values come from the function's progress, which the chart under it reads too.
  */
-export function TeamOutcome({ functions, settingsHref, numbersOnly = false }: { functions: readonly BusinessFunction[]; settingsHref: string; numbersOnly?: boolean }) {
+export function TeamOutcome({ functions, settingsHref }: { functions: readonly BusinessFunction[]; settingsHref: string }) {
   const company = useCompany();
   const t = useTranslations("outcome");
   const progress = useQueries({ queries: functions.map((fn) => progressQuery(company.id, fn.id)) });
@@ -37,12 +37,10 @@ export function TeamOutcome({ functions, settingsHref, numbersOnly = false }: { 
                 <GoalTiles goals={goals} measures={measures} />
               </div>
             ) : null}
-            {numbersOnly ? null : (
-              <div className="flex flex-col gap-2">
-                <SectionLabel>{t("hypotheses.title")}</SectionLabel>
-                <HypothesesList hypotheses={hypotheses} />
-              </div>
-            )}
+            <div className="flex flex-col gap-2">
+              <SectionLabel>{t("hypotheses.title")}</SectionLabel>
+              <HypothesesList hypotheses={hypotheses} />
+            </div>
           </div>
         );
       })}

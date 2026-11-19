@@ -4401,6 +4401,7 @@
     "better": "Better",
     "worse": "Worse",
     "noTarget": "No target set",
+    "goalLine": "Goal {target} by {date}",
     "targetBy": "Target {target} by {date}, from {baseline} on {baselineDate}",
     "targetByOnly": "Target {target} by {date}",
     "targetOnly": "Target {target}",
