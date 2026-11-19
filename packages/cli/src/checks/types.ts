@@ -33,6 +33,8 @@ export interface CheckContext {
   platform?: NodeJS.Platform | undefined;
   /** Whether this process runs as root. Tests set it. */
   root?: boolean | undefined;
+  /** The media toolkit the media check compares with. Default: the one this CLI carries. Tests set null. */
+  mediaToolkit?: string | null | undefined;
 }
 
 /**

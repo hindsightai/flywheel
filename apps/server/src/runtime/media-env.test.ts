@@ -35,7 +35,6 @@ describe("the media tools in an agent's environment", () => {
       sfxLibrary: "/srv/hos/media/sfx-library",
       soundFont: "/srv/hos/media/sfx-library/soundfonts/GeneralUser-GS.sf2",
       tools: "/srv/hos/media/tools",
-      platformTools: "/srv/hos/media/platform-tools",
     });
   });
 
@@ -44,12 +43,12 @@ describe("the media tools in an agent's environment", () => {
     expect(mediaEnv(undefined, "/usr/bin")).toEqual({});
   });
 
-  it("puts the media bin and the tools' bins first on PATH, and names what the media tools read", () => {
+  it("puts the media bin and the toolkit's bin first on PATH, and names what the media tools read", () => {
     const paths = mediaPaths(instance);
-    for (const dir of [paths.bin, join(paths.tools, "bin"), join(paths.platformTools, "bin"), paths.sfxLibrary, paths.browsers, join(paths.nodeModules, "playwright")]) mkdirSync(dir, { recursive: true });
-    for (const file of [paths.python, join(paths.asrModel, "model.bin"), paths.voiceModel, paths.voiceVoices, paths.soundFont]) touch(file);
+    for (const dir of [paths.bin, join(paths.tools, "bin"), paths.sfxLibrary, paths.browsers, join(paths.nodeModules, "playwright")]) mkdirSync(dir, { recursive: true });
+    for (const file of [paths.python, join(paths.asrModel, "model.bin"), paths.voiceModel, paths.voiceVoices, paths.soundFont, join(paths.tools, "video-engine", "build.sh")]) touch(file);
     expect(mediaEnv(instance, ["/usr/local/bin", "/usr/bin"].join(delimiter))).toEqual({
-      PATH: [paths.bin, join(paths.tools, "bin"), join(paths.platformTools, "bin"), "/usr/local/bin", "/usr/bin"].join(delimiter),
+      PATH: [paths.bin, join(paths.tools, "bin"), "/usr/local/bin", "/usr/bin"].join(delimiter),
       MEDIA_VENV: paths.venv,
       QC_VENV: paths.venv,
       ASR_MODEL: paths.asrModel,
@@ -60,6 +59,7 @@ describe("the media tools in an agent's environment", () => {
       MUSIC_SOUNDFONT: paths.soundFont,
       NODE_PATH: paths.nodeModules,
       PLAYWRIGHT_BROWSERS_PATH: paths.browsers,
+      VIDEO_ENGINE: join(paths.tools, "video-engine"),
     });
   });
 

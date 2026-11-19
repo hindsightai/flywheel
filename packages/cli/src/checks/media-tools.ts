@@ -4,14 +4,8 @@ import { join } from "node:path";
 import { mediaEnv, mediaPaths } from "../../../../apps/server/src/runtime/media-env";
 import type { Check, CheckResult } from "./types";
 
-/**
- * The media tools whose tests `bin/tools-test` runs. media-db is left out: Hindsight OS keeps that data in its own
- * database.
- */
-export const MEDIA_TOOL_SUITES = ["video-engine", "qc", "pixel-art", "project-backup", "video-dispatch", "plan-day", "clip", "export"] as const;
-
-/** The platform tools, each with the test file in its own folder. Null when a tool has no tests. */
-export const PLATFORM_TOOL_TESTS: Record<string, string | null> = { tts: "test_tts", imagegen: "test_imagegen", heavy: null };
+/** The tools of the media toolkit whose tests `bin/tools-test` runs, as `packages/media-toolkit/test.sh` does. */
+export const MEDIA_TOOL_SUITES = ["video-engine", "qc", "pixel-art", "project-backup", "clip", "export", "imagegen"] as const;
 
 const SUITE_MS = 30 * 60_000;
 const lastLines = (text: string) => text.trim().split("\n").filter(Boolean).slice(-3).join(" ").slice(0, 400) || "no output";
@@ -19,8 +13,8 @@ const lastLines = (text: string) => text.trim().split("\n").filter(Boolean).slic
 const suiteLines = (text: string) => text.split("\n").filter((line) => /^tools-test: .* (passed|FAILED)/.test(line)).join("; ") || lastLines(text);
 
 /**
- * Runs the tests of each media tool with the media install, as an agent's run has it, and renders the video engine's
- * hello example. It runs only when it is named (`hindsight-os doctor media-tools`), because the tests take minutes.
+ * Runs the tests of each tool of the media toolkit with the media install, as an agent's run has it, and renders the
+ * video engine's hello example. It runs only when it is named (`hindsight-os doctor media-tools`), because the tests take minutes.
  */
 export const mediaToolsCheck: Check = async (ctx, state) => {
   if (!state.config) return [];
@@ -30,7 +24,7 @@ export const mediaToolsCheck: Check = async (ctx, state) => {
   const out: CheckResult[] = [];
 
   if (!existsSync(join(media.tools, "bin", "tools-test"))) {
-    out.push({ name: "Media tools", status: "warn", message: `There is no media tools checkout at ${media.tools}, so their tests cannot run` });
+    out.push({ name: "Media tools", status: "warn", message: `There is no media toolkit at ${media.tools}, so its tests cannot run`, fix: "Run `hindsight-os media install`" });
   } else {
     for (const suite of MEDIA_TOOL_SUITES) {
       const r = await ctx.exec(python, [join(media.tools, "bin", "tools-test"), suite], { env, cwd: media.tools, timeoutMs: SUITE_MS });
@@ -40,20 +34,6 @@ export const mediaToolsCheck: Check = async (ctx, state) => {
     out.push(await helloExample(ctx.exec, media.tools, env));
   }
 
-  for (const [tool, test] of Object.entries(PLATFORM_TOOL_TESTS)) {
-    const dir = join(media.platformTools, tool);
-    if (!existsSync(dir)) {
-      out.push({ name: `Platform tool ${tool}`, status: "warn", message: `There is no ${dir}, so its tests cannot run` });
-      continue;
-    }
-    if (!test) {
-      out.push({ name: `Platform tool ${tool}`, status: "warn", message: "It has no tests to run" });
-      continue;
-    }
-    const r = await ctx.exec(python, ["-m", "unittest", test], { env, cwd: dir, timeoutMs: SUITE_MS });
-    const summary = lastLines(r.stderr || r.stdout);
-    out.push(r.code === 0 ? { name: `Platform tool ${tool}`, status: "pass", message: summary } : { name: `Platform tool ${tool}`, status: "fail", message: `Its tests failed: ${summary}` });
-  }
   return out;
 };
 

@@ -11,8 +11,8 @@ import { delimiter, join } from "node:path";
  * - `asrModel`: the faster-whisper `small.en` model, for caption timing and speech checks.
  * - `voiceModel` and `voiceVoices`: the Kokoro model and its voices, for narration at no cost.
  * - `sfxLibrary`: the sound-effect library, with the GeneralUser GS SoundFont in `soundfonts/`.
- * - `tools` and `platformTools`: a checkout of the media tools and of the platform tools, when one is there. Each
- *   one's `bin` goes on PATH.
+ * - `tools`: the media toolkit (packages/media-toolkit) that the install copies in. Its `bin` goes on PATH, and
+ *   VIDEO_ENGINE names its video engine.
  */
 export interface MediaPaths {
   root: string;
@@ -29,7 +29,6 @@ export interface MediaPaths {
   sfxLibrary: string;
   soundFont: string;
   tools: string;
-  platformTools: string;
 }
 
 export function mediaPaths(instanceDir: string): MediaPaths {
@@ -52,20 +51,19 @@ export function mediaPaths(instanceDir: string): MediaPaths {
     sfxLibrary,
     soundFont: join(sfxLibrary, "soundfonts", "GeneralUser-GS.sf2"),
     tools: join(root, "tools"),
-    platformTools: join(root, "platform-tools"),
   };
 }
 
 /**
- * The variables that give a run on this machine the media tools. The media bin and each tools checkout's bin go
- * first on PATH. The venv, the models, the libraries and Playwright are named with the variables the media tools
+ * The variables that give a run on this machine the media tools. The media bin and the toolkit's bin go first on
+ * PATH. The venv, the models, the libraries and Playwright are named with the variables the media tools
  * read. Only what is there is named. A server with no instance directory adds nothing.
  */
 export function mediaEnv(instanceDir: string | undefined, basePath: string | undefined, exists: (path: string) => boolean = existsSync): Record<string, string> {
   if (!instanceDir) return {};
   const paths = mediaPaths(instanceDir);
   const env: Record<string, string> = {};
-  const bins = [paths.bin, join(paths.tools, "bin"), join(paths.platformTools, "bin")].filter(exists);
+  const bins = [paths.bin, join(paths.tools, "bin")].filter(exists);
   if (bins.length > 0) env.PATH = [...bins, ...(basePath ? [basePath] : [])].join(delimiter);
   if (exists(paths.python)) {
     env.MEDIA_VENV = paths.venv;
@@ -83,5 +81,6 @@ export function mediaEnv(instanceDir: string | undefined, basePath: string | und
   if (exists(paths.soundFont)) env.MUSIC_SOUNDFONT = paths.soundFont;
   if (exists(join(paths.nodeModules, "playwright"))) env.NODE_PATH = paths.nodeModules;
   if (exists(paths.browsers)) env.PLAYWRIGHT_BROWSERS_PATH = paths.browsers;
+  if (exists(join(paths.tools, "video-engine", "build.sh"))) env.VIDEO_ENGINE = join(paths.tools, "video-engine");
   return env;
 }

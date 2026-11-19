@@ -1,9 +1,11 @@
 import { createHash } from "node:crypto";
-import { accessSync, constants, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync, chmodSync, mkdtempSync, statSync } from "node:fs";
+import { accessSync, chmodSync, constants, cpSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join } from "node:path";
+import { delimiter, dirname, join, relative, sep } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import type { ReadableStream as WebReadableStream } from "node:stream/web";
+import { fileURLToPath } from "node:url";
 import type { Command } from "commander";
 import pc from "picocolors";
 import { mediaEnv, mediaPaths, type MediaPaths } from "../../../apps/server/src/runtime/media-env";
@@ -133,6 +135,8 @@ export interface MediaProbe {
   env: NodeJS.ProcessEnv;
   platform: NodeJS.Platform;
   root: boolean;
+  /** The media toolkit to copy in. Default: the one this CLI carries (`toolkitSource`). Null: none. */
+  toolkit?: string | null | undefined;
 }
 
 /** The path of `program` on PATH, or null. */
@@ -203,6 +207,69 @@ function chromiumDepsCommand(media: MediaPaths, root: boolean): string {
 }
 
 /**
+ * The media toolkit this CLI carries: `dist/media-toolkit` in the published package, `packages/media-toolkit` in a
+ * checkout of the repository. Null when there is none.
+ */
+export function toolkitSource(here: string = dirname(fileURLToPath(import.meta.url))): string | null {
+  return [join(here, "media-toolkit"), join(here, "..", "..", "media-toolkit")].find((dir) => existsSync(join(dir, "video-engine", "build.sh"))) ?? null;
+}
+
+/** The commit the toolkit came from: its COMMIT file (the build writes one), else git. Null when neither knows. */
+export async function toolkitCommit(source: string, exec: Exec): Promise<string | null> {
+  const file = join(source, "COMMIT");
+  if (existsSync(file)) return readFileSync(file, "utf8").trim() || null;
+  const r = await exec("git", ["-C", source, "rev-parse", "HEAD"], { timeoutMs: 30_000 });
+  return r.code === 0 ? r.stdout.trim() || null : null;
+}
+
+/** What the toolkit copy leaves out: what a build or a test run made. */
+const TOOLKIT_SKIP = new Set(["node_modules", "build", "out", "__pycache__"]);
+
+/**
+ * The links of the toolkit, as the build records them in SYMLINKS.json: the npm package cannot hold a symbolic
+ * link, so the install makes each one again.
+ */
+export const TOOLKIT_LINKS_FILE = "SYMLINKS.json";
+
+/** Makes every file that starts with `#!` executable. A package can lose the mode bits on its way. */
+function markScriptsExecutable(dir: string): void {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) markScriptsExecutable(path);
+    else if (entry.isFile() && readFileSync(path).subarray(0, 2).toString() === "#!") chmodSync(path, 0o755);
+  }
+}
+
+/**
+ * Copies the toolkit into `<instance>/media/tools` and writes the source commit to its COMMIT file. A copy of the
+ * same commit stays as it is. Links stay links.
+ */
+export function copyToolkit(source: string, commit: string | null, tools: string): boolean {
+  if (commit && existsSync(join(tools, "COMMIT")) && readFileSync(join(tools, "COMMIT"), "utf8").trim() === commit) return false;
+  const next = `${tools}.next`;
+  rmSync(next, { recursive: true, force: true });
+  cpSync(source, next, {
+    recursive: true,
+    verbatimSymlinks: true,
+    filter: (path) => !relative(source, path).split(sep).some((part) => TOOLKIT_SKIP.has(part)),
+  });
+  const manifest = join(next, TOOLKIT_LINKS_FILE);
+  if (existsSync(manifest)) {
+    for (const entry of JSON.parse(readFileSync(manifest, "utf8")) as { path: string; target: string }[]) {
+      const path = join(next, entry.path);
+      mkdirSync(dirname(path), { recursive: true });
+      rmSync(path, { force: true });
+      symlinkSync(entry.target, path);
+    }
+  }
+  writeFileSync(join(next, "COMMIT"), `${commit ?? "unknown"}\n`);
+  markScriptsExecutable(next);
+  rmSync(tools, { recursive: true, force: true });
+  renameSync(next, tools);
+  return true;
+}
+
+/**
  * What the media tools need, and whether each part is there. `doctor` prints these lines, and `ensureMedia`
  * installs what is missing.
  */
@@ -246,6 +313,12 @@ export async function findMedia(paths: InstancePaths, o: MediaProbe): Promise<Me
   items.push({ key: "asr", label: "the Whisper small.en model", present: all(downloads.asr), fix: MEDIA_INSTALL_COMMAND });
   items.push({ key: "voice", label: "the Kokoro voice", present: all(downloads.voice), fix: MEDIA_INSTALL_COMMAND });
   items.push({ key: "soundfont", label: "the GeneralUser GS SoundFont", present: all(downloads.soundfont), fix: MEDIA_INSTALL_COMMAND });
+  const source = o.toolkit === undefined ? toolkitSource() : o.toolkit;
+  if (source) {
+    const commit = await toolkitCommit(source, o.exec);
+    const copied = existsSync(join(media.tools, "COMMIT")) ? readFileSync(join(media.tools, "COMMIT"), "utf8").trim() : null;
+    items.push({ key: "toolkit", label: `the media toolkit${commit ? ` at ${commit.slice(0, 12)}` : ""}`, present: copied !== null && (commit === null || copied === commit), fix: MEDIA_INSTALL_COMMAND });
+  }
   const commands = ["hos-say", "hos-transcribe"].every((c) => existsSync(join(media.bin, c)));
   items.push({ key: "commands", label: "hos-say and hos-transcribe", present: commands, fix: MEDIA_INSTALL_COMMAND });
   return items;
@@ -260,7 +333,7 @@ export const downloadVerified: DownloadVerified = async ({ url, path, sha256 }) 
   const res = await fetch(url, { redirect: "follow", signal: AbortSignal.timeout(30 * 60_000) });
   if (!res.ok || !res.body) throw new Error(`${url} answered ${res.status}`);
   const hash = createHash("sha256");
-  const body = Readable.fromWeb(res.body as import("node:stream/web").ReadableStream<Uint8Array>);
+  const body = Readable.fromWeb(res.body as WebReadableStream<Uint8Array>);
   body.on("data", (chunk: Buffer) => hash.update(chunk));
   await pipeline(body, createWriteStream(part));
   const got = hash.digest("hex");
@@ -279,6 +352,8 @@ export interface EnsureMediaDeps {
   root?: boolean | undefined;
   interactive?: boolean | undefined;
   download?: DownloadVerified | undefined;
+  /** The media toolkit to copy in. Default: the one this CLI carries. Null: none. */
+  toolkit?: string | null | undefined;
   /** The uv to make the venv with. */
   uv?: ((paths: InstancePaths) => Promise<string>) | undefined;
 }
@@ -378,14 +453,15 @@ function writeCommands(media: MediaPaths, uv: string | null): void {
 }
 
 /**
- * Prepares a media tools checkout, when there is one: Playwright where the engine looks for it, and the sound-effect
- * library (the engine's own effects and the index the engine reads). Without a checkout the library holds the
- * SoundFont only.
+ * Copies the media toolkit into the media folder, and makes the sound-effect library from it: the engine's own
+ * effects and the index the engine reads. Without the toolkit the library holds the SoundFont only.
  */
-async function prepareTools(media: MediaPaths, exec: Exec, say: (line: string) => void, env: NodeJS.ProcessEnv): Promise<void> {
-  // The engine's build.sh looks for Playwright in its own node_modules.
+async function prepareTools(media: MediaPaths, exec: Exec, say: (line: string) => void, env: NodeJS.ProcessEnv, source: string | null): Promise<void> {
+  if (source) {
+    const commit = await toolkitCommit(source, exec);
+    if (copyToolkit(source, commit, media.tools)) say(`Copied the media toolkit${commit ? ` at ${commit.slice(0, 12)}` : ""} to ${media.tools}.`);
+  }
   const engine = join(media.tools, "video-engine");
-  if (existsSync(join(engine, "build.sh")) && !existsSync(join(engine, "node_modules")) && existsSync(media.nodeModules)) symlinkSync(media.nodeModules, join(engine, "node_modules"));
   const sfx = join(engine, "engine", "sfx");
   if (!existsSync(join(sfx, "synth.py")) || !existsSync(media.python)) return;
   const runEnv = { ...env, ...mediaEnv(dirname(media.root), env.PATH), SFX_LIBRARY: media.sfxLibrary };
@@ -447,12 +523,13 @@ export async function ensureMedia(paths: InstancePaths, deps: EnsureMediaDeps = 
   const root = deps.root ?? process.getuid?.() === 0;
   const interactive = deps.interactive ?? false;
   const env = deps.env ?? process.env;
-  const probe = { exec, env, platform, root };
+  const toolkit = deps.toolkit === undefined ? toolkitSource() : deps.toolkit;
+  const probe = { exec, env, platform, root, toolkit };
   const media = mediaPaths(paths.root);
   try {
     const before = await findMedia(paths, probe);
     if (before.every((item) => item.present)) {
-      await prepareTools(media, exec, say, env);
+      await prepareTools(media, exec, say, env, toolkit);
       say(`Agents have the media tools in ${media.root}. Nothing to install.`);
       return { outcome: "found", missing: [] };
     }
@@ -520,7 +597,7 @@ export async function ensureMedia(paths: InstancePaths, deps: EnsureMediaDeps = 
     }
 
     writeCommands(media, uv);
-    await prepareTools(media, exec, say, env);
+    await prepareTools(media, exec, say, env, toolkit);
 
     const after = await findMedia(paths, probe);
     const still = after.filter((item) => !item.present);

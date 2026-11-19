@@ -2,14 +2,14 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
-import { chmodSync, existsSync, mkdirSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { mediaPaths } from "../../../apps/server/src/runtime/media-env";
 import { tempHome, type Exec, type ExecResult } from "../test/helpers";
 import { defaultConfig, writeConfig } from "./config";
 import { instancePaths, type InstancePaths } from "./home";
-import { downloadVerified, ensureMedia, findMedia, mediaDownloads, PYTHON_PACKAGES, type MediaDownload } from "./media-install";
+import { copyToolkit, downloadVerified, ensureMedia, findMedia, mediaDownloads, PYTHON_PACKAGES, toolkitSource, type MediaDownload } from "./media-install";
 
 const { home, cleanup } = tempHome();
 after(cleanup);
@@ -76,7 +76,7 @@ test("with every part there, the install names the media folder and changes noth
   const { exec, calls } = scripted({ "apt-get --version": {}, [`${join(path, "ffmpeg")} -version`]: { stdout: "ffmpeg version 7.1.5-0+deb13u1 Copyright" }, "fc-list : family": { stdout: FAMILIES }, [media.python]: {}, ldd: { stdout: "\tlibc.so.6 => /lib/libc.so.6\n" } });
   const { out, say } = lines();
   const downloads: MediaDownload[] = [];
-  const result = await ensureMedia(paths, { exec, say, env: { PATH: path }, platform: "linux", root: true, download: async (d) => void downloads.push(d) });
+  const result = await ensureMedia(paths, { toolkit: null, exec, say, env: { PATH: path }, platform: "linux", root: true, download: async (d) => void downloads.push(d) });
   assert.deepEqual(result, { outcome: "found", missing: [] });
   assert.deepEqual(out, [`Agents have the media tools in ${media.root}. Nothing to install.`]);
   assert.deepEqual(downloads, []);
@@ -87,7 +87,7 @@ test("findMedia gives one line for each missing part, with the command that inst
   const paths = setup("find");
   const path = programs("find", ["git"]);
   const { exec } = scripted({ "apt-get --version": {} });
-  const items = await findMedia(paths, { exec, env: { PATH: path }, platform: "linux", root: false });
+  const items = await findMedia(paths, { toolkit: null, exec, env: { PATH: path }, platform: "linux", root: false });
   const missing = items.filter((i) => !i.present);
   assert.deepEqual(
     missing.map((i) => [i.key, i.fix]),
@@ -109,7 +109,7 @@ test("findMedia gives one line for each missing part, with the command that inst
 
   // On macOS the fonts are not checked, and Homebrew installs the programs.
   const mac = scripted({ "brew --version": {} });
-  const onMac = await findMedia(paths, { exec: mac.exec, env: { PATH: path }, platform: "darwin", root: false });
+  const onMac = await findMedia(paths, { toolkit: null, exec: mac.exec, env: { PATH: path }, platform: "darwin", root: false });
   assert.equal(onMac.find((i) => i.key === "fonts"), undefined);
   assert.equal(onMac.find((i) => i.key === "ffmpeg")!.fix, "brew install ffmpeg");
 });
@@ -120,7 +120,7 @@ test("as root on Debian, it installs the packages with apt-get, makes the venv w
   const { exec, calls } = scripted({ "apt-get --version": {}, "env DEBIAN_FRONTEND=noninteractive apt-get": {}, "/opt/uv venv": {}, "/opt/uv pip install": {}, "npm install": {} });
   const { out, say } = lines();
   const downloads: MediaDownload[] = [];
-  const result = await ensureMedia(paths, { exec, say, env: { PATH: "" }, platform: "linux", root: true, uv: async () => "/opt/uv", download: async (d) => void downloads.push(d) });
+  const result = await ensureMedia(paths, { toolkit: null, exec, say, env: { PATH: "" }, platform: "linux", root: true, uv: async () => "/opt/uv", download: async (d) => void downloads.push(d) });
   assert.equal(result.outcome, "incomplete", "the fake commands install nothing");
   assert.ok(calls.includes("env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends procps xz-utils ffmpeg librsvg2-bin git fontconfig fonts-inter fonts-liberation fonts-dejavu-core fonts-noto-core fonts-noto-color-emoji"), calls.join("\n"));
   assert.ok(!calls.some((c) => c.startsWith("sudo")), "root needs no sudo");
@@ -159,7 +159,7 @@ test("not root and no passwordless sudo: it prints the apt-get command, runs no 
   const { exec, calls } = scripted({ "apt-get --version": {}, "sudo -n true": { code: 1, stderr: "sudo: a password is required" }, "/opt/uv": {}, "npm install": {} });
   const { out, say } = lines();
   const downloads: MediaDownload[] = [];
-  const result = await ensureMedia(paths, { exec, say, env: { PATH: path }, platform: "linux", root: false, interactive: false, uv: async () => "/opt/uv", download: async (d) => void downloads.push(d) });
+  const result = await ensureMedia(paths, { toolkit: null, exec, say, env: { PATH: path }, platform: "linux", root: false, interactive: false, uv: async () => "/opt/uv", download: async (d) => void downloads.push(d) });
   assert.equal(result.outcome, "incomplete");
   assert.ok(!calls.some((c) => c.includes("apt-get install")), calls.join("\n"));
   const text = out.join("\n");
@@ -177,7 +177,7 @@ test("not root and no passwordless sudo: it prints the apt-get command, runs no 
 test("with dnf, the Fedora packages are installed", async () => {
   const paths = setup("dnf");
   const { exec, calls } = scripted({ "dnf --version": {}, "dnf install": {} });
-  await ensureMedia(paths, { exec, say: () => {}, env: { PATH: "" }, platform: "linux", root: true, uv: async () => "/opt/uv", download: async () => {} });
+  await ensureMedia(paths, { toolkit: null, exec, say: () => {}, env: { PATH: "" }, platform: "linux", root: true, uv: async () => "/opt/uv", download: async () => {} });
   assert.ok(calls.includes("dnf install -y procps-ng xz ffmpeg-free librsvg2-tools git fontconfig rsms-inter-fonts liberation-sans-fonts dejavu-sans-fonts google-noto-sans-fonts google-noto-color-emoji-fonts"), calls.join("\n"));
 });
 
@@ -185,7 +185,7 @@ test("a download that fails says which part, and the install goes on and does no
   const paths = setup("download-fails");
   const { exec } = scripted({ "apt-get --version": {}, "env DEBIAN_FRONTEND": {} });
   const { out, say } = lines();
-  const result = await ensureMedia(paths, {
+  const result = await ensureMedia(paths, { toolkit: null,
     exec,
     say,
     env: { PATH: "" },
@@ -225,12 +225,12 @@ test("an ffmpeg older than 7 is reported, and the install puts a static ffmpeg 7
   const media = mediaPaths(paths.root);
   const path = programs("old-ffmpeg", ["ffmpeg", "ffprobe"]);
   const { exec, calls } = scripted({ "apt-get --version": {}, [`${join(path, "ffmpeg")} -version`]: { stdout: "ffmpeg version 5.1.9-0+deb12u1 Copyright" }, "sudo -n true": { code: 1 }, tar: {} });
-  const items = await findMedia(paths, { exec, env: { PATH: path }, platform: "linux", root: false });
+  const items = await findMedia(paths, { toolkit: null, exec, env: { PATH: path }, platform: "linux", root: false });
   assert.deepEqual(items.find((i) => i.key === "ffmpeg"), { key: "ffmpeg", label: "ffmpeg 7 or later (this machine has ffmpeg 5)", present: false, fix: "hindsight-os media install" });
 
   const downloads: MediaDownload[] = [];
   const { out, say } = lines();
-  await ensureMedia(paths, { exec, say, env: { PATH: path }, platform: "linux", root: false, uv: async () => "/opt/uv", download: async (d) => void downloads.push(d) });
+  await ensureMedia(paths, { toolkit: null, exec, say, env: { PATH: path }, platform: "linux", root: false, uv: async () => "/opt/uv", download: async (d) => void downloads.push(d) });
   const build = process.arch === "x64" ? "amd64" : "arm64";
   const archive = join(media.root, "ffmpeg", `ffmpeg-7.0.2-${build}-static.tar.xz`);
   assert.ok(downloads.some((d) => d.path === archive && d.url === `https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-${build}-static.tar.xz`), JSON.stringify(downloads));
@@ -238,4 +238,30 @@ test("an ffmpeg older than 7 is reported, and the install puts a static ffmpeg 7
   const text = out.join("\n");
   assert.match(text, /This machine has ffmpeg 5, and the video engine needs 7 or later\. Downloading a static ffmpeg 7\./);
   assert.ok(!text.includes("--no-install-recommends procps xz-utils ffmpeg "), "an old ffmpeg is no package to install");
+});
+
+test("the toolkit is copied into the media folder with its links and its commit, and without what a build made", async () => {
+  const source = join(home, "toolkit-src");
+  touch(join(source, "video-engine", "build.sh"), "#!/bin/sh\n");
+  touch(join(source, "qc", "qc.py"));
+  mkdirSync(join(source, "bin"), { recursive: true });
+  symlinkSync("../qc/qc.py", join(source, "bin", "qc"));
+  touch(join(source, "video-engine", "examples", "hello", "build", "timeline.json"));
+  touch(join(source, "video-engine", "examples", "hello", "out", "hello.mp4"));
+  touch(join(source, "video-engine", "node_modules", "playwright", "package.json"));
+  touch(join(source, "qc", "__pycache__", "qc.cpython-312.pyc"));
+  // The npm package holds no links, so the build lists them.
+  touch(join(source, "SYMLINKS.json"), JSON.stringify([{ path: "bin/export", target: "../export/export.py" }]));
+  const tools = join(home, "toolkit-dst", "tools");
+  assert.equal(copyToolkit(source, "279a2f08abc", tools), true);
+  assert.equal(readFileSync(join(tools, "COMMIT"), "utf8"), "279a2f08abc\n");
+  assert.ok(lstatSync(join(tools, "bin", "qc")).isSymbolicLink());
+  assert.equal(readlinkSync(join(tools, "bin", "qc")), "../qc/qc.py");
+  assert.equal(readlinkSync(join(tools, "bin", "export")), "../export/export.py");
+  for (const skipped of ["video-engine/examples/hello/build", "video-engine/examples/hello/out", "video-engine/node_modules", "qc/__pycache__"]) assert.ok(!existsSync(join(tools, skipped)), skipped);
+  assert.equal(copyToolkit(source, "279a2f08abc", tools), false, "the same commit is not copied again");
+  assert.equal(copyToolkit(source, "4d1e00000000", tools), true);
+
+  // The CLI in this repository carries packages/media-toolkit.
+  assert.match(toolkitSource() ?? "", /packages\/media-toolkit$/);
 });

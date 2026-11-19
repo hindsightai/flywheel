@@ -1,5 +1,5 @@
 import { after, test } from "node:test";
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -26,6 +26,7 @@ function context(overrides: Partial<CheckContext> = {}): CheckContext {
     serviceStatus: async () => null,
     pgReady: async () => false,
     findChromium: () => null,
+    mediaToolkit: null,
     ...overrides,
   };
 }
@@ -220,7 +221,7 @@ test("the browser check passes on the browser the server finds, and names browse
 test("doctor media prints one line for each missing media part, with the command that installs it", async () => {
   writeConfig(paths, defaultConfig("default"));
   const exec = fakeExec({ "apt-get --version": {} });
-  const results = await runChecks(context({ exec, platform: "linux", root: false, env: { PATH: "" } }), { only: ["media"] });
+  const results = await runChecks(context({ exec, platform: "linux", root: false, env: { PATH: "" }, mediaToolkit: null }), { only: ["media"] });
   const media = results.filter((r) => r.name === "Media");
   assert.ok(media.length >= 9, JSON.stringify(media));
   assert.ok(media.every((r) => r.status === "warn"));
@@ -235,9 +236,24 @@ test("doctor media prints one line for each missing media part, with the command
 
 test("the tests of the media tools run only when media-tools is named, and name a missing checkout", async () => {
   writeConfig(paths, defaultConfig("default"));
-  const all = await runChecks(context({ env: { PATH: "" } }));
+  const all = await runChecks(context({ env: { PATH: "" }, mediaToolkit: null }));
   assert.equal(all.find((r) => r.name.startsWith("Media tool")), undefined);
   const named = await runChecks(context({ env: { PATH: "" } }), { only: ["media-tools"] });
-  assert.match(named.find((r) => r.name === "Media tools")!.message, /There is no media tools checkout at .*media\/tools, so their tests cannot run/);
-  assert.match(named.find((r) => r.name === "Platform tool heavy")!.message, /There is no .*platform-tools\/heavy/);
+  assert.match(named.find((r) => r.name === "Media tools")!.message, /There is no media toolkit at .*media\/tools, so its tests cannot run/);
+});
+
+test("doctor media says whether build.sh, qc and hos-say run", async () => {
+  writeConfig(paths, defaultConfig("default"));
+  const tools = join(paths.root, "media", "tools");
+  const bin = join(paths.root, "media", "bin");
+  for (const file of [join(tools, "video-engine", "build.sh"), join(tools, "bin", "qc"), join(bin, "hos-say")]) {
+    mkdirSync(join(file, ".."), { recursive: true });
+    writeFileSync(file, "");
+  }
+  const exec = fakeExec({ [`${join(tools, "video-engine", "build.sh")} --help`]: {}, [`${join(bin, "hos-say")} --list-voices`]: { stdout: "af_heart\n" }, [`${join(tools, "bin", "qc")} --help`]: { code: 1, stderr: "ModuleNotFoundError: No module named 'svgelements'" } });
+  const results = await runChecks(context({ exec, env: { PATH: "" } }), { only: ["media"] });
+  assert.deepEqual(results.find((r) => r.name === "Media build.sh"), { name: "Media build.sh", status: "pass", message: "It runs" });
+  assert.deepEqual(results.find((r) => r.name === "Media hos-say"), { name: "Media hos-say", status: "pass", message: "It runs" });
+  assert.deepEqual(results.find((r) => r.name === "Media qc"), { name: "Media qc", status: "fail", message: "It does not run: ModuleNotFoundError: No module named 'svgelements'", fix: "Run `hindsight-os media install`" });
+  rmSync(join(paths.root, "media"), { recursive: true, force: true });
 });

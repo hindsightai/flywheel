@@ -2,11 +2,13 @@
 // (dist/agent-mcp.js, from packages/agent-mcp; the adapters spawn it through HOS_AGENT_MCP_BIN). The Next.js
 // standalone build and the SQL migrations are copied next to them so `npx @vectorize-io/hindsight-os` needs nothing from the
 // workspace. Run after `pnpm --filter @hindsight-os/web build` (Task 2 wires both into `pnpm build`).
+import { spawnSync } from "node:child_process";
 import { build } from "esbuild";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { bundleToolkit } from "./src/toolkit-bundle.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..", "..");
@@ -38,6 +40,11 @@ cpSync(join(root, "packages/skills-catalog/skills"), join(dist, "skills"), { rec
 cpSync(join(root, "packages/skills-catalog/solutions"), join(dist, "solutions"), { recursive: true });
 // `hindsight-os browser start` passes this profile to `docker run`. Chromium's sandbox needs it.
 cpSync(join(root, "docker/browser/seccomp.json"), join(dist, "seccomp.json"));
+// `hindsight-os media install` copies the media toolkit into each instance. The package lists its links in
+// SYMLINKS.json, because npm's packer drops links, and names the commit it came from in COMMIT.
+const toolkitCommit = spawnSync("git", ["-C", root, "rev-parse", "HEAD"], { encoding: "utf8" });
+const toolkitLinks = bundleToolkit(join(root, "packages/media-toolkit"), join(dist, "media-toolkit"), toolkitCommit.status === 0 ? toolkitCommit.stdout.trim() : null);
+console.log(`dist/media-toolkit: the media toolkit, with ${toolkitLinks} links listed in SYMLINKS.json`);
 // The same override apps/web/next.config.ts reads, so a build into an alternate dist directory is still bundled;
 // the standalone server looks for its static assets under that same directory name.
 const nextDistName = process.env.HOS_NEXT_DIST_DIR ?? ".next";
