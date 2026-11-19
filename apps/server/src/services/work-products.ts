@@ -21,6 +21,7 @@ import type { MemoryService } from "./memory";
 import { reach } from "./milestones";
 import { putResultCheckWithin } from "./schedule";
 import type { TaskService } from "./tasks";
+import { approvedSinceLastFile } from "../repos/interactions";
 
 /**
  * Work products: what a function delivers or works, such as an article or a ticket. Spec 2026-11-03, rules 2 to 7.
@@ -146,9 +147,16 @@ function stageTaskTitle(stage: repo.StageRow, workProduct: repo.WorkProductRow):
   return `${head}${suffix}`;
 }
 
-function stageTaskDescription(stage: repo.StageRow, note: string | null): string {
+/*
+ * A person moved the work forward into this stage, so the person approved it. On 2026-11-19 the person approved Short 1, and
+ * the Publisher of the Upload task asked twice more: to upload it and to make it public. The server holds any act a
+ * rule still holds, so the agent does not ask on its own.
+ */
+const approvedByPerson = (at: Date) => `The person approved this work on ${at.toISOString().slice(0, 10)}, when it moved to this stage. Do the stage. Do not ask the person to approve, upload or publish it again. If a rule still holds an act, the server asks the person itself.`;
+
+function stageTaskDescription(stage: repo.StageRow, note: string | null, approvedAt: Date | null = null): string {
   const done = stage.description.trim() === "" ? "" : `Done when the work product meets this stage: ${stage.description.trim()}`;
-  return [note?.trim() ?? "", done].filter((part) => part !== "").join("\n\n");
+  return [note?.trim() ?? "", approvedAt ? approvedByPerson(approvedAt) : "", done].filter((part) => part !== "").join("\n\n");
 }
 
 export function createWorkProductService(deps: WorkProductServiceDeps) {
@@ -221,7 +229,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
    *
    * The repository of the function's delivery goes onto the task when the owner can change code. Another owner's task names none.
    */
-  async function openStageTask(tx: Executor, workProduct: repo.WorkProductRow, stage: repo.StageRow, by: RequestActor | null, note: string | null, besides?: string | undefined): Promise<Task | null> {
+  async function openStageTask(tx: Executor, workProduct: repo.WorkProductRow, stage: repo.StageRow, by: RequestActor | null, note: string | null, besides?: string | undefined, approved = false): Promise<Task | null> {
     if (!stage.ownerAgentId) return null;
     const open = await repo.openTasksOf(tx, workProduct.companyId, workProduct.id);
     if (open.some((task) => task.workProductStageId === stage.id && task.id !== besides)) return null;
@@ -231,7 +239,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       workProduct.companyId,
       {
         title: stageTaskTitle(stage, workProduct),
-        description: stageTaskDescription(stage, note),
+        description: stageTaskDescription(stage, note, approved ? now() : null),
         status: "todo",
         priority: 0,
         assignee: { kind: "agent", id: stage.ownerAgentId },
@@ -252,13 +260,13 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
    * Rule 6: a PRODUCES type is sent out and reaches `first_published`. A TRACKS type is closed. A terminal stage
    * opens no task: the work is finished.
    */
-  async function enter(tx: Executor, workProduct: repo.WorkProductRow, type: DeliverableTypeRow, graph: Graph, stage: repo.StageRow, by: RequestActor | null, note: string | null, taskId: string | null): Promise<WorkProductOutcome> {
+  async function enter(tx: Executor, workProduct: repo.WorkProductRow, type: DeliverableTypeRow, graph: Graph, stage: repo.StageRow, by: RequestActor | null, note: string | null, taskId: string | null, approved = false): Promise<WorkProductOutcome> {
     /*
      * A last stage with an owner is work: its owner gets the task, and the work product goes out when that task is done.
      * On 2026-11-19 the Upload stage of a video belonged to the Publisher. Entering it marked the video published,
      * and no task told the Publisher to upload it.
      */
-    if (!isTerminal(graph, stage) || stage.ownerAgentId) return { workProduct, openedTask: await openStageTask(tx, workProduct, stage, by, note) };
+    if (!isTerminal(graph, stage) || stage.ownerAgentId) return { workProduct, openedTask: await openStageTask(tx, workProduct, stage, by, note, undefined, approved) };
     return goOut(tx, workProduct, type, stage, by, taskId);
   }
 
@@ -310,7 +318,10 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
     const moved = await repo.updateWorkProduct(tx, workProduct.companyId, workProduct.id, { stageId: to.id, enteredStageAt: now() });
     if (!moved) throw new NotFoundError("Work product not found", { workProductId: workProduct.id });
     await repo.insertWorkProductActivity(tx, { companyId: workProduct.companyId, workProductId: workProduct.id, kind: backward ? "sent_back" : "moved", fromStageId: workProduct.stageId, toStageId: to.id, actor: actorOf(by), taskId, note });
-    const outcome = await enter(tx, moved, type, graph, to, by, note, taskId);
+    // A person who moves the work forward approves it, and so does an agent's move after the person's approval of
+    // the same file. Creating the work, or sending it back, approves nothing.
+    const approved = !backward && (by?.kind === "user" || (await approvedSinceLastFile(tx, workProduct.companyId, workProduct.id)));
+    const outcome = await enter(tx, moved, type, graph, to, by, note, taskId, approved);
     await recountFunctionWithin(tx, log, workProduct.companyId, workProduct.businessFunctionId);
     return outcome;
   }

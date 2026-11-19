@@ -1,5 +1,5 @@
 import { and, asc, eq, exists, inArray, lt, notInArray, or, sql } from "drizzle-orm";
-import { rules, taskInteractions, tasks, type Executor } from "@hindsight-os/db";
+import { artifacts, rules, taskInteractions, tasks, type Executor } from "@hindsight-os/db";
 import type { DeliveryStatus, InteractionKind, InteractionStatus, RequestEffect, TaskInteraction } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
 
@@ -434,4 +434,23 @@ export async function findOpenHireRequest(db: Executor, companyId: string, agent
     )
     .limit(1);
   return row ?? null;
+}
+
+/**
+ * True when the person approved the send-out of this work product, on any of its tasks, and nobody handed over a
+ * file after that approval. On 2026-11-19 the person approved Short 1 on "Review the final" at 17:31. The
+ * "Sign off the final" task of the same stage then asked for the same approval at 17:31, with the same file.
+ */
+export async function approvedSinceLastFile(db: Executor, companyId: string, workProductId: string): Promise<boolean> {
+  const ofWork = db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.workProductId, workProductId)));
+  const [approved] = await db
+    .select({ at: sql<string | null>`max(${taskInteractions.resolvedAt})` })
+    .from(taskInteractions)
+    .where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.kind, "approve"), eq(taskInteractions.status, "accepted"), sql`${taskInteractions.payload}->'effect'->>'kind' = 'send_out'`, inArray(sql`(${taskInteractions.payload}->'effect'->>'taskId')::uuid`, ofWork)));
+  if (!approved?.at) return false;
+  const [file] = await db
+    .select({ at: sql<string | null>`max(${artifacts.createdAt})` })
+    .from(artifacts)
+    .where(and(eq(artifacts.companyId, companyId), or(eq(artifacts.workProductId, workProductId), inArray(artifacts.taskId, ofWork))));
+  return !file?.at || new Date(file.at).getTime() <= new Date(approved.at).getTime();
 }

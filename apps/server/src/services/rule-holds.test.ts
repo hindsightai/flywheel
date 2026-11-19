@@ -1285,6 +1285,48 @@ describe("a video with an Upload stage", () => {
     expect(body.error.message).toContain("Approve moves it to Upload, and Uploader gets the task: Uploaded and scheduled for its slot.");
   });
 
+  /** 2026-11-19: the person approved Short 1 on "Review the final", then again on "Sign off the final" with the same file. */
+  it("asks once for one file, says the approval in the Upload task, and asks again for a new file", async () => {
+    const { functionId, typeId, uploader } = await theUploadChannel();
+    await writeHold(functionId);
+    const { workProduct, task } = await aWorkProduct(ctx, companyId, { functionId, typeId, title: "Short 1" });
+    const key = await aPublisher();
+    await ctx.db.insert(artifacts).values({ id: newId(), companyId, kind: "text", title: "Short 1", body: "the render", workProductId: workProduct.id });
+    const held = await (await done(task!.id, key)).json();
+    expect(held.error.code).toBe("held");
+    // The lead files a sign-off in the same stage while the first request waits.
+    const signOff = (await (await ctx.request("POST", `${base()}/tasks`, { title: "Sign off the final: Short 1", businessFunctionId: functionId, workProductId: workProduct.id, assignee: { kind: "agent", id: maker.id } })).json()) as Task;
+    expect((await ctx.request("POST", `${base()}/interactions/${held.error.details.requestId}/accept`, {})).status).toBe(200);
+    // The same file, on another task of the same stage: the approval stands.
+    expect((await done(signOff.id, key, { resolution: "Signed off." })).status).toBe(200);
+    const approvals = await ctx.db.select().from(taskInteractions).where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.kind, "approve")));
+    expect(approvals).toHaveLength(1);
+
+    const inUpload = await ctx.services.workProducts.get(companyId, workProduct.id);
+    expect(inUpload.stage?.key).toBe("upload");
+    const upload = inUpload.tasks.items.find((item) => item.status === "todo" && item.assignee?.id === uploader.id)!;
+    const description = (await (await ctx.request("GET", `${base()}/tasks/${upload.id}`)).json()).description as string;
+    expect(description).toContain("The person approved this work on");
+    expect(description).toContain("Do not ask the person to approve, upload or publish it again.");
+    // Creating the work approved nothing, so the first task does not say so.
+    expect((await (await ctx.request("GET", `${base()}/tasks/${task!.id}`)).json()).description).not.toContain("The person approved");
+  });
+
+  it("asks again when a new file was handed over after the approval", async () => {
+    const { functionId, typeId } = await theUploadChannel();
+    await writeHold(functionId);
+    const { workProduct, task } = await aWorkProduct(ctx, companyId, { functionId, typeId, title: "Short 1" });
+    const key = await aPublisher();
+    await ctx.db.insert(artifacts).values({ id: newId(), companyId, kind: "text", title: "Short 1", body: "the render", workProductId: workProduct.id, createdAt: new Date(Date.now() - 60_000) });
+    const held = await (await done(task!.id, key)).json();
+    const second = (await (await ctx.request("POST", `${base()}/tasks`, { title: "Render the final again: Short 1", businessFunctionId: functionId, workProductId: workProduct.id, assignee: { kind: "agent", id: maker.id } })).json()) as Task;
+    await ctx.request("POST", `${base()}/interactions/${held.error.details.requestId}/accept`, {});
+    await ctx.db.insert(artifacts).values({ id: newId(), companyId, kind: "text", title: "Short 1", body: "the new render", workProductId: workProduct.id, createdAt: new Date(Date.now() + 60_000) });
+    const again = await done(second.id, key, { resolution: "Rendered again." });
+    expect(again.status).toBe(409);
+    expect((await again.json()).error.code).toBe("held");
+  });
+
   it("opens a task for the owner of a last stage, and the video goes out when that task is done", async () => {
     const { functionId, typeId, uploader } = await theUploadChannel();
     const { workProduct, task } = await aWorkProduct(ctx, companyId, { functionId, typeId, title: "Short 1" });

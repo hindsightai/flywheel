@@ -10,7 +10,7 @@ import { toolNamesAnAllowMustMatch } from "./connection-reach";
 import { findTaskOfRun, type TaskRow } from "../repos/tasks";
 import { findAgent } from "../repos/agents";
 import { findCompanyById } from "../repos/companies";
-import { findOpenApproveForTaskEffect, listOverdueRuleRequests } from "../repos/interactions";
+import { approvedSinceLastFile, findOpenApproveForTaskEffect, listOverdueRuleRequests } from "../repos/interactions";
 import type { HireHoldSeam } from "./agents";
 import type { InteractionService } from "./interactions";
 import type { WorkProductService } from "./work-products";
@@ -685,6 +685,7 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
     // A second try waits for the request the first opened. Two requests for one act ask the person twice.
     // It is read before the sample, because later sends move the count and must not let a held task go.
     const open = await findOpenApproveForTaskEffect(tx, companyId, "send_out", task.id);
+    if (!open && (await approvedSinceLastFile(tx, companyId, task.workProductId!))) return null;
     if (!open && (await decideFor(tx, companyId, rule, task)) !== "wait") return null;
 
     const act = actWords(label);
