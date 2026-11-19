@@ -17,6 +17,10 @@ export interface ClaudeParseResult {
   terminal: Record<string, unknown> | null;
   /** JSON records parsed so far; zero after a non-zero exit means the CLI never started the stream (a stale --resume says so on stderr only). */
   records: number;
+  /** The input tokens of the last API call: what the session holds now. Null before the first call reports usage. */
+  contextTokens: number | null;
+  /** The CLI compacted the conversation, so its summary replaced what the earlier messages said. */
+  compacted: boolean;
 }
 
 type Emit = (kind: "system" | "assistant" | "tool_use" | "tool_result" | "usage", data: Record<string, unknown>) => void;
@@ -108,7 +112,7 @@ const billingOf = (apiKeySource: string | null): RunBilling | null => (apiKeySou
 
 export function createClaudeStreamParser(emit: Emit) {
   let buffer = "";
-  const state: ClaudeParseResult = { sessionId: null, model: null, apiKeySource: null, usage: null, costCents: null, summary: null, isError: false, numTurns: null, failureCode: null, failureMessage: null, retryNotBefore: null, terminal: null, records: 0 };
+  const state: ClaudeParseResult = { sessionId: null, model: null, apiKeySource: null, usage: null, costCents: null, summary: null, isError: false, numTurns: null, failureCode: null, failureMessage: null, retryNotBefore: null, terminal: null, records: 0, contextTokens: null, compacted: false };
   const perMessage = new Map<string, { input: number; output: number; cached: number; cacheWrite: number }>();
 
   function handle(record: Record<string, unknown>): void {
@@ -116,6 +120,7 @@ export function createClaudeStreamParser(emit: Emit) {
     const type = record.type;
     if (typeof record.session_id === "string") state.sessionId = record.session_id;
     // Other system records (hook_started, hook_response, …) carry nothing the run needs; the raw log keeps them.
+    if (type === "system" && record.subtype === "compact_boundary") state.compacted = true;
     if (type === "system" && record.subtype === "init") {
       if (typeof record.model === "string") state.model = record.model;
       if (typeof record.apiKeySource === "string") state.apiKeySource = record.apiKeySource;
@@ -134,6 +139,8 @@ export function createClaudeStreamParser(emit: Emit) {
           cached: Math.max(prev.cached, message.usage.cache_read_input_tokens ?? 0),
           cacheWrite: Math.max(prev.cacheWrite, message.usage.cache_creation_input_tokens ?? 0),
         });
+        const last = perMessage.get(message.id)!;
+        state.contextTokens = last.input + last.cached + last.cacheWrite;
       }
       for (const block of message.content ?? []) {
         if (block.type === "text" && block.text) {

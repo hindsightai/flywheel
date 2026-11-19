@@ -10,6 +10,12 @@ export interface AdapterExecutionContext {
   task: { id: string; identifier: string; title: string } | null;
   /** The whole prompt the agent sees; the charter goes to `systemPrompt` where the harness has one. */
   prompt: string;
+  /**
+   * The message for a resumed session: it leaves out the skills, documents, memories and comments the session already
+   * holds. Absent when the executor has nothing to leave out. A fresh session always gets `prompt`, and so does the
+   * fresh retry after a stale resume.
+   */
+  resumePrompt?: string | undefined;
   systemPrompt: string | null;
   config: Record<string, unknown>;
   /** Hindsight OS identity for the child: HOS_API_URL, HOS_API_KEY, HOS_COMPANY_ID, HOS_AGENT_ID, HOS_RUN_ID, HOS_TASK_ID, HOS_WAKE_REASON. */

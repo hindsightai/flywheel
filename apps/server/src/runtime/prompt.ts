@@ -1,4 +1,5 @@
 import { CHARTER_DOCUMENT, CHARTER_MAX_CHARS, HOW_YOU_WORK, PACING_DEFAULTS, type PacingSettings, MISSION_MAX_CHARS, ORGANIZATION_MISSION_DOCUMENT, PLAN_HEADINGS, PLAN_MAX_CHARS, emptyPlanSections, WRITING_STYLE_INSTRUCTION, findKind, GOAL_WARNING_WORDS, type AgentAbilities, type GoalPace, type GoalWarning, type HypothesisStatus, type InteractionKind, type MeasureUnit, type ReachedConnection, type RuleEffect, type RuleTool, type TaskStatus, type WakeReason } from "@hindsight-os/shared";
+import { createHash } from "node:crypto";
 import { numberWords, paceWords } from "../services/pace";
 
 /** What done on the task does to its work product. The repo works it out from the type's stages and the open tasks. */
@@ -147,6 +148,14 @@ export interface PromptInput {
   /** The settings of the run's function, `pacingOf(fn.pacing, org.pacing)`. The defaults when the run has no function. */
   pacing?: PacingSettings | undefined;
   memory: string[];
+  /**
+   * The fingerprints of the skills, documents, memories and comments that a resumed session already holds. The
+   * prompt leaves those out. Absent for a fresh session, which gets everything.
+   *
+   * One task woke its agent four times in one session, and each wake sent the same 34 skills and memories again.
+   * The last run read 640,000 cached tokens on each turn.
+   */
+  held?: readonly string[] | undefined;
   publicUrl: string | null;
   /** `mcp`: the harness loads the tool server; `http`: tell the agent the REST routes instead. */
   tools: "mcp" | "http";
@@ -241,8 +250,13 @@ function deliverableLines(wp: TaskWorkProduct, tools: PromptInput["tools"]): str
 export interface BuiltPrompt {
   prompt: string;
   systemPrompt: string;
-  metrics: { chars: number; memories: number; comments: number; documents: number; skills: number };
+  metrics: { chars: number; memories: number; comments: number; documents: number; skills: number; leftOut: number };
+  /** The fingerprints the session holds after this prompt: what it held before, and everything this prompt sends. */
+  held: string[];
 }
+
+/** One fingerprint per item. It changes when the item's text changes, so a changed skill or document goes again. */
+const fingerprint = (kind: string, ...parts: string[]): string => `${kind}:${createHash("sha256").update(parts.join("\u0000")).digest("hex").slice(0, 16)}`;
 
 /** Fences user content with a backtick run longer than any inside it. */
 export function fence(text: string): string {
@@ -886,15 +900,33 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
     lines.push("", "## What the operator answered", "These are questions you asked and what the operator did with them. Act on the answer; do not ask again.");
     for (const a of input.answers) lines.push(...renderAnswer(a));
   }
+  // A resumed session holds what earlier runs sent. Only a new or changed item goes again.
+  const before = new Set(input.held ?? []);
+  const sent = new Set(before);
+  let leftOut = 0;
+  const fresh = <T,>(items: readonly T[], print: (item: T) => string): T[] =>
+    items.filter((item) => {
+      const id = print(item);
+      if (before.has(id)) {
+        leftOut += 1;
+        return false;
+      }
+      sent.add(id);
+      return true;
+    });
+  const skills = fresh(input.skills, (skill) => fingerprint("skill", skill.slug, skill.description, skill.body));
+  const heldSkills = input.skills.filter((skill) => !skills.includes(skill));
   if (input.skills.length > 0) {
     // The one section that is instructions rather than data, and it says so. Each skill is its own
     // sub-heading, named by its slug, so the agent can refer to it and a reader of the prompt can find it.
     lines.push("", "## How this company works", "These skills are part of your instructions. Follow them.");
-    for (const skill of input.skills) lines.push("", `### Skill: ${skill.slug}`, skill.description, "", skill.body);
+    if (heldSkills.length > 0) lines.push(`These skills are earlier in this conversation and did not change: ${heldSkills.map((skill) => skill.slug).join(", ")}. Follow them as written there.`);
+    for (const skill of skills) lines.push("", `### Skill: ${skill.slug}`, skill.description, "", skill.body);
   }
-  if (input.memory.length > 0) {
+  const memory = fresh(input.memory, (m) => fingerprint("memory", m.replace(/\s+/g, " ").trim()));
+  if (memory.length > 0) {
     // Recalled memories were written by people and agents too: one fenced block of bullets, never bare lines.
-    lines.push("", "## What you and your team already know", fence(input.memory.map((m) => `- ${m.replace(/\s+/g, " ").trim()}`).join("\n")));
+    lines.push("", "## What you and your team already know", ...(memory.length < input.memory.length ? ["The memories earlier in this conversation still hold. These are new."] : []), fence(memory.map((m) => `- ${m.replace(/\s+/g, " ").trim()}`).join("\n")));
   }
   if (t) {
     lines.push("", "## Task", `- Identifier: ${t.identifier}`, `- Title: ${JSON.stringify(t.title)}`, `- Status: ${t.status}`, `- Priority: ${["none", "urgent", "high", "medium", "low"][t.priority] ?? "none"}`);
@@ -955,13 +987,17 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
     renderResults(lines, "## What the finished subtasks produced", t.childResults, "finished subtasks");
     renderResults(lines, "## What the tasks this task depends on produced", t.inputResults, "finished tasks this task depends on");
   }
-  if (input.thread.length > 0) {
-    lines.push("", "## Thread", "Oldest first.");
-    for (const c of input.thread) lines.push("", `${JSON.stringify(c.author)} (${c.createdAt}):`, fence(c.body));
+  const thread = fresh(input.thread, (c) => fingerprint("comment", c.author, c.createdAt, c.body));
+  if (thread.length > 0) {
+    lines.push("", "## Thread", thread.length < input.thread.length ? "The earlier comments are in this conversation. These are new, oldest first." : "Oldest first.");
+    for (const c of thread) lines.push("", `${JSON.stringify(c.author)} (${c.createdAt}):`, fence(c.body));
   }
+  const documents = fresh(input.documents, (d) => fingerprint("document", d.key, d.title, d.body));
+  const heldDocuments = input.documents.filter((d) => !documents.includes(d));
   if (input.documents.length > 0) {
     lines.push("", "## Documents");
-    for (const d of input.documents) lines.push("", `### ${JSON.stringify(d.title)} (key: ${d.key})`, fence(d.body));
+    if (heldDocuments.length > 0) lines.push(`These documents are earlier in this conversation and did not change: ${heldDocuments.map((d) => JSON.stringify(d.key)).join(", ")}.`);
+    for (const d of documents) lines.push("", `### ${JSON.stringify(d.title)} (key: ${d.key})`, fence(d.body));
   }
   lines.push(...toolsSection(input.connections));
   lines.push("", "## How to work");
@@ -1041,5 +1077,5 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
   const prompt = lines.join("\n");
   // Every run gets the writing rule, after the charter, so a company that edits a charter cannot drop it.
   const systemPrompt = [`You are ${input.agent.name}, ${input.agent.title} at ${input.company.name}.`, withCurrentRules(input.agent.charter) ? `\n${withCurrentRules(input.agent.charter)}` : "", `\n${WRITING_STYLE_INSTRUCTION}`].join("\n").trim();
-  return { prompt, systemPrompt, metrics: { chars: prompt.length, memories: input.memory.length, comments: input.thread.length, documents: input.documents.length, skills: input.skills.length } };
+  return { prompt, systemPrompt, held: [...sent], metrics: { chars: prompt.length, memories: input.memory.length, comments: input.thread.length, documents: input.documents.length, skills: input.skills.length, leftOut } };
 }

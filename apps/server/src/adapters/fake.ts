@@ -25,6 +25,8 @@ export interface FakeBehaviour {
   noComment?: boolean;
   /** Reply with a session id so resume paths are exercised. */
   sessionId?: string;
+  /** The size the session reports at the end of the run, as the Claude adapter reports it. */
+  contextTokens?: number;
   /**
    * P7: a scripted run. Instead of the echo comment, perform these calls against the agent API with the run's own
    * key, in order, recording each as a `tool_use` event with the status it got. Not a model: the way the drill proves
@@ -40,6 +42,7 @@ export interface FakeBehaviour {
 export interface FakeCall {
   runId: string;
   prompt: string;
+  resumePrompt: string | undefined;
   systemPrompt: string | null;
   env: Record<string, string>;
   mcp: AdapterExecutionContext["mcp"];
@@ -125,7 +128,7 @@ export function createFakeAdapter(
       return "fake-1";
     },
     async execute(ctx) {
-      calls.push({ runId: ctx.runId, prompt: ctx.prompt, systemPrompt: ctx.systemPrompt, env: ctx.env, mcp: ctx.mcp, roleMcp: ctx.roleMcp, session: ctx.session, defaultCwd: ctx.defaultCwd });
+      calls.push({ runId: ctx.runId, prompt: ctx.prompt, resumePrompt: ctx.resumePrompt, systemPrompt: ctx.systemPrompt, env: ctx.env, mcp: ctx.mcp, roleMcp: ctx.roleMcp, session: ctx.session, defaultCwd: ctx.defaultCwd });
       const b = { ...behaviour, ...(ctx.config as FakeBehaviour) };
       // What the CLI adapters record too: whether this run was offered a session to resume (the executor drops a session a failed run could not resume).
       const resumeAttempted = ctx.session !== null && !ctx.forceFreshSession;
@@ -186,7 +189,7 @@ export function createFakeAdapter(
       if (b.sessionId) await ctx.onSession(b.sessionId, "fake-1");
       await ctx.onEvent("assistant", { text: "Done." });
       await ctx.onEvent("usage", { inputTokens: 10, outputTokens: 5 });
-      return { exitCode: 0, signal: null, usage: { inputTokens: 10, outputTokens: 5, cachedInputTokens: 0, cacheWriteTokens: 0, model: "fake-1", provider: "fake" }, costCents: 1, summary: "Done.", sessionId: b.sessionId ?? null, failureCode: null, failureMessage: null, retryNotBefore: null, result: { fake: true, resumeAttempted } };
+      return { exitCode: 0, signal: null, usage: { inputTokens: 10, outputTokens: 5, cachedInputTokens: 0, cacheWriteTokens: 0, model: "fake-1", provider: "fake" }, costCents: 1, summary: "Done.", sessionId: b.sessionId ?? null, failureCode: null, failureMessage: null, retryNotBefore: null, result: { fake: true, resumeAttempted, ...(b.contextTokens !== undefined ? { contextTokens: b.contextTokens } : {}) } };
     },
     async testEnvironment() {
       return summarizeChecks("fake", [{ code: "fake_ready", level: "info", message: "The fake harness is always ready." }]);

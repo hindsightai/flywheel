@@ -86,6 +86,13 @@ export function createClaudeLocalAdapter(options: ClaudeLocalOptions = {}): Adap
   const binary = (config: ClaudeConfig) => resolveClaudeBinary(config, options);
   const probeTimeoutMs = options.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
 
+  /** A resume sends only what the session does not hold, and the charter when it changed. A fresh session gets the whole prompt. */
+  function messageFor(ctx: AdapterExecutionContext, resume: boolean): string {
+    if (!resume) return ctx.prompt;
+    const prompt = ctx.resumePrompt ?? ctx.prompt;
+    return ctx.session?.systemPromptChanged ? withChangedCharter(ctx.systemPrompt, prompt) : prompt;
+  }
+
   /** One spawn of the CLI; the stale-session fallback in execute() may call it twice. */
   async function runOnce(ctx: AdapterExecutionContext, config: ClaudeConfig, path: string, cwd: string, mcpConfigPath: string, forceFreshSession: boolean): Promise<{ r: SpawnResult; s: ClaudeParseResult }> {
     const parser = createClaudeStreamParser((kind, data) => void ctx.onEvent(kind, data));
@@ -94,7 +101,7 @@ export function createClaudeLocalAdapter(options: ClaudeLocalOptions = {}): Adap
       command: path,
       args: buildClaudeArgs({ config, mcpConfigPath, systemPrompt: ctx.systemPrompt, session: ctx.session, cwd, forceFreshSession }),
       // A resumed session gets no system prompt. A changed charter goes in the message instead (run six).
-      stdin: shouldResumeClaude(ctx.session, cwd, forceFreshSession) && ctx.session?.systemPromptChanged ? withChangedCharter(ctx.systemPrompt, ctx.prompt) : ctx.prompt,
+      stdin: messageFor(ctx, shouldResumeClaude(ctx.session, cwd, forceFreshSession)),
       cwd,
       env: buildClaudeEnv(process.env, ctx.env, config),
       signal: ctx.signal,
@@ -190,7 +197,7 @@ export function createClaudeLocalAdapter(options: ClaudeLocalOptions = {}): Adap
         const { r, s } = attempt;
         if (r.spawnError) return failed("adapter_failed", r.spawnError);
         if (ctx.signal.aborted) return failed("cancelled", "Cancelled", { signal: r.signal, sessionId: s.sessionId, usage: s.usage, costCents: s.costCents });
-        const base = { exitCode: r.exitCode, signal: r.signal, usage: s.usage, costCents: s.costCents, summary: s.summary, sessionId: s.sessionId, result: { terminal: s.terminal, numTurns: s.numTurns, model: s.model, apiKeySource: s.apiKeySource, resumeAttempted: resumed, resumeFallback } };
+        const base = { exitCode: r.exitCode, signal: r.signal, usage: s.usage, costCents: s.costCents, summary: s.summary, sessionId: s.sessionId, result: { terminal: s.terminal, numTurns: s.numTurns, model: s.model, apiKeySource: s.apiKeySource, resumeAttempted: resumed, resumeFallback, contextTokens: s.contextTokens, compacted: s.compacted } };
         // A result record with is_error:false does not make a non-zero exit a success: the CLI said something went wrong after it.
         const abnormalExit = (r.exitCode !== null && r.exitCode !== 0) || (r.exitCode === null && !s.terminal);
         if (s.isError || abnormalExit) {

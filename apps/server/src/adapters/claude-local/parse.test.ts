@@ -19,6 +19,17 @@ describe("claude stream-json parser", () => {
     expect(r.numTurns).toBe(3);
     expect(events.map((e) => (e as [string])[0])).toEqual(["system", "assistant", "tool_use", "tool_result", "assistant", "usage"]);
   });
+  it("reads the size of the session from the last API call, and no compaction", () => {
+    const p = createClaudeStreamParser(() => {});
+    for (const line of fixture.split("\n")) p.feed(`${line}\n`);
+    // msg_03HookC: 0 new input, 300 read from cache, 0 written.
+    expect(p.result()).toMatchObject({ contextTokens: 300, compacted: false });
+  });
+  it("marks a run in which the CLI compacted the conversation", () => {
+    const p = createClaudeStreamParser(() => {});
+    p.feed(`${JSON.stringify({ type: "system", subtype: "compact_boundary", session_id: "2a48f336-5708-440b-ac15-e465e9c77e10", compact_metadata: { trigger: "auto", pre_tokens: 190000 } })}\n`);
+    expect(p.result().compacted).toBe(true);
+  });
   /**
    * `apiKeySource: "none"` is the CLI saying the user's own login paid for this run. Every run event on the
    * Boss's instance says it, and each was booked at an API list price he was never charged.

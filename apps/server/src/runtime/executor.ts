@@ -15,7 +15,7 @@ import { functionOfTask, leadOfPipeline, leadsATeam, pipelineOfFunction, scopeOf
 import { listInteractionsForTask, toTaskInteraction } from "../repos/interactions";
 import { listActiveRules } from "../repos/rules";
 import { findRunById, listPastDeadline, updateRun, type RunRow } from "../repos/runs";
-import { deleteSession, findSession, lastSystemPromptHashOf, upsertSession } from "../repos/sessions";
+import { deleteSession, findSession, lastSessionRecordOf, upsertSession } from "../repos/sessions";
 import { listCommentsForTask } from "../repos/task-comments";
 import { listDoneBlockersForTask } from "../repos/task-relations";
 import { findTask, listChildren, type TaskRow } from "../repos/tasks";
@@ -40,7 +40,7 @@ import { grantedClaims, type TrustService } from "../services/trust";
 import type { WakeService } from "../services/wakes";
 import { detailParam, operatorDetail } from "./detail";
 import type { ConnectionReachService } from "../services/connection-reach";
-import { buildRunPrompt, RESULTS_MAX_TASKS, type AnsweredInteraction, type PlanOfRun, type TaskResults } from "./prompt";
+import { buildRunPrompt, RESULTS_MAX_TASKS, type AnsweredInteraction, type PlanOfRun, type PromptInput, type TaskResults } from "./prompt";
 import { findFunction } from "../repos/business-functions";
 import type { MemoryPageRow } from "../repos/memory-pages";
 import { MAX_ATTEMPTS, planRetry } from "./retries";
@@ -117,6 +117,11 @@ export const MAX_CONTINUATIONS = 2;
 const FINALIZE_DEADLINE_MS = 60_000;
 const PREPARE_BEAT_MS = 60_000;
 const CANCEL_POLL_MS = 200;
+/**
+ * A resume past this size starts a new session. One task resumed a session four times in one evening, and its last
+ * run read 640,000 cached tokens on each of 13 turns: 8.3 million tokens for one run.
+ */
+export const SESSION_MAX_CONTEXT_TOKENS = 150_000;
 const PATCH_KINDS = new Set(["status_changed", "assigned", "priority_changed", "parent_changed"]);
 
 /** Effects an agent produced through the API during the run, read back from the rows that carry its run id. */
@@ -272,8 +277,19 @@ export function createExecutor(deps: ExecutorDeps) {
       // Run six: a harness takes the charter only at a session's start. A resume carries it again when it changed.
       const systemPromptHash = createHash("sha256").update(built.systemPrompt).digest("hex");
       // A session with no stored directory ran somewhere else, so it does not resume in a clone. Off a clone it still resumes.
-      const offered = session && session.harness === harness.kind && !(cloneCwd && session.cwd === null) ? session : null;
-      const systemPromptChanged = offered ? (await lastSystemPromptHashOf(db, agent.id, offered.sessionId)) !== systemPromptHash : false;
+      const resumable = session && session.harness === harness.kind && !(cloneCwd && session.cwd === null) ? session : null;
+      const record = resumable ? await lastSessionRecordOf(db, agent.id, resumable.sessionId) : null;
+      // A big session costs its whole size again on every turn. Past the limit the run starts a new session, and the
+      // full prompt carries the task's thread, documents and results into it. A session whose last run recorded
+      // neither its size nor what it holds is from before this rule, so it starts again too, once.
+      const tooBig = record?.contextTokens != null && record.contextTokens > SESSION_MAX_CONTEXT_TOKENS;
+      const unmeasured = record !== null && record.held === null;
+      if (resumable && (tooBig || unmeasured)) await deps.runs.appendEvent(runId, "system", { message: "session not resumed", sessionId: resumable.sessionId, reason: tooBig ? "too_big" : "unmeasured", contextTokens: record!.contextTokens, limit: SESSION_MAX_CONTEXT_TOKENS });
+      const offered = tooBig || unmeasured ? null : resumable;
+      const systemPromptChanged = offered ? record?.systemPromptHash !== systemPromptHash : false;
+      // A resume sends only what the session does not hold. A session with no record of what it holds gets everything.
+      const resumeBuilt = offered && record?.held ? buildRunPrompt({ ...built.input, held: record.held }) : null;
+      if (resumeBuilt) await deps.runs.appendEvent(runId, "system", { message: "resume prompt built", chars: resumeBuilt.prompt.length, leftOut: resumeBuilt.metrics.leftOut });
       // The role's wall-clock limit. A run past it ends, records `deadline`, and does not retry.
       let limitHit = false;
       limitTimer = role.timeoutSec
@@ -289,6 +305,7 @@ export function createExecutor(deps: ExecutorDeps) {
         agent: { id: agent.id, slug: agent.slug, name: agent.name, harness: harness.kind },
         task: built.task ? { id: built.task.id, identifier: built.task.identifier, title: built.task.title } : null,
         prompt: built.prompt,
+        ...(resumeBuilt ? { resumePrompt: resumeBuilt.prompt } : {}),
         systemPrompt: built.systemPrompt,
         config: harness.config,
         env,
@@ -316,7 +333,11 @@ export function createExecutor(deps: ExecutorDeps) {
       // The session holds this charter after the run: a new session got it first, and a resume got it when it changed.
       // `finalize` has no `defaultCwd`, so the directory the run used goes with the result.
       if (limitTimer) clearTimeout(limitTimer);
-      const finished = { ...executed, result: { ...executed.result, systemPromptHash, ...(cloneCwd ? { cwd: cloneCwd } : {}) } };
+      // What the session holds now: a resume adds to what it held, and a fresh session holds the full prompt. After a
+      // compaction the CLI's summary replaced the messages, so the session holds nothing for certain.
+      const resumedIt = executed.result.resumeAttempted === true && executed.result.resumeFallback !== true;
+      const promptHeld = executed.result.compacted === true ? [] : resumedIt && resumeBuilt ? resumeBuilt.held : built.held;
+      const finished = { ...executed, result: { ...executed.result, systemPromptHash, promptHeld, ...(cloneCwd ? { cwd: cloneCwd } : {}) } };
       // A run the limit ended is no cancel. It fails with `deadline`, and `limitHit` tells the retry rule to stop.
       const result: FinalizeResult = limitHit ? { ...finished, failureCode: "deadline", failureMessage: `The run passed the limit of its role: ${role.timeoutSec} seconds.`, retryNotBefore: null, result: { ...finished.result, limitHit: true } } : finished;
       // The deadline is now + 60 s once the provider has settled; finalize must commit before it.
@@ -504,7 +525,7 @@ export function createExecutor(deps: ExecutorDeps) {
     // The settings of the run's function. A run with no function uses the organization's settings.
     const pacingFunction = learnedFunctionId ? await findFunction(db, run.companyId, learnedFunctionId) : null;
     const pacing = pacingOf(pacingFunction?.pacing, company.pacing);
-    const built = buildRunPrompt({
+    const input: PromptInput = {
       agent: { id: agent.id, name: agent.name, slug: agent.slug, title: agent.title, charter: agent.charter, solutionRoleKey: agent.solutionRoleKey },
       company: { name: company.name },
       task: task
@@ -544,8 +565,8 @@ export function createExecutor(deps: ExecutorDeps) {
       abilities: agentAbilities(agent.harness as AgentHarness | null),
       sharedDir: ensureCompanySharedDir({ instanceDir: deps.config.instanceDir, companyId: run.companyId }),
       wakePayload: payload as Record<string, unknown>,
-    });
-    return { ...built, task, wakeCommentId: payload.commentIds?.at(-1) ?? null };
+    };
+    return { ...buildRunPrompt(input), input, task, wakeCommentId: payload.commentIds?.at(-1) ?? null };
   }
 
   async function finalize(runId: string, result: FinalizeResult, producedOutput: boolean, aborted: boolean, environmentName: string | null = null): Promise<void> {

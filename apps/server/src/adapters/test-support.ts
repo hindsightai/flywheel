@@ -13,7 +13,7 @@ export interface RecordingContext extends AdapterExecutionContext {
 }
 
 /** An execution context for adapter unit tests: recording callbacks, a random run id, test HOS_* env (plus `env` extras for a fixture binary), an inert MCP spec, the local execution backend, and a never-aborting signal. */
-export function makeContext(overrides: Partial<Pick<AdapterExecutionContext, "prompt" | "systemPrompt" | "config" | "task" | "signal" | "session" | "exec" | "defaultCwd" | "sharedDir">> & { env?: Record<string, string> | undefined } = {}): RecordingContext {
+export function makeContext(overrides: Partial<Pick<AdapterExecutionContext, "prompt" | "resumePrompt" | "systemPrompt" | "config" | "task" | "signal" | "session" | "exec" | "defaultCwd" | "sharedDir">> & { env?: Record<string, string> | undefined } = {}): RecordingContext {
   const runId = randomUUID();
   const companyId = randomUUID();
   const agentId = randomUUID();
@@ -34,6 +34,7 @@ export function makeContext(overrides: Partial<Pick<AdapterExecutionContext, "pr
     agent: { id: agentId, slug: "writer", name: "Writer", harness: "test" },
     task,
     prompt: overrides.prompt ?? "Do the task.",
+    ...(overrides.resumePrompt !== undefined ? { resumePrompt: overrides.resumePrompt } : {}),
     systemPrompt: overrides.systemPrompt ?? null,
     config: overrides.config ?? {},
     env,

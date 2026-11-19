@@ -120,7 +120,9 @@ export function createCodexLocalAdapter(options: { probeTimeoutMs?: number | und
     let sessionAnnounced = false;
     const resumed = shouldResumeCodex(ctx.session, cwd, forceFreshSession);
     // The charter leads a new thread. A resumed thread gets it again only when it changed (run six).
-    const prompt = !resumed ? (ctx.systemPrompt ? `${ctx.systemPrompt}\n\n${ctx.prompt}` : ctx.prompt) : ctx.session?.systemPromptChanged ? withChangedCharter(ctx.systemPrompt, ctx.prompt) : ctx.prompt;
+    // A resumed thread gets only what it does not hold yet.
+    const resumePrompt = ctx.resumePrompt ?? ctx.prompt;
+    const prompt = !resumed ? (ctx.systemPrompt ? `${ctx.systemPrompt}\n\n${ctx.prompt}` : ctx.prompt) : ctx.session?.systemPromptChanged ? withChangedCharter(ctx.systemPrompt, resumePrompt) : resumePrompt;
     const r = await spawnWithStreams({
       command: path,
       args: buildCodexArgs({ config, mcp: ctx.mcp, cwd, sharedDir: ctx.sharedDir, session: ctx.session, forceFreshSession }),

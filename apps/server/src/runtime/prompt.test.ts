@@ -1212,4 +1212,51 @@ describe("a task the agent filed closed", () => {
     const cancelled = buildRunPrompt({ ...base, task: null, wakeReason: "cancelled", wakeComments: [], wakePayload: { filedTask: { id: "t9", identifier: "ACME-9", title: "Topic list", status: "cancelled" } } }).prompt;
     expect(cancelled).toContain('A task you filed was cancelled: ACME-9 "Topic list".');
   });
+  describe("a resumed session", () => {
+    const skills = [
+      { slug: "script-craft", description: "How a script is written.", body: "Write the hook first." },
+      { slug: "visual-review", description: "How a render is checked.", body: "Watch every frame." },
+    ];
+    const first = buildRunPrompt({ ...base, skills });
+    it("leaves out the skills, documents, memories and comments the session already holds", () => {
+      const { prompt, metrics } = buildRunPrompt({ ...base, skills, held: first.held });
+      expect(prompt).not.toContain("Write the hook first.");
+      expect(prompt).not.toContain("# Script v1");
+      expect(prompt).not.toContain("The ICP dislikes jargon.");
+      expect(prompt).not.toContain("Draft is up");
+      expect(prompt).toContain("These skills are earlier in this conversation and did not change: script-craft, visual-review.");
+      expect(prompt).toContain('These documents are earlier in this conversation and did not change: "script".');
+      expect(metrics.leftOut).toBe(5);
+      // The wake's own comment and the task still go: they are why the run exists.
+      expect(prompt).toContain("Shorter please");
+      expect(prompt).toContain("## Task");
+    });
+    it("sends a changed skill, a changed document, a new memory and a new comment again", () => {
+      const { prompt, held } = buildRunPrompt({
+        ...base,
+        skills: [skills[0]!, { ...skills[1]!, body: "Watch every frame twice." }],
+        documents: [{ key: "script", title: "Script", body: "# Script v2" }],
+        memory: ["The ICP dislikes jargon.", "Short hooks hold viewers."],
+        thread: [...base.thread, { author: "Operator", body: "Shorter please", createdAt: "2026-10-19T10:00:00.000Z" }],
+        held: first.held,
+      });
+      expect(prompt).toContain("These skills are earlier in this conversation and did not change: script-craft.");
+      expect(prompt).toContain("Watch every frame twice.");
+      expect(prompt).toContain("# Script v2");
+      expect(sectionNamed(prompt, "## What you and your team already know")).toContain("The memories earlier in this conversation still hold. These are new.");
+      expect(prompt).toContain("- Short hooks hold viewers.");
+      expect(prompt).not.toContain("- The ICP dislikes jargon.");
+      expect(sectionNamed(prompt, "## Thread")).toContain("The earlier comments are in this conversation. These are new, oldest first.");
+      expect(sectionNamed(prompt, "## Thread")).not.toContain("Draft is up");
+      // The session now holds the old items and the new ones.
+      expect(held).toEqual(expect.arrayContaining(first.held));
+      expect(held.length).toBe(first.held.length + 4);
+    });
+    it("sends everything to a fresh session", () => {
+      expect(first.metrics.leftOut).toBe(0);
+      expect(first.prompt).toContain("Write the hook first.");
+      expect(first.prompt).not.toContain("earlier in this conversation");
+      expect(first.held).toHaveLength(5);
+    });
+  });
 });

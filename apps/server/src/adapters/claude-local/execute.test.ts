@@ -39,6 +39,18 @@ describe("claude_local execute", () => {
     expect(seen.argv).toContain("--resume");
     expect(seen.stdin).toBe(`${CHARTER_CHANGED}\n\nYou are Wren.\n\nWrite the hook`);
   });
+  it("a resumed session gets the resume prompt, and the result says how big the session is", async () => {
+    const record = join(mkdtempSync(join(tmpdir(), "fake-claude-")), "record.json");
+    const ctx = makeContext({ prompt: "The whole prompt", resumePrompt: "Only what is new", config: { command: fakeClaude }, session: { id: "11111111-1111-4111-8111-111111111111", cwd: null }, env: { FAKE_CLAUDE_RECORD: record } });
+    expect(await createClaudeLocalAdapter().execute(ctx)).toMatchObject({ failureCode: null, result: { resumeAttempted: true, contextTokens: 300, compacted: false } });
+    expect((JSON.parse(readFileSync(record, "utf8")) as { stdin: string }).stdin).toBe("Only what is new");
+  });
+  it("the fresh retry after a stale resume gets the whole prompt", async () => {
+    const record = join(mkdtempSync(join(tmpdir(), "fake-claude-")), "record.json");
+    const ctx = makeContext({ prompt: "The whole prompt", resumePrompt: "Only what is new", config: { command: fakeClaude }, session: { id: "11111111-1111-4111-8111-111111111111", cwd: null }, env: { FAKE_CLAUDE_RECORD: record, FAKE_CLAUDE_STALE_RESUME: "1" } });
+    expect(await createClaudeLocalAdapter().execute(ctx)).toMatchObject({ failureCode: null, result: { resumeFallback: true } });
+    expect((JSON.parse(readFileSync(record, "utf8")) as { stdin: string }).stdin).toBe("The whole prompt");
+  });
   it("an auth failure in the stream is auth_required", async () => {
     const ctx = makeContext({ config: { command: fakeClaude }, env: { FAKE_CLAUDE_FIXTURE: authFixture, FAKE_CLAUDE_EXIT: "1" } });
     const r = await createClaudeLocalAdapter().execute(ctx);

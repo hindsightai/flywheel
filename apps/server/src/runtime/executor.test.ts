@@ -1,10 +1,11 @@
 import { and, eq } from "drizzle-orm";
-import { agentApiKeys, agents, businessFunctions, documents, goals, hypotheses, memoryPages, newId, northStars, pipelineStages, taskActivity, tasks, teams } from "@hindsight-os/db";
+import { agentApiKeys, agents, businessFunctions, documents, goals, hypotheses, memoryPages, newId, northStars, pipelineStages, runs as runRows, taskActivity, tasks, teams } from "@hindsight-os/db";
 import { MeasureDefine, TaskCreate, isNeedsYou } from "@hindsight-os/shared";
 import { aGrantedCatalog, aWorkProduct, asAgent, boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTask, createTeam, finishRun, hireAgent, startRun, wakesFor } from "../test/fixtures";
 import { openThePlan } from "../test/open-the-plan";
 import { answerSetupRequest, setupRequestsOf } from "../test/setup-requests";
 import { createTestContext, type TestContext } from "../test/harness";
+import { SESSION_MAX_CONTEXT_TOKENS } from "./executor";
 import { PLAN_LEAD, PLAN_NOT_ACCEPTED } from "./prompt";
 
 // A test waits up to 5 s for a retain that runs after the commit. The test timeout must be longer than that wait.
@@ -323,6 +324,54 @@ describe("result contract", () => {
     await wake();
     await run();
     expect(ctx.fakeAdapter.calls.at(-1)?.session).toEqual({ id: "sess-1", cwd: null, systemPromptChanged: false });
+  });
+  it("a resumed session gets a prompt without the documents it already holds", async () => {
+    const t = await createTask(ctx, companyId, { title: "T", description: "Open with the offer.", assignee: me(), status: "todo" });
+    const script = await (await ctx.request("POST", `/api/v1/companies/${companyId}/documents`, { ownerKind: "task", ownerId: t.id, key: "script", title: "Script", body: "# The first script" })).json();
+    ctx.fakeAdapter.behave({ sessionId: "sess-1" });
+    await run();
+    expect(ctx.fakeAdapter.calls.at(-1)?.resumePrompt).toBeUndefined();
+    await ctx.request("POST", `/api/v1/companies/${companyId}/agents/${agentId}/wakeup`, { taskId: t.id });
+    await run();
+    const second = ctx.fakeAdapter.calls.at(-1)!;
+    expect(second.session).toMatchObject({ id: "sess-1" });
+    // The first run read the document. The second run's full prompt has it, and the resume prompt names it only.
+    expect(second.prompt).toContain("# The first script");
+    expect(second.resumePrompt).toBeDefined();
+    expect(second.resumePrompt).not.toContain("# The first script");
+    expect(second.resumePrompt).toContain('These documents are earlier in this conversation and did not change: "script".');
+    expect(second.resumePrompt).toContain("Open with the offer.");
+    // A changed document goes again.
+    await ctx.request("PUT", `/api/v1/companies/${companyId}/documents/${script.id}`, { body: "# The second script" });
+    await ctx.request("POST", `/api/v1/companies/${companyId}/agents/${agentId}/wakeup`, { taskId: t.id });
+    await run();
+    expect(ctx.fakeAdapter.calls.at(-1)?.resumePrompt).toContain("# The second script");
+  });
+  it("a session past the size limit is not resumed, and the run starts a new one with the whole prompt", async () => {
+    const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
+    ctx.fakeAdapter.behave({ sessionId: "sess-1", contextTokens: SESSION_MAX_CONTEXT_TOKENS + 1 });
+    await run();
+    ctx.fakeAdapter.behave({ sessionId: "sess-2" });
+    await ctx.request("POST", `/api/v1/companies/${companyId}/agents/${agentId}/wakeup`, { taskId: t.id });
+    await run();
+    expect(ctx.fakeAdapter.calls.at(-1)?.session).toBeNull();
+    expect(ctx.fakeAdapter.calls.at(-1)?.resumePrompt).toBeUndefined();
+    // The new session is small, so the next run resumes it.
+    await ctx.request("POST", `/api/v1/companies/${companyId}/agents/${agentId}/wakeup`, { taskId: t.id });
+    await run();
+    expect(ctx.fakeAdapter.calls.at(-1)?.session).toMatchObject({ id: "sess-2" });
+  });
+  it("a session whose last run recorded nothing about what it holds is not resumed", async () => {
+    const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
+    ctx.fakeAdapter.behave({ sessionId: "sess-1" });
+    await run();
+    // A run from before the record: it has the charter's hash and nothing else.
+    const [last] = await ctx.db.select().from(runRows).where(eq(runRows.taskId, t.id));
+    await ctx.db.update(runRows).set({ result: { systemPromptHash: (last!.result as Record<string, unknown>).systemPromptHash } }).where(eq(runRows.id, last!.id));
+    ctx.fakeAdapter.behave({ sessionId: "sess-2" });
+    await ctx.request("POST", `/api/v1/companies/${companyId}/agents/${agentId}/wakeup`, { taskId: t.id });
+    await run();
+    expect(ctx.fakeAdapter.calls.at(-1)?.session).toBeNull();
   });
   it("a failed run that was offered a session to resume and came back without one drops the stored session", async () => {
     const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
