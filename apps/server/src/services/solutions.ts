@@ -698,8 +698,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         {
           role: hire.role.role,
           /*
-           * The role alone, such as "Writer". Agent names are unique in the organization, so the hire takes the
-           * next free number: the second Writer of a team is "Writer 2", and a second team goes on to "Writer 3".
+           * The role alone, such as "Writer". Agent names are unique in a team, so the second Writer of a team is
+           * "Writer 2", and the Writer of a second team is "Writer" again.
            */
           name: fillVariables(hire.role.name, values),
           title: fillVariables(hire.role.title, values),
@@ -722,7 +722,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         },
         actor,
         // Part C5b: an install by an agent is one act. The create_function rule holds it, so no hire waits on its own.
-        { waits: false },
+        // The function does not exist yet, so the name is checked against the team the pick joins.
+        { waits: false, nameTeamId: teamId },
       );
       agentIds.push(agent.id);
       /*

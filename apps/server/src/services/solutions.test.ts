@@ -584,6 +584,14 @@ describe("picking a solution", () => {
     expect((await ctx.services.businessFunctions.get(companyId, second.businessFunctionId)).name).toBe("Example channel 2");
   });
 
+  it("names the second team's agents by their role, with no number, because a name is unique only in its team", async () => {
+    const second = await pick("Example channel", { kind: "new", name: "Second channel" });
+    const leads = (await ctx.services.agents.list(companyId)).filter((agent) => agent.role === "pm");
+    expect(leads.map((agent) => agent.name)).toEqual(["Producer", "Producer"]);
+    expect(new Set(leads.map((agent) => agent.slug)).size).toBe(2);
+    expect(leads.some((agent) => agent.id === second.agentIds[0])).toBe(true);
+  });
+
   it("allows a different solution in the same company", async () => {
     await expect(ctx.services.solutions.instantiate(companyId, "order-to-cash", { name: "", variables: {} }, { kind: "user", id: operatorId })).resolves.toBeDefined();
     expect((await counts()).functions).toBe(2);
@@ -942,7 +950,7 @@ describe("picking each of the twelve", () => {
    *
    * Agent names are unique in an organization, so a second team numbers its hires after the first team's.
    */
-  it("names each hire by its role, and numbers the hires of a second pick", async () => {
+  it("names each hire by its role, and numbers the hires of a second pick in the same team", async () => {
     const names = async () => (await ctx.db.select().from(agents).where(eq(agents.companyId, companyId))).map((hire) => hire.name).sort();
     await open(await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "Battlecards", variables: {} }, { kind: "user", id: operatorId }), "watch-competitors");
     expect(await names()).toEqual(["Analyst", "Watcher", "Writer"]);
@@ -959,7 +967,7 @@ describe("picking each of the twelve", () => {
     expect(analysts).toEqual(["Analyst", "Analyst 2"]);
   });
 
-  it("numbers the second instance of a role, and goes on counting in a second team", async () => {
+  it("numbers the second instance of a role, and goes on counting when a second pick joins the same team", async () => {
     const writers = async () => (await ctx.db.select().from(agents).where(and(eq(agents.companyId, companyId), eq(agents.title, "Writer")))).map((hire) => hire.name).sort();
     await open(await ctx.services.solutions.instantiate(companyId, "run-social-media", { name: "", variables: {} }, { kind: "user", id: operatorId }), "run-social-media");
     expect(await writers()).toEqual(["Writer", "Writer 2"]);

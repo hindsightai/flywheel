@@ -57,7 +57,7 @@ import { charterDocumentWithin, reviseCharterWithin } from "./charter";
 import type { MemoryService } from "./memory";
 import { bankUrl } from "./companies";
 import type { OrganizationBanks } from "../slots/banks";
-import { findFunction } from "../repos/business-functions";
+import { findFunction, listFunctions } from "../repos/business-functions";
 import { findTeam } from "../repos/teams";
 import { createTeamBanks } from "./team-banks";
 import { sentences } from "./sentences";
@@ -276,14 +276,20 @@ export function createAgentService(deps: AgentServiceDeps) {
    * Task 3.16: an agent's hire waits only when a rule holds it. Then it lands `pending_approval`, records who
    * asked, and takes no wakes and appears in no org chart until the person says yes. Every other hire is `active`.
    */
-  async function hireWithin(tx: Executor, companyId: string, input: AgentHire & { solutionRoleKey?: string; teamId?: string; businessFunctionId?: string }, actor: Actor, options: { waits?: boolean; codingKinds?: readonly string[] } = {}): Promise<AgentHired> {
+  async function hireWithin(tx: Executor, companyId: string, input: AgentHire & { solutionRoleKey?: string; teamId?: string; businessFunctionId?: string }, actor: Actor, options: { waits?: boolean; codingKinds?: readonly string[]; nameTeamId?: string | null } = {}): Promise<AgentHired> {
     await lockCompany(tx, companyId);
     const existing = await repo.listAgents(tx, companyId);
     const taken = new Set(existing.map((agent) => agent.slug));
     const base = input.name ?? AGENT_ROLE_NAMES[input.role];
-    // Two working agents of one organization never share a name. A retired agent holds no name. A renamed agent
-    // keeps its old slug, and the slug takes its own number, so only the names count here.
-    const namesTaken = new Set(existing.filter((agent) => agent.status !== "retired").map((agent) => slugify(agent.name)));
+    /*
+     * Two working agents of one team never share a name. Two teams may each have an "Editor": the slug, which a
+     * mention and a URL use, stays unique over the organization. An agent's team is its own, else its function's.
+     * A retired agent holds no name. A renamed agent keeps its old slug, so only the names count here.
+     */
+    const teamOfFunction = new Map((await listFunctions(tx, companyId)).map((fn) => [fn.id, fn.teamId ?? null]));
+    const teamOf = (agent: { teamId: string | null; businessFunctionId: string | null }) => agent.teamId ?? (agent.businessFunctionId ? (teamOfFunction.get(agent.businessFunctionId) ?? null) : null);
+    const hireTeam = options.nameTeamId !== undefined ? options.nameTeamId : (input.teamId ?? (input.businessFunctionId ? (teamOfFunction.get(input.businessFunctionId) ?? null) : null));
+    const namesTaken = new Set(existing.filter((agent) => agent.status !== "retired" && teamOf(agent) === hireTeam).map((agent) => slugify(agent.name)));
     const identity = input.slug ? { name: base, slug: input.slug } : uniqueAgentName(base, namesTaken, taken);
     if (!Slug.safeParse(identity.slug).success) {
       throw new ValidationError("Request validation failed", {
