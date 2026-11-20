@@ -56,7 +56,7 @@ export interface AgentApiServiceDeps {
   /** Task 3.15: a review is a request to approve, and a block that needs the person is a request to answer. */
   requests: Pick<InteractionService, "requestFromAgent" | "ask">;
   /** Spec 2026-11-03: an agent creates, moves, reads and edits work products through its own door. */
-  workProducts: Pick<WorkProductService, "createWithin" | "moveWithin" | "afterMove" | "list" | "get" | "patch">;
+  workProducts: Pick<WorkProductService, "createWithin" | "moveWithin" | "stopWithin" | "afterMove" | "list" | "get" | "patch">;
 }
 
 /** A Label in the request store is at most 200 characters. */
@@ -629,6 +629,26 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         deps.workProducts.moveWithin(tx, { companyId: p.companyId, workProductId: id, ...(input.stageId ? { toStageId: input.stageId } : {}), ...(input.stageKey ? { toStageKey: input.stageKey } : {}), by: actor, note: input.note ?? null, taskId: p.taskId }),
       );
       deps.workProducts.afterMove(p.companyId, id, moved.workProduct.sentOutAt, p.taskId);
+      return deps.workProducts.get(p.companyId, id);
+    },
+
+    /**
+     * `stop_work_product`: the work product closes before its last stage, with the reason. Only the owner of its stage
+     * and the team lead stop it. An agent with a task in the stage sends it back or asks one of them.
+     */
+    async stopWorkProduct(p: BoundAgent, id: string, input: { reason: string }): Promise<WorkProductDetail> {
+      const workProduct = await findWorkProduct(db, p.companyId, id);
+      if (!workProduct) throw new NotFoundError("Work product not found", { workProductId: id });
+      await assertItsTeam(p, workProduct.businessFunctionId);
+      const type = await findDeliverableType(db, p.companyId, workProduct.typeId);
+      const stage = (type?.pipelineId ? await stagesOfType(db, type.pipelineId) : []).find((candidate) => candidate.id === workProduct.stageId);
+      const lead = await leadOfFunction(db, p.companyId, workProduct.businessFunctionId);
+      if (lead !== p.agentId && stage?.ownerAgentId !== p.agentId) {
+        const owner = stage?.ownerAgentId ? ((await findAgent(db, p.companyId, stage.ownerAgentId))?.name ?? "its owner") : null;
+        throw new ForbiddenError(owner && stage ? `${stage.name} belongs to ${owner}. Only ${owner} or the team lead stops this work product.` : "Only the team lead stops this work product.", { code: "forbidden", workProductId: id });
+      }
+      const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
+      await db.transaction((tx) => deps.workProducts.stopWithin(tx, { companyId: p.companyId, workProductId: id, reason: input.reason, by: actor, taskId: p.taskId }));
       return deps.workProducts.get(p.companyId, id);
     },
 

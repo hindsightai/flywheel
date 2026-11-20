@@ -28,6 +28,7 @@ export const workProductItem = (overrides: Partial<WorkProductListItem> = {}): W
   enteredStageAt: at,
   sentOutAt: null,
   closedAt: null,
+  stopReason: null,
   source: "agent",
   createdAt: at,
   updatedAt: at,

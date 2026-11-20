@@ -119,6 +119,37 @@ describe("WorkProductPage", () => {
     expect(calls.find((call) => call.method === "POST")?.body).toEqual({ stageId: stageIds.triage, note: "The hook is weak." });
   });
 
+  it("stops it only with a reason, and sends the reason", async () => {
+    const { calls } = render(workProductDetail(), [{ method: "POST", path: `${detailPath}/stop`, status: 200, body: workProductDetail() }]);
+    await userEvent.click(await screen.findByRole("button", { name: /Move to/ }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Stop this work" }));
+    const confirm = await screen.findByRole("button", { name: "Stop the work" });
+    expect(confirm).toBeDisabled();
+    await userEvent.type(screen.getByLabelText("Why the work stops"), "Our page already ranks 1.");
+    await userEvent.click(confirm);
+    await waitFor(() => expect(calls.find((call) => call.method === "POST" && call.url.endsWith("/stop"))?.body).toEqual({ reason: "Our page already ranks 1." }));
+  });
+
+  it("shows a stopped work product as stopped in its stage, with the reason, and offers no move", async () => {
+    const base = workProductDetail();
+    const stoppedAt = "2026-11-20T00:20:00.000Z";
+    const stopped: WorkProductDetail = {
+      ...base,
+      closedAt: stoppedAt,
+      stopReason: "Our page already ranks 1.",
+      activity: [{ id: ids.task3, kind: "closed", fromStage: { id: stageIds.working, name: "Working" }, toStage: null, actor: { kind: "user", id: ids.operator, name: "Dana" }, task: null, note: "Our page already ranks 1.", createdAt: stoppedAt }, ...base.activity],
+    };
+    render(stopped);
+    const box = await screen.findByTestId("now-box");
+    expect(within(box).getByText(/^Stopped on /)).toBeInTheDocument();
+    expect(within(box).getByTestId("now-stop-reason")).toHaveTextContent("Our page already ranks 1.");
+    expect(within(screen.getByTestId("work-history")).getByText("Dana stopped it in Working.")).toBeInTheDocument();
+    const steps = [...screen.getByTestId("stage-bar").querySelectorAll("[data-step]")];
+    expect(steps.map((step) => step.getAttribute("data-step"))).toEqual(["done", "current", "later"]);
+    expect(steps[1]).toHaveTextContent("stopped here");
+    expect(screen.queryByRole("button", { name: /Move to/ })).toBeNull();
+  });
+
   describe("the decision bar", () => {
     /** The Ford video's step that waits on the person, with the pending `approve` request that sends it out. */
     const held = () => {

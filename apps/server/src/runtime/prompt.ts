@@ -226,7 +226,8 @@ function workProductLines(wp: TaskWorkProduct, tools: PromptInput["tools"]): str
   if (done.kind === "choice") lines.push(`- When this task is done: it does not move by itself. ${done.owner ? `${flat(done.owner)} chooses` : "The stage owner chooses"} the next stage with move_work_product: ${done.options.map(flat).join(" or ")}.`);
   if (done.kind === "out") lines.push("- It is out. Done on this task does not move it.");
   if (done.kind !== "out" && wp.stages.length > 0) {
-    lines.push("- To send it back, move it with move_work_product to an earlier stage. Give a note that says what must change. The owner of that stage gets a new task. Send it back first, then mark this task done.");
+    lines.push("- To send it back, move it with move_work_product to an earlier stage. Give a note that says what must change. The owner of that stage gets a new task. Send it back first, then mark this task done.");    // On 2026-11-20 the Editor decided at Outline that no page was needed. Done would have moved it to Draft.
+    lines.push("- To stop it, when the work must not go on, call stop_work_product with the reason. Only the owner of its stage or the team lead stops it. Do not mark this task done after that.");
   }
   return lines;
 }

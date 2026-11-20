@@ -3,10 +3,11 @@
 import { useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { TaskStatus, type TaskDetail, type TaskOrigin, type TaskPatch } from "@hindsight-os/shared";
+import { TaskStatus, WorkProductDetail, type TaskDetail, type TaskOrigin, type TaskPatch } from "@hindsight-os/shared";
 import { Button, Input, RelativeTime, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, TaskStatusGlyph } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
+import { apiFetch } from "@/lib/api/client";
 import { useTaskLabels } from "@/lib/api/attachments";
 import { useUserDirectory } from "@/lib/api/people";
 import { useTaskCost } from "@/lib/api/costs";
@@ -23,6 +24,7 @@ import { TaskLabels } from "@/components/tasks/task-labels";
 import { TaskMonitorRow } from "@/components/tasks/task-monitor";
 import { TaskPicker } from "@/components/tasks/task-picker";
 import { PartOfSection } from "@/components/tasks/task-part-of";
+import { StopDialog } from "@/components/work-products/work-product-page";
 
 const NONE = "none";
 /** The chip-styled trigger: no border until hovered, the value right-aligned, so the rail reads as facts not a form. */
@@ -110,6 +112,24 @@ export function TaskRail({ task, companyId, slug }: { task: TaskDetail; companyI
   const [settingParent, setSettingParent] = useState(false);
   const busy = patch.isPending;
   const update = (changes: TaskPatch) => patch.mutate(changes, { onSuccess: () => toast.success(t("updated")) });
+  const [stopAsked, setStopAsked] = useState(false);
+  /*
+   * A cancel ends the task, and the work product stays in its stage. On 2026-11-20 a person cancelled the last task of
+   * a page the Editor had decided against. The page stayed open with no task, shown as in progress. So a cancel that
+   * leaves the work product open with no open task asks whether to stop it too.
+   */
+  const cancel = () =>
+    patch.mutate(
+      { status: "cancelled" },
+      {
+        onSuccess: async () => {
+          toast.success(t("updated"));
+          if (!task.workProduct) return;
+          const workProduct = await apiFetch(`/companies/${companyId}/work-products/${task.workProduct.id}`, { schema: WorkProductDetail }).catch(() => null);
+          if (workProduct && workProduct.sentOutAt === null && workProduct.closedAt === null && workProduct.tasks.open === 0) setStopAsked(true);
+        },
+      },
+    );
   const disabled = busy ? { disabled: true } : {};
   const creator = task.createdBy ? label(task.createdBy) : null;
   const showProject = task.projectId !== null || (projects.data ?? []).length > 0;
@@ -117,6 +137,7 @@ export function TaskRail({ task, companyId, slug }: { task: TaskDetail; companyI
 
   return (
     <ContextPane label={t("properties")} className="border-0 bg-transparent">
+      {task.workProduct ? <StopDialog companyId={companyId} item={task.workProduct} open={stopAsked} onOpenChange={setStopAsked} afterCancel /> : null}
       <div className="flex flex-col divide-y divide-border rounded-lg border border-border bg-card">
         <ContextPaneSection title={tr("work")}>
           <PropertyRow label={t("status")}>
@@ -124,7 +145,8 @@ export function TaskRail({ task, companyId, slug }: { task: TaskDetail; companyI
               value={task.status}
               onValueChange={(value) => {
                 const parsed = TaskStatus.safeParse(value);
-                if (parsed.success) update({ status: parsed.data });
+                if (parsed.success && parsed.data === "cancelled") cancel();
+                else if (parsed.success) update({ status: parsed.data });
               }}
               {...disabled}
             >

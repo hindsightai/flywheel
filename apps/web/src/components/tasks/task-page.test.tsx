@@ -1188,6 +1188,32 @@ describe("TaskPage", () => {
       workProductDetail({ tasks: { done: 1, total: 2, open: 1, items: [workTask(), workTask({ id: ids.task1, identifier: "ACME-1", status: "in_progress", stageId: stageIds.working, completedAt: null })] }, ...overrides });
     const withWorkProduct = (body = detail()) => [{ path: `${base}/work-products/${workProductIds.first}`, body }, ...shared(), ...liveTask(taskDetail({ workProduct: partOf, workProductId: workProductIds.first, workProductStageId: stageIds.working, parent: { id: ids.task2, identifier: "ACME-2", title: "Make the video", status: "done", priority: 0, assignee: null, blockedReason: null } }))];
 
+    it("asks to stop the work product when a cancel leaves it with no open task, and a stop sends the reason", async () => {
+      const user = userEvent.setup();
+      const none = detail({ tasks: { done: 1, total: 2, open: 0, items: [workTask(), workTask({ id: ids.task1, identifier: "ACME-1", status: "cancelled", stageId: stageIds.working, completedAt: null })] } });
+      const calls = mockFetch([{ method: "POST", path: `${base}/work-products/${workProductIds.first}/stop`, body: { ...none, closedAt: at, stopReason: "No page is needed." } }, ...withWorkProduct(none)]);
+      open();
+      await screen.findByRole("heading", { name: "Write the script" });
+      await user.click(screen.getByRole("combobox", { name: "Status" }));
+      await user.click(await screen.findByRole("option", { name: "Cancelled" }));
+      const dialog = await screen.findByRole("dialog", { name: "Stop Ford Model T in 60 seconds" });
+      expect(dialog).toHaveTextContent("You cancelled the last open task of this work product.");
+      await user.type(within(dialog).getByLabelText("Why the work stops"), "No page is needed.");
+      await user.click(within(dialog).getByRole("button", { name: "Stop the work" }));
+      await waitFor(() => expect(calls.find((c) => c.method === "POST" && c.url.endsWith("/stop"))?.body).toEqual({ reason: "No page is needed." }));
+    });
+
+    it("does not ask to stop the work product when another task of it is open", async () => {
+      const user = userEvent.setup();
+      mockFetch(withWorkProduct());
+      open();
+      await screen.findByRole("heading", { name: "Write the script" });
+      await user.click(screen.getByRole("combobox", { name: "Status" }));
+      await user.click(await screen.findByRole("option", { name: "Cancelled" }));
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Task updated"));
+      expect(screen.queryByRole("dialog", { name: /^Stop / })).toBeNull();
+    });
+
     it("names the work product, its stage, its tasks done and what done does, in place of the parent line", async () => {
       mockFetch(withWorkProduct());
       open();

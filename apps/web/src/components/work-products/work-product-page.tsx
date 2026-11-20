@@ -16,6 +16,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
   
   RelativeTime,
@@ -26,7 +27,7 @@ import { Link } from "@/i18n/navigation";
 import { ApiClientError } from "@/lib/api/client";
 import { renderBlockedSentence } from "@/lib/blocked-reason";
 import { identifierRuns } from "@/lib/linkify-identifiers";
-import { useMoveWorkProduct, useWorkProduct } from "@/lib/api/work-products";
+import { useMoveWorkProduct, useStopWorkProduct, useWorkProduct } from "@/lib/api/work-products";
 import { formatDateTime, formatDay } from "@/lib/format";
 import { useTeamWork } from "@/lib/team-work";
 import { PageContainer, PageHeader } from "@/components/app-shell";
@@ -119,22 +120,24 @@ function StageBar({ item }: { item: WorkProductDetail }) {
     <ol data-testid="stage-bar" className="flex overflow-x-auto rounded-lg border border-border bg-card">
       {item.stages.map((stage, index) => {
         const step = steps[index]!;
-        // The last stage of a work product that went out is done, not current: nothing more happens to it.
-        const shown = finished && step.step === "current" ? "done" : step.step;
+        // The last stage of a work product that went out is done, not current: nothing more happens to it. A stop ends
+        // the work in the stage it was in, and that stage is not done.
+        const stopped = item.stopReason !== null && step.step === "current";
+        const shown = finished && step.step === "current" && !stopped ? "done" : step.step;
         return (
           <li
             key={stage.id}
             data-step={shown}
             aria-current={step.step === "current" ? "step" : undefined}
-            className={cn("min-w-[120px] flex-1 border-r border-border px-3 py-2.5 last:border-r-0", shown === "current" && "bg-primary/10", shown === "later" && "opacity-60")}
+            className={cn("min-w-[120px] flex-1 border-r border-border px-3 py-2.5 last:border-r-0", shown === "current" && !stopped && "bg-primary/10", (shown === "later" || stopped) && "opacity-60")}
           >
-            <div className={cn("flex items-center gap-1 text-[12.5px] font-medium", shown === "current" ? "text-primary" : "text-foreground")}>
+            <div className={cn("flex items-center gap-1 text-[12.5px] font-medium", shown === "current" && !stopped ? "text-primary" : "text-foreground")}>
               {shown === "done" ? <Check className="size-3.5 shrink-0 text-success-text" aria-hidden /> : null}
               <span className="truncate">{stage.name}</span>
             </div>
             <div className="mt-0.5 truncate text-[11px] text-muted-foreground">
               {shown === "later" ? (stage.ownerAgentName ?? " ") : step.enteredAt ? [stage.ownerAgentName, formatDay(step.enteredAt)].filter(Boolean).join(" · ") : (stage.ownerAgentName ?? " ")}
-              {shown === "current" ? ` · ${t("rightNow")}` : null}
+              {shown === "current" ? ` · ${stopped ? t("stoppedHere") : t("rightNow")}` : null}
             </div>
           </li>
         );
@@ -165,6 +168,9 @@ function NowBox({ item, slug }: { item: WorkProductDetail; slug: string }) {
     );
   } else if (item.sentOutAt) {
     line = t("now.out", { date: formatDay(item.sentOutAt) });
+  } else if (item.closedAt && item.stopReason !== null) {
+    line = t("now.stopped", { date: formatDay(item.closedAt) });
+    detail = <span data-testid="now-stop-reason" className="whitespace-pre-wrap">{item.stopReason}</span>;
   } else if (item.closedAt) {
     line = t("now.closed", { date: formatDay(item.closedAt) });
   } else if (waiting) {
@@ -366,6 +372,8 @@ function EventLine({ event, source }: { event: WorkProductActivity; source: Work
     case "sent_out":
       return <>{t("sentOut")}</>;
     case "closed":
+      // A stop closes it in the stage it was in, and it enters no stage. A close in a last stage enters that stage.
+      if (event.toStage === null && event.fromStage !== null) return <>{who ? t("stoppedBy", { name: who, stage: event.fromStage.name }) : t("stopped", { stage: event.fromStage.name })}</>;
       return <>{t("closed")}</>;
     case "fields_changed":
       return <>{who ? t("changedBy", { name: who }) : t("changed")}</>;
@@ -463,13 +471,14 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 
 /**
  * Move to a stage. A later stage moves at once; the server refuses one with no edge from the current stage. An
- * earlier stage is a send-back, so it asks for a note first.
+ * earlier stage is a send-back, so it asks for a note first. Stop ends the work in the stage it is in, and asks why.
  */
 function MoveMenu({ companyId, item }: { companyId: string; item: WorkProductDetail }) {
   const t = useTranslations("workProduct.move");
   const move = useMoveWorkProduct(companyId);
   const [back, setBack] = useState<WorkProductStage | null>(null);
   const [note, setNote] = useState("");
+  const [stopping, setStopping] = useState(false);
   const finished = item.sentOutAt !== null || item.closedAt !== null;
   if (item.stages.length === 0 || finished) return null;
   const current = item.stage?.position ?? -1;
@@ -502,8 +511,11 @@ function MoveMenu({ companyId, item }: { companyId: string; item: WorkProductDet
               {stage.position < current ? <span className="text-[11px] text-muted-foreground">{t("back")}</span> : null}
             </DropdownMenuItem>
           ))}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => setStopping(true)}>{t("stop")}</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+      <StopDialog companyId={companyId} item={item} open={stopping} onOpenChange={setStopping} />
       <Dialog open={back !== null} onOpenChange={(open) => (open ? null : setBack(null))}>
         <DialogContent>
           <DialogHeader>
@@ -522,5 +534,48 @@ function MoveMenu({ companyId, item }: { companyId: string; item: WorkProductDet
         </DialogContent>
       </Dialog>
     </>
+  );
+}
+
+/**
+ * Stop the work product in the stage it is in. Its open tasks are cancelled, it does not go out, and its history keeps
+ * the reason. The task page opens this too, when a person cancels the last open task of a work product.
+ */
+export function StopDialog({ companyId, item, open, onOpenChange, afterCancel = false }: { companyId: string; item: Pick<WorkProductDetail, "id" | "title">; open: boolean; onOpenChange: (open: boolean) => void; afterCancel?: boolean }) {
+  const t = useTranslations("workProduct.stop");
+  const stop = useStopWorkProduct(companyId);
+  const [reason, setReason] = useState("");
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t("title", { title: item.title })}</DialogTitle>
+          <DialogDescription>{afterCancel ? t("afterCancel") : t("detail")}</DialogDescription>
+        </DialogHeader>
+        <Textarea aria-label={t("reason")} placeholder={t("reason")} value={reason} onChange={(event) => setReason(event.target.value)} rows={4} />
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
+            {t("keep")}
+          </Button>
+          <Button
+            variant="destructive"
+            disabled={reason.trim() === "" || stop.isPending}
+            onClick={() =>
+              stop.mutate(
+                { workProductId: item.id, stop: { reason: reason.trim() } },
+                {
+                  onSuccess: () => {
+                    setReason("");
+                    onOpenChange(false);
+                  },
+                },
+              )
+            }
+          >
+            {t("confirm")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

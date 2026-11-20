@@ -4696,6 +4696,8 @@ export const workProducts = hos.table(
     sentOutAt: tz("sent_out_at"),
     /** When it closed without going out. Null while it is open. */
     closedAt: tz("closed_at"),
+    /** Why it was stopped before its last stage. Null for a work product that was not stopped. */
+    stopReason: text("stop_reason"),
     source: text("source").notNull(),
     externalRef: text("external_ref"),
     createdByKind: actorKind("created_by_kind"),

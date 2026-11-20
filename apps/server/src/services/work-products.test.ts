@@ -285,6 +285,50 @@ describe("rule 6: the last stage means it is out", () => {
   });
 });
 
+describe("a stop closes a work product before its last stage", () => {
+  const stop = (workProductId: string, reason: string) => ctx.db.transaction((tx) => ctx.services.workProducts.stopWithin(tx, { companyId, workProductId, reason, by: by(), taskId: null }));
+
+  it("closes it with the reason, cancels its open tasks, and it does not go out", async () => {
+    const stages = await articleStages();
+    const { workProduct, openedTask } = await anArticle();
+    const review = (await done(openedTask!.id))!.openedTask!;
+
+    const stopped = await stop(workProduct.id, "  Our page already ranks 1 for the term.  ");
+    expect(stopped.workProduct).toMatchObject({ stageId: stages.get("review"), sentOutAt: null, stopReason: "Our page already ranks 1 for the term." });
+    expect(stopped.workProduct.closedAt).not.toBeNull();
+    expect((await tasksOf(workProduct.id)).find((task) => task.id === review.id)!.status).toBe("cancelled");
+    const last = (await activityOf(workProduct.id)).at(-1)!;
+    expect(last).toMatchObject({ kind: "closed", fromStageId: stages.get("review"), note: "Our page already ranks 1 for the term.", actorKind: "user" });
+    expect(await ctx.db.select().from(functionMilestones).where(eq(functionMilestones.businessFunctionId, functionId))).toHaveLength(0);
+  });
+
+  it("shows as stopped in the detail, and it does not move after the stop", async () => {
+    await articleStages();
+    const { workProduct } = await anArticle();
+    await stop(workProduct.id, "The term has no demand.");
+    const detail = await ctx.services.workProducts.get(companyId, workProduct.id);
+    expect(detail).toMatchObject({ stopReason: "The term has no demand.", sentOutAt: null });
+    expect(detail.activity[0]).toMatchObject({ kind: "closed", note: "The term has no demand.", fromStage: { name: "Draft" } });
+    await expect(moveTo(workProduct.id, "review")).rejects.toThrow("finished");
+  });
+
+  it("refuses a stop with no reason, and a second stop", async () => {
+    await articleStages();
+    const { workProduct } = await anArticle();
+    await expect(stop(workProduct.id, "   ")).rejects.toThrow("Say why the work stops");
+    await stop(workProduct.id, "No demand.");
+    await expect(stop(workProduct.id, "Again.")).rejects.toThrow("finished");
+  });
+
+  it("refuses to stop a work product that went out", async () => {
+    await articleStages();
+    const { workProduct, openedTask } = await anArticle();
+    const review = (await done(openedTask!.id))!.openedTask!;
+    await done(review.id);
+    await expect(stop(workProduct.id, "Too late.")).rejects.toThrow("finished");
+  });
+});
+
 describe("rule 7: wouldSendOut", () => {
   it("is true only for the last task before a PRODUCES terminal stage", async () => {
     await articleStages();

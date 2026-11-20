@@ -1,7 +1,7 @@
 ---
 name: working-a-deliverable
-description: "How to create a work product when the plan or a finding calls for a new deliverable, work one step of it as a task, write the stage's result into its deliverable document, let a done task move it through its type's stages, send it back with a reason, add a step, say who outside the organization holds the work, and send it out."
-version: 14
+description: "How to create a work product when the plan or a finding calls for a new deliverable, work one step of it as a task, write the stage's result into its deliverable document, let a done task move it through its type's stages, send it back with a reason, stop it, add a step, say who outside the organization holds the work, and send it out."
+version: 15
 tags: [doctrine, deliverables]
 requires: [operating-principles]
 ---
@@ -71,6 +71,14 @@ Send it back first. Then mark your own task done, with a resolution that says wh
 The owner of the stage, the team lead, or an agent with an open task of the work product moves it. The server refuses anybody else, and the refusal names the owner. Then leave it where it is. To ask the owner for something, comment on its open task.
 
 A forward move needs a transition somebody drew. `move_work_product` refuses any other forward move, and the refusal names both stages.
+
+## Stopping it
+
+Some work must not go on, because what you found makes the result useless. Then stop the work product with `stop_work_product`. Do not mark your task done: the done moves it to the next stage. Do not ask the person to cancel your task: a cancel ends the task and leaves the work product open.
+
+Give the reason as sentences the person can check: what you read, what you found, and where. The reason stays in the work product's history. The server cancels its open tasks, so mark nothing done on it after the stop.
+
+Only the owner of its stage or the team lead stops it. When you hold a task of it and own neither, comment on your task with what you found, and the owner decides.
 
 ## Adding a step
 

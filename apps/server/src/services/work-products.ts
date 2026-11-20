@@ -1,7 +1,7 @@
 import { artifacts, newId, tasks as taskTable, type Database, type Executor } from "@hindsight-os/db";
 import { and, eq, inArray, or } from "drizzle-orm";
 import { findAgent } from "../repos/agents";
-import { SYSTEM_ACTOR, WORK_PRODUCT_DELIVERABLE_KEY, type Actor, type DeliverableField, type Task, type WorkProductCreate, type WorkProductDetail, type WorkProductFact, type WorkProductListItem, type WorkProductListQuery, type WorkProductMove, type WorkProductPatch } from "@hindsight-os/shared";
+import { SYSTEM_ACTOR, WORK_PRODUCT_DELIVERABLE_KEY, type Actor, type DeliverableField, type Task, type WorkProductCreate, type WorkProductDetail, type WorkProductFact, type WorkProductListItem, type WorkProductListQuery, type WorkProductMove, type WorkProductPatch, type WorkProductStop } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { toBlockedReason } from "../db/blocked";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
@@ -384,6 +384,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
         enteredStageAt: iso(wp.enteredStageAt),
         sentOutAt: iso(wp.sentOutAt),
         closedAt: iso(wp.closedAt),
+        stopReason: wp.stopReason,
         source: wp.source as WorkProductListItem["source"],
         createdAt: wp.createdAt.toISOString(),
         updatedAt: wp.updatedAt.toISOString(),
@@ -551,6 +552,38 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       });
       service.afterMove(companyId, detail.id, detail.sentOutAt, null);
       return detail;
+    },
+
+    /** A person stops the work product before its last stage. */
+    async stop(companyId: string, id: string, input: WorkProductStop, by: RequestActor): Promise<WorkProductDetail> {
+      return deps.db.transaction(async (tx) => {
+        await service.stopWithin(tx, { companyId, workProductId: id, reason: input.reason, by, taskId: null });
+        return detailWithin(tx, companyId, id);
+      });
+    },
+
+    /**
+     * The work product closes before its last stage, and the reason stays on it. Its open tasks are cancelled, so no
+     * agent works on it and no person is asked about it. It does not go out, so it reaches no milestone and gets no
+     * result check.
+     *
+     * On 2026-11-20 the Editor decided at Outline to write no page for "graphiti vs mem0", because a page of ours
+     * already ranked 1. A done would have moved it to Draft. The person cancelled the Outline task, and the work
+     * product stayed open at Outline with no task, shown as in progress.
+     */
+    async stopWithin(tx: Executor, input: { companyId: string; workProductId: string; reason: string; by: RequestActor | null; taskId: string | null }): Promise<WorkProductOutcome> {
+      const workProduct = await repo.findWorkProduct(tx, input.companyId, input.workProductId, { lock: true });
+      if (!workProduct) throw new NotFoundError("Work product not found", { workProductId: input.workProductId });
+      if (isOut(workProduct)) throw new ConflictError("That work product is finished. It does not stop.", { workProductId: workProduct.id });
+      const reason = input.reason.trim();
+      if (reason === "") throw new ValidationError("Say why the work stops", { field: "reason" });
+      const by = actorOf(input.by) ?? SYSTEM_ACTOR;
+      for (const task of await repo.openTasksOf(tx, input.companyId, workProduct.id)) await deps.tasks.cancelWithin(tx, input.companyId, task.id, by);
+      const updated = (await repo.updateWorkProduct(tx, input.companyId, workProduct.id, { closedAt: now(), stopReason: reason })) ?? workProduct;
+      await repo.insertWorkProductActivity(tx, { companyId: input.companyId, workProductId: workProduct.id, kind: "closed", fromStageId: workProduct.stageId, actor: actorOf(input.by), taskId: input.taskId, note: reason });
+      await recountFunctionWithin(tx, log, input.companyId, workProduct.businessFunctionId);
+      log.info("a work product stopped", { companyId: input.companyId, workProductId: workProduct.id });
+      return { workProduct: updated, openedTask: null };
     },
 
     /**

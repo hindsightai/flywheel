@@ -69,6 +69,8 @@ export const WorkProductListItem = z
     enteredStageAt: z.iso.datetime().nullable(),
     sentOutAt: z.iso.datetime().nullable(),
     closedAt: z.iso.datetime().nullable(),
+    /** Why it was stopped before its last stage. Null for a work product that was not stopped. */
+    stopReason: z.string().nullable(),
     source: WorkProductSource,
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
@@ -201,3 +203,7 @@ export const WorkProductMove = z
   .refine((move) => (move.stageId === undefined) !== (move.stageKey === undefined), { message: "Send a stageId or a stageKey, not both" })
   .meta({ id: "WorkProductMove" });
 export type WorkProductMove = z.infer<typeof WorkProductMove>;
+
+/** Stop the work product before its last stage. The reason is required and shows in its history. */
+export const WorkProductStop = z.object({ reason: z.string().trim().min(1).max(5000) }).meta({ id: "WorkProductStop" });
+export type WorkProductStop = z.infer<typeof WorkProductStop>;

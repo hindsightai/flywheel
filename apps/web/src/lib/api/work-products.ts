@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { WorkProductDetail, WorkProductList, type WorkProductCreate, type WorkProductMove, type WorkProductPatch } from "@hindsight-os/shared";
+import { WorkProductDetail, WorkProductList, type WorkProductCreate, type WorkProductMove, type WorkProductPatch, type WorkProductStop } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";
@@ -80,5 +80,12 @@ export function usePatchWorkProduct(companyId: string) {
 export function useMoveWorkProduct(companyId: string) {
   return useWorkProductWrite(companyId, ({ workProductId, move }: { workProductId: string; move: WorkProductMove }) =>
     apiFetch(`/companies/${companyId}/work-products/${workProductId}/move`, { method: "POST", body: move, schema: WorkProductDetail }),
+  );
+}
+
+/** A stop closes the work product before its last stage. The server cancels its open tasks. The reason is required. */
+export function useStopWorkProduct(companyId: string) {
+  return useWorkProductWrite(companyId, ({ workProductId, stop }: { workProductId: string; stop: WorkProductStop }) =>
+    apiFetch(`/companies/${companyId}/work-products/${workProductId}/stop`, { method: "POST", body: stop, schema: WorkProductDetail }),
   );
 }

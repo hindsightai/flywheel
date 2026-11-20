@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, type z } from "@hono/zod-openapi";
-import { WorkProductCreate, WorkProductDetail, WorkProductList, WorkProductListQuery, WorkProductMove, WorkProductPatch } from "@hindsight-os/shared";
+import { WorkProductCreate, WorkProductDetail, WorkProductList, WorkProductListQuery, WorkProductMove, WorkProductPatch, WorkProductStop } from "@hindsight-os/shared";
 import type { CurrentActorResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { WorkProductService } from "../services/work-products";
@@ -63,6 +63,14 @@ const r = {
       409: errorResponse("The work product is finished, or already in that stage"),
     },
   }),
+  stop: createRoute({
+    method: "post",
+    path: "/api/v1/companies/{companyId}/work-products/{id}/stop",
+    tags,
+    summary: "Stop the work product before its last stage. Its open tasks are cancelled, and the reason stays in its history",
+    request: { params: CompanyScopedIdParam, ...body(WorkProductStop) },
+    responses: { 200: json("Work product", WorkProductDetail), 400: errorResponse("No reason"), 404: notFound, 409: errorResponse("The work product is finished") },
+  }),
 };
 
 export function workProductRoutes(deps: WorkProductRouteDeps) {
@@ -81,6 +89,10 @@ export function workProductRoutes(deps: WorkProductRouteDeps) {
   app.openapi(r.move, async (c) => {
     const { companyId, id } = c.req.valid("param");
     return c.json(await workProducts.move(companyId, id, c.req.valid("json"), await deps.currentActor(c)), 200);
+  });
+  app.openapi(r.stop, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await workProducts.stop(companyId, id, c.req.valid("json"), await deps.currentActor(c)), 200);
   });
   return app;
 }

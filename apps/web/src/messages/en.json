@@ -2642,6 +2642,10 @@
         "done": "{agent} moved a work product to another stage",
         "tried": "{agent} tried to move a work product to another stage"
       },
+      "stopWorkProduct": {
+        "done": "{agent} stopped a work product",
+        "tried": "{agent} tried to stop a work product"
+      },
       "updateWorkProduct": {
         "done": "{agent} updated a work product",
         "tried": "{agent} tried to update a work product"
@@ -4656,6 +4660,7 @@
     "work": "Work",
     "eyebrow": "{type} · {fn}",
     "rightNow": "now",
+    "stoppedHere": "stopped here",
     "notFound": "This work product is not here",
     "notFoundDetail": "Someone removed it, or it belongs to another organization.",
     "now": {
@@ -4664,6 +4669,7 @@
       "since": "Started",
       "out": "Out since {date}.",
       "closed": "Closed on {date}.",
+      "stopped": "Stopped on {date}.",
       "waiting": "It waits on you: {task}.",
       "blocked": "{name} is blocked on {task}.",
       "blockedNobody": "{task} is blocked.",
@@ -4720,6 +4726,8 @@
       "sentBackBy": "{name} sent it back to {stage}.",
       "sentOut": "It went out.",
       "closed": "It closed.",
+      "stopped": "It stopped in {stage}.",
+      "stoppedBy": "{name} stopped it in {stage}.",
       "changed": "Its fields changed.",
       "changedBy": "{name} changed its fields."
     },
@@ -4748,7 +4756,16 @@
       "backDetail": "Say what must change. What happened keeps the note.",
       "note": "What must change",
       "cancel": "Cancel",
-      "sendBack": "Send back"
+      "sendBack": "Send back",
+      "stop": "Stop this work"
+    },
+    "stop": {
+      "title": "Stop {title}",
+      "detail": "The work ends in the stage it is in. Its open tasks are cancelled, and it does not go out. What happened keeps the reason.",
+      "afterCancel": "You cancelled the last open task of this work product. It stays open in its stage until you stop it. A stop does not send it out, and what happened keeps the reason.",
+      "reason": "Why the work stops",
+      "keep": "Keep it",
+      "confirm": "Stop the work"
     }
   },
   "taskBoard": {

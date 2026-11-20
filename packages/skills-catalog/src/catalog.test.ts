@@ -40,13 +40,16 @@ describe("the shipped skills", () => {
    */
   it("teach that a done task moves the work product, and that nobody reassigns a task to hand it on", () => {
     const deliverable = shippedSkills().find((skill) => skill.slug === "working-a-deliverable")!;
-    expect(String(deliverable.frontmatter.version)).toBe("14");
+    expect(String(deliverable.frontmatter.version)).toBe("15");
     const body = deliverable.files[0]!.body;
     expect(body).toContain("A task is one step of a work product. A task has a status and no stage.");
     expect(body).toContain("When your task is the last open task of the work product, done moves the work product.");
     expect(body).toContain("Do not reassign your task to hand the work on.");
     expect(body).toContain("A new work product starts in the first stage of its type. That stage opens a task for its owner.");
     expect(body).toContain("Create a work product when the plan or a finding calls for a new deliverable.");
+    // A cancel ends the task and leaves the work product open. Run 2026-11-20.
+    expect(body).toContain("Then stop the work product with `stop_work_product`.");
+    expect(body).toContain("Do not ask the person to cancel your task: a cancel ends the task and leaves the work product open.");
   });
 
   it("teach that each stage reads the deliverable document first and writes its result there as a new version", () => {

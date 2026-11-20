@@ -147,6 +147,10 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
       throw err;
     }
   } }),
+  define({ name: "stop_work_product", title: "Stop a work product", description: "Stop a work product before its last stage, when the work must not go on. Give the reason: it stays in the work product's history, and the person reads it. Its open tasks are cancelled, so mark nothing done on it after this. It does not go out. Only the owner of its stage or the team lead stops it. Do not stop it to send it back: move it with move_work_product instead.", input: { workProductId: Id, reason: z.string().min(1).max(5000) }, claims: [], sideEffect: "write", call: async (a, api) => {
+    const { workProductId, reason } = setOnly(a);
+    return api("POST", `/api/v1/agents/me/work-products/${workProductId}/stop`, { reason });
+  } }),
   define({ name: "list_work_products", title: "List work products", description: "The work products of your team, newest first. Each one names its type, its stage, its task counts, who works on it now and its newest readings. Give businessFunctionId, typeId or typeKey to narrow the list. Give open true for only the work products that are not out yet.", input: { businessFunctionId: Id.nullish(), typeId: Id.nullish(), typeKey: z.string().min(1).max(64).nullish(), open: z.boolean().nullish(), limit: z.number().int().min(1).max(200).nullish() }, claims: [], sideEffect: "read", call: (a, api) => {
     const { businessFunctionId, ...rest } = setOnly(a);
     const p = new URLSearchParams();

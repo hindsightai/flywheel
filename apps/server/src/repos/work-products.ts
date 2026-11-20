@@ -19,6 +19,7 @@ export interface WorkProductChanges {
   enteredStageAt?: Date | null;
   sentOutAt?: Date | null;
   closedAt?: Date | null;
+  stopReason?: string | null;
 }
 
 /** A task in one of these is not open. */

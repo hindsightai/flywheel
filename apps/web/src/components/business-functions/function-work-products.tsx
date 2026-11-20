@@ -33,7 +33,8 @@ export function lifecycleCounts(items: readonly WorkProductListItem[], now: numb
       row.inFlight += 1;
       if (item.flags.waitingOnYou) row.waitingOnYou += 1;
     } else {
-      const at = item.sentOutAt ?? item.closedAt;
+      // A stopped work product ended without its result. It is not done.
+      const at = item.stopReason === null ? (item.sentOutAt ?? item.closedAt) : null;
       if (at !== null && now - Date.parse(at) <= WEEK_MS) row.doneThisWeek += 1;
     }
     counts.set(item.type.id, row);

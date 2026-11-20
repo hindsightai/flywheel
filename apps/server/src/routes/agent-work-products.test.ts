@@ -416,3 +416,46 @@ describe("the deliverable document", () => {
     expect(artifact).toMatchObject({ kind: "document", documentId: detail.deliverable?.documentId, workProductId: card.id });
   });
 });
+
+describe("stop_work_product", () => {
+  it("lets the owner of its stage stop it: it closes with the reason, and its open task is cancelled", async () => {
+    const { card, review } = await aCardInReview();
+    const key = boundAgent(analyst.apiKey.token, (await startRun(ctx, companyId, analyst.id, review.id)).id);
+    const res = await ctx.request("POST", `/api/v1/agents/me/work-products/${card.id}/stop`, { reason: "Our card for Mem0 already wins the deals." }, key);
+    expect(res.status, await res.clone().text()).toBe(200);
+    const stopped = (await res.json()) as WorkProductDetail;
+    expect(stopped).toMatchObject({ stopReason: "Our card for Mem0 already wins the deals.", sentOutAt: null });
+    expect(stopped.closedAt).not.toBeNull();
+    expect(stopped.activity[0]).toMatchObject({ kind: "closed", fromStage: { name: "Review" }, note: "Our card for Mem0 already wins the deals.", actor: { kind: "agent", id: analyst.id } });
+    expect(stopped.tasks.items.find((task) => task.id === review.id)?.status).toBe("cancelled");
+  });
+
+  it("refuses an agent that is neither the owner of its stage nor the lead, and names the owner", async () => {
+    const { card } = await aCardInReview();
+    const task = (await createTask(ctx, companyId, { title: "Draft", businessFunctionId: functionId, assignee: { kind: "agent", id: writer.id } })) as Task;
+    const key = boundAgent(writer.apiKey.token, (await startRun(ctx, companyId, writer.id, task.id)).id);
+    const res = await ctx.request("POST", `/api/v1/agents/me/work-products/${card.id}/stop`, { reason: "Not needed." }, key);
+    expect(res.status).toBe(403);
+    expect(await messageOf(res)).toBe("Review belongs to Analyst. Only Analyst or the team lead stops this work product.");
+  });
+
+  it("refuses a stop with no reason", async () => {
+    const { card, review } = await aCardInReview();
+    const key = boundAgent(analyst.apiKey.token, (await startRun(ctx, companyId, analyst.id, review.id)).id);
+    expect((await ctx.request("POST", `/api/v1/agents/me/work-products/${card.id}/stop`, { reason: " " }, key)).status).toBe(400);
+  });
+});
+
+describe("a person stops a work product", () => {
+  it("closes it with the reason, and a second stop is refused", async () => {
+    const { card, review } = await aCardInReview();
+    const res = await ctx.request("POST", `${base()}/work-products/${card.id}/stop`, { reason: "We dropped Mem0 from the list." });
+    expect(res.status, await res.clone().text()).toBe(200);
+    const stopped = (await res.json()) as WorkProductDetail;
+    expect(stopped.stopReason).toBe("We dropped Mem0 from the list.");
+    expect(stopped.tasks.items.find((task) => task.id === review.id)?.status).toBe("cancelled");
+    expect(stopped.activity[0]).toMatchObject({ kind: "closed", actor: { kind: "user" } });
+    const again = await ctx.request("POST", `${base()}/work-products/${card.id}/stop`, { reason: "Again." });
+    expect(again.status).toBe(409);
+  });
+});
