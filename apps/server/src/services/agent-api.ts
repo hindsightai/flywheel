@@ -10,7 +10,7 @@ import { findAgent } from "../repos/agents";
 import { findDeliverableType, findFunction, type DeliverableTypeRow } from "../repos/business-functions";
 import { listMeasures } from "../repos/facts";
 import { functionOfAgent, functionOfTask, leadOfFunction, scopeOfCall } from "../repos/function-of-task";
-import { findPendingForTask } from "../repos/interactions";
+import { findPendingForTask, lastReviewAcceptedAt } from "../repos/interactions";
 import { deleteCheckout, findCheckout, isStaleCheckout, lockCheckout, toTaskCheckout, tryInsertCheckout, updateCheckoutRun } from "../repos/checkouts";
 import { discardQueued, insertQueuedComment, listQueuedForTask, markDelivered, nextPosition, setPositions, toQueuedComment } from "../repos/queued-comments";
 import { findRunById, findRunningRunForTask, mergeMarks } from "../repos/runs";
@@ -725,6 +725,13 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       // A yes on this request would close the task with no look at the finished page, or with no merge.
       const refusal = await deps.tasks.reviewRefusalWithin(db, p.companyId, taskId);
       if (refusal) throw new ConflictError(refusal, { code: "review_not_here", taskId });
+      // The person approved this task while this run was going. The run did not see it, and asks for the same yes.
+      const run = await findRunById(db, p.runId);
+      const approvedAt = asked?.status === "done" ? await lastReviewAcceptedAt(db, p.companyId, taskId) : null;
+      const runStart = run?.startedAt ?? run?.createdAt;
+      if (approvedAt && runStart && approvedAt.getTime() >= runStart.getTime()) {
+        throw new ConflictError(`The person approved this task at ${approvedAt.toISOString().slice(11, 16)} UTC, after your run started, and it is done. Do not ask again. If something changed after their approval, say what in a comment on the task.`, { code: "approved_during_run", taskId });
+      }
       await deps.tasks.addComment(p.companyId, taskId, { body: summary }, actor, { silent: true });
       // The task service refuses `in_review` on a conversation: it is a chat, not work to be reviewed.
       const task = await deps.tasks.patch(p.companyId, taskId, { status: "in_review" }, actor, { reviewRequest: true });

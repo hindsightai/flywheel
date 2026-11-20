@@ -141,6 +141,23 @@ describe("requesting review", () => {
     const after = (await (await ctx.request("GET", `/api/v1/companies/${c}/tasks/${task.id}/interactions`)).json()).items as Array<{ id: string; status: string }>;
     expect(after).toEqual([expect.objectContaining({ id: requests[0]!.id, status: "pending" })]);
   });
+
+  /** 2026-11-19, MYORGA-500: the person approved at 23:52:11, and the Editor's run of 23:51:22 asked again at 23:53:16. */
+  it("refuses a run that started before the person approved, and leaves the task done", async () => {
+    const { companyId: c, worker, task, key, requests } = await aReview();
+    expect((await ctx.request("POST", `/api/v1/companies/${c}/interactions/${requests[0]!.id}/accept`, {})).status).toBe(200);
+
+    const again = await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/request-review`, { summary: "Same four pull requests." }, key);
+    expect(again.status).toBe(409);
+    expect((await again.json()).error.details).toMatchObject({ code: "approved_during_run" });
+    expect(await (await ctx.request("GET", `/api/v1/companies/${c}/tasks/${task.id}`)).json()).toMatchObject({ status: "done" });
+    const after = (await (await ctx.request("GET", `/api/v1/companies/${c}/tasks/${task.id}/interactions`)).json()).items as Array<{ status: string }>;
+    expect(after.map((r) => r.status)).toEqual(["accepted"]);
+
+    // A run that starts after the approval saw it, and may ask again.
+    const later = await startRun(ctx, c, worker.id, task.id);
+    expect((await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/request-review`, { summary: "A new fault." }, boundAgent(worker.apiKey.token, later.id))).status).toBe(200);
+  });
 });
 
 /** Task 3.15: a block that needs the person asks them. Any other block stays on the task. */

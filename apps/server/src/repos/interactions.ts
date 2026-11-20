@@ -454,3 +454,16 @@ export async function approvedSinceLastFile(db: Executor, companyId: string, wor
     .where(and(eq(artifacts.companyId, companyId), or(eq(artifacts.workProductId, workProductId), inArray(artifacts.taskId, ofWork))));
   return !file?.at || new Date(file.at).getTime() <= new Date(approved.at).getTime();
 }
+
+/**
+ * When the person last approved this task's review, if they did. On 2026-11-19 the person approved MYORGA-500 at
+ * 23:52:11. The Editor's run had started at 23:51:22 and had not seen it, so at 23:53:16 it asked for the same
+ * approval again.
+ */
+export async function lastReviewAcceptedAt(db: Executor, companyId: string, taskId: string): Promise<Date | null> {
+  const [row] = await db
+    .select({ at: sql<string | null>`max(${taskInteractions.resolvedAt})` })
+    .from(taskInteractions)
+    .where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.taskId, taskId), eq(taskInteractions.kind, "approve"), eq(taskInteractions.status, "accepted"), sql`${taskInteractions.payload}->'effect'->>'kind' = 'complete_task'`, sql`${taskInteractions.payload}->'effect'->>'taskId' = ${taskId}`));
+  return row?.at ? new Date(row.at) : null;
+}
