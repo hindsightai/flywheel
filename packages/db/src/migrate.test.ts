@@ -107,6 +107,30 @@ describe("migrate", () => {
     });
   });
 
+  it("0086 drops each current first-use guardrail as a person's drop does, keeps a rule the person wrote, and a second run writes nothing", async () => {
+    const statement = await readFile(join(MIGRATIONS_DIR, "0086_first_use_guardrail_dropped.sql"), "utf8");
+    const [company, fn, guardrail, own, other] = [newId(), newId(), newId(), newId(), newId()];
+    await t.sql.begin(async (tx) => {
+      await tx.unsafe(`set local session_replication_role = replica`);
+      const insert = (id: string, text: string, act: string, source: string) =>
+        tx.unsafe(`insert into hindsight_os.rules (id, company_id, business_function_id, text, act, effect, source, status, created_by_kind, created_by_id) values ('${id}', '${company}', '${fn}', '${text}', '${act}', 'hold', '${source}', 'active', 'user', '${newId()}')`);
+      await insert(guardrail, "Ask me the first time the team does a new kind of outside act.", "new_kind_of_act", "guardrail");
+      await insert(own, "Ask me before the first post on a new account.", "new_kind_of_act", "person");
+      await insert(other, "Ask me before you spend money or start a paid plan.", "spend", "guardrail");
+      await tx.unsafe(statement);
+      await tx.unsafe(statement);
+      const rows = await tx.unsafe(`select id, act::text, status, retired_at is not null as retired, replaces_rule_id, created_by_kind::text from hindsight_os.rules where company_id = '${company}' order by created_at, id`);
+      const byId = new Map(rows.map((row) => [row.id as string, row]));
+      expect(byId.get(guardrail)).toMatchObject({ status: "active", retired: true });
+      expect(byId.get(own)).toMatchObject({ status: "active", retired: false });
+      expect(byId.get(other)).toMatchObject({ status: "active", retired: false });
+      const dropped = rows.filter((row) => row.replaces_rule_id === guardrail);
+      expect(dropped).toHaveLength(1);
+      expect(dropped[0]).toMatchObject({ act: "new_kind_of_act", status: "dropped", retired: false, created_by_kind: "system" });
+      await tx.unsafe(`delete from hindsight_os.rules where company_id = '${company}'`);
+    });
+  });
+
   it("creates every §5 table in schema hindsight_os", async () => {
     const rows = await t.sql<{ table_name: string }[]>`
       select table_name from information_schema.tables
@@ -988,10 +1012,20 @@ describe("0042 a setup task that holds nothing", () => {
   });
 });
 
+/**
+ * The standard guardrails as the migrations up to 0085 knew them: the list of today with the first-use guardrail in
+ * sixth place. 0086 dropped that guardrail, so the tests of the earlier data migrations read this list.
+ */
+const GUARDRAILS_BEFORE_0086 = [
+  ...STANDARD_GUARDRAILS.slice(0, 5),
+  { key: "new-kind-of-act", text: "Ask me the first time the team does a new kind of outside act.", act: "new_kind_of_act" as const },
+  ...STANDARD_GUARDRAILS.slice(5),
+];
+
 describe("0067 existing functions keep every stop", () => {
   const NEW_ACTS = ["accept_plan", "approve_preview", "cancel_task", "change_testing", "choose_repository", "close_pull_request", "merge_pull_request", "retire_agent"];
   /** The six guardrails an install wrote before Part C. */
-  const SIX = STANDARD_GUARDRAILS.slice(0, 6);
+  const SIX = GUARDRAILS_BEFORE_0086.slice(0, 6);
 
   async function anOrganization() {
     const c = { id: newId(), slug: `acme-${newId().slice(-6)}`, name: "Acme", settings: { disposition: { skepticism: 3, literalism: 3, empathy: 3 } }, taskKey: "ACME" };
@@ -1039,7 +1073,7 @@ describe("0067 existing functions keep every stop", () => {
     for (const row of rows) {
       expect(row).toMatchObject({ effect: "hold", source: "guardrail", status: "active", created_by_kind: "user", created_by_id: org.companyId });
       // 0070 changes the text of the repository guardrail. 0067 writes the text it had then.
-      expect(row.text).toBe(row.act === "choose_repository" ? OLD_REPOSITORY_TEXT : STANDARD_GUARDRAILS.find((g) => g.act === row.act)!.text);
+      expect(row.text).toBe(row.act === "choose_repository" ? OLD_REPOSITORY_TEXT : GUARDRAILS_BEFORE_0086.find((g) => g.act === row.act)!.text);
     }
     expect(await actsOf(org.companyId, noSix)).toEqual([]);
     expect((await actsOf(org.companyId, newer)).map((r) => `${r.act}:${r.status}`)).toEqual(NEW_ACTS.map((act) => `${act}:${act === "approve_preview" ? "dropped" : "active"}`));
@@ -1098,7 +1132,7 @@ describe("0070 every function keeps every stop", () => {
     const byHand = await aFunction(org, "by-hand");
     const noSix = await aFunction(org, "no-six");
     const person = newId();
-    await aRule(org.companyId, noSix, "new_kind_of_act", STANDARD_GUARDRAILS.find((g) => g.act === "new_kind_of_act")!.text, "dropped", "guardrail", person);
+    await aRule(org.companyId, noSix, "new_kind_of_act", GUARDRAILS_BEFORE_0086.find((g) => g.act === "new_kind_of_act")!.text, "dropped", "guardrail", person);
     const empty = await anOrganization();
 
     await run0070(2);
@@ -1108,7 +1142,7 @@ describe("0070 every function keeps every stop", () => {
       expect(rows.map((row) => row.act)).toEqual(NEW_ACTS);
       for (const row of rows) {
         expect(row).toMatchObject({ source: "guardrail", status: "active", created_by_kind: kind, created_by_id: id });
-        expect(row.text).toBe(STANDARD_GUARDRAILS.find((g) => g.act === row.act)!.text);
+        expect(row.text).toBe(GUARDRAILS_BEFORE_0086.find((g) => g.act === row.act)!.text);
       }
     }
     for (const companyId of [org.companyId, empty.companyId]) {
@@ -1148,7 +1182,7 @@ describe("0070 every function keeps every stop", () => {
 
     const rows = await rowsOf(org.companyId, fn);
     for (const act of ["approve_preview", "merge_pull_request"]) {
-      expect(rows.filter((row) => row.act === act && row.source === "guardrail").map((row) => [row.status, row.text]), act).toEqual([["active", STANDARD_GUARDRAILS.find((g) => g.act === act)!.text]]);
+      expect(rows.filter((row) => row.act === act && row.source === "guardrail").map((row) => [row.status, row.text]), act).toEqual([["active", GUARDRAILS_BEFORE_0086.find((g) => g.act === act)!.text]]);
     }
   });
 
@@ -1162,7 +1196,7 @@ describe("0070 every function keeps every stop", () => {
 
     await run0070();
 
-    const text = STANDARD_GUARDRAILS.find((g) => g.act === "choose_repository")!.text;
+    const text = GUARDRAILS_BEFORE_0086.find((g) => g.act === "choose_repository")!.text;
     expect(text).not.toBe(OLD_REPOSITORY_TEXT);
     expect((await rowsOf(org.companyId, fn)).filter((row) => row.act === "choose_repository").map((row) => row.text)).toEqual([text]);
     expect((await rowsOf(org.companyId, other)).filter((row) => row.act === "choose_repository").map((row) => row.text)).toEqual([OLD_REPOSITORY_TEXT]);
@@ -1232,8 +1266,10 @@ describe("migrate commits a file that adds an enum label before the next file", 
       await sql`insert into hindsight_os.rules (id, company_id, business_function_id, text, act, source, status, created_by_kind, created_by_id) values (${newId()}, ${companyId}, ${functionId}, 'Ask me the first time the team does a new kind of outside act.', 'new_kind_of_act', 'guardrail', 'active', 'user', ${companyId})`;
 
       // The full migrate also applies 0073, 0074 and 0075, which write the change_pacing, change_north_star and set_goal guardrails.
+      // 0086 drops the first-use guardrail, so its current row is the dropped one.
       await migrate(db);
-      const rows = await sql<{ act: string }[]>`select act from hindsight_os.rules where company_id = ${companyId}`;
+      const rows = await sql<{ act: string; status: string }[]>`select act, status from hindsight_os.rules where company_id = ${companyId} and retired_at is null`;
+      expect(rows.filter((r) => r.status === "dropped").map((r) => r.act)).toEqual(["new_kind_of_act"]);
       expect(rows.map((r) => r.act).sort()).toEqual(["accept_plan", "approve_preview", "cancel_task", "change_north_star", "change_pacing", "change_testing", "choose_repository", "create_function", "merge_pull_request", "new_kind_of_act", "retire_agent", "close_pull_request", "set_goal"].sort());
       expect(await pendingMigrations(db)).toEqual([]);
     } finally {

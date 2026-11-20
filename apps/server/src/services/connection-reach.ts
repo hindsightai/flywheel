@@ -210,7 +210,8 @@ export function composioToolLabel(slug: string): string | null {
  *
  * The meta-tool runs any Composio tool, so its catalog entry carries the worst risk. A call is as risky as the
  * worst tool it names. A read verb reads, a delete verb destroys, and any other verb writes. A call whose tools
- * this cannot read keeps the stored risk. Any other tool keeps the stored risk.
+ * this cannot read keeps the stored risk, and the server refuses it before any rule reads it. Any other tool keeps
+ * the stored risk.
  */
 export function composioCallRisk(toolName: string, args: unknown, stored: ToolRiskLevel): ToolRiskLevel {
   /*
@@ -224,12 +225,29 @@ export function composioCallRisk(toolName: string, args: unknown, stored: ToolRi
   let risk: ToolRiskLevel = "read";
   for (const slug of slugs) {
     const parts = slugParts(slug);
-    if (!parts) return stored;
+    if (!parts) {
+      // A toolkit the catalogue does not list. Its name and its verb cannot be told apart, so any delete verb in the
+      // slug destroys, and any other slug writes.
+      if (slug.toUpperCase().split("_").some((word) => DELETE_VERBS.has(word))) return "destructive";
+      risk = "write";
+      continue;
+    }
     const verb = parts.words[0]!;
     if (DELETE_VERBS.has(verb)) return "destructive";
     if (!READ_VERBS.has(verb)) risk = "write";
   }
   return risk;
+}
+
+/**
+ * True when a Composio execute call names no tool the server can read: its tool list is not valid JSON, or it names
+ * no tool. The server refuses such a call and tells the agent, so it never goes to the person. On 2026-11-20 a call
+ * with one brace missing went to the person as a delete, again and again (MYORGA-626).
+ */
+export function composioCallUnreadable(toolName: string, args: unknown): boolean {
+  if (!COMPOSIO_EXECUTE.has(toolName.toUpperCase())) return false;
+  const { slugs, unparseable } = composioSlugsOf(args);
+  return unparseable || slugs.length === 0;
 }
 
 /**

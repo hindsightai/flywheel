@@ -30,8 +30,13 @@ describe("the acts the server holds", () => {
 });
 
 describe("standard guardrails", () => {
-  it("has seventeen entries", () => {
-    expect(STANDARD_GUARDRAILS).toHaveLength(17);
+  it("has sixteen entries", () => {
+    expect(STANDARD_GUARDRAILS).toHaveLength(16);
+  });
+
+  /** 2026-11-20: a connection the person connected is the team's to use. No guardrail asks before a tool's first use. */
+  it("holds no first use of a tool", () => {
+    expect(STANDARD_GUARDRAILS.some((g) => g.act === "new_kind_of_act")).toBe(false);
   });
 
   it("holds a goal that the lead sets or changes", () => {

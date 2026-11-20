@@ -277,20 +277,25 @@ describe("the tool name an offer keeps", () => {
 });
 
 describe("a rule holds an outside act", () => {
-  const NEW_KIND = STANDARD_GUARDRAILS.find((g) => g.act === "new_kind_of_act")!;
+  /**
+   * No guardrail asks before the first use of a tool any more: a connection the person connected is the team's to use.
+   * A person can still write the rule, so these tests write it as the person's own rule beside the guardrails.
+   */
+  const NEW_KIND = { text: "Ask me the first time the team does a new kind of outside act.", act: "new_kind_of_act" as const };
   const DELETE_OUTSIDE = STANDARD_GUARDRAILS.find((g) => g.act === "delete_outside")!;
 
   /** A catalog with a write tool, a read tool and a destructive tool. The profile lets the agent call all three. */
   const aFunction = (companyId: string, teamId: string, slug = "docs") =>
     createBusinessFunctionWithNoGuardrails(ctx, companyId, { teamId, name: slug, slug, traits: { reviewableOutput: true, hasStages: false, owedToAPerson: false }, deliverableTypes: [] });
 
-  /** The standard guardrails, written for one function as an install writes them. */
+  /** The standard guardrails, written for one function as an install writes them, and the person's first-use rule. */
   const writeGuardrails = (companyId: string, functionId: string) =>
     ctx.db.transaction(async (tx) => {
       const written = [];
       for (const g of STANDARD_GUARDRAILS) {
         written.push(await ctx.services.rules.createWithin(tx, companyId, { businessFunctionId: functionId, text: g.text, reason: null, act: g.act, setting: g.setting ?? null, source: "guardrail", status: "active" }, { kind: "user", id: ctx.operator.id }));
       }
+      written.push(await ctx.services.rules.createWithin(tx, companyId, { businessFunctionId: functionId, text: NEW_KIND.text, reason: null, act: NEW_KIND.act, setting: null, source: "person", status: "active" }, { kind: "user", id: ctx.operator.id }));
       return written;
     });
 
@@ -890,37 +895,30 @@ describe("a rule holds an outside act", () => {
     expect(ctx.fakeMcp.calls).toHaveLength(1);
   });
 
-  it("refuses allow on an execute call whose tools the server cannot read, and runs nothing", async () => {
+  /**
+   * MYORGA-626, 2026-11-20: a call with one brace missing went to the person as a delete, again and again. The
+   * server now refuses a call whose tools it cannot read, before any rule reads it, and tells the agent why.
+   */
+  it("refuses an execute call whose tools the server cannot read, runs nothing and asks nobody", async () => {
     const { company, key } = await aComposioTeam();
-    expect(await (await composio(key, EXECUTE, { tools: [{ tool_slug: 5 }] })).json()).toMatchObject({ status: "awaiting_approval" });
-    expect((await theHeldRequest(company.id)).request.payload).toMatchObject({ call: { canAllow: false, allowRuleCount: 0, allowToolCount: 0 } });
-    const res = await acceptHeld(company.id, { allowTool: true });
-    expect(res.status).toBe(400);
-    expect((await res.json()).error.message).toBe(TOOLS_NOT_READABLE);
+    for (const args of [{ tools: [{ tool_slug: 5 }] }, { tools: '[{"tool_slug":"GMAIL_SEND_EMAIL","arguments":{"to":{"a":1}}]' }]) {
+      const answer = (await (await composio(key, EXECUTE, args)).json()) as { status: string; message: string };
+      expect(answer).toMatchObject({ status: "denied", message: expect.stringContaining("valid JSON") });
+    }
     expect(ctx.fakeMcp.calls).toHaveLength(0);
+    const pending = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/tool-action-requests?status=pending`)).json()) as { items: unknown[] };
+    expect(pending.items).toHaveLength(0);
     expect(await allowRules(company.id)).toHaveLength(0);
   });
 
-  it("approve and allow every tool of the connection on an execute call the server cannot read writes one rule for the connection", async () => {
+  it("a rule for every tool of the connection passes a call that names a tool which deletes", async () => {
     const { company, key, connection, functionId } = await aComposioTeam();
+    await ctx.db.transaction((tx) =>
+      ctx.services.rules.createWithin(tx, company.id, { businessFunctionId: functionId, text: "The team may use every tool of Composio (team) without asking.", reason: null, act: null, setting: null, effect: "allow", tool: { applicationKey: "composio", connectionId: connection.id, toolName: null }, source: "person", status: "active" }, { kind: "user", id: ctx.operator.id }),
+    );
     ctx.fakeMcp.answer(EXECUTE, { ok: true });
-    expect(await (await composio(key, EXECUTE, { tools: [{ tool_slug: 5 }] })).json()).toMatchObject({ status: "awaiting_approval" });
-    expect((await theHeldRequest(company.id)).request.payload).toMatchObject({ call: { canAllow: false, canAllowConnection: true, allowRuleCount: 0, allowToolCount: 0, allowConnectionRuleCount: 1 } });
-    const res = await acceptHeld(company.id, { allowConnection: true });
-    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await (await composio(key, EXECUTE, deleteMail)).json()).toMatchObject({ status: "ok" });
     expect(ctx.fakeMcp.calls).toHaveLength(1);
-    const written = await allowRules(company.id);
-    expect(written).toHaveLength(1);
-    expect(written[0]).toMatchObject({
-      source: "person",
-      effect: "allow",
-      act: null,
-      businessFunctionId: functionId,
-      tool: { applicationKey: "composio", connectionId: connection.id, toolName: null },
-      text: "The team may use every tool of Composio (team) without asking.",
-    });
-    // The next call the server cannot read runs at once, because the rule passes every tool of the connection.
-    expect(await (await composio(key, EXECUTE, { tools: [{ tool_slug: 6 }] })).json()).toMatchObject({ status: "ok" });
   });
 
   it("refuses allow every tool of the connection on a call that names its tools, and runs nothing", async () => {

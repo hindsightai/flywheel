@@ -13,7 +13,7 @@ export const ACT_KINDS = [
   "delete_outside", // A connector tool with riskLevel "destructive". Guardrail 3.
   "account_change", // A connector tool that changes settings, access or sign-in. Guardrail 4.
   "accept_terms", // Guardrail 5.
-  "new_kind_of_act", // The first call of each connector write tool by a team. Guardrail 6.
+  "new_kind_of_act", // The first call of each connector write tool by a team. Only a rule from the person holds it.
   "hire_agent", // A hire by an agent. No guardrail holds it.
   "change_skill", // A new skill or a new version of a skill, by an agent. No guardrail and no catalog entry holds it.
   "approve_preview", // The done that moves a pull request deliverable from its preview into review. Guardrail 7.
@@ -69,7 +69,13 @@ export interface StandardGuardrail {
   readonly setting?: RuleSetting;
 }
 
-/** The guardrails every team starts with. The person can remove any of them. */
+/**
+ * The guardrails every team starts with. The person can remove any of them.
+ *
+ * No guardrail asks before the first use of a tool. A connection the person connected is the team's to use. On
+ * 2026-11-20 the first-use guardrail asked the person again and again about the tools of connections they had made.
+ * A person who wants a tool to ask first gives it an "Ask me first" tool rule.
+ */
 export const STANDARD_GUARDRAILS: readonly StandardGuardrail[] = [
   {
     key: "message-many",
@@ -81,7 +87,6 @@ export const STANDARD_GUARDRAILS: readonly StandardGuardrail[] = [
   { key: "delete-outside", text: "Ask me before you delete or overwrite anything outside Hindsight OS.", act: "delete_outside" },
   { key: "account-change", text: "Ask me before you change an account's settings, access or sign-in.", act: "account_change" },
   { key: "accept-terms", text: "Ask me before you accept terms or sign an agreement.", act: "accept_terms" },
-  { key: "new-kind-of-act", text: "Ask me the first time the team does a new kind of outside act.", act: "new_kind_of_act" },
   { key: "approve-preview", text: "Ask me to approve the preview of a pull request before it can be merged.", act: "approve_preview" },
   { key: "merge-pull-request", text: "Ask me before a pull request is merged.", act: "merge_pull_request" },
   { key: "close-pull-request", text: "Ask me before an agent closes a pull request with no merge.", act: "close_pull_request" },

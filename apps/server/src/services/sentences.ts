@@ -35,7 +35,7 @@ export const sentences = {
       ? `${tool} reaches a tool that the person turned you off for. Ask the person to turn it on for you.`
       : cause === "scope"
         ? `${tool} reaches a tool that only other teams can use. Ask the person to let your team use it.`
-        : `The server cannot tell which tools ${tool} reaches, so it refused the call. Name each tool, and use only tools you can reach.`,
+        : `The server cannot tell which tools ${tool} reaches, so it refused the call. Send the tools as valid JSON: a list of objects, each with tool_slug and arguments. Use only tools you can reach.`,
   toolClassNotAllowed: (tool: string) => `${tool} is not one of the tools you may use while your work is being reviewed.`,
   argumentsChanged: () => "What was approved is not what was about to be sent, so nothing was sent.",
   /** 422 from PATCH /agents/{id}: the operator picked an environment this agent's coding tool cannot run in. */

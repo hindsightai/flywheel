@@ -872,21 +872,21 @@ describe("the rules a pick writes", () => {
  * after the person accepts the plan. `tasks` is the setup tasks, and the plan task of a function that starts at install.
  */
 const TWELVE: [key: string, left: { agents: number; team: number; routines: number; tasks: number; documents: number; skills: number; measures: number; rules: number; holds: number; stages: number; types: number }][] = [
-  ["automate-seo-strategy", { agents: 1, team: 4, routines: 4, tasks: 2, documents: 7, skills: 19, measures: 4, rules: 19, holds: 1, stages: 6, types: 1 }],
-  ["get-recommended-in-ai-tools", { agents: 1, team: 3, routines: 3, tasks: 2, documents: 5, skills: 14, measures: 2, rules: 18, holds: 1, stages: 5, types: 1 }],
-  ["publish-long-form-content", { agents: 1, team: 3, routines: 3, tasks: 2, documents: 5, skills: 14, measures: 2, rules: 18, holds: 1, stages: 6, types: 1 }],
-  ["distribute-content-on-social", { agents: 1, team: 2, routines: 2, tasks: 3, documents: 5, skills: 16, measures: 1, rules: 19, holds: 1, stages: 5, types: 1 }],
-  ["turn-visitors-into-customers", { agents: 1, team: 3, routines: 3, tasks: 2, documents: 4, skills: 16, measures: 3, rules: 20, holds: 0, stages: 3, types: 1 }],
-  ["book-qualified-meetings", { agents: 1, team: 2, routines: 5, tasks: 3, documents: 5, skills: 16, measures: 3, rules: 19, holds: 0, stages: 6, types: 1 }],
-  ["run-social-media", { agents: 1, team: 5, routines: 2, tasks: 2, documents: 5, skills: 17, measures: 3, rules: 19, holds: 1, stages: 4, types: 1 }],
-  ["write-and-send-the-newsletter", { agents: 1, team: 3, routines: 2, tasks: 1, documents: 4, skills: 15, measures: 4, rules: 19, holds: 1, stages: 4, types: 1 }],
-  ["answer-support-tickets", { agents: 1, team: 4, routines: 4, tasks: 2, documents: 4, skills: 15, measures: 4, rules: 20, holds: 0, stages: 4, types: 1 }],
-  ["keep-documentation-up-to-date", { agents: 1, team: 4, routines: 4, tasks: 1, documents: 5, skills: 15, measures: 3, rules: 18, holds: 1, stages: 4, types: 1 }],
-  ["process-vendor-invoices", { agents: 1, team: 2, routines: 5, tasks: 4, documents: 5, skills: 15, measures: 4, rules: 20, holds: 0, stages: 6, types: 1 }],
-  ["screen-and-schedule-job-applicants", { agents: 1, team: 3, routines: 5, tasks: 4, documents: 5, skills: 15, measures: 3, rules: 20, holds: 0, stages: 5, types: 1 }],
-  ["onboard-new-employees", { agents: 1, team: 2, routines: 4, tasks: 3, documents: 4, skills: 15, measures: 3, rules: 19, holds: 0, stages: 5, types: 1 }],
-  ["watch-competitors", { agents: 1, team: 3, routines: 4, tasks: 1, documents: 5, skills: 15, measures: 1, rules: 18, holds: 1, stages: 4, types: 1 }],
-  ["look-for-investment-opportunities", { agents: 1, team: 3, routines: 4, tasks: 2, documents: 5, skills: 15, measures: 3, rules: 19, holds: 1, stages: 6, types: 2 }],
+  ["automate-seo-strategy", { agents: 1, team: 4, routines: 4, tasks: 2, documents: 7, skills: 19, measures: 4, rules: 18, holds: 1, stages: 6, types: 1 }],
+  ["get-recommended-in-ai-tools", { agents: 1, team: 3, routines: 3, tasks: 2, documents: 5, skills: 14, measures: 2, rules: 17, holds: 1, stages: 5, types: 1 }],
+  ["publish-long-form-content", { agents: 1, team: 3, routines: 3, tasks: 2, documents: 5, skills: 14, measures: 2, rules: 17, holds: 1, stages: 6, types: 1 }],
+  ["distribute-content-on-social", { agents: 1, team: 2, routines: 2, tasks: 3, documents: 5, skills: 16, measures: 1, rules: 18, holds: 1, stages: 5, types: 1 }],
+  ["turn-visitors-into-customers", { agents: 1, team: 3, routines: 3, tasks: 2, documents: 4, skills: 16, measures: 3, rules: 19, holds: 0, stages: 3, types: 1 }],
+  ["book-qualified-meetings", { agents: 1, team: 2, routines: 5, tasks: 3, documents: 5, skills: 16, measures: 3, rules: 18, holds: 0, stages: 6, types: 1 }],
+  ["run-social-media", { agents: 1, team: 5, routines: 2, tasks: 2, documents: 5, skills: 17, measures: 3, rules: 18, holds: 1, stages: 4, types: 1 }],
+  ["write-and-send-the-newsletter", { agents: 1, team: 3, routines: 2, tasks: 1, documents: 4, skills: 15, measures: 4, rules: 18, holds: 1, stages: 4, types: 1 }],
+  ["answer-support-tickets", { agents: 1, team: 4, routines: 4, tasks: 2, documents: 4, skills: 15, measures: 4, rules: 19, holds: 0, stages: 4, types: 1 }],
+  ["keep-documentation-up-to-date", { agents: 1, team: 4, routines: 4, tasks: 1, documents: 5, skills: 15, measures: 3, rules: 17, holds: 1, stages: 4, types: 1 }],
+  ["process-vendor-invoices", { agents: 1, team: 2, routines: 5, tasks: 4, documents: 5, skills: 15, measures: 4, rules: 19, holds: 0, stages: 6, types: 1 }],
+  ["screen-and-schedule-job-applicants", { agents: 1, team: 3, routines: 5, tasks: 4, documents: 5, skills: 15, measures: 3, rules: 19, holds: 0, stages: 5, types: 1 }],
+  ["onboard-new-employees", { agents: 1, team: 2, routines: 4, tasks: 3, documents: 4, skills: 15, measures: 3, rules: 18, holds: 0, stages: 5, types: 1 }],
+  ["watch-competitors", { agents: 1, team: 3, routines: 4, tasks: 1, documents: 5, skills: 15, measures: 1, rules: 17, holds: 1, stages: 4, types: 1 }],
+  ["look-for-investment-opportunities", { agents: 1, team: 3, routines: 4, tasks: 2, documents: 5, skills: 15, measures: 3, rules: 18, holds: 1, stages: 6, types: 2 }],
 ];
 
 /**

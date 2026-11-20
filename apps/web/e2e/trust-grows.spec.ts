@@ -8,7 +8,7 @@ import { endEveryRun, liveRunOf } from "./live-run";
 // Then the rule offers to ask less. The person takes the offer, and the next act of that kind does not ask.
 // The first flow is a held tool call on the in-process stub (`HOS_STUB_MCP=1`). Its `run_code` tool reads as
 // destructive, so the delete rule holds every call of it. The function starts with the standard guardrails, so
-// guardrail 3 is that delete rule. The tool setting allows the sandbox, so guardrail 6 does not hold the first call. The second flow is a hire by an agent.
+// guardrail 3 is that delete rule. No guardrail holds the first call of a tool. The second flow is a hire by an agent.
 const apiUrl = `http://localhost:${process.env.HOS_E2E_SERVER_PORT ?? "4810"}`;
 const stamp = Date.now().toString(36);
 const name = `E2E trust ${stamp}`;

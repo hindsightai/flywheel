@@ -11,7 +11,7 @@ import { insertCallEvent, listCallEvents, type ToolCallEventKind } from "../repo
 import { holdScopeOfCall } from "../repos/function-of-task";
 import { findEntryByNameWithApplication, findEntryWithApplication } from "../repos/tool-catalog-entries";
 import { findInvocation, insertInvocation, listInvocations, updateInvocation, type InvocationFilter, type NewToolInvocationRow, type ToolInvocationView } from "../repos/tool-invocations";
-import { applicationKeyOf, composioCallRisk, refusalOfCall, toolCallLabel } from "./connection-reach";
+import { applicationKeyOf, composioCallRisk, composioCallUnreadable, refusalOfCall, toolCallLabel } from "./connection-reach";
 import { evidenceOf } from "./reading-evidence";
 import { giveBackPlace, holdsToolCall, NEW_ACT, type ToolCallHold } from "./rule-holds";
 import { sanitizeFailure, type ToolConnectionsService } from "./tool-connections";
@@ -371,14 +371,17 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
       const context = await deps.toolPolicies.decide(input.companyId, { agentId: input.agentId, catalogEntryId: found.row.id, counters, now });
       // §5.3: a Composio meta-tool serves every Composio tool, so its call is checked again by what its arguments
       // name. For an agent with a Composio tool out of reach, a call passes only when every toolkit it reaches is
-      // shown to be in reach.
+      // shown to be in reach. A call that names no tool the server can read is refused for every agent: the agent
+      // fixes its arguments, and the person is never asked about a call nobody can read.
       const refusal =
         context.decision.decision === "deny"
           ? context.decision.reason === "connection_out_of_scope"
             ? (context.refusal ?? "scope")
             : null
           : found.applicationKey === "composio"
-            ? await refusalOfCall(db, input.companyId, input.agentId, { applicationKey: found.applicationKey, connectionId: found.row.connectionId, toolName: found.row.toolName, args: input.arguments })
+            ? composioCallUnreadable(found.row.toolName, input.arguments)
+              ? ("unknown" as const)
+              : await refusalOfCall(db, input.companyId, input.agentId, { applicationKey: found.applicationKey, connectionId: found.row.connectionId, toolName: found.row.toolName, args: input.arguments })
             : null;
       const policyDecision = refusal ? { decision: "deny" as const, reason: "connection_out_of_scope" as const, policyIds: [], profileIds: [] } : context.decision;
       // 2b. The team's rules. The order, first to last:

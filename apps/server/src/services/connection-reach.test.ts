@@ -3,7 +3,7 @@ import type { AgentConnections } from "@hindsight-os/shared";
 import { agents, connectorAgentOff, connectorAppSnapshots, connectorScopeTeams, connectorScopes, newId } from "@hindsight-os/db";
 import { aGrantedCatalog, aPolicy, createCompany, createTeam, onlyActionRequest, onlyInvocation, type AGrantedCatalogOptions } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
-import { composioCallRisk, composioSlugsOf, composioToolkitNamesOf, connectorReach, identityOfTool, toolCallLabel, toolNamesAnAllowMustMatch } from "./connection-reach";
+import { composioCallRisk, composioCallUnreadable, composioSlugsOf, composioToolkitNamesOf, connectorReach, identityOfTool, toolCallLabel, toolNamesAnAllowMustMatch } from "./connection-reach";
 
 let ctx: TestContext;
 beforeAll(async () => { ctx = await createTestContext({}, { databaseSuffix: "reach" }); }, 120_000);
@@ -119,10 +119,30 @@ describe("the risk and the words of one Composio call", () => {
     expect(composioCallRisk("COMPOSIO_MULTI_EXECUTE_TOOL", { tools: [...mixed.tools, { tool_slug: "GMAIL_DELETE_MESSAGE" }] }, "destructive")).toBe("destructive");
   });
 
-  it("keeps the stored risk when it cannot read a tool, and for any other tool", () => {
-    expect(composioCallRisk("COMPOSIO_MULTI_EXECUTE_TOOL", { tools: [{ tool_slug: "NOBODY_KNOWS_LIST_THINGS" }] }, "destructive")).toBe("destructive");
+  it("keeps the stored risk when it cannot read the tools, and for any other tool", () => {
     expect(composioCallRisk("COMPOSIO_MULTI_EXECUTE_TOOL", {}, "destructive")).toBe("destructive");
     expect(composioCallRisk("GMAIL_LIST_MESSAGES", {}, "write")).toBe("write");
+  });
+
+  it("rates a tool of a toolkit the catalogue does not list by its words: a delete verb destroys, any other slug writes", () => {
+    expect(composioCallRisk("COMPOSIO_MULTI_EXECUTE_TOOL", { tools: [{ tool_slug: "NOBODY_KNOWS_LIST_THINGS" }] }, "destructive")).toBe("write");
+    expect(composioCallRisk("COMPOSIO_MULTI_EXECUTE_TOOL", { tools: [{ tool_slug: "NOBODY_KNOWS_DELETE_THINGS" }] }, "destructive")).toBe("destructive");
+  });
+
+  /**
+   * MYORGA-626, 2026-11-20: the Editor asked ElevenLabs for a voice sample through Composio. Its tool list was missing
+   * one brace, so the server could read no tool, rated the call as a delete and asked the person again and again.
+   */
+  it("names a call that it cannot read, so the server refuses it, and reads the same call once its JSON is whole", () => {
+    const sample = '[{"tool_slug":"ELEVENLABS_GET_VOICE_SETTINGS","arguments":{"voice_id":"v"}},{"tool_slug":"ELEVENLABS_TEXT_TO_SPEECH","arguments":{"voice_id":"v","text":"One chunk says revenue grew.","voice_settings":{"stability":0.6}}]';
+    const broken = { tools: sample, session_id: "rain", sync_response_to_workbench: "false" };
+    expect(composioCallUnreadable("COMPOSIO_MULTI_EXECUTE_TOOL", broken)).toBe(true);
+    expect(composioCallUnreadable("COMPOSIO_MULTI_EXECUTE_TOOL", { session_id: "rain" })).toBe(true);
+    const whole = { ...broken, tools: sample.replace(/\]$/, "}]") };
+    expect(composioCallUnreadable("COMPOSIO_MULTI_EXECUTE_TOOL", whole)).toBe(false);
+    expect(composioCallRisk("COMPOSIO_MULTI_EXECUTE_TOOL", whole, "destructive")).toBe("write");
+    expect(toolNamesAnAllowMustMatch("composio", "COMPOSIO_MULTI_EXECUTE_TOOL", whole)).toEqual(["ELEVENLABS_GET_VOICE_SETTINGS", "ELEVENLABS_TEXT_TO_SPEECH"]);
+    expect(composioCallUnreadable("COMPOSIO_MANAGE_CONNECTIONS", {})).toBe(false);
   });
 
   /**
@@ -277,10 +297,22 @@ describe("a Composio connection with a tool out of the agent's reach", () => {
   it("leaves an agent with every toolkit in reach as it was", async () => {
     const w = await composio([EXECUTE, WORKBENCH, MANAGE, "GOOGLE_ANALYTICS_RUN_REPORT"]);
     expect(await w.listed()).toHaveLength(4);
-    expect((await w.call(EXECUTE, {})).status).not.toBe("denied");
     expect((await w.call(EXECUTE, { tools: [{ tool_slug: "NOSUCHKIT_DO_IT" }] })).status).not.toBe("denied");
     expect((await w.call(WORKBENCH, { code: "print(1)" })).status).not.toBe("denied");
     expect((await w.call(MANAGE, {})).status).not.toBe("denied");
+  });
+
+  /** MYORGA-626: a call with a broken tool list went to the person as a delete. The agent hears why and sends it again. */
+  it("refuses an execute call that names no tool it can read, for an agent with every toolkit in reach, and asks nobody", async () => {
+    const w = await composio([EXECUTE, "GOOGLE_ANALYTICS_RUN_REPORT"]);
+    for (const args of [{}, { tools: '[{"tool_slug":"GOOGLE_ANALYTICS_RUN_REPORT","arguments":{"a":{"b":1}}]' }]) {
+      const answer = await w.call(EXECUTE, args);
+      expect(answer.status).toBe("denied");
+      expect(answer.message).toContain("valid JSON");
+    }
+    expect(ctx.fakeMcp.calls).toHaveLength(0);
+    const pending = (await (await ctx.request("GET", `/api/v1/companies/${w.company.id}/tool-action-requests?status=pending`)).json()) as { items: unknown[] };
+    expect(pending.items).toHaveLength(0);
   });
 
   it("checks reach again when the person approves a call that waited", async () => {

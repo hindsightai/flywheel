@@ -136,11 +136,12 @@ export interface ToolCallHold {
  * Guardrail 3 (`delete_outside`) holds every call of a destructive tool. A plain approval does not let the next call
  * through. A yes that allows the tool writes an allow rule, and the allow rule comes first.
  *
- * Guardrail 6 (`new_kind_of_act`) holds the first write call of each tool for a team. A destructive tool is a write
- * too. The team has done the act once when a person approved a guardrail 6 hold of this tool under the same scope
- * key. The approved request is the record. An approved call that fails upstream later still counts as done once: the person
- * said yes to the kind of act. A person who wrote an explicit allow or earned trust for the tool has already said
- * yes, so guardrail 6 does not ask again.
+ * A rule of the act `new_kind_of_act` (once guardrail 6) holds the first write call of each tool for a team. Since
+ * 2026-11-20 no guardrail writes it: a connection the person connected is the team's to use. Only a person's own rule
+ * of this act holds. A destructive tool is a write too. The team has done the act once when a person approved a hold
+ * of this act for the tool under the same scope key. The approved request is the record. An approved call that fails
+ * upstream later still counts as done once: the person said yes to the kind of act. A person who wrote an explicit
+ * allow or earned trust for the tool has already said yes, so the rule does not ask again.
  *
  * A scope with more than one function holds the call when any of its functions holds it.
  *
