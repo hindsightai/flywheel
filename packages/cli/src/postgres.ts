@@ -150,15 +150,18 @@ export class EmbeddedCluster {
 }
 
 /**
- * Makes `onSignal` the only handler of SIGINT and SIGTERM in this process.
+ * Makes `onSignal` the only handler of SIGINT, SIGTERM and SIGHUP in this process.
  *
  * Loading embedded-postgres adds the exit hook of `async-exit-hook`. On SIGINT or SIGTERM that hook stops every
  * cluster and then calls `process.exit`. It does not wait for other handlers. So `start` lost the race: the process
  * exited while the supervisor still stopped its children, and the server child kept its port. Release CI saw the
  * next start fail with EADDRINUSE on 127.0.0.1:4890. The caller stops the cluster itself, after the children.
+ *
+ * SIGHUP arrives when the terminal of `start` closes, for example when an SSH session drops. The hook stopped
+ * Postgres on it, and the web app kept running with no server behind it. Every API call then failed with 502.
  */
 export function takeShutdownSignals(onSignal: (signal: NodeJS.Signals) => void): void {
-  for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
     process.removeAllListeners(signal);
     process.on(signal, () => onSignal(signal));
   }

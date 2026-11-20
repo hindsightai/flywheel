@@ -46,7 +46,7 @@ test("initialises a cluster on first start, creates hindsight_os, and is idempot
  * that is still stopping its children loses them: the server outlives the stop and holds its port. This child
  * process loads the hook, takes the signals, and needs 300 ms to stop. It must write its file before it exits.
  */
-test("a process that takes the shutdown signals finishes its own stop before the exit hook of embedded-postgres can exit", async () => {
+for (const signal of ["SIGTERM", "SIGHUP"] as const) test(`a process that takes the shutdown signals finishes its own stop on ${signal} before the exit hook of embedded-postgres can exit`, async () => {
   const dir = mkdtempSync(join(tmpdir(), "hos-signals-"));
   const done = join(dir, "stopped");
   const script = join(dir, "child.mts");
@@ -67,7 +67,7 @@ test("a process that takes the shutdown signals finishes its own stop before the
   const child = spawn(process.execPath, ["--import", "tsx", script], { stdio: ["ignore", "pipe", "inherit"] });
   await new Promise<void>((resolve) => child.stdout.on("data", (chunk: Buffer) => chunk.toString().includes("ready") && resolve()));
   const exited = new Promise<number | null>((resolve) => child.once("exit", (code) => resolve(code)));
-  child.kill("SIGTERM");
+  child.kill(signal);
   assert.equal(await exited, 0, "the process exits with the code of its own stop");
   assert.equal(existsSync(done), true, "the stop ran to its end");
   rmSync(dir, { recursive: true, force: true });

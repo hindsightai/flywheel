@@ -9,7 +9,7 @@ import { registerOnboardCommand } from "./commands/onboard";
 import { registerRollbackCommand } from "./commands/rollback";
 import { registerServiceCommand } from "./commands/service";
 import { registerStartCommand } from "./commands/start";
-import { registerStopCommand } from "./commands/stop";
+import { registerRestartCommand, registerStopCommand } from "./commands/stop";
 import { registerTestDriveCommand } from "./commands/test-drive";
 import { registerUninstallCommand } from "./commands/uninstall";
 import { registerUpdateCommand } from "./commands/update";
@@ -24,6 +24,7 @@ export function buildProgram(): Command {
   registerConfigureCommand(program);
   registerStartCommand(program);
   registerStopCommand(program);
+  registerRestartCommand(program);
   registerServiceCommand(program);
   registerBrowserCommand(program);
   registerMediaCommand(program);

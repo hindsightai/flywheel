@@ -216,7 +216,9 @@ export class SystemdManager {
     rmSync(this.definitionPath, { force: true });
     await this.exec("systemctl", ["--user", "daemon-reload"]);
   }
+  /** A unit that failed too often in a row refuses every start until its count is reset. */
   async start(): Promise<void> {
+    await this.exec("systemctl", ["--user", "reset-failed", this.name]);
     await this.exec("systemctl", ["--user", "start", this.name]);
   }
   /** `systemctl stop` returns when the unit has stopped. */
@@ -225,6 +227,7 @@ export class SystemdManager {
     if (r.code !== 0) throw new Error(`Could not stop ${this.name}: ${lastLine(r)}`);
   }
   async restart(): Promise<void> {
+    await this.exec("systemctl", ["--user", "reset-failed", this.name]);
     await this.exec("systemctl", ["--user", "restart", this.name]);
   }
   /** Offered, never forced: without it a user unit stops when the last session of that user ends. */

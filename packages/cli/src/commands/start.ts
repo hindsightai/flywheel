@@ -15,6 +15,7 @@ import { checkForRelease, scheduleReleaseChecks } from "../release-check";
 import { EmbeddedCluster, takeShutdownSignals } from "../postgres";
 import { Supervisor, type ChildSpec } from "../supervisor";
 import { PACKAGE_NAME } from "../version";
+import { installedService, startService, stopLeftoverChildren } from "./instance-control";
 
 export interface StartOptions {
   instance?: string | undefined;
@@ -97,6 +98,9 @@ export async function runStart(options: StartOptions, deps: { paths?: InstancePa
     logs.write("supervisor", line);
     if (!options.foreground) console.log(pc.dim(`▸ ${line}`));
   };
+  // A closed terminal makes writes to it fail. The shutdown that SIGHUP starts must still run to its end.
+  for (const stream of [process.stdout, process.stderr]) stream.on("error", () => {});
+  await stopLeftoverChildren(paths, { say });
   const dist = bundleDir();
   const fromWorkspace = Boolean(options.dev) || !dist;
   const env = childEnv(paths, config, process.env, { workspace: fromWorkspace });
@@ -220,11 +224,15 @@ export async function runStart(options: StartOptions, deps: { paths?: InstancePa
 export function registerStartCommand(program: Command): void {
   program
     .command("start")
-    .description("Start this instance in the foreground (Postgres, memory service, API, web)")
+    .description("Start this instance: through its service when one is installed, else in this terminal")
     .option("--dev", "run the API and web app from the workspace with hot reload", false)
     .option("--foreground", "quiet mode for service managers", false)
     .action(async (opts: { dev: boolean; foreground: boolean }) => {
       const instance = program.opts<{ instance?: string }>().instance;
-      await runStart({ instance, dev: opts.dev, foreground: opts.foreground });
+      // The service runs `start --foreground` itself. A terminal copy beside it would hold the instance, and the
+      // copy stops when the terminal closes.
+      const service = opts.foreground || opts.dev ? null : await installedService(currentPaths(instance));
+      if (service) await startService(currentPaths(instance), service);
+      else await runStart({ instance, dev: opts.dev, foreground: opts.foreground });
     });
 }
