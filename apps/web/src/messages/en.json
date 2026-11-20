@@ -169,8 +169,8 @@
   "health": {
     "memoryDown": "Memory service unreachable",
     "memoryDownHint": "Agents can't learn or remember until it is back.",
-    "apiDown": "API unreachable",
-    "apiDownHint": "Start it with pnpm dev and reload."
+    "apiDown": "Cannot reach the Hindsight OS server",
+    "apiDownHint": "This page tries again every 10 seconds. If it does not come back, run hindsight-os restart on the computer that runs Hindsight OS."
   },
   "updates": {
     "running": "You run Hindsight OS {version}.",

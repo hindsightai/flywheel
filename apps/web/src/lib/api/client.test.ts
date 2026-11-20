@@ -1,9 +1,53 @@
 import { Company, HealthResponse } from "@hindsight-os/shared";
 import { apiError, failingFetch, mockFetch } from "@/test/mock-fetch";
 import { company, health } from "@/test/fixtures";
-import { ApiClientError, apiFetch, fieldErrors, isApiError } from "./client";
+import { ApiClientError, apiFetch, fieldErrors, isApiError, REQUEST_TIMEOUT_MS } from "./client";
 
 describe("apiFetch", () => {
+  /** A fetch that never answers and fails only when its signal aborts, as a request the network dropped. */
+  function hangingFetch() {
+    global.fetch = jest.fn(
+      (_input: RequestInfo | URL, init?: RequestInit) =>
+        new Promise((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")))),
+    ) as unknown as typeof fetch;
+  }
+
+  it("fails a GET with no answer after the time limit, so the page can say so", async () => {
+    jest.useFakeTimers();
+    try {
+      hangingFetch();
+      const pending = apiFetch("/health", { schema: HealthResponse }).catch((e: unknown) => e);
+      await jest.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+      const err = (await pending) as ApiClientError;
+      expect(isApiError(err, "network")).toBe(true);
+      expect(err.message).toBe("The server did not answer within 30 seconds");
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("gives a write no time limit unless the caller sets one", async () => {
+    jest.useFakeTimers();
+    try {
+      hangingFetch();
+      let settled = false;
+      void apiFetch("/companies", { method: "POST", body: {} }).catch(() => (settled = true));
+      await jest.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS * 4);
+      expect(settled).toBe(false);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("still aborts when the caller's signal aborts", async () => {
+    hangingFetch();
+    const controller = new AbortController();
+    const pending = apiFetch("/health", { schema: HealthResponse, signal: controller.signal }).catch((e: unknown) => e);
+    controller.abort();
+    const err = (await pending) as ApiClientError;
+    expect(err.message).toBe("The API is unreachable");
+  });
+
   it("requests /api/v1 same-origin and parses the body with the schema", async () => {
     const calls = mockFetch([{ path: "/api/v1/health", body: health() }]);
     const result = await apiFetch("/health", { schema: HealthResponse });

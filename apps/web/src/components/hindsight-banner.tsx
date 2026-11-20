@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { AnnouncementBanner } from "@hindsight-os/ui";
 import { useHealth } from "@/lib/api/health";
+import { queryKeys } from "@/lib/api/keys";
 
 /**
  * Spec §7: a dismissible banner when the memory service (Hindsight) is unreachable, from the 30-second health poll.
@@ -15,6 +17,8 @@ export function HindsightBanner() {
   const t = useTranslations("health");
   const { data, error } = useHealth();
   const [dismissed, setDismissed] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+  const apiWasDown = useRef(false);
 
   const kind = error ? "api" : data && !data.hindsight.ok ? "memory" : null;
   const reason = data && !data.hindsight.ok ? data.hindsight.error : "";
@@ -23,6 +27,16 @@ export function HindsightBanner() {
   useEffect(() => {
     if (key === null) setDismissed(null);
   }, [key]);
+
+  // The queries that failed while the server was gone stay failed until something asks again. When the server
+  // answers again, every query on the page asks again, so the page fills in without a reload.
+  useEffect(() => {
+    if (kind === "api") apiWasDown.current = true;
+    else if (apiWasDown.current && data) {
+      apiWasDown.current = false;
+      void queryClient.invalidateQueries({ predicate: (query) => query.queryKey[0] !== queryKeys.health[0] });
+    }
+  }, [kind, data, queryClient]);
 
   if (key === null) return <span hidden data-testid="hindsight-banner-ok" />;
   if (dismissed === key) return null;

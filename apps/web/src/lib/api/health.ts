@@ -5,11 +5,20 @@ import { queryKeys } from "./keys";
 
 /** Spec §7: the shell polls health every 30 seconds. */
 export const HEALTH_POLL_MS = 30_000;
+/** While the server does not answer, the shell asks again this often, so the page comes back soon after the server. */
+export const HEALTH_RETRY_MS = 10_000;
+/** The health check answers at once from a running server. Past this, the server counts as unreachable. */
+const HEALTH_TIMEOUT_MS = 10_000;
 
 export function fetchHealth(signal?: AbortSignal): Promise<HealthResponse> {
-  return apiFetch("/health", { schema: HealthResponse, signal });
+  return apiFetch("/health", { schema: HealthResponse, signal, timeoutMs: HEALTH_TIMEOUT_MS });
 }
 
 export function useHealth() {
-  return useQuery({ queryKey: queryKeys.health, queryFn: ({ signal }) => fetchHealth(signal), refetchInterval: HEALTH_POLL_MS, retry: false });
+  return useQuery({
+    queryKey: queryKeys.health,
+    queryFn: ({ signal }) => fetchHealth(signal),
+    refetchInterval: (query) => (query.state.status === "error" ? HEALTH_RETRY_MS : HEALTH_POLL_MS),
+    retry: false,
+  });
 }

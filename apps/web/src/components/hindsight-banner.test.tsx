@@ -1,4 +1,6 @@
-import { screen } from "@testing-library/react";
+import { act, screen } from "@testing-library/react";
+import { useQuery } from "@tanstack/react-query";
+import { apiFetch } from "@/lib/api/client";
 import userEvent from "@testing-library/user-event";
 import { api, health, hindsightDown } from "@/test/fixtures";
 import { failingFetch, mockFetch } from "@/test/mock-fetch";
@@ -28,6 +30,32 @@ describe("HindsightBanner", () => {
   it("explains when the API itself is unreachable", async () => {
     failingFetch();
     renderWithProviders(<HindsightBanner />);
-    expect(await screen.findByRole("alert")).toHaveTextContent("API unreachable");
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Cannot reach the Hindsight OS server");
+    expect(alert).toHaveTextContent("run hindsight-os restart");
+    expect(alert).not.toHaveTextContent("pnpm");
+  });
+
+  it("asks every query on the page again when the server answers again, so the page fills in without a reload", async () => {
+    failingFetch();
+    function Probe() {
+      const { data, error } = useQuery({ queryKey: ["company", "probe"], queryFn: () => apiFetch<{ ok: boolean }>("/probe", { schema: { safeParse: (input: unknown) => ({ success: true as const, data: input as { ok: boolean } }) } }) });
+      return <span>{data ? "loaded" : error ? "failed" : "loading"}</span>;
+    }
+    const { client } = renderWithProviders(
+      <>
+        <HindsightBanner />
+        <Probe />
+      </>,
+    );
+    await screen.findByRole("alert");
+    expect(await screen.findByText("failed")).toBeInTheDocument();
+    mockFetch([
+      { path: api("/health"), body: health() },
+      { path: api("/probe"), body: { ok: true } },
+    ]);
+    await act(() => client.refetchQueries({ queryKey: ["health"] }));
+    expect(await screen.findByText("loaded")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });
