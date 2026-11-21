@@ -565,6 +565,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     secrets: { put: secrets.put, readValue: secrets.readValue, bind: secrets.bind, bindings: secrets.bindings },
     toolConnections,
     tasks,
+    personRules: personRulesRef,
     slack: deps.slack ?? createSlackClient(),
     discord: deps.discord ?? createDiscordClient(),
     telegram: deps.telegram ?? createTelegramClient(),
@@ -584,6 +585,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     secrets: { put: secrets.put, readValue: secrets.readValue, bind: secrets.bind, bindings: secrets.bindings },
     toolConnections,
     tasks,
+    personRules: personRulesRef,
     channels,
     agentmail: deps.agentmail ?? createAgentMailClient(),
     publicUrl: config.publicUrl,
@@ -613,7 +615,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const heldCallsCheckRef: { current: HeldCallCheck | null } = { current: null };
   const rules = createRuleService({ db: deps.db, log: deps.log, requests: interactions, holdNow: { current: createHoldNow({ heldCalls: heldCallsCheckRef }) } });
   const personRules = createPersonRules({ db: deps.db, log: deps.log, banks, rules, memory });
-  personRulesRef.fromNote = personRules.fromNote;
+  personRulesRef.fromNote = async (source) => {
+    await personRules.fromNote(source);
+  };
   const toolActionRequests = createToolActionRequestService({
     db: deps.db,
     log: deps.log,

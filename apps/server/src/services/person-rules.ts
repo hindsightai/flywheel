@@ -1,8 +1,9 @@
-import { agents, deliverableTypes, newId, pipelineStages, ruleHits, taskActivity, taskComments, taskInteractions, tasks, type Database, type Executor } from "@hindsight-os/db";
+import { agents, businessFunctions, deliverableTypes, newId, pipelineStages, ruleHits, taskActivity, taskComments, taskInteractions, tasks, type Database, type Executor } from "@hindsight-os/db";
 import type { Actor, RuleQuote } from "@hindsight-os/shared";
 import { alias } from "drizzle-orm/pg-core";
-import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, lte, ne, notExists, or, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, lte, ne, notExists, notInArray, or, sql } from "drizzle-orm";
 import type { Logger } from "../log";
+import { findAgent } from "../repos/agents";
 import { findFunction } from "../repos/business-functions";
 import { findCompanyById, lockCompany } from "../repos/companies";
 import { findInteraction } from "../repos/interactions";
@@ -51,6 +52,10 @@ export interface PersonRuleDeps {
 export const NOTE_GRACE_MS = 10 * 60_000;
 /** A sweep reads no note older than this. */
 export const NOTE_WINDOW_MS = 24 * 60 * 60_000;
+/** The most reflect errors one note gets. The third error writes a `failed` hit. */
+export const MAX_TRIES = 3;
+/** The hits that are no outcome of a note: a claim, and a reflect that failed. */
+const NOT_OUTCOMES = ["claimed", "tried"];
 /** The reason on a rule that a later note replaced. */
 export const REPLACED_BY_NOTE = "A later note of the person replaced this rule.";
 
@@ -71,7 +76,8 @@ function answerHasWords(result: Record<string, unknown>): boolean {
  * Plan Part C, Task C2: a note of the person becomes a rule, and a repeat is counted.
  *
  * Each note gets one claim and one outcome. A claim is a `claimed` hit. The unique index on claims lets one
- * distillation run per note. Each outcome writes a hit: `new`, `repeat`, `replaces` or `none`.
+ * distillation run per note. Each outcome writes a hit: `new`, `repeat`, `replaces`, `none` or `failed`.
+ * A reflect error writes a `tried` hit, which is no outcome.
  */
 export function createPersonRules(deps: PersonRuleDeps) {
   const { db, log } = deps;
@@ -118,6 +124,19 @@ export function createPersonRules(deps: PersonRuleDeps) {
     return { stages: unique(stageRows.map((r) => r.key)), roles: unique(roleRows.map((r) => r.key)), active };
   }
 
+  /**
+   * The function of a note's task. A task with no function, such as a chat thread, takes the function of the agent
+   * it is assigned to: the agent's own function, else the function the agent leads.
+   */
+  async function functionOf(companyId: string, task: { businessFunctionId: string | null; assigneeKind: string | null; assigneeId: string | null }) {
+    if (task.businessFunctionId) return findFunction(db, companyId, task.businessFunctionId);
+    if (task.assigneeKind !== "agent" || !task.assigneeId) return null;
+    const agent = await findAgent(db, companyId, task.assigneeId);
+    if (agent?.businessFunctionId) return findFunction(db, companyId, agent.businessFunctionId);
+    const [led] = await db.select({ id: businessFunctions.id }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.leadAgentId, task.assigneeId))).limit(1);
+    return led ? findFunction(db, companyId, led.id) : null;
+  }
+
   /** The note behind a source id, or null when it is no note of the person on a task of a function. */
   async function readNote(source: NoteSource): Promise<ReadNote | null> {
     const { companyId, sourceId } = source;
@@ -130,7 +149,8 @@ export function createPersonRules(deps: PersonRuleDeps) {
       found = { taskId: row.taskId, personId: row.authorId, text: row.body.trim(), subject: (identifier, title) => `the task ${identifier} (${title})`, excerpt: null, at: row.createdAt };
     } else if (prefix === "brief") {
       const task = await findTask(db, companyId, id);
-      if (!task || task.createdByKind !== "user" || !task.createdById) return null;
+      // Only a task the person wrote holds the person's words. A stage task or a suggested task holds server text.
+      if (!task || !task.fromPerson || task.createdByKind !== "user" || !task.createdById) return null;
       const text = [task.title, task.description.trim()].filter(Boolean).join("\n\n");
       found = { taskId: task.id, personId: task.createdById, text, subject: (identifier) => `a new task, ${identifier}`, excerpt: null, at: task.createdAt };
     } else if (prefix === "answer") {
@@ -151,7 +171,7 @@ export function createPersonRules(deps: PersonRuleDeps) {
     }
     if (!found) return null;
     const task = await findTask(db, companyId, found.taskId);
-    const fn = task?.businessFunctionId ? await findFunction(db, companyId, task.businessFunctionId) : null;
+    const fn = task ? await functionOf(companyId, task) : null;
     if (!task || !fn) return null;
     const speaker = await speakerOf(db, companyId, { kind: "user", id: found.personId });
     const context = await contextOf(companyId, fn.id, fn.pipelineId, fn.teamId);
@@ -168,9 +188,9 @@ export function createPersonRules(deps: PersonRuleDeps) {
   }
 
   const hasOutcome = async (executor: Executor, companyId: string, sourceId: string): Promise<boolean> =>
-    (await executor.select({ id: ruleHits.id }).from(ruleHits).where(and(eq(ruleHits.companyId, companyId), eq(ruleHits.sourceId, sourceId), ne(ruleHits.kind, "claimed"))).limit(1)).length > 0;
+    (await executor.select({ id: ruleHits.id }).from(ruleHits).where(and(eq(ruleHits.companyId, companyId), eq(ruleHits.sourceId, sourceId), notInArray(ruleHits.kind, NOT_OUTCOMES))).limit(1)).length > 0;
 
-  const writeHit = (tx: Executor, note: ReadNote, kind: "new" | "repeat" | "replaces" | "none", ruleKey: string | null) =>
+  const writeHit = (tx: Executor, note: ReadNote, kind: "new" | "repeat" | "replaces" | "none" | "tried" | "failed", ruleKey: string | null) =>
     tx.insert(ruleHits).values({ id: newId(), companyId: note.companyId, businessFunctionId: note.businessFunctionId, ruleKey, sourceId: note.sourceId, kind });
 
   /** After the commit: each changed rule is retained as `rule:<key>:v<n>`, and its directive is synced. */
@@ -201,6 +221,8 @@ export function createPersonRules(deps: PersonRuleDeps) {
     const changed = await db.transaction(async (tx) => {
       // The company lock makes two notes at once change the rules one after the other.
       if (!(await lockCompany(tx, note.companyId))) return [];
+      // A slow reflect can outlive its claim. Then another call can write the outcome first, and this call writes nothing.
+      if (await hasOutcome(tx, note.companyId, note.sourceId)) return [];
       if (!result.isRule) {
         await writeHit(tx, note, "none", null);
         return [];
@@ -227,7 +249,9 @@ export function createPersonRules(deps: PersonRuleDeps) {
         { businessFunctionId: note.businessFunctionId, text: result.rule, reason: null, act: null, setting: null, source: "person", status: "active", stageKey, roleKey, checkQuestion: result.check, quotes: [quote], supersedesRuleKey: dropped[0] ?? null },
         actor,
       );
-      await writeHit(tx, note, dropped.length > 0 ? "replaces" : "new", made.id);
+      // One `replaces` hit names each old rule. The new chain names the first old rule.
+      if (dropped.length === 0) await writeHit(tx, note, "new", made.id);
+      for (const key of dropped) await writeHit(tx, note, "replaces", key);
       return [...keys, ...dropped, made.id];
     });
     log.info("a note of the person was distilled", { companyId: note.companyId, sourceId: note.sourceId, isRule: result.isRule, changed: changed.length });
@@ -238,19 +262,33 @@ export function createPersonRules(deps: PersonRuleDeps) {
   const releaseClaim = (note: NoteSource) => db.delete(ruleHits).where(and(eq(ruleHits.companyId, note.companyId), eq(ruleHits.sourceId, note.sourceId), eq(ruleHits.kind, "claimed")));
 
   /**
-   * Distils one note. A note with an outcome, or a note another call claimed, is left alone. A reflect error
-   * writes nothing: the claim goes, and the sweep tries the note again. This never throws.
+   * A reflect error keeps the claim, so the sweep tries the note again only when the claim is stale. Each error
+   * writes a `tried` hit. The third writes a `failed` hit, which is an outcome, so the note is not tried again.
    */
-  async function fromNote(source: NoteSource): Promise<void> {
+  async function recordFailedTry(note: ReadNote): Promise<void> {
+    await db.transaction(async (tx) => {
+      await writeHit(tx, note, "tried", null);
+      const [row] = await tx.select({ n: sql<number>`count(*)::int` }).from(ruleHits).where(and(eq(ruleHits.companyId, note.companyId), eq(ruleHits.sourceId, note.sourceId), eq(ruleHits.kind, "tried")));
+      if ((row?.n ?? 0) >= MAX_TRIES) await writeHit(tx, note, "failed", null);
+    });
+  }
+
+  /**
+   * Distils one note. A note with an outcome, or a note another call claimed, is left alone. A reflect error writes
+   * no rule, and the sweep tries the note again later. Answers false when the source is no note of the person, and
+   * true otherwise. This never throws.
+   */
+  async function fromNote(source: NoteSource): Promise<boolean> {
     try {
       const note = await readNote(source);
-      if (!note || (await hasOutcome(db, note.companyId, note.sourceId))) return;
+      if (!note) return false;
+      if (await hasOutcome(db, note.companyId, note.sourceId)) return true;
       const claimed = await db
         .insert(ruleHits)
         .values({ id: newId(), companyId: note.companyId, businessFunctionId: note.businessFunctionId, ruleKey: null, sourceId: note.sourceId, kind: "claimed" })
         .onConflictDoNothing()
         .returning({ id: ruleHits.id });
-      if (claimed.length === 0) return;
+      if (claimed.length === 0) return true;
       let answer: DistillAnswer;
       try {
         const company = await findCompanyById(db, note.companyId);
@@ -258,9 +296,9 @@ export function createPersonRules(deps: PersonRuleDeps) {
         if (!bank) throw new Error("The team of the note has no bank.");
         answer = await distill(bank.hindsight, bank.bankId, note.sent);
       } catch (err) {
-        await releaseClaim(note);
+        await recordFailedTry(note);
         log.warn("a note of the person was not distilled", { companyId: note.companyId, sourceId: note.sourceId, error: errorOf(err) });
-        return;
+        return true;
       }
       try {
         await apply(note, answer);
@@ -268,8 +306,10 @@ export function createPersonRules(deps: PersonRuleDeps) {
         await releaseClaim(note);
         throw err;
       }
+      return true;
     } catch (err) {
       log.warn("a note of the person did not become a rule", { companyId: source.companyId, sourceId: source.sourceId, error: errorOf(err) });
+      return true;
     }
   }
 
@@ -282,19 +322,20 @@ export function createPersonRules(deps: PersonRuleDeps) {
     const newest = new Date(now.getTime() - NOTE_GRACE_MS);
     const oldest = new Date(now.getTime() - NOTE_WINDOW_MS);
     const outcome = alias(ruleHits, "outcome");
-    const outcomes = db.select({ one: sql`1` }).from(outcome).where(and(eq(outcome.companyId, ruleHits.companyId), eq(outcome.sourceId, ruleHits.sourceId), ne(outcome.kind, "claimed")));
+    const outcomes = db.select({ one: sql`1` }).from(outcome).where(and(eq(outcome.companyId, ruleHits.companyId), eq(outcome.sourceId, ruleHits.sourceId), notInArray(outcome.kind, NOT_OUTCOMES)));
     await db.delete(ruleHits).where(and(eq(ruleHits.kind, "claimed"), lt(ruleHits.createdAt, newest), notExists(outcomes)));
-    const ofFunction = isNotNull(tasks.businessFunctionId);
+    // A task with no function counts when an agent holds it. `readNote` then takes the agent's function.
+    const ofFunction = or(isNotNull(tasks.businessFunctionId), eq(tasks.assigneeKind, "agent"));
     const comments = await db
       .select({ companyId: taskComments.companyId, id: taskComments.id })
       .from(taskComments)
       .innerJoin(tasks, eq(tasks.id, taskComments.taskId))
       .where(and(eq(taskComments.authorKind, "user"), isNull(taskComments.sourceTrust), gte(taskComments.createdAt, oldest), lte(taskComments.createdAt, newest), ofFunction));
-    // A task the server writes for the person, such as a chat, a routine or a setup step, is no brief.
+    // Only a task the person wrote is a brief. A task the server writes for the person has `from_person` false.
     const briefs = await db
       .select({ companyId: tasks.companyId, id: tasks.id })
       .from(tasks)
-      .where(and(eq(tasks.createdByKind, "user"), isNull(tasks.conversationAgentId), isNull(tasks.routineRunId), isNull(tasks.setupSlotKey), isNull(tasks.openedWith), gte(tasks.createdAt, oldest), lte(tasks.createdAt, newest), ofFunction));
+      .where(and(eq(tasks.fromPerson, true), eq(tasks.createdByKind, "user"), gte(tasks.createdAt, oldest), lte(tasks.createdAt, newest), ofFunction));
     const answers = await db
       .select({ companyId: taskInteractions.companyId, id: taskInteractions.id })
       .from(taskInteractions)
@@ -317,8 +358,7 @@ export function createPersonRules(deps: PersonRuleDeps) {
     let distilled = 0;
     for (const source of sources) {
       if (await hasOutcome(db, source.companyId, source.sourceId)) continue;
-      await fromNote(source);
-      distilled += 1;
+      if (await fromNote(source)) distilled += 1;
     }
     return distilled;
   }

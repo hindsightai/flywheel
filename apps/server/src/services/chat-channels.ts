@@ -42,6 +42,7 @@ import { DiscordApiError, discordAuthorizationUrl, verifyDiscordSignature, type 
 import { TelegramApiError, TELEGRAM_ALLOWED_UPDATES, newTelegramWebhookSecret, verifyTelegramSecret, type TelegramClient } from "./telegram";
 import { TeamsApiError, createTeamsKeyStore, verifyTeamsToken, type TeamsClient, type TeamsKeyStore } from "./teams";
 import type { RequestActor } from "../auth/current-actor";
+import type { NoteSeam } from "./person-rules";
 import type { TaskService } from "./tasks";
 import type { ToolConnectionsService } from "./tool-connections";
 
@@ -182,6 +183,8 @@ export interface ChatChannelsServiceDeps {
   toolConnections: Pick<ToolConnectionsService, "listApplications" | "createApplication" | "createConnection" | "patchConnection">;
   /** Inbound turns a message into a task or a comment; both go through the one service that owns them. */
   tasks: Pick<TaskService, "createWithin" | "addCommentInTx" | "retainBrief">;
+  /** Task C2: a linked person's thread and messages become rules after the commit. */
+  personRules?: NoteSeam | undefined;
   slack: SlackClient;
   github: GithubClient;
   discord: DiscordClient;
@@ -939,6 +942,7 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
     const installationId = payload.installation?.id === undefined ? null : String(payload.installation.id);
 
     const briefs: Brief[] = [];
+    const said: string[] = [];
     const outcome = await db.transaction(async (tx) => {
       const deliveryId = await openDelivery(tx, endpoint.companyId, endpoint.id, providerEventId);
       // Already seen. GitHub retries an event it got no answer for, and a retry must not open a second task.
@@ -1009,6 +1013,7 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
       // The first comment on a new conversation is already the task's description; saying it twice is noise.
       if (!conversation.created) {
         taskComment = await deps.tasks.addCommentInTx(tx, endpoint.companyId, conversation.taskId, { body }, actor);
+        if (actor) said.push(taskComment.id);
       }
 
       await tx.insert(chatMessageLinks).values({
@@ -1030,7 +1035,7 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
         ...(taskComment ? { commentId: taskComment.id } : {}),
       };
     });
-    retainBriefs(endpoint.companyId, briefs);
+    retainBriefs(endpoint.companyId, briefs, said);
     return outcome;
   }
 
@@ -1095,10 +1100,15 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
 
   /**
    * Task B4: a new thread that a linked person starts holds the person's own words. Its task is retained after the
-   * commit. A stranger's thread has no person, so it is not retained.
+   * commit. A stranger's thread has no person, so it is not retained. Task C2: `said` holds the comments of a
+   * linked person, which can become rules with the briefs.
    */
-  function retainBriefs(companyId: string, briefs: readonly Brief[]): void {
+  function retainBriefs(companyId: string, briefs: readonly Brief[], said: readonly string[]): void {
     for (const brief of briefs) deps.tasks.retainBrief(companyId, brief.taskId, brief.userId);
+    // Task C2: the new thread and each later message of a linked person can become a rule.
+    if (!deps.personRules) return;
+    for (const brief of briefs) void deps.personRules.fromNote({ companyId, sourceId: `brief:${brief.taskId}` });
+    for (const commentId of said) void deps.personRules.fromNote({ companyId, sourceId: `comment:${commentId}` });
   }
 
   /**
@@ -1143,6 +1153,8 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
         dueDate: null,
       },
       speaker.actor,
+      // Task C2: a thread that a linked person starts holds the person's own words.
+      speaker.actor ? { fromPerson: true } : {},
     );
     const [row] = await tx
       .insert(chatConversations)
@@ -1206,6 +1218,7 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
     const message = read.message;
 
     const briefs: Brief[] = [];
+    const said: string[] = [];
     const outcome = await db.transaction(async (tx) => {
       const deliveryId = await openDelivery(tx, endpoint.companyId, endpoint.id, message.providerEventId);
       // Already seen. A provider retries an event it got no answer for, and a retry must not open a second task.
@@ -1257,6 +1270,7 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
       // A new thread's first message is already the task's description; a second comment saying it again is noise.
       if (!conversation.created) {
         comment = await deps.tasks.addCommentInTx(tx, endpoint.companyId, conversation.taskId, { body: message.text }, actor);
+        if (actor) said.push(comment.id);
       }
 
       await tx.insert(chatMessageLinks).values({
@@ -1278,7 +1292,7 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
         ...(comment ? { commentId: comment.id } : {}),
       };
     });
-    retainBriefs(endpoint.companyId, briefs);
+    retainBriefs(endpoint.companyId, briefs, said);
     return outcome;
   }
 

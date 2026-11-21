@@ -127,7 +127,7 @@ describe("a person's note", () => {
     expect(old.find((row) => row.retiredAt === null)?.status).toBe("dropped");
     const fresh = rows.find((row) => row.supersedesRuleKey === key)!;
     expect(fresh).toMatchObject({ text: "Praise a competitor only for a fact the viewer can check.", status: "active", replacesRuleId: null, retiredAt: null });
-    expect(hits.map((hit) => ({ kind: hit.kind, ruleKey: hit.ruleKey }))).toEqual([{ kind: "replaces", ruleKey: fresh.id }]);
+    expect(hits.map((hit) => ({ kind: hit.kind, ruleKey: hit.ruleKey }))).toEqual([{ kind: "replaces", ruleKey: key }]);
   });
 
   it("that another call holds does nothing on a second fromNote", async () => {
@@ -170,25 +170,26 @@ describe("a person's note", () => {
     expect(hits.map((hit) => hit.kind)).toEqual(["new"]);
   });
 
-  it("whose reflect fails writes nothing, and the sweep distils it on its next pass", async () => {
+  it("whose reflect fails writes no rule, and the sweep distils it on its next pass", async () => {
     ctx.hindsight.setReflectError(BANK, new Error("Hindsight is down"));
     const task = await aTask();
     const sourceId = await comment(task.id, "Never praise Mem0 in a script.");
-    // The call after the commit reads the error. Wait until it has.
+    // The call after the commit reads the error and writes one try. Wait until it has.
     const deadline = Date.now() + 5000;
-    while (reflectCalls().length === 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
-    await new Promise((r) => setTimeout(r, 50));
-    expect(await hitsOf(sourceId)).toEqual([]);
+    while (!(await hitsOf(sourceId)).some((hit) => hit.kind === "tried") && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
+    // The claim stays, so the sweep tries again only when it is stale. The error is one try.
+    expect((await hitsOf(sourceId)).map((hit) => hit.kind).sort()).toEqual(["claimed", "tried"]);
     expect(await personRules()).toEqual([]);
     answerFor("Never praise Mem0");
     await ctx.services.personRules.sweep(new Date(Date.now() + ELEVEN_MINUTES));
-    expect((await hitsOf(sourceId)).map((hit) => hit.kind).sort()).toEqual(["claimed", "new"]);
+    expect((await hitsOf(sourceId)).map((hit) => hit.kind).sort()).toEqual(["claimed", "new", "tried"]);
     expect(await personRules()).toHaveLength(1);
   });
 
   it("with a claim older than 10 minutes and no outcome is claimed again by the sweep", async () => {
     answerFor("Hook video");
     const task = await aTask();
+    await ctx.db.update(tasks).set({ fromPerson: true }).where(eq(tasks.id, task.id));
     const sourceId = `brief:${task.id}`;
     const claimId = newId();
     await ctx.db.insert(ruleHits).values({ id: claimId, companyId, businessFunctionId: functionId, ruleKey: null, sourceId, kind: "claimed" });
@@ -210,6 +211,74 @@ describe("a person's note", () => {
     expect(hits.map((hit) => hit.kind)).toEqual(["new"]);
     const query = (reflectCalls().find((call) => (call.input as { query: string }).query.includes("Name the price"))!.input as { query: string }).query;
     expect(query).toContain("The note, by Boss, on the card");
+  });
+
+  it("in a stage task that the server opens for the person is never distilled", async () => {
+    answerFor("Mem0 video");
+    const { task } = await aWorkProduct(ctx, companyId, { functionId, typeId, title: "Mem0 video" });
+    expect(task).toBeTruthy();
+    const before = reflectCalls().length;
+    await ctx.services.personRules.fromNote({ companyId, sourceId: `brief:${task!.id}` });
+    await ctx.services.personRules.sweep(new Date(Date.now() + ELEVEN_MINUTES));
+    expect(reflectCalls().length).toBe(before);
+    expect(await hitsOf(`brief:${task!.id}`)).toEqual([]);
+  });
+
+  it("whose reflect fails 3 times gets one failed hit, and a 4th sweep makes no reflect call", async () => {
+    ctx.hindsight.setReflectError(BANK, new Error("Hindsight is down"));
+    const task = await aTask();
+    const sourceId = await comment(task.id, "Never praise Mem0 in a script.");
+    const tries = async () => (await hitsOf(sourceId)).filter((hit) => hit.kind === "tried").length;
+    const deadline = Date.now() + 5000;
+    while ((await tries()) < 1 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
+    for (const _pass of [2, 3]) {
+      ctx.hindsight.setReflectError(BANK, new Error("Hindsight is down"));
+      await ctx.services.personRules.sweep(new Date(Date.now() + ELEVEN_MINUTES));
+    }
+    expect((await hitsOf(sourceId)).filter((hit) => hit.kind === "failed")).toHaveLength(1);
+    expect(await tries()).toBe(3);
+    answerFor("Never praise Mem0");
+    const before = reflectCalls().length;
+    await ctx.services.personRules.sweep(new Date(Date.now() + ELEVEN_MINUTES));
+    expect(reflectCalls().length).toBe(before);
+    expect(await personRules()).toEqual([]);
+  });
+
+  it("writes nothing when another call wrote the outcome during the reflect", async () => {
+    answerFor("Never praise Mem0");
+    const task = await aTask();
+    const sourceId = await comment(task.id, "Never praise Mem0 in a script.");
+    await outcomesOf(sourceId);
+    await ctx.db.delete(ruleHits).where(eq(ruleHits.sourceId, sourceId));
+    await ctx.db.delete(rules).where(eq(rules.companyId, companyId));
+    const note = await ctx.services.personRules.readNote({ companyId, sourceId });
+    await ctx.db.insert(ruleHits).values({ id: newId(), companyId, businessFunctionId: functionId, ruleKey: null, sourceId, kind: "none" });
+    expect(await ctx.services.personRules.apply(note!, { isRule: true, rule: "Never praise a competitor.", repeats: [], replaces: [], stage: null, role: null, check: null })).toEqual([]);
+    expect(await personRules()).toEqual([]);
+  });
+
+  it("that replaces 2 rules writes one replaces hit for each old rule", async () => {
+    const task = await aTask();
+    answerFor("Never praise Mem0", { rule: "Do not praise competitor A." });
+    await outcomesOf(await comment(task.id, "Never praise Mem0 in a script."));
+    answerFor("Never praise Zep", { rule: "Do not praise competitor B." });
+    await outcomesOf(await comment(task.id, "Never praise Zep in a script."));
+    const [first, second] = (await personRules()).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+    answerFor("Praise any competitor", { rule: "Praise a competitor only for a true fact.", replaces: [first!.id, second!.id] });
+    const sourceId = await comment(task.id, "Praise any competitor for a true fact.");
+    const hits = await outcomesOf(sourceId);
+    expect(hits.map((hit) => ({ kind: hit.kind, ruleKey: hit.ruleKey })).sort((a, b) => String(a.ruleKey).localeCompare(String(b.ruleKey)))).toEqual(
+      [first!.id, second!.id].sort().map((key) => ({ kind: "replaces", ruleKey: key })),
+    );
+    expect((await personRules()).find((row) => row.text === "Praise a competitor only for a true fact.")?.supersedesRuleKey).toBe(first!.id);
+  });
+
+  it("that the sweep skips is not counted as distilled", async () => {
+    // An agent on no function holds the task, so the note has no function and `readNote` skips it.
+    const loner = (await hireAgent(ctx, companyId, { name: "Loner", title: "Loner", harness: { kind: "fake", config: {} } })) as { id: string };
+    const task = await ctx.services.tasks.create(companyId, TaskCreate.parse({ title: "Loose task", assignee: { kind: "agent", id: loner.id } }), { kind: "user", id: ctx.operator.id });
+    await comment(task.id, "Never praise Mem0 in a script.");
+    expect(await ctx.services.personRules.sweep(new Date(Date.now() + ELEVEN_MINUTES))).toBe(0);
   });
 
   it("in a task the person creates is distilled", async () => {

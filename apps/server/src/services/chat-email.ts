@@ -8,6 +8,7 @@ import { findCompanyById } from "../repos/companies";
 import { AgentMailApiError, readAgentMailEvent, verifyAgentMailSignature, type AgentMailClient, type AgentMailMessage } from "./agentmail";
 import { closeDelivery, linkedUserId, openDelivery, upsertPrincipal } from "./chat-inbound";
 import type { ChatChannelsService } from "./chat-channels";
+import type { NoteSeam, NoteSource } from "./person-rules";
 import type { TaskService } from "./tasks";
 import type { ToolConnectionsService } from "./tool-connections";
 
@@ -185,6 +186,8 @@ export interface ChatEmailServiceDeps {
   toolConnections: Pick<ToolConnectionsService, "listApplications" | "createApplication" | "createConnection" | "patchConnection">;
   /** Inbound turns a message into a task or a comment; both go through the one service that owns them. */
   tasks: Pick<TaskService, "createWithin" | "addCommentInTx">;
+  /** Task C2: a linked person's mail becomes rules after the commit. */
+  personRules?: NoteSeam | undefined;
   /** The listing and the door's settings are one page and one service; only the email halves live here. */
   channels: Pick<ChatChannelsService, "list">;
   agentmail: AgentMailClient;
@@ -311,6 +314,8 @@ export function createChatEmailService(deps: ChatEmailServiceDeps) {
         dueDate: null,
       },
       speaker.actor,
+      // Task C2: mail that a linked person starts holds the person's own words.
+      speaker.actor ? { fromPerson: true } : {},
     );
     const routingToken = newRoutingToken();
     const [row] = await tx
@@ -402,7 +407,9 @@ export function createChatEmailService(deps: ChatEmailServiceDeps) {
     // An event about somebody else's mailbox, signed with this endpoint's secret, is not this endpoint's mail.
     if (message.inboxId.toLowerCase() !== inboxAddress) return { outcome: "unsupported_event", deliveryId: null };
 
-    return db.transaction(async (tx) => {
+    // Task C2: the notes of a linked person, to distil after the commit.
+    const notes: NoteSource[] = [];
+    const outcome = await db.transaction(async (tx) => {
       // The provider's message id, not the webhook delivery id: a retried delivery carries the same mail, and a
       // retry must not open a second task.
       const deliveryId = await openDelivery(tx, endpoint.companyId, endpoint.id, message.messageId);
@@ -479,6 +486,7 @@ export function createChatEmailService(deps: ChatEmailServiceDeps) {
       if (!conversation.created) {
         comment = await deps.tasks.addCommentInTx(tx, endpoint.companyId, conversation.taskId, { body: bodyFor(message) }, actor);
       }
+      if (actor) notes.push({ companyId: endpoint.companyId, sourceId: comment ? `comment:${comment.id}` : `brief:${conversation.taskId}` });
 
       await tx.insert(chatMessageLinks).values({
         id: newId(),
@@ -498,6 +506,8 @@ export function createChatEmailService(deps: ChatEmailServiceDeps) {
         ...(comment ? { commentId: comment.id } : {}),
       };
     });
+    if (deps.personRules) for (const note of notes) void deps.personRules.fromNote(note);
+    return outcome;
   }
 
   // ---- Outbound ----

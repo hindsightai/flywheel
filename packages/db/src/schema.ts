@@ -595,6 +595,8 @@ export const tasks = hos.table(
      * on "Plan the schedule". The server counts these tasks in a day by it. Null for every other task.
      */
     openedWith: wakeReason("opened_with"),
+    /** Task C2: true when the person wrote this task, so its words are the person's. A task the server writes for the person is false. */
+    fromPerson: boolean("from_person").notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -5292,8 +5294,8 @@ export const rules = hos.table(
 /**
  * Part C: what each note of the person did to the rules. The key of a rule is the id of the first row of its chain.
  *
- * `kind` is `claimed`, `new`, `repeat`, `replaces`, `none` or `check_failed`. A claim marks a note that a distillation
- * reads now. `sourceId` names the note: `comment:<id>`, `verdict:<task>:r<n>`, `answer:<id>`, `brief:<taskId>` or `review:<id>`.
+ * `kind` is `claimed`, `new`, `repeat`, `replaces`, `none`, `tried`, `failed` or `check_failed`. A claim marks a note
+ * that a distillation reads now. A `tried` hit marks one reflect error. A `failed` hit ends the tries on a note. `sourceId` names the note: `comment:<id>`, `verdict:<task>:r<n>`, `answer:<id>`, `brief:<taskId>` or `review:<id>`.
  */
 export const ruleHits = hos.table(
   "rule_hits",

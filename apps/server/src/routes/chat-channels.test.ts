@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { eq } from "drizzle-orm";
-import { chatConversations, chatDeliveries, chatEndpoints, chatExternalPrincipals, chatMessageLinks, taskComments } from "@hindsight-os/db";
+import { agents, chatConversations, chatDeliveries, chatEndpoints, chatExternalPrincipals, chatMessageLinks, ruleHits, rules, taskComments } from "@hindsight-os/db";
 import type { ChatEndpoint } from "@hindsight-os/shared";
 import { createCompany, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -354,6 +354,25 @@ describe("a message becoming work, and work becoming a message", () => {
     } finally {
       brief.mockRestore();
     }
+  });
+
+  /** Task C2: the thread of a linked person and the person's later message each become a rule. The task takes the agent's function. */
+  it("distils a linked person's new thread and the person's later message", async () => {
+    const { company, agent, endpoint } = await aChannel({ allowUnlinkedPeople: false });
+    const team = (await (await ctx.request("POST", `/api/v1/companies/${company.id}/teams`, { name: "Ops", slug: "ops-team", agentIds: [agent.id] })).json()) as { id: string };
+    const fn = (await (await ctx.request("POST", `/api/v1/companies/${company.id}/business-functions`, { teamId: team.id, name: "Ops", slug: "ops" })).json()) as { id: string };
+    await ctx.db.update(agents).set({ businessFunctionId: fn.id }).where(eq(agents.id, agent.id));
+    const rule = (text: string) => ({ text: "", structured: { isRule: true, rule: text, repeats: [], replaces: [], stage: null, role: null, check: null }, basedOn: { memoryIds: [], mentalModelIds: [], directiveIds: [] } });
+    ctx.hindsight.setReflectAnswer("hos-acme-ops-team", (query) => query.includes("the deploy is stuck"), rule("Say when a deploy is stuck."));
+    ctx.hindsight.setReflectAnswer("hos-acme-ops-team", (query) => query.includes("always page me"), rule("Page the person on a stuck deploy."));
+    expect((await slackEvent(endpoint.publicId, message({ user: "U_INSTALLER" }))).status).toBe(200);
+    expect((await slackEvent(endpoint.publicId, message({ user: "U_INSTALLER", ts: "17000000.000700", thread_ts: "17000000.000100", text: "always page me" }))).status).toBe(200);
+    const outcomes = async () => (await ctx.db.select().from(ruleHits).where(eq(ruleHits.companyId, company.id))).filter((hit) => hit.kind === "new");
+    const deadline = Date.now() + 5000;
+    while ((await outcomes()).length < 2 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
+    expect((await outcomes()).map((hit) => hit.sourceId.split(":")[0]).sort()).toEqual(["brief", "comment"]);
+    const made = (await ctx.db.select().from(rules).where(eq(rules.companyId, company.id))).filter((row) => row.source === "person");
+    expect(made.map((row) => row.businessFunctionId)).toEqual([fn.id, fn.id]);
   });
 
   /** Slack retries an event it got no answer for. A retry must not open a second task. */
