@@ -36,6 +36,7 @@ import type { WakeService } from "./wakes";
 import { isOptionalRequest } from "./setup";
 import { answerOutcomeOf } from "./answer-outcome";
 import { speakerOf } from "./speaker";
+import { verdictSubject, type VerdictSubject } from "./verdict-subject";
 
 export interface InteractionServiceDeps {
   db: Database;
@@ -177,6 +178,16 @@ const { actingNow, withoutActing } = repo;
 
 /** The word for a decision on an `approve` request, in a memory. */
 const VERDICT_WORDS = { approved: "approved", rejected: "refused", revision_requested: "sent back for a change" } as const;
+
+/**
+ * Plan Part B, Task B1: the words of a verdict in a memory. The speaker line before it names the person.
+ * A verdict on a document names the version and the part the note is about. Any other verdict names the card only.
+ */
+function verdictInWords(verb: string, title: string, note: string, subject: VerdictSubject | null): string {
+  if (!subject) return [`A person ${verb} "${title}".`, ...(note ? ["", note] : [])].join("\n");
+  const head = `${verb.charAt(0).toUpperCase()}${verb.slice(1)} "${title}" on ${subject.workProductTitle}, version ${subject.revisionNumber}.`;
+  return [head, ...(note ? [`The note: ${note}`, `The part the note is about: ${subject.excerpt}`] : [])].join("\n");
+}
 
 export function createInteractionService(deps: InteractionServiceDeps) {
   const { db } = deps;
@@ -657,8 +668,8 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       // A person's verdict, with the note. The sweep that sends out an overdue deliverable is not a person.
       if (by.kind === "user") {
         const memory = deps.memory;
-        void speakerOf(db, companyId, by)
-          .then((speaker) =>
+        void Promise.all([speakerOf(db, companyId, by), verdictSubject(db, companyId, row, by.id)])
+          .then(([speaker, subject]) =>
             memory.retainTaskEvent({
               companyId,
               taskId: row.taskId,
@@ -666,7 +677,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
               personId: by.id,
               documentId: `verdict:${row.taskId}:r${round}`,
               kind: "verdict",
-              content: [`A person ${VERDICT_WORDS[next]} "${row.title}".`, ...(note.trim() ? ["", note.trim()] : [])].join("\n"),
+              content: verdictInWords(VERDICT_WORDS[next], row.title, note.trim(), subject),
               context: `a person's verdict, round ${round}`,
               speaker,
             }),
