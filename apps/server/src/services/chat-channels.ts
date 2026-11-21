@@ -181,7 +181,7 @@ export interface ChatChannelsServiceDeps {
   /** A channel is a tool connection, for the same reason an aggregator is: that is where a credential is bound. */
   toolConnections: Pick<ToolConnectionsService, "listApplications" | "createApplication" | "createConnection" | "patchConnection">;
   /** Inbound turns a message into a task or a comment; both go through the one service that owns them. */
-  tasks: Pick<TaskService, "createWithin" | "addCommentInTx">;
+  tasks: Pick<TaskService, "createWithin" | "addCommentInTx" | "retainBrief">;
   slack: SlackClient;
   github: GithubClient;
   discord: DiscordClient;
@@ -404,6 +404,12 @@ interface TeamsActivity {
   recipient?: { id?: string };
   channelData?: { tenant?: { id?: string } };
   entities?: Array<{ type?: string; mentioned?: { id?: string } }>;
+}
+
+/** Task B4: a task that a linked person started in a chat, to retain after the commit. */
+interface Brief {
+  taskId: string;
+  userId: string;
 }
 
 export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
@@ -932,7 +938,8 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
     const providerEventId = input.deliveryId ?? `sha256:${createHash("sha256").update(input.rawBody, "utf8").digest("hex")}`;
     const installationId = payload.installation?.id === undefined ? null : String(payload.installation.id);
 
-    return db.transaction(async (tx) => {
+    const briefs: Brief[] = [];
+    const outcome = await db.transaction(async (tx) => {
       const deliveryId = await openDelivery(tx, endpoint.companyId, endpoint.id, providerEventId);
       // Already seen. GitHub retries an event it got no answer for, and a retry must not open a second task.
       if (!deliveryId) return { kind: "acknowledged" as const, outcome: "delivered" as const, deliveryId: null };
@@ -996,6 +1003,7 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
         },
         { actor, label: authorLogin },
       );
+      if (conversation.created && actor) briefs.push({ taskId: conversation.taskId, userId: actor.id });
 
       let taskComment: TaskComment | null = null;
       // The first comment on a new conversation is already the task's description; saying it twice is noise.
@@ -1022,6 +1030,8 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
         ...(taskComment ? { commentId: taskComment.id } : {}),
       };
     });
+    retainBriefs(endpoint.companyId, briefs);
+    return outcome;
   }
 
   // ---- Outbound ----
@@ -1082,6 +1092,14 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
   // here. They were pulled out when email became the second provider that needed them, and the reason is the one
   // this file already argues for every other shared decision: a second copy of "is this person anybody here" is a
   // second place for the answer to drift.
+
+  /**
+   * Task B4: a new thread that a linked person starts holds the person's own words. Its task is retained after the
+   * commit. A stranger's thread has no person, so it is not retained.
+   */
+  function retainBriefs(companyId: string, briefs: readonly Brief[]): void {
+    for (const brief of briefs) deps.tasks.retainBrief(companyId, brief.taskId, brief.userId);
+  }
 
   /**
    * The thread this message belongs to, and the task it is.
@@ -1187,7 +1205,8 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
     if (read.kind === "unsupported") return { kind: "acknowledged", outcome: "unsupported_event", deliveryId: null };
     const message = read.message;
 
-    return db.transaction(async (tx) => {
+    const briefs: Brief[] = [];
+    const outcome = await db.transaction(async (tx) => {
       const deliveryId = await openDelivery(tx, endpoint.companyId, endpoint.id, message.providerEventId);
       // Already seen. A provider retries an event it got no answer for, and a retry must not open a second task.
       if (!deliveryId) return { kind: "acknowledged" as const, outcome: "delivered" as const, deliveryId: null };
@@ -1232,6 +1251,7 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
       const actor = userId ? ({ kind: "user", id: userId } as const) : null;
       const label = profile.displayName ?? profile.handle ?? message.externalUserId;
       const conversation = await conversationFor(tx, endpoint, message, { actor, label });
+      if (conversation.created && actor) briefs.push({ taskId: conversation.taskId, userId: actor.id });
 
       let comment: TaskComment | null = null;
       // A new thread's first message is already the task's description; a second comment saying it again is noise.
@@ -1258,6 +1278,8 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
         ...(comment ? { commentId: comment.id } : {}),
       };
     });
+    retainBriefs(endpoint.companyId, briefs);
+    return outcome;
   }
 
   // ---- Outbound ----

@@ -46,6 +46,11 @@ export function measureTag(key: string): string {
   return `measure:${key.toLowerCase()}`;
 }
 
+/** Task B4: the tag of a deliverable type, `type:<key>`, lower-cased like a measure key. */
+export function typeTag(key: string): string {
+  return `type:${key.toLowerCase()}`;
+}
+
 /** The choice tag, `choice:<field>=<value>`. The server writes the field and the value in lower case, as for a measure key. */
 export function choiceTag(field: string, value: string): string {
   return `choice:${field.toLowerCase()}=${value.toLowerCase()}`;

@@ -279,21 +279,23 @@ export function createSkillService(deps: SkillServiceDeps) {
 
   /**
    * Task B4: a skill version that a person writes holds the person's own words. It is retained after the commit.
-   * `retainSkillChange` reads the current version and never throws.
+   * The version number names the person's own version, so a later version by an agent does not take its place.
+   * `retainSkillChange` never throws.
    */
-  function rememberPersonVersion(companyId: string, skillId: string, actor: RequestActor | null): void {
-    if (actor?.kind === "user" && deps.memory) void deps.memory.retainSkillChange(companyId, { skillId });
+  function rememberPersonVersion(companyId: string, skillId: string, versionNumber: number, actor: RequestActor | null): void {
+    if (actor?.kind === "user" && deps.memory) void deps.memory.retainSkillChange(companyId, { skillId, versionNumber });
   }
 
-  /** A version and its files, in one transaction, and the skill's row pointed at it. */
-  async function writeVersion(tx: Executor, companyId: string, skillId: string, files: SkillFile[], meta: ReturnType<typeof checkFiles>, summary: string | null, actor: RequestActor | null, reason: ReasonColumns = NO_REASON_LINK): Promise<string> {
+  /** A version and its files, in one transaction, and the skill's row pointed at it. It answers the version's id and number. */
+  async function writeVersion(tx: Executor, companyId: string, skillId: string, files: SkillFile[], meta: ReturnType<typeof checkFiles>, summary: string | null, actor: RequestActor | null, reason: ReasonColumns = NO_REASON_LINK): Promise<{ versionId: string; versionNumber: number }> {
     const [last] = await tx.select({ versionNumber: skillVersions.versionNumber }).from(skillVersions).where(eq(skillVersions.skillId, skillId)).orderBy(desc(skillVersions.versionNumber)).limit(1);
     const versionId = newId();
+    const versionNumber = (last?.versionNumber ?? 0) + 1;
     await tx.insert(skillVersions).values({
       id: versionId,
       companyId,
       skillId,
-      versionNumber: (last?.versionNumber ?? 0) + 1,
+      versionNumber,
       declaredVersion: meta.declaredVersion,
       summary,
       authorKind: actor?.kind ?? null,
@@ -305,7 +307,7 @@ export function createSkillService(deps: SkillServiceDeps) {
       .update(skills)
       .set({ currentVersionId: versionId, name: meta.name, description: meta.description, tags: meta.tags, license: meta.license, updatedAt: now() })
       .where(eq(skills.id, skillId));
-    return versionId;
+    return { versionId, versionNumber };
   }
 
   async function filesOf(versionId: string | null): Promise<SkillFile[]> {
@@ -460,15 +462,14 @@ export function createSkillService(deps: SkillServiceDeps) {
       await tx.insert(skills).values({ id: skillId, companyId, teamId: write.teamId, slug: meta.slug, name: meta.name, description: meta.description, origin: "authored", tags: meta.tags, license: meta.license, createdByKind: "agent", createdById: write.agentId });
     }
     // PRD 4.11: the link was checked when the agent asked. A link deleted while the request waited is cleared on the yes.
-    const versionId = await writeVersion(tx, companyId, skillId, write.files, meta, write.reason, author, await keptReasonColumnsOf(tx, companyId, linkOf(write)));
+    const { versionNumber } = await writeVersion(tx, companyId, skillId, write.files, meta, write.reason, author, await keptReasonColumnsOf(tx, companyId, linkOf(write)));
     if (write.agentIds !== null) {
       const unique = [...new Set(write.agentIds)];
       await requireAgentsOfTeam(tx, companyId, write.teamId, write.slug, unique);
       await tx.delete(agentSkills).where(eq(agentSkills.skillId, skillId));
       if (unique.length > 0) await tx.insert(agentSkills).values(unique.map((agentId) => ({ agentId, skillId })));
     }
-    const [version] = await tx.select({ n: skillVersions.versionNumber }).from(skillVersions).where(eq(skillVersions.id, versionId)).limit(1);
-    return { skillId, versionNumber: version?.n ?? 1 };
+    return { skillId, versionNumber };
   }
 
   const service = {
@@ -661,16 +662,17 @@ export function createSkillService(deps: SkillServiceDeps) {
       checkSummary(input.summary);
       const meta = checkFiles(input.files);
       const id = newId();
+      let versionNumber: number;
       try {
-        await db.transaction(async (tx) => {
+        versionNumber = await db.transaction(async (tx) => {
           await tx.insert(skills).values({ id, companyId, teamId: options.teamId ?? null, slug: meta.slug, name: meta.name, description: meta.description, origin: "authored", tags: meta.tags, license: meta.license, createdByKind: actor?.kind ?? null, createdById: actor?.id ?? null });
-          await writeVersion(tx, companyId, id, input.files, meta, input.summary ?? "Created", actor);
+          return (await writeVersion(tx, companyId, id, input.files, meta, input.summary ?? "Created", actor)).versionNumber;
         });
       } catch (err) {
         if (isUniqueViolation(err)) throw new ConflictError(`A skill called ${meta.slug} already exists`, { field: "SKILL.md.name" });
         throw err;
       }
-      rememberPersonVersion(companyId, id, actor);
+      rememberPersonVersion(companyId, id, versionNumber, actor);
       return service.get(companyId, id, actor?.kind === "user" ? actor.id : null);
     },
 
@@ -686,8 +688,8 @@ export function createSkillService(deps: SkillServiceDeps) {
       checkSummary(input.summary);
       const meta = checkFiles(input.files);
       if (meta.slug !== row.slug) throw new ValidationError(`The frontmatter names this skill ${meta.slug}; it is ${row.slug}. Rename it first.`, { field: "SKILL.md.name" });
-      await db.transaction((tx) => writeVersion(tx, companyId, skillId, input.files, meta, input.summary ?? null, actor));
-      rememberPersonVersion(companyId, skillId, actor);
+      const { versionNumber } = await db.transaction((tx) => writeVersion(tx, companyId, skillId, input.files, meta, input.summary ?? null, actor));
+      rememberPersonVersion(companyId, skillId, versionNumber, actor);
       return service.get(companyId, skillId, actor?.kind === "user" ? actor.id : null);
     },
 

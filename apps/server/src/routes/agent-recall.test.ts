@@ -9,7 +9,7 @@ let outsider: { id: string; apiKey: { token: string } };
 
 const BANK = "hos-acme-media-network";
 const SENTENCE =
-  "Give tags of your team: fn:videos, kind:<kind>, a routine of your team as routine:<routine id>, the outcome as goal:<goal id>, hypothesis:<slug>, measure:<key>, test:<test id>, effect:<value>, cause:<value>, choice:<field>=<value> or pace:<status>, or a piece of work as title:<value>.";
+  "Give tags of your team: fn:videos, kind:<kind>, a routine of your team as routine:<routine id>, a deliverable type of your team as type:<key>, the outcome as goal:<goal id>, hypothesis:<slug>, measure:<key>, test:<test id>, effect:<value>, cause:<value>, choice:<field>=<value> or pace:<status>, or a piece of work as title:<value>.";
 const OTHER_BANK = "hos-acme-search";
 
 beforeAll(async () => {
@@ -70,6 +70,11 @@ describe("recall", () => {
       expect(res.status, tag).toBe(400);
       expect((await res.json()).error.message, tag).toBe(`You cannot search by ${tag}. ${SENTENCE}`);
     }
+  });
+
+  it("allows the type tag of a deliverable type of the agent's team, and refuses another type", async () => {
+    expect((await recall(writer, { query: "hooks", tags: ["type:video"] })).status).toBe(200);
+    expect((await recall(writer, { query: "hooks", tags: ["type:page"] })).status).toBe(400);
   });
 
   it("allows a routine tag of a routine of the agent's team", async () => {

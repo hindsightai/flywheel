@@ -39,7 +39,6 @@ const comment = (taskId: string, body: string, headers?: Record<string, string>)
 const notBrief = (item: RetainItem) => !item.documentId?.startsWith("brief:");
 const retainedNow = () => ctx.hindsight.retained(bankId).filter(notBrief);
 const retainCalls = () => ctx.hindsight.calls.filter((c) => c.operation === "retain");
-const briefCount = () => ctx.hindsight.retained(bankId).length - retainedNow().length;
 /** Retains run after the write commits (fire-and-forget), so wait for the fake bank to hold `n` items, bounded. */
 async function retained(n: number) {
   const deadline = Date.now() + 2000;
@@ -83,9 +82,19 @@ describe("memory underneath", () => {
     const runRow = (await (await ctx.request("GET", `${base()}/runs?taskId=${t.id}`)).json()).items[0];
     const events = await (await ctx.request("GET", `${base()}/runs/${runRow.id}/events`)).json();
     const built = events.items.find((e: { kind: string; data: { message?: string } }) => e.kind === "system" && e.data.message === "prompt built");
-    // Task B4: the person's task is retained as a brief, so the run recalls it too.
-    expect(built.data.memories).toBe(2);
+    expect(built.data.memories).toBe(1);
     expect(JSON.stringify(built.data)).not.toContain("jargon");
+  });
+
+  it("a run leaves its own task's brief out of the recall, so the prompt holds the task once", async () => {
+    const t = await createTask(ctx, companyId, { title: "Write the subscriber hook", assignee: me(), status: "todo" });
+    expect(await retainedAs(`brief:${t.id}`)).toBeTruthy();
+    await run();
+    const prompt = ctx.fakeAdapter.calls.at(-1)!.prompt;
+    // The task section names the title in its heading and in its fields. The brief is not in the prompt a third time.
+    expect(prompt.split("Write the subscriber hook").length - 1).toBe(2);
+    expect(prompt).not.toContain(`${t.identifier}: Write the subscriber hook`);
+    expect(prompt).not.toContain("## What you and your team already know");
   });
 
   it("a person's comment on an agent's task is retained once, as comment:<id>, with the scope tags and kind:feedback", async () => {
@@ -165,8 +174,9 @@ describe("memory underneath", () => {
     expect((await comment(t.id, "On it.", { authorization: `Bearer ${agentKey}` })).status).toBe(201);
     await settle();
     expect(retainedNow()).toHaveLength(0);
-    // The only retain call is the brief of the person's task.
-    expect(retainCalls()).toHaveLength(briefCount());
+    // The one retain is the brief of the person's task.
+    expect(await retainedAs(`brief:${t.id}`)).toBeTruthy();
+    expect(retainCalls()).toHaveLength(1);
   });
 
   it("a status change alone retains nothing", async () => {

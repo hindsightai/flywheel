@@ -465,9 +465,13 @@ describe("saved logins", () => {
     expect(refused.message).toContain("needs a person to sign in again");
 
     // Sign in: a browser on the sign-in task, already at the site, through the proxy, with no credential on the command line.
+    const brief = vi.spyOn(ctx.services.memory, "retainBrief");
     const where = await ctx.request("POST", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities/${identity.id}/sign-in`);
     expect(where.status, await where.clone().text()).toBe(200);
     const go = await where.json();
+    // Task B4: the server writes the sign-in task for the person. It holds none of the person's words, so it makes no brief.
+    expect(brief).not.toHaveBeenCalled();
+    brief.mockRestore();
     expect(go.taskIdentifier).toMatch(/^[A-Z]+-\d+$/);
     expect(chromium.state.launches.at(-1)!.proxyServer).toBe("http://egress.example.net:8080");
     expect(sent("Fetch.enable").length).toBe(1);

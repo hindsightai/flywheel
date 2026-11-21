@@ -263,7 +263,8 @@ export function taskRoutes(deps: TaskRouteDeps) {
     const { companyId } = c.req.valid("param");
     const body = c.req.valid("json");
     await deps.trust.assertCanAssign(deps.db, companyId, body.assignee ?? null);
-    const { reused, ...task } = await deps.tasks.create(companyId, body, await deps.currentActor(c));
+    // Task B4: this route is where the person writes a task, so the task is the person's own words.
+    const { reused, ...task } = await deps.tasks.create(companyId, body, await deps.currentActor(c), { fromPerson: true });
     return reused ? c.json(task, 200) : c.json(task, 201);
   });
   // Static segment before `{id}`.

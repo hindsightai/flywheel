@@ -7,7 +7,7 @@ import type { Logger } from "../log";
 import { findAgent, listAgents, toApiStatus, type AgentRow } from "../repos/agents";
 import { findDeliverableType, findFunction } from "../repos/business-functions";
 import { findCompanyById, type CompanyRow } from "../repos/companies";
-import { findDocumentByOwnerKey, findRevisionById, type DocumentRow, type RevisionRow } from "../repos/documents";
+import { findDocumentByOwnerKey, findRevisionById, findRevisionByNumber, type DocumentRow, type RevisionRow } from "../repos/documents";
 import { agentRanOnTask } from "../repos/runs";
 import type { MemoryPageRow } from "../repos/memory-pages";
 import { findTask, type TaskRow } from "../repos/tasks";
@@ -18,7 +18,7 @@ import { identityFieldOf } from "./deliverable-fields";
 import { findHypothesis } from "./hypotheses";
 import { leadOfFunction } from "../repos/function-of-task";
 import { findGoal } from "./goals";
-import { OUTCOME_TAG_KEYS, choiceTag, fnTag, goalEventTags, hypothesisEventTags, hypothesisTag, measureTag, paceEventTags, teamTestEventTags, type GoalResult, type HypothesisResult } from "./outcome-tags";
+import { OUTCOME_TAG_KEYS, choiceTag, fnTag, goalEventTags, hypothesisEventTags, hypothesisTag, measureTag, paceEventTags, teamTestEventTags, typeTag, type GoalResult, type HypothesisResult } from "./outcome-tags";
 import { createMemoryPages } from "./memory-pages";
 import { median, newestPerDeliverable } from "./progress";
 import { createTeamBanks, purposeOfPlan } from "./team-banks";
@@ -175,6 +175,20 @@ const FIELD_IN_MEMORY = 500;
 /** A title in a list of a memory is cut at this many characters. */
 const TITLE_IN_MEMORY = 200;
 const cut = (text: string, max = BODY_IN_MEMORY) => (text.length > max ? `${text.slice(0, max)}…` : text);
+/** Task B4: the tag of the brief of a task that the person wrote. */
+const briefTag = (taskId: string) => `brief:${taskId}`;
+
+/**
+ * Task B4: the lines a person removed from the earlier body and the lines the person added. A line that is in both
+ * bodies is in neither list. The order of the lines is kept.
+ */
+function editedLines(previous: string, body: string): { removed: string[]; added: string[] } {
+  const before = previous.split("\n");
+  const after = body.split("\n");
+  const inBefore = new Set(before);
+  const inAfter = new Set(after);
+  return { removed: before.filter((line) => line.trim() !== "" && !inAfter.has(line)), added: after.filter((line) => line.trim() !== "" && !inBefore.has(line)) };
+}
 
 /**
  * Spec §7a and Part 5: recall at run start by the agent's read scope, and retain each event once, with a stable id.
@@ -418,7 +432,7 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     const routineIds = owners.length > 0 ? (await db.select({ id: routines.id }).from(routines).where(and(eq(routines.companyId, companyId), or(...owners)))).map((routine) => routine.id) : [];
     const types = fnIds.length > 0 ? await db.select().from(deliverableTypes).where(and(eq(deliverableTypes.companyId, companyId), inArray(deliverableTypes.businessFunctionId, fnIds))) : [];
     const fields = [...new Set((await Promise.all(types.map((type) => identityFieldOf(db, companyId, type)))).filter((field): field is string => Boolean(field)))];
-    const exact = new Set([...readTags, ...fns.map((fn) => `fn:${fn.slug}`), ...routineIds.map((id) => `routine:${id}`)]);
+    const exact = new Set([...readTags, ...fns.map((fn) => `fn:${fn.slug}`), ...routineIds.map((id) => `routine:${id}`), ...types.map((type) => typeTag(type.key))]);
     // PRD 4.15.5: a key of the outcome tags with a value. One filter finds the static tag and the label of the same key.
     const outcome = (tag: string) => OUTCOME_TAG_KEYS.some((key) => tag.startsWith(`${key}:`) && tag.length > key.length + 1);
     const accepts = (tag: string) => exact.has(tag) || /^kind:.+/.test(tag) || outcome(tag) || fields.some((field) => tag.startsWith(`${field}:`) && tag.length > field.length + 1);
@@ -426,6 +440,7 @@ export function createMemoryService(deps: MemoryServiceDeps) {
       ...fns.map((fn) => `fn:${fn.slug}`),
       "kind:<kind>",
       "a routine of your team as routine:<routine id>",
+      "a deliverable type of your team as type:<key>",
       "the outcome as goal:<goal id>, hypothesis:<slug>, measure:<key>, test:<test id>, effect:<value>, cause:<value>, choice:<field>=<value> or pace:<status>",
     ];
     const work = fields.map((field) => `${field}:<value>`).join(" or ");
@@ -847,14 +862,17 @@ export function createMemoryService(deps: MemoryServiceDeps) {
       // tag of the hypothesis. The two share the token budget of one.
       const second = input.task?.goalId ? await goalRecallOf(input.company.id, input.task.goalId) : null;
       const tokens = second ? RUN_RECALL_TOKENS / 2 : RUN_RECALL_TOKENS;
-      const hits = await target.hindsight.recall(target.bankId, { query, tagGroups: groups, maxTokens: tokens });
+      // Task B4: the prompt already holds the task, so the run leaves out the task's own brief.
+      const own = input.task ? briefTag(input.task.id) : null;
+      const notOwnBrief = (hit: { tags: string[] }) => !own || !hit.tags.includes(own);
+      const hits = (await target.hindsight.recall(target.bankId, { query, tagGroups: groups, maxTokens: tokens })).filter(notOwnBrief);
       if (!second) return hits.map((h) => h.text);
       // A failure of the second recall keeps the hits of the first.
       const more = await target.hindsight.recall(target.bankId, { query: second.query, tagGroups: [...groups, { tags: [hypothesisTag(second.slug)], match: "all_strict" as const }], maxTokens: tokens }).catch((err: unknown) => {
         log.warn("the goal recall of a run failed", { companyId: input.company.id, taskId: input.task?.id ?? null, error: err instanceof Error ? err.message : String(err) });
         return [];
       });
-      return [...new Set([...hits, ...more].map((h) => h.text))];
+      return [...new Set([...hits, ...more.filter(notOwnBrief)].map((h) => h.text))];
     },
 
     /**
@@ -1044,9 +1062,9 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     },
 
     /**
-     * Task B4: a task that a person created: `brief:<task id>`, with the title and the description. The person's own
-     * words are the strongest signal the team gets. The tags are the task's tags and `person:<user id>`. A task of a
-     * function scopes to `fn:<slug>`. A task of no function keeps the task's scopes. This never throws.
+     * Task B4: a task that a person created: `brief:<task id>`, with the title and the description. The tags are the
+     * task's tags, `person:<user id>` and `brief:<task id>`. A run on the task leaves out its own brief by that tag. A
+     * task of a function scopes to `fn:<slug>`. A task of no function keeps the task's scopes. This never throws.
      */
     async retainBrief(companyId: string, taskId: string, userId: string): Promise<void> {
       try {
@@ -1056,17 +1074,25 @@ export function createMemoryService(deps: MemoryServiceDeps) {
         const description = task.description?.trim() ? ["", cut(task.description.trim())] : [];
         const content = [`${task.identifier}: ${task.title}`, ...description].join("\n");
         const speaker = await speakerOf(db, companyId, { kind: "user", id: userId });
-        await retainTaskEvent({ companyId, taskId, documentId: `brief:${task.id}`, kind: "feedback", content, context: `a task the person created, ${task.identifier}`, speaker, personId: userId, ...(fn ? { scopes: [[fnTag(fn.slug)]] } : {}), timestamp: task.createdAt.toISOString() });
+        await retainTaskEvent({ companyId, taskId, documentId: `brief:${task.id}`, kind: "feedback", content, context: `a task the person created, ${task.identifier}`, speaker, personId: userId, tags: [briefTag(task.id)], ...(fn ? { scopes: [[fnTag(fn.slug)]] } : {}), timestamp: task.createdAt.toISOString() });
       } catch (err) {
         log.warn("retain brief skipped", { companyId, taskId, error: errorOf(err) });
       }
     },
 
     /**
-     * Task B4: a deliverable revision that a person wrote: `exemplar:<work product id>:r<revision>`. The content
-     * tells the team to copy the voice and the shape, and not the facts. The body is cut at 2,000 characters. The tags
-     * are `fn:<slug>`, `type:<type key>`, `wp:<id>` and `person:<user id>`. The one scope is `fn:<slug>`. A revision
-     * by an agent, or of any other document, is not retained here. This never throws.
+     * Task B4: a deliverable revision that a person wrote.
+     *
+     * When the revision before it was also a person's, or there was none, the person wrote all the text. That is an
+     * example: `exemplar:<work product id>:r<revision>`, with `kind:exemplar`. The content tells the team to copy
+     * the voice and the shape, and not the facts. The body is cut at 2,000 characters.
+     *
+     * When the revision before it was not a person's, the person edited the text of another author. That is
+     * feedback: `edit:<work product id>:r<revision>`, with `kind:feedback`. The content holds the lines the person
+     * removed and added, cut at 2,000 characters.
+     *
+     * The tags of both are `fn:<slug>`, `type:<type key>`, `wp:<id>` and `person:<user id>`. The one scope is
+     * `fn:<slug>`. A revision by an agent, or of any other document, is not retained here. This never throws.
      */
     async retainExemplar(doc: DocumentRow, revision: RevisionRow): Promise<void> {
       try {
@@ -1079,10 +1105,19 @@ export function createMemoryService(deps: MemoryServiceDeps) {
           log.debug("an exemplar with no function or no type is not retained", { companyId: doc.companyId, workProductId: workProduct.id });
           return;
         }
-        const content = [`An example the person wrote of a good ${type.label}. Copy its voice and its shape. Do not copy its facts.`, "", cut(revision.body)].join("\n");
         const speaker = await speakerOf(db, doc.companyId, { kind: "user", id: revision.authorId });
-        const tags = [fnTag(fn.slug), `type:${type.key}`, `wp:${workProduct.id}`, `person:${revision.authorId}`];
-        await retainEvent({ company, teamId: fn.teamId, documentId: `exemplar:${workProduct.id}:r${revision.revisionNumber}`, kind: "exemplar", content, context: `${type.label} ${workProduct.title} revision ${revision.revisionNumber}`, speaker, tags, scopes: [[fnTag(fn.slug)]], timestamp: revision.createdAt.toISOString() });
+        const tags = [fnTag(fn.slug), typeTag(type.key), `wp:${workProduct.id}`, `person:${revision.authorId}`];
+        const common = { company, teamId: fn.teamId, context: `${type.label} ${workProduct.title} revision ${revision.revisionNumber}`, speaker, tags, scopes: [[fnTag(fn.slug)]], timestamp: revision.createdAt.toISOString() };
+        const previous = revision.revisionNumber > 1 ? await findRevisionByNumber(db, doc.companyId, doc.id, revision.revisionNumber - 1) : null;
+        if (!previous || previous.authorKind === "user") {
+          const content = [`An example the person wrote of a good ${type.label}. Copy its voice and its shape. Do not copy its facts.`, "", cut(revision.body)].join("\n");
+          await retainEvent({ ...common, documentId: `exemplar:${workProduct.id}:r${revision.revisionNumber}`, kind: "exemplar", content });
+          return;
+        }
+        const { removed, added } = editedLines(previous.body, revision.body);
+        const lines = [...(removed.length > 0 ? ["Removed:", ...removed.map((line) => `- ${line}`)] : []), ...(added.length > 0 ? ["Added:", ...added.map((line) => `+ ${line}`)] : [])];
+        const content = [`${speaker.name} edited ${workProduct.title}, version ${revision.revisionNumber}.`, ...(lines.length > 0 ? ["", cut(lines.join("\n"))] : [])].join("\n");
+        await retainEvent({ ...common, documentId: `edit:${workProduct.id}:r${revision.revisionNumber}`, kind: "feedback", content });
       } catch (err) {
         log.warn("retain exemplar skipped", { companyId: doc.companyId, documentId: doc.id, error: errorOf(err) });
       }

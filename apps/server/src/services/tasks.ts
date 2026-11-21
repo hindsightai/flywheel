@@ -500,6 +500,14 @@ export function createTaskService(deps: TaskServiceDeps) {
   }
 
   /**
+   * Task B4: a task that the person wrote is retained after the commit as `brief:<task id>`. A caller that writes the
+   * task inside its own transaction calls this after the commit. Never throws.
+   */
+  function retainBrief(companyId: string, taskId: string, userId: string): void {
+    if (deps.memory) void deps.memory.retainBrief(companyId, taskId, userId);
+  }
+
+  /**
    * Spec §7a and Part 5: a person's words on a task are retained after the commit, once, under a stable id. An
    * agent's own comment is not feedback. Never throws: a failure is logged and the person's write has already landed.
    * Exported for the executor, which delivers queued comments outside this service's own comment path.
@@ -1093,13 +1101,19 @@ export function createTaskService(deps: TaskServiceDeps) {
     createWithin,
     startScheduledWithin,
 
-    async create(companyId: string, input: TaskCreateArgs, actor: RequestActor, options: { movesMeasureId?: string } = {}): Promise<Task & { reused?: true }> {
+    /**
+     * `fromPerson` is true only when the person wrote the task. A task that the server writes for the person, such as
+     * a chat, a sign-in or an import, leaves it unset.
+     */
+    async create(companyId: string, input: TaskCreateArgs, actor: RequestActor, options: { movesMeasureId?: string; fromPerson?: boolean } = {}): Promise<Task & { reused?: true }> {
       await requireCompany(companyId);
-      const task = await db.transaction((tx) => createWithin(tx, companyId, input, actor, options));
-      // Task B4: a task the person writes holds the person's own words. It is retained after the commit. An agent's task is not.
-      if (actor.kind === "user" && !task.reused && deps.memory) void deps.memory.retainBrief(companyId, task.id, actor.id);
+      const { fromPerson, ...rest } = options;
+      const task = await db.transaction((tx) => createWithin(tx, companyId, input, actor, rest));
+      if (fromPerson && actor.kind === "user") retainBrief(companyId, task.id, actor.id);
       return task;
     },
+
+    retainBrief,
 
     async get(companyId: string, id: string): Promise<TaskDetail> {
       await requireCompany(companyId);
