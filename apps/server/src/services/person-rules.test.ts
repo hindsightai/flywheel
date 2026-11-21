@@ -18,6 +18,10 @@ let typeId: string;
 
 const BANK = "hos-acme-videos-team";
 const ELEVEN_MINUTES = 11 * 60_000;
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+/** A sweep at this many milliseconds from now. */
+const sweepIn = (ms: number) => ctx.services.personRules.sweep(new Date(Date.now() + ms));
 
 beforeAll(async () => {
   ctx = await createTestContext({}, { runtime: "manual", databaseSuffix: "personrules" });
@@ -177,11 +181,11 @@ describe("a person's note", () => {
     // The call after the commit reads the error and writes one try. Wait until it has.
     const deadline = Date.now() + 5000;
     while (!(await hitsOf(sourceId)).some((hit) => hit.kind === "tried") && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
-    // The claim stays, so the sweep tries again only when it is stale. The error is one try.
+    // The claim stays, so the sweep tries again only when it is stale and an hour has passed. The error is one try.
     expect((await hitsOf(sourceId)).map((hit) => hit.kind).sort()).toEqual(["claimed", "tried"]);
     expect(await personRules()).toEqual([]);
     answerFor("Never praise Mem0");
-    await ctx.services.personRules.sweep(new Date(Date.now() + ELEVEN_MINUTES));
+    await sweepIn(HOUR + MINUTE);
     expect((await hitsOf(sourceId)).map((hit) => hit.kind).sort()).toEqual(["claimed", "new", "tried"]);
     expect(await personRules()).toHaveLength(1);
   });
@@ -224,24 +228,49 @@ describe("a person's note", () => {
     expect(await hitsOf(`brief:${task!.id}`)).toEqual([]);
   });
 
-  it("whose reflect fails 3 times gets one failed hit, and a 4th sweep makes no reflect call", async () => {
-    ctx.hindsight.setReflectError(BANK, new Error("Hindsight is down"));
+  it("whose reflect fails is tried again after 1 hour, then after 6 hours, and then gets one failed hit", async () => {
+    const down = () => ctx.hindsight.setReflectError(BANK, new Error("Hindsight is down"));
+    down();
     const task = await aTask();
     const sourceId = await comment(task.id, "Never praise Mem0 in a script.");
-    const tries = async () => (await hitsOf(sourceId)).filter((hit) => hit.kind === "tried").length;
+    const kinds = async (kind: string) => (await hitsOf(sourceId)).filter((hit) => hit.kind === kind).length;
     const deadline = Date.now() + 5000;
-    while ((await tries()) < 1 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
-    for (const _pass of [2, 3]) {
-      ctx.hindsight.setReflectError(BANK, new Error("Hindsight is down"));
-      await ctx.services.personRules.sweep(new Date(Date.now() + ELEVEN_MINUTES));
-    }
-    expect((await hitsOf(sourceId)).filter((hit) => hit.kind === "failed")).toHaveLength(1);
-    expect(await tries()).toBe(3);
+    while ((await kinds("tried")) < 1 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
+    // A 30-minute outage: the sweeps before the hour is over do not use a try.
+    down();
+    for (const ms of [ELEVEN_MINUTES, 30 * MINUTE, 59 * MINUTE]) await sweepIn(ms);
+    expect(await kinds("tried")).toBe(1);
+    await sweepIn(HOUR + MINUTE);
+    expect(await kinds("tried")).toBe(2);
+    // Try 3 waits 6 hours after try 2.
+    down();
+    await sweepIn(5 * HOUR + 59 * MINUTE);
+    expect(await kinds("tried")).toBe(2);
+    expect(await kinds("failed")).toBe(0);
+    await sweepIn(6 * HOUR + MINUTE);
+    expect(await kinds("tried")).toBe(3);
+    expect(await kinds("failed")).toBe(1);
+    // The failed hit is an outcome. A later sweep in the 24-hour window makes no reflect call.
     answerFor("Never praise Mem0");
     const before = reflectCalls().length;
-    await ctx.services.personRules.sweep(new Date(Date.now() + ELEVEN_MINUTES));
+    await sweepIn(23 * HOUR);
     expect(reflectCalls().length).toBe(before);
     expect(await personRules()).toEqual([]);
+  });
+
+  it("whose apply fails writes one try, the same as a reflect error", async () => {
+    answerFor("Never praise Mem0");
+    const create = vi.spyOn(ctx.services.rules, "createWithin").mockRejectedValueOnce(new Error("the write failed"));
+    try {
+      const task = await aTask();
+      const sourceId = await comment(task.id, "Never praise Mem0 in a script.");
+      const deadline = Date.now() + 5000;
+      while (!(await hitsOf(sourceId)).some((hit) => hit.kind === "tried") && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
+      expect((await hitsOf(sourceId)).map((hit) => hit.kind).sort()).toEqual(["claimed", "tried"]);
+      expect(await personRules()).toEqual([]);
+    } finally {
+      create.mockRestore();
+    }
   });
 
   it("writes nothing when another call wrote the outcome during the reflect", async () => {

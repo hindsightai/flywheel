@@ -54,6 +54,11 @@ export const NOTE_GRACE_MS = 10 * 60_000;
 export const NOTE_WINDOW_MS = 24 * 60 * 60_000;
 /** The most reflect errors one note gets. The third error writes a `failed` hit. */
 export const MAX_TRIES = 3;
+/**
+ * How long the sweep waits after a failed try before the next try. Try 2 waits 1 hour after try 1, and try 3 waits
+ * 6 hours after try 2. So a short outage of Hindsight does not use up the tries, and all 3 fit in the 24-hour window.
+ */
+export const RETRY_AFTER_MS = [60 * 60_000, 6 * 60 * 60_000] as const;
 /** The hits that are no outcome of a note: a claim, and a reflect that failed. */
 const NOT_OUTCOMES = ["claimed", "tried"];
 /** The reason on a rule that a later note replaced. */
@@ -259,11 +264,10 @@ export function createPersonRules(deps: PersonRuleDeps) {
     return changed;
   }
 
-  const releaseClaim = (note: NoteSource) => db.delete(ruleHits).where(and(eq(ruleHits.companyId, note.companyId), eq(ruleHits.sourceId, note.sourceId), eq(ruleHits.kind, "claimed")));
-
   /**
-   * A reflect error keeps the claim, so the sweep tries the note again only when the claim is stale. Each error
-   * writes a `tried` hit. The third writes a `failed` hit, which is an outcome, so the note is not tried again.
+   * A reflect error or an apply error keeps the claim, so the sweep tries the note again only when the claim is
+   * stale and the wait in `RETRY_AFTER_MS` is over. Each error writes a `tried` hit. The third writes a `failed`
+   * hit, which is an outcome, so the note is not tried again.
    */
   async function recordFailedTry(note: ReadNote): Promise<void> {
     await db.transaction(async (tx) => {
@@ -271,6 +275,18 @@ export function createPersonRules(deps: PersonRuleDeps) {
       const [row] = await tx.select({ n: sql<number>`count(*)::int` }).from(ruleHits).where(and(eq(ruleHits.companyId, note.companyId), eq(ruleHits.sourceId, note.sourceId), eq(ruleHits.kind, "tried")));
       if ((row?.n ?? 0) >= MAX_TRIES) await writeHit(tx, note, "failed", null);
     });
+  }
+
+  /** True when the note has no failed try, or when the wait after its last failed try is over at `now`. */
+  async function dueAt(source: NoteSource, now: Date): Promise<boolean> {
+    const [row] = await db
+      .select({ n: sql<number>`count(*)::int`, lastMs: sql<number | null>`(extract(epoch from max(${ruleHits.createdAt})) * 1000)::float8` })
+      .from(ruleHits)
+      .where(and(eq(ruleHits.companyId, source.companyId), eq(ruleHits.sourceId, source.sourceId), eq(ruleHits.kind, "tried")));
+    const tries = row?.n ?? 0;
+    if (tries === 0 || row?.lastMs == null) return true;
+    const wait = RETRY_AFTER_MS[Math.min(tries, RETRY_AFTER_MS.length) - 1]!;
+    return now.getTime() >= Number(row.lastMs) + wait;
   }
 
   /**
@@ -303,8 +319,8 @@ export function createPersonRules(deps: PersonRuleDeps) {
       try {
         await apply(note, answer);
       } catch (err) {
-        await releaseClaim(note);
-        throw err;
+        await recordFailedTry(note);
+        log.warn("a note of the person did not become a rule", { companyId: note.companyId, sourceId: note.sourceId, error: errorOf(err) });
       }
       return true;
     } catch (err) {
@@ -358,6 +374,7 @@ export function createPersonRules(deps: PersonRuleDeps) {
     let distilled = 0;
     for (const source of sources) {
       if (await hasOutcome(db, source.companyId, source.sourceId)) continue;
+      if (!(await dueAt(source, now))) continue;
       if (await fromNote(source)) distilled += 1;
     }
     return distilled;

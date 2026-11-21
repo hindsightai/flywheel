@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { eq } from "drizzle-orm";
-import { chatConversations, chatDeliveries, chatEndpoints, chatExternalPrincipals, chatIdentityLinks, chatMessageLinks, taskComments } from "@hindsight-os/db";
+import { chatConversations, chatDeliveries, chatEndpoints, chatExternalPrincipals, chatIdentityLinks, chatMessageLinks, taskComments, tasks as tasksTable } from "@hindsight-os/db";
 import type { ChatEndpoint } from "@hindsight-os/shared";
 import { createCompany, hireAgent } from "../test/fixtures";
 import { FAKE_AGENTMAIL_WEBHOOK_SECRET } from "../test/fake-agentmail";
@@ -293,6 +293,29 @@ describe("who may make these agents work by email", () => {
     const tasks = await tasksOf(company.id);
     expect(tasks).toHaveLength(1);
     expect(tasks[0]?.createdBy).toMatchObject({ kind: "user", id: ctx.operator.id });
+  });
+
+  /** Task C2: a linked person's first mail is the person's task, and it and each later mail can become a rule. */
+  it("hands a linked person's first mail and a later mail in its thread to the distiller", async () => {
+    const { company, endpoint } = await aChannel({ allowUnlinkedPeople: false });
+    await emailEvent(endpoint.publicId, mail());
+    const principals = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/chat/endpoints/${endpoint.id}/principals`)).json()) as { items: Array<{ id: string }> };
+    expect((await ctx.request("POST", `/api/v1/companies/${company.id}/chat/endpoints/${endpoint.id}/identity-links`, { principalId: principals.items[0]!.id, userId: ctx.operator.id })).status).toBe(204);
+    const fromNote = vi.spyOn(ctx.services.personRules, "fromNote");
+    try {
+      await emailEvent(endpoint.publicId, mail({ thread_id: "thr_second" }));
+      const [task] = await tasksOf(company.id);
+      const [row] = await ctx.db.select({ fromPerson: tasksTable.fromPerson }).from(tasksTable).where(eq(tasksTable.id, task!.id));
+      expect(row?.fromPerson).toBe(true);
+      expect(fromNote.mock.calls).toEqual([[{ companyId: company.id, sourceId: `brief:${task!.id}` }]]);
+
+      await emailEvent(endpoint.publicId, mail({ thread_id: "thr_second", text: "always page me" }));
+      const [comment] = await ctx.db.select().from(taskComments).where(eq(taskComments.taskId, task!.id));
+      expect(fromNote.mock.calls[1]).toEqual([{ companyId: company.id, sourceId: `comment:${comment!.id}` }]);
+      expect(fromNote).toHaveBeenCalledTimes(2);
+    } finally {
+      fromNote.mockRestore();
+    }
   });
 
   /**
