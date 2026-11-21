@@ -1,9 +1,10 @@
 import { and, eq } from "drizzle-orm";
 import type { RetainItem } from "@hindsight-os/hindsight-client";
-import { documents, tasks as tasksTable } from "@hindsight-os/db";
+import { documentAnnotations, documents, newId, tasks as tasksTable } from "@hindsight-os/db";
 import { WORK_PRODUCT_DELIVERABLE_KEY } from "@hindsight-os/shared";
 import { aWorkProduct, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
+import { verdictSubject } from "./verdict-subject";
 
 // A test waits up to 5 s for a retain that runs after the commit. The test timeout must be longer than that wait.
 vi.setConfig({ testTimeout: 15_000 });
@@ -100,5 +101,60 @@ describe("a retained verdict", () => {
     expect((await ctx.request("POST", `${base()}/interactions/${requestId}/request-change`, { note: "Not yet." })).status).toBe(200);
     const item = await retainedAs(`verdict:${task.id}:r1`);
     expect(item!.content).toBe('Boss (the person) wrote:\nA person sent back for a change "Post it".\n\nNot yet.');
+  });
+
+  it("names the version alone when the person approves with no note", async () => {
+    const { card, requestId } = await aHeldCard(["A draft.", "The final."]);
+    expect((await ctx.request("POST", `${base()}/interactions/${requestId}/accept`, {})).status).toBe(200);
+    const item = await retainedAs(`verdict:${card.id}:r1`);
+    expect(item!.content).toMatch(/^Boss \(the person\) wrote:\nApproved ".+" on Mem0, version 2\.$/);
+  });
+
+  it("ignores a passage that another person marked or that is resolved", async () => {
+    const { card, requestId, workProductId } = await aHeldCard(["Mem0 is a memory layer.\n\nPricing: call us."]);
+    const doc = await deliverableOf(workProductId);
+    const mark = (quote: string, createdById: string, resolved: boolean) =>
+      ctx.db.insert(documentAnnotations).values({ id: newId(), companyId, documentId: doc.id, revisionId: doc.currentRevisionId, quote, createdByKind: "user", createdById, ...(resolved ? { resolvedAt: new Date(), resolvedByUserId: ctx.operator.id } : {}) });
+    await mark("Pricing: call us.", crypto.randomUUID(), false);
+    await mark("Pricing: call us.", ctx.operator.id, true);
+    expect((await ctx.request("POST", `${base()}/interactions/${requestId}/request-change`, { note: "Name the pricing." })).status).toBe(200);
+    const item = await retainedAs(`verdict:${card.id}:r1`);
+    expect(item!.content).toContain("The part the note is about: Mem0 is a memory layer.\n\nPricing: call us.");
+  });
+});
+
+describe("the subject of a verdict", () => {
+  const person = () => ({ kind: "user" as const, id: ctx.operator.id });
+  const aDocument = async (bodies: string[]) => {
+    const task = await createTask(ctx, companyId, { title: "Brief", businessFunctionId: functionId });
+    const doc = await ctx.services.documents.create(companyId, { ownerKind: "task", ownerId: task.id, key: "brief", title: "Brief", body: bodies[0]! }, person());
+    for (const body of bodies.slice(1)) await ctx.services.documents.revise(companyId, doc.id, { body, summary: "A change." }, person());
+    return { taskId: task.id, documentId: doc.id };
+  };
+
+  it("reads the version a plan subject names", async () => {
+    const { taskId, documentId } = await aDocument(["Plan one.", "Plan two."]);
+    const plan = (revisionNumber: number) => ({ taskId, payload: { subject: { kind: "plan", businessFunctionId: functionId, documentId, revisionNumber, title: "The plan", body: "", previousBody: null, strategy: null } } });
+    expect(await verdictSubject(ctx.db, companyId, plan(1), ctx.operator.id)).toEqual({ workProductTitle: "The plan", revisionNumber: 1, excerpt: "Plan one." });
+    expect(await verdictSubject(ctx.db, companyId, plan(9), ctx.operator.id)).toBeNull();
+  });
+
+  it("reads the current version of the document a document subject names", async () => {
+    const { taskId, documentId } = await aDocument(["Brief one.", "Brief two."]);
+    const row = { taskId, payload: { subject: { kind: "document", title: "The brief", body: "", previousBody: null, documentId } } };
+    expect(await verdictSubject(ctx.db, companyId, row, ctx.operator.id)).toEqual({ workProductTitle: "The brief", revisionNumber: 2, excerpt: "Brief two." });
+  });
+
+  it("gives null for a held skill write on a task with a work product", async () => {
+    const { card } = await aHeldCard(["A draft."]);
+    const row = { taskId: card.id, payload: { effect: { kind: "write_skill" }, subject: { kind: "document", title: "The skill notes", body: "", previousBody: null, documentId: null } } };
+    expect(await verdictSubject(ctx.db, companyId, row, ctx.operator.id)).toBeNull();
+    const asked = { taskId: card.id, payload: { subject: { kind: "task_action", action: "Post it", taskIdentifier: "ACME-1", taskTitle: "Mem0", taskId: card.id } } };
+    expect(await verdictSubject(ctx.db, companyId, asked, ctx.operator.id)).toBeNull();
+  });
+
+  it("reads the work product for a request with no subject", async () => {
+    const { card } = await aHeldCard(["A draft.", "The final."]);
+    expect(await verdictSubject(ctx.db, companyId, { taskId: card.id, payload: {} }, ctx.operator.id)).toEqual({ workProductTitle: "Mem0", revisionNumber: 2, excerpt: "The final." });
   });
 });

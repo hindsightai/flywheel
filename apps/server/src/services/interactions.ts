@@ -668,7 +668,12 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       // A person's verdict, with the note. The sweep that sends out an overdue deliverable is not a person.
       if (by.kind === "user") {
         const memory = deps.memory;
-        void Promise.all([speakerOf(db, companyId, by), verdictSubject(db, companyId, row, by.id)])
+        // A failed lookup of the subject keeps the verdict. The verdict then names the card only.
+        const subjectRead = verdictSubject(db, companyId, row, by.id).catch((err: unknown) => {
+          deps.log.warn("the verdict subject was not read", { companyId, interactionId: id, error: err instanceof Error ? err.message : String(err) });
+          return null;
+        });
+        void Promise.all([speakerOf(db, companyId, by), subjectRead])
           .then(([speaker, subject]) =>
             memory.retainTaskEvent({
               companyId,
