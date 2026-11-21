@@ -1,6 +1,6 @@
 import { agents, businessFunctions, deliverableTypes, facts, measures, memoryPages, newId, northStarDays, northStars, routineRevisions, routineRuns, routines, skillFiles, skillVersions, skills, taskActivity, taskComments, tasks, teams, type Database, type Executor } from "@hindsight-os/db";
 import { HindsightError, type MentalModel, type MentalModelInput, type RetainItem } from "@hindsight-os/hindsight-client";
-import { CHARTER_DOCUMENT, ORGANIZATION_MISSION_DOCUMENT, PLAN_DOCUMENT, PROGRESS_DEFAULT_DAYS, betterOf, deriveAgentScope, findSolution, type AgentRecall, type AgentRecallResult, type ExperimentRead, type Goal, type Hypothesis, type Lookback, type LookbackRecord, type TeamTest } from "@hindsight-os/shared";
+import { CHARTER_DOCUMENT, ORGANIZATION_MISSION_DOCUMENT, PLAN_DOCUMENT, PROGRESS_DEFAULT_DAYS, WORK_PRODUCT_DELIVERABLE_KEY, betterOf, deriveAgentScope, findSolution, type AgentRecall, type AgentRecallResult, type ExperimentRead, type Goal, type Hypothesis, type Lookback, type LookbackRecord, type TeamTest } from "@hindsight-os/shared";
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, ne, or } from "drizzle-orm";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -58,7 +58,9 @@ export type EventKind =
   | "strategy"
   | "effect"
   // PRD 4.15.4: a team page made, changed or retired.
-  | "page-change";
+  | "page-change"
+  // Task B4: a deliverable that a person wrote, as an example of the voice and the shape.
+  | "exemplar";
 
 /** One event, ready to retain. `retainEvent` adds `kind:<kind>`. */
 export interface EventInput {
@@ -1000,11 +1002,12 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     },
 
     /**
-     * Part C3: a skill version that an agent wrote: `change:skill:<skill id>:v<version>`, with the reason.
+     * Part C3: a skill version that an agent or a person wrote: `change:skill:<skill id>:v<version>`, with the reason.
      *
-     * The version is the current version when the caller names none. A version by a person or by an install is not
-     * an agent's change, so it is not retained. The memory goes to the bank of the skill's team. Its tags are the
-     * agent's read tags and `fn:` of each function of the team.
+     * The version is the current version when the caller names none. A version by an install has no author, so it is
+     * not retained. The memory goes to the bank of the skill's team. An agent's version has the agent's read tags and
+     * `fn:` of each function of the team. Task B4: a person's version has `fn:` of each function and
+     * `person:<user id>`. Its scopes are the `fn:` tags, or `company` for a team with no function.
      */
     async retainSkillChange(companyId: string, ref: { skillId: string; versionNumber?: number } | { teamId: string; slug: string }): Promise<void> {
       try {
@@ -1019,19 +1022,69 @@ export function createMemoryService(deps: MemoryServiceDeps) {
           .from(skillVersions)
           .where(number === undefined ? eq(skillVersions.id, skill.currentVersionId ?? "") : and(eq(skillVersions.skillId, skill.id), eq(skillVersions.versionNumber, number)))
           .limit(1);
-        if (!version || version.authorKind !== "agent" || !version.authorId) return;
+        if (!version?.authorId || (version.authorKind !== "agent" && version.authorKind !== "user")) return;
         const company = await findCompanyById(db, companyId);
-        const agent = await findAgent(db, companyId, version.authorId);
-        if (!company || !agent) return;
+        const agent = version.authorKind === "agent" ? await findAgent(db, companyId, version.authorId) : null;
+        if (!company || (version.authorKind === "agent" && !agent)) return;
+        const speaker = agent ? agentSpeaker(agent) : await speakerOf(db, companyId, { kind: "user", id: version.authorId });
         const [main] = await db.select({ body: skillFiles.body }).from(skillFiles).where(and(eq(skillFiles.versionId, version.id), eq(skillFiles.path, "SKILL.md"))).limit(1);
         const fns = await db.select({ slug: businessFunctions.slug }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, skill.teamId)));
-        const tags = [...new Set([...(await scopeFor(companyId, agent.id)).readTags, ...fns.map((fn) => `fn:${fn.slug}`)])];
+        const fnTags = fns.map((fn) => fnTag(fn.slug));
+        // Task B4: a person's version scopes to the team's functions. `person:` is a tag, so it starts no consolidation pass.
+        const personScopes = fnTags.length > 0 ? fnTags : ["company"];
+        const tags = agent ? [...new Set([...(await scopeFor(companyId, agent.id)).readTags, ...fnTags])] : [...personScopes, `person:${version.authorId}`];
+        const scopes = agent ? undefined : personScopes.map((tag) => [tag]);
         const reason = version.summary?.trim() ? version.summary.trim() : "No reason was given.";
-        const what = version.versionNumber === 1 ? `${agent.name} added the skill ${skill.slug}.` : `${agent.name} changed the skill ${skill.slug} (version ${version.versionNumber}).`;
+        const what = version.versionNumber === 1 ? `${speaker.name} added the skill ${skill.slug}.` : `${speaker.name} changed the skill ${skill.slug} (version ${version.versionNumber}).`;
         const content = [what, `Reason: ${reason}`, "", cut(main?.body ?? "")].join("\n");
-        await retainEvent({ company, teamId: skill.teamId, documentId: `change:skill:${skill.id}:v${version.versionNumber}`, kind: "change", content, context: `skill ${skill.slug} version ${version.versionNumber}`, speaker: agentSpeaker(agent), tags, timestamp: version.createdAt.toISOString() });
+        await retainEvent({ company, teamId: skill.teamId, documentId: `change:skill:${skill.id}:v${version.versionNumber}`, kind: "change", content, context: `skill ${skill.slug} version ${version.versionNumber}`, speaker, tags, scopes, timestamp: version.createdAt.toISOString() });
       } catch (err) {
         log.warn("retain skill change skipped", { companyId, ...ref, error: errorOf(err) });
+      }
+    },
+
+    /**
+     * Task B4: a task that a person created: `brief:<task id>`, with the title and the description. The person's own
+     * words are the strongest signal the team gets. The tags are the task's tags and `person:<user id>`. A task of a
+     * function scopes to `fn:<slug>`. A task of no function keeps the task's scopes. This never throws.
+     */
+    async retainBrief(companyId: string, taskId: string, userId: string): Promise<void> {
+      try {
+        const task = await findTask(db, companyId, taskId);
+        if (!task) return;
+        const fn = task.businessFunctionId ? await findFunction(db, companyId, task.businessFunctionId) : null;
+        const description = task.description?.trim() ? ["", cut(task.description.trim())] : [];
+        const content = [`${task.identifier}: ${task.title}`, ...description].join("\n");
+        const speaker = await speakerOf(db, companyId, { kind: "user", id: userId });
+        await retainTaskEvent({ companyId, taskId, documentId: `brief:${task.id}`, kind: "feedback", content, context: `a task the person created, ${task.identifier}`, speaker, personId: userId, ...(fn ? { scopes: [[fnTag(fn.slug)]] } : {}), timestamp: task.createdAt.toISOString() });
+      } catch (err) {
+        log.warn("retain brief skipped", { companyId, taskId, error: errorOf(err) });
+      }
+    },
+
+    /**
+     * Task B4: a deliverable revision that a person wrote: `exemplar:<work product id>:r<revision>`. The content
+     * tells the team to copy the voice and the shape, and not the facts. The body is cut at 2,000 characters. The tags
+     * are `fn:<slug>`, `type:<type key>`, `wp:<id>` and `person:<user id>`. The one scope is `fn:<slug>`. A revision
+     * by an agent, or of any other document, is not retained here. This never throws.
+     */
+    async retainExemplar(doc: DocumentRow, revision: RevisionRow): Promise<void> {
+      try {
+        if (doc.ownerKind !== "work_product" || doc.key !== WORK_PRODUCT_DELIVERABLE_KEY) return;
+        if (revision.authorKind !== "user" || !revision.authorId) return;
+        const [company, workProduct] = await Promise.all([findCompanyById(db, doc.companyId), findWorkProduct(db, doc.companyId, doc.ownerId)]);
+        if (!company || !workProduct) return;
+        const [fn, type] = await Promise.all([findFunction(db, doc.companyId, workProduct.businessFunctionId), findDeliverableType(db, doc.companyId, workProduct.typeId)]);
+        if (!fn || !type) {
+          log.debug("an exemplar with no function or no type is not retained", { companyId: doc.companyId, workProductId: workProduct.id });
+          return;
+        }
+        const content = [`An example the person wrote of a good ${type.label}. Copy its voice and its shape. Do not copy its facts.`, "", cut(revision.body)].join("\n");
+        const speaker = await speakerOf(db, doc.companyId, { kind: "user", id: revision.authorId });
+        const tags = [fnTag(fn.slug), `type:${type.key}`, `wp:${workProduct.id}`, `person:${revision.authorId}`];
+        await retainEvent({ company, teamId: fn.teamId, documentId: `exemplar:${workProduct.id}:r${revision.revisionNumber}`, kind: "exemplar", content, context: `${type.label} ${workProduct.title} revision ${revision.revisionNumber}`, speaker, tags, scopes: [[fnTag(fn.slug)]], timestamp: revision.createdAt.toISOString() });
+      } catch (err) {
+        log.warn("retain exemplar skipped", { companyId: doc.companyId, documentId: doc.id, error: errorOf(err) });
       }
     },
 

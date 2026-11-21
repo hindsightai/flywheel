@@ -38,7 +38,7 @@ export interface DocumentServiceDeps {
    * Part 5: a mission, plan or charter revision goes to memory after the commit, with its reason. Part A: a plan
    * revision also gives the team bank its new purpose.
    */
-  memory?: Pick<MemoryService, "retainChange"> | undefined;
+  memory?: Pick<MemoryService, "retainChange" | "retainExemplar"> | undefined;
 }
 
 /** True for the organization's own mission document. */
@@ -141,6 +141,20 @@ export function createDocumentService(deps: DocumentServiceDeps) {
       if (revision) void deps.memory.retainChange(doc, revision);
     } catch (err) {
       log.warn("a change did not go to memory", { companyId: doc.companyId, documentId: doc.id, error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+
+  /**
+   * Task B4: after the commit, a deliverable revision that a person wrote goes to memory as an example. A restore is
+   * not an example, because it puts back earlier words. `retainExemplar` checks the document and the author.
+   */
+  async function rememberExemplar(doc: repo.DocumentRow): Promise<void> {
+    if (!deps.memory || !doc.currentRevisionId || doc.ownerKind !== "work_product") return;
+    try {
+      const revision = await repo.findRevisionById(db, doc.companyId, doc.currentRevisionId);
+      if (revision) void deps.memory.retainExemplar(doc, revision);
+    } catch (err) {
+      log.warn("an exemplar did not go to memory", { companyId: doc.companyId, documentId: doc.id, error: err instanceof Error ? err.message : String(err) });
     }
   }
 
@@ -277,6 +291,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
         await keepMissionInStep(tx, created, input.body);
         return created;
       });
+      await rememberExemplar(row);
       return detail(db, row);
     },
 
@@ -314,6 +329,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
         return current;
       });
       await rememberChange(row);
+      await rememberExemplar(row);
       return detail(db, row);
     },
 

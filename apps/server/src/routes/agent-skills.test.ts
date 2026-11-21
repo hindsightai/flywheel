@@ -236,8 +236,8 @@ describe("every change goes to memory and to the team page", () => {
     expect(item?.tags).toEqual(expect.arrayContaining(["fn:videos", "agent:writer", "company", "kind:change"]));
     expect(item?.content).toContain("Reason: The five best videos opened with a number.");
     expect(item?.content).toContain("Open with the number.");
-    // A person's version is not an agent's change, so it is not retained.
-    expect(ctx.hindsight.retained(BANK).some((i) => i.documentId === `change:skill:${skillId}:v1`)).toBe(false);
+    // Task B4: the person's version is retained too, with the person as the speaker.
+    expect((await retainedAs(BANK, `change:skill:${skillId}:v1`))?.metadata).toMatchObject({ authority: "person" });
   });
 
   it("an install of a catalog skill is not a change on the team page", async () => {

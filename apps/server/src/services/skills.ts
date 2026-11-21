@@ -277,6 +277,14 @@ export function createSkillService(deps: SkillServiceDeps) {
     return found;
   }
 
+  /**
+   * Task B4: a skill version that a person writes holds the person's own words. It is retained after the commit.
+   * `retainSkillChange` reads the current version and never throws.
+   */
+  function rememberPersonVersion(companyId: string, skillId: string, actor: RequestActor | null): void {
+    if (actor?.kind === "user" && deps.memory) void deps.memory.retainSkillChange(companyId, { skillId });
+  }
+
   /** A version and its files, in one transaction, and the skill's row pointed at it. */
   async function writeVersion(tx: Executor, companyId: string, skillId: string, files: SkillFile[], meta: ReturnType<typeof checkFiles>, summary: string | null, actor: RequestActor | null, reason: ReasonColumns = NO_REASON_LINK): Promise<string> {
     const [last] = await tx.select({ versionNumber: skillVersions.versionNumber }).from(skillVersions).where(eq(skillVersions.skillId, skillId)).orderBy(desc(skillVersions.versionNumber)).limit(1);
@@ -662,6 +670,7 @@ export function createSkillService(deps: SkillServiceDeps) {
         if (isUniqueViolation(err)) throw new ConflictError(`A skill called ${meta.slug} already exists`, { field: "SKILL.md.name" });
         throw err;
       }
+      rememberPersonVersion(companyId, id, actor);
       return service.get(companyId, id, actor?.kind === "user" ? actor.id : null);
     },
 
@@ -678,6 +687,7 @@ export function createSkillService(deps: SkillServiceDeps) {
       const meta = checkFiles(input.files);
       if (meta.slug !== row.slug) throw new ValidationError(`The frontmatter names this skill ${meta.slug}; it is ${row.slug}. Rename it first.`, { field: "SKILL.md.name" });
       await db.transaction((tx) => writeVersion(tx, companyId, skillId, input.files, meta, input.summary ?? null, actor));
+      rememberPersonVersion(companyId, skillId, actor);
       return service.get(companyId, skillId, actor?.kind === "user" ? actor.id : null);
     },
 

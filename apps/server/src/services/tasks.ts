@@ -1095,7 +1095,10 @@ export function createTaskService(deps: TaskServiceDeps) {
 
     async create(companyId: string, input: TaskCreateArgs, actor: RequestActor, options: { movesMeasureId?: string } = {}): Promise<Task & { reused?: true }> {
       await requireCompany(companyId);
-      return db.transaction((tx) => createWithin(tx, companyId, input, actor, options));
+      const task = await db.transaction((tx) => createWithin(tx, companyId, input, actor, options));
+      // Task B4: a task the person writes holds the person's own words. It is retained after the commit. An agent's task is not.
+      if (actor.kind === "user" && !task.reused && deps.memory) void deps.memory.retainBrief(companyId, task.id, actor.id);
+      return task;
     },
 
     async get(companyId: string, id: string): Promise<TaskDetail> {

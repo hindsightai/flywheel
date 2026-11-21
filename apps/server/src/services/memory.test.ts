@@ -35,11 +35,16 @@ const run = async () => {
 };
 const base = () => `/api/v1/companies/${companyId}`;
 const comment = (taskId: string, body: string, headers?: Record<string, string>) => ctx.request("POST", `${base()}/tasks/${taskId}/comments`, { body }, headers);
+/** Task B4: a task the person creates is retained as `brief:<task id>`. These tests count the other items. */
+const notBrief = (item: RetainItem) => !item.documentId?.startsWith("brief:");
+const retainedNow = () => ctx.hindsight.retained(bankId).filter(notBrief);
+const retainCalls = () => ctx.hindsight.calls.filter((c) => c.operation === "retain");
+const briefCount = () => ctx.hindsight.retained(bankId).length - retainedNow().length;
 /** Retains run after the write commits (fire-and-forget), so wait for the fake bank to hold `n` items, bounded. */
 async function retained(n: number) {
   const deadline = Date.now() + 2000;
   for (;;) {
-    const items = ctx.hindsight.retained(bankId);
+    const items = retainedNow();
     if (items.length >= n || Date.now() > deadline) return items;
     await new Promise((r) => setTimeout(r, 10));
   }
@@ -78,7 +83,8 @@ describe("memory underneath", () => {
     const runRow = (await (await ctx.request("GET", `${base()}/runs?taskId=${t.id}`)).json()).items[0];
     const events = await (await ctx.request("GET", `${base()}/runs/${runRow.id}/events`)).json();
     const built = events.items.find((e: { kind: string; data: { message?: string } }) => e.kind === "system" && e.data.message === "prompt built");
-    expect(built.data.memories).toBe(1);
+    // Task B4: the person's task is retained as a brief, so the run recalls it too.
+    expect(built.data.memories).toBe(2);
     expect(JSON.stringify(built.data)).not.toContain("jargon");
   });
 
@@ -118,7 +124,7 @@ describe("memory underneath", () => {
     expect(ctx.fakeAdapter.calls.length).toBe(before + 1);
     expect((await ctx.request("POST", `${base()}/tasks/${t.id}/queued-comments`, { body: "Lead with the offer.", mode: "interrupt" })).status).toBe(201);
     await ctx.runtime.drain(); // the interrupt cancelled the run; nothing is retained until the comment is delivered
-    expect(ctx.hindsight.retained(bankId)).toHaveLength(0);
+    expect(retainedNow()).toHaveLength(0);
     ctx.fakeAdapter.behave({});
     await run();
     const items = await retained(1);
@@ -150,7 +156,7 @@ describe("memory underneath", () => {
     await retained(2); // the person's comment itself is retained
     expect((await ctx.request("POST", `${base()}/comments/${mine.id}/reaction`, { verdict: "up" })).status).toBe(204);
     await settle();
-    expect(ctx.hindsight.retained(bankId)).toHaveLength(2);
+    expect(retainedNow()).toHaveLength(2);
     expect((await ctx.request("POST", `${base()}/comments/${theirs.id}/reaction`, { verdict: "sideways" })).status).toBe(400);
   });
 
@@ -158,8 +164,9 @@ describe("memory underneath", () => {
     const t = await createTask(ctx, companyId, { title: "Hook", assignee: me(), status: "in_progress" });
     expect((await comment(t.id, "On it.", { authorization: `Bearer ${agentKey}` })).status).toBe(201);
     await settle();
-    expect(ctx.hindsight.retained(bankId)).toHaveLength(0);
-    expect(ctx.hindsight.calls.filter((c) => c.operation === "retain")).toHaveLength(0);
+    expect(retainedNow()).toHaveLength(0);
+    // The only retain call is the brief of the person's task.
+    expect(retainCalls()).toHaveLength(briefCount());
   });
 
   it("a status change alone retains nothing", async () => {
@@ -167,7 +174,7 @@ describe("memory underneath", () => {
     expect((await ctx.request("PATCH", `${base()}/tasks/${t.id}`, { status: "todo" })).status).toBe(200);
     expect((await ctx.request("PATCH", `${base()}/tasks/${t.id}`, { status: "done" })).status).toBe(200);
     await settle();
-    expect(ctx.hindsight.retained(bankId)).toHaveLength(0);
+    expect(retainedNow()).toHaveLength(0);
   });
 
   it("a Hindsight outage fails neither the person's comment nor the agent's run", async () => {
@@ -824,8 +831,8 @@ describe("one bank for each team", () => {
     const t = await createTask(ctx, companyId, { title: "Write the jargon-free hook", assignee: me(), status: "in_progress" });
     const id = (await (await comment(t.id, "The jargon-free hook works.")).json()).id as string;
     expect(await retainedAs(`comment:${id}`)).toBeTruthy();
-    const retains = ctx.hindsight.calls.filter((c) => c.operation === "retain");
-    expect(retains.map((c) => c.bankId)).toEqual(["hos-acme-media-network"]);
+    // The brief of the person's task goes to bank 1 too.
+    expect(new Set(retainCalls().map((c) => c.bankId))).toEqual(new Set(["hos-acme-media-network"]));
     expect(ctx.hindsight.retained("hos-acme-search")).toHaveLength(0);
 
     // The writer's own task is done, so the only run is the run of team 2.
