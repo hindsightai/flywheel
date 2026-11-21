@@ -46,6 +46,11 @@ export function measureTag(key: string): string {
   return `measure:${key.toLowerCase()}`;
 }
 
+/** The choice tag, `choice:<field>=<value>`. The server writes the value in lower case, as for a measure key. */
+export function choiceTag(field: string, value: string): string {
+  return `choice:${field}=${value.toLowerCase()}`;
+}
+
 /** The hypothesis tag, `hypothesis:<slug>`. Hindsight writes the same key from an entity label (decision 9). */
 export function hypothesisTag(slug: string): string {
   return `hypothesis:${slug}`;

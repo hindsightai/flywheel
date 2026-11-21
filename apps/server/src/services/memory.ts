@@ -18,7 +18,7 @@ import { identityFieldOf } from "./deliverable-fields";
 import { findHypothesis } from "./hypotheses";
 import { leadOfFunction } from "../repos/function-of-task";
 import { findGoal } from "./goals";
-import { OUTCOME_TAG_KEYS, fnTag, goalEventTags, hypothesisEventTags, hypothesisTag, measureTag, paceEventTags, teamTestEventTags, type GoalResult, type HypothesisResult } from "./outcome-tags";
+import { OUTCOME_TAG_KEYS, choiceTag, fnTag, goalEventTags, hypothesisEventTags, hypothesisTag, measureTag, paceEventTags, teamTestEventTags, type GoalResult, type HypothesisResult } from "./outcome-tags";
 import { createMemoryPages } from "./memory-pages";
 import { median, newestPerDeliverable } from "./progress";
 import { createTeamBanks, purposeOfPlan } from "./team-banks";
@@ -1422,19 +1422,39 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     /**
      * A reading for a deliverable: `reading:<fact id>`. The content names the measure, the value, the read time and
      * the deliverable's choices, so "What works" can tie a number to the choices behind it.
+     *
+     * A reading with a task carries the tags of the task. A reading of a work product with no task carries
+     * `measure:<key>`, `fn:<slug>`, `wp:<id>`, one `choice:<field>=<value>` for each choice and the identity tag.
+     * Its one scope is `fn:<slug>`, and the system is the speaker. A reading with neither gives nothing. This never
+     * throws.
      */
-    async retainReading(input: { companyId: string; fact: { id: string; taskId: string | null; value: number | string; readAt: string; dimensions: Record<string, string> }; measure: { key: string; name: string; unit: string | null }; agentId: string | null }): Promise<void> {
-      if (!input.fact.taskId) return;
-      const task = await findTask(db, input.companyId, input.fact.taskId).catch(() => null);
-      if (!task) return;
-      const unit = input.measure.unit ? ` ${input.measure.unit}` : "";
-      const choices = Object.entries(input.fact.dimensions).map(([name, value]) => `${name}: ${value}`);
-      const content = [
-        `${input.measure.name} for ${task.identifier} (${task.title}): ${input.fact.value}${unit}, read at ${input.fact.readAt}.`,
-        ...(choices.length > 0 ? ["Choices of this deliverable:", ...choices] : []),
-      ].join("\n");
-      // PRD 4.15.1: a reading carries the tag of its measure.
-      await retainTaskEvent({ companyId: input.companyId, taskId: task.id, agentId: input.agentId, documentId: `reading:${input.fact.id}`, kind: "result", content, context: `reading of ${input.measure.key} for ${task.identifier}`, speaker: await speakerOfAgent(input.companyId, input.agentId), timestamp: input.fact.readAt, tags: [measureTag(input.measure.key)] });
+    async retainReading(input: { companyId: string; fact: { id: string; taskId: string | null; workProductId: string | null; value: number | string; readAt: string; dimensions: Record<string, string> }; measure: { key: string; name: string; unit: string | null }; agentId: string | null }): Promise<void> {
+      try {
+        const unit = input.measure.unit ? ` ${input.measure.unit}` : "";
+        const choices = Object.entries(input.fact.dimensions).map(([name, value]) => `${name}: ${value}`);
+        const contentOf = (subject: string) =>
+          [`${input.measure.name} for ${subject}: ${input.fact.value}${unit}, read at ${input.fact.readAt}.`, ...(choices.length > 0 ? ["Choices of this deliverable:", ...choices] : [])].join("\n");
+        if (input.fact.taskId) {
+          const task = await findTask(db, input.companyId, input.fact.taskId);
+          if (!task) return;
+          const subject = `${task.identifier} (${task.title})`;
+          // PRD 4.15.1: a reading carries the tag of its measure.
+          await retainTaskEvent({ companyId: input.companyId, taskId: task.id, agentId: input.agentId, documentId: `reading:${input.fact.id}`, kind: "result", content: contentOf(subject), context: `reading of ${input.measure.key} for ${task.identifier}`, speaker: await speakerOfAgent(input.companyId, input.agentId), timestamp: input.fact.readAt, tags: [measureTag(input.measure.key)] });
+          return;
+        }
+        if (!input.fact.workProductId) return;
+        const [company, workProduct] = await Promise.all([findCompanyById(db, input.companyId), findWorkProduct(db, input.companyId, input.fact.workProductId)]);
+        if (!company || !workProduct) return;
+        const fn = await findFunction(db, input.companyId, workProduct.businessFunctionId);
+        if (!fn) return;
+        const identity = await identityOfWork(input.companyId, workProduct);
+        const entities = identity ? [identity.tag] : [];
+        const choiceTags = Object.entries(input.fact.dimensions).map(([name, value]) => choiceTag(name, value));
+        const tags = [...new Set([measureTag(input.measure.key), fnTag(fn.slug), `wp:${workProduct.id}`, ...choiceTags, ...entities])];
+        await retainEvent({ company, teamId: fn.teamId, documentId: `reading:${input.fact.id}`, kind: "result", content: contentOf(workProduct.title), context: `reading of ${input.measure.key} for ${workProduct.title}`, speaker: SYSTEM_SPEAKER, tags, scopes: [[fnTag(fn.slug)]], entities, timestamp: input.fact.readAt });
+      } catch (err) {
+        log.warn("retain reading skipped", { companyId: input.companyId, factId: input.fact.id, error: errorOf(err) });
+      }
     },
 
     /**

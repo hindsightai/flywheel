@@ -374,7 +374,8 @@ export function createFactService(deps: FactServiceDeps) {
         await settleSetupWithin(tx, companyId, measure, proof, actor);
         return written;
       });
-      if (deps.memory && fact.taskId) void deps.memory.retainReading({ companyId, fact, measure: { key: measure.key, name: measure.name, unit: measure.unit }, agentId: actor.id });
+      // The fact that the API answers holds no work product id. A reading with no task needs it.
+      if (deps.memory) void deps.memory.retainReading({ companyId, fact: { ...fact, workProductId }, measure: { key: measure.key, name: measure.name, unit: measure.unit }, agentId: actor.id });
       return fact;
     },
 

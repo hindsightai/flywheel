@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import type { RetainItem } from "@hindsight-os/hindsight-client";
 import { businessFunctions, goalPaces, goals, hypotheses, measures, facts, newId } from "@hindsight-os/db";
 import { MeasureDefine } from "@hindsight-os/shared";
-import { boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, startRun } from "../test/fixtures";
+import { aWorkProduct, boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 // A test waits up to 5 s for a retain that runs after the commit. The test timeout must be longer than that wait.
@@ -13,6 +13,7 @@ vi.setConfig({ testTimeout: 15_000 });
 let ctx: TestContext;
 let companyId: string;
 let functionId: string;
+let pageTypeId: string;
 let hypothesisId: string;
 let lead: { id: string; apiKey: { token: string } };
 let writer: { id: string; apiKey: { token: string } };
@@ -30,7 +31,14 @@ beforeEach(async () => {
   const hire = async (name: string) => (await hireAgent(ctx, companyId, { name, title: name, harness: { kind: "fake", config: {} } })) as { id: string; apiKey: { token: string } };
   [lead, writer] = [await hire("Editor"), await hire("Writer")];
   const team = await createTeam(ctx, companyId, { name: "Site", slug: "site-team", agentIds: [lead.id, writer.id] });
-  functionId = (await createBusinessFunction(ctx, companyId, { teamId: team.id, name: "Site", slug: "site" })).id;
+  const made = await createBusinessFunction(ctx, companyId, {
+    teamId: team.id,
+    name: "Site",
+    slug: "site",
+    deliverableTypes: [{ key: "page", label: "Page", isDeliverable: true, fields: [{ name: "topic", kind: "text", required: true, identity: true }, { name: "length", kind: "text", choice: true }] }],
+  });
+  functionId = made.id;
+  pageTypeId = made.deliverableTypes[0]!.id;
   await ctx.db.update(businessFunctions).set({ leadAgentId: lead.id, status: "running" }).where(eq(businessFunctions.id, functionId));
   await ctx.services.facts.define(companyId, functionId, MeasureDefine.parse({ key: "readers", name: "Readers", source: "agent", from: "An agent of the team" }));
   hypothesisId = newId();
@@ -225,5 +233,42 @@ describe("the tags of the events that exist today", () => {
     const [fact] = await ctx.db.select().from(facts).where(eq(facts.taskId, task.id));
     const item = await retainedAs(`reading:${fact!.id}`);
     expect(item!.tags).toEqual(expect.arrayContaining(["kind:result", "measure:readers"]));
+  });
+
+  it("a reading with a task keeps the tags of the task and the fn scope", async () => {
+    const task = await aTask();
+    const res = await ctx.request("POST", "/api/v1/agents/me/facts", { measureKey: "readers", value: 80, taskId: task.id, readAt: new Date().toISOString() }, await on(writer));
+    expect(res.status, await res.clone().text()).toBe(201);
+    const fact = (await res.json()) as { id: string };
+    const item = await retainedAs(`reading:${fact.id}`);
+    expect(item!.tags).toEqual(expect.arrayContaining(["kind:result", "measure:readers", "fn:site", `task:${task.identifier}`]));
+    expect(item!.scopes).toEqual(expect.arrayContaining([["fn:site"]]));
+  });
+
+  it("a reading of a work product with no task is retained with its measure, its choices, its identity and the fn scope", async () => {
+    const { workProduct } = await aWorkProduct(ctx, companyId, { functionId, typeId: pageTypeId, title: "The guide to tea", fields: { topic: "Tea", length: "long" } });
+    const readAt = new Date(Math.floor((Date.now() - 60 * 60_000) / 60_000) * 60_000).toISOString();
+    const res = await ctx.request("POST", "/api/v1/agents/me/facts", { measureKey: "readers", value: 150, workProductId: workProduct.id, readAt }, await on(writer));
+    expect(res.status, await res.clone().text()).toBe(201);
+    const fact = (await res.json()) as { id: string; taskId: string | null };
+    expect(fact.taskId).toBeNull();
+    const item = await retainedAs(`reading:${fact.id}`);
+    expect(item).toBeDefined();
+    expect(item!.tags).toEqual(expect.arrayContaining(["kind:result", "measure:readers", "fn:site", `wp:${workProduct.id}`, "choice:length=long", "topic:tea"]));
+    expect(item!.scopes).toEqual([["fn:site"]]);
+    expect(item!.entities).toEqual(["topic:tea"]);
+    expect(item!.timestamp).toBe(readAt);
+    expect(item!.metadata).toMatchObject({ authority: "system", speaker: "Hindsight OS" });
+    expect(item!.content).toContain("The guide to tea");
+    expect(item!.content).toContain("150");
+    expect(item!.content).toContain("length: long");
+  });
+
+  it("a reading with no task and no work product retains nothing and does not fail", async () => {
+    const res = await ctx.request("POST", "/api/v1/agents/me/facts", { measureKey: "readers", value: 90, readAt: new Date().toISOString() }, await on(writer));
+    expect(res.status, await res.clone().text()).toBe(201);
+    const fact = (await res.json()) as { id: string };
+    await settle();
+    expect(ctx.hindsight.retained(BANK).find((i) => i.documentId === `reading:${fact.id}`)).toBeUndefined();
   });
 });
