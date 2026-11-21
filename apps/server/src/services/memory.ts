@@ -1478,8 +1478,9 @@ export function createMemoryService(deps: MemoryServiceDeps) {
      *
      * Each reading carries `measure:<key>`, `fn:<slug>`, `wp:<id>` when it has a work product, and one
      * `choice:<field>=<value>` for each choice. A reading with a task also carries the tags of the task. A reading of
-     * a work product with no task also carries the identity tag. Its one scope is `fn:<slug>`, and the system is the
-     * speaker. A reading with neither gives nothing. This never throws.
+     * a work product with no task also carries the identity tag. A reading of a work product with no task has one
+     * scope, `fn:<slug>`, and the system is its speaker. A reading with a task takes the agent's scopes and names the
+     * agent. A reading with neither gives nothing. This never throws.
      */
     async retainReading(input: { companyId: string; fact: { id: string; taskId: string | null; workProductId: string | null; value: number | string; readAt: string; dimensions: Record<string, string> }; measure: { key: string; name: string; unit: string | null }; agentId: string | null }): Promise<void> {
       try {
@@ -1491,7 +1492,10 @@ export function createMemoryService(deps: MemoryServiceDeps) {
         const choiceTags = Object.entries(input.fact.dimensions).map(([name, value]) => choiceTag(name, value));
         if (input.fact.taskId) {
           const task = await findTask(db, input.companyId, input.fact.taskId);
-          if (!task) return;
+          if (!task) {
+            log.debug("a reading of a task that is not found is not retained", { companyId: input.companyId, factId: input.fact.id, taskId: input.fact.taskId });
+            return;
+          }
           const subject = `${task.identifier} (${task.title})`;
           const workProductId = input.fact.workProductId ?? task.workProductId;
           const tags = [measureTag(input.measure.key), ...(await teamTagOf(db, input.companyId, task.businessFunctionId)), ...(workProductId ? [`wp:${workProductId}`] : []), ...choiceTags];
