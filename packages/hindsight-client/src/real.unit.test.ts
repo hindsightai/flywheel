@@ -457,6 +457,7 @@ describe("createRealHindsight", () => {
     const list = await createRealHindsight({ baseUrl: "http://hs.test", fetch }).listDirectives("hos-acme");
     expect(calls.map((c) => `${c.method} ${c.url.pathname}`)).toEqual(Array(2).fill("GET /v1/default/banks/hos-acme/directives"));
     expect(calls.map((c) => c.url.searchParams.get("offset"))).toEqual(["0", "100"]);
+    expect(calls.map((c) => c.url.searchParams.get("active_only"))).toEqual(["false", "false"]);
     expect(list).toHaveLength(101);
     expect(list[0]).toEqual({ id: "d0", name: "rule:0", content: "c", priority: 5, isActive: true, tags: ["fn:video"] });
   });
@@ -486,6 +487,22 @@ describe("createRealHindsight", () => {
     expect(calls[1]?.url.pathname).toBe("/v1/default/banks/hos-acme/directives/d1");
     await hs.deleteDirectiveByName("hos-acme", "rule:none");
     expect(calls).toHaveLength(3);
+  });
+  it("upsertDirective PATCHes the first directive of a name and DELETEs the others", async () => {
+    const d = (id: string) => ({ id, bank_id: "hos-acme", name: "rule:a", content: "Old.", priority: 1, is_active: false, tags: [] });
+    const { fetch, calls } = scriptedFetch([{ status: 200, body: { items: [d("d1"), d("d2"), d("d3")], total: 3 } }, { status: 200, body: d("d1") }, { status: 200, body: {} }, { status: 200, body: {} }]);
+    await createRealHindsight({ baseUrl: "http://hs.test", fetch }).upsertDirective("hos-acme", { name: "rule:a", content: "New.", priority: 1, isActive: true, tags: [] });
+    expect(calls.slice(1).map((c) => `${c.method} ${c.url.pathname}`)).toEqual([
+      "PATCH /v1/default/banks/hos-acme/directives/d1",
+      "DELETE /v1/default/banks/hos-acme/directives/d2",
+      "DELETE /v1/default/banks/hos-acme/directives/d3",
+    ]);
+  });
+  it("deleteDirectiveByName deletes every directive of the name and keeps the others", async () => {
+    const d = (id: string, name: string) => ({ id, bank_id: "hos-acme", name, content: "x", priority: 1, is_active: true, tags: [] });
+    const { fetch, calls } = scriptedFetch([{ status: 200, body: { items: [d("d1", "rule:a"), d("d2", "rule:b"), d("d3", "rule:a")], total: 3 } }, { status: 200, body: {} }, { status: 200, body: {} }]);
+    await createRealHindsight({ baseUrl: "http://hs.test", fetch }).deleteDirectiveByName("hos-acme", "rule:a");
+    expect(calls.slice(1).map((c) => `${c.method} ${c.url.pathname}`)).toEqual(["DELETE /v1/default/banks/hos-acme/directives/d1", "DELETE /v1/default/banks/hos-acme/directives/d3"]);
   });
   it("a directive call throws HindsightError on an HTTP error", async () => {
     const { fetch } = scriptedFetch([{ status: 500, body: { detail: "boom" } }]);

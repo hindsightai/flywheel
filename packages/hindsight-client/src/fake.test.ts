@@ -1,4 +1,5 @@
 import { HindsightError } from "./errors";
+import type { ReflectInput } from "./banks";
 import { createFakeHindsight } from "./fake";
 
 const disposition = { skepticism: 2, literalism: 4, empathy: 3 };
@@ -394,9 +395,9 @@ describe("the fake's labels and pages", () => {
     const input = { query: "Changed later" };
     await hs.reflect("hos-acme", input);
     input.query = "Changed";
-    expect(hs.calls.at(-1)?.input?.query).toBe("Changed later");
+    expect((hs.calls.at(-1)?.input as ReflectInput | undefined)?.query).toBe("Changed later");
     await hs.reflect("nope", { query: "Unknown bank" }).catch(() => undefined);
-    expect(hs.calls.at(-1)?.input?.query).toBe("Unknown bank");
+    expect((hs.calls.at(-1)?.input as ReflectInput | undefined)?.query).toBe("Unknown bank");
   });
   it("reflect returns an empty answer when no matcher fits", async () => {
     const hs = createFakeHindsight();
@@ -438,18 +439,36 @@ describe("the fake's labels and pages", () => {
     await hs.deleteDirectiveByName("hos-acme", "rule:none");
     expect((await hs.listDirectives("hos-acme")).map((d) => d.name)).toEqual(["rule:b"]);
   });
-  it("directives are per bank, a returned directive is a copy, and reset clears them", async () => {
+  it("directives are per bank", async () => {
     const hs = createFakeHindsight();
     await hs.ensureBank({ bankId: "a", reflectMission: "", disposition });
     await hs.ensureBank({ bankId: "b", reflectMission: "", disposition });
+    await hs.upsertDirective("a", { name: "rule:a", content: "One.", priority: 1, isActive: true, tags: [] });
+    expect(await hs.listDirectives("b")).toEqual([]);
+  });
+  it("a returned directive is a copy", async () => {
+    const hs = createFakeHindsight();
+    await hs.ensureBank({ bankId: "a", reflectMission: "", disposition });
     const made = await hs.upsertDirective("a", { name: "rule:a", content: "One.", priority: 1, isActive: true, tags: ["t"] });
     made.tags.push("changed");
     expect((await hs.listDirectives("a"))[0]!.tags).toEqual(["t"]);
-    expect(await hs.listDirectives("b")).toEqual([]);
-    expect(hs.calls.filter((c) => c.operation === "upsertDirective")).toHaveLength(1);
+  });
+  it("reset clears the directives", async () => {
+    const hs = createFakeHindsight();
+    await hs.ensureBank({ bankId: "a", reflectMission: "", disposition });
+    await hs.upsertDirective("a", { name: "rule:a", content: "One.", priority: 1, isActive: true, tags: [] });
     hs.reset();
     await hs.ensureBank({ bankId: "a", reflectMission: "", disposition });
     expect(await hs.listDirectives("a")).toEqual([]);
+  });
+  it("directive writes record their input", async () => {
+    const hs = createFakeHindsight();
+    await hs.ensureBank({ bankId: "a", reflectMission: "", disposition });
+    const directive = { name: "rule:a", content: "One.", priority: 1, isActive: true, tags: ["t"] };
+    await hs.upsertDirective("a", directive);
+    await hs.deleteDirectiveByName("a", "rule:a");
+    expect(hs.calls.at(-2)).toEqual({ operation: "upsertDirective", bankId: "a", input: directive });
+    expect(hs.calls.at(-1)).toEqual({ operation: "deleteDirectiveByName", bankId: "a", input: { name: "rule:a" } });
   });
   it("directive calls fail for an unknown bank", async () => {
     const hs = createFakeHindsight();

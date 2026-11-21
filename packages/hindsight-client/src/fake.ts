@@ -49,11 +49,13 @@ export interface FakeMentalModel extends MentalModel {
   refreshes: number;
 }
 
+export type FakeCallInput = ReflectInput | Omit<Directive, "id"> | { name: string };
+
 export interface FakeCall {
   operation: keyof HindsightBanks;
   bankId: string;
-  /** The input of a reflect call. */
-  input?: ReflectInput;
+  /** The input of a reflect call, the directive an upsertDirective wrote, or the name a deleteDirectiveByName got. */
+  input?: FakeCallInput;
 }
 
 export interface FakeHindsight extends HindsightBanks {
@@ -103,14 +105,14 @@ export function createFakeHindsight(): FakeHindsight {
   const reflectAnswers = new Map<string, { match: (query: string) => boolean; result: ReflectResult }[]>();
   const reflectErrors = new Map<string, Error>();
 
-  const touch = (operation: keyof HindsightBanks, bankId: string, input?: ReflectInput) => {
+  const touch = (operation: keyof HindsightBanks, bankId: string, input?: FakeCallInput) => {
     calls.push({ operation, bankId, ...(input ? { input: structuredClone(input) } : {}) });
     if (unreachable !== null) {
       throw new HindsightError({ operation, bankId, message: `Hindsight unreachable: ${unreachable}` });
     }
   };
   /** touch(), then the bank, or the 404 HindsightError Hindsight's `_require_bank_exists` raises for an unknown one. */
-  const existing = (operation: keyof HindsightBanks, bankId: string, input?: ReflectInput): FakeBank => {
+  const existing = (operation: keyof HindsightBanks, bankId: string, input?: FakeCallInput): FakeBank => {
     touch(operation, bankId, input);
     const bank = banks.get(bankId);
     if (!bank) throw new HindsightError({ operation, bankId, status: 404, message: `Hindsight ${operation} failed with HTTP 404: bank ${bankId} not found` });
@@ -385,13 +387,13 @@ export function createFakeHindsight(): FakeHindsight {
       return [...existing("listDirectives", bankId).directives.values()].map((d) => structuredClone(d));
     },
     async upsertDirective(bankId, directive) {
-      const bank = existing("upsertDirective", bankId);
+      const bank = existing("upsertDirective", bankId, directive);
       const made: Directive = { ...structuredClone(directive), id: bank.directives.get(directive.name)?.id ?? `fake-directive-${nextDirective++}` };
       bank.directives.set(directive.name, made);
       return structuredClone(made);
     },
     async deleteDirectiveByName(bankId, name) {
-      existing("deleteDirectiveByName", bankId).directives.delete(name);
+      existing("deleteDirectiveByName", bankId, { name }).directives.delete(name);
     },
     async ensureFolder(bankId, { name, parentId }) {
       const bank = existing("ensureFolder", bankId);

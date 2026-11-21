@@ -135,10 +135,13 @@ export function createRealHindsight(options: RealHindsightOptions): HindsightBan
   }
 
   const path = (bankId: string) => ({ bank_id: bankId });
+  const removeDirective = async (operation: string, bankId: string, id: string): Promise<void> => {
+    await call(operation, bankId, (signal) => sdk.deleteDirective({ client, signal, path: { bank_id: bankId, directive_id: id } }), { okOn404: true });
+  };
   const listAllDirectives = async (operation: string, bankId: string): Promise<Directive[]> => {
     const all: Directive[] = [];
     for (let offset = 0; ; offset += DIRECTIVE_PAGE_SIZE) {
-      const body = await call(operation, bankId, (signal) => sdk.listDirectives({ client, signal, path: path(bankId), query: { limit: DIRECTIVE_PAGE_SIZE, offset } }));
+      const body = await call(operation, bankId, (signal) => sdk.listDirectives({ client, signal, path: path(bankId), query: { active_only: false, limit: DIRECTIVE_PAGE_SIZE, offset } }));
       const page = parse(operation, bankId, DirectiveListBody, body).items;
       all.push(...page.map(toDirective));
       if (page.length < DIRECTIVE_PAGE_SIZE) return all;
@@ -401,18 +404,19 @@ export function createRealHindsight(options: RealHindsightOptions): HindsightBan
     },
 
     async upsertDirective(bankId, directive) {
-      const found = (await listAllDirectives("upsertDirective", bankId)).find((d) => d.name === directive.name);
+      // Hindsight does not keep names unique. The first match stays and the others go.
+      const [found, ...extra] = (await listAllDirectives("upsertDirective", bankId)).filter((d) => d.name === directive.name);
       const fields = { name: directive.name, content: directive.content, priority: directive.priority, is_active: directive.isActive, tags: [...directive.tags] };
       const body = found
         ? await call("upsertDirective", bankId, (signal) => sdk.updateDirective({ client, signal, path: { bank_id: bankId, directive_id: found.id }, body: fields }))
         : await call("upsertDirective", bankId, (signal) => sdk.createDirective({ client, signal, path: path(bankId), body: fields }));
-      return toDirective(parse("upsertDirective", bankId, DirectiveBody, body));
+      const result = toDirective(parse("upsertDirective", bankId, DirectiveBody, body));
+      for (const d of extra) await removeDirective("upsertDirective", bankId, d.id);
+      return result;
     },
 
     async deleteDirectiveByName(bankId, name) {
-      const found = (await listAllDirectives("deleteDirectiveByName", bankId)).find((d) => d.name === name);
-      if (!found) return;
-      await call("deleteDirectiveByName", bankId, (signal) => sdk.deleteDirective({ client, signal, path: { bank_id: bankId, directive_id: found.id } }), { okOn404: true });
+      for (const d of (await listAllDirectives("deleteDirectiveByName", bankId)).filter((d) => d.name === name)) await removeDirective("deleteDirectiveByName", bankId, d.id);
     },
 
     async ensureFolder(bankId, { name, parentId }) {
