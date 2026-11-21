@@ -1,5 +1,5 @@
 import type { Disposition } from "@hindsight-os/shared";
-import type { BankStats, EntityLabelGroup, EnsureBankInput, HindsightBanks, KnowledgePage, MemoryDefense, MentalModel, MentalModelInput, MentalModelVersion, ObservationStrategy, PageTrigger, RecallQuery, RetainItem } from "./banks";
+import type { BankStats, EntityLabelGroup, EnsureBankInput, HindsightBanks, KnowledgePage, MemoryDefense, MentalModel, MentalModelInput, MentalModelVersion, ObservationStrategy, PageTrigger, RecallQuery, ReflectInput, ReflectResult, RetainItem } from "./banks";
 import { HindsightError } from "./errors";
 
 export interface FakeBank {
@@ -50,6 +50,8 @@ export interface FakeMentalModel extends MentalModel {
 export interface FakeCall {
   operation: keyof HindsightBanks;
   bankId: string;
+  /** The input of a reflect call. */
+  input?: ReflectInput;
 }
 
 export interface FakeHindsight extends HindsightBanks {
@@ -69,6 +71,10 @@ export interface FakeHindsight extends HindsightBanks {
    * with a shorter `timeoutMs` throws HindsightError after `timeoutMs`, as the real client does.
    */
   setMentalModelDelay(ms: number | null): void;
+  /** Test helper: reflect on this bank returns `result` for the first answer whose `match` accepts the query. Answers set earlier come first. */
+  setReflectAnswer(bankId: string, match: (query: string) => boolean, result: ReflectResult): void;
+  /** Test helper: the next reflect on this bank throws `error`. Later calls work again. */
+  setReflectError(bankId: string, error: Error): void;
   /** Test helper: what retain() stored in the bank, oldest first (a copy). */
   retained(bankId: string): RetainItem[];
 }
@@ -92,6 +98,8 @@ export function createFakeHindsight(): FakeHindsight {
   const calls: FakeCall[] = [];
   let unreachable: string | null = null;
   let modelDelayMs: number | null = null;
+  const reflectAnswers = new Map<string, { match: (query: string) => boolean; result: ReflectResult }[]>();
+  const reflectErrors = new Map<string, Error>();
 
   const touch = (operation: keyof HindsightBanks, bankId: string) => {
     calls.push({ operation, bankId });
@@ -180,6 +188,12 @@ export function createFakeHindsight(): FakeHindsight {
     setUnreachable(reason) {
       unreachable = reason;
     },
+    setReflectAnswer(bankId, match, result) {
+      reflectAnswers.set(bankId, [...(reflectAnswers.get(bankId) ?? []), { match, result }]);
+    },
+    setReflectError(bankId, error) {
+      reflectErrors.set(bankId, error);
+    },
     setMentalModelDelay(ms) {
       modelDelayMs = ms;
     },
@@ -188,6 +202,8 @@ export function createFakeHindsight(): FakeHindsight {
       calls.length = 0;
       unreachable = null;
       modelDelayMs = null;
+      reflectAnswers.clear();
+      reflectErrors.clear();
       nextOperation = 1;
       nextDocument = 1;
       nextNode = 1;
@@ -348,6 +364,18 @@ export function createFakeHindsight(): FakeHindsight {
         .filter((item) => inScope(item) && relevant(item))
         .reverse()
         .map((item, index) => ({ id: `fake-${index}`, text: item.content, type: "world", tags: [...item.tags], occurredAt: item.timestamp ?? null, mentionedAt: null }));
+    },
+    async reflect(bankId, input) {
+      existing("reflect", bankId);
+      calls[calls.length - 1]!.input = input;
+      const error = reflectErrors.get(bankId);
+      if (error) {
+        reflectErrors.delete(bankId);
+        throw error;
+      }
+      const found = reflectAnswers.get(bankId)?.find((answer) => answer.match(input.query));
+      const result = found?.result ?? { text: "", structured: null, basedOn: { memoryIds: [], mentalModelIds: [], directiveIds: [] } };
+      return structuredClone(result);
     },
     async ensureFolder(bankId, { name, parentId }) {
       const bank = existing("ensureFolder", bankId);

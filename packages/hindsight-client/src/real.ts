@@ -1,7 +1,7 @@
 import { createClient, createConfig, sdk, type Client } from "@vectorize-io/hindsight-client";
 import { describeError } from "@hindsight-os/shared";
 import { z } from "zod";
-import type { BankConfig, BankStats, EnsureBankInput, EntityLabelGroup, HindsightBanks, MemoryDefense, MentalModel, ObservationStrategy, PageTrigger, RecallHit } from "./banks";
+import type { BankConfig, BankStats, EnsureBankInput, EntityLabelGroup, HindsightBanks, MemoryDefense, MentalModel, ObservationStrategy, PageTrigger, RecallHit, ReflectResult } from "./banks";
 import { HindsightError } from "./errors";
 
 export interface RealHindsightOptions {
@@ -22,6 +22,8 @@ export interface RealHindsightOptions {
 
 export const DEFAULT_TIMEOUT_MS = 5000;
 export const DEFAULT_RETAIN_TIMEOUT_MS = 60_000;
+/** A reflect runs an agent loop, so it takes longer than a recall. */
+export const DEFAULT_REFLECT_TIMEOUT_MS = 30_000;
 
 /**
  * What every generated `sdk.*` call resolves to with `throwOnError` off (the default): `data` on a 2xx, otherwise
@@ -71,6 +73,18 @@ const PageBody = z.object({ id: z.string(), name: z.string(), tags: z.array(z.st
 const SearchBody = z.object({ results: z.array(z.object({ id: z.string(), name: z.string(), mental_model_id: z.string().nullish(), snippet: z.string(), score: z.number() })) });
 const RecallBody = z.object({
   results: z.array(z.object({ id: z.string(), text: z.string(), type: z.string().nullish(), tags: z.array(z.string()).nullish(), occurred_start: z.string().nullish(), mentioned_at: z.string().nullish() })),
+});
+const ReflectBody = z.object({
+  text: z.string(),
+  structured_output: z.unknown().nullish(),
+  structured_output_error: z.string().nullish(),
+  based_on: z
+    .object({
+      memories: z.array(z.object({ id: z.string().nullish() })).nullish(),
+      mental_models: z.array(z.object({ id: z.string() })).nullish(),
+      directives: z.array(z.object({ id: z.string() })).nullish(),
+    })
+    .nullish(),
 });
 
 /**
@@ -325,6 +339,41 @@ export function createRealHindsight(options: RealHindsightOptions): HindsightBan
         }),
       );
       return parse("recall", bankId, RecallBody, body).results.map((r) => ({ id: r.id, text: r.text, type: r.type ?? null, tags: r.tags ?? [], occurredAt: r.occurred_start ?? null, mentionedAt: r.mentioned_at ?? null }));
+    },
+
+    async reflect(bankId, input): Promise<ReflectResult> {
+      const body = await call(
+        "reflect",
+        bankId,
+        (signal) =>
+          sdk.reflect({
+            client,
+            signal,
+            path: path(bankId),
+            body: {
+              query: input.query,
+              ...(input.tagGroups ? { tag_groups: input.tagGroups.map((g) => ({ tags: g.tags, match: g.match })) } : {}),
+              ...(input.budget !== undefined ? { budget: input.budget } : {}),
+              ...(input.maxTokens !== undefined ? { max_tokens: input.maxTokens } : {}),
+              ...(input.responseSchema !== undefined ? { response_schema: input.responseSchema } : {}),
+              include: { facts: {} },
+            },
+          }),
+        { timeoutMs: input.timeoutMs ?? DEFAULT_REFLECT_TIMEOUT_MS },
+      );
+      const answer = parse("reflect", bankId, ReflectBody, body);
+      if (answer.structured_output_error) {
+        throw new HindsightError({ operation: "reflect", bankId, message: `Hindsight reflect failed: structured output error: ${answer.structured_output_error}` });
+      }
+      return {
+        text: answer.text,
+        structured: answer.structured_output ?? null,
+        basedOn: {
+          memoryIds: (answer.based_on?.memories ?? []).flatMap((m) => (m.id ? [m.id] : [])),
+          mentalModelIds: (answer.based_on?.mental_models ?? []).map((m) => m.id),
+          directiveIds: (answer.based_on?.directives ?? []).map((d) => d.id),
+        },
+      };
     },
 
     async ensureFolder(bankId, { name, parentId }) {

@@ -1,5 +1,5 @@
 import { HindsightError } from "./errors";
-import { createRealHindsight, DEFAULT_RETAIN_TIMEOUT_MS, DEFAULT_TIMEOUT_MS } from "./real";
+import { createRealHindsight, DEFAULT_REFLECT_TIMEOUT_MS, DEFAULT_RETAIN_TIMEOUT_MS, DEFAULT_TIMEOUT_MS } from "./real";
 
 interface Recorded {
   method: string;
@@ -353,6 +353,44 @@ describe("createRealHindsight", () => {
     expect(calls[0]?.url.pathname).toBe("/v1/default/banks/hos-acme/memories/recall");
     expect(calls[0]?.body).toEqual({ query: "Write the hook", tag_groups: [{ tags: ["agent:wren", "company"], match: "any_strict" }], max_tokens: 1500, budget: "mid" });
     expect(hits).toEqual([{ id: "m1", text: "The ICP dislikes jargon.", type: "world", tags: [], occurredAt: null, mentionedAt: null }]);
+  });
+  it("reflect POSTs the snake-case body and maps the structured output and the evidence", async () => {
+    const answer = {
+      text: "Write short hooks.",
+      structured_output: { rule: "Write short hooks." },
+      based_on: { memories: [{ id: "m1", text: "a" }], mental_models: [{ id: "mm1", text: "b" }], directives: [{ id: "d1", name: "n", content: "c" }] },
+    };
+    const { fetch, calls } = scriptedFetch([{ status: 200, body: answer }]);
+    const hs = createRealHindsight({ baseUrl: "http://hs.test", fetch });
+    const schema = { type: "object", properties: { rule: { type: "string" } } };
+    const result = await hs.reflect("hos-acme", { query: "What rule?", tagGroups: [{ tags: ["agent:wren"], match: "any_strict" }], budget: "low", maxTokens: 800, responseSchema: schema });
+    expect(calls[0]?.url.pathname).toBe("/v1/default/banks/hos-acme/reflect");
+    expect(calls[0]?.body).toEqual({ query: "What rule?", tag_groups: [{ tags: ["agent:wren"], match: "any_strict" }], budget: "low", max_tokens: 800, response_schema: schema, include: { facts: {} } });
+    expect(result).toEqual({ text: "Write short hooks.", structured: { rule: "Write short hooks." }, basedOn: { memoryIds: ["m1"], mentalModelIds: ["mm1"], directiveIds: ["d1"] } });
+  });
+  it("reflect sends only the query and the facts option when nothing else is set, and maps a bare answer", async () => {
+    const { fetch, calls } = scriptedFetch([{ status: 200, body: { text: "Hello." } }]);
+    const result = await createRealHindsight({ baseUrl: "http://hs.test", fetch }).reflect("hos-acme", { query: "Hi" });
+    expect(calls[0]?.body).toEqual({ query: "Hi", include: { facts: {} } });
+    expect(result).toEqual({ text: "Hello.", structured: null, basedOn: { memoryIds: [], mentalModelIds: [], directiveIds: [] } });
+  });
+  it("reflect throws HindsightError when Hindsight reports a structured output error", async () => {
+    const { fetch } = scriptedFetch([{ status: 200, body: { text: "x", structured_output_error: "provider timeout" } }]);
+    const err = await createRealHindsight({ baseUrl: "http://hs.test", fetch }).reflect("hos-acme", { query: "q", responseSchema: {} }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(HindsightError);
+    expect(err).toMatchObject({ operation: "reflect", bankId: "hos-acme" });
+    expect((err as Error).message).toContain("provider timeout");
+  });
+  it("reflect throws HindsightError on an HTTP error", async () => {
+    const { fetch } = scriptedFetch([{ status: 500, body: { detail: "boom" } }]);
+    const err = await createRealHindsight({ baseUrl: "http://hs.test", fetch }).reflect("hos-acme", { query: "q" }).catch((e: unknown) => e);
+    expect(err).toMatchObject({ operation: "reflect", bankId: "hos-acme", status: 500 });
+  });
+  it("reflect waits 30 seconds by default and obeys timeoutMs", async () => {
+    const hanging = ((input: RequestInfo | URL, init?: RequestInit) => new Promise((_, reject) => (init?.signal ?? (input as Request).signal).addEventListener("abort", () => reject((init?.signal ?? (input as Request).signal)?.reason)))) as unknown as typeof fetch;
+    const err = await createRealHindsight({ baseUrl: "http://hs.test", fetch: hanging, timeoutMs: 5000 }).reflect("hos-acme", { query: "q", timeoutMs: 20 }).catch((e: unknown) => e);
+    expect((err as Error).message).toBe("Hindsight reflect failed: timed out after 20ms");
+    expect(DEFAULT_REFLECT_TIMEOUT_MS).toBe(30_000);
   });
   it("recall returns the tags and the dates of each memory", async () => {
     const result = { id: "m1", text: "The ICP dislikes jargon.", type: "world", tags: ["company", "kind:feedback"], occurred_start: "2026-10-01T09:00:00+00:00", mentioned_at: "2026-10-02T09:00:00+00:00" };

@@ -166,10 +166,32 @@ export interface MentalModelVersion {
   previousContent: string | null;
   changedAt: string;
 }
+/** One tag filter. Hindsight ANDs the groups of a query. */
+export interface TagGroup {
+  tags: string[];
+  match: "any_strict" | "all_strict" | "any" | "all";
+}
 export interface RecallQuery {
   query: string;
-  tagGroups: { tags: string[]; match: "any_strict" | "all_strict" | "any" | "all" }[];
+  tagGroups: TagGroup[];
   maxTokens: number;
+}
+export interface ReflectInput {
+  /** All the context goes here. Hindsight deprecated the `context` field. */
+  query: string;
+  tagGroups?: TagGroup[] | undefined;
+  budget?: "low" | "mid" | "high" | undefined;
+  maxTokens?: number | undefined;
+  /** A JSON Schema. When set, the result carries `structured`. */
+  responseSchema?: Record<string, unknown> | undefined;
+  /** Replaces the default deadline of 30,000 ms for this call. */
+  timeoutMs?: number | undefined;
+}
+export interface ReflectResult {
+  text: string;
+  /** The answer parsed by `responseSchema`, or null when Hindsight sends none. */
+  structured: unknown | null;
+  basedOn: { memoryIds: string[]; mentalModelIds: string[]; directiveIds: string[] };
 }
 export interface RecallHit {
   id: string;
@@ -245,6 +267,11 @@ export interface HindsightBanks {
   deleteMentalModel(bankId: string, id: string): Promise<void>;
   /** `POST /memories/recall` with `tag_groups` (Hindsight ANDs the groups), `max_tokens`, `budget: "mid"`. */
   recall(bankId: string, query: RecallQuery): Promise<RecallHit[]>;
+  /**
+   * `POST /reflect` with `include: { facts: {} }`. Throws HindsightError for any failure, and when Hindsight
+   * answers with `structured_output_error`.
+   */
+  reflect(bankId: string, input: ReflectInput): Promise<ReflectResult>;
   /**
    * The id of the folder with this name under `parentId` (null: the top of the tree). It reads the tree first and
    * makes the folder only when it is missing, because Hindsight makes a second folder with a name already used.

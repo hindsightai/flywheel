@@ -384,4 +384,35 @@ describe("the fake's labels and pages", () => {
     expect(typeof hits[0]!.score).toBe("number");
     expect(await hs.searchPages(bankId, "what", 1)).toHaveLength(1);
   });
+  it("reflect returns the answer set for the first matching query and records the call", async () => {
+    const hs = createFakeHindsight();
+    await hs.ensureBank({ bankId: "hos-acme", reflectMission: "", disposition });
+    const result = { text: "A rule.", structured: { rule: "x" }, basedOn: { memoryIds: ["m1"], mentalModelIds: [], directiveIds: [] } };
+    hs.setReflectAnswer("hos-acme", (q) => q.includes("rule"), result);
+    await expect(hs.reflect("hos-acme", { query: "Make a rule" })).resolves.toEqual(result);
+    expect(hs.calls.at(-1)).toMatchObject({ operation: "reflect", bankId: "hos-acme", input: { query: "Make a rule" } });
+  });
+  it("reflect returns an empty answer when no matcher fits", async () => {
+    const hs = createFakeHindsight();
+    await hs.ensureBank({ bankId: "hos-acme", reflectMission: "", disposition });
+    hs.setReflectAnswer("hos-acme", (q) => q.includes("rule"), { text: "A rule.", structured: null, basedOn: { memoryIds: [], mentalModelIds: [], directiveIds: [] } });
+    await expect(hs.reflect("hos-acme", { query: "Other" })).resolves.toEqual({ text: "", structured: null, basedOn: { memoryIds: [], mentalModelIds: [], directiveIds: [] } });
+  });
+  it("reflect answers are per bank, and reset clears them", async () => {
+    const hs = createFakeHindsight();
+    await hs.ensureBank({ bankId: "a", reflectMission: "", disposition });
+    await hs.ensureBank({ bankId: "b", reflectMission: "", disposition });
+    hs.setReflectAnswer("a", () => true, { text: "from a", structured: null, basedOn: { memoryIds: [], mentalModelIds: [], directiveIds: [] } });
+    expect((await hs.reflect("b", { query: "q" })).text).toBe("");
+    hs.reset();
+    await hs.ensureBank({ bankId: "a", reflectMission: "", disposition });
+    expect((await hs.reflect("a", { query: "q" })).text).toBe("");
+  });
+  it("setReflectError makes the next reflect throw, once", async () => {
+    const hs = createFakeHindsight();
+    await hs.ensureBank({ bankId: "hos-acme", reflectMission: "", disposition });
+    hs.setReflectError("hos-acme", new HindsightError({ operation: "reflect", bankId: "hos-acme", message: "boom" }));
+    await expect(hs.reflect("hos-acme", { query: "q" })).rejects.toThrow("boom");
+    await expect(hs.reflect("hos-acme", { query: "q" })).resolves.toMatchObject({ text: "" });
+  });
 });
