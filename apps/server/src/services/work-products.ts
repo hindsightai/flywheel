@@ -74,6 +74,8 @@ export interface WorkProductMoveInput {
 export interface WorkProductOutcome {
   workProduct: repo.WorkProductRow;
   openedTask: Task | null;
+  /** Plan Part B, Task B2: true when this move was a send-back, to an earlier stage or inside the stage. */
+  sentBack?: boolean | undefined;
 }
 
 /** The stages of one type, first stage first, and the transitions between them. */
@@ -305,7 +307,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
     }
     await repo.insertWorkProductActivity(tx, { companyId: workProduct.companyId, workProductId: workProduct.id, kind: "sent_back", fromStageId: stage.id, toStageId: stage.id, actor: actorOf(input.by), taskId: own.id, note });
     const openedTask = await openStageTask(tx, workProduct, stage, input.by, note, own.id);
-    return { workProduct, openedTask };
+    return { workProduct, openedTask, sentBack: true };
   }
 
   /**
@@ -693,7 +695,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
           if (task.workProductStageId === from.id) await deps.tasks.doneWithin(tx, input.companyId, task.id, `The work moved on to ${to.name}.`, by);
         }
       }
-      return outcome;
+      return backward ? { ...outcome, sentBack: true } : outcome;
     },
 
     /**

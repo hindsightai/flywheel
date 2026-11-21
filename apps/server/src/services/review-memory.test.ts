@@ -1,8 +1,8 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RetainItem } from "@hindsight-os/hindsight-client";
 import type { Pipeline, Task, WorkProductDetail } from "@hindsight-os/shared";
 import { boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun } from "../test/fixtures";
-import { createTestContext, type TestContext } from "../test/harness";
+import { createTestContext, silentLog, type TestContext } from "../test/harness";
 
 /**
  * Plan Part B, Task B2: an agent sends a work product back with a note. That is a failed review, and memory keeps it.
@@ -104,12 +104,24 @@ describe("a failed review", () => {
     const res = await move(card.id, { stageKey: "drafted", note: "Cite the pricing page." }, key);
     expect(res.status, await res.clone().text()).toBe(200);
     const failed = await reviewEndingWith(":fail");
-    expect(failed?.documentId).toBe(`review:${review.identifier}:r1:fail`);
-    expect(failed?.content).toBe("Analyst (agent) wrote:\nAnalyst (agent) sent back Mem0 battlecard, version 2: Cite the pricing page.");
+    expect(failed?.documentId).toBe(`review:${review.id}:r1:fail`);
+    expect(failed?.content).toBe("Analyst (agent) wrote:\nSent back Mem0 battlecard, version 2: Cite the pricing page.");
     // The Writer reworks it, so the fail is in the Writer's scope.
     expect(failed?.tags).toEqual(expect.arrayContaining(["agent:writer", "kind:review", "review:fail", "fn:battlecards", "competitor:mem0"]));
     expect(failed?.scopes).toEqual([["fn:battlecards"]]);
     expect(failed?.metadata).toMatchObject({ authority: "agent", speaker: "Analyst" });
+  });
+
+  it("a send-back with no note is retained, and ends with the version", async () => {
+    const { card } = await aCard();
+    await finishTheStage(card.id);
+    await finishTheStage(card.id);
+    const review = (await detailOf(card.id)).tasks.items.find((task) => task.status === "todo" && task.assignee?.id === analyst.id)!;
+    const key = await keyOn(analyst, review.id);
+    expect((await ctx.request("PUT", "/api/v1/agents/me/deliverable", { body: "Version one.", note: "A version." }, key)).status).toBe(200);
+    expect((await move(card.id, { stageKey: "drafted" }, key)).status).toBe(200);
+    const failed = await reviewEndingWith(":r1:fail");
+    expect(failed?.content).toBe("Analyst (agent) wrote:\nSent back Mem0 battlecard, version 1.");
   });
 
   it("a send-back to the stage the card is in is retained, and a second one from the same task is round 2", async () => {
@@ -126,14 +138,18 @@ describe("a failed review", () => {
     const res = await move(card.id, { stageKey: "drafted", note: "Fix the 4 defects in my comment." }, analystKey);
     expect(res.status, await res.clone().text()).toBe(200);
     const first = await reviewEndingWith(":r1:fail");
-    expect(first?.documentId).toBe(`review:${review.identifier}:r1:fail`);
-    expect(first?.content).toBe("Analyst (agent) wrote:\nAnalyst (agent) sent back Mem0 battlecard: Fix the 4 defects in my comment.");
-    expect(first?.tags).toEqual(expect.arrayContaining(["kind:review", "review:fail", "fn:battlecards", "competitor:mem0"]));
+    expect(first?.documentId).toBe(`review:${review.id}:r1:fail`);
+    expect(first?.content).toBe("Analyst (agent) wrote:\nSent back Mem0 battlecard: Fix the 4 defects in my comment.");
+    expect(first?.tags).toEqual(expect.arrayContaining(["agent:writer", "kind:review", "review:fail", "fn:battlecards", "competitor:mem0"]));
     expect(first?.scopes).toEqual([["fn:battlecards"]]);
 
     expect((await move(card.id, { stageKey: "drafted", note: "One defect is still there." }, analystKey)).status).toBe(200);
     const second = await reviewEndingWith(":r2:fail");
     expect(second?.content).toContain("One defect is still there.");
+    // The Writer's rework task is still open, so this send-back opens no task. The filer, the Writer, gets the fail.
+    const writerTasks = (await detailOf(card.id)).tasks.items.filter((task) => task.status === "todo" && task.assignee?.id === writer.id);
+    expect(writerTasks).toHaveLength(1);
+    expect(second?.tags).toEqual(expect.arrayContaining(["agent:writer", "review:fail"]));
   });
 
   it("a forward move retains no review", async () => {
@@ -144,16 +160,30 @@ describe("a failed review", () => {
     expect(reviews()).toHaveLength(0);
   });
 
-  it("a Hindsight outage does not fail the send-back", async () => {
+  it("a Hindsight outage does not fail the send-back, and the failed retain is logged", async () => {
     const { card } = await aCard();
     await finishTheStage(card.id);
     await finishTheStage(card.id);
     const review = (await detailOf(card.id)).tasks.items.find((task) => task.status === "todo" && task.assignee?.id === analyst.id)!;
-    ctx.hindsight.setUnreachable("down");
-    const res = await move(card.id, { stageKey: "drafted", note: "Cite the pricing page." }, await keyOn(analyst, review.id));
-    expect(res.status, await res.clone().text()).toBe(200);
-    await settle();
-    ctx.hindsight.setUnreachable(null);
+    const key = await keyOn(analyst, review.id);
+    const warn = vi.spyOn(silentLog, "warn");
+    const retains = () => ctx.hindsight.calls.filter((call) => call.operation === "retain" && call.bankId === bankId).length;
+    const before = retains();
+    try {
+      ctx.hindsight.setUnreachable("down");
+      const res = await move(card.id, { stageKey: "drafted", note: "Cite the pricing page." }, key);
+      expect(res.status, await res.clone().text()).toBe(200);
+      const documentId = `review:${review.id}:r1:fail`;
+      const deadline = Date.now() + 2000;
+      while (!warn.mock.calls.some(([message, data]) => message === "retain event failed" && (data as { documentId?: string } | undefined)?.documentId === documentId) && Date.now() < deadline) await settle();
+      // The fake records the call, then throws. The memory service logs the failed retain with its document id.
+      expect(retains()).toBeGreaterThan(before);
+      expect(warn).toHaveBeenCalledWith("retain event failed", expect.objectContaining({ documentId, kind: "review" }));
+      expect((await detailOf(card.id)).stage?.key).toBe("drafted");
+    } finally {
+      ctx.hindsight.setUnreachable(null);
+      warn.mockRestore();
+    }
     expect(reviews()).toHaveLength(0);
   });
 });

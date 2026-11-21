@@ -528,8 +528,8 @@ export function createTaskService(deps: TaskServiceDeps) {
    * After the commit: a review of a deliverable. The reviewer is the speaker.
    *
    * A pass is `review:<task id>:r<round>`, in the filer's scope. Plan Part B, Task B2: a fail is
-   * `review:<task identifier>:r<round>:fail`, in the scope of the agent that reworks it. A fail names the work
-   * product, its version and the note. Its tags add `review:fail`, and its one scope is `fn:<slug>`.
+   * `review:<task id>:r<round>:fail`, in the scope of the agent that reworks it, else the filer's. A fail names
+   * the work product, its version and the note. Its tags add `review:fail`, and its one scope is `fn:<slug>`.
    */
   function rememberReview(companyId: string, task: repo.TaskRow, reviewer: RequestActor, review: { round: number; passed: boolean; note: string; workProductId?: string | undefined; reworkerId?: string | null | undefined }): void {
     if (!deps.memory) return;
@@ -559,10 +559,10 @@ export function createTaskService(deps: TaskServiceDeps) {
       return memory.retainTaskEvent({
         companyId,
         taskId: task.id,
-        agentId: review.reworkerId === undefined ? task.createdById : review.reworkerId,
-        documentId: `review:${task.identifier}:r${review.round}:fail`,
+        agentId: review.reworkerId ?? task.createdById,
+        documentId: `review:${task.id}:r${review.round}:fail`,
         kind: "review",
-        content: `${speaker.name} (${speaker.kind}) sent back ${what}${note ? `: ${note}` : "."}`,
+        content: `Sent back ${what}${note ? `: ${note}` : "."}`,
         context: `failed agent review of ${task.identifier}, round ${review.round}`,
         speaker,
         tags: ["review:fail"],
