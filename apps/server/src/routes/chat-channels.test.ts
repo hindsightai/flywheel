@@ -338,6 +338,24 @@ describe("a message becoming work, and work becoming a message", () => {
     expect(await ctx.db.select().from(chatConversations)).toHaveLength(1);
   });
 
+  /** Task B4: a linked person's first message starts a thread, and the thread's task is the person's own words. */
+  it("makes one brief for a linked person's new thread, and none for a reply in the same thread", async () => {
+    const { company, endpoint } = await aChannel({ allowUnlinkedPeople: false });
+    const brief = vi.spyOn(ctx.services.tasks, "retainBrief");
+    try {
+      // `U_INSTALLER` is linked to the operator by the install.
+      expect((await slackEvent(endpoint.publicId, message({ user: "U_INSTALLER" }))).status).toBe(200);
+      const tasks = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/tasks`)).json()) as { items: Array<{ id: string }> };
+      expect(tasks.items).toHaveLength(1);
+      expect(brief.mock.calls).toEqual([[company.id, tasks.items[0]!.id, ctx.operator.id]]);
+
+      expect((await slackEvent(endpoint.publicId, message({ user: "U_INSTALLER", ts: "17000000.000700", thread_ts: "17000000.000100", text: "still stuck" }))).status).toBe(200);
+      expect(brief).toHaveBeenCalledTimes(1);
+    } finally {
+      brief.mockRestore();
+    }
+  });
+
   /** Slack retries an event it got no answer for. A retry must not open a second task. */
   it("ignores a replayed event", async () => {
     const { company, endpoint } = await aChannel();
