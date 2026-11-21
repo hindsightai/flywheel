@@ -1009,6 +1009,7 @@ describe("OpenAPI document", () => {
       "RuleList",
       "RuleOffer",
       "RuleProposal",
+      "RuleQuote",
       "RuleReason",
       "Run",
       "RunEffects",

@@ -134,10 +134,14 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   queued_comments: "runtime",
   /** A binding of a repository to an installation id and a chat endpoint. The endpoint holds a key and never travels, so the binding stays. */
   repositories: "runtime",
+  /** Part C: the answer of each review to the check of a rule. A record of reviews here. */
+  review_checks: "runtime",
   routine_revisions: "derived",
   routine_runs: "runtime",
   routine_triggers: "exported",
   routines: "exported",
+  /** Part C: what each note of the person did to the rules. A record of notes here. */
+  rule_hits: "runtime",
   /**
    * The person's rules, the guardrails and the entry's rules. Part of the function's definition, as stops were.
    * The bundle does not carry them yet, so a rule a person wrote is lost on import.

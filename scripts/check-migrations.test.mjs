@@ -140,6 +140,29 @@ test("additive changes pass", () => {
   }
 });
 
+test("a constraint or a unique index on a table the file creates passes, because the previous version never writes it", () => {
+  const sql = [
+    `CREATE TABLE "hindsight_os"."hits" ("id" uuid PRIMARY KEY NOT NULL, "company_id" uuid NOT NULL, "kind" text NOT NULL);`,
+    `ALTER TABLE "hindsight_os"."hits" ADD CONSTRAINT "hits_company_fk" FOREIGN KEY ("company_id") REFERENCES "hindsight_os"."companies"("id") ON DELETE cascade ON UPDATE no action;`,
+    `CREATE UNIQUE INDEX "hits_claim_uq" ON "hindsight_os"."hits" USING btree ("company_id") WHERE kind = 'claimed';`,
+  ].join(`${B}\n`);
+  assert.deepEqual(migrationProblems("0056_change.sql", sql), []);
+});
+
+test("a constraint or a unique index on a table that an earlier file created still fails", () => {
+  const sql = [
+    `CREATE TABLE "hindsight_os"."hits" ("id" uuid PRIMARY KEY NOT NULL);`,
+    `ALTER TABLE ${T} ADD CONSTRAINT "tasks_key_unique" UNIQUE("key");`,
+    `CREATE UNIQUE INDEX "tasks_key_idx" ON ${T} USING btree ("key");`,
+  ].join(`${B}\n`);
+  assert.equal(migrationProblems("0056_change.sql", sql).length, 2);
+});
+
+test("a table the file creates still fails a change that is not a constraint or a unique index", () => {
+  const sql = `CREATE TABLE "hindsight_os"."hits" ("id" uuid PRIMARY KEY NOT NULL);${B}\nALTER TABLE "hindsight_os"."hits" ADD COLUMN "kind" text NOT NULL;`;
+  assert.equal(migrationProblems("0056_change.sql", sql).length, 1);
+});
+
 test("SET NOT NULL fails even when the file gives the column a default, because old code can write NULL", () => {
   const sql = `ALTER TABLE ${T} ALTER COLUMN "owner" SET DEFAULT 'nobody';${B}\nALTER TABLE ${T} ALTER COLUMN "owner" SET NOT NULL;`;
   assert.equal(migrationProblems("0056_change.sql", sql).length, 1);

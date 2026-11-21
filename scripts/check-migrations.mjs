@@ -14,7 +14,8 @@
  *
  * The second check keeps each schema usable by the version before it, so `hindsight-os rollback --keep-data` can run
  * the previous version on the new schema. A file may add a table, a nullable column, a column with a default, or an
- * index that is not unique. Any other change needs the first line `-- contract: <the release that stopped using it>`.
+ * index that is not unique. A table the file creates may also get a constraint or a unique index, because the previous
+ * version never writes it. Any other change needs the first line `-- contract: <the release that stopped using it>`.
  * The release script reads that line. Files up to 0055 were written before releases, and this check skips them.
  *
  *   node scripts/check-migrations.mjs
@@ -131,7 +132,7 @@ const STATEMENT_RULES = [
   { reason: "drops a sequence", test: /^DROP\s+SEQUENCE\b/i },
   { reason: "drops a schema", test: /^DROP\s+SCHEMA\b/i },
   { reason: "removes every row of a table", test: /^TRUNCATE\b/i },
-  { reason: "adds a unique index, so the previous version's inserts can fail", test: /^CREATE\s+UNIQUE\s+INDEX\b/i },
+  { reason: "adds a unique index, so the previous version's inserts can fail", test: /^CREATE\s+UNIQUE\s+INDEX\b/i, newTableSafe: true },
   { reason: "renames an enum or its value", test: /^ALTER\s+TYPE\b.*\bRENAME\b/i },
   // Every new label. The previous version's zod parse fails on a row with it. This turns off keep-data for the release.
   { reason: "adds an enum value the previous version cannot read", test: /^ALTER\s+TYPE\b.*\bADD\s+VALUE\b/i },
@@ -144,7 +145,7 @@ const CLAUSE_RULES = [
   { reason: "renames a constraint", test: /^RENAME\s+CONSTRAINT\b/i, safe: true },
   { reason: "renames a table or a column", test: /^RENAME\b/i },
   { reason: "moves a table to another schema", test: /^SET\s+SCHEMA\b/i },
-  { reason: "adds a constraint, so the previous version's writes can fail", test: /^ADD\s+(?:CONSTRAINT|UNIQUE|CHECK|FOREIGN\s+KEY|PRIMARY\s+KEY|EXCLUDE)\b/i },
+  { reason: "adds a constraint, so the previous version's writes can fail", test: /^ADD\s+(?:CONSTRAINT|UNIQUE|CHECK|FOREIGN\s+KEY|PRIMARY\s+KEY|EXCLUDE)\b/i, newTableSafe: true },
   {
     reason: "adds a NOT NULL column with no default, so the previous version's inserts fail",
     test: (clause) => {
@@ -162,17 +163,32 @@ const CLAUSE_RULES = [
 
 const matches = (rule, code) => (typeof rule.test === "function" ? rule.test(code) : rule.test.test(code));
 
-/** The reasons one statement breaks the rule. Each clause of an `ALTER TABLE` is judged on its own. */
-function reasonsOf(code) {
+/** A table name as a statement writes it, with or without a schema and quotes. */
+const NAME = String.raw`((?:"[^"]+"|[\w$]+)(?:\s*\.\s*(?:"[^"]+"|[\w$]+))?)`;
+const CREATES_TABLE = new RegExp(String.raw`^CREATE\s+(?:UNLOGGED\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?${NAME}`, "i");
+const ALTERS_TABLE = new RegExp(String.raw`^ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?${NAME}`, "i");
+const INDEXES_TABLE = new RegExp(String.raw`^CREATE\s+UNIQUE\s+INDEX\b.*?\bON\s+(?:ONLY\s+)?${NAME}`, "i");
+
+/** One spelling for one table: no spaces around the dot. Quotes stay, because a quoted name keeps its case. */
+const tableKey = (name) => name.replace(/\s*\.\s*/, ".");
+
+/**
+ * The reasons one statement breaks the rule. Each clause of an `ALTER TABLE` is judged on its own.
+ *
+ * `onNewTable` is true when the statement changes a table that this file creates. The previous version never writes
+ * that table, so a constraint or a unique index on it cannot fail one of its writes.
+ */
+function reasonsOf(code, onNewTable) {
+  const keep = (rule) => rule && !rule.safe && !(onNewTable && rule.newTableSafe);
   const statementRule = STATEMENT_RULES.find((rule) => matches(rule, code));
-  if (statementRule) return [statementRule.reason];
+  if (statementRule) return keep(statementRule) ? [statementRule.reason] : [];
   const table = /^ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?\S+\s*/i.exec(code);
   if (!table) return [];
   return code
     .slice(table[0].length)
     .split(/,(?=\s*(?:ADD|ALTER|DROP)\b)/i)
     .map((clause) => CLAUSE_RULES.find((rule) => matches(rule, clause.trim())))
-    .filter((rule) => rule && !rule.safe)
+    .filter(keep)
     .map((rule) => rule.reason);
 }
 
@@ -182,7 +198,14 @@ function reasonsOf(code) {
  */
 export function contractingStatements(sql) {
   if (CONTRACT_LINE.test(sql.split("\n", 1)[0].trim())) return [];
-  return statementsOf(sql).flatMap(({ text, code }) => reasonsOf(code).map((reason) => ({ statement: text, reason })));
+  const created = new Set();
+  return statementsOf(sql).flatMap(({ text, code }) => {
+    const made = CREATES_TABLE.exec(text)?.[1];
+    if (made) created.add(tableKey(made));
+    const target = (ALTERS_TABLE.exec(text) ?? INDEXES_TABLE.exec(text))?.[1];
+    const onNewTable = target !== undefined && created.has(tableKey(target));
+    return reasonsOf(code, onNewTable).map((reason) => ({ statement: text, reason }));
+  });
 }
 
 /** Every problem in one file, each as a line that names the file. The rollback rule skips files up to 0055. */

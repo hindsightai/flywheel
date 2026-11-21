@@ -176,7 +176,7 @@ export function createRuleService(deps: RuleServiceDeps) {
    *
    * A row that a later row replaced is refused with 409, and so is a dropped rule. The trust count moves to the
    * new row when the act and the effect stay the same. A new act or a new effect starts its count at zero, and so
-   * does a drop.
+   * does a drop. The scope, the check, the count and the quotes always move to the new row.
    */
   async function replaceWithin(
     tx: Executor,
@@ -205,6 +205,13 @@ export function createRuleService(deps: RuleServiceDeps) {
       changesAsked: carry ? retired.changesAsked : 0,
       lastOfferedAt: carry ? retired.lastOfferedAt : null,
       lastApprovedTool: carry ? retired.lastApprovedTool : null,
+      // Part C: an edit, an accept or a drop keeps the scope, the check, the count and the quotes.
+      stageKey: retired.stageKey,
+      roleKey: retired.roleKey,
+      checkQuestion: retired.checkQuestion,
+      timesSaid: retired.timesSaid,
+      quotes: retired.quotes,
+      supersedesRuleKey: retired.supersedesRuleKey,
       replacesRuleId: old.id,
       createdByKind: actor.kind,
       createdById: actor.id,

@@ -18,7 +18,7 @@ import {
   uuid,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
-import type { AgentHarness, AgentPermissions, BlockedReasonParams, ChatCapabilities, CompanySettingsInput, DeliverableField, HeartbeatPolicy, RunEffects, RunMarks, RunUsage, RuleSetting, RuleTool, SolutionConnection, ConnectTaskConnection, SourceTrust } from "@hindsight-os/shared";
+import type { AgentHarness, AgentPermissions, BlockedReasonParams, ChatCapabilities, CompanySettingsInput, DeliverableField, HeartbeatPolicy, RunEffects, RunMarks, RunUsage, RuleQuote, RuleSetting, RuleTool, SolutionConnection, ConnectTaskConnection, SourceTrust } from "@hindsight-os/shared";
 
 export const hos = pgSchema("hindsight_os");
 
@@ -5261,6 +5261,18 @@ export const rules = hos.table(
      * the last yes was not on a tool call, or its call ran more than one tool.
      */
     lastApprovedTool: jsonb("last_approved_tool").$type<{ tool: RuleTool; text: string }>(),
+    /** The stage a person's rule applies to. Null: every stage. */
+    stageKey: text("stage_key"),
+    /** The role a person's rule applies to. Null: every role. */
+    roleKey: text("role_key"),
+    /** A yes or no question a review answers to see if work follows the rule. Null: no check. */
+    checkQuestion: text("check_question"),
+    /** How many notes of the person said this rule. */
+    timesSaid: integer("times_said").notNull().default(1),
+    /** The person's own words, newest last. */
+    quotes: jsonb("quotes").$type<RuleQuote[]>().notNull().default([]),
+    /** The key of the rule a later note replaced with this chain. The first row gets it, and each later row copies it. */
+    supersedesRuleKey: uuid("supersedes_rule_key"),
     /** The row this row replaces. Null on the first row of a rule. */
     replacesRuleId: uuid("replaces_rule_id").references((): AnyPgColumn => rules.id, { onDelete: "cascade" }),
     /** When a later row replaced this row. Null on the current row. */
@@ -5275,6 +5287,49 @@ export const rules = hos.table(
     /** One row replaces a row once. A second row would split the history in two. */
     uniqueIndex("rules_replaces_uq").on(t.replacesRuleId),
   ],
+);
+
+/**
+ * Part C: what each note of the person did to the rules. The key of a rule is the id of the first row of its chain.
+ *
+ * `kind` is `claimed`, `new`, `repeat`, `replaces`, `none` or `check_failed`. A claim marks a note that a distillation
+ * reads now. `sourceId` names the note: `comment:<id>`, `verdict:<task>:r<n>`, `answer:<id>`, `brief:<taskId>` or `review:<id>`.
+ */
+export const ruleHits = hos.table(
+  "rule_hits",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    businessFunctionId: uuid("business_function_id"),
+    /** The key of the rule. Null on a claim, and on a note that made no rule. */
+    ruleKey: uuid("rule_key"),
+    sourceId: text("source_id").notNull(),
+    kind: text("kind").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("rule_hits_company_created_idx").on(t.companyId, t.createdAt),
+    index("rule_hits_source_idx").on(t.companyId, t.sourceId),
+    /** One claim per note, so two distillations of one note cannot run. */
+    uniqueIndex("rule_hits_claim_uq").on(t.companyId, t.sourceId).where(sql`kind = 'claimed'`),
+  ],
+);
+
+/** Part C: the answer of one review to the check of one rule, on one revision of a work product. */
+export const reviewChecks = hos.table(
+  "review_checks",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    workProductId: uuid("work_product_id").notNull(),
+    revisionId: uuid("revision_id").notNull(),
+    ruleKey: uuid("rule_key").notNull(),
+    agentId: uuid("agent_id").notNull(),
+    passed: boolean("passed").notNull(),
+    note: text("note"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("review_checks_wp_rev_idx").on(t.companyId, t.workProductId, t.revisionId)],
 );
 
 /**

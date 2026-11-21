@@ -610,6 +610,13 @@
       "when": 1795216400266,
       "tag": "0086_first_use_guardrail_dropped",
       "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "7",
+      "when": 1795299495335,
+      "tag": "0087_rule_scope_check_hits",
+      "breakpoints": true
     }
   ]
 }

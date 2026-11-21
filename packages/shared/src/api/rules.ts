@@ -39,6 +39,17 @@ export const RuleOffer = z
   .meta({ id: "RuleOffer" });
 export type RuleOffer = z.infer<typeof RuleOffer>;
 
+/** Part C: the person's own words in one note that said a rule. `sourceId` names the note. */
+export const RuleQuote = z
+  .object({
+    sourceId: z.string(),
+    taskId: Id.nullable(),
+    quote: z.string(),
+    at: z.iso.datetime(),
+  })
+  .meta({ id: "RuleQuote" });
+export type RuleQuote = z.infer<typeof RuleQuote>;
+
 export const Rule = z
   .object({
     id: Id,
@@ -74,6 +85,18 @@ export const Rule = z
      * 0.1.1 reads this field during a rolling deploy. Remove it in the release after 0.1.1.
      */
     offer: RuleSetting.nullable(),
+    /** Part C: the stage the rule applies to. Null means every stage. */
+    stageKey: z.string().nullable(),
+    /** Part C: the role the rule applies to. Null means every role. */
+    roleKey: z.string().nullable(),
+    /** Part C: a yes or no question a review answers to see if work follows the rule. Null means no check. */
+    checkQuestion: z.string().nullable(),
+    /** Part C: how many notes of the person said this rule. */
+    timesSaid: z.number().int(),
+    /** Part C: the person's own words, newest last. */
+    quotes: z.array(RuleQuote),
+    /** Part C: the key of the rule that a later note replaced with this chain. The first row gets it, and each later row copies it. */
+    supersedesRuleKey: Id.nullable(),
     /** The row this row replaces. Null on the first row of a rule. */
     replacesRuleId: Id.nullable(),
     /** When a later row replaced this row. Null on the current row. */
