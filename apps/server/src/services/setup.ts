@@ -455,7 +455,7 @@ export function createSetupService(deps: SetupServiceDeps) {
       const before = await activeNorthStarOf(tx, row.companyId, task.businessFunctionId);
       const set = await setNorthStarWithin(tx, row.companyId, task.businessFunctionId, northStar.fields, "no key update");
       const memory = deps.memory;
-      if (set && set.id !== before?.id && memory) afterCommit = () => void memory.retainNorthStar({ companyId: row.companyId, agentId: null, northStar: set, reason: null });
+      if (set && set.id !== before?.id && memory) afterCommit = () => void memory.retainNorthStar({ companyId: row.companyId, agentId: null, personId: by.kind === "user" ? by.id : null, northStar: set, reason: null });
     }
     await deps.tasks.doneWithin(tx, row.companyId, task.id, resolution, by);
     // An optional request is never the last thing owed, so its answer starts nothing. It also takes no lock on the

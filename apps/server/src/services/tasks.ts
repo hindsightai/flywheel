@@ -63,6 +63,7 @@ import { wouldCreateCycle } from "./tree";
 import type { WakeService } from "./wakes";
 import type { WorkProductService } from "./work-products";
 import { taskReadsOf } from "../repos/work-product-reads";
+import { speakerOf } from "./speaker";
 import * as workProductRepo from "../repos/work-products";
 
 /** Part C5: an agent cancels a task another agent or a person created only through cancel_task. */
@@ -508,7 +509,8 @@ export function createTaskService(deps: TaskServiceDeps) {
     try {
       const task = await repo.findTask(db, companyId, taskId);
       if (!task) return;
-      await deps.memory.retainTaskEvent({ companyId, taskId, documentId, kind: "feedback", content: text, context: context(task.identifier), personId: actor.id });
+      const speaker = await speakerOf(db, companyId, actor);
+      await deps.memory.retainTaskEvent({ companyId, taskId, documentId, kind: "feedback", content: text, context: context(task.identifier), personId: actor.id, speaker });
     } catch (err) {
       log.warn("retain feedback skipped", { companyId, taskId, error: err instanceof Error ? err.message : String(err) });
     }
@@ -522,20 +524,26 @@ export function createTaskService(deps: TaskServiceDeps) {
     return actor.kind === "agent" && task.createdByKind === "agent" && task.createdById !== null && task.createdById !== actor.id;
   }
 
-  /** After the commit: a review of a deliverable, `review:<task id>:r<round>`, in the filer's scope. */
-  function rememberReview(companyId: string, task: repo.TaskRow, review: { round: number; passed: boolean; note: string; stage?: string | undefined }): void {
+  /** After the commit: a review of a deliverable, `review:<task id>:r<round>`, in the filer's scope. The reviewer is the speaker. */
+  function rememberReview(companyId: string, task: repo.TaskRow, reviewer: RequestActor, review: { round: number; passed: boolean; note: string; stage?: string | undefined }): void {
     if (!deps.memory) return;
+    const memory = deps.memory;
     const verdict = review.passed ? "passed" : `failed and went back${review.stage ? ` to ${review.stage}` : ""}`;
     const content = [`Review of ${task.identifier} (${task.title}): ${verdict}.`, ...(review.note.trim() ? ["", review.note.trim()] : [])].join("\n");
-    void deps.memory.retainTaskEvent({
-      companyId,
-      taskId: task.id,
-      agentId: task.createdById,
-      documentId: `review:${task.id}:r${review.round}`,
-      kind: "review",
-      content,
-      context: `agent review of ${task.identifier}, round ${review.round}`,
-    });
+    void speakerOf(db, companyId, reviewer)
+      .then((speaker) =>
+        memory.retainTaskEvent({
+          companyId,
+          taskId: task.id,
+          agentId: task.createdById,
+          documentId: `review:${task.id}:r${review.round}`,
+          kind: "review",
+          content,
+          context: `agent review of ${task.identifier}, round ${review.round}`,
+          speaker,
+        }),
+      )
+      .catch((err: unknown) => log.warn("the review was not retained", { companyId, taskId: task.id, error: err instanceof Error ? err.message : String(err) }));
   }
 
   /**
@@ -1262,7 +1270,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       });
       // Part 5: after the commit, the review and the send-out go to memory. Neither can fail the patch.
       const passed = review as { task: repo.TaskRow; round: number } | null;
-      if (passed) rememberReview(companyId, passed.task, { round: passed.round, passed: true, note: row.resolution ?? "" });
+      if (passed) rememberReview(companyId, passed.task, actor, { round: passed.round, passed: true, note: row.resolution ?? "" });
       if (sentOut && row.status === "done" && row.workProductId && deps.memory) void deps.memory.retainPublished(companyId, { workProductId: row.workProductId, taskId: id });
       // PRD 4.15.1: the end of a strategy review or a goal review goes to memory with the reason of the agent.
       if (ended) retainReviewEnd(companyId, row);

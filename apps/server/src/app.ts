@@ -993,7 +993,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", repositoryRoutes({ codeDelivery, currentActor }));
   app.route("/", learnedRoutes({ memory, teamPages, principal }));
   app.route("/", experimentRoutes({ experiments, principal }));
-  app.route("/", outcomeRoutes({ northStars, hypotheses, goals, heldActs, outcomeLoop, teamTests, teamPages, principal }));
+  app.route("/", outcomeRoutes({ northStars, hypotheses, goals, heldActs, outcomeLoop, teamTests, teamPages, principal, currentActor }));
   app.route("/", kpiRoutes({ kpis, facts, currentActor, principal }));
   app.route("/", ruleRoutes({ rules, ruleHolds, principal }));
   app.route("/", solutionRoutes({ solutions, companies, currentActor }));

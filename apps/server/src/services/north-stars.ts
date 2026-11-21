@@ -142,13 +142,13 @@ export function createNorthStarService(deps: NorthStarServiceDeps) {
       return row ? toNorthStar(row) : null;
     },
 
-    /** The person sets the north star. It takes effect at once. */
-    async set(companyId: string, businessFunctionId: string, input: NorthStarSet): Promise<NorthStar> {
+    /** The person sets the north star. It takes effect at once. `personId` names the person in the memory. */
+    async set(companyId: string, businessFunctionId: string, input: NorthStarSet, personId: string | null = null): Promise<NorthStar> {
       await requireFunction(companyId, businessFunctionId);
       const before = await activeNorthStarOf(db, companyId, businessFunctionId);
       const set = await db.transaction((tx) => setNorthStarWithin(tx, companyId, businessFunctionId, input));
       if (!set) throw new NotFoundError("Business function not found", { companyId, businessFunctionId });
-      if (set.id !== before?.id) void deps.memory?.retainNorthStar({ companyId, agentId: null, northStar: set, reason: null });
+      if (set.id !== before?.id) void deps.memory?.retainNorthStar({ companyId, agentId: null, personId, northStar: set, reason: null });
       log.info("the person set the north star", { companyId, businessFunctionId, northStarId: set.id, measureKey: set.measureKey });
       return set;
     },

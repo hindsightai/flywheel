@@ -4,6 +4,7 @@ import { HindsightError, type RetainItem } from "@hindsight-os/hindsight-client"
 import { DeliverableTypeCreate, MeasureDefine } from "@hindsight-os/shared";
 import { aWorkProduct, stagesForType, asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../test/harness";
+import { SYSTEM_SPEAKER } from "./speaker";
 
 // Spec §7a and Part 5, through the fake: recall at run start, and each event retained once with a stable id.
 let ctx: TestContext;
@@ -89,11 +90,12 @@ describe("memory underneath", () => {
     const items = await retained(1);
     expect(items).toHaveLength(1);
     expect(items[0]).toEqual({
-      content: "Less jargon, please.",
+      content: "Boss (the person) wrote:\nLess jargon, please.",
       tags: ["agent:writer", "company", `task:${t.identifier}`, `person:${ctx.operator.id}`, "kind:feedback"],
       scopes: [["agent:writer"], ["company"]],
       context: `operator comment on ${t.identifier}`,
       documentId: `comment:${id}`,
+      metadata: { authority: "person", speaker: "Boss" },
     });
   });
 
@@ -121,7 +123,7 @@ describe("memory underneath", () => {
     await run();
     const items = await retained(1);
     expect(items).toHaveLength(1);
-    expect(items[0]).toMatchObject({ content: "Lead with the offer.", tags: expect.arrayContaining(["agent:writer", `task:${t.identifier}`, "kind:feedback"]), context: `operator comment on ${t.identifier}` });
+    expect(items[0]).toMatchObject({ content: "Boss (the person) wrote:\nLead with the offer.", tags: expect.arrayContaining(["agent:writer", `task:${t.identifier}`, "kind:feedback"]), context: `operator comment on ${t.identifier}` });
     expect(items[0]!.documentId).toMatch(/^comment:/);
     expect(ctx.fakeAdapter.calls.at(-1)!.prompt).toContain("Lead with the offer.");
   });
@@ -134,7 +136,7 @@ describe("memory underneath", () => {
     const items = await retained(1);
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({
-      content: "The operator marked this as not helpful:\n\nHere is a hook with three buzzwords.",
+      content: "Boss (the person) wrote:\nThe operator marked this as not helpful:\n\nHere is a hook with three buzzwords.",
       tags: expect.arrayContaining(["agent:writer", `task:${t.identifier}`, "kind:feedback"]),
       context: `operator reaction on ${t.identifier}`,
       documentId: `reaction:${theirs.id}`,
@@ -142,7 +144,7 @@ describe("memory underneath", () => {
     expect((await ctx.request("POST", `${base()}/comments/${theirs.id}/reaction`, { verdict: "up" })).status).toBe(204);
     await settle();
     expect(retainedWith("reaction:")).toHaveLength(1);
-    expect(retainedWith("reaction:")[0]!.content).toMatch(/^The operator marked this as helpful:/);
+    expect(retainedWith("reaction:")[0]!.content).toMatch(/^Boss \(the person\) wrote:\nThe operator marked this as helpful:/);
 
     const mine = await (await comment(t.id, "Noted.")).json();
     await retained(2); // the person's comment itself is retained
@@ -184,17 +186,18 @@ describe("retainEvent", () => {
   const company = async () => (await ctx.db.query.companies.findFirst({ where: (t, { eq: is }) => is(t.id, companyId) }))!;
 
   it("adds kind:<kind>, sends the entities, and a second retain with the same id replaces the first", async () => {
-    const event = { company: await company(), teamId, documentId: "verdict:t1:r1", kind: "verdict" as const, content: "A person approved it.", context: "a person's verdict", tags: ["company", "fn:battlecards"], entities: ["competitor:mem0"] };
+    const event = { company: await company(), teamId, documentId: "verdict:t1:r1", kind: "verdict" as const, content: "A person approved it.", context: "a person's verdict", speaker: { kind: "person" as const, name: "Boss" }, tags: ["company", "fn:battlecards"], entities: ["competitor:mem0"] };
     await ctx.services.memory.retainEvent(event);
     await ctx.services.memory.retainEvent({ ...event, content: "A person approved it, after a second look." });
     const items = ctx.hindsight.retained(bankId).filter((i) => i.documentId === "verdict:t1:r1");
     expect(items).toHaveLength(1);
     expect(items[0]).toEqual({
-      content: "A person approved it, after a second look.",
+      content: "Boss (the person) wrote:\nA person approved it, after a second look.",
       tags: ["company", "fn:battlecards", "kind:verdict"],
       scopes: [["company"], ["fn:battlecards"]],
       context: "a person's verdict",
       documentId: "verdict:t1:r1",
+      metadata: { authority: "person", speaker: "Boss" },
       entities: ["competitor:mem0"],
     });
     expect(ctx.hindsight.calls.filter((c) => c.operation === "retain")).toHaveLength(2);
@@ -202,14 +205,14 @@ describe("retainEvent", () => {
 
   it("logs a Hindsight failure and does not throw", async () => {
     ctx.hindsight.setUnreachable("down");
-    await expect(ctx.services.memory.retainEvent({ company: await company(), teamId, documentId: "x:1", kind: "feedback", content: "c", context: "c", tags: ["company"] })).resolves.toBe(false);
+    await expect(ctx.services.memory.retainEvent({ company: await company(), teamId, documentId: "x:1", kind: "feedback", content: "c", context: "c", speaker: SYSTEM_SPEAKER, tags: ["company"] })).resolves.toBe(false);
     ctx.hindsight.setUnreachable(null);
   });
 
   it("retains nothing for an event with no team, and logs it at debug", async () => {
     const debug = vi.spyOn(silentLog, "debug");
     try {
-      await ctx.services.memory.retainEvent({ company: await company(), teamId: null, documentId: "x:2", kind: "feedback", content: "c", context: "c", tags: ["company"] });
+      await ctx.services.memory.retainEvent({ company: await company(), teamId: null, documentId: "x:2", kind: "feedback", content: "c", context: "c", speaker: SYSTEM_SPEAKER, tags: ["company"] });
       expect(ctx.hindsight.calls.filter((c) => c.operation === "retain")).toHaveLength(0);
       expect(debug).toHaveBeenCalledWith("an event with no team is not retained", expect.objectContaining({ documentId: "x:2" }));
     } finally {

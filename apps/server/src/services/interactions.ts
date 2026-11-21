@@ -35,6 +35,7 @@ import type { TaskService } from "./tasks";
 import type { WakeService } from "./wakes";
 import { isOptionalRequest } from "./setup";
 import { answerOutcomeOf } from "./answer-outcome";
+import { speakerOf } from "./speaker";
 
 export interface InteractionServiceDeps {
   db: Database;
@@ -299,16 +300,22 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     // Part 5: a person's answer, once, as `answer:<request id>`. In the asking agent's scope when an agent asked.
     const asked = answered as repo.InteractionRow | null;
     if (asked && by.kind === "user" && deps.memory) {
-      void deps.memory.retainTaskEvent({
-        companyId,
-        taskId: asked.taskId,
-        ...(asked.requestedByAgentId ? { agentId: asked.requestedByAgentId } : {}),
-        personId: by.id,
-        documentId: `answer:${asked.id}`,
-        kind: "answer",
-        content: answerInWords(asked, status, result),
-        context: (asked.payload as { setup?: unknown }).setup === true ? "a person answered a setup question" : "a person answered an agent's question",
-      });
+      const memory = deps.memory;
+      void speakerOf(db, companyId, by)
+        .then((speaker) =>
+          memory.retainTaskEvent({
+            companyId,
+            taskId: asked.taskId,
+            ...(asked.requestedByAgentId ? { agentId: asked.requestedByAgentId } : {}),
+            personId: by.id,
+            documentId: `answer:${asked.id}`,
+            kind: "answer",
+            content: answerInWords(asked, status, result),
+            context: (asked.payload as { setup?: unknown }).setup === true ? "a person answered a setup question" : "a person answered an agent's question",
+            speaker,
+          }),
+        )
+        .catch((err: unknown) => deps.log.warn("the answer was not retained", { companyId, interactionId: asked.id, error: err instanceof Error ? err.message : String(err) }));
     }
     return done;
   }
@@ -650,16 +657,22 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       // A person's verdict, with the note. The sweep that sends out an overdue deliverable is not a person.
       if (by.kind === "user") {
         const memory = deps.memory;
-        void memory.retainTaskEvent({
-          companyId,
-          taskId: row.taskId,
-          ...(row.requestedByAgentId ? { agentId: row.requestedByAgentId } : {}),
-          personId: by.id,
-          documentId: `verdict:${row.taskId}:r${round}`,
-          kind: "verdict",
-          content: [`A person ${VERDICT_WORDS[next]} "${row.title}".`, ...(note.trim() ? ["", note.trim()] : [])].join("\n"),
-          context: `a person's verdict, round ${round}`,
-        }).then(() => memory.refreshModelsOf(companyId, row.taskId, by.id)); // Run six: the models read the verdict now.
+        void speakerOf(db, companyId, by)
+          .then((speaker) =>
+            memory.retainTaskEvent({
+              companyId,
+              taskId: row.taskId,
+              ...(row.requestedByAgentId ? { agentId: row.requestedByAgentId } : {}),
+              personId: by.id,
+              documentId: `verdict:${row.taskId}:r${round}`,
+              kind: "verdict",
+              content: [`A person ${VERDICT_WORDS[next]} "${row.title}".`, ...(note.trim() ? ["", note.trim()] : [])].join("\n"),
+              context: `a person's verdict, round ${round}`,
+              speaker,
+            }),
+          )
+          .then(() => memory.refreshModelsOf(companyId, row.taskId, by.id)) // Run six: the models read the verdict now.
+          .catch((err: unknown) => deps.log.warn("the verdict was not retained", { companyId, interactionId: id, error: err instanceof Error ? err.message : String(err) }));
         // Part 5, Task 5.5: the person's first verdict creates the model of what this person sends back.
         void deps.memory.createPersonModel(companyId, by.id, row.taskId);
       }

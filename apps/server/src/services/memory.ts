@@ -22,6 +22,7 @@ import { OUTCOME_TAG_KEYS, fnTag, goalEventTags, hypothesisEventTags, hypothesis
 import { createMemoryPages } from "./memory-pages";
 import { median, newestPerDeliverable } from "./progress";
 import { createTeamBanks, purposeOfPlan } from "./team-banks";
+import { SYSTEM_SPEAKER, speakerLine, speakerOf, type Speaker } from "./speaker";
 
 export interface MemoryServiceDeps {
   db: Database;
@@ -69,6 +70,8 @@ export interface EventInput {
   kind: EventKind;
   content: string;
   context: string;
+  /** Task A4: who said the words. It sets the authority and the first line of the content. */
+  speaker: Speaker;
   /** The scope and provenance tags. */
   tags: string[];
   /** One consolidation pass per inner list. The default is one pass per tag. */
@@ -87,6 +90,8 @@ export interface TaskEventInput {
   kind: EventKind;
   content: string;
   context: string;
+  /** Task A4: who said the words. */
+  speaker: Speaker;
   /** Whose scope the event goes into. The default is the agent assigned to the task. */
   agentId?: string | null | undefined;
   /** Part 5, Task 5.5: the person whose words the event holds. It adds `person:<user id>`, which the person's model reads. */
@@ -94,6 +99,8 @@ export interface TaskEventInput {
   timestamp?: string | undefined;
   /** More tags the caller knows, such as `measure:<key>` of a reading. They are tags, not scopes. */
   tags?: string[] | undefined;
+  /** Task A4: when set, these are the scopes. Then tags such as `wp:<id>` do not each start a consolidation scope. */
+  scopes?: string[][] | undefined;
 }
 
 /** Part 5, Task 5.5: one model's block in the prompt. A team page has the `id` that `read_team_page` takes. */
@@ -225,6 +232,11 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     return target;
   }
 
+  /** Task A4: the speaker of an event an agent wrote. */
+  const agentSpeaker = (agent: { name: string } | null): Speaker => ({ kind: "agent", name: agent?.name ?? "An agent" });
+  /** Task A4: the speaker of an event of an agent by id. No agent is the system, such as a job. */
+  const speakerOfAgent = (companyId: string, agentId: string | null): Promise<Speaker> => speakerOf(db, companyId, agentId ? { kind: "agent", id: agentId } : null);
+
   /** The one retain path. Never throws. Part A: the event goes into the bank of its team. Answers whether Hindsight kept it. */
   async function retainEvent(input: EventInput): Promise<boolean> {
     if (!input.teamId) {
@@ -235,11 +247,12 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     const tags = [...new Set([...input.tags.filter((t) => !t.startsWith("kind:")), kindTag])];
     const scopes = input.scopes ?? input.tags.filter((t) => !t.startsWith("kind:") && !t.startsWith("task:")).map((t) => [t]);
     const item: RetainItem = {
-      content: input.content,
+      content: `${speakerLine(input.speaker)}\n${input.content}`,
       tags,
       scopes,
       context: input.context,
       documentId: input.documentId,
+      metadata: { authority: input.speaker.kind, speaker: input.speaker.name },
       ...(input.entities && input.entities.length > 0 ? { entities: input.entities } : {}),
       ...(input.timestamp ? { timestamp: input.timestamp } : {}),
     };
@@ -446,7 +459,7 @@ export function createMemoryService(deps: MemoryServiceDeps) {
       const { tags, scopes, entities } = await taskTags(company, task, agent?.id ?? null, input.personId ?? null);
       const teamId = await teamOfTask(company.id, task, agent);
       const all = [...new Set([...tags, ...(input.tags ?? [])])];
-      await retainEvent({ company, teamId, documentId: input.documentId, kind: input.kind, content: input.content, context: input.context, tags: all, scopes, entities, timestamp: input.timestamp });
+      await retainEvent({ company, teamId, documentId: input.documentId, kind: input.kind, content: input.content, context: input.context, speaker: input.speaker, tags: all, scopes: input.scopes ?? scopes, entities, timestamp: input.timestamp });
     } catch (err) {
       log.warn("retain event skipped", { companyId: input.companyId, taskId: input.taskId, documentId: input.documentId, error: errorOf(err) });
     }
@@ -554,7 +567,7 @@ export function createMemoryService(deps: MemoryServiceDeps) {
       `The parts that explain the number: ${cut(input.parts ?? "")}`,
       `Next time: ${cut(input.nextTime)}`,
     ].join("\n");
-    await retainEvent({ company, teamId, documentId, kind: "result", content, context: `look-back on the result of ${work.title}`, tags, scopes: [...new Set([...scope.readTags, `fn:${fn.slug}`])].map((tag) => [tag]), entities: identity ? [identity.tag] : [] });
+    await retainEvent({ company, teamId, documentId, kind: "result", content, context: `look-back on the result of ${work.title}`, speaker: agentSpeaker(agent), tags, scopes: [...new Set([...scope.readTags, `fn:${fn.slug}`])].map((tag) => [tag]), entities: identity ? [identity.tag] : [] });
     // Run six: the team's models read the look-back now, not after the next consolidation.
     // Team pages PRD 3.5: a team page whose tags are all on the look-back reads it now.
     const onLookback = new Set([...tags, "kind:result"]);
@@ -889,7 +902,7 @@ export function createMemoryService(deps: MemoryServiceDeps) {
         `Why: ${cut(input.why ?? "")}`,
         `Next time: ${cut(input.nextTime)}`,
       ].join("\n");
-      await retainTaskEvent({ companyId, taskId: task.id, agentId, documentId, kind: "lookback", content, context: `look-back on ${task.identifier}` });
+      await retainTaskEvent({ companyId, taskId: task.id, agentId, documentId, kind: "lookback", content, context: `look-back on ${task.identifier}`, speaker: agentSpeaker(agent) });
       // Run six: the team's models read the look-back now, not after the next consolidation.
       void refreshModelsOf(companyId, task.id);
       return { taskId: task.id, documentId };
@@ -912,7 +925,8 @@ export function createMemoryService(deps: MemoryServiceDeps) {
           .filter(([, value]) => value !== null && value !== undefined && value !== "")
           .map(([name, value]) => `${name}: ${typeof value === "string" ? cut(value, FIELD_IN_MEMORY) : JSON.stringify(value)}`);
         const content = [`${workProduct.title} went out${task ? ` with ${task.identifier}` : ""}.`, ...fields, ...(task?.resolution ? ["", cut(task.resolution)] : [])].join("\n");
-        const event = { documentId: `deliverable:${workProduct.id}`, kind: "published" as const, content, context: `${workProduct.title} went out` };
+        // Task A4: the server records that the work went out, so the system is the speaker.
+        const event = { documentId: `deliverable:${workProduct.id}`, kind: "published" as const, content, context: `${workProduct.title} went out`, speaker: SYSTEM_SPEAKER };
         if (task) {
           await retainTaskEvent({ companyId, taskId: task.id, ...event });
           return;
@@ -972,8 +986,9 @@ export function createMemoryService(deps: MemoryServiceDeps) {
         if (teamIds.length === 0) log.debug("a change with no team is not retained", { companyId: doc.companyId, documentId: doc.id });
         const reason = revision.summary?.trim() ? revision.summary.trim() : "No reason was given.";
         const content = [`${doc.title} changed (revision ${revision.revisionNumber}).`, `Reason: ${reason}`, "", cut(revision.body)].join("\n");
+        const speaker = await speakerOf(db, doc.companyId, revision.authorKind ? { kind: revision.authorKind, id: revision.authorId } : null);
         for (const teamId of teamIds) {
-          await retainEvent({ company, teamId, documentId: `change:${doc.id}:r${revision.revisionNumber}`, kind: "change", content, context: `${doc.title} revision ${revision.revisionNumber}`, tags, timestamp: revision.createdAt.toISOString() });
+          await retainEvent({ company, teamId, documentId: `change:${doc.id}:r${revision.revisionNumber}`, kind: "change", content, context: `${doc.title} revision ${revision.revisionNumber}`, speaker, tags, timestamp: revision.createdAt.toISOString() });
         }
       } catch (err) {
         log.warn("retain change skipped", { companyId: doc.companyId, documentId: doc.id, error: errorOf(err) });
@@ -1010,7 +1025,7 @@ export function createMemoryService(deps: MemoryServiceDeps) {
         const reason = version.summary?.trim() ? version.summary.trim() : "No reason was given.";
         const what = version.versionNumber === 1 ? `${agent.name} added the skill ${skill.slug}.` : `${agent.name} changed the skill ${skill.slug} (version ${version.versionNumber}).`;
         const content = [what, `Reason: ${reason}`, "", cut(main?.body ?? "")].join("\n");
-        await retainEvent({ company, teamId: skill.teamId, documentId: `change:skill:${skill.id}:v${version.versionNumber}`, kind: "change", content, context: `skill ${skill.slug} version ${version.versionNumber}`, tags, timestamp: version.createdAt.toISOString() });
+        await retainEvent({ company, teamId: skill.teamId, documentId: `change:skill:${skill.id}:v${version.versionNumber}`, kind: "change", content, context: `skill ${skill.slug} version ${version.versionNumber}`, speaker: agentSpeaker(agent), tags, timestamp: version.createdAt.toISOString() });
       } catch (err) {
         log.warn("retain skill change skipped", { companyId, ...ref, error: errorOf(err) });
       }
@@ -1042,7 +1057,7 @@ export function createMemoryService(deps: MemoryServiceDeps) {
         const instructions = typeof definition.instructions === "string" ? definition.instructions : routine.instructions;
         const what = revisionNumber === 1 ? `${agent.name} created the routine ${name}.` : `${agent.name} changed the routine ${name} (revision ${revisionNumber}).`;
         const content = [what, `Reason: ${reason}`, "", cut(instructions)].join("\n");
-        await retainEvent({ company, teamId, documentId: `change:routine:${routine.id}:r${revisionNumber}`, kind: "change", content, context: `routine ${name} revision ${revisionNumber}`, tags, timestamp: revision.createdAt.toISOString() });
+        await retainEvent({ company, teamId, documentId: `change:routine:${routine.id}:r${revisionNumber}`, kind: "change", content, context: `routine ${name} revision ${revisionNumber}`, speaker: agentSpeaker(agent), tags, timestamp: revision.createdAt.toISOString() });
       } catch (err) {
         log.warn("retain routine change skipped", { companyId, routineId, revisionNumber, error: errorOf(err) });
       }
@@ -1078,7 +1093,7 @@ export function createMemoryService(deps: MemoryServiceDeps) {
         // PRD 4.15.1: a test that names a hypothesis carries its tag.
         const hypothesis = experiment.hypothesisId ? await findHypothesis(db, input.companyId, experiment.hypothesisId) : null;
         const tags = [...new Set([...scope.readTags, `fn:${fn.slug}`, ...(hypothesis ? [hypothesisTag(hypothesis.slug)] : [])])];
-        await retainEvent({ company, teamId: fn.teamId, documentId: `experiment:${experiment.id}`, kind: "experiment", content, context: `test on ${experiment.choiceField} decided`, tags });
+        await retainEvent({ company, teamId: fn.teamId, documentId: `experiment:${experiment.id}`, kind: "experiment", content, context: `test on ${experiment.choiceField} decided`, speaker: await speakerOfAgent(input.companyId, input.agentId), tags });
       } catch (err) {
         log.warn("retain experiment skipped", { companyId: input.companyId, experimentId: experiment.id, error: errorOf(err) });
       }
@@ -1109,7 +1124,7 @@ export function createMemoryService(deps: MemoryServiceDeps) {
         ].join("\n");
         const tags = [...new Set([...scope.readTags, ...goalEventTags(fn, goal, hypothesis, ended ? (goal.status as GoalResult) : undefined)])];
         const documentId = input.event === "changed" ? `goal:${goal.id}:changed:${Date.parse(goal.updatedAt)}` : `goal:${goal.id}:${goal.status}`;
-        await retainEvent({ company, teamId: fn.teamId, documentId, kind: "goal", content, context: `goal ${goal.id} ${input.event === "changed" ? "changed" : goal.status}`, tags });
+        await retainEvent({ company, teamId: fn.teamId, documentId, kind: "goal", content, context: `goal ${goal.id} ${input.event === "changed" ? "changed" : goal.status}`, speaker: await speakerOfAgent(input.companyId, input.agentId), tags });
         // PRD 4.15.3: an active goal has a page of its own.
         if (goal.status === "active") await pages.goalPage(input.companyId, goal.id);
       } catch (err) {
@@ -1142,7 +1157,7 @@ export function createMemoryService(deps: MemoryServiceDeps) {
           `Reason: ${cut(input.reason)}`,
         ].join("\n");
         const tags = [...new Set([...scope.readTags, ...hypothesisEventTags(fn, hypothesis, decided ? (hypothesis.status as HypothesisResult) : undefined)])];
-        await retainEvent({ company, teamId: fn.teamId, documentId: `hypothesis:${hypothesis.id}:${hypothesis.status}`, kind: "hypothesis", content, context: `hypothesis ${hypothesis.slug} ${hypothesis.status}`, tags });
+        await retainEvent({ company, teamId: fn.teamId, documentId: `hypothesis:${hypothesis.id}:${hypothesis.status}`, kind: "hypothesis", content, context: `hypothesis ${hypothesis.slug} ${hypothesis.status}`, speaker: await speakerOfAgent(input.companyId, input.agentId), tags });
         // PRD 4.15.3: a proposed hypothesis gets its page, and the first one makes "What we tried".
         if (!decided) await pages.hypothesisPages(input.companyId, hypothesis.id);
       } catch (err) {
@@ -1232,7 +1247,7 @@ export function createMemoryService(deps: MemoryServiceDeps) {
           ...(input.before ? [`Before: ${words(input.before)}.`] : []),
           ...(input.after ? [`After: ${words(input.after)}.`] : []),
         ].join("\n");
-        await retainEvent({ company, teamId: fn.teamId, documentId: `page-change:${newId()}`, kind: "page-change", content, context: `team page of ${fn.slug} ${input.op}`, tags: [fnTag(fn.slug)] });
+        await retainEvent({ company, teamId: fn.teamId, documentId: `page-change:${newId()}`, kind: "page-change", content, context: `team page of ${fn.slug} ${input.op}`, speaker: await speakerOf(db, input.companyId, input.actor), tags: [fnTag(fn.slug)] });
       } catch (err) {
         log.warn("retain page change skipped", { companyId: input.companyId, businessFunctionId: input.businessFunctionId, error: errorOf(err) });
       }
@@ -1243,7 +1258,7 @@ export function createMemoryService(deps: MemoryServiceDeps) {
      * measure, the done value and the reason. The tags are the actor's read tags, `fn:<slug>` and `measure:<key>`. A
      * person has no read tags, so a person's change uses the lead's. This never throws.
      */
-    async retainNorthStar(input: { companyId: string; agentId: string | null; northStar: { id: string; businessFunctionId: string; statement: string; measureKey: string; doneValue: number | null }; reason: string | null }): Promise<void> {
+    async retainNorthStar(input: { companyId: string; agentId: string | null; personId?: string | null | undefined; northStar: { id: string; businessFunctionId: string; statement: string; measureKey: string; doneValue: number | null }; reason: string | null }): Promise<void> {
       const { northStar } = input;
       try {
         const [company, fn] = await Promise.all([findCompanyById(db, input.companyId), findFunction(db, input.companyId, northStar.businessFunctionId)]);
@@ -1256,7 +1271,9 @@ export function createMemoryService(deps: MemoryServiceDeps) {
           ...(input.reason ? [`Reason: ${cut(input.reason)}`] : []),
         ].join("\n");
         const tags = [...new Set([...readTags, fnTag(fn.slug), measureTag(northStar.measureKey)])];
-        await retainEvent({ company, teamId: fn.teamId, documentId: `north-star:${northStar.id}`, kind: "north-star", content, context: `north star of ${fn.slug} set`, tags });
+        // Task A4: an agent, else the person who set it, else the install.
+        const speaker = await speakerOf(db, input.companyId, input.agentId ? { kind: "agent", id: input.agentId } : input.personId ? { kind: "user", id: input.personId } : null);
+        await retainEvent({ company, teamId: fn.teamId, documentId: `north-star:${northStar.id}`, kind: "north-star", content, context: `north star of ${fn.slug} set`, speaker, tags });
         await pages.northStarPage(input.companyId, fn.id);
       } catch (err) {
         log.warn("retain north star skipped", { companyId: input.companyId, northStarId: northStar.id, error: errorOf(err) });
@@ -1282,7 +1299,7 @@ export function createMemoryService(deps: MemoryServiceDeps) {
           `Current: ${pace.current ?? "no reading"}. Expected now: ${pace.expectedNow ?? "not known"}. Projected: ${pace.projected ?? "not known"}.`,
         ].join("\n");
         const tags = [...new Set([...readTags, ...paceEventTags(fn, goal, hypothesis, pace.status as Parameters<typeof paceEventTags>[3])])];
-        await retainEvent({ company, teamId: fn.teamId, documentId: `pace:${goal.id}:${pace.day}`, kind: "pace", content, context: `pace of goal ${goal.id} ${pace.status}`, tags });
+        await retainEvent({ company, teamId: fn.teamId, documentId: `pace:${goal.id}:${pace.day}`, kind: "pace", content, context: `pace of goal ${goal.id} ${pace.status}`, speaker: SYSTEM_SPEAKER, tags });
       } catch (err) {
         log.warn("retain pace skipped", { companyId: input.companyId, goalId: input.goalId, error: errorOf(err) });
       }
@@ -1301,7 +1318,7 @@ export function createMemoryService(deps: MemoryServiceDeps) {
       try {
         const [company, fn] = await Promise.all([findCompanyById(db, input.companyId), findFunction(db, input.companyId, input.businessFunctionId)]);
         if (!company || !fn) return false;
-        return await retainEvent({ company, teamId: fn.teamId, documentId: input.documentId, kind: "effect", content: input.content, context: input.context, tags: input.tags });
+        return await retainEvent({ company, teamId: fn.teamId, documentId: input.documentId, kind: "effect", content: input.content, context: input.context, speaker: SYSTEM_SPEAKER, tags: input.tags });
       } catch (err) {
         log.warn("retain effect skipped", { companyId: input.companyId, documentId: input.documentId, error: errorOf(err) });
         return false;
@@ -1325,7 +1342,7 @@ export function createMemoryService(deps: MemoryServiceDeps) {
           ...(test.reason ? [`Reason: ${cut(test.reason)}`] : []),
         ].join("\n");
         const tags = [...new Set([...readTags, ...teamTestEventTags(fn, test, hypothesis)])];
-        await retainEvent({ company, teamId: fn.teamId, documentId: `team-test:${test.id}:${decided ? "decided" : "running"}`, kind: "team-test", content, context: `team test ${test.id} ${decided ? "decided" : "started"}`, tags });
+        await retainEvent({ company, teamId: fn.teamId, documentId: `team-test:${test.id}:${decided ? "decided" : "running"}`, kind: "team-test", content, context: `team test ${test.id} ${decided ? "decided" : "started"}`, speaker: await speakerOfAgent(input.companyId, input.agentId), tags });
       } catch (err) {
         log.warn("retain team test skipped", { companyId: input.companyId, teamTestId: test.id, error: errorOf(err) });
       }
@@ -1349,11 +1366,12 @@ export function createMemoryService(deps: MemoryServiceDeps) {
           groups.set(item.goalId, lines);
         }
         const what = input.hold ? "hold" : "work";
+        const speaker = await speakerOfAgent(input.companyId, input.agentId);
         for (const [goalId, lines] of groups) {
           const goal = goalId ? await findGoal(db, input.companyId, goalId) : null;
           const hypothesis = goal ? await findHypothesis(db, input.companyId, goal.hypothesisId) : null;
           const tags = [...new Set([...readTags, fnTag(fn.slug), ...(goal ? [`goal:${goal.id}`] : []), ...(hypothesis ? [hypothesisTag(hypothesis.slug)] : [])])];
-          await retainEvent({ company, teamId: fn.teamId, documentId: `plan:${goalId ?? "none"}:${what}:${input.at.getTime()}`, kind: "plan", content: lines.join("\n"), context: `plan of ${fn.slug}: ${what}`, tags });
+          await retainEvent({ company, teamId: fn.teamId, documentId: `plan:${goalId ?? "none"}:${what}:${input.at.getTime()}`, kind: "plan", content: lines.join("\n"), context: `plan of ${fn.slug}: ${what}`, speaker, tags });
         }
       } catch (err) {
         log.warn("retain plan skipped", { companyId: input.companyId, businessFunctionId: input.businessFunctionId, error: errorOf(err) });
@@ -1374,6 +1392,7 @@ export function createMemoryService(deps: MemoryServiceDeps) {
         if (!fn) return;
         const agentId = task.assigneeKind === "agent" ? task.assigneeId : null;
         const readTags = await actorReadTags(input.companyId, agentId, fn.id);
+        const speaker = await speakerOfAgent(input.companyId, agentId);
         const reason = await lastAgentComment(input.companyId, task.id);
         const [northStar] = await db.select().from(northStars).where(and(eq(northStars.businessFunctionId, fn.id), eq(northStars.status, "active"))).limit(1);
         const [day] = northStar ? await db.select().from(northStarDays).where(eq(northStarDays.northStarId, northStar.id)).orderBy(desc(northStarDays.day)).limit(1) : [];
@@ -1382,7 +1401,7 @@ export function createMemoryService(deps: MemoryServiceDeps) {
         if (task.openedWith === "strategy_review") {
           const tags = [...new Set([...readTags, fnTag(fn.slug), ...(northStar ? [measureTag(northStar.measureKey)] : [])])];
           const content = [`The strategy review ${task.identifier} of ${fn.name} ended.`, ...numbers, said].join("\n");
-          await retainEvent({ company, teamId: fn.teamId, documentId: `strategy:${task.id}`, kind: "strategy", content, context: `strategy review of ${fn.slug} ended`, tags });
+          await retainEvent({ company, teamId: fn.teamId, documentId: `strategy:${task.id}`, kind: "strategy", content, context: `strategy review of ${fn.slug} ended`, speaker, tags });
           return;
         }
         const goal = task.goalId ? await findGoal(db, input.companyId, task.goalId) : null;
@@ -1390,7 +1409,7 @@ export function createMemoryService(deps: MemoryServiceDeps) {
         if (!goal || !hypothesis) return;
         const content = [`The review of goal ${goal.id} (${task.identifier}) ended. The goal is ${goal.status}.`, `The goal: ${goal.measureKey} from ${goal.startValue} to ${goal.target} by ${goal.endOn}.`, ...numbers, said].join("\n");
         const tags = [...new Set([...readTags, ...goalEventTags(fn, goal, hypothesis)])];
-        await retainEvent({ company, teamId: fn.teamId, documentId: `goal:${goal.id}:review:${task.id}`, kind: "goal", content, context: `review of goal ${goal.id} ended`, tags });
+        await retainEvent({ company, teamId: fn.teamId, documentId: `goal:${goal.id}:review:${task.id}`, kind: "goal", content, context: `review of goal ${goal.id} ended`, speaker, tags });
       } catch (err) {
         log.warn("retain review end skipped", { companyId: input.companyId, taskId: input.taskId, error: errorOf(err) });
       }
@@ -1411,7 +1430,7 @@ export function createMemoryService(deps: MemoryServiceDeps) {
         ...(choices.length > 0 ? ["Choices of this deliverable:", ...choices] : []),
       ].join("\n");
       // PRD 4.15.1: a reading carries the tag of its measure.
-      await retainTaskEvent({ companyId: input.companyId, taskId: task.id, agentId: input.agentId, documentId: `reading:${input.fact.id}`, kind: "result", content, context: `reading of ${input.measure.key} for ${task.identifier}`, timestamp: input.fact.readAt, tags: [measureTag(input.measure.key)] });
+      await retainTaskEvent({ companyId: input.companyId, taskId: task.id, agentId: input.agentId, documentId: `reading:${input.fact.id}`, kind: "result", content, context: `reading of ${input.measure.key} for ${task.identifier}`, speaker: await speakerOfAgent(input.companyId, input.agentId), timestamp: input.fact.readAt, tags: [measureTag(input.measure.key)] });
     },
 
     /**
@@ -1438,6 +1457,7 @@ export function createMemoryService(deps: MemoryServiceDeps) {
           kind: "supervisor",
           content: `${input.finding.summary}\nsupervisor | ${trailer}`,
           context: `supervisor finding${input.task ? ` on ${input.task.identifier}` : ""}`,
+          speaker: agentSpeaker(input.supervisor),
           tags,
           scopes: scopeTags.map((t) => [t]),
           entities,
