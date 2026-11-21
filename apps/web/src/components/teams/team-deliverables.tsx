@@ -32,7 +32,7 @@ export function newestMediaByWorkProduct(artifacts: readonly Artifact[], workPro
 
 /**
  * What the team makes, as the object on the screen: one card per work product, its video or picture playing in the
- * card. Work that waits on the person comes first, then work with something to watch, then the rest, newest first.
+ * card. A stopped work product is left out. Work that waits on the person comes first, then work with something to watch, then the rest, newest first.
  *
  * On 2026-11-19 the owner opened the dashboard of a video team and found text and no video. The mocks show the
  * videos first. A card with no media yet says which stage the work is in.
@@ -40,8 +40,9 @@ export function newestMediaByWorkProduct(artifacts: readonly Artifact[], workPro
 export function TeamDeliverables({ slug, items, media, allHref }: { slug: string; items: readonly WorkProductListItem[]; media: ReadonlyMap<string, Artifact>; allHref: string }) {
   const t = useTranslations("teams.deliverables");
   const rank = (item: WorkProductListItem) => (item.flags.waitingOnYou ? 0 : media.has(item.id) ? 1 : 2);
+  // A stopped work product never goes out. On 2026-11-21 a Short the person killed on MYORGA-614 still played here.
   const shown = items
-    .filter((item) => item.type.isDeliverable)
+    .filter((item) => item.type.isDeliverable && item.stopReason === null)
     .sort((a, b) => rank(a) - rank(b) || Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
     .slice(0, SHOWN);
   if (shown.length === 0) return null;

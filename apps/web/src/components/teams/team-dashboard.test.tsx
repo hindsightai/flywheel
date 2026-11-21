@@ -832,6 +832,14 @@ describe("TeamDashboard of a team that makes videos", () => {
     expect(lego).toHaveTextContent("Nothing to watch yet.");
   });
 
+  /** 2026-11-21: the person killed a Short on MYORGA-614. Its old draft still played on the team page. */
+  it("leaves out a work product that was stopped, even with a video", async () => {
+    const killed = workProductItem({ id: workProductIds.second, title: "LEGO in 60 seconds", closedAt: new Date().toISOString(), stopReason: "The person killed this video." });
+    render({ workProducts: [sentFord(), killed], artifacts: [videoArtifact({ workProductId: workProductIds.first }), videoArtifact({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9abc", workProductId: workProductIds.second })] });
+    const cards = await within(await screen.findByTestId("team-deliverables")).findAllByTestId("deliverable-card");
+    expect(cards.map((card) => card.textContent?.includes("LEGO in 60 seconds"))).toEqual([false]);
+  });
+
   /** 2026-11-19: the Marketing team got the video grid because Video Production had videos. */
   it("keeps the dashboard as it was when the only video is another team's", async () => {
     render({ artifacts: [videoArtifact({ workProductId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9fff", taskId: null })] });
