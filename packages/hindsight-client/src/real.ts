@@ -240,6 +240,7 @@ export function createRealHindsight(options: RealHindsightOptions): HindsightBan
               ...(item.documentId !== null ? { document_id: item.documentId, update_mode: "replace" as const } : {}),
               ...(item.timestamp !== undefined ? { timestamp: item.timestamp } : {}),
               ...(item.entities && item.entities.length > 0 ? { entities: item.entities.map((text) => ({ text })), resolve_entities: false } : {}),
+              ...(item.metadata && Object.keys(item.metadata).length > 0 ? { metadata: item.metadata } : {}),
             })),
             async: !sync,
           },

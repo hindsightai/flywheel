@@ -326,6 +326,13 @@ describe("createRealHindsight", () => {
       async: false,
     });
   });
+  it("retain sends the metadata of an item", async () => {
+    const { fetch, calls } = scriptedFetch([{ status: 200, body: { success: true, bank_id: "hos-acme", items_count: 1, async: false } }]);
+    await createRealHindsight({ baseUrl: "http://hs.test", fetch }).retain("hos-acme", [
+      { content: "The Boss wants shorter videos.", tags: ["kind:feedback"], scopes: [["company"]], documentId: null, metadata: { authority: "person", speaker: "Boss" } },
+    ]);
+    expect(calls[0]?.body).toMatchObject({ items: [{ metadata: { authority: "person", speaker: "Boss" } }] });
+  });
   it("a synchronous retain waits retainTimeoutMs (Hindsight extracts before answering); an async retain keeps the request deadline", async () => {
     const hanging = ((input: RequestInfo | URL) =>
       new Promise<Response>((_resolve, reject) => {

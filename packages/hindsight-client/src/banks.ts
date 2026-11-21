@@ -136,6 +136,8 @@ export interface RetainItem {
   timestamp?: string | undefined;
   /** Entity labels such as `competitor:mem0`, kept as written (`resolve_entities: false`). */
   entities?: string[] | undefined;
+  /** Key-value pairs Hindsight stores with the fact, such as `authority` and `speaker`. */
+  metadata?: Record<string, string> | undefined;
 }
 /** What createMentalModel sends (`POST /mental-models`), camel-cased. */
 export interface MentalModelInput {
