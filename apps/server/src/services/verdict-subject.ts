@@ -19,12 +19,14 @@ export interface VerdictSubject {
  * The version and the excerpt of a decided request, or null when the request is about no document.
  *
  * The subject of the payload chooses the document. A `plan` subject names its version. A `document` subject
- * with a document reads that document. A held send-out, or a request with no subject, reads the deliverable of
- * the task's work product. Any other subject gives null. The excerpt is the newest open passage the deciding
+ * with a document reads that document. A held send-out reads the deliverable of the task's work product. A request
+ * with no subject counts as a request about that deliverable. A held preview gives null, because the person
+ * approved a page and the deliverable body is other text. Any other subject gives null. The excerpt is the newest open passage the deciding
  * person marked on that version. With no mark, it is the start of the version.
  */
 export async function verdictSubject(db: Executor, companyId: string, row: { taskId: string; payload: unknown }, personId: string): Promise<VerdictSubject | null> {
-  const payload = row.payload as { subject?: ApprovalSubject; effect?: { kind: string } | null } | null;
+  const payload = row.payload as { subject?: ApprovalSubject; effect?: { kind: string } | null; previewWorkProductId?: string } | null;
+  if (payload?.previewWorkProductId) return null;
   const subject = payload?.subject;
   if (subject?.kind === "plan") {
     const revision = await findRevisionByNumber(db, companyId, subject.documentId, subject.revisionNumber);
