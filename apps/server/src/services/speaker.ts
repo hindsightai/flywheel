@@ -3,8 +3,8 @@ import { findAgent } from "../repos/agents";
 import { findUserById } from "../repos/users";
 
 /**
- * Plan Part A, Task A4: who said the words of a retained event. Hindsight ranks a fact by its authority:
- * a person first, then an agent, then the system.
+ * Plan Part A, Task A4: who said the words of a retained event. Hindsight uses the authority to decide which
+ * fact wins a conflict. A person comes first, then an agent, then the system.
  */
 export interface Speaker {
   kind: "person" | "agent" | "system";

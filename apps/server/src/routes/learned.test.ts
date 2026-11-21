@@ -86,7 +86,7 @@ describe("POST .../learned/corrections", () => {
     expect(body.modelId).toBe(mem0);
     expect(body.documentId).toMatch(/^correction:[0-9a-f-]{36}$/);
     const item = ctx.hindsight.retained(bankId).find((i) => i.documentId === body.documentId);
-    expect(item).toMatchObject({ content: "Mem0 cut its price again in November.", scopes: [["fn:battlecards"]] });
+    expect(item).toMatchObject({ content: "Boss (the person) wrote:\nMem0 cut its price again in November.", scopes: [["fn:battlecards"]], metadata: { authority: "person", speaker: "Boss" } });
     expect(item!.tags).toEqual(expect.arrayContaining(["fn:battlecards", "competitor:mem0", "kind:correction"]));
     expect(ctx.hindsight.banks.get(bankId)!.models.get(mem0)!.refreshes).toBe(refreshesBefore + 1);
   });

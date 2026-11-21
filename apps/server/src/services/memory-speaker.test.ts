@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import type { RetainItem } from "@hindsight-os/hindsight-client";
-import { tasks as tasksTable } from "@hindsight-os/db";
+import { businessFunctions, pipelines, tasks as tasksTable } from "@hindsight-os/db";
 import { aWorkProduct, asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -85,6 +85,19 @@ describe("the speaker of a retained event", () => {
     const item = await retainedAs(`lookback:${card.id}:${writer.id}`);
     expect(item!.metadata).toEqual({ authority: "agent", speaker: "Writer" });
     expect(item!.content.startsWith("Writer (agent) wrote:")).toBe(true);
+  });
+
+  it("retains a person's edit of the plan with the person's name and authority person", async () => {
+    const person = { kind: "user" as const, id: ctx.operator.id };
+    // The function gets a pipeline that owns the plan, as the install makes it.
+    const pipelineId = (await ctx.db.insert(pipelines).values({ id: crypto.randomUUID(), companyId, key: "cards", name: "Cards", description: "", intakeForm: [], businessFunctionId: functionId }).returning())[0]!.id;
+    await ctx.db.update(businessFunctions).set({ pipelineId }).where(eq(businessFunctions.id, functionId));
+    const plan = await ctx.services.documents.create(companyId, { ownerKind: "pipeline", ownerId: pipelineId, key: "plan", title: "Plan", body: "Write one card a week." }, person);
+    const revised = await ctx.services.documents.revise(companyId, plan.id, { body: "Write two cards a week.", summary: "One card a week is too slow." }, person);
+    const item = await retainedAs(`change:${plan.id}:r${revised.currentRevision.revisionNumber}`);
+    expect(item!.metadata).toEqual({ authority: "person", speaker: "Boss" });
+    expect(item!.content.startsWith("Boss (the person) wrote:")).toBe(true);
+    expect(item!.content).toContain("Write two cards a week.");
   });
 
   it("uses the scopes it is given in place of scopes from the tags", async () => {

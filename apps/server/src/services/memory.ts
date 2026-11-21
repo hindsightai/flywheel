@@ -816,7 +816,11 @@ export function createMemoryService(deps: MemoryServiceDeps) {
       const modelTags = page ? model.tags : model.tags.filter((t) => !t.startsWith("kind:"));
       const tags = [...new Set([team, ...modelTags, `person:${userId}`, "kind:correction"])];
       const target = await bankOf(company, fn.teamId);
-      await target.hindsight.retain(target.bankId, [{ content: input.text.trim(), tags, scopes: [[team]], context: `a person's correction of ${JSON.stringify(model.name)}`, documentId }]);
+      // Task A4: the person who wrote the correction is its speaker.
+      const speaker = await speakerOf(db, companyId, { kind: "user", id: userId });
+      const content = `${speakerLine(speaker)}\n${input.text.trim()}`;
+      const metadata = { authority: speaker.kind, speaker: speaker.name };
+      await target.hindsight.retain(target.bankId, [{ content, tags, scopes: [[team]], context: `a person's correction of ${JSON.stringify(model.name)}`, documentId, metadata }]);
       await target.hindsight.refreshMentalModel(target.bankId, model.id);
       return { documentId, modelId: model.id };
     },
