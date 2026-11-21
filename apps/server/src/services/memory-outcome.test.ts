@@ -235,13 +235,13 @@ describe("the tags of the events that exist today", () => {
     expect(item!.tags).toEqual(expect.arrayContaining(["kind:result", "measure:readers"]));
   });
 
-  it("a reading with a task keeps the tags of the task and the fn scope", async () => {
-    const task = await aTask();
-    const res = await ctx.request("POST", "/api/v1/agents/me/facts", { measureKey: "readers", value: 80, taskId: task.id, readAt: new Date().toISOString() }, await on(writer));
+  it("a reading with a task keeps the tags of the task, its work product, its choices and the fn scope", async () => {
+    const { workProduct, task } = await aWorkProduct(ctx, companyId, { functionId, typeId: pageTypeId, title: "The guide to coffee", fields: { topic: "Coffee", length: "Short" }, task: { assignee: { kind: "agent", id: writer.id }, businessFunctionId: functionId } });
+    const res = await ctx.request("POST", "/api/v1/agents/me/facts", { measureKey: "readers", value: 80, taskId: task!.id, readAt: new Date().toISOString() }, await on(writer));
     expect(res.status, await res.clone().text()).toBe(201);
     const fact = (await res.json()) as { id: string };
     const item = await retainedAs(`reading:${fact.id}`);
-    expect(item!.tags).toEqual(expect.arrayContaining(["kind:result", "measure:readers", "fn:site", `task:${task.identifier}`]));
+    expect(item!.tags).toEqual(expect.arrayContaining(["kind:result", "measure:readers", "fn:site", `task:${task!.identifier}`, `wp:${workProduct.id}`, "choice:length=short", "topic:coffee"]));
     expect(item!.scopes).toEqual(expect.arrayContaining([["fn:site"]]));
   });
 
