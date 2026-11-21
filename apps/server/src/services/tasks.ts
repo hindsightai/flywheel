@@ -25,7 +25,7 @@ import type {
   ThreadItem,
   TenancySlot,
 } from "@hindsight-os/shared";
-import { SYSTEM_ACTOR, toolNamesInWords, type CommentReaction, type SolutionConnection, type WakeReason } from "@hindsight-os/shared";
+import { SYSTEM_ACTOR, WORK_PRODUCT_DELIVERABLE_KEY, toolNamesInWords, type CommentReaction, type SolutionConnection, type WakeReason } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { actorPair, sameActor, toActor } from "../db/actors";
 import { reach } from "./milestones";
@@ -40,7 +40,7 @@ import { solutionOfTask } from "../repos/function-of-task";
 import { findMeasure } from "../repos/facts";
 import { findCheckout, toTaskCheckout } from "../repos/checkouts";
 import { findCompanyById, lockCompany, setCompanyNextTaskNumber } from "../repos/companies";
-import { countRevisionsForRun, deleteDocumentsByOwner } from "../repos/documents";
+import { countRevisionsForRun, deleteDocumentsByOwner, findDocumentByOwnerKey, findRevisionById } from "../repos/documents";
 import { deleteLinks } from "../repos/hindsight-links";
 import { approvePendingOnTask, listInteractionsForTask, personOwesOnTask, toTaskInteraction, withdrawPendingForTask, type InteractionRow } from "../repos/interactions";
 import { findProject, lockProject, setProjectNextTaskNumber } from "../repos/projects";
@@ -524,26 +524,59 @@ export function createTaskService(deps: TaskServiceDeps) {
     return actor.kind === "agent" && task.createdByKind === "agent" && task.createdById !== null && task.createdById !== actor.id;
   }
 
-  /** After the commit: a review of a deliverable, `review:<task id>:r<round>`, in the filer's scope. The reviewer is the speaker. */
-  function rememberReview(companyId: string, task: repo.TaskRow, reviewer: RequestActor, review: { round: number; passed: boolean; note: string; stage?: string | undefined }): void {
+  /**
+   * After the commit: a review of a deliverable. The reviewer is the speaker.
+   *
+   * A pass is `review:<task id>:r<round>`, in the filer's scope. Plan Part B, Task B2: a fail is
+   * `review:<task identifier>:r<round>:fail`, in the scope of the agent that reworks it. A fail names the work
+   * product, its version and the note. Its tags add `review:fail`, and its one scope is `fn:<slug>`.
+   */
+  function rememberReview(companyId: string, task: repo.TaskRow, reviewer: RequestActor, review: { round: number; passed: boolean; note: string; workProductId?: string | undefined; reworkerId?: string | null | undefined }): void {
     if (!deps.memory) return;
     const memory = deps.memory;
-    const verdict = review.passed ? "passed" : `failed and went back${review.stage ? ` to ${review.stage}` : ""}`;
-    const content = [`Review of ${task.identifier} (${task.title}): ${verdict}.`, ...(review.note.trim() ? ["", review.note.trim()] : [])].join("\n");
-    void speakerOf(db, companyId, reviewer)
-      .then((speaker) =>
-        memory.retainTaskEvent({
+    const note = review.note.trim();
+    const event = async () => {
+      const speaker = await speakerOf(db, companyId, reviewer);
+      if (review.passed) {
+        return memory.retainTaskEvent({
           companyId,
           taskId: task.id,
           agentId: task.createdById,
           documentId: `review:${task.id}:r${review.round}`,
           kind: "review",
-          content,
+          content: [`Review of ${task.identifier} (${task.title}): passed.`, ...(note ? ["", note] : [])].join("\n"),
           context: `agent review of ${task.identifier}, round ${review.round}`,
           speaker,
-        }),
-      )
-      .catch((err: unknown) => log.warn("the review was not retained", { companyId, taskId: task.id, error: err instanceof Error ? err.message : String(err) }));
+        });
+      }
+      const workProductId = review.workProductId ?? task.workProductId;
+      const [workProduct, fn] = await Promise.all([
+        workProductId ? workProductRepo.findWorkProduct(db, companyId, workProductId) : null,
+        task.businessFunctionId ? findFunction(db, companyId, task.businessFunctionId) : null,
+      ]);
+      const version = workProduct ? await deliverableVersionOf(companyId, workProduct.id) : null;
+      const what = `${workProduct?.title ?? task.title}${version === null ? "" : `, version ${version}`}`;
+      return memory.retainTaskEvent({
+        companyId,
+        taskId: task.id,
+        agentId: review.reworkerId === undefined ? task.createdById : review.reworkerId,
+        documentId: `review:${task.identifier}:r${review.round}:fail`,
+        kind: "review",
+        content: `${speaker.name} (${speaker.kind}) sent back ${what}${note ? `: ${note}` : "."}`,
+        context: `failed agent review of ${task.identifier}, round ${review.round}`,
+        speaker,
+        tags: ["review:fail"],
+        ...(fn ? { scopes: [[`fn:${fn.slug}`]] } : {}),
+      });
+    };
+    void event().catch((err: unknown) => log.warn("the review was not retained", { companyId, taskId: task.id, error: err instanceof Error ? err.message : String(err) }));
+  }
+
+  /** The number of the current version of a work product's deliverable, or null when it has none. */
+  async function deliverableVersionOf(companyId: string, workProductId: string): Promise<number | null> {
+    const doc = await findDocumentByOwnerKey(db, companyId, "work_product", workProductId, WORK_PRODUCT_DELIVERABLE_KEY);
+    const revision = doc?.currentRevisionId ? await findRevisionById(db, companyId, doc.currentRevisionId) : null;
+    return revision?.revisionNumber ?? null;
   }
 
   /**
@@ -1391,6 +1424,19 @@ export function createTaskService(deps: TaskServiceDeps) {
     },
     addCommentInTx,
     retainOperatorFeedback,
+
+    /**
+     * Plan Part B, Task B2: an agent sent a work product back from its own task, after the move committed. Memory
+     * keeps it as a failed review. `round` counts the send-backs of that task. This never throws.
+     */
+    async rememberFailedReview(companyId: string, taskId: string, reviewer: RequestActor, input: { workProductId: string; round: number; note: string; reworkerId: string | null }): Promise<void> {
+      try {
+        const task = await repo.findTask(db, companyId, taskId);
+        if (task) rememberReview(companyId, task, reviewer, { round: input.round, passed: false, note: input.note, workProductId: input.workProductId, reworkerId: input.reworkerId });
+      } catch (err) {
+        log.warn("the review was not retained", { companyId, taskId, error: err instanceof Error ? err.message : String(err) });
+      }
+    },
 
     // ---- What a run did (the executor's effects count): rows that carry its run id ----
 
