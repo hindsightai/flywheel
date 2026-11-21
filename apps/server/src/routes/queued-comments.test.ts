@@ -48,7 +48,13 @@ describe("queued comments", () => {
     const list = await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}/queued-comments`)).json();
     expect(list.items[0].status).toBe("delivered");
     const thread = await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}/thread`)).json();
-    expect(thread.items.some((i: { type: string; comment?: { body: string } }) => i.type === "comment" && i.comment?.body === "Stop and switch to the outline")).toBe(true);
+    const delivered = thread.items.find((i: { type: string; comment?: { body: string } }) => i.type === "comment" && i.comment?.body === "Stop and switch to the outline");
+    // The comment keeps the time the person sent it, so the page shows it above the run it started (MYORGA-650).
+    expect(delivered.comment.createdAt).toBe(list.items[0].createdAt);
+    const next = await ctx.runtime.runs.get(companyId, list.items[0].deliveredRunId);
+    expect(Date.parse(delivered.comment.createdAt)).toBeLessThan(Date.parse(next.createdAt));
+    // The comment says it once. The "queued a comment" line is gone.
+    expect(thread.items.some((i: { type: string; activity?: { kind: string } }) => i.activity?.kind === "comment_queued")).toBe(false);
   });
 
   it("with no active run a steer comment is posted immediately as an ordinary comment", async () => {

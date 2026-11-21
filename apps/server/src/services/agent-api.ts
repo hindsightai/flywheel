@@ -849,12 +849,16 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       await deps.tasks.addComment(p.companyId, taskId, { body: `Handing this to another agent: ${reason.trim()}` }, actor, { silent: true });
       return deps.tasks.patch(p.companyId, taskId, { assignee: { kind: "agent", id: assigneeAgentId }, ...(task.status === "in_progress" ? { status: "todo" as const } : {}) }, actor);
     },
-    /** The executor calls this when it builds a prompt: queued comments become real comments by their author, then the prompt shows them. */
+    /**
+     * The executor calls this when it builds a prompt: queued comments become real comments by their author, then the
+     * prompt shows them. Each comment keeps the time the person sent it, so the page shows it above the run it
+     * started (2026-11-21, MYORGA-650).
+     */
     async deliverQueued(tx: Executor, companyId: string, taskId: string, runId: string): Promise<TaskComment[]> {
       const queued = await listQueuedForTask(tx, companyId, taskId);
       const delivered: TaskComment[] = [];
       for (const q of queued) {
-        delivered.push(await deps.tasks.addCommentInTx(tx, companyId, taskId, { body: q.body }, toActor(q.authorKind, q.authorId) ?? { kind: "user", id: q.authorId! }, { silent: true }));
+        delivered.push(await deps.tasks.addCommentInTx(tx, companyId, taskId, { body: q.body }, toActor(q.authorKind, q.authorId) ?? { kind: "user", id: q.authorId! }, { silent: true, at: q.createdAt, queuedCommentId: q.id }));
       }
       await markDelivered(tx, queued.map((q) => q.id), runId);
       return delivered;

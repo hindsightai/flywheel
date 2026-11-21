@@ -18,6 +18,7 @@ import { SYSTEM_ACTOR, TAKES_A_CHANGE } from "@hindsight-os/shared";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
+import { findRun } from "../repos/runs";
 import * as repo from "../repos/interactions";
 import { countActivityOfKind, insertActivity } from "../repos/task-activity";
 import { listOpenBlockersForTask } from "../repos/task-relations";
@@ -682,18 +683,22 @@ export function createInteractionService(deps: InteractionServiceDeps) {
      * Task 3.15: an agent asks the person to approve, with `request_approval` or `request_review`.
      *
      * One open request per task and kind of act. A request the person sent back goes back to them with the new
-     * words: the second ask is the change made. A request still pending is answered as it is, so a retry asks once.
+     * words: the second ask is the change made. A run that started before the person sent it back has not read the
+     * note, so its ask leaves the request with the agent (2026-11-21, MYORGA-646). A second ask on a request still
+     * pending writes the new words into it, so the person reads the current version and a retry asks once.
      */
     async requestFromAgent(companyId: string, agentId: string, taskId: string, runId: string | null, input: ApproveRequestInput): Promise<TaskInteraction> {
       return db.transaction(async (tx) => {
         const open = await repo.findOpenOwnApprove(tx, companyId, taskId, agentId, input.effect?.kind ?? null);
-        if (open?.status === "change_requested") return reopenWithin(tx, companyId, open.id, { title: input.title, payload: input });
-        // A second ask on a waiting plan card writes the current revision into it.
-        if (open && input.effect?.kind === "accept_plan") {
+        if (open?.status === "change_requested") {
+          const run = runId && open.resolvedAt ? await findRun(tx, companyId, runId) : null;
+          if (run?.startedAt && open.resolvedAt && run.startedAt < open.resolvedAt) return repo.toTaskInteraction(open);
+          return reopenWithin(tx, companyId, open.id, { title: input.title, payload: input });
+        }
+        if (open) {
           await refreshApprovalWithin(tx, companyId, open.id, input);
           return repo.toTaskInteraction((await repo.findInteraction(tx, companyId, open.id))!);
         }
-        if (open) return repo.toTaskInteraction(open);
         return requestApprovalWithin(tx, companyId, taskId, input, { kind: "agent", id: agentId }, runId);
       });
     },

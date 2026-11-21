@@ -167,6 +167,10 @@ export function normalizeRelation(taskId: string, relatedTaskId: string, kind: T
 export interface AddCommentOptions {
   silent?: boolean | undefined;
   sourceTrust?: SourceTrust | undefined;
+  /** A delivered queued comment keeps the time the person sent it, so it sorts above the run it started. */
+  at?: Date | undefined;
+  /** The queued comment this comment delivers. The thread then hides the "queued a comment" line. */
+  queuedCommentId?: string | undefined;
 }
 
 /**
@@ -179,10 +183,13 @@ export function mergeThread(commentRows: readonly comments.CommentRow[], activit
   // the actor and the timestamp. The status line is then marked `byAnswer`: the answer closed the task, by no edit.
   const answers = new Set(activityRows.filter((row) => row.kind === "question_answered").map((row) => `${row.actorId}@${row.createdAt.getTime()}`));
   const byAnswer = (row: ActivityRow) => row.kind === "status_changed" && answers.has(`${row.actorId}@${row.createdAt.getTime()}`);
+  // A delivered queued comment shows as the comment, at the time it was sent. The "queued a comment" line would say it twice.
+  const delivered = new Set(activityRows.filter((row) => row.kind === "commented" && typeof row.data.queuedCommentId === "string").map((row) => row.data.queuedCommentId as string));
   const keyed: { at: number; id: string; item: ThreadItem }[] = [
     ...commentRows.map((row) => ({ at: row.createdAt.getTime(), id: row.id, item: { type: "comment" as const, comment: comments.toTaskComment(row) } })),
     ...activityRows
       .filter((row) => row.kind !== "commented")
+      .filter((row) => !(row.kind === "comment_queued" && delivered.has(String(row.data.queuedCommentId))))
       // The card carries the question and its answer, so the two activity rows beside it would say it twice.
       .filter((row) => row.kind !== "question_asked" && row.kind !== "question_answered")
       .map((row) => ({ at: row.createdAt.getTime(), id: row.id, item: { type: "activity" as const, activity: toTaskActivity(byAnswer(row) ? { ...row, data: { ...row.data, byAnswer: true } } : row) } })),
@@ -786,13 +793,13 @@ export function createTaskService(deps: TaskServiceDeps) {
    */
   async function addCommentInTx(tx: Executor, companyId: string, taskId: string, input: TaskCommentCreate, actor: RequestActor | null, options: AddCommentOptions = {}): Promise<TaskComment> {
     const task = await load(tx, companyId, taskId);
-    const inserted = await comments.insertComment(tx, { id: newId(), companyId, taskId, authorKind: actor?.kind ?? null, authorId: actor?.id ?? null, body: input.body, ...(options.sourceTrust ? { sourceTrust: options.sourceTrust } : {}) });
+    const inserted = await comments.insertComment(tx, { id: newId(), companyId, taskId, authorKind: actor?.kind ?? null, authorId: actor?.id ?? null, body: input.body, ...(options.sourceTrust ? { sourceTrust: options.sourceTrust } : {}), ...(options.at ? { createdAt: options.at } : {}) });
     // Part 1: an agent's first comment on a function's work is the first finding the person sees.
     if (actor?.kind === "agent" && task.businessFunctionId) await reach(tx, log, companyId, task.businessFunctionId, "first_finding", { taskId, commentId: inserted.id, agentId: actor.id });
     // A quarantined comment wakes nobody: until the operator publishes it there is nothing anyone else may read.
     const silent = options.silent || Boolean(options.sourceTrust);
     // Spec §5: `commented` rows exist so the overview feed can show comments without a second query.
-    await record(tx, companyId, taskId, actor, { kind: "commented", data: { commentId: inserted.id } });
+    await record(tx, companyId, taskId, actor, { kind: "commented", data: { commentId: inserted.id, ...(options.queuedCommentId ? { queuedCommentId: options.queuedCommentId } : {}) } });
     // Wake triggers. The assignee agent's own comments wake nobody.
     const assigneeAgent = task.assigneeKind === "agent" ? task.assigneeId : null;
     const selfComment = actor?.kind === "agent" && actor.id === assigneeAgent;

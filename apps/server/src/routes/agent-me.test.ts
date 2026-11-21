@@ -132,12 +132,14 @@ describe("requesting review", () => {
   });
 
   it("wakes the agent with the note when the person asks for a change, and a second review asks on the same request", async () => {
-    const { companyId: c, worker, task, key, requests } = await aReview();
+    const { companyId: c, worker, task, requests } = await aReview();
     expect((await ctx.request("POST", `/api/v1/companies/${c}/interactions/${requests[0]!.id}/request-change`, { note: "Cite the second source." })).status).toBe(200);
     const wake = (await wakesFor(ctx, c, worker.id)).find((w) => w.reason === "commented");
     expect(wake).toMatchObject({ taskId: task.id, payload: { sentBack: { interactionId: requests[0]!.id, note: "Cite the second source.", again: "request_review" } } });
 
-    expect((await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/request-review`, { summary: "Both sources cited." }, key)).status).toBe(200);
+    // The wake starts a new run, which reads the note. A run that started before the note cannot ask again (MYORGA-646).
+    const later = await startRun(ctx, c, worker.id, task.id, "commented");
+    expect((await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/request-review`, { summary: "Both sources cited." }, boundAgent(worker.apiKey.token, later.id))).status).toBe(200);
     const after = (await (await ctx.request("GET", `/api/v1/companies/${c}/tasks/${task.id}/interactions`)).json()).items as Array<{ id: string; status: string }>;
     expect(after).toEqual([expect.objectContaining({ id: requests[0]!.id, status: "pending" })]);
   });

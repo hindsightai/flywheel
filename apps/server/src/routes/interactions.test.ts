@@ -158,6 +158,28 @@ describe("the approve request", () => {
     expect(Date.parse(reopened.pendingSince)).toBeGreaterThanOrEqual(Date.parse(request.pendingSince));
   });
 
+  it("an agent's second ask on a waiting card writes the new words into it, and opens no second card", async () => {
+    const { companyId, agent, task } = await scene();
+    const first = await ctx.services.interactions.requestFromAgent(companyId, agent.id, task.id, null, { title: "Concept check v8", detail: "The v8 script." });
+    const second = await ctx.services.interactions.requestFromAgent(companyId, agent.id, task.id, null, { title: "Concept check v9", detail: "The v9 script." });
+    expect(second).toMatchObject({ id: first.id, status: "pending", title: "Concept check v9", payload: { detail: "The v9 script." } });
+    const thread = await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}/thread`)).json();
+    expect(thread.items.filter((i: { type: string; interaction?: { kind: string } }) => i.interaction?.kind === "approve")).toHaveLength(1);
+  });
+
+  it("an ask from a run that started before the person sent the card back leaves the card with the agent", async () => {
+    const { companyId, agent, task } = await scene();
+    const early = await startRun(ctx, companyId, agent.id, task.id);
+    const card = await ctx.services.interactions.requestFromAgent(companyId, agent.id, task.id, early.id, { title: "Concept check v8" });
+    await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${card.id}/request-change`, { note: "Use my outline from beat 4." });
+    // The early run had not read the note. Its ask does not count as the change (MYORGA-646).
+    const stale = await ctx.services.interactions.requestFromAgent(companyId, agent.id, task.id, early.id, { title: "Concept check v8, new picture plan" });
+    expect(stale).toMatchObject({ id: card.id, status: "change_requested", title: "Concept check v8" });
+    const late = await startRun(ctx, companyId, agent.id, task.id, "commented");
+    const fresh = await ctx.services.interactions.requestFromAgent(companyId, agent.id, task.id, late.id, { title: "Concept check v9" });
+    expect(fresh).toMatchObject({ id: card.id, status: "pending", title: "Concept check v9" });
+  });
+
   it("refuses a change asked on a request that is not an approve request", async () => {
     const { companyId, agent, task } = await scene();
     const asked = (await (await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/interactions`, { kind: "confirmation", title: "Delete the old files?", payload: { prompt: "Delete the old files?" } }, asAgent(agent.apiKey.token))).json()) as { id: string };

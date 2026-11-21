@@ -282,7 +282,7 @@ describe("accepting the plan opens the work", () => {
   });
 
   it("returns the plan to the lead with the person's note when they ask for a change, and the next ask reopens the same request", async () => {
-    const { writePlan, requestApproval, lead, planTask } = await aTeamFromNothing();
+    const { writePlan, requestApproval, lead, planTask, made, auth } = await aTeamFromNothing();
     await writePlan({ body: aPlan(), reason: "First version." });
     const request = await (await requestApproval()).json();
     await ctx.services.interactions.requestChange(companyId, request.id, { note: "Add an independent check of each claim." }, by());
@@ -291,7 +291,11 @@ describe("accepting the plan opens the work", () => {
     expect(sentBack).toMatchObject({ note: "Add an independent check of each claim.", again: "request_plan_approval" });
 
     await writePlan({ body: aPlan("with a checker"), reason: "The person asked for a check." });
-    const again = await (await requestApproval()).json();
+    // The run that wrote the first version started before the note, so its ask leaves the request with the lead (MYORGA-646).
+    expect(await (await requestApproval()).json()).toMatchObject({ id: request.id, status: "change_requested" });
+    // The wake starts a new run, which read the note. Its ask is the change made.
+    const later = await startRun(ctx, companyId, lead, planTask.id, "commented");
+    const again = await (await ctx.request("POST", "/api/v1/agents/me/plan/approval", { businessFunctionId: made.businessFunctionId }, boundAgent(auth.authorization!.replace("Bearer ", ""), later.id))).json();
     expect(again.id).toBe(request.id);
     expect(again).toMatchObject({ status: "pending" });
     expect(again.payload.subject).toMatchObject({ revisionNumber: 3, body: aPlan("with a checker") });
