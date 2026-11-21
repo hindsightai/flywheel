@@ -145,6 +145,7 @@ import { createProgressService } from "./services/progress";
 import { createKpiService } from "./services/kpis";
 import { createHireHolds, createRuleHoldService } from "./services/rule-holds";
 import { createRuleService } from "./services/rules";
+import { createPersonRules, type NoteSeam } from "./services/person-rules";
 import { createHoldNow, type HeldCallCheck } from "./services/rule-release";
 import { createApprovalEffects, type RequestEffectsSeam } from "./services/approval-effects";
 import { createRoutineService } from "./services/routines";
@@ -424,7 +425,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // PRD 4.6: the outcome loop needs the task create path, so it is built after the tasks. The hook waits for it.
   const outcomeLoopRef: { current: OutcomeLoop | null } = { current: null };
   const plan: PlanHook = (tx, companyId, businessFunctionId, reasons, now) => (outcomeLoopRef.current ? outcomeLoopRef.current.planNeeded(tx, companyId, businessFunctionId, reasons, now) : Promise.resolve(null));
-  const tasks = createTaskService({ db: deps.db, log: deps.log, tenancy: slots.TENANCY, blockers, governance, wakes, memory, channels: channelsRef, holds: holdsRef, setup: taskSetupRef, workProducts: workProductsRef, plan });
+  // Task C2: the person's notes become rules. The rule service is built later, so the seam is filled in late.
+  const personRulesRef: NoteSeam = { fromNote: async () => {} };
+  const tasks = createTaskService({ db: deps.db, log: deps.log, tenancy: slots.TENANCY, blockers, governance, wakes, memory, channels: channelsRef, holds: holdsRef, setup: taskSetupRef, workProducts: workProductsRef, plan, personRules: personRulesRef });
   // PRD AC 28: the daily job retains the measured effect of each settled decision.
   const decisions = createDecisionService({ db: deps.db, memory });
   const outcomeLoop = createOutcomeLoop({ db: deps.db, log: deps.log, tasks, wakes, memory, decisions });
@@ -457,7 +460,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // The pull request service is built after this one. An approval on a preview reads GitHub through it.
   const previewHeadRef = { liveHeadOf: notBuiltYet as PullRequestService["liveHeadOf"] };
   const pullActsRef = { actHeld: notBuiltYet as PullRequestService["actHeld"] };
-  const interactions = createInteractionService({ db: deps.db, log: deps.log, plan, wakes, tasks, governance, setup: setupSeam, effects: requestEffectsRef, toolCalls: heldCallsRef, memory, previewHead: previewHeadRef, pullActs: pullActsRef });
+  const interactions = createInteractionService({ db: deps.db, log: deps.log, plan, wakes, tasks, governance, setup: setupSeam, effects: requestEffectsRef, toolCalls: heldCallsRef, memory, previewHead: previewHeadRef, pullActs: pullActsRef, personRules: personRulesRef });
   // The bank's reflect mission follows the organization's mission document.
   const documents = createDocumentService({ db: deps.db, log: deps.log, memory });
   // Part 3: the requests an install makes of the person, and the start of a function when the last is answered.
@@ -609,6 +612,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // held call again, and it is built below.
   const heldCallsCheckRef: { current: HeldCallCheck | null } = { current: null };
   const rules = createRuleService({ db: deps.db, log: deps.log, requests: interactions, holdNow: { current: createHoldNow({ heldCalls: heldCallsCheckRef }) } });
+  const personRules = createPersonRules({ db: deps.db, log: deps.log, banks, rules, memory });
+  personRulesRef.fromNote = personRules.fromNote;
   const toolActionRequests = createToolActionRequestService({
     db: deps.db,
     log: deps.log,
@@ -840,6 +845,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const supervisor = createSupervisorService({ db: deps.db, log: deps.log, blockers, runs, recovery: runtime.recovery, executor: runtime.executor, agentApi, wakes, supervision });
   runtime.attachSupervisor(supervisor);
   runtime.registerPhase("supervisor", { everyMs: 60_000, run: (now) => supervisor.sweep(now).then(() => undefined) });
+  // Task C2: a restart can lose the distillation after the commit. Every 5 minutes the sweep distils what it missed.
+  runtime.registerPhase("person-rules", { everyMs: 300_000, run: (now) => personRules.sweep(now).then(() => undefined) });
   // Part F: a running test whose review day has come gets one task for the lead. Once an hour is enough for a day.
   runtime.registerPhase("experiments", { everyMs: 3_600_000, run: (now) => experiments.openDueReviews(now).then(() => teamTests.openDueReviews(now)).then(() => undefined) });
   // PRD 4.6 and 5.3: the daily check of each function. Once an hour is enough. Each function claims its own day.
@@ -897,7 +904,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       await pluginsService.pruneLogs();
     },
   });
-  return { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, decisions, experiments, teamTests, northStars, hypotheses: hypothesesService, goals: goalsService, schedule, outcomeLoop, teamPages, facts, kpis, rules, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, pullRequests, heldActs, codeDelivery, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
+  return { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, decisions, experiments, teamTests, northStars, hypotheses: hypothesesService, goals: goalsService, schedule, outcomeLoop, teamPages, facts, kpis, rules, personRules, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, pullRequests, heldActs, codeDelivery, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 

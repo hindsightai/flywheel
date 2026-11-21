@@ -60,7 +60,9 @@ export type EventKind =
   // PRD 4.15.4: a team page made, changed or retired.
   | "page-change"
   // Task B4: a deliverable that a person wrote, as an example of the voice and the shape.
-  | "exemplar";
+  | "exemplar"
+  // Task C2: a rule from a note of the person.
+  | "rule";
 
 /** One event, ready to retain. `retainEvent` adds `kind:<kind>`. */
 export interface EventInput {
@@ -1058,6 +1060,26 @@ export function createMemoryService(deps: MemoryServiceDeps) {
         await retainEvent({ company, teamId: skill.teamId, documentId: `change:skill:${skill.id}:v${version.versionNumber}`, kind: "change", content, context: `skill ${skill.slug} version ${version.versionNumber}`, speaker, tags, scopes, timestamp: version.createdAt.toISOString() });
       } catch (err) {
         log.warn("retain skill change skipped", { companyId, ...ref, error: errorOf(err) });
+      }
+    },
+
+    /**
+     * Task C2: one row of a person's rule, as `rule:<key>:v<n>`. The speaker is the person and the one scope is
+     * `fn:<slug>`. Hindsight consolidation then updates the beliefs that conflict with it. This never throws.
+     */
+    async retainRule(companyId: string, rule: { key: string; version: number; text: string; checkQuestion: string | null; stageKey: string | null; businessFunctionId: string | null; personId: string; status: string }): Promise<void> {
+      try {
+        const company = await findCompanyById(db, companyId);
+        const fn = rule.businessFunctionId ? await findFunction(db, companyId, rule.businessFunctionId) : null;
+        if (!company || !fn) return;
+        const speaker = await speakerOf(db, companyId, { kind: "user", id: rule.personId });
+        const lines = [rule.status === "dropped" ? `The person removed this rule of the team: ${rule.text}` : `A rule of the team: ${rule.text}`];
+        if (rule.checkQuestion) lines.push(`Check: ${rule.checkQuestion}`);
+        if (rule.stageKey) lines.push(`Stage: ${rule.stageKey}.`);
+        const tags = [fnTag(fn.slug), `person:${rule.personId}`, `rule:${rule.key}`];
+        await retainEvent({ company, teamId: fn.teamId, documentId: `rule:${rule.key}:v${rule.version}`, kind: "rule", content: lines.join("\n"), context: `a rule from the person, version ${rule.version}`, speaker, tags, scopes: [[fnTag(fn.slug)]] });
+      } catch (err) {
+        log.warn("retain rule skipped", { companyId, ruleKey: rule.key, error: errorOf(err) });
       }
     },
 

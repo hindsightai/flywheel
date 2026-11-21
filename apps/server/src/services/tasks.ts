@@ -64,6 +64,7 @@ import type { WakeService } from "./wakes";
 import type { WorkProductService } from "./work-products";
 import { taskReadsOf } from "../repos/work-product-reads";
 import { speakerOf } from "./speaker";
+import type { NoteSeam } from "./person-rules";
 import * as workProductRepo from "../repos/work-products";
 
 /** Part C5: an agent cancels a task another agent or a person created only through cancel_task. */
@@ -97,6 +98,8 @@ export interface TaskServiceDeps {
    * *arriving* from a channel takes, and a channel that published what it had just received would talk to itself.
    */
   channels?: ChannelPublishSeam | undefined;
+  /** Task C2: a person's comment and a person's task become rules after the commit. The service is built later. */
+  personRules?: NoteSeam | undefined;
   /** Part 3: the rule that may hold done on a deliverable. The rule hold service is built later, so app.ts fills this in. */
   holds?: TaskHoldSeam | undefined;
   /** Setup: a cancelled or deleted setup task owes the person nothing, so the function may start. app.ts fills this in. */
@@ -1109,7 +1112,10 @@ export function createTaskService(deps: TaskServiceDeps) {
       await requireCompany(companyId);
       const { fromPerson, ...rest } = options;
       const task = await db.transaction((tx) => createWithin(tx, companyId, input, actor, rest));
-      if (fromPerson && actor.kind === "user") retainBrief(companyId, task.id, actor.id);
+      if (fromPerson && actor.kind === "user") {
+        retainBrief(companyId, task.id, actor.id);
+        if (deps.personRules) void deps.personRules.fromNote({ companyId, sourceId: `brief:${task.id}` });
+      }
       return task;
     },
 
@@ -1428,6 +1434,8 @@ export function createTaskService(deps: TaskServiceDeps) {
       await requireCompany(companyId);
       const comment = await db.transaction((tx) => addCommentInTx(tx, companyId, taskId, input, actor, options));
       void retainOperatorFeedback(companyId, taskId, actor, input.body, (identifier) => `operator comment on ${identifier}`, `comment:${comment.id}`);
+      // Task C2: the person's comment can become a rule. A quarantined comment is not the person's words.
+      if (actor.kind === "user" && !options.sourceTrust && deps.personRules) void deps.personRules.fromNote({ companyId, sourceId: `comment:${comment.id}` });
       /**
        * A quarantined comment is not published anywhere until an operator promotes it, least of all off this machine.
        *

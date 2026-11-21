@@ -36,6 +36,7 @@ import type { WakeService } from "./wakes";
 import { isOptionalRequest } from "./setup";
 import { answerOutcomeOf } from "./answer-outcome";
 import { speakerOf } from "./speaker";
+import type { NoteSeam } from "./person-rules";
 import { verdictSubject, type VerdictSubject } from "./verdict-subject";
 
 export interface InteractionServiceDeps {
@@ -74,6 +75,8 @@ export interface InteractionServiceDeps {
   toolCalls?: HeldCallSeam;
   /** Part 5: a person's answers and verdicts, and a deliverable a yes sent out, go to memory after the commit. */
   memory?: Pick<MemoryService, "retainTaskEvent" | "retainPublished" | "createPersonModel" | "refreshModelsOf" | "retainSkillChange" | "retainGoal"> | undefined;
+  /** Task C2: a person's verdict or answer with a note becomes a rule after the commit. The service is built later. */
+  personRules?: NoteSeam | undefined;
 }
 
 /** Where a decision on a held tool call goes. The tool layer marks the request when it has made or refused the call. */
@@ -328,6 +331,8 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         )
         .catch((err: unknown) => deps.log.warn("the answer was not retained", { companyId, interactionId: asked.id, error: err instanceof Error ? err.message : String(err) }));
     }
+    // Task C2: an answer with the person's own words can become a rule. The distiller reads the answer and skips one with no words.
+    if (asked && by.kind === "user" && deps.personRules) void deps.personRules.fromNote({ companyId, sourceId: `answer:${asked.id}` });
     return done;
   }
 
@@ -697,6 +702,8 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       // Part C3: the skill change a person approved goes to memory as the agent's change, with the agent's reason.
       if (outcome.skillWritten && effect?.kind === "write_skill") void deps.memory.retainSkillChange(companyId, { teamId: effect.teamId, slug: effect.slug });
     }
+    // Task C2: a person's verdict with a note can become a rule.
+    if (decided && outcome && by.kind === "user" && note.trim() && deps.personRules) void deps.personRules.fromNote({ companyId, sourceId: `verdict:${outcome.row.taskId}:r${outcome.round}` });
     return decided;
   }
 

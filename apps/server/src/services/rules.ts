@@ -1,5 +1,5 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
-import { EFFECT_MESSAGE, PREVIEW_HAS_NO_TIME_LIMIT, SERVER_HELD_ACTS, actsThatCannotBeUndone, effectFits, readsAsPermission, settingFits, type ActKind, type Actor, type ApprovePayload, type Rule, type RuleChange, type RuleHolding, type RuleCreateInput, type RuleEffect, type RuleSetting, type RuleSource, type RuleStatus, type RuleTool } from "@hindsight-os/shared";
+import { EFFECT_MESSAGE, PREVIEW_HAS_NO_TIME_LIMIT, SERVER_HELD_ACTS, actsThatCannotBeUndone, effectFits, readsAsPermission, settingFits, type ActKind, type Actor, type ApprovePayload, type Rule, type RuleChange, type RuleHolding, type RuleCreateInput, type RuleQuote, type RuleEffect, type RuleSetting, type RuleSource, type RuleStatus, type RuleTool } from "@hindsight-os/shared";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findFunction } from "../repos/business-functions";
@@ -94,6 +94,12 @@ export interface NewRule {
   tool?: RuleTool | null;
   source: RuleSource;
   status: RuleStatus;
+  /** Part C: the scope, the check, the quotes and the replaced key of a person's rule. Left out, each is empty. */
+  stageKey?: string | null;
+  roleKey?: string | null;
+  checkQuestion?: string | null;
+  quotes?: RuleQuote[];
+  supersedesRuleKey?: string | null;
 }
 
 /** Two settings are the same when each of their keys holds the same value. No setting and an empty one are the same. */
@@ -165,6 +171,11 @@ export function createRuleService(deps: RuleServiceDeps) {
       tool: rule.tool ?? null,
       source: rule.source,
       status: rule.status,
+      stageKey: rule.stageKey ?? null,
+      roleKey: rule.roleKey ?? null,
+      checkQuestion: rule.checkQuestion ?? null,
+      quotes: rule.quotes ?? [],
+      supersedesRuleKey: rule.supersedesRuleKey ?? null,
       createdByKind: actor.kind,
       createdById: actor.id,
     });
@@ -176,20 +187,21 @@ export function createRuleService(deps: RuleServiceDeps) {
    *
    * A row that a later row replaced is refused with 409, and so is a dropped rule. The trust count moves to the
    * new row when the act and the effect stay the same. A new act or a new effect starts its count at zero, and so
-   * does a drop. The scope, the check, the count and the quotes always move to the new row.
+   * does a drop. The scope, the check, the count and the quotes move to the new row. Only a repeat of the person
+   * sets a new count and new quotes.
    */
   async function replaceWithin(
     tx: Executor,
     companyId: string,
     id: string,
     actor: Actor,
-    next: (old: repo.RuleRow) => Required<Pick<NewRule, "effect" | "tool">> & Pick<NewRule, "text" | "reason" | "act" | "setting" | "source" | "status">,
+    next: (old: repo.RuleRow) => Required<Pick<NewRule, "effect" | "tool">> & Pick<NewRule, "text" | "reason" | "act" | "setting" | "source" | "status"> & { timesSaid?: number; quotes?: RuleQuote[] },
     trust: "carry" | "reset" = "carry",
   ): Promise<Rule> {
     const old = ruleOr404(await repo.findRule(tx, companyId, id), id);
     if (old.retiredAt) throw new ConflictError("A later change replaced this rule. Change the current rule.", { ruleId: id });
     if (old.status === "dropped") throw new ConflictError("This rule was dropped. Write a new rule.", { ruleId: id });
-    const values = next(old);
+    const { timesSaid, quotes, ...values } = next(old);
     const now = new Date();
     // The guard on `retired_at` makes a second change of the same row fail here, and not split the history.
     const retired = await repo.retireRule(tx, companyId, old.id, now);
@@ -209,8 +221,8 @@ export function createRuleService(deps: RuleServiceDeps) {
       stageKey: retired.stageKey,
       roleKey: retired.roleKey,
       checkQuestion: retired.checkQuestion,
-      timesSaid: retired.timesSaid,
-      quotes: retired.quotes,
+      timesSaid: timesSaid ?? retired.timesSaid,
+      quotes: quotes ?? retired.quotes,
       supersedesRuleKey: retired.supersedesRuleKey,
       replacesRuleId: old.id,
       createdByKind: actor.kind,
@@ -360,6 +372,7 @@ export function createRuleService(deps: RuleServiceDeps) {
 
   return {
     createWithin,
+    replaceWithin,
     changeWithin,
     dropWithin,
     releaseHeldWithin,
