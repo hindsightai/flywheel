@@ -1,7 +1,7 @@
 import { createClient, createConfig, sdk, type Client } from "@vectorize-io/hindsight-client";
 import { describeError } from "@hindsight-os/shared";
 import { z } from "zod";
-import type { BankConfig, BankStats, EnsureBankInput, EntityLabelGroup, HindsightBanks, MemoryDefense, MentalModel, ObservationStrategy, PageTrigger, RecallHit, ReflectResult } from "./banks";
+import type { BankConfig, BankStats, Directive, EnsureBankInput, EntityLabelGroup, HindsightBanks, MemoryDefense, MentalModel, ObservationStrategy, PageTrigger, RecallHit, ReflectResult } from "./banks";
 import { HindsightError } from "./errors";
 
 export interface RealHindsightOptions {
@@ -74,6 +74,17 @@ const SearchBody = z.object({ results: z.array(z.object({ id: z.string(), name: 
 const RecallBody = z.object({
   results: z.array(z.object({ id: z.string(), text: z.string(), type: z.string().nullish(), tags: z.array(z.string()).nullish(), occurred_start: z.string().nullish(), mentioned_at: z.string().nullish() })),
 });
+const DirectiveBody = z.object({
+  id: z.string(),
+  name: z.string(),
+  content: z.string(),
+  priority: z.number().nullish(),
+  is_active: z.boolean().nullish(),
+  tags: z.array(z.string()).nullish(),
+});
+const DirectiveListBody = z.object({ items: z.array(DirectiveBody) });
+/** How many directives listDirectives asks for in one page. */
+export const DIRECTIVE_PAGE_SIZE = 100;
 const ReflectBody = z.object({
   text: z.string(),
   structured_output: z.unknown().nullish(),
@@ -124,6 +135,15 @@ export function createRealHindsight(options: RealHindsightOptions): HindsightBan
   }
 
   const path = (bankId: string) => ({ bank_id: bankId });
+  const listAllDirectives = async (operation: string, bankId: string): Promise<Directive[]> => {
+    const all: Directive[] = [];
+    for (let offset = 0; ; offset += DIRECTIVE_PAGE_SIZE) {
+      const body = await call(operation, bankId, (signal) => sdk.listDirectives({ client, signal, path: path(bankId), query: { limit: DIRECTIVE_PAGE_SIZE, offset } }));
+      const page = parse(operation, bankId, DirectiveListBody, body).items;
+      all.push(...page.map(toDirective));
+      if (page.length < DIRECTIVE_PAGE_SIZE) return all;
+    }
+  };
   /** The bank's resolved `config` object. */
   const readConfig = async (operation: string, bankId: string): Promise<Record<string, unknown>> =>
     parse(operation, bankId, ConfigBody, await call(operation, bankId, (signal) => sdk.getBankConfig({ client, signal, path: path(bankId) }))).config;
@@ -376,6 +396,25 @@ export function createRealHindsight(options: RealHindsightOptions): HindsightBan
       };
     },
 
+    async listDirectives(bankId) {
+      return listAllDirectives("listDirectives", bankId);
+    },
+
+    async upsertDirective(bankId, directive) {
+      const found = (await listAllDirectives("upsertDirective", bankId)).find((d) => d.name === directive.name);
+      const fields = { name: directive.name, content: directive.content, priority: directive.priority, is_active: directive.isActive, tags: [...directive.tags] };
+      const body = found
+        ? await call("upsertDirective", bankId, (signal) => sdk.updateDirective({ client, signal, path: { bank_id: bankId, directive_id: found.id }, body: fields }))
+        : await call("upsertDirective", bankId, (signal) => sdk.createDirective({ client, signal, path: path(bankId), body: fields }));
+      return toDirective(parse("upsertDirective", bankId, DirectiveBody, body));
+    },
+
+    async deleteDirectiveByName(bankId, name) {
+      const found = (await listAllDirectives("deleteDirectiveByName", bankId)).find((d) => d.name === name);
+      if (!found) return;
+      await call("deleteDirectiveByName", bankId, (signal) => sdk.deleteDirective({ client, signal, path: { bank_id: bankId, directive_id: found.id } }), { okOn404: true });
+    },
+
     async ensureFolder(bankId, { name, parentId }) {
       const tree = parse("ensureFolder", bankId, TreeBody, await call("ensureFolder", bankId, (signal) => sdk.getKnowledgeBaseTree({ client, signal, path: path(bankId) })));
       const found = findFolder(tree.roots, name, parentId);
@@ -519,6 +558,7 @@ function toMentalModel(m: z.infer<typeof MentalModelBody>): MentalModel {
   };
 }
 
+const toDirective = (d: z.infer<typeof DirectiveBody>): Directive => ({ id: d.id, name: d.name, content: d.content, priority: d.priority ?? 0, isActive: d.is_active ?? true, tags: d.tags ?? [] });
 const stringOrNull = (value: unknown): string | null => (typeof value === "string" ? value : null);
 const traitOrNull = (value: unknown): number | null => (typeof value === "number" && Number.isInteger(value) ? value : null);
 

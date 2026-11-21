@@ -193,6 +193,15 @@ export interface ReflectResult {
   structured: unknown | null;
   basedOn: { memoryIds: string[]; mentalModelIds: string[]; directiveIds: string[] };
 }
+/** A Hindsight directive. Hindsight applies an untagged one to every reflect, and a tagged one when the reflect tags match. */
+export interface Directive {
+  id: string;
+  name: string;
+  content: string;
+  priority: number;
+  isActive: boolean;
+  tags: string[];
+}
 export interface RecallHit {
   id: string;
   text: string;
@@ -272,6 +281,12 @@ export interface HindsightBanks {
    * answers with `structured_output_error`.
    */
   reflect(bankId: string, input: ReflectInput): Promise<ReflectResult>;
+  /** `GET /directives`, every page. */
+  listDirectives(bankId: string): Promise<Directive[]>;
+  /** Lists first, then `PATCH /directives/{id}` for the directive with this name, or `POST /directives` when none has it. */
+  upsertDirective(bankId: string, directive: Omit<Directive, "id">): Promise<Directive>;
+  /** Lists first, then `DELETE /directives/{id}`. It does nothing when no directive has this name. */
+  deleteDirectiveByName(bankId: string, name: string): Promise<void>;
   /**
    * The id of the folder with this name under `parentId` (null: the top of the tree). It reads the tree first and
    * makes the folder only when it is missing, because Hindsight makes a second folder with a name already used.

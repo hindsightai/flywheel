@@ -450,6 +450,48 @@ describe("createRealHindsight", () => {
     expect((err as Error).message).toBe("Hindsight reflect failed: timed out after 20ms");
     expect(DEFAULT_REFLECT_TIMEOUT_MS).toBe(30_000);
   });
+  it("listDirectives GETs every page and maps each directive", async () => {
+    const item = (n: number) => ({ id: `d${n}`, bank_id: "hos-acme", name: `rule:${n}`, content: "c", priority: 5, is_active: true, tags: ["fn:video"] });
+    const first = Array.from({ length: 100 }, (_, n) => item(n));
+    const { fetch, calls } = scriptedFetch([{ status: 200, body: { items: first, total: 101 } }, { status: 200, body: { items: [item(100)], total: 101 } }]);
+    const list = await createRealHindsight({ baseUrl: "http://hs.test", fetch }).listDirectives("hos-acme");
+    expect(calls.map((c) => `${c.method} ${c.url.pathname}`)).toEqual(Array(2).fill("GET /v1/default/banks/hos-acme/directives"));
+    expect(calls.map((c) => c.url.searchParams.get("offset"))).toEqual(["0", "100"]);
+    expect(list).toHaveLength(101);
+    expect(list[0]).toEqual({ id: "d0", name: "rule:0", content: "c", priority: 5, isActive: true, tags: ["fn:video"] });
+  });
+  it("upsertDirective POSTs a new directive when no directive has the name", async () => {
+    const created = { id: "d9", bank_id: "hos-acme", name: "rule:a", content: "Be short.", priority: 3, is_active: true, tags: ["fn:video"] };
+    const { fetch, calls } = scriptedFetch([{ status: 200, body: { items: [], total: 0 } }, { status: 201, body: created }]);
+    const result = await createRealHindsight({ baseUrl: "http://hs.test", fetch }).upsertDirective("hos-acme", { name: "rule:a", content: "Be short.", priority: 3, isActive: true, tags: ["fn:video"] });
+    expect(calls.map((c) => `${c.method} ${c.url.pathname}`)).toEqual(["GET /v1/default/banks/hos-acme/directives", "POST /v1/default/banks/hos-acme/directives"]);
+    expect(calls[1]?.body).toEqual({ name: "rule:a", content: "Be short.", priority: 3, is_active: true, tags: ["fn:video"] });
+    expect(result).toEqual({ id: "d9", name: "rule:a", content: "Be short.", priority: 3, isActive: true, tags: ["fn:video"] });
+  });
+  it("upsertDirective PATCHes the directive that has the name", async () => {
+    const old = { id: "d1", bank_id: "hos-acme", name: "rule:a", content: "Old.", priority: 1, is_active: true, tags: [] };
+    const { fetch, calls } = scriptedFetch([{ status: 200, body: { items: [old], total: 1 } }, { status: 200, body: { ...old, content: "New.", priority: 4 } }]);
+    const result = await createRealHindsight({ baseUrl: "http://hs.test", fetch }).upsertDirective("hos-acme", { name: "rule:a", content: "New.", priority: 4, isActive: false, tags: ["fn:video"] });
+    expect(calls[1]?.method).toBe("PATCH");
+    expect(calls[1]?.url.pathname).toBe("/v1/default/banks/hos-acme/directives/d1");
+    expect(calls[1]?.body).toEqual({ name: "rule:a", content: "New.", priority: 4, is_active: false, tags: ["fn:video"] });
+    expect(result).toMatchObject({ id: "d1", content: "New.", priority: 4 });
+  });
+  it("deleteDirectiveByName sends DELETE for the id it found, and sends nothing for an unknown name", async () => {
+    const old = { id: "d1", bank_id: "hos-acme", name: "rule:a", content: "x", priority: 1, is_active: true, tags: [] };
+    const { fetch, calls } = scriptedFetch([{ status: 200, body: { items: [old], total: 1 } }, { status: 200, body: { success: true } }, { status: 200, body: { items: [old], total: 1 } }]);
+    const hs = createRealHindsight({ baseUrl: "http://hs.test", fetch });
+    await hs.deleteDirectiveByName("hos-acme", "rule:a");
+    expect(calls[1]?.method).toBe("DELETE");
+    expect(calls[1]?.url.pathname).toBe("/v1/default/banks/hos-acme/directives/d1");
+    await hs.deleteDirectiveByName("hos-acme", "rule:none");
+    expect(calls).toHaveLength(3);
+  });
+  it("a directive call throws HindsightError on an HTTP error", async () => {
+    const { fetch } = scriptedFetch([{ status: 500, body: { detail: "boom" } }]);
+    const err = await createRealHindsight({ baseUrl: "http://hs.test", fetch }).listDirectives("hos-acme").catch((e: unknown) => e);
+    expect(err).toMatchObject({ operation: "listDirectives", bankId: "hos-acme", status: 500 });
+  });
   it("recall returns the tags and the dates of each memory", async () => {
     const result = { id: "m1", text: "The ICP dislikes jargon.", type: "world", tags: ["company", "kind:feedback"], occurred_start: "2026-10-01T09:00:00+00:00", mentioned_at: "2026-10-02T09:00:00+00:00" };
     const { fetch } = scriptedFetch([{ status: 200, body: { results: [result] } }]);

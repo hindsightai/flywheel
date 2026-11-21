@@ -1,5 +1,5 @@
 import type { Disposition } from "@hindsight-os/shared";
-import type { BankStats, EntityLabelGroup, EnsureBankInput, HindsightBanks, KnowledgePage, MemoryDefense, MentalModel, MentalModelInput, MentalModelVersion, ObservationStrategy, PageTrigger, RecallQuery, ReflectInput, ReflectResult, RetainItem } from "./banks";
+import type { BankStats, Directive, EntityLabelGroup, EnsureBankInput, HindsightBanks, KnowledgePage, MemoryDefense, MentalModel, MentalModelInput, MentalModelVersion, ObservationStrategy, PageTrigger, RecallQuery, ReflectInput, ReflectResult, RetainItem } from "./banks";
 import { HindsightError } from "./errors";
 
 export interface FakeBank {
@@ -25,6 +25,8 @@ export interface FakeBank {
   folders: Map<string, { name: string; parentId: string | null }>;
   /** The pages createPage made, by page id. Each page also has a model in `models`, with the id `modelId`. */
   pages: Map<string, FakePage>;
+  /** The directives upsertDirective made, by name. */
+  directives: Map<string, Directive>;
 }
 
 export interface FakePage {
@@ -129,11 +131,13 @@ export function createFakeHindsight(): FakeHindsight {
       entityLabels: [],
       folders: new Map(),
       pages: new Map(),
+      directives: new Map(),
     };
 
   let nextOperation = 1;
   let nextDocument = 1;
   let nextNode = 1;
+  let nextDirective = 1;
   /** existing(), then the page, or the 404 HindsightError Hindsight raises for an unknown page. */
   const existingPage = (operation: keyof HindsightBanks, bankId: string, pageId: string): FakePage => {
     const page = existing(operation, bankId).pages.get(pageId);
@@ -207,6 +211,7 @@ export function createFakeHindsight(): FakeHindsight {
       nextOperation = 1;
       nextDocument = 1;
       nextNode = 1;
+      nextDirective = 1;
     },
     addDocument(bankId, tags) {
       const bank = bankOrNew(bankId);
@@ -375,6 +380,18 @@ export function createFakeHindsight(): FakeHindsight {
       const found = reflectAnswers.get(bankId)?.find((answer) => answer.match(input.query));
       const result = found?.result ?? { text: "", structured: null, basedOn: { memoryIds: [], mentalModelIds: [], directiveIds: [] } };
       return structuredClone(result);
+    },
+    async listDirectives(bankId) {
+      return [...existing("listDirectives", bankId).directives.values()].map((d) => structuredClone(d));
+    },
+    async upsertDirective(bankId, directive) {
+      const bank = existing("upsertDirective", bankId);
+      const made: Directive = { ...structuredClone(directive), id: bank.directives.get(directive.name)?.id ?? `fake-directive-${nextDirective++}` };
+      bank.directives.set(directive.name, made);
+      return structuredClone(made);
+    },
+    async deleteDirectiveByName(bankId, name) {
+      existing("deleteDirectiveByName", bankId).directives.delete(name);
     },
     async ensureFolder(bankId, { name, parentId }) {
       const bank = existing("ensureFolder", bankId);

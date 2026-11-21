@@ -421,4 +421,38 @@ describe("the fake's labels and pages", () => {
     await expect(hs.reflect("hos-acme", { query: "q" })).rejects.toThrow("boom");
     await expect(hs.reflect("hos-acme", { query: "q" })).resolves.toMatchObject({ text: "" });
   });
+  it("upsertDirective twice by one name keeps one directive with the second content", async () => {
+    const hs = createFakeHindsight();
+    await hs.ensureBank({ bankId: "hos-acme", reflectMission: "", disposition });
+    const first = await hs.upsertDirective("hos-acme", { name: "rule:a", content: "One.", priority: 1, isActive: true, tags: [] });
+    const second = await hs.upsertDirective("hos-acme", { name: "rule:a", content: "Two.", priority: 2, isActive: true, tags: ["fn:video"] });
+    expect(second.id).toBe(first.id);
+    expect(await hs.listDirectives("hos-acme")).toEqual([{ id: first.id, name: "rule:a", content: "Two.", priority: 2, isActive: true, tags: ["fn:video"] }]);
+  });
+  it("deleteDirectiveByName removes the directive and ignores an unknown name", async () => {
+    const hs = createFakeHindsight();
+    await hs.ensureBank({ bankId: "hos-acme", reflectMission: "", disposition });
+    await hs.upsertDirective("hos-acme", { name: "rule:a", content: "One.", priority: 1, isActive: true, tags: [] });
+    await hs.upsertDirective("hos-acme", { name: "rule:b", content: "Two.", priority: 1, isActive: true, tags: [] });
+    await hs.deleteDirectiveByName("hos-acme", "rule:a");
+    await hs.deleteDirectiveByName("hos-acme", "rule:none");
+    expect((await hs.listDirectives("hos-acme")).map((d) => d.name)).toEqual(["rule:b"]);
+  });
+  it("directives are per bank, a returned directive is a copy, and reset clears them", async () => {
+    const hs = createFakeHindsight();
+    await hs.ensureBank({ bankId: "a", reflectMission: "", disposition });
+    await hs.ensureBank({ bankId: "b", reflectMission: "", disposition });
+    const made = await hs.upsertDirective("a", { name: "rule:a", content: "One.", priority: 1, isActive: true, tags: ["t"] });
+    made.tags.push("changed");
+    expect((await hs.listDirectives("a"))[0]!.tags).toEqual(["t"]);
+    expect(await hs.listDirectives("b")).toEqual([]);
+    expect(hs.calls.filter((c) => c.operation === "upsertDirective")).toHaveLength(1);
+    hs.reset();
+    await hs.ensureBank({ bankId: "a", reflectMission: "", disposition });
+    expect(await hs.listDirectives("a")).toEqual([]);
+  });
+  it("directive calls fail for an unknown bank", async () => {
+    const hs = createFakeHindsight();
+    await expect(hs.listDirectives("nope")).rejects.toMatchObject({ operation: "listDirectives", status: 404 });
+  });
 });
