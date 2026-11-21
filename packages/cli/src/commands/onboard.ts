@@ -9,6 +9,7 @@ import { ensureMedia } from "../media-install";
 import { defaultConfig, HINDSIGHT_CLOUD_URL, normalizePublicUrl, readConfig, shownUrl, writeConfig, type HindsightLlmProvider, type InstanceConfig, type ManagedHindsight } from "../config";
 import { realExec, type Exec } from "../exec";
 import { claudeSignedIn, codexSignedIn, setUpHarnesses, terminalHarnessDeps, writeEnvValue } from "../harness-setup";
+import { setUpImages, terminalImageChoice } from "../image-setup";
 import { healthy as realHealthy, memoryAccess, type MemoryAccess } from "../hindsight";
 import { currentPaths, resolveInstanceId, type InstancePaths } from "../home";
 import { installManagedCli, isEphemeralNpx, packageRoot, readManifest } from "../managed-install";
@@ -50,6 +51,8 @@ export interface OnboardDeps {
   interactive?: boolean | undefined;
   /** The harness step. Answers whether it changed any sign-in. */
   setUpHarnesses?: (() => Promise<boolean>) | undefined;
+  /** Asks whether agents make images, and sets up the backend. Answers whether the instance .env changed. */
+  setUpImages?: (() => Promise<boolean>) | undefined;
   restartService?: (() => Promise<void>) | undefined;
   /** Whether the web app asks for an access token. Asked of a person at the terminal. */
   confirmAccessToken?: ((suggested: boolean) => Promise<boolean>) | undefined;
@@ -78,27 +81,44 @@ export function accessProblem(access: MemoryAccess, service: string, url: string
   return apiKey ? `${service} refused the API key. Check the key and enter it again.` : `${service} needs an API key.`;
 }
 
+/**
+ * What this instance uses now, so `hindsight-os configure` starts there. A saved key is kept when the person presses
+ * Enter at its prompt: a person who keeps the same memory service never types its key again.
+ */
+export interface SavedMemory {
+  kind: MemoryChoice["kind"];
+  url?: string | undefined;
+  apiKey?: string | undefined;
+}
+
 export async function askMemory(
   healthy: (url: string) => Promise<boolean>,
   access: (url: string, apiKey: string | undefined) => Promise<MemoryAccess> = memoryAccess,
+  saved?: SavedMemory | undefined,
 ): Promise<MemoryChoice | null> {
+  const now = (kind: MemoryChoice["kind"]) => (saved?.kind === kind ? " (what it uses now)" : "");
   const kind = await p.select<MemoryChoice["kind"]>({
     message: "Where should Hindsight OS keep memory?",
-    initialValue: "embedded",
+    initialValue: saved?.kind ?? "embedded",
     options: [
-      { value: "embedded", label: "Embedded Hindsight", hint: "runs on this computer" },
-      { value: "cloud", label: "Hindsight Cloud", hint: "needs an API key from ui.hindsight.vectorize.io" },
-      { value: "external", label: "External self-hosted Hindsight", hint: "a Hindsight you run on another server" },
+      { value: "embedded", label: `Embedded Hindsight${now("embedded")}`, hint: "runs on this computer" },
+      { value: "cloud", label: `Hindsight Cloud${now("cloud")}`, hint: "needs an API key from ui.hindsight.vectorize.io" },
+      { value: "external", label: `External self-hosted Hindsight${now("external")}`, hint: "a Hindsight you run on another server" },
     ],
   });
   if (p.isCancel(kind)) return null;
   if (kind === "embedded") return { kind };
   if (kind === "cloud") {
+    const keep = saved?.kind === "cloud" ? saved.apiKey : undefined;
     for (;;) {
-      const apiKey = await p.password({ message: "Hindsight Cloud API key", validate: (v) => (v?.trim() ? undefined : "Enter the API key.") });
-      if (p.isCancel(apiKey)) return null;
-      const problem = accessProblem(await access(HINDSIGHT_CLOUD_URL, apiKey.trim()), "Hindsight Cloud", HINDSIGHT_CLOUD_URL, apiKey.trim());
-      if (!problem) return { kind, apiKey: apiKey.trim() };
+      const typed = await p.password({
+        message: keep ? "Hindsight Cloud API key (press Enter to keep the saved key)" : "Hindsight Cloud API key",
+        validate: (v) => (v?.trim() || keep ? undefined : "Enter the API key."),
+      });
+      if (p.isCancel(typed)) return null;
+      const apiKey = typed.trim() || keep!;
+      const problem = accessProblem(await access(HINDSIGHT_CLOUD_URL, apiKey), "Hindsight Cloud", HINDSIGHT_CLOUD_URL, apiKey);
+      if (!problem) return { kind, apiKey };
       p.log.warn(problem);
     }
   }
@@ -106,6 +126,7 @@ export async function askMemory(
     const url = await p.text({
       message: "Address of your Hindsight",
       placeholder: "https://hindsight.example.com",
+      ...(saved?.kind === "external" && saved.url ? { initialValue: saved.url } : {}),
       validate: (v) => (URL.canParse(v?.trim() ?? "") ? undefined : "Enter an address that starts with http:// or https://."),
     });
     if (p.isCancel(url)) return null;
@@ -113,10 +134,11 @@ export async function askMemory(
       p.log.warn(`Nothing answers at ${url.trim()}/health. Check the address, or start your Hindsight.`);
       continue;
     }
+    const keep = saved?.kind === "external" && saved.url && saved.url.replace(/\/+$/, "") === url.trim().replace(/\/+$/, "") ? saved.apiKey : undefined;
     for (;;) {
-      const apiKey = await p.password({ message: "API key (leave empty if your Hindsight has none)" });
-      if (p.isCancel(apiKey)) return null;
-      const key = apiKey.trim() || undefined;
+      const typed = await p.password({ message: keep ? "API key (press Enter to keep the saved key)" : "API key (leave empty if your Hindsight has none)" });
+      if (p.isCancel(typed)) return null;
+      const key = typed.trim() || keep || undefined;
       const problem = accessProblem(await access(url.trim(), key), "Your Hindsight", url.trim(), key);
       if (!problem) return { kind, url: url.trim(), apiKey: key };
       p.log.warn(problem);
@@ -241,6 +263,22 @@ export async function runOnboard(options: OnboardOptions, deps: OnboardDeps = {}
     say(embeddedModelNote(login));
     return { config: next, changed };
   };
+  /** Whether agents make images, asked only when no image backend is ready. */
+  const imageStep = (): Promise<boolean> =>
+    (deps.setUpImages ??
+      (() =>
+        setUpImages({
+          exec,
+          envFile: paths.envFile,
+          env: options.env,
+          say,
+          choose: terminalImageChoice,
+          askSecret: terminalHarnessDeps(exec, say).askSecret,
+          setUpCodex: async () => {
+            await setUpHarnesses(paths.envFile, { ...terminalHarnessDeps(exec, say), choose: async () => ["codex-subscription"] });
+            return codexSignedIn(exec);
+          },
+        })))();
   say(pc.dim(`home ${paths.home} · instance ${paths.instanceId}`));
 
   /**
@@ -255,7 +293,9 @@ export async function runOnboard(options: OnboardOptions, deps: OnboardDeps = {}
   const running = options.start === false ? null : readPid(paths);
   if (running !== null) {
     const started = readConfig(paths);
-    if (started && interactive && (await harnessStep(started)).changed) {
+    const harnessChanged = started && interactive ? (await harnessStep(started)).changed : false;
+    const imagesChanged = started && interactive && !options.dev ? await imageStep() : false;
+    if (started && (harnessChanged || imagesChanged)) {
       const manager = await detectServiceManager({ instanceId: paths.instanceId, userHome: options.env.HOME ?? process.env.HOME ?? "", cli: paths.managedCli, hosHome: paths.home, logDir: paths.logs, exec });
       // The definition is written again first: a coding agent installed since then is on a PATH the old one lacks.
       const reinstall = async (m: ServiceManager) => {
@@ -263,7 +303,7 @@ export async function runOnboard(options: OnboardOptions, deps: OnboardDeps = {}
       };
       const restart = deps.restartService ?? (manager && (await manager.status()).installed ? () => reinstall(manager) : null);
       if (restart) await restart();
-      else say(`Restart it so the new sign-in is used: ${pc.cyan("hindsight-os stop")}, then ${pc.cyan("hindsight-os start")}.`);
+      else say(`Restart it so the new sign-in or key is used: ${pc.cyan("hindsight-os stop")}, then ${pc.cyan("hindsight-os start")}.`);
     }
     say(started ? `Already running at ${pc.cyan(webUrl(started.web.port))} (pid ${running}). Nothing to start.` : `Instance ${paths.instanceId} is already running (pid ${running}). Nothing to start.`);
     return;
@@ -312,6 +352,7 @@ export async function runOnboard(options: OnboardOptions, deps: OnboardDeps = {}
   if (!options.dev) await (deps.ensureBrowser ?? ensureBrowser)(paths, { exec, say, interactive, env: options.env });
   // The media tools agents make videos with. A failure stops nothing, and each missing part prints its command.
   if (!options.dev) await (deps.ensureMedia ?? ensureMedia)(paths, { exec, say, interactive, env: options.env });
+  if (!options.dev && interactive) await imageStep();
 
   // The service runs a managed copy, never an npx cache path.
   let manager: ServiceManager | null = null;

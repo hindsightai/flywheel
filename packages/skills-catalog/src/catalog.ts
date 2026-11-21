@@ -97,3 +97,23 @@ export function solutionSkills(key: string): CatalogSkill[] {
   cachedBySolution.set(key, read);
   return read;
 }
+
+let cachedAllSolutions: CatalogSkill[] | null = null;
+
+/**
+ * The skills of every solution. A team's copy of a solution skill names only its slug, so its update is found here.
+ *
+ * On 2026-11-20 a video team still had the version 1 copies of its four video skills from its install, because an
+ * update was looked for only in the general catalog. Each slug is shipped by one solution only.
+ */
+export function allSolutionSkills(): CatalogSkill[] {
+  if (cachedAllSolutions) return cachedAllSolutions;
+  let keys: string[];
+  try {
+    keys = readdirSync(SOLUTIONS_DIR, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
+  } catch {
+    keys = [];
+  }
+  cachedAllSolutions = keys.flatMap((key) => solutionSkills(key));
+  return cachedAllSolutions;
+}

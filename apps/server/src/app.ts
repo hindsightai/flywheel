@@ -262,6 +262,8 @@ export type AppDeps = HealthDeps & {
   skillGit?: SkillGit | undefined;
   /** And what the shipped catalog holds, so a test can ship two skills and prove an update is seen. */
   skillCatalog?: (() => CatalogSkill[]) | undefined;
+  /** The skills every solution ships, for a test that changes one. */
+  skillSolutionCatalog?: (() => CatalogSkill[]) | undefined;
   /** How the machine is probed for coding agents with no adapter; defaults to the real probes (PATH, the CLIs, their credential files). */
   harnessProbes?: HarnessProbeDeps | undefined;
   /** How `claude setup-token` gets a terminal; the test harness hands over a fake so no CLI is ever spawned. */
@@ -714,6 +716,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     requests: interactions,
     memory,
     ...(deps.skillCatalog ? { catalog: deps.skillCatalog } : {}),
+    ...(deps.skillSolutionCatalog ? { solutionCatalog: deps.skillSolutionCatalog } : {}),
   });
   // Part C5: the acts a lead asks for. Each waits for a person while a rule of its act holds it.
   // Part C5b: the solution service is built below, so a creation reads it through this reference.

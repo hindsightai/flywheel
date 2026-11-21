@@ -24,6 +24,14 @@ const SHIPPED: CatalogSkill[] = [
 /** What a test can swap in to prove an update is noticed: the same skill, one version on. */
 let catalogVersion = "2";
 let principlesVersion = "1";
+/** A skill one solution ships, which a team gets when the solution is picked. */
+const SOLUTION_SKILL: CatalogSkill = {
+  slug: "channel-craft",
+  frontmatter: { name: "channel-craft", description: "How the channel's videos are made.", version: "1", inputs: [], outputs: [], tags: [], requires: [] },
+  files: [{ path: "SKILL.md", body: "---\nname: channel-craft\ndescription: How the channel's videos are made.\nversion: 1\n---\n\n# Channel craft\n\nDraw a subject.\n" }],
+};
+let solutionVersion = "1";
+const solutionCatalog = () => [bump(SOLUTION_SKILL, solutionVersion)];
 /** When true, the shipped operating-principles has a SKILL.md with no frontmatter, so its update fails. */
 let principlesBroken = false;
 const bump = (entry: CatalogSkill, version: string): CatalogSkill => ({ ...entry, frontmatter: { ...entry.frontmatter, version }, files: entry.files.map((file) => (file.path === "SKILL.md" ? { ...file, body: file.body.replace(/version: \d+/, `version: ${version}`) } : file)) });
@@ -68,12 +76,13 @@ beforeAll(async () => {
   const { join } = await import("node:path");
   const fake = fakeGit(mkdtempSync(join(tmpdir(), "hos-skill-sources-")));
   gitCalls = fake.calls;
-  ctx = await createTestContext({}, { runtime: "manual", skillGit: fake.git, skillCatalog: catalog });
+  ctx = await createTestContext({}, { runtime: "manual", skillGit: fake.git, skillCatalog: catalog, skillSolutionCatalog: solutionCatalog });
 });
 beforeEach(async () => {
   await ctx.reset();
   catalogVersion = "2";
   principlesVersion = "1";
+  solutionVersion = "1";
   principlesBroken = false;
   gitCalls.length = 0;
   companyId = (await createCompany(ctx)).id;
@@ -313,6 +322,18 @@ describe("a skill changed here", () => {
     expect(body.skipped[0]).toMatchObject({ updateAvailable: true, edited: true });
     const after = await json<SkillDetail>("GET", `/skills/${review.id}`);
     expect(after.files[0]?.body).toContain("# Ours");
+  });
+
+  /** 2026-11-20: a video team kept the version 1 copies of its solution's skills, because no update was ever found. */
+  it("a team's copy of a solution skill sees the solution's new version, and update-unedited brings it", async () => {
+    const team = await json<{ id: string }>("POST", "/teams", { name: "Video", slug: "video" });
+    const skillId = await ctx.db.transaction((tx) => ctx.services.skills.installForAgentsWithin(tx, companyId, team.id, solutionCatalog()[0]!, [], null));
+    expect((await json<SkillDetail>("GET", `/skills/${skillId}`)).updateAvailable).toBe(false);
+    solutionVersion = "2";
+    expect((await json<SkillDetail>("GET", `/skills/${skillId}`)).updateAvailable).toBe(true);
+    const body = await json<{ updated: Skill[]; skipped: Skill[] }>("POST", "/skills/update-unedited");
+    expect(body.updated.map((skill) => skill.slug)).toEqual(["channel-craft"]);
+    expect(body.updated[0]).toMatchObject({ teamId: team.id, declaredVersion: "2", updateAvailable: false, edited: false });
   });
 
   it("update-unedited does nothing when no skill has an update", async () => {

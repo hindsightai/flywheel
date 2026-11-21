@@ -1,7 +1,7 @@
 ---
 name: script-craft
 description: "How to write and review the narration of a video: scope, the story, the hook, the turn, the middle, sentences for the ear and for a synthetic voice, numbers, pace and pauses, humour, hedging, endings, the script file and the line-by-line review."
-version: 3
+version: 4
 tags: [solution, youtube, writing]
 ---
 
@@ -114,7 +114,7 @@ This is the one place that sets the narration pace. Other skills point here.
 - Pace: 2.2 to 2.6 spoken words a second. Count from the first spoken word to the last, with the pauses included. `calm` is about 2.2. `brisk` is about 2.6, and 2.6 is the cap.
 - Count the words from the planned length: planned seconds times the pace. A 40 second video at `brisk` holds about 105 words. At `calm` it holds about 90.
 - Leave air. Each beat is its own scene in `script.py`. The engine puts the format's pause at every beat break and after the hook line: about 0.5 and 0.3 seconds in a short video. `formats.json` in the engine holds the numbers for each format. `BEAT_PAUSE` and `HOOK_PAUSE` in `script.py` override them. Mark the beat breaks in the script with a blank line.
-- Never speed up the voice to fit a length. When the narration runs long, cut words, or let the video run longer, up to the next length band.
+- Never change the speed of the voice, slower or faster, to fit a length or a pace limit. When the narration runs long or too fast, cut words, or let the video run longer, up to the next length band.
 - `qc pace <project>/build/timeline.json` measures the pace, every beat gap and the sentence gaps on the build. It fails on a miss against the format's limits.
 
 Why: narration at about 3 words a second, read with no pause, sounded rushed. The joins and the context got lost, and the audio filled the whole length. These numbers are a first setting. The team changes them when the numbers of the videos made at this pace say so (`learning-from-results`).

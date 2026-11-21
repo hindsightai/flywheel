@@ -139,3 +139,19 @@ test("configure with no --memory and no terminal names the flag", async () => {
   assert.equal((await runConfigure({ env: {} }, i.deps())).exitCode, 1);
   assert.ok(i.said.some((l) => l.includes("--memory embedded|cloud|external")));
 });
+
+test("configure --memory cloud on an instance already on Hindsight Cloud keeps the saved key and asks for nothing", async () => {
+  const i = instance("keep-cloud-key", { mode: "external", url: HINDSIGHT_CLOUD_URL }, "HOS_HINDSIGHT_API_KEY=hsk_saved\n");
+  let asked = 0;
+  const result = await runConfigure({ memory: "cloud", env: {} }, i.deps({ interactive: true, askApiKey: async () => (asked += 1, "hsk_typed") }));
+  assert.deepEqual(result, { changed: false });
+  assert.equal(asked, 0);
+  assert.deepEqual(i.env(), { HOS_HINDSIGHT_API_KEY: "hsk_saved" });
+});
+
+test("configure in a terminal hands the question what the instance uses now, with its saved key", async () => {
+  const i = instance("saved-to-question", { mode: "external", url: HINDSIGHT_CLOUD_URL }, "HOS_HINDSIGHT_API_KEY=hsk_saved\n");
+  let seen: unknown;
+  await runConfigure({ env: {} }, i.deps({ interactive: true, chooseMemory: async (_h, _a, saved) => ((seen = saved), null) }));
+  assert.deepEqual(seen, { kind: "cloud", url: HINDSIGHT_CLOUD_URL, apiKey: "hsk_saved" });
+});

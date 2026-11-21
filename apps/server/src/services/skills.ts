@@ -47,7 +47,7 @@ import type {
   TeamSkillList,
   TeamSkillRead,
 } from "@hindsight-os/shared";
-import { FrontmatterError, parseSkillMarkdown, readSkillsRoot, shippedSkills, solutionSkills, type CatalogSkill } from "@hindsight-os/skills-catalog";
+import { FrontmatterError, allSolutionSkills, parseSkillMarkdown, readSkillsRoot, shippedSkills, solutionSkills, type CatalogSkill } from "@hindsight-os/skills-catalog";
 import { join } from "node:path";
 import type { RequestActor } from "../auth/current-actor";
 import { isUniqueViolation } from "../db/errors";
@@ -75,6 +75,8 @@ export interface SkillServiceDeps {
   tasks: { createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra?: { routineRunId?: string }): Promise<Task>; remove?(companyId: string, taskId: string, actor: RequestActor): Promise<void> };
   /** What the shipped catalog holds. Injected so a test can ship two skills and prove an update is seen. */
   catalog?: () => CatalogSkill[];
+  /** The skills every solution ships. A team's copy of one is updated from here. */
+  solutionCatalog?: () => CatalogSkill[];
   now?: () => Date;
   /** Part C2: a rule with the act `change_skill` holds an agent's write on an `approve` request. */
   requests?: Pick<InteractionService, "requestOnNewTaskWithin" | "reopenWithin" | "refreshApprovalWithin"> | undefined;
@@ -168,6 +170,9 @@ export function createSkillService(deps: SkillServiceDeps) {
   const { db, log } = deps;
   const now = deps.now ?? (() => new Date());
   const catalog = deps.catalog ?? shippedSkills;
+  const solutionCatalog = deps.solutionCatalog ?? allSolutionSkills;
+  /** Where a catalog skill came from: the general catalog first, then the skills of every solution. */
+  const upstreamEntry = (slug: string): CatalogSkill | undefined => catalog().find((entry) => entry.slug === slug) ?? solutionCatalog().find((entry) => entry.slug === slug);
 
   async function requireAgent(companyId: string, agentId: string): Promise<void> {
     const [row] = await db.select({ id: agents.id }).from(agents).where(and(eq(agents.companyId, companyId), eq(agents.id, agentId))).limit(1);
@@ -224,10 +229,9 @@ export function createSkillService(deps: SkillServiceDeps) {
     const lastUpstream = new Map(upstreamWrites.map((row) => [row.skillId, Number(row.n)]));
     const agentIdsOf = new Map<string, string[]>();
     for (const row of holders) agentIdsOf.set(row.skillId, [...(agentIdsOf.get(row.skillId) ?? []), row.agentId]);
-    const shipped = new Map(catalog().map((entry) => [entry.slug, entry]));
     return rows.map((row) => {
       const current = row.currentVersionId ? versionById.get(row.currentVersionId) : undefined;
-      const upstream = row.origin === "catalog" ? shipped.get(row.originRef ?? row.slug) : undefined;
+      const upstream = row.origin === "catalog" ? upstreamEntry(row.originRef ?? row.slug) : undefined;
       return {
         id: row.id,
         teamId: row.teamId,
@@ -949,7 +953,7 @@ export function createSkillService(deps: SkillServiceDeps) {
     async installUpdate(companyId: string, skillId: string, actor: RequestActor | null, options: { onlyIfUnedited?: boolean } = {}): Promise<SkillDetail> {
       const row = await loadRow(companyId, skillId);
       if (row.origin === "authored") throw new ConflictError("A skill written here has nothing upstream to update from", { field: "skillId" });
-      const upstream = row.sourceId ? (await sourceSkills(await loadSource(companyId, row.sourceId))).find((candidate) => candidate.slug === (row.originRef ?? row.slug)) : catalog().find((candidate) => candidate.slug === (row.originRef ?? row.slug));
+      const upstream = row.sourceId ? (await sourceSkills(await loadSource(companyId, row.sourceId))).find((candidate) => candidate.slug === (row.originRef ?? row.slug)) : upstreamEntry(row.originRef ?? row.slug);
       if (!upstream) throw new NotFoundError("The skill this came from is no longer offered", { skillId });
       await installEntry(companyId, upstream, row.origin as "catalog" | "source", row.sourceId, actor, { ...options, teamId: row.teamId });
       return service.get(companyId, skillId, actor?.kind === "user" ? actor.id : null);

@@ -224,7 +224,7 @@ test("a sign-in made during onboard reaches the memory service", async () => {
         harnessLogin: async () => (signedIn ? "claude-code" : null),
         chooseMemory: async () => ({ kind: "embedded" }),
         confirmAccessToken: async () => false,
-        setUpHarnesses: async () => {
+        setUpImages: async () => false, setUpHarnesses: async () => {
           signedIn = true;
           return true;
         },
@@ -250,7 +250,7 @@ test("--yes skips the harness step", async () => {
         isPortFree: async () => true,
         healthy: async () => false,
         harnessLogin: async () => null,
-        setUpHarnesses: async () => {
+        setUpImages: async () => false, setUpHarnesses: async () => {
           asked = true;
           return false;
         },
@@ -276,7 +276,7 @@ test("onboard on a running instance still offers the harness step, and restarts 
     let restarted = 0;
     await runOnboard(
       { instanceId: "default", yes: false, service: true, browser: false, start: true, env: {} },
-      { paths, interactive: true, harnessLogin: async () => "claude-code", setUpHarnesses: async () => true, restartService: async () => void (restarted += 1), ensureBrowser: skipBrowser, ensureMedia: skipMedia, say: (l) => said.push(l) },
+      { paths, interactive: true, harnessLogin: async () => "claude-code", setUpImages: async () => false, setUpHarnesses: async () => true, restartService: async () => void (restarted += 1), ensureBrowser: skipBrowser, ensureMedia: skipMedia, say: (l) => said.push(l) },
     );
     assert.equal(restarted, 1);
     assert.equal(managedMemory(readConfig(paths)).llmProvider, "claude-code");
@@ -319,7 +319,7 @@ async function onboardWith(choice: MemoryChoice, env: NodeJS.ProcessEnv = {}) {
         return choice;
       },
       confirmAccessToken: async () => false,
-      setUpHarnesses: async () => false,
+      setUpImages: async () => false, setUpHarnesses: async () => false,
       ensureBrowser: skipBrowser, ensureMedia: skipMedia,
       say: (l) => said.push(l),
     },
@@ -409,7 +409,7 @@ test("onboard on this computer alone makes no access token unless a person asks 
         paths: instancePaths(asked, "default"),
         interactive: true,
         chooseMemory: async () => ({ kind: "embedded" }),
-        setUpHarnesses: async () => false,
+        setUpImages: async () => false, setUpHarnesses: async () => false,
         confirmAccessToken: async (s) => {
           suggested = s;
           return true;
@@ -464,6 +464,44 @@ test("onboard --dev does not set up a browser or the media tools", async () => {
       { paths: instancePaths(own, "dev"), isPortFree: async () => true, healthy: async () => false, harnessLogin: async () => null, ensureBrowser: async () => void (asked = true), ensureMedia: async () => void (asked = true), say: () => {} },
     );
     assert.equal(asked, false);
+  } finally {
+    done();
+  }
+});
+
+test("an interactive onboard asks about images after the media tools and before it starts, and --yes does not ask", async () => {
+  const { home: own, cleanup: done } = tempHome();
+  const { home: quiet, cleanup: doneQuiet } = tempHome();
+  try {
+    const events: string[] = [];
+    const base = { isPortFree: async () => true, healthy: async () => false, harnessLogin: async () => null, start: async () => void events.push("start"), waitForUrl: async () => true, ensureBrowser: skipBrowser, ensureMedia: async () => void events.push("media"), setUpImages: async () => (events.push("images"), false), say: () => {} };
+    await runOnboard(
+      { instanceId: "default", yes: false, service: false, browser: false, start: true, env: {} },
+      { ...base, paths: instancePaths(own, "default"), interactive: true, chooseMemory: async () => ({ kind: "embedded" }), setUpHarnesses: async () => false, confirmAccessToken: async () => false },
+    );
+    assert.deepEqual(events, ["media", "images", "start"]);
+    events.length = 0;
+    await runOnboard({ instanceId: "default", yes: true, service: false, browser: false, start: true, env: {} }, { ...base, paths: instancePaths(quiet, "default") });
+    assert.deepEqual(events, ["media", "start"]);
+  } finally {
+    done();
+    doneQuiet();
+  }
+});
+
+test("a Gemini key saved on a running instance restarts it, so the server reads the new .env", async () => {
+  const { home: own, cleanup: done } = tempHome();
+  try {
+    const paths = instancePaths(own, "default");
+    writeConfig(paths, defaultConfig("default"));
+    mkdirSync(paths.run, { recursive: true });
+    writeFileSync(paths.pidFile, `${process.pid}\n`);
+    let restarted = 0;
+    await runOnboard(
+      { instanceId: "default", yes: false, service: true, browser: false, start: true, env: {} },
+      { paths, interactive: true, harnessLogin: async () => null, setUpHarnesses: async () => false, setUpImages: async () => true, restartService: async () => void (restarted += 1), ensureBrowser: skipBrowser, ensureMedia: skipMedia, say: () => {} },
+    );
+    assert.equal(restarted, 1);
   } finally {
     done();
   }

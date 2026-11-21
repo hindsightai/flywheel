@@ -194,6 +194,7 @@ export interface TestContextOptions {
    */
   skillGit?: SkillGit;
   skillCatalog?: () => CatalogSkill[];
+  skillSolutionCatalog?: () => CatalogSkill[];
   /**
    * Task 7.1: the `HOS_<SLOT>_*` variables the slots load from, as `process.env` gives them to the server. Never
    * read from `process.env` here, so that one suite's slot cannot reach another suite.
@@ -314,6 +315,7 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     pingHindsight: async () => ({ ok: true as const, latencyMs: 1 }),
     skillGit: options.skillGit ?? createSkillGit({ git: { run: async () => { throw new Error("no git in tests"); } }, rootDir: join(tmpdir(), `hos-skills-${randomUUID()}`) }),
     skillCatalog: options.skillCatalog,
+    skillSolutionCatalog: options.skillSolutionCatalog,
     oauthAuth: options.oauthAuth,
     publicMcpFetch: options.publicMcpFetch,
     browserRequest: options.browserRequest,

@@ -257,3 +257,21 @@ test("doctor media says whether build.sh, qc and hos-say run", async () => {
   assert.deepEqual(results.find((r) => r.name === "Media qc"), { name: "Media qc", status: "fail", message: "It does not run: ModuleNotFoundError: No module named 'svgelements'", fix: "Run `hindsight-os media install`" });
   rmSync(join(paths.root, "media"), { recursive: true, force: true });
 });
+
+test("doctor media says whether agents can make images, and how to set it up when they cannot", async () => {
+  writeConfig(paths, defaultConfig("default"));
+  const imagegen = join(paths.root, "media", "tools", "bin", "imagegen");
+  mkdirSync(join(imagegen, ".."), { recursive: true });
+  writeFileSync(imagegen, "");
+  const none = "luna: not ready, Codex is not installed (the codex CLI is not on PATH)\ngemini: not ready, GEMINI_API_KEY is not set\n";
+  const notReady = await runChecks(context({ exec: fakeExec({ [`${imagegen} status`]: { code: 2, stdout: none } }), env: { PATH: "" } }), { only: ["media"] });
+  const warn = notReady.find((r) => r.name === "Media images")!;
+  assert.equal(warn.status, "warn");
+  assert.match(warn.message, /No image backend is ready on this machine, so agents cannot make images: luna: not ready/);
+  assert.match(warn.fix!, /hindsight-os onboard/);
+  // One backend is enough. imagegen still exits 2, because the other one is not ready.
+  const codexOnly = "luna: Codex is signed in (/home/a/.codex)\ngemini: not ready, GEMINI_API_KEY is not set\n";
+  const ready = await runChecks(context({ exec: fakeExec({ [`${imagegen} status`]: { code: 2, stdout: codexOnly } }), env: { PATH: "" } }), { only: ["media"] });
+  assert.deepEqual(ready.find((r) => r.name === "Media images"), { name: "Media images", status: "pass", message: "Agents can make images: luna: Codex is signed in (/home/a/.codex)" });
+  rmSync(join(paths.root, "media"), { recursive: true, force: true });
+});

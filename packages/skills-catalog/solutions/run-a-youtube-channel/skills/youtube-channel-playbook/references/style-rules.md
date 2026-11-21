@@ -20,6 +20,7 @@ The shared identity, used in every video:
 - The pace: how long one idea may hold the screen, and the motion pace as numbers `check_motion.py` can measure.
 - The aspect ratio and the resolution the channel publishes at.
 - The length bands: the shortest and the longest a video may be, for each format.
+- The picture: how a shot shows its subject (drawn people, objects and places, generated images, real photos or footage), and how much care a frame gets at phone size. Set it against the field: the Editor's contact sheets of the most-viewed videos on the subject.
 - What the channel never does. Name the things, so a reviewer can refuse one.
 
 A house look, when the channel has one:

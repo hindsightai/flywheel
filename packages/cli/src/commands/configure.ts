@@ -8,7 +8,7 @@ import { healthy as realHealthy, memoryAccess, type MemoryAccess } from "../hind
 import { currentPaths, type InstancePaths } from "../home";
 import { readPid } from "../pid";
 import { detectServiceManager } from "../service-manager";
-import { accessProblem, askMemory, embeddedModelNote, planManagedHindsight, type MemoryChoice } from "./onboard";
+import { accessProblem, askMemory, embeddedModelNote, planManagedHindsight, type MemoryChoice, type SavedMemory } from "./onboard";
 
 const API_KEY = "HOS_HINDSIGHT_API_KEY";
 const MEMORY_KINDS = ["embedded", "cloud", "external"] as const;
@@ -33,7 +33,7 @@ export interface ConfigureDeps {
   /** Whether a person is at this terminal. Decided from the terminal unless a test says. */
   interactive?: boolean | undefined;
   /** Where memory is kept. Asked of a person at the terminal when no --memory is given. */
-  chooseMemory?: ((healthy: (url: string) => Promise<boolean>, access: (url: string, apiKey: string | undefined) => Promise<MemoryAccess>) => Promise<MemoryChoice | null>) | undefined;
+  chooseMemory?: ((healthy: (url: string) => Promise<boolean>, access: (url: string, apiKey: string | undefined) => Promise<MemoryAccess>, saved?: SavedMemory) => Promise<MemoryChoice | null>) | undefined;
   /** The Hindsight Cloud API key. Asked of a person at the terminal when no key is given. */
   askApiKey?: (() => Promise<string | null>) | undefined;
   /** Whether the supervisor of this instance runs now. */
@@ -69,15 +69,18 @@ async function resolveChoice(
   interactive: boolean,
   healthy: (url: string) => Promise<boolean>,
   access: (url: string, apiKey: string | undefined) => Promise<MemoryAccess>,
+  saved: SavedMemory,
 ): Promise<MemoryChoice | string | null> {
   const flagKey = options.memoryApiKey?.trim() || options.env[API_KEY]?.trim() || undefined;
   if (options.memory === undefined) {
     if (!interactive) return `Name the memory service with --memory ${MEMORY_KINDS.join("|")}.`;
-    return (deps.chooseMemory ?? askMemory)(healthy, access);
+    return (deps.chooseMemory ?? askMemory)(healthy, access, saved);
   }
   if (options.memory === "embedded") return { kind: "embedded" };
   if (options.memory === "cloud") {
-    const apiKey = flagKey ?? (interactive ? await (deps.askApiKey ?? askCloudKey)() : undefined);
+    // An instance already on Hindsight Cloud keeps its saved key. Nobody types it again to keep the same service.
+    const kept = saved.kind === "cloud" ? saved.apiKey : undefined;
+    const apiKey = flagKey ?? kept ?? (interactive ? await (deps.askApiKey ?? askCloudKey)() : undefined);
     if (apiKey === null) return null;
     if (!apiKey) return `Hindsight Cloud needs an API key. Set ${API_KEY} in the environment, or run this command in a terminal. Get a key at https://ui.hindsight.vectorize.io.`;
     return { kind: "cloud", apiKey };
@@ -108,7 +111,12 @@ export async function runConfigure(options: ConfigureOptions, deps: ConfigureDep
   const config = readConfig(paths);
   if (!config) return fail(`There is no ${paths.config}. Run ${pc.cyan("hindsight-os onboard")} first.`);
 
-  const choice = await resolveChoice(options, deps, interactive, healthy, access);
+  const savedKey = readEnvFile(paths.envFile)[API_KEY];
+  const saved: SavedMemory =
+    config.hindsight.mode === "managed" || config.hindsight.mode === "fake"
+      ? { kind: "embedded" }
+      : { kind: isCloud(config.hindsight.url) ? "cloud" : "external", url: config.hindsight.url, apiKey: savedKey };
+  const choice = await resolveChoice(options, deps, interactive, healthy, access, saved);
   if (choice === null) {
     say("Nothing changed.");
     return { changed: false };

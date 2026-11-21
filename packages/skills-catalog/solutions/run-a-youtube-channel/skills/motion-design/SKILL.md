@@ -1,7 +1,7 @@
 ---
 name: motion-design
 description: "How to design, animate, sound and check a video that code draws, with the video engine on this machine: what every good video has, its own art, the formats, the workflow from brief to handoff, and the reference files on looks, motion, transitions, characters, sound and checks."
-version: 4
+version: 5
 tags: [solution, youtube, build]
 ---
 

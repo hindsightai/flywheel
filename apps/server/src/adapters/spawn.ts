@@ -33,6 +33,8 @@ export interface SpawnResult {
 export const CHILD_ENV_ALLOWLIST = [
   "PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "SHELL", "TERM", "USER", "LOGNAME", "TZ",
   "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "CLAUDE_CONFIG_DIR", "OPENAI_API_KEY",
+  // The machine's image and voice key, from `hindsight-os onboard`. An organization's own GEMINI_API_KEY secret comes on top.
+  "GEMINI_API_KEY",
   "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME",
   "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
   "SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS",
