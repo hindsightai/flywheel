@@ -149,11 +149,20 @@ test("a constraint or a unique index on a table the file creates passes, because
   assert.deepEqual(migrationProblems("0056_change.sql", sql), []);
 });
 
-test("a constraint or a unique index on a table that an earlier file created still fails", () => {
+test("a constraint or a unique index on a table that the file does not create still fails", () => {
   const sql = [
     `CREATE TABLE "hindsight_os"."hits" ("id" uuid PRIMARY KEY NOT NULL);`,
     `ALTER TABLE ${T} ADD CONSTRAINT "tasks_key_unique" UNIQUE("key");`,
     `CREATE UNIQUE INDEX "tasks_key_idx" ON ${T} USING btree ("key");`,
+  ].join(`${B}\n`);
+  assert.equal(migrationProblems("0056_change.sql", sql).length, 2);
+});
+
+test("a table created with IF NOT EXISTS can exist already, so a unique index or a constraint on it still fails", () => {
+  const sql = [
+    `CREATE TABLE IF NOT EXISTS ${T} ("id" uuid PRIMARY KEY NOT NULL, "key" text);`,
+    `CREATE UNIQUE INDEX "tasks_key_idx" ON ${T} USING btree ("key");`,
+    `ALTER TABLE ${T} ADD CONSTRAINT "tasks_key_unique" UNIQUE("key");`,
   ].join(`${B}\n`);
   assert.equal(migrationProblems("0056_change.sql", sql).length, 2);
 });

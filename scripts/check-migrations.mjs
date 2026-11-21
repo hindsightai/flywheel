@@ -15,7 +15,9 @@
  * The second check keeps each schema usable by the version before it, so `hindsight-os rollback --keep-data` can run
  * the previous version on the new schema. A file may add a table, a nullable column, a column with a default, or an
  * index that is not unique. A table the file creates may also get a constraint or a unique index, because the previous
- * version never writes it. Any other change needs the first line `-- contract: <the release that stopped using it>`.
+ * version never writes it. A known gap: a foreign key from the new table with `ON DELETE no action` can stop the
+ * previous version from deleting a parent row. Give such a key `ON DELETE cascade` or `set null`, as 0087 does.
+ * A table created with `IF NOT EXISTS` can exist already, so it gets no such exception. Any other change needs the first line `-- contract: <the release that stopped using it>`.
  * The release script reads that line. Files up to 0055 were written before releases, and this check skips them.
  *
  *   node scripts/check-migrations.mjs
@@ -165,7 +167,8 @@ const matches = (rule, code) => (typeof rule.test === "function" ? rule.test(cod
 
 /** A table name as a statement writes it, with or without a schema and quotes. */
 const NAME = String.raw`((?:"[^"]+"|[\w$]+)(?:\s*\.\s*(?:"[^"]+"|[\w$]+))?)`;
-const CREATES_TABLE = new RegExp(String.raw`^CREATE\s+(?:UNLOGGED\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?${NAME}`, "i");
+/** No `IF NOT EXISTS`: with it, the table can exist already, and the previous version can write it. */
+const CREATES_TABLE = new RegExp(String.raw`^CREATE\s+(?:UNLOGGED\s+)?TABLE\s+(?!IF\s+NOT\s+EXISTS\b)${NAME}`, "i");
 const ALTERS_TABLE = new RegExp(String.raw`^ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?${NAME}`, "i");
 const INDEXES_TABLE = new RegExp(String.raw`^CREATE\s+UNIQUE\s+INDEX\b.*?\bON\s+(?:ONLY\s+)?${NAME}`, "i");
 
