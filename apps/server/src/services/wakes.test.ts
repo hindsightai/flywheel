@@ -244,6 +244,20 @@ describe("wake enqueue", () => {
     expect(told[0]?.payload).toMatchObject({ filedTask: { id: filed.id, identifier: filed.identifier, title: "Topic list", status: "done" } });
   });
 
+  /** 2026-11-21, MYORGA-658: two Reviewer runs judged draft 8 at once, one woken by the review task, one by the finished fix. */
+  it("a filed task whose run handed the filer a new task wakes the filer through that task only", async () => {
+    const reviewer = await hireAgent(ctx, companyId, { name: "Reviewer", title: "Reviewer" });
+    const editor = await hireAgent(ctx, companyId, { name: "Editor", title: "Editor" });
+    const fix = await createTask(ctx, companyId, { title: "Draft 8", assignee: { kind: "agent", id: editor.id }, status: "in_progress" });
+    await ctx.db.update(tasks).set({ createdByKind: "agent", createdById: reviewer.id }).where(eq(tasks.id, fix.id));
+    const run = await ctx.runtime.runs.create(null, { companyId, agentId: editor.id, taskId: fix.id, wakeId: null, invocationSource: "assigned", harness: "fake" });
+    const review = await createTask(ctx, companyId, { title: "Review draft 8", assignee: { kind: "agent", id: reviewer.id }, status: "todo" });
+    await ctx.db.update(tasks).set({ createdByKind: "agent", createdById: editor.id, createdByRunId: run.id }).where(eq(tasks.id, review.id));
+
+    await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${fix.id}`, { status: "done" });
+    expect((await wakesFor(reviewer.id)).filter((w) => w.reason === "children_completed")).toHaveLength(0);
+  });
+
   it("a filed task under the filer's own open parent wakes the filer through the parent only", async () => {
     const lead = await hireAgent(ctx, companyId, { name: "Producer", title: "Producer" });
     const researcher = await hireAgent(ctx, companyId, { name: "Researcher", title: "Researcher" });

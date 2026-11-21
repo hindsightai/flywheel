@@ -1,7 +1,7 @@
 ---
 name: visual-review
 description: "How the maker and the Reviewer inspect a still or a video up close with qc before it goes out: the 3x rule, the tools, the checklist, reporting a defect with its region or its time, review rounds on drafts, and the decision."
-version: 3
+version: 4
 tags: [solution, youtube, review]
 ---
 
@@ -69,7 +69,7 @@ The Editor hands in a draft for each round: `out/<name>-draft.mp4`. The engine r
 
 - On a draft, judge the story, the timing, the pace, the layout, the motion, the sound and the captions.
 - Fine text, thin lines, small details and the sharpness of photos and footage show only on the final. Judge them there.
-- When a draft has no open defect, give the Editor a task titled "Final render" on the same work product: `create_task` with `workProductId`, assigned to the Editor. Then mark your review task done. The Editor renders the final, runs the self-checks on it, and gives you a new review task.
+- When a draft has no open defect, ask for the final: `move_work_product` to the stage the work product is in, with the note "Final render". The owner of that stage gets it as a new task. Then mark your review task done. The Editor renders the final, runs the self-checks on it, and gives you a new review task.
 - The final then gets a short check. The build's `final:` line says the final came from the same script, scenes and narration as the draft you passed. A warning there means you review what changed. The Editor's numbers are from the final. The DRAFT label is gone. The fine text and the small details are right on frames at full size.
 - Never approve a `-draft.mp4`.
 
@@ -78,7 +78,7 @@ The Editor hands in a draft for each round: `out/<name>-draft.mp4`. The engine r
 Every review ends in a decision, in the same run. `review-protocol` says how to record it.
 
 - Approve when no defect a viewer would notice at phone size is open, every measurement meets its target or has a stated reason, and the cold viewer reached the payoff. List the smaller problems as notes in the resolution.
-- Send it back when one of the three worst problems is a defect a viewer would notice, or a measurement misses its target with no stated reason. The work product is in the build stage already, so do not move it. Give the Editor a task on the same work product with `create_task` and `workProductId`. Its description lists each change as a sentence the maker can act on, with its region or its time and the check that shows it. Then mark your own task done, with a resolution that says what you sent back.
+- Send it back when one of the three worst problems is a defect a viewer would notice, or a measurement misses its target with no stated reason. Hand it back with `move_work_product` to the stage the work product is in. The owner of that stage gets a new task with your note. The note lists each change as a sentence the maker can act on, with its region or its time and the check that shows it. Then mark your own task done, with a resolution that says what you sent back.
 - A defect that only a new script can fix goes back to the script stage with `move_work_product`, with the reason.
 - Ask for changes only when the item is worth the fix. Spend each round on defects a viewer would notice.
 - A missing self-check is not a defect. Run the checks yourself, because they are commands.

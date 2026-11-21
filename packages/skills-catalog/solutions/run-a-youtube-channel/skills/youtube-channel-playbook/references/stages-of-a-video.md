@@ -2,7 +2,7 @@
 
 One video is one work product. Its type has four stages: fact sheet, script, build and upload. Each stage has an owner. Entering a stage opens a task for its owner. `working-a-deliverable` teaches the tools.
 
-A review is a step inside a stage, not a stage of its own. A step is a task on the same work product: `create_task` with `workProductId`, assigned to the agent who does the step. The work product waits for every open task before it moves. The last done of a stage moves the work product to the next stage.
+A review is a step inside a stage, not a stage of its own. A step is a task on the same work product: `create_task` with `workProductId`, assigned to the agent who does the step. The work product waits for every open task before it moves. The last done of a stage moves the work product to the next stage. An agent that cannot create tasks hands a step back with `move_work_product` to the stage the work product is in. The owner of that stage then gets a new task with the note.
 
 So one rule holds every hand-on inside a stage: **create the next task before you mark your own task done.** When you mark your task done and no other task of the work product is open, the work product moves to the next stage. A build that moves on before its review reaches the person unreviewed.
 
@@ -37,9 +37,9 @@ A script that cannot be built as written comes back here. Name the line and the 
 The Editor owns it. The build stage holds three kinds of task: the Editor's build, the Reviewer's review, and the Producer's sign-off.
 
 1. The Editor builds the video (`role-editor.md`), first as a draft for the review rounds. It runs the self-checks on the draft and creates the Reviewer's review task on the work product. Then it marks its own task done.
-2. The Reviewer reviews it with measurements (`visual-review`, `role-reviewer.md`). It does not move the work product, which is already in the build stage. To send a fix back, it creates a task for the Editor on the work product with the list of changes. When a draft has no open defect, it creates a "Final render" task for the Editor. Then it marks its own task done.
-3. The Editor fixes, or renders the final, runs the self-checks again, creates a new review task for the Reviewer, and marks its own task done.
-4. When the final passes, the Reviewer creates the Producer's sign-off task. Then it marks its own task done.
+2. The Reviewer reviews it with measurements (`visual-review`, `role-reviewer.md`). It cannot create tasks. To send a fix back, it moves the work product to the build stage with `move_work_product`, and the list of changes is the note. When a draft has no open defect, it does the same with the note "Final render". The Editor gets each as a new task. Then the Reviewer marks its own task done.
+3. The Editor fixes, or renders the final, runs the self-checks again, creates a new review task for the Reviewer, and marks its own task done. With the final, it also creates the Producer's sign-off task, blocked by that review (`blockedByTaskIds`).
+4. When the final passes, the Reviewer marks its own task done. The sign-off task then starts.
 5. The Producer gives a light final sign-off on the style, the theme and the channel's goals. It reads the Reviewer's decision, the contact sheets, the stills and the cold viewer's result. It is not a second technical review. It approves unless the cut misses what the brief asked for. Before it marks its task done, it checks that every field is set (`file`, `sha256`, `slot` and the choices), because a video that went out does not change.
 6. The rule "Hold every video for my approval before it goes out" holds the Producer's done for the person. The person sees the deliverable (the packaging) and the video. When the person approves, the work product moves to the upload stage. When the person asks for a change, the work product comes back with the person's note, and the Editor fixes it.
 

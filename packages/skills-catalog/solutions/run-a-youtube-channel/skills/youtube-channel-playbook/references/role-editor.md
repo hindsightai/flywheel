@@ -91,7 +91,7 @@ When a build is done, delete its frame dumps (`build/footage/` and other dumps),
 
 ## Revisions
 
-The Producer's and the Reviewer's changes come back to you as tasks on the same work product. Fix each item, and answer each in your done comment. A change the person asked for comes back the same way: fix everything they call broken. Apply their notes on taste unless one conflicts with the brief or the style rules, and say which you did not apply and why. Before you mark the fix done, create the next review task (`stages-of-a-video.md`).
+The Producer's and the Reviewer's changes come back to you as tasks on the same work product. Fix each item, and answer each in your done comment. A change the person asked for comes back the same way: fix everything they call broken. Apply their notes on taste unless one conflicts with the brief or the style rules, and say which you did not apply and why. Before you mark the fix done, create the next review task (`stages-of-a-video.md`). With the final, also create the Producer's sign-off task, blocked by the Reviewer's review task.
 
 A video you started stays yours to the end.
 

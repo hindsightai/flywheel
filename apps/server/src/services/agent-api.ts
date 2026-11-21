@@ -596,7 +596,16 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       const asset = await deps.attachments.upload(p.companyId, { filename, contentType, bytes, by: { kind: "agent", id: p.agentId }, as: "deliverable" });
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
       const said = input.comment?.trim() ? await deps.tasks.addComment(p.companyId, taskId, { body: input.comment.trim() }, actor) : null;
-      return deps.attachments.attach(p.companyId, taskId, asset.id, said?.id ?? null);
+      const attached = await deps.attachments.attach(p.companyId, taskId, asset.id, said?.id ?? null);
+      /*
+       * A video or a picture on a task of a work product is a version of what the work product makes. On 2026-11-21 the
+       * Editor attached drafts 4 to 8 of Short 4 to its build task, and the review page played draft 3, the last file
+       * handed over (MYORGA-658). The file now also hangs on the work product, so every page shows the newest one.
+       */
+      const kind = artifactKindFor(contentType);
+      const workProductId = kind === "file" ? null : ((await findTask(db, p.companyId, taskId))?.workProductId ?? null);
+      if (workProductId) await deps.artifacts.create(p.companyId, { kind, title: filename, assetId: asset.id, documentId: null, body: null, taskId, workProductId }, { runId: p.runId, agentId: p.agentId });
+      return attached;
     },
 
     /**

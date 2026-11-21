@@ -1,5 +1,5 @@
-import { newId, runs, type Database, type Executor } from "@hindsight-os/db";
-import { and, desc, eq } from "drizzle-orm";
+import { newId, runs, tasks as taskRows, type Database, type Executor } from "@hindsight-os/db";
+import { and, desc, eq, inArray, notInArray } from "drizzle-orm";
 import type {
   Actor,
   SourceTrust,
@@ -352,6 +352,25 @@ export function createTaskService(deps: TaskServiceDeps) {
       const parent = await repo.findTask(tx, companyId, closed.parentTaskId);
       if (parent && !isClosed(parent.status) && parent.assigneeKind === "agent" && parent.assigneeId === closed.createdById) return;
     }
+    /*
+     * A filer that the closed task's own run handed new work hears through that task. On 2026-11-21 the Editor finished
+     * the Reviewer's fix task and opened the next review for the Reviewer. The Reviewer was also woken for the finished
+     * fix. Two Reviewer runs judged draft 8 at once: one passed it, one sent it back (MYORGA-658).
+     */
+    const [handedOn] = await tx
+      .select({ id: taskRows.id })
+      .from(taskRows)
+      .where(
+        and(
+          eq(taskRows.companyId, companyId),
+          eq(taskRows.assigneeKind, "agent"),
+          eq(taskRows.assigneeId, closed.createdById),
+          notInArray(taskRows.status, ["done", "cancelled"]),
+          inArray(taskRows.createdByRunId, tx.select({ id: runs.id }).from(runs).where(and(eq(runs.companyId, companyId), eq(runs.taskId, closed.id)))),
+        ),
+      )
+      .limit(1);
+    if (handedOn) return;
     await deps.wakes.enqueue(tx, {
       companyId,
       agentId: closed.createdById,

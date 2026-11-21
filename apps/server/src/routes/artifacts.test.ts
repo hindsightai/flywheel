@@ -110,6 +110,31 @@ describe("the artifact gallery", () => {
     expect(await out.json()).toMatchObject({ error: { message: "A file you hand over must be in your own working directory or the company's shared directory" } });
   });
 
+  /** 2026-11-21, MYORGA-658: drafts 4 to 8 were attached to the build task, and the review page played draft 3. */
+  it("a video attached to a task of a work product becomes the work product's newest video", async () => {
+    const team = await createTeam(ctx, companyId, { name: "Video", slug: "video" });
+    const fn = await createBusinessFunction(ctx, companyId, { teamId: team.id, name: "Video", slug: "video", deliverableTypes: [{ key: "short", label: "Short", isDeliverable: true, fields: [] }] });
+    const { workProduct, task } = await aWorkProduct(ctx, companyId, { functionId: fn.id, typeId: fn.deliverableTypes[0]!.id, title: "Short 4", task: {} });
+    const agent = await hireAgent(ctx, companyId, { role: "designer", name: "Editor" });
+    const run = await startRun(ctx, companyId, agent.id, task!.id);
+    const as = boundAgent(agent.apiKey.token, run.id);
+    const own = agentWorkDir({ instanceDir, companyId, taskId: task!.id });
+    await mkdir(own, { recursive: true });
+    await writeFile(join(own, "draft-3.mp4"), Buffer.from("old"));
+    await writeFile(join(own, "draft-8.mp4"), Buffer.from("new"));
+    await writeFile(join(own, "notes.txt"), Buffer.from("notes"));
+    expect((await ctx.request("POST", `/api/v1/agents/me/artifacts`, { title: "Draft 3", path: "draft-3.mp4" }, as)).status).toBe(201);
+    expect((await ctx.request("POST", `/api/v1/agents/me/tasks/${task!.id}/attachments`, { path: "draft-8.mp4", comment: "Draft 8." }, as)).status).toBe(201);
+    expect((await ctx.request("POST", `/api/v1/agents/me/tasks/${task!.id}/attachments`, { path: "notes.txt" }, as)).status).toBe(201);
+
+    const detail = await (await ctx.request("GET", `${base()}/work-products/${workProduct.id}`)).json();
+    const videos = (detail.artifacts as Array<{ kind: string; title: string }>).filter((artifact) => artifact.kind === "video");
+    // Newest first: the page plays the first video in this list.
+    expect(videos.map((artifact) => artifact.title)).toEqual(["draft-8.mp4", "Draft 3"]);
+    // A file that is not a video or a picture stays on the task only.
+    expect(detail.artifacts.some((artifact: { title: string }) => artifact.title === "notes.txt")).toBe(false);
+  });
+
   it("attaches a sound from the shared directory to the task, under the comment that asks about it, where a person can play it", async () => {
     const agent = await hireAgent(ctx, companyId, { role: "researcher", name: "Producer" });
     const task = await createTask(ctx, companyId, { title: "Pick a voice" });
