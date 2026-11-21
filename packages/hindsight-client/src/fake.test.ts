@@ -391,6 +391,12 @@ describe("the fake's labels and pages", () => {
     hs.setReflectAnswer("hos-acme", (q) => q.includes("rule"), result);
     await expect(hs.reflect("hos-acme", { query: "Make a rule" })).resolves.toEqual(result);
     expect(hs.calls.at(-1)).toMatchObject({ operation: "reflect", bankId: "hos-acme", input: { query: "Make a rule" } });
+    const input = { query: "Changed later" };
+    await hs.reflect("hos-acme", input);
+    input.query = "Changed";
+    expect(hs.calls.at(-1)?.input?.query).toBe("Changed later");
+    await hs.reflect("nope", { query: "Unknown bank" }).catch(() => undefined);
+    expect(hs.calls.at(-1)?.input?.query).toBe("Unknown bank");
   });
   it("reflect returns an empty answer when no matcher fits", async () => {
     const hs = createFakeHindsight();

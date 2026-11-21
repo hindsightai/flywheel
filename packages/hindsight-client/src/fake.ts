@@ -101,15 +101,15 @@ export function createFakeHindsight(): FakeHindsight {
   const reflectAnswers = new Map<string, { match: (query: string) => boolean; result: ReflectResult }[]>();
   const reflectErrors = new Map<string, Error>();
 
-  const touch = (operation: keyof HindsightBanks, bankId: string) => {
-    calls.push({ operation, bankId });
+  const touch = (operation: keyof HindsightBanks, bankId: string, input?: ReflectInput) => {
+    calls.push({ operation, bankId, ...(input ? { input: structuredClone(input) } : {}) });
     if (unreachable !== null) {
       throw new HindsightError({ operation, bankId, message: `Hindsight unreachable: ${unreachable}` });
     }
   };
   /** touch(), then the bank, or the 404 HindsightError Hindsight's `_require_bank_exists` raises for an unknown one. */
-  const existing = (operation: keyof HindsightBanks, bankId: string): FakeBank => {
-    touch(operation, bankId);
+  const existing = (operation: keyof HindsightBanks, bankId: string, input?: ReflectInput): FakeBank => {
+    touch(operation, bankId, input);
     const bank = banks.get(bankId);
     if (!bank) throw new HindsightError({ operation, bankId, status: 404, message: `Hindsight ${operation} failed with HTTP 404: bank ${bankId} not found` });
     return bank;
@@ -366,8 +366,7 @@ export function createFakeHindsight(): FakeHindsight {
         .map((item, index) => ({ id: `fake-${index}`, text: item.content, type: "world", tags: [...item.tags], occurredAt: item.timestamp ?? null, mentionedAt: null }));
     },
     async reflect(bankId, input) {
-      existing("reflect", bankId);
-      calls[calls.length - 1]!.input = input;
+      existing("reflect", bankId, input);
       const error = reflectErrors.get(bankId);
       if (error) {
         reflectErrors.delete(bankId);
