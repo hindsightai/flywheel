@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import type { ReflectResult } from "@hindsight-os/hindsight-client";
-import { agentSkills, agents, businessFunctions, documentRevisions, documents, newId, pipelines, rulePlanTasks, rules, taskComments, skillAmendments, tasks, teams } from "@hindsight-os/db";
+import { agentSkills, agents, businessFunctions, documentRevisions, documents, newId, pipelines, ruleTasks, rules, taskComments, skillAmendments, tasks, teams } from "@hindsight-os/db";
 import { TaskCreate, type RuleQuote } from "@hindsight-os/shared";
 import type { CatalogSkill } from "@hindsight-os/skills-catalog";
 import { createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent } from "../test/fixtures";
@@ -487,8 +487,8 @@ describe("the link to the plan task", () => {
     planAnswer([{ quote: PLAN_LINE, replacement: "Name no competitor in a video." }]);
     await ctx.services.personRules.sweepRule(companyId, key);
     const [opened] = await leadTasks();
-    const links = await ctx.db.select().from(rulePlanTasks).where(eq(rulePlanTasks.companyId, companyId));
-    expect(links.map((link) => ({ ruleKey: link.ruleKey, teamId: link.teamId, taskId: link.taskId }))).toEqual([{ ruleKey: key, teamId, taskId: opened!.id }]);
+    const links = await ctx.db.select().from(ruleTasks).where(eq(ruleTasks.companyId, companyId));
+    expect(links.map((link) => ({ ruleKey: link.ruleKey, teamId: link.teamId, kind: link.kind, taskId: link.taskId }))).toEqual([{ ruleKey: key, teamId, kind: "plan", taskId: opened!.id }]);
   });
 
   /** A second team with its own lead, function and plan. */

@@ -143,7 +143,7 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   /** Part C: what each note of the person did to the rules. A record of notes here. */
   rule_hits: "runtime",
   /** Part D: the task that asks a team's lead to change the plan for a rule. It stays here, as the rule hits do. */
-  rule_plan_tasks: "runtime",
+  rule_tasks: "runtime",
   /**
    * The person's rules, the guardrails and the entry's rules. Part of the function's definition, as stops were.
    * The bundle does not carry them yet, so a rule a person wrote is lost on import.

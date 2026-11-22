@@ -1,6 +1,6 @@
 import { and, eq, like } from "drizzle-orm";
 import type { ReflectResult } from "@hindsight-os/hindsight-client";
-import { agentSkills, newId, ruleHits, skills, taskComments, tasks } from "@hindsight-os/db";
+import { agentSkills, documentRevisions, documents, newId, ruleHits, ruleTasks, runEvents, skills, taskComments, tasks } from "@hindsight-os/db";
 import type { Pipeline, Task, WorkProductDetail } from "@hindsight-os/shared";
 import { boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -158,7 +158,28 @@ describe("a check that fails twice", () => {
     expect(task.description).toContain("The user count has no source.");
     expect(task.description).toContain("Mem0 battlecard, version 1");
     expect(task.description).toContain("Mem0 battlecard, version 2");
-    expect(task.description).toContain("claim-sourcing");
+    // No run of these tests built a prompt, so the task names the skills the maker holds now.
+    expect(task.description).toContain("The skills Writer holds now: claim-sourcing.");
+    const links = await ctx.db.select().from(ruleTasks).where(eq(ruleTasks.companyId, companyId));
+    expect(links.map((link) => ({ ruleKey: link.ruleKey, kind: link.kind, taskId: link.taskId }))).toEqual([{ ruleKey, kind: "method", taskId: task.id }]);
+    expect(await ctx.db.select().from(ruleHits).where(and(eq(ruleHits.companyId, companyId), eq(ruleHits.kind, "method_task")))).toHaveLength(0);
+  });
+
+  it("names the skills in the prompt of the run that made the version, when the run recorded them", async () => {
+    const { card, review } = await aCardInReview("Mem0 battlecard", "Mem0");
+    await failTheCheck(card.id, review, "The price has no source.");
+    const second = await draft(card.id, "The second draft.");
+    const [revision] = await ctx.db
+      .select({ runId: documentRevisions.runId })
+      .from(documentRevisions)
+      .innerJoin(documents, eq(documents.id, documentRevisions.documentId))
+      .where(and(eq(documents.ownerId, card.id), eq(documentRevisions.revisionNumber, 2)));
+    expect(revision?.runId).toBeTruthy();
+    await ctx.db.insert(runEvents).values({ id: newId(), companyId, runId: revision!.runId!, seq: 9999, kind: "system", data: { message: "prompt built", skillSlugs: ["hook-craft", "review-protocol"] } });
+    await failTheCheck(card.id, second, "The user count has no source.");
+    const [task] = await until(methodTasks, (rows) => rows.length > 0);
+    expect(task!.description).toContain("The skills in the prompt of the run that made it: hook-craft, review-protocol.");
+    expect(task!.description).toContain("The skills Writer holds now: claim-sourcing.");
   });
 
   it("a third failure while the task is open adds a comment to it and opens no second task", async () => {

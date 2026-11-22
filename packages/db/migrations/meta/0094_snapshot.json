@@ -17182,8 +17182,8 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "hindsight_os.rule_plan_tasks": {
-      "name": "rule_plan_tasks",
+    "hindsight_os.rule_tasks": {
+      "name": "rule_tasks",
       "schema": "hindsight_os",
       "columns": {
         "id": {
@@ -17210,6 +17210,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'plan'"
+        },
         "task_id": {
           "name": "task_id",
           "type": "uuid",
@@ -17225,8 +17232,8 @@
         }
       },
       "indexes": {
-        "rule_plan_tasks_rule_team_uq": {
-          "name": "rule_plan_tasks_rule_team_uq",
+        "rule_tasks_rule_team_kind_uq": {
+          "name": "rule_tasks_rule_team_kind_uq",
           "columns": [
             {
               "expression": "rule_key",
@@ -17239,6 +17246,12 @@
               "isExpression": false,
               "asc": true,
               "nulls": "last"
+            },
+            {
+              "expression": "kind",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
             }
           ],
           "isUnique": true,
@@ -17246,8 +17259,8 @@
           "method": "btree",
           "with": {}
         },
-        "rule_plan_tasks_company_idx": {
-          "name": "rule_plan_tasks_company_idx",
+        "rule_tasks_company_idx": {
+          "name": "rule_tasks_company_idx",
           "columns": [
             {
               "expression": "company_id",
@@ -17263,9 +17276,9 @@
         }
       },
       "foreignKeys": {
-        "rule_plan_tasks_company_id_companies_id_fk": {
-          "name": "rule_plan_tasks_company_id_companies_id_fk",
-          "tableFrom": "rule_plan_tasks",
+        "rule_tasks_company_id_companies_id_fk": {
+          "name": "rule_tasks_company_id_companies_id_fk",
+          "tableFrom": "rule_tasks",
           "tableTo": "companies",
           "schemaTo": "hindsight_os",
           "columnsFrom": [
@@ -17277,9 +17290,9 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "rule_plan_tasks_team_id_teams_id_fk": {
-          "name": "rule_plan_tasks_team_id_teams_id_fk",
-          "tableFrom": "rule_plan_tasks",
+        "rule_tasks_team_id_teams_id_fk": {
+          "name": "rule_tasks_team_id_teams_id_fk",
+          "tableFrom": "rule_tasks",
           "tableTo": "teams",
           "schemaTo": "hindsight_os",
           "columnsFrom": [
@@ -17291,9 +17304,9 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "rule_plan_tasks_task_id_tasks_id_fk": {
-          "name": "rule_plan_tasks_task_id_tasks_id_fk",
-          "tableFrom": "rule_plan_tasks",
+        "rule_tasks_task_id_tasks_id_fk": {
+          "name": "rule_tasks_task_id_tasks_id_fk",
+          "tableFrom": "rule_tasks",
           "tableTo": "tasks",
           "schemaTo": "hindsight_os",
           "columnsFrom": [
@@ -17309,7 +17322,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "rule_tasks_kind_check": {
+          "name": "rule_tasks_kind_check",
+          "value": "\"hindsight_os\".\"rule_tasks\".\"kind\" in ('plan', 'method')"
+        }
+      },
       "isRLSEnabled": false
     },
     "hindsight_os.rules": {

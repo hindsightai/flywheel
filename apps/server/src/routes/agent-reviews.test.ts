@@ -159,6 +159,74 @@ describe("a review answers each check", () => {
     expect((await done(review.id, key)).status).toBe(200);
   });
 
+  it("after a send-back with a failed check, the maker cannot move the work on until it writes a new version", async () => {
+    const ruleKey = await aCheck("review");
+    const { card, key } = await aCardInReview();
+    expect((await recordReview(card.id, [{ ruleKey, passed: false, note: "The price has no source." }], key)).status).toBe(200);
+    expect((await move(card.id, { stageKey: "drafted" }, key)).status).toBe(200);
+    const rework = (await detailOf(card.id)).tasks.items.find((task) => task.status === "todo" && task.assignee?.id === writer.id)!;
+    const writerKey = await keyOn(writer, rework.id);
+    // A done of the stage task and a move forward both need a new version.
+    const doneFirst = await done(rework.id, writerKey);
+    expect(doneFirst.status).toBe(422);
+    const body = (await doneFirst.json()) as { error: { code: string; message: string } };
+    expect(body.error.code).toBe("fix_not_written");
+    expect(body.error.message).toContain("write_deliverable");
+    expect((await move(card.id, { stageKey: "review" }, writerKey)).status).toBe(422);
+    expect((await detailOf(card.id)).stage?.key).toBe("drafted");
+    expect((await ctx.request("PUT", "/api/v1/agents/me/deliverable", { body: "Mem0 costs less (pricing page).", note: "The fix." }, writerKey)).status).toBe(200);
+    // The review task is still open, so the maker moves the card to Review.
+    const moved = await move(card.id, { stageKey: "review" }, writerKey);
+    expect(moved.status, await moved.clone().text()).toBe(200);
+    expect((await detailOf(card.id)).stage?.key).toBe("review");
+  });
+
+  it("a done on the review task after the work comes back to its stage needs answers for the new version", async () => {
+    const ruleKey = await aCheck("review");
+    const { card, review, key } = await aCardInReview();
+    expect((await recordReview(card.id, [{ ruleKey, passed: false, note: "The price has no source." }], key)).status).toBe(200);
+    expect((await move(card.id, { stageKey: "drafted" }, key)).status).toBe(200);
+    const rework = (await detailOf(card.id)).tasks.items.find((task) => task.status === "todo" && task.assignee?.id === writer.id)!;
+    const writerKey = await keyOn(writer, rework.id);
+    expect((await ctx.request("PUT", "/api/v1/agents/me/deliverable", { body: "Mem0 costs less (pricing page).", note: "The fix." }, writerKey)).status).toBe(200);
+    expect((await move(card.id, { stageKey: "review" }, writerKey)).status).toBe(200);
+    // The review task is still open, and the card is back in its stage. The old answer is for version 1.
+    const again = await keyOn(analyst, review.id);
+    const res = await done(review.id, again);
+    expect(res.status).toBe(422);
+    expect(((await res.json()) as { error: { message: string } }).error.message).toContain(QUESTION);
+    expect((await recordReview(card.id, [{ ruleKey, passed: true }], again)).status).toBe(200);
+    expect((await done(review.id, again)).status).toBe(200);
+  });
+
+  it("a review inside the stage: after its own send-back the reviewer marks its task done, and the owner writes the fix first", async () => {
+    const ruleKey = await aCheck("drafted");
+    await ctx.services.trust.patch(companyId, watcher.id, { canAssignTasks: false });
+    const routine = (await createTask(ctx, companyId, { title: "Watch the competitors", businessFunctionId: functionId, assignee: { kind: "agent", id: watcher.id } })) as Task;
+    const card = (await (await ctx.request("POST", "/api/v1/agents/me/work-products", { typeKey: "battlecard", title: "Mem0 battlecard", fields: { competitor: "Mem0" } }, await keyOn(watcher, routine.id))).json()) as WorkProductDetail;
+    const watching = (await detailOf(card.id)).tasks.items.find((task) => task.status === "todo")!;
+    expect((await ctx.request("PATCH", `${base()}/tasks/${watching.id}`, { status: "done", resolution: "Watched." })).status).toBe(200);
+    const drafting = (await detailOf(card.id)).tasks.items.find((task) => task.status === "todo" && task.assignee?.id === writer.id)!;
+    const writerKey = await keyOn(writer, drafting.id);
+    expect((await ctx.request("PUT", "/api/v1/agents/me/deliverable", { body: "Mem0 costs less.", note: "The first draft." }, writerKey)).status).toBe(200);
+    const filed = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Review the draft", assigneeAgentId: analyst.id, workProductId: card.id }, writerKey);
+    expect(filed.status, await filed.clone().text()).toBe(201);
+    const review = (await filed.json()) as Task;
+    expect((await ctx.request("PATCH", `${base()}/tasks/${drafting.id}`, { status: "done", resolution: "Drafted." })).status).toBe(200);
+    expect((await detailOf(card.id)).stage?.key).toBe("drafted");
+
+    const key = await keyOn(analyst, review.id);
+    expect((await recordReview(card.id, [{ ruleKey, passed: false, note: "The price has no source." }], key)).status).toBe(200);
+    expect((await move(card.id, { stageKey: "drafted", note: "Cite the pricing page." }, key)).status).toBe(200);
+    const reviewDone = await done(review.id, key);
+    expect(reviewDone.status, await reviewDone.clone().text()).toBe(200);
+    const rework = (await detailOf(card.id)).tasks.items.find((task) => task.status === "todo" && task.assignee?.id === writer.id)!;
+    const reworkKey = await keyOn(writer, rework.id);
+    const early = await done(rework.id, reworkKey);
+    expect(early.status).toBe(422);
+    expect(((await early.json()) as { error: { code: string } }).error.code).toBe("fix_not_written");
+  });
+
   it("a send-back with a check that has no answer gives 422, and the work product stays", async () => {
     await aCheck("review");
     const { card, key } = await aCardInReview();

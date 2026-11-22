@@ -233,6 +233,8 @@ describe("skills in the prompt", () => {
     expect(prompt).toContain("Read the description first.");
     expect(prompt.indexOf("### Skill: review-protocol")).toBeLessThan(prompt.indexOf("## Task"));
     expect(metrics.skills).toBe(1);
+    // Plan Part F, Task F2: the run records the skills of its prompt, so a failed check names them.
+    expect(metrics.skillSlugs).toEqual(["review-protocol"]);
   });
 
   it("renders no skills section when the agent has none", () => {

@@ -53,7 +53,7 @@ import { validateActor } from "./actors";
 import { validateTaskFields } from "./deliverable-fields";
 import { originOf } from "./task-origin";
 import type { BlockerService } from "./blockers";
-import { assertChecksPassed, isReviewer } from "./reviews";
+import { assertDoneAllowed, isReviewer } from "./reviews";
 import type { TaskHold } from "./rule-holds";
 import { RUN_RESOLVED_CODES, type GovernanceBlockers } from "./governance-blockers";
 import { declineUndecidedGoalsWithin, type UndecidedGoal } from "./goals";
@@ -1171,8 +1171,8 @@ export function createTaskService(deps: TaskServiceDeps) {
           const noFile = await deps.workProducts.fileRefusal(tx, asked, actor);
           if (noFile) throw new ConflictError(noFile, { code: "nothing_handed_over", taskId: id });
         }
-        // Plan Part F, Task F1: a reviewer's done needs an answer that passed for each check of the person's rules.
-        const checksPassed = patch.status === "done" && asked.status !== "done" ? await assertChecksPassed(tx, companyId, asked, actor) : false;
+        // Plan Part F: a reviewer's done needs a passed answer for each check, and no done moves on a version that failed one.
+        const checksPassed = patch.status === "done" && asked.status !== "done" ? await assertDoneAllowed(tx, companyId, asked, actor) : false;
         if (patch.status === "done" && asked.status !== "done" && deps.holds) {
           held = await deps.holds.guardTaskWithin(tx, companyId, current, actor);
           if (held) patch = { ...patch, status: "in_review" };

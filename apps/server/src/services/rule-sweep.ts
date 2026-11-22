@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNull, ne, notInArray, or } from "drizzle-orm";
-import { agentSkills, agents, businessFunctions, newId, rulePlanTasks, skillAmendments, skillFiles, skills, tasks, type Database, type Executor } from "@hindsight-os/db";
+import { agentSkills, agents, businessFunctions, newId, ruleTasks, skillAmendments, skillFiles, skills, tasks, type Database, type Executor } from "@hindsight-os/db";
 import { PLAN_DOCUMENT, SYSTEM_ACTOR, type Actor, type Task, type TaskCreateArgs } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { ValidationError } from "../errors";
@@ -229,13 +229,13 @@ export function createRuleSweep(deps: RuleSweepDeps) {
     return revision?.body ?? null;
   }
 
-  /** The open task that asks the team's lead to change the plan for the rule. A row of `rule_plan_tasks` names it. */
+  /** The open task that asks the team's lead to change the plan for the rule. A `plan` row of `rule_tasks` names it. */
   async function openPlanTask(exec: Executor, companyId: string, key: string, teamId: string): Promise<{ id: string; description: string; status: string } | null> {
     const [open] = await exec
       .select({ id: tasks.id, description: tasks.description, status: tasks.status })
-      .from(rulePlanTasks)
-      .innerJoin(tasks, eq(tasks.id, rulePlanTasks.taskId))
-      .where(and(eq(rulePlanTasks.companyId, companyId), eq(rulePlanTasks.ruleKey, key), eq(rulePlanTasks.teamId, teamId), notInArray(tasks.status, ["done", "cancelled"])))
+      .from(ruleTasks)
+      .innerJoin(tasks, eq(tasks.id, ruleTasks.taskId))
+      .where(and(eq(ruleTasks.companyId, companyId), eq(ruleTasks.ruleKey, key), eq(ruleTasks.teamId, teamId), eq(ruleTasks.kind, "plan"), notInArray(tasks.status, ["done", "cancelled"])))
       .limit(1);
     return open ?? null;
   }
@@ -283,9 +283,9 @@ export function createRuleSweep(deps: RuleSweepDeps) {
         { createdBy: SYSTEM_ACTOR },
       );
       await tx
-        .insert(rulePlanTasks)
-        .values({ id: newId(), companyId, ruleKey: key, teamId, taskId: task.id })
-        .onConflictDoUpdate({ target: [rulePlanTasks.ruleKey, rulePlanTasks.teamId], set: { taskId: task.id } });
+        .insert(ruleTasks)
+        .values({ id: newId(), companyId, ruleKey: key, teamId, kind: "plan", taskId: task.id })
+        .onConflictDoUpdate({ target: [ruleTasks.ruleKey, ruleTasks.teamId, ruleTasks.kind], set: { taskId: task.id } });
       return 1;
     });
   }

@@ -97,6 +97,8 @@ export const ApiErrorCode = z.enum([
   "already_connected",
   /** 422: a reviewer's done or send-back, while a check of the person's rules has no answer, or a done after a failed check. */
   "checks_unanswered",
+  /** 422: an agent moves work on after its version failed a check in a send-back, and no new version exists. */
+  "fix_not_written",
 ]);
 
 export const ApiError = z

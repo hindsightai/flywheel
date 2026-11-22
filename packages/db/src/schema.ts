@@ -5309,11 +5309,12 @@ export const rules = hos.table(
  * that a distillation reads now. A `tried` hit marks one reflect error. A `failed` hit ends the tries on a note. `sourceId` names the note: `comment:<id>`, `verdict:<task>:r<n>`, `answer:<id>`, `brief:<taskId>` or `review:<id>`.
  */
 /**
- * Plan Part D, Task D2: the task that asks a team's lead to change the plan for a person rule. One task for each rule
- * and team. An organization rule has one for each team.
+ * A task that a person rule opened for a team's lead. One task for each rule, team and kind. An organization rule has
+ * one for each team. `kind` is `plan` (Plan Part D, Task D2: change the plan for the rule) or `method` (Plan Part F,
+ * Task F2: change the method, because the rule's check failed twice).
  */
-export const rulePlanTasks = hos.table(
-  "rule_plan_tasks",
+export const ruleTasks = hos.table(
+  "rule_tasks",
   {
     id: uuid("id").primaryKey(),
     companyId: companyId(),
@@ -5322,12 +5323,13 @@ export const rulePlanTasks = hos.table(
     teamId: uuid("team_id")
       .notNull()
       .references(() => teams.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<"plan" | "method">().notNull().default("plan"),
     taskId: uuid("task_id")
       .notNull()
       .references(() => tasks.id, { onDelete: "cascade" }),
     createdAt: createdAt(),
   },
-  (t) => [uniqueIndex("rule_plan_tasks_rule_team_uq").on(t.ruleKey, t.teamId), index("rule_plan_tasks_company_idx").on(t.companyId)],
+  (t) => [uniqueIndex("rule_tasks_rule_team_kind_uq").on(t.ruleKey, t.teamId, t.kind), index("rule_tasks_company_idx").on(t.companyId), check("rule_tasks_kind_check", sql`${t.kind} in ('plan', 'method')`)],
 );
 
 export const ruleHits = hos.table(

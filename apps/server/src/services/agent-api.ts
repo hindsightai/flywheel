@@ -28,7 +28,7 @@ import { CONTENT_TYPE_BY_EXTENSION, type AttachmentService } from "./attachments
 import type { BlockerService } from "./blockers";
 import type { DocumentService, DocumentWriteOptions } from "./documents";
 import type { InteractionService } from "./interactions";
-import { assertSendBackAnswered, writeCheckFailedHits, type ReviewService } from "./reviews";
+import { assertFixWritten, assertSendBackAnswered, writeCheckFailedHits, type ReviewService } from "./reviews";
 import { isPlanTask } from "./setup";
 import { identityFieldOf } from "./deliverable-fields";
 import { STARTS_AT_ITS_TIME, type TaskService } from "./tasks";
@@ -344,6 +344,8 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
    */
   async function writeDeliverableWithin(tx: Executor, p: BoundAgent, workProduct: { id: string; title: string }, input: { title?: string | undefined; body: string; note: string; sameFile?: boolean | undefined }, mediaArtifactId?: string): Promise<{ documentId: string; revised: boolean }> {
     const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
+    // Plan Part F: a version is written under the lock of the work product, as a done reads the current version.
+    await findWorkProduct(tx, p.companyId, workProduct.id, { lock: true });
     const stamp = await deps.trust.sourceTrustFor(db, p.companyId, p.agentId, p.runId);
     const { row, revised } = await deps.documents.upsertWithin(
       tx,
@@ -707,6 +709,8 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         const outcome = await deps.workProducts.moveWithin(tx, { companyId: p.companyId, workProductId: id, ...(input.stageId ? { toStageId: input.stageId } : {}), ...(input.stageKey ? { toStageKey: input.stageKey } : {}), by: actor, note: input.note ?? null, taskId });
         // Plan Part B, Task B2: a send-back from the agent's own task is a failed review. The move holds the lock on
         // the work product, so the count of the task's send-backs on it, this one included, is the round.
+        // Plan Part F: a move forward of a version that failed a check in a send-back waits for a new version.
+        if (!outcome.sentBack) await assertFixWritten(tx, p.companyId, id);
         if (!outcome.sentBack || !taskId) return { moved: outcome, round: null, failed: [] };
         // Plan Part F, Task F1: a reviewer's send-back needs an answer for each check. A throw here undoes the move.
         const task = await findTask(tx, p.companyId, taskId);

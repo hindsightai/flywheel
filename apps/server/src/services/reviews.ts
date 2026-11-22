@@ -1,10 +1,11 @@
-import { and, asc, desc, eq, gte, inArray } from "drizzle-orm";
-import { agentSkills, newId, reviewChecks, ruleHits, skills, type Database, type Executor } from "@hindsight-os/db";
+import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
+import { agentSkills, newId, reviewChecks, ruleHits, ruleTasks, runEvents, skills, type Database, type Executor } from "@hindsight-os/db";
 import { SYSTEM_ACTOR, WORK_PRODUCT_DELIVERABLE_KEY, type Actor, type Task, type TaskCreateArgs } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { DomainError, ForbiddenError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
+import { findFunction } from "../repos/business-functions";
 import { lockCompany } from "../repos/companies";
 import { findDocumentByOwnerKey, findRevisionById } from "../repos/documents";
 import { leadOfFunction } from "../repos/function-of-task";
@@ -51,6 +52,13 @@ export class ChecksUnansweredError extends DomainError {
   }
 }
 
+/** 422: the work moves on after a failed check, and nobody wrote a new version. */
+export class FixNotWrittenError extends DomainError {
+  constructor(message: string, details?: Record<string, unknown>) {
+    super("fix_not_written", 422, message, details);
+  }
+}
+
 const quoted = (checks: readonly ReviewCheck[]) => checks.map((check) => `"${check.question}"`).join(" ");
 
 /** The newest revision of the work product's deliverable, or null. */
@@ -93,19 +101,58 @@ const unanswered = (review: ReviewOfTask) => review.checks.filter((check) => !re
 const failedOf = (review: ReviewOfTask) => review.checks.filter((check) => review.answers.get(check.ruleKey)?.passed === false);
 
 /**
- * The gate on a reviewer's done. Answers whether the review has checks that all passed. It throws 422 when a check
- * has no answer, or has a failed answer. A work product with no version has nothing to check. A done after the
- * reviewer sent the current version back, or after the work product left the stage of the task, passes nothing, so
- * the gate does not apply.
+ * The current version of the work product failed a check in a send-back, and nobody wrote a new version since. Then
+ * an agent's move forward, and a done in the work product's stage, throw 422. The maker writes the fix first.
  */
-export async function assertChecksPassed(exec: Executor, companyId: string, task: TaskRow, actor: RequestActor): Promise<boolean> {
-  if (!isReviewer(task, actor)) return false;
-  const review = await reviewOfTask(exec, companyId, task, actor.id);
-  if (!review || review.checks.length === 0 || !review.revision) return false;
-  if (review.workProduct.stageId !== task.workProductStageId) return false;
-  const since = review.revision.createdAt.getTime();
-  const sentBack = (await listWorkProductActivity(exec, review.workProduct.id)).some((row) => row.kind === "sent_back" && row.taskId === task.id && row.createdAt.getTime() >= since);
-  if (sentBack) return false;
+export async function assertFixWritten(exec: Executor, companyId: string, workProductId: string): Promise<void> {
+  const revision = await currentRevisionOf(exec, companyId, workProductId);
+  if (!revision) return;
+  const failed = await exec
+    .select({ id: reviewChecks.id })
+    .from(reviewChecks)
+    .where(and(eq(reviewChecks.companyId, companyId), eq(reviewChecks.workProductId, workProductId), eq(reviewChecks.revisionId, revision.id), eq(reviewChecks.passed, false)));
+  if (failed.length === 0) return;
+  const [sentBack] = await exec
+    .select({ id: ruleHits.id })
+    .from(ruleHits)
+    .where(and(eq(ruleHits.companyId, companyId), eq(ruleHits.kind, "check_failed"), inArray(ruleHits.sourceId, failed.map((row) => `review:${row.id}`))))
+    .limit(1);
+  if (!sentBack) return;
+  throw new FixNotWrittenError("This version failed a check and was sent back. The work moves on only after a new version. The maker writes the fix with write_deliverable first.", { workProductId });
+}
+
+/**
+ * The gate on an agent's done of a task of a work product, inside the done's transaction. It locks the work product
+ * row first, so a new version cannot land between the read of the current version and the done. A version is
+ * written under the same lock. Answers whether a review had checks that all passed.
+ *
+ * The gate applies only while the work product is in the stage of the task. While it is out of that stage, as after
+ * a send-back to an earlier stage, the done passes nothing on. Back in the stage, the done needs answers for the
+ * current version. A reviewer's done throws 422 when a check has no answer, or has a failed answer. Any agent's done
+ * throws 422 when the current version failed a check in a send-back. A work product with no version has nothing to check.
+ */
+export async function assertDoneAllowed(exec: Executor, companyId: string, task: TaskRow, actor: RequestActor): Promise<boolean> {
+  if (actor.kind !== "agent" || !task.workProductId) return false;
+  const locked = await findWorkProduct(exec, companyId, task.workProductId, { lock: true });
+  if (!locked || locked.stageId !== task.workProductStageId) return false;
+  const review = isReviewer(task, actor) ? await reviewOfTask(exec, companyId, task, actor.id) : null;
+  const checked = review && review.checks.length > 0 && review.revision ? { review, revision: review.revision } : null;
+  if (checked) {
+    /*
+     * A send-back inside the stage leaves the work product in the stage, and opens a task for the stage owner. The
+     * reviewer then marks its own task done, and the done passes nothing on: the owner's task holds the work. A new
+     * version after the send-back needs answers again.
+     */
+    const since = checked.revision.createdAt.getTime();
+    const sentBack = (await listWorkProductActivity(exec, locked.id)).some((row) => row.kind === "sent_back" && row.taskId === task.id && row.createdAt.getTime() >= since);
+    if (sentBack) return false;
+  }
+  // The maker of a version that failed a check writes the fix before any other answer counts.
+  await assertFixWritten(exec, companyId, locked.id);
+  return checked ? checksPassedOf(checked.review, task) : false;
+}
+
+function checksPassedOf(review: ReviewOfTask, task: TaskRow): boolean {
   const missing = unanswered(review);
   const failed = failedOf(review);
   if (missing.length === 0 && failed.length === 0) return true;
@@ -176,8 +223,6 @@ export function changeTheMethodTitle(question: string): string {
   return title.length <= 200 ? title : `${title.slice(0, 199)}…`;
 }
 
-/** The kind of the hit that names the task to change the method. Its source is `task:<task id>`. */
-const METHOD_TASK_HIT = "method_task";
 const CLOSED = ["done", "cancelled"];
 
 /** One failure of a check: when it happened, the function it happened in, and one line that says what happened. */
@@ -190,20 +235,45 @@ interface Failure {
 export function createReviewService(deps: ReviewServiceDeps) {
   const { db, log } = deps;
 
-  /** The version an answer was about: the work product, the version number, the maker and the maker's skills. */
+  /**
+   * The skills in the prompt of one run, from its "prompt built" event. Null when the run recorded none, as a run
+   * from before the event named the skills does.
+   */
+  async function skillsOfRun(exec: Executor, companyId: string, runId: string): Promise<string[] | null> {
+    const events = await exec
+      .select({ data: runEvents.data })
+      .from(runEvents)
+      .where(and(eq(runEvents.companyId, companyId), eq(runEvents.runId, runId), eq(runEvents.kind, "system"), sql`${runEvents.data}->>'message' = 'prompt built'`))
+      .orderBy(asc(runEvents.seq));
+    const slugs = new Set<string>();
+    let recorded = false;
+    for (const { data } of events) {
+      if (!Array.isArray(data.skillSlugs)) continue;
+      recorded = true;
+      for (const slug of data.skillSlugs) if (typeof slug === "string") slugs.add(slug);
+    }
+    return recorded ? [...slugs] : null;
+  }
+
+  /**
+   * The version an answer was about: the work product, the version number and the maker. Then the skills in the
+   * prompt of the run that wrote the version, when the run recorded them, and the skills the maker holds now.
+   */
   async function versionOf(exec: Executor, companyId: string, answer: { workProductId: string; revisionId: string }): Promise<string> {
     const [workProduct, revision] = await Promise.all([findWorkProduct(exec, companyId, answer.workProductId), findRevisionById(exec, companyId, answer.revisionId)]);
     const what = `${workProduct?.title ?? "A work product"}${revision ? `, version ${revision.revisionNumber}` : ""}`;
     const maker = revision?.authorKind === "agent" && revision.authorId ? await findAgent(exec, companyId, revision.authorId) : null;
     if (!maker) return `${what}.`;
-    const given = await exec
+    const read = revision?.runId ? await skillsOfRun(exec, companyId, revision.runId) : null;
+    const ofRun = read === null ? "The run that made it recorded no skills." : read.length === 0 ? "The prompt of the run that made it had no skills." : `The skills in the prompt of the run that made it: ${read.join(", ")}.`;
+    const held = await exec
       .select({ slug: skills.slug })
       .from(agentSkills)
       .innerJoin(skills, eq(skills.id, agentSkills.skillId))
       .where(and(eq(agentSkills.agentId, maker.id), eq(skills.companyId, companyId), eq(skills.enabled, true)))
       .orderBy(asc(skills.slug));
-    const used = given.length === 0 ? `${maker.name} used no skill.` : `The skills ${maker.name} used: ${given.map((row) => row.slug).join(", ")}.`;
-    return `${what}. ${maker.name} made it. ${used}`;
+    const now = held.length === 0 ? `${maker.name} holds no skill now.` : `The skills ${maker.name} holds now: ${held.map((row) => row.slug).join(", ")}.`;
+    return `${what}. ${maker.name} made it. ${ofRun} ${now}`;
   }
 
   const nameOf = async (exec: Executor, companyId: string, agentId: string) => (await findAgent(exec, companyId, agentId))?.name ?? "An agent";
@@ -254,25 +324,30 @@ export function createReviewService(deps: ReviewServiceDeps) {
       const rule = found?.row;
       if (!rule || rule.source !== "person" || rule.status !== "active" || !rule.checkQuestion) return;
       const start = await lastChangeOf(tx, companyId, rule);
-      const [hit] = await tx
-        .select()
-        .from(ruleHits)
-        .where(and(eq(ruleHits.companyId, companyId), eq(ruleHits.ruleKey, key), eq(ruleHits.kind, METHOD_TASK_HIT), gte(ruleHits.createdAt, start)))
-        .orderBy(desc(ruleHits.createdAt), desc(ruleHits.id))
+      const recent = await failuresSince(tx, companyId, rule, key, start, start);
+      // An organization rule has no function. Its task goes to the team of the newest failure.
+      const functionId = rule.businessFunctionId ?? recent.at(-1)?.businessFunctionId ?? null;
+      const fn = functionId ? await findFunction(tx, companyId, functionId) : null;
+      if (!functionId || !fn) return;
+      const [link] = await tx
+        .select({ taskId: ruleTasks.taskId })
+        .from(ruleTasks)
+        .where(and(eq(ruleTasks.companyId, companyId), eq(ruleTasks.ruleKey, key), eq(ruleTasks.teamId, fn.teamId), eq(ruleTasks.kind, "method")))
         .limit(1);
-      const earlier = hit ? await findTask(tx, companyId, hit.sourceId.slice("task:".length)) : null;
-      if (hit && earlier && !CLOSED.includes(earlier.status)) {
-        const newest = (await failuresSince(tx, companyId, rule, key, hit.createdAt, start)).at(-1);
+      const linked = link ? await findTask(tx, companyId, link.taskId) : null;
+      // A task from before the rule last changed is about the old rule.
+      const earlier = linked && linked.createdAt.getTime() >= start.getTime() ? linked : null;
+      if (earlier && !CLOSED.includes(earlier.status)) {
+        const newest = recent.filter((failure) => failure.at.getTime() >= earlier.createdAt.getTime()).at(-1);
         if (newest) await deps.tasks.addCommentInTx(tx, companyId, earlier.id, { body: `The check failed again. ${newest.line}` }, null);
         return;
       }
       const closedAt = earlier ? (earlier.completedAt ?? earlier.updatedAt) : null;
-      const since = closedAt && closedAt.getTime() > start.getTime() ? closedAt : start;
-      const failures = await failuresSince(tx, companyId, rule, key, since, start);
+      const since = closedAt ?? start;
+      const failures = recent.filter((failure) => failure.at.getTime() >= since.getTime());
       if (failures.length < 2) return;
-      const functionId = rule.businessFunctionId ?? failures.at(-1)!.businessFunctionId;
-      const lead = functionId ? await leadOfFunction(tx, companyId, functionId) : null;
-      if (!functionId || !lead) {
+      const lead = await leadOfFunction(tx, companyId, functionId);
+      if (!lead) {
         log.warn("a check failed twice, and the team has no lead to change the method", { companyId, ruleKey: key });
         return;
       }
@@ -289,7 +364,10 @@ export function createReviewService(deps: ReviewServiceDeps) {
         null,
         { createdBy: SYSTEM_ACTOR },
       );
-      await tx.insert(ruleHits).values({ id: newId(), companyId, businessFunctionId: functionId, ruleKey: key, sourceId: `task:${task.id}`, kind: METHOD_TASK_HIT });
+      await tx
+        .insert(ruleTasks)
+        .values({ id: newId(), companyId, ruleKey: key, teamId: fn.teamId, kind: "method", taskId: task.id })
+        .onConflictDoUpdate({ target: [ruleTasks.ruleKey, ruleTasks.teamId, ruleTasks.kind], set: { taskId: task.id } });
     });
   }
 

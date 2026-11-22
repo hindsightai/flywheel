@@ -254,7 +254,7 @@ function deliverableLines(wp: TaskWorkProduct, tools: PromptInput["tools"]): str
 export interface BuiltPrompt {
   prompt: string;
   systemPrompt: string;
-  metrics: { chars: number; memories: number; comments: number; documents: number; skills: number; leftOut: number };
+  metrics: { chars: number; memories: number; comments: number; documents: number; skills: number; skillSlugs: string[]; leftOut: number };
   /** The fingerprints the session holds after this prompt: what it held before, and everything this prompt sends. */
   held: string[];
 }
@@ -1128,5 +1128,5 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
   const prompt = lines.join("\n");
   // Every run gets the writing rule, after the charter, so a company that edits a charter cannot drop it.
   const systemPrompt = [`You are ${input.agent.name}, ${input.agent.title} at ${input.company.name}.`, withCurrentRules(input.agent.charter) ? `\n${withCurrentRules(input.agent.charter)}` : "", `\n${WRITING_STYLE_INSTRUCTION}`].join("\n").trim();
-  return { prompt, systemPrompt, held: [...sent], metrics: { chars: prompt.length, memories: input.memory.length, comments: input.thread.length, documents: input.documents.length, skills: input.skills.length, leftOut } };
+  return { prompt, systemPrompt, held: [...sent], metrics: { chars: prompt.length, memories: input.memory.length, comments: input.thread.length, documents: input.documents.length, skills: input.skills.length, skillSlugs: input.skills.map((skill) => skill.slug), leftOut } };
 }
