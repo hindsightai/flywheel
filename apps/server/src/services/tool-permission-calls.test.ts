@@ -3,6 +3,9 @@ import { agents, rules, taskInteractions, toolCatalogEntries, toolConnections, t
 import { aGateway, aGrantedCatalog, aPolicy, createBusinessFunction, createBusinessFunctionWithNoGuardrails, createTeam, onlyActionRequest, onlyInvocation, rpc, rpcResult } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 import { LOCAL_BROWSER_URL } from "./browsers";
+import { PACING_DEFAULTS } from "@hindsight-os/shared";
+import { silentLog } from "../test/harness";
+import { recordDecisionWithin } from "./rule-holds";
 import { setPermission } from "./tool-permissions";
 
 let ctx: TestContext;
@@ -138,5 +141,32 @@ describe("Approve and allow sets the permission", () => {
     expect(rows).toEqual([expect.objectContaining({ businessFunctionId: functionId, toolName: "delete_page", permission: "allow" })]);
     expect((await ctx.db.select().from(toolPolicies).where(eq(toolPolicies.companyId, company.id))).filter((row) => row.policyType === "trust_rule")).toHaveLength(0);
     expect(await (await call("delete_page", { id: "p-2" })).json()).toMatchObject({ status: "ok" });
+  });
+});
+
+/** Task A5: the offer of a hold sets the tool to Allow. A call of that tool that waits for the person goes ahead. */
+describe("accepting the offer to allow a tool lets go the calls that wait for it", () => {
+  /** A rule on a new kind of act whose clean approvals of this tool earn the offer to allow it. */
+  async function anEarnedOffer(companyId: string, functionId: string, connectionId: string, toolName: string) {
+    const rule = await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Ask me before the team does a new kind of act.", act: "new_kind_of_act", setting: null }, { kind: "user", id: ctx.operator.id });
+    const tool = { applicationKey: "notion", connectionId, toolName };
+    for (let i = 0; i < PACING_DEFAULTS.cleanApprovalsBeforeOffer; i += 1) await recordDecisionWithin(ctx.db, silentLog, companyId, rule.id, "clean", { tool, text: `The team may use ${toolName} in Notion without asking.` });
+    return rule;
+  }
+
+  it("runs a call of the tool that waits, accepts its request, and leaves a call of another tool waiting", async () => {
+    const { company, connection, functionId, set, call } = await aTeam(["delete_page", "create_page"]);
+    ctx.fakeMcp.answer("delete_page", { ok: true });
+    await set("create_page", "ask");
+    expect(await (await call("delete_page", { id: "p-1" })).json()).toMatchObject({ status: "awaiting_approval" });
+    expect(await (await call("create_page", { title: "one" })).json()).toMatchObject({ status: "awaiting_approval" });
+    const rule = await anEarnedOffer(company.id, functionId, connection.id, "delete_page");
+
+    const res = await ctx.request("POST", `/api/v1/companies/${company.id}/rules/${rule.id}/allow-tool`);
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(ctx.fakeMcp.calls.map((one) => one.name)).toEqual(["delete_page"]);
+    // The first request is the call of delete_page. The second is the call of create_page.
+    const held = (await heldRequests(company.id)).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+    expect(held.map((row) => row.status)).toEqual(["accepted", "pending"]);
   });
 });

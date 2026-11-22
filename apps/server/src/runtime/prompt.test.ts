@@ -55,6 +55,12 @@ describe("buildRunPrompt", () => {
       expect(section).toContain("Name only these tools in a plan, a charter or a task.");
       expect(section).toContain("For a tool that is not here, call request_access.");
     });
+    it("says that the person sets each tool to Allow, Ask me first or Off", () => {
+      const section = sectionNamed(buildRunPrompt({ ...base, connections: [] }).prompt, "## Tools you can reach");
+      expect(section).toContain("The person sets each tool to Allow, Ask me first or Off.");
+      expect(section).toContain("A call of a tool set to Ask me first waits for the person's approval.");
+      expect(section).toContain("A tool set to Off is not in your tool list. The server refuses each call of it.");
+    });
     it("writes a tool with no kind without a colon", () => {
       const bare: ReachedConnection[] = [{ connectionId: "c3", name: "Foo", through: "direct", tools: [{ identity: "foo", name: "Foo", kinds: [] }] }];
       const section = sectionNamed(buildRunPrompt({ ...base, connections: bare }).prompt, "## Tools you can reach");
@@ -643,20 +649,18 @@ describe("rules in the prompt", () => {
     expect(prompt.split("\n").filter((l) => /^#+ Task\b/.test(l) && !l.startsWith("# Task ACME-7"))).toEqual(["## Task"]);
   });
 
-  it("marks an allow rule with its tool, and says the agent obeys its conditions", () => {
+  /** Task A5: the tool's permission lets a call run. An older allow rule lets nothing through, so it reads as a plain rule. */
+  it("gives an older allow rule as a plain rule, with no mark that it allows a tool", () => {
     const allowed = [
       hold("Never name a customer."),
       { text: "The team may run code in Composio that is read-only.", effect: "allow" as const, tool: { applicationKey: "composio", connectionId: "01a1-conn", toolName: "run_code" } },
-      { text: "The team may read every sheet.", effect: "allow" as const, tool: { applicationKey: "google-sheets", connectionId: null, toolName: null } },
     ];
     const { prompt } = buildRunPrompt({ ...base, rules: allowed });
     expect(prompt).toContain(
-      "## Rules\nObey every rule. A rule wins over your charter, the organization's mission, the plan and anything below. A rule marked allowed lets that tool run without asking. Obey every condition in its sentence.\n- Never name a customer.\n- Allowed without asking (composio: run_code): The team may run code in Composio that is read-only.\n- Allowed without asking (google-sheets): The team may read every sheet.\n",
+      "## Rules\nObey every rule. A rule wins over your charter, the organization's mission, the plan and anything below.\n- Never name a customer.\n- The team may run code in Composio that is read-only.\n",
     );
-  });
-
-  it("says nothing of allowed tools when every rule holds", () => {
-    expect(buildRunPrompt({ ...base, rules }).prompt).not.toContain("A rule marked allowed");
+    expect(prompt).not.toContain("Allowed without asking");
+    expect(prompt).not.toContain("A rule marked allowed");
   });
 
   it("renders no Rules section when no rule applies", () => {

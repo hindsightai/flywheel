@@ -7,8 +7,8 @@ import { endEveryRun, liveRunOf } from "./live-run";
 // Part E4: a person removes stops as trust grows. The person approves the same kind of act with no change, as many times as the setting says.
 // Then the rule offers to ask less. The person takes the offer, and the next act of that kind does not ask.
 // The first flow is a held tool call on the in-process stub (`HOS_STUB_MCP=1`). Its `run_code` tool reads as
-// destructive, so the delete rule holds every call of it. The function starts with the standard guardrails, so
-// guardrail 3 is that delete rule. No guardrail holds the first call of a tool. The second flow is a hire by an agent.
+// destructive, so its permission asks first. One yes sets the tool to Allow, so no count comes first.
+// The second flow is a hire by an agent.
 const apiUrl = `http://localhost:${process.env.HOS_E2E_SERVER_PORT ?? "4810"}`;
 const stamp = Date.now().toString(36);
 const name = `E2E trust ${stamp}`;
@@ -132,50 +132,30 @@ test.describe.serial("trust grows: a person approves the same act until the rule
     expect.soft([204, 404]).toContain((await request.delete(`${apiUrl}/api/v1/companies/${companyId}?deleteBank=true`)).status());
   });
 
-  test("a held tool call: after the default count of clean approvals, the person allows the tool from Waiting on you, and the next call runs", async ({ page, request }) => {
-
-    // The person approves one call fewer than the count, with no change.
-    for (let i = 1; i < CLEAN_BEFORE_THE_OFFER; i += 1) {
-      expect((await runCode(request, await asWriter(request), `print("rows", ${i})`)).status).toBe("awaiting_approval");
-      await approve(request, companyId, (await onlyRequest(request, companyId)).id);
-    }
-
-    // The last call of the count: the card counts nothing yet, and the person approves it once.
-    expect((await runCode(request, await asWriter(request), `print("rows", ${CLEAN_BEFORE_THE_OFFER})`)).status).toBe("awaiting_approval");
+  // The plan of tool permissions: a tool no longer needs the offer of a rule, because one yes sets the tool to Allow.
+  test("a held tool call: the person approves it and allows the tool, and the next call runs with no request", async ({ page, request }) => {
+    // The stub's code runner reads as destructive, so its permission asks first by its default.
+    expect((await runCode(request, await asWriter(request), 'print("rows", 1)')).status).toBe("awaiting_approval");
     await page.goto(`/c/${company.slug}/waiting`);
     await page.getByTestId("waiting-card").getByRole("link", { name: "Writer wants to run code in Sandbox" }).click();
     const card = page.getByRole("article").filter({ has: page.getByRole("button", { name: "Decline" }) });
+    await expect(card.getByRole("button", { name: "Approve once" })).toBeVisible();
+    // No offer of a rule shows on the card of a tool call.
     await expect(card.getByTestId("rule-offer")).toHaveCount(0);
-    await card.getByRole("button", { name: "Approve once" }).click();
-    await expect(card).toHaveCount(0);
+    await shot(page, "card-held-tool");
 
-    // Waiting on you now holds the offer, with the count it rests on.
-    await page.goto(`/c/${company.slug}/waiting`);
-    const offer = page.getByTestId("waiting-offer").filter({ hasText: HOLD_TEXT });
-    await expect(offer.getByTestId("rule-offer")).toContainText(`Approved ${CLEAN_BEFORE_THE_OFFER} in a row with no change.`);
-    await expect(offer.getByRole("button", { name: "Stop asking for this" })).toBeVisible();
-    await shot(page, "waiting-offer-tool");
-
-    // The person allows the tool. The offer says what it sets before it sets it. Task A5: it sets the tool to Allow and adds no rule.
-    await offer.getByRole("button", { name: "Allow this tool" }).click();
-    const ask = offer.getByRole("group", { name: /^Set this tool to Allow for this team\? ".+" Calls of this tool no longer wait for your approval\. You can change it on the Tools page\.$/u });
-    await expect(ask).toBeVisible();
-    await shot(page, "waiting-offer-allow-confirm");
-    const set = page.waitForResponse((res) => res.url().endsWith("/allow-tool") && res.request().method() === "POST");
-    await ask.getByRole("button", { name: "Set it to Allow" }).click();
-    expect((await set).status()).toBe(200);
-    // The allow is taken. The hold still offers to stop asking.
-    await expect(offer.getByRole("button", { name: "Allow this tool" })).toHaveCount(0);
-    await expect(offer.getByRole("button", { name: "Stop asking for this" })).toBeVisible();
+    // The card of a permission hold is Part B of the plan. The yes goes through the route the card uses.
+    const asked = await onlyRequest(request, companyId);
+    await json(request.post(`${apiUrl}/api/v1/companies/${companyId}/interactions/${asked.id}/accept`, { data: { allowTool: true } }));
 
     // The next call of the same tool runs, and no request waits.
-    expect((await runCode(request, await asWriter(request), `print("rows", ${CLEAN_BEFORE_THE_OFFER + 1})`)).status).toBe("ok");
+    expect((await runCode(request, await asWriter(request), 'print("rows", 2)')).status).toBe("ok");
     const queue = await json<WaitingQueue>(request.get(`${apiUrl}/api/v1/companies/${companyId}/waiting`));
     expect(queue.groups.flatMap((group) => group.questions)).toEqual([]);
 
-    // The rules screen shows no allow rule, and the hold row counts the approvals.
+    // The rules screen shows no allow rule. The yes set the tool's permission.
     await page.goto(`/c/${company.slug}/teams/${team.slug}/settings/rules`);
-    await expect(page.getByTestId("rule").filter({ hasText: HOLD_TEXT }).getByTestId("rule-clean-count")).toHaveText(`Approved ${CLEAN_BEFORE_THE_OFFER} in a row with no change.`);
+    await expect(page.getByTestId("rule").filter({ hasText: HOLD_TEXT })).toBeVisible();
     await expect(page.getByTestId("allowed-tool")).toHaveCount(0);
     await shot(page, "rules-after-allow");
   });

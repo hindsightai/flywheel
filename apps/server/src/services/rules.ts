@@ -5,7 +5,7 @@ import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findFunction } from "../repos/business-functions";
 import { lockCompany } from "../repos/companies";
-import { actingNow, findInteraction, functionOfRequest, listPendingHeldBy, lockInteraction, lockRequestsHeldBy, updateInteraction } from "../repos/interactions";
+import { actingNow, findInteraction, functionOfRequest, listPendingHeldBy, lockInteraction, lockRequestsHeldBy, lockToolCallRequests, updateInteraction } from "../repos/interactions";
 import { findTeam } from "../repos/teams";
 import * as repo from "../repos/rules";
 import type { InteractionService } from "./interactions";
@@ -57,6 +57,8 @@ export const REPLACED_BY_NOTE = "A later note of the person replaced this rule."
 
 /** The note on a request that a drop released. The task's timeline and the request say it. */
 export const RULE_REMOVED = "The rule was removed, so the request was approved.";
+/** Task A5: the note on a request that the person let go when they set its tool to Allow. */
+export const TOOL_ALLOWED = "The person set this tool to Allow, so the request was approved.";
 /** The note on a request that a change of the rule released. */
 export const RULE_CHANGED = "The rule changed and no longer holds this act, so the request was approved.";
 /** The words on a held tool call that a tool setting still holds after the rule let it go. */
@@ -372,11 +374,27 @@ export function createRuleService(deps: RuleServiceDeps) {
    * request whose yes is being carried out keeps its act and its rule, so the yes counts on the rule.
    */
   async function releaseHeldWithin(tx: Executor, companyId: string, ruleId: string): Promise<Release> {
+    if (!deps.holdNow?.current) return { approve: [], refuse: [] };
+    const chain = await historyWithin(tx, companyId, ruleId);
+    return releaseRowsWithin(tx, companyId, await lockRequestsHeldBy(tx, companyId, chain.map((row) => row.id)), false);
+  }
+
+  /**
+   * Task A5: the person set a tool of this connection to Allow. Each held call on the connection is read again
+   * through `holdNowWithin`, on the caller's transaction. A call that a permission still asks about keeps waiting as
+   * it is. The caller lets go the rest with `releaseCallsOfToolAfter`, after the commit.
+   */
+  async function releaseCallsOfToolWithin(tx: Executor, companyId: string, connectionId: string): Promise<Release> {
+    if (!deps.holdNow?.current) return { approve: [], refuse: [] };
+    return releaseRowsWithin(tx, companyId, await lockToolCallRequests(tx, companyId, connectionId), true);
+  }
+
+  /** Reads each locked request again. With `keepAsking`, a request that a tool setting still asks about stays as it is. */
+  async function releaseRowsWithin(tx: Executor, companyId: string, rows: Awaited<ReturnType<typeof lockRequestsHeldBy>>, keepAsking: boolean): Promise<Release> {
     const out: Release = { approve: [], refuse: [] };
     const check = deps.holdNow?.current;
     if (!check) return out;
-    const chain = await historyWithin(tx, companyId, ruleId);
-    for (const row of await lockRequestsHeldBy(tx, companyId, chain.map((row) => row.id))) {
+    for (const row of rows) {
       const payload = row.payload as unknown as ApprovePayload;
       const now = await check(tx, companyId, row);
       if (now.kind === "unknown") continue;
@@ -393,6 +411,7 @@ export function createRuleService(deps: RuleServiceDeps) {
           continue;
         }
       } else if (now.kind === "tool_setting") {
+        if (keepAsking) continue;
         // A tool setting holds the call now, so no allow rule can pass it and the card offers no allow.
         const { allowTool: _allowTool, ...call } = payload.call ?? { allowTool: undefined };
         next = { ...unheld, detail: TOOL_SETTING_HOLDS, ...(payload.call ? { call: { ...(call as NonNullable<ApprovePayload["call"]>), ruleAct: null, canAllow: false, allowRuleCount: 0, allowToolCount: 0, canAllowConnection: false, allowConnectionRuleCount: 0 } } : {}) };
@@ -529,6 +548,9 @@ export function createRuleService(deps: RuleServiceDeps) {
     changeWithin,
     dropWithin,
     releaseHeldWithin,
+    releaseCallsOfToolWithin,
+    /** Lets go the requests of `releaseCallsOfToolWithin`, after the commit. */
+    releaseCallsOfToolAfter: (companyId: string, ruleId: string, release: Release) => releaseAfter(companyId, ruleId, release, TOOL_ALLOWED),
     acceptWithin,
     historyWithin,
     restoreWithin,

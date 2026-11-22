@@ -1,6 +1,7 @@
 import { and, eq, exists, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
 import { artifacts, businessFunctions, deliverableTypes, newId, pipelineStages, pullRequests, taskInteractions, tasks, workProductActivity, workProducts, type Database, type Executor } from "@hindsight-os/db";
 import { heldRequestTitle, pacingOf, SERVER_HELD_ACTS, SYSTEM_ACTOR, type ActKind, type Actor, type HoldDecision, type Rule, type RuleOffer, type ToolRiskLevel } from "@hindsight-os/shared";
+import type { RuleService } from "./rules";
 import type { RequestActor } from "../auth/current-actor";
 import { ConflictError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
@@ -27,6 +28,8 @@ export interface RuleHoldServiceDeps {
   requests: Pick<InteractionService, "requestApprovalWithin" | "reopenWithin" | "refreshApprovalWithin" | "approveIfStillPending">;
   /** Spec 2026-11-03, rule 7: the hold sits on the task whose done would send its work product out. */
   workProducts: Pick<WorkProductService, "wouldSendOut" | "wouldHoldForApproval" | "previewSentence" | "previewCommit" | "nextStageOf">;
+  /** Task A5: a tool set to Allow lets go the calls that wait for it. The rule service reads each one again. */
+  heldCalls?: Pick<RuleService, "releaseCallsOfToolWithin" | "releaseCallsOfToolAfter"> | undefined;
 }
 
 /**
@@ -760,7 +763,7 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
    * An offer the product is not making now gets 409, as a decline does.
    */
   async function acceptAllowTool(companyId: string, ruleId: string, by: Actor): Promise<Rule> {
-    const { rule, scope } = await db.transaction(async (tx) => {
+    const { rule, scope, release } = await db.transaction(async (tx) => {
       const row = await repo.findRule(tx, companyId, ruleId);
       if (!row) throw new NotFoundError("This organization has no rule with that id", { ruleId });
       if (row.retiredAt) throw new ConflictError("A later change replaced this rule. Change the current rule.", { ruleId });
@@ -772,9 +775,12 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
       const scope = { companyId, businessFunctionId: row.businessFunctionId, connectionId: offer.tool.connectionId, toolName };
       await setPermission(tx, { ...scope, permission: "allow", setBy: { kind: "person", id: by.id } });
       await insertAuditEvent(tx, { id: newId(), companyId, type: "permission_set", outcome: "success", actorKind: by.kind, actorId: by.id, connectionId: scope.connectionId, toolName, details: { permission: "allow", businessFunctionId: scope.businessFunctionId, toolName, ruleId } });
-      return { rule: live!, scope };
+      // The calls on this connection that wait are read again with the new row, through `holdNowWithin`.
+      const release = deps.heldCalls ? await deps.heldCalls.releaseCallsOfToolWithin(tx, companyId, scope.connectionId) : null;
+      return { rule: live!, scope, release };
     });
     log.info("a person set a tool to Allow from the offer of a rule", { companyId, ruleId, businessFunctionId: scope.businessFunctionId, connectionId: scope.connectionId, toolName: scope.toolName });
+    if (release && deps.heldCalls) await deps.heldCalls.releaseCallsOfToolAfter(companyId, ruleId, release);
     return (await withLiveOffers(db, companyId, [rule]))[0]!;
   }
 

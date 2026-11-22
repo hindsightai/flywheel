@@ -720,7 +720,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const teamTests = createTeamTestService({ db: deps.db, log: deps.log, tasks, memory });
   /** Rules: one sentence from the person that every agent obeys. Picking a solution writes them. */
   /** The hold a rule puts on a deliverable task. A held act waits on an `approve` request that carries it. */
-  const ruleHolds = createRuleHoldService({ db: deps.db, log: deps.log, requests: interactions, workProducts });
+  const ruleHolds = createRuleHoldService({ db: deps.db, log: deps.log, requests: interactions, workProducts, heldCalls: rules });
   holdsRef.guardTaskWithin = ruleHolds.guardTaskWithin;
   hireHoldsRef.current = createHireHolds({ requests: interactions });
   /**

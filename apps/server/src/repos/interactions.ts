@@ -260,6 +260,27 @@ export async function lockRequestsHeldBy(tx: Executor, companyId: string, ruleId
 }
 
 /**
+ * Task A5: the open `approve` requests of held tool calls on one connection, oldest first, locked. A change of a
+ * tool's permission reads each one again.
+ */
+export async function lockToolCallRequests(tx: Executor, companyId: string, connectionId: string): Promise<InteractionRow[]> {
+  return tx
+    .select()
+    .from(taskInteractions)
+    .where(
+      and(
+        eq(taskInteractions.companyId, companyId),
+        eq(taskInteractions.kind, "approve"),
+        inArray(taskInteractions.status, [...OPEN_APPROVE_STATUSES]),
+        sql`${taskInteractions.payload}->'effect'->>'kind' = 'run_tool_call'`,
+        sql`${taskInteractions.payload}->'call'->>'connectionId' = ${connectionId}`,
+      ),
+    )
+    .orderBy(asc(taskInteractions.createdAt), asc(taskInteractions.id))
+    .for("update");
+}
+
+/**
  * The pending `approve` requests that these rule rows hold, each with the function of its task. It locks nothing:
  * the card reads it to say what a stop lets go ahead. A stop reads the rows again under the lock.
  */

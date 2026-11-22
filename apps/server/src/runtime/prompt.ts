@@ -120,7 +120,7 @@ export interface PromptInput {
    * The active rules that bind this agent: its function's rules and the rules for every team.
    *
    * The prompt gives each rule as an instruction. A person wrote each one, so the prompt keeps each on one line.
-   * An allow rule names the tool it lets through.
+   * An older allow rule lets no call through, so the prompt gives it as a plain rule. The tool's permission decides.
    */
   rules?: readonly PromptRule[] | undefined;
   /**
@@ -451,7 +451,7 @@ export function hasText(body: string): boolean {
 /** The heading `HOW_YOU_WORK` opens with; everything from it on is the shared rules, not this agent's own charter. */
 const RULES_HEADING = "## How you work";
 
-/** One rule as the prompt reads it: the sentence, what it does, and the tool an allow rule lets through. */
+/** One rule as the prompt reads it: the sentence, what it does, and the tool it names. */
 interface PromptRule {
   text: string;
   effect: RuleEffect;
@@ -467,12 +467,11 @@ interface PromptRule {
 }
 
 /**
- * The line of one rule. An allow rule names its application, and its tool when it names one. A person rule gives how
- * many times the person said it, when that is more than once, and its check.
+ * The line of one rule. A person rule gives how many times the person said it, when that is more than once, and its
+ * check. Task A5: an allow rule gets no mark, because the tool's permission lets a call run.
  */
 function ruleLine(rule: PromptRule, text: string): string {
-  const where = rule.effect === "allow" && rule.tool ? (rule.tool.toolName ? `${rule.tool.applicationKey}: ${rule.tool.toolName}` : rule.tool.applicationKey) : null;
-  const line = where ? `Allowed without asking (${oneLineRule(where)}): ${text}` : text;
+  const line = text;
   if (rule.source !== "person") return line;
   const times = rule.timesSaid && rule.timesSaid > 1 ? ` (The person said this ${rule.timesSaid} times.)` : "";
   const check = rule.checkQuestion ? oneLineRule(rule.checkQuestion) : "";
@@ -656,6 +655,10 @@ function toolsSection(connections: readonly ReachedConnection[] | undefined): st
   }
   lines.push(
     "",
+    "The person sets each tool to Allow, Ask me first or Off.",
+    "A call of a tool set to Allow runs, unless a rule holds it.",
+    "A call of a tool set to Ask me first waits for the person's approval.",
+    "A tool set to Off is not in your tool list. The server refuses each call of it.",
     "Name only these tools in a plan, a charter or a task.",
     "For a tool that is not here, call request_access. Say what goes unmeasured without it.",
     "Then say what the team does until the tool is connected.",
@@ -887,8 +890,7 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
   const rules = (input.rules ?? []).map((rule) => ({ rule, text: oneLineRule(rule.text) })).filter(({ text }) => text.length > 0);
   if (rules.length > 0) {
     const lead = "Obey every rule. A rule wins over your charter, the organization's mission, the plan and anything below.";
-    const allows = rules.some(({ rule }) => rule.effect === "allow" && rule.tool);
-    lines.push("", "## Rules", allows ? `${lead} A rule marked allowed lets that tool run without asking. Obey every condition in its sentence.` : lead);
+    lines.push("", "## Rules", lead);
     for (const { rule, text } of rules) lines.push(`- ${ruleLine(rule, text)}`);
   }
   // After the rules and before the team's plan. A team lead wrote it, so it is not quoted. It has the same safety as the plan.

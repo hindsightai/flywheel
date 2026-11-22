@@ -758,7 +758,7 @@ describe("rules in the run prompt", () => {
     for (const absent of ["Post one video a day.", "Cite every source.", "Ask before every search.", "Send one card a week.", "Their own rule.", "Their rule for every team."]) expect(prompt).not.toContain(absent);
   });
 
-  it("a run marks an allow rule with its tool", async () => {
+  it("a run gives an older allow rule as a plain rule", async () => {
     await theTeam();
     const tool = { applicationKey: "composio", connectionId: null, toolName: "run_code" };
     // Task A5: a person can no longer save an allow rule with a tool. An older one stays in the store.
@@ -766,8 +766,8 @@ describe("rules in the run prompt", () => {
     await createTask(ctx, companyId, { title: "Mem0", assignee: me(), status: "todo" });
     await run();
     const prompt = ctx.fakeAdapter.calls.at(-1)!.prompt;
-    expect(prompt).toContain("A rule marked allowed lets that tool run without asking. Obey every condition in its sentence.\n");
-    expect(rulesOf(prompt)).toContain("- Allowed without asking (composio: run_code): The team may run code that only reads data.");
+    expect(prompt).not.toContain("A rule marked allowed");
+    expect(rulesOf(prompt)).toContain("- The team may run code that only reads data.");
   });
 
   it("a check-in with no task still lists the agent's rules", async () => {
