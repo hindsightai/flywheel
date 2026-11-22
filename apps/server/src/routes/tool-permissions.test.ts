@@ -1,5 +1,5 @@
 import { and, asc, eq, isNull } from "drizzle-orm";
-import { agents, connectorScopes, rules, taskInteractions, toolAuditEvents, toolCatalogEntries, toolConnections, toolInvocations, toolPermissions } from "@hindsight-os/db";
+import { agents, newId, connectorScopes, rules, taskInteractions, toolAuditEvents, toolCatalogEntries, toolConnections, toolInvocations, toolPermissions } from "@hindsight-os/db";
 import { ALLOW_EVERY_OTHER_TOOL_NEEDS_CONFIRM, EVERY_OTHER_TOOL_INCLUDES_RISKY } from "@hindsight-os/shared";
 import { aGrantedCatalog, asAgent, createBusinessFunction, createBusinessFunctionWithNoGuardrails, createCompany, createTeam } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -314,6 +314,7 @@ describe("the group Hindsight OS", () => {
     permission: "ask" | "allow";
     scope: "team" | "everyTeam" | null;
     holdingRuleIds: string[];
+    ownRuleIds: string[];
     restoreRuleId: string | null;
   }
   const INSIDE = ["approve_preview", "merge_pull_request", "close_pull_request", "accept_plan", "cancel_task", "change_testing", "choose_repository", "retire_agent", "change_pacing", "change_north_star", "set_goal"];
@@ -382,5 +383,46 @@ describe("the group Hindsight OS", () => {
   it("is null on the page for every team", async () => {
     const { group } = await aGuardedTeam();
     expect(await group(null)).toBeNull();
+  });
+
+  it("tells the team's guardrail apart from the person's own rule on the same act", async () => {
+    const { actOf, rulesBase, functionId } = await aGuardedTeam();
+    const guardrail = (await actOf("cancel_task")).holdingRuleIds;
+    const made = await ctx.request("POST", rulesBase, { businessFunctionId: functionId, text: "Ask me before any task is cancelled.", act: "cancel_task", effect: "hold" });
+    expect(made.status, await made.clone().text()).toBe(201);
+    const own = (await made.json()) as { id: string };
+    expect(await actOf("cancel_task")).toMatchObject({ permission: "ask", scope: "team", holdingRuleIds: guardrail, ownRuleIds: [own.id] });
+  });
+
+  it("restores a removed guardrail of the group only. A guardrail of a retired act keeps the 409", async () => {
+    const { companyId, functionId, rulesBase } = await aGuardedTeam();
+    for (const act of ["new_kind_of_act", "delete_outside"] as const) {
+      const id = newId();
+      await ctx.db.insert(rules).values({ id, companyId, businessFunctionId: functionId, text: `Ask me before ${act}.`, act, effect: "hold", source: "guardrail", status: "dropped", createdByKind: "user", createdById: ctx.operator.id });
+      expect((await ctx.request("POST", `${rulesBase}/${id}/restore`, {})).status, act).toBe(409);
+    }
+  });
+
+  it("a second restore of the same removed guardrail answers the rule the first restored", async () => {
+    const { actOf, rulesBase } = await aGuardedTeam();
+    await ctx.request("POST", `${rulesBase}/${(await actOf("merge_pull_request")).holdingRuleIds[0]}/drop`, {});
+    const removed = (await actOf("merge_pull_request")).restoreRuleId!;
+    const first = await ctx.request("POST", `${rulesBase}/${removed}/restore`, {});
+    const second = await ctx.request("POST", `${rulesBase}/${removed}/restore`, {});
+    expect(second.status, await second.clone().text()).toBe(200);
+    expect(((await second.json()) as { id: string }).id).toBe(((await first.json()) as { id: string }).id);
+    expect((await actOf("merge_pull_request")).holdingRuleIds).toHaveLength(1);
+  });
+
+  it("writes the guardrail sentence again as the team's guardrail, once, when two tabs send it", async () => {
+    const { actOf, rulesBase, functionId } = await aGuardedTeam();
+    const guardrail = (await actOf("set_goal")).holdingRuleIds[0]!;
+    await ctx.db.delete(rules).where(eq(rules.id, guardrail));
+    const body = { businessFunctionId: functionId, text: "Ask me before the lead sets or changes a goal.", act: "set_goal", setting: null, effect: "hold" };
+    const [one, two] = await Promise.all([ctx.request("POST", rulesBase, body), ctx.request("POST", rulesBase, body)]);
+    const ids = await Promise.all([one, two].map(async (res) => ((await res.json()) as { id: string; source: string })));
+    expect(ids[0]!.id).toBe(ids[1]!.id);
+    expect(ids[0]!.source).toBe("guardrail");
+    expect(await actOf("set_goal")).toMatchObject({ permission: "ask", holdingRuleIds: [ids[0]!.id], ownRuleIds: [] });
   });
 });

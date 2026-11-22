@@ -1943,7 +1943,9 @@
         "everyTeam": "Asks for every team",
         "changeForEveryTeam": "Change it on the organization's Rules page",
         "outside": "Messages to many people, spending, account changes and terms stay on the Rules page.",
-        "openRules": "Open Rules"
+        "openRules": "Open Rules",
+        "yourRule": "Your rule",
+        "ownRuleAsks": "Your own rule asks for this. Change it on the Rules page."
       }
     }
   },

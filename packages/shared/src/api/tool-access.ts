@@ -394,7 +394,9 @@ export type ToolPermissionConnection = z.infer<typeof ToolPermissionConnection>;
  * names where the holding rule is: `team` for a rule of the team, `everyTeam` for a rule for every team, and null
  * when no rule holds the act. A rule for every team changes on the organization's Rules page.
  *
- * Allow drops each rule of `holdingRuleIds`. Ask me first restores `restoreRuleId`, the team's removed guardrail.
+ * Allow drops each guardrail of `holdingRuleIds`. `ownRuleIds` are the rules of the person, or of a catalog entry,
+ * that also hold the act for the team. The page never drops them: while one holds the act, the row stays Ask me
+ * first and links to the Rules page. Ask me first restores `restoreRuleId`, the team's removed guardrail.
  * When the team has no removed guardrail, Ask me first writes the rule again from `text` and `setting`.
  */
 export const HindsightOsActSetting = z
@@ -406,6 +408,7 @@ export const HindsightOsActSetting = z
     permission: z.enum(["ask", "allow"]),
     scope: z.enum(["team", "everyTeam"]).nullable(),
     holdingRuleIds: z.array(Id),
+    ownRuleIds: z.array(Id).default([]),
     restoreRuleId: Id.nullable(),
   })
   .meta({ id: "HindsightOsActSetting" });

@@ -63,8 +63,9 @@ export const HINDSIGHT_OS_GROUP = "Hindsight OS";
  * in guardrail order. The rules decide each row: an active hold of the act for the team, or for every team, is Ask me
  * first. Else the row is Allow. One query, whatever the count of acts.
  *
- * The page changes a row through the rules routes only: a drop of each holding rule of the team, or a restore of
- * the team's removed guardrail. This route writes nothing.
+ * The page changes a row through the rules routes only: a drop of each guardrail of the team, or a restore of
+ * the team's removed guardrail. A rule of the person on the act is listed apart, and the page never drops it. This
+ * route writes nothing.
  */
 export async function hindsightOsGroup(db: Executor, companyId: string, businessFunctionId: string): Promise<HindsightOsGroup> {
   const acts = HINDSIGHT_OS_GUARDRAILS.map((guardrail) => guardrail.act);
@@ -90,7 +91,8 @@ export async function hindsightOsGroup(db: Executor, companyId: string, business
         setting: guardrail.setting ?? null,
         permission: scope === null ? "allow" : "ask",
         scope,
-        holdingRuleIds: ofTeam.map((row) => row.id),
+        holdingRuleIds: ofTeam.filter((row) => row.source === "guardrail").map((row) => row.id),
+        ownRuleIds: ofTeam.filter((row) => row.source !== "guardrail").map((row) => row.id),
         restoreRuleId: removed?.id ?? null,
       };
     }),

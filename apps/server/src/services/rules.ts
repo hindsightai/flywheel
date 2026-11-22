@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { newId, toolApplications, toolConnections, type Database, type Executor } from "@hindsight-os/db";
-import { EFFECT_MESSAGE, PREVIEW_HAS_NO_TIME_LIMIT, RULE_CANNOT_ALLOW_A_TOOL, SERVER_HELD_ACTS, actsThatCannotBeUndone, effectFits, readsAsPermission, settingFits, type ActKind, type Actor, type ApprovePayload, type Rule, type RuleChange, type RuleHolding, type RuleCreateInput, type RuleQuote, type RuleEffect, type RuleSetting, type RuleSource, type RuleStatus, type RuleTool } from "@hindsight-os/shared";
+import { EFFECT_MESSAGE, HINDSIGHT_OS_GUARDRAILS, PREVIEW_HAS_NO_TIME_LIMIT, RULE_CANNOT_ALLOW_A_TOOL, SERVER_HELD_ACTS, actsThatCannotBeUndone, effectFits, readsAsPermission, settingFits, type ActKind, type Actor, type ApprovePayload, type Rule, type RuleChange, type RuleHolding, type RuleCreateInput, type RuleQuote, type RuleEffect, type RuleSetting, type RuleSource, type RuleStatus, type RuleTool } from "@hindsight-os/shared";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findFunction } from "../repos/business-functions";
@@ -160,6 +160,18 @@ const toRule = async (tx: Executor, companyId: string, row: repo.RuleRow): Promi
 /** One rule as a route answers it, with live offers. See `withLiveOffers`. */
 const liveRule = async (db: Executor, companyId: string, rule: Rule): Promise<Rule> => (await withLiveOffers(db, companyId, [rule]))[0]!;
 
+/** Task C2: the acts of the "Hindsight OS" group of the Tools page. Only their guardrails come back by a restore. */
+const HINDSIGHT_OS_ACTS: ReadonlySet<ActKind> = new Set(HINDSIGHT_OS_GUARDRAILS.map((guardrail) => guardrail.act));
+
+/**
+ * Task C2: the guardrail of the "Hindsight OS" group that a new rule writes again, or undefined. The rule must be a
+ * hold with the guardrail's act and its exact sentence, and no setting and no tool. A group guardrail has no setting.
+ */
+function groupGuardrailOf(body: RuleCreateInput): (typeof HINDSIGHT_OS_GUARDRAILS)[number] | undefined {
+  if ((body.effect ?? "hold") !== "hold" || body.tool || body.setting) return undefined;
+  return HINDSIGHT_OS_GUARDRAILS.find((guardrail) => guardrail.act === body.act && guardrail.text === body.text.trim() && guardrail.setting === undefined);
+}
+
 /** The most proposals one agent may have waiting for the person. */
 export const MAX_OPEN_PROPOSALS = 5;
 
@@ -300,11 +312,15 @@ export function createRuleService(deps: RuleServiceDeps) {
    * Answers the restored row and the key of the older rule it dropped.
    *
    * Task C2: Ask me first on an act of the "Hindsight OS" group of the Tools page restores the team's guardrail.
-   * A restore adds a hold, so no waiting request goes ahead.
+   * Only a guardrail of that group comes back. A guardrail of a retired act, such as `new_kind_of_act` or
+   * `delete_outside`, keeps the 409. A restore adds a hold, so no waiting request goes ahead. A second restore of a
+   * guardrail that is active again answers the active row, so two tabs write one rule.
    */
   async function restoreWithin(tx: Executor, companyId: string, id: string, actor: Actor): Promise<{ rule: Rule; droppedKey: string | null }> {
     const current = (await historyWithin(tx, companyId, id)).at(-1)!;
-    if ((current.source !== "person" && current.source !== "guardrail") || current.status !== "dropped") throw new ConflictError("Only a removed rule from the person or a removed guardrail can be restored.", { ruleId: id, status: current.status, source: current.source });
+    const groupGuardrail = current.source === "guardrail" && current.act !== null && HINDSIGHT_OS_ACTS.has(current.act);
+    if (groupGuardrail && current.status === "active") return { rule: current, droppedKey: null };
+    if ((current.source !== "person" && !groupGuardrail) || current.status !== "dropped") throw new ConflictError("Only a removed rule from the person or a removed guardrail of Hindsight OS can be restored.", { ruleId: id, status: current.status, source: current.source });
     if (current.effect === "allow" && current.tool) throw new ValidationError(RULE_CANNOT_ALLOW_A_TOOL, { ruleId: id });
     const rule = await replaceWithin(tx, companyId, current.id, actor, (old) => ({ text: old.text, reason: null, act: old.act, setting: old.setting, effect: old.effect, tool: old.tool, source: old.source, status: "active" }), "reset", { fromDropped: true });
     if (!rule.supersedesRuleKey) return { rule, droppedKey: null };
@@ -629,7 +645,14 @@ export function createRuleService(deps: RuleServiceDeps) {
           throw new ConflictError(TOO_MANY_PROPOSALS, { agentId: actor.id, limit: MAX_OPEN_PROPOSALS });
         }
         const businessFunctionId = await functionOr404(tx, companyId, body.businessFunctionId);
-        const rule = await createWithin(tx, companyId, { businessFunctionId, text: body.text, reason: reasonOf(body.reason), act: body.act ?? null, setting: body.setting ?? null, effect: body.effect ?? "hold", tool: body.tool ?? null, source: "person", status: "active" }, actor);
+        // Task C2: the Tools page writes a team's guardrail of Hindsight OS again with its own sentence. It stays a
+        // guardrail. Under the company lock, a second write while the guardrail is active answers that row.
+        const guardrail = businessFunctionId ? groupGuardrailOf(body) : undefined;
+        if (guardrail && businessFunctionId) {
+          const [active] = (await repo.listHoldingRules(tx, companyId, businessFunctionId, guardrail.act)).filter((row) => row.businessFunctionId === businessFunctionId && row.source === "guardrail");
+          if (active) return toRule(tx, companyId, active);
+        }
+        const rule = await createWithin(tx, companyId, { businessFunctionId, text: body.text, reason: reasonOf(body.reason), act: body.act ?? null, setting: body.setting ?? null, effect: body.effect ?? "hold", tool: body.tool ?? null, source: guardrail ? "guardrail" : "person", status: "active" }, actor);
         log.info("a person wrote a rule", { companyId, ruleId: rule.id, businessFunctionId });
         return rule;
       });

@@ -205,12 +205,15 @@ describe("the group Hindsight OS (Task C2)", () => {
   const rules = api(`/companies/${ids.company}/rules`);
   const mergeRule = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fa1";
   const droppedPreview = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fa2";
+  const guardrailOfRetire = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fa3";
+  const ownRetire = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fa4";
   const act = (over: Partial<HindsightOsActSetting> & Pick<HindsightOsActSetting, "act" | "phrase">): HindsightOsActSetting => ({
     text: `Ask me before you ${over.phrase}.`,
     setting: null,
     permission: "ask",
     scope: "team",
     holdingRuleIds: [],
+    ownRuleIds: [],
     restoreRuleId: null,
     ...over,
   });
@@ -219,6 +222,7 @@ describe("the group Hindsight OS (Task C2)", () => {
     act({ act: "approve_preview", phrase: "approve the preview of a pull request", permission: "allow", scope: null, restoreRuleId: droppedPreview }),
     act({ act: "cancel_task", phrase: "cancel a task it did not create", permission: "allow", scope: null }),
     act({ act: "set_goal", phrase: "set or change a goal", scope: "everyTeam" }),
+    act({ act: "retire_agent", phrase: "retire another agent", holdingRuleIds: [guardrailOfRetire], ownRuleIds: [ownRetire] }),
   ];
 
   /** A stateful server: a drop, a restore and a create of a rule change what the next GET answers. */
@@ -306,5 +310,19 @@ describe("the group Hindsight OS (Task C2)", () => {
     const row = await actRow("merge_pull_request");
     expect(within(row).queryByRole("combobox")).toBeNull();
     expect(within(row).getByTestId("permission-value")).toHaveTextContent("Ask me first");
+  });
+
+  it("an act that the person's own rule also holds shows Your rule with a link, says why, and offers no Allow", async () => {
+    const user = userEvent.setup();
+    const calls = serveGroup();
+    renderGroup();
+    const row = await actRow("retire_agent");
+    expect(row).not.toHaveTextContent("Default");
+    expect(within(row).getByRole("link", { name: "Your rule" })).toHaveAttribute("href", `/c/acme/teams/video-production/settings/rules#rule-${ownRetire}`);
+    expect(row).toHaveTextContent("Your own rule asks for this. Change it on the Rules page.");
+    await user.click(within(row).getByRole("combobox"));
+    expect(await screen.findByRole("option", { name: "Allow" })).toHaveAttribute("aria-disabled", "true");
+    await user.click(screen.getByRole("option", { name: "Allow" }));
+    expect(calls.some((call) => call.method === "POST" && call.url.includes("/drop"))).toBe(false);
   });
 });

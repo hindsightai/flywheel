@@ -89,7 +89,7 @@ function HindsightOsGroupTable({ group, businessFunctionId, canChange, rulesHref
         <p className="text-[12px] leading-[17px] text-muted-foreground">{t("hindsightOs.lead")}</p>
       </header>
       {group.acts.map((act) => (
-        <ActRow key={act.act} act={act} businessFunctionId={businessFunctionId} canChange={canChange} />
+        <ActRow key={act.act} act={act} businessFunctionId={businessFunctionId} canChange={canChange} rulesHref={rulesHref} />
       ))}
       <p className="border-t border-border px-4 py-2.5 text-[12px] leading-[17px] text-muted-foreground" data-testid="hindsight-os-outside">
         {t("hindsightOs.outside")}{" "}
@@ -105,7 +105,7 @@ function HindsightOsGroupTable({ group, businessFunctionId, canChange, rulesHref
 const ACT_PERMISSIONS = ["allow", "ask"] as const;
 
 /** One act of Hindsight OS: what it is, the guardrail that backs it, and Ask me first or Allow. */
-function ActRow({ act, businessFunctionId, canChange }: { act: HindsightOsActSetting; businessFunctionId: string; canChange: boolean }) {
+function ActRow({ act, businessFunctionId, canChange, rulesHref }: { act: HindsightOsActSetting; businessFunctionId: string; canChange: boolean; rulesHref: string }) {
   const company = useCompany();
   const t = useTranslations("tools.permissions");
   const errorMessage = useApiErrorMessage();
@@ -117,6 +117,8 @@ function ActRow({ act, businessFunctionId, canChange }: { act: HindsightOsActSet
   const phrase = upperFirst(act.phrase);
   const busy = chosen !== null;
   const shown = chosen ?? act.permission;
+  // A rule of the person on the same act also asks. The page never drops it, so Allow cannot take effect here.
+  const ownRule = act.ownRuleIds[0];
 
   // The menu shows the choice until the table reads the rules again, so the old value does not come back for a moment.
   const change = async (permission: "allow" | "ask") => {
@@ -131,7 +133,7 @@ function ActRow({ act, businessFunctionId, canChange }: { act: HindsightOsActSet
   };
   const choose = (value: string) => {
     const permission = ACT_PERMISSIONS.find((one) => one === value);
-    if (!permission || permission === act.permission) return;
+    if (!permission || permission === act.permission || (permission === "allow" && ownRule !== undefined)) return;
     setChosen(permission);
     change(permission)
       .catch(() => undefined)
@@ -154,7 +156,11 @@ function ActRow({ act, businessFunctionId, canChange }: { act: HindsightOsActSet
           </p>
         ) : (
           <>
-            {act.permission === "ask" ? (
+            {ownRule ? (
+              <Link href={`${rulesHref}#rule-${ownRule}`} className="text-[12px] text-primary hover:underline">
+                {t("hindsightOs.yourRule")}
+              </Link>
+            ) : act.permission === "ask" ? (
               <span className="text-[12px] text-muted-foreground">{t("default")}</span>
             ) : canChange ? (
               <span className="flex items-center gap-2 text-[12px] text-muted-foreground">
@@ -173,7 +179,7 @@ function ActRow({ act, businessFunctionId, canChange }: { act: HindsightOsActSet
                 </SelectTrigger>
                 <SelectContent>
                   {ACT_PERMISSIONS.map((permission) => (
-                    <SelectItem key={permission} value={permission}>
+                    <SelectItem key={permission} value={permission} disabled={permission === "allow" && ownRule !== undefined}>
                       {t(`permission.${permission}`)}
                     </SelectItem>
                   ))}
@@ -187,6 +193,11 @@ function ActRow({ act, businessFunctionId, canChange }: { act: HindsightOsActSet
           </>
         )}
       </div>
+      {ownRule ? (
+        <p className="text-[12px] leading-[17px] text-muted-foreground sm:col-span-2" data-testid="own-rule-asks">
+          {t("hindsightOs.ownRuleAsks")}
+        </p>
+      ) : null}
       {/* A drop and a restore show their error in a toast. A create shows its error here. */}
       {create.error ? (
         <p role="alert" className="text-[12px] text-danger-text sm:col-span-2">
