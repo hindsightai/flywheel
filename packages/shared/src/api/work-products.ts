@@ -146,7 +146,8 @@ export const WorkProductActivity = z
   .meta({ id: "WorkProductActivity" });
 export type WorkProductActivity = z.infer<typeof WorkProductActivity>;
 
-export const WorkProductArtifact = z.object({ id: Id, kind: ArtifactKind, title: z.string(), createdAt: z.iso.datetime(), taskId: Id.nullable() }).meta({ id: "WorkProductArtifact" });
+/** `sha256` is the hash of the artifact's file. Null for an artifact with no file. */
+export const WorkProductArtifact = z.object({ id: Id, kind: ArtifactKind, title: z.string(), createdAt: z.iso.datetime(), taskId: Id.nullable(), sha256: z.string().nullable().optional() }).meta({ id: "WorkProductArtifact" });
 export type WorkProductArtifact = z.infer<typeof WorkProductArtifact>;
 
 /** The key of the one document a work product owns: its deliverable. */

@@ -22,6 +22,7 @@ import { reach } from "./milestones";
 import { putResultCheckWithin } from "./schedule";
 import type { TaskService } from "./tasks";
 import { approvedSinceLastFile } from "../repos/interactions";
+import { assertWorkProductMedia } from "./version-media";
 
 /**
  * Work products: what a function delivers or works, such as an article or a ticket. Spec 2026-11-03, rules 2 to 7.
@@ -465,7 +466,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
           createdAt: entry.createdAt.toISOString(),
         };
       }),
-      artifacts: artifactRows.map((artifact) => ({ id: artifact.id, kind: artifact.kind, title: artifact.title, createdAt: artifact.createdAt.toISOString(), taskId: artifact.taskId })),
+      artifacts: artifactRows.map((artifact) => ({ id: artifact.id, kind: artifact.kind, title: artifact.title, createdAt: artifact.createdAt.toISOString(), taskId: artifact.taskId, sha256: artifact.sha256 ?? null })),
       facts: factRows.map(toFact),
       deliverable:
         deliverableDoc && deliverableCurrent
@@ -658,6 +659,8 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
         throw new ValidationError(`${from.name} cannot go straight to ${to.name}`, { field: "toStageId", from: from.name, to: to.name });
       }
       if (!backward && from?.advancedByServer) throw new ConflictError(MERGE_MOVES_THIS, { workProductId: workProduct.id });
+      // An agent's move into the last stage puts the work in front of a person or out. It names the file (MYORGA-801).
+      if (!backward && input.by?.kind === "agent" && isTerminal(graph, to)) await assertWorkProductMedia(tx, input.companyId, workProduct.id);
       if (!backward && to.advancedByServer) {
         if (input.by?.kind === "agent") {
           // A rule with the act `approve_preview` holds the done. A move must not skip it.

@@ -14,6 +14,7 @@ import { approvedSinceLastFile, findOpenApproveForTaskEffect, listOverdueRuleReq
 import type { HireHoldSeam } from "./agents";
 import type { InteractionService } from "./interactions";
 import type { WorkProductService } from "./work-products";
+import { assertVersionMediaWithin } from "./version-media";
 
 export interface RuleHoldServiceDeps {
   db: Database;
@@ -688,6 +689,8 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
     const open = await findOpenApproveForTaskEffect(tx, companyId, "send_out", task.id);
     if (!open && (await approvedSinceLastFile(tx, companyId, task.workProductId!))) return null;
     if (!open && (await decideFor(tx, companyId, rule, task)) !== "wait") return null;
+    // The person sees the newest video. It must be the file the work product names (MYORGA-801).
+    await assertVersionMediaWithin(tx, companyId, task.id);
 
     const act = actWords(label);
     // The person reads what an approval starts: the stage it goes to and who works it there.
