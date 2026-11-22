@@ -1026,13 +1026,23 @@ describe("0042 a setup task that holds nothing", () => {
 });
 
 /**
- * The standard guardrails as the migrations up to 0085 knew them: the list of today with the first-use guardrail in
+ * The standard guardrails as the migrations up to 0097 knew them: the list of today with the delete guardrail in
+ * third place. 0098 dropped that guardrail, because a tool that deletes asks first by its permission.
+ */
+const GUARDRAILS_BEFORE_0098 = [
+  ...STANDARD_GUARDRAILS.slice(0, 2),
+  { key: "delete-outside", text: "Ask me before you delete or overwrite anything outside Hindsight OS.", act: "delete_outside" as const },
+  ...STANDARD_GUARDRAILS.slice(2),
+];
+
+/**
+ * The standard guardrails as the migrations up to 0085 knew them: the list before 0098 with the first-use guardrail in
  * sixth place. 0086 dropped that guardrail, so the tests of the earlier data migrations read this list.
  */
 const GUARDRAILS_BEFORE_0086 = [
-  ...STANDARD_GUARDRAILS.slice(0, 5),
+  ...GUARDRAILS_BEFORE_0098.slice(0, 5),
   { key: "new-kind-of-act", text: "Ask me the first time the team does a new kind of outside act.", act: "new_kind_of_act" as const },
-  ...STANDARD_GUARDRAILS.slice(5),
+  ...GUARDRAILS_BEFORE_0098.slice(5),
 ];
 
 describe("0067 existing functions keep every stop", () => {

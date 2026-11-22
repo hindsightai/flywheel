@@ -14,7 +14,8 @@ const stamp = Date.now().toString(36);
 const name = `E2E trust ${stamp}`;
 const company = { name, slug: slugify(name) };
 const team = { name: "Sandbox team", slug: `sandbox-${stamp}` };
-const HOLD_TEXT = "Ask me before you delete or overwrite anything outside Hindsight OS.";
+// A standard guardrail that the rules screen lists. 0098 dropped the delete guardrail, so no new team has it.
+const HOLD_TEXT = "Ask me before an agent retires another agent.";
 const HIRE_TEXT = "Ask me before any agent hires.";
 
 /** The approvals with no change that earn the offer. The new organization and its function keep the default setting. */
@@ -106,8 +107,8 @@ test.describe.serial("trust grows: a person approves the same act until the rule
     // The Writer works on a team with one function, so its calls read the rules of that function.
     const made = await json<{ id: string }>(request.post(`${apiUrl}/api/v1/companies/${companyId}/teams`, { data: { ...team, agentIds: [writer.id] } }));
     const functionId = (await json<{ id: string }>(request.post(`${apiUrl}/api/v1/companies/${companyId}/business-functions`, { data: { teamId: made.id, name: "Sandbox work", slug: `sandbox-work-${stamp}` } }))).id;
-    // The function starts with the standard guardrails. Guardrail 3 holds every call of a tool that can delete or overwrite data.
-    expect((await guardrailOf(request, companyId, functionId, "delete_outside")).text).toBe(HOLD_TEXT);
+    // The function starts with the standard guardrails. The server holds the act of its retire guardrail.
+    expect((await guardrailOf(request, companyId, functionId, "retire_agent")).text).toBe(HOLD_TEXT);
     // The person's rule that holds every hire by an agent, in every team.
     await json(request.post(`${apiUrl}/api/v1/companies/${companyId}/rules`, { data: { businessFunctionId: null, text: HIRE_TEXT, act: "hire_agent", setting: null, effect: "hold", tool: null } }));
     // The sandbox: a connection on the stub, its catalog read, turned on, and given to the Writer.

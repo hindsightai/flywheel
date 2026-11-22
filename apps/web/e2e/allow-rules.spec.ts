@@ -7,14 +7,15 @@ import { endEveryRun, liveRunOf } from "./live-run";
 // Task D5, changed by Task A5 of the tool permissions plan: the tool's permission lets a team use a tool without
 // asking. The first flow shows that the team's rules screen links to the Tools page for that. The second flow
 // approves a held call, sets its tool to Allow, and the next call runs. The connector is the
-// in-process stub (`HOS_STUB_MCP=1`). Its `run_code` tool runs code and reads as destructive, so the delete rule
-// holds every call of it. The function starts with the standard guardrails, so guardrail 3 is that delete rule.
+// in-process stub (`HOS_STUB_MCP=1`). Its `run_code` tool runs code and reads as destructive, so its permission asks
+// first by its default. The function starts with the standard guardrails. The retire guardrail is the rule row the
+// flows read. 0098 dropped the delete guardrail, so no new team has it.
 const apiUrl = `http://localhost:${process.env.HOS_E2E_SERVER_PORT ?? "4810"}`;
 const stamp = Date.now().toString(36);
 const name = `E2E allow ${stamp}`;
 const company = { name, slug: slugify(name) };
 const team = { name: "Sandbox team", slug: `sandbox-${stamp}` };
-const HOLD_TEXT = "Ask me before you delete or overwrite anything outside Hindsight OS.";
+const HOLD_TEXT = "Ask me before an agent retires another agent.";
 
 /**
  * The fake run sleeps, so a tool call finds a run that is still running. It stays under the watchdog's limit of 5 minutes.
@@ -91,8 +92,8 @@ test.describe.serial("allow rules: a person lets a team use a tool without askin
     // The Writer works on a team with one function, so its calls read the rules of that function.
     const made = await json<{ id: string }>(request.post(`${apiUrl}/api/v1/companies/${companyId}/teams`, { data: { ...team, agentIds: [writer.id] } }));
     functionId = (await json<{ id: string }>(request.post(`${apiUrl}/api/v1/companies/${companyId}/business-functions`, { data: { teamId: made.id, name: "Sandbox work", slug: `sandbox-work-${stamp}` } }))).id;
-    // The function starts with the standard guardrails. Guardrail 3 holds every call of a tool that can delete or overwrite data.
-    const hold = await guardrailOf(request, companyId, functionId, "delete_outside");
+    // The function starts with the standard guardrails. The server holds the act of its retire guardrail.
+    const hold = await guardrailOf(request, companyId, functionId, "retire_agent");
     expect(hold.text).toBe(HOLD_TEXT);
     // The sandbox: a connection on the stub, its catalog read, turned on, and given to the Writer.
     const application = await json<{ id: string }>(request.post(`${apiUrl}/api/v1/companies/${companyId}/tool-applications`, { data: { key: "sandbox", name: "Sandbox", type: "mcp_http" } }));

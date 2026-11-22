@@ -687,6 +687,13 @@
       "when": 1795343835562,
       "tag": "0097_tool_permissions",
       "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "7",
+      "when": 1795354822526,
+      "tag": "0098_tool_permissions_from_rules",
+      "breakpoints": true
     }
   ]
 }

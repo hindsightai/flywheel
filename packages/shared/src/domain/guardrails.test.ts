@@ -30,8 +30,13 @@ describe("the acts the server holds", () => {
 });
 
 describe("standard guardrails", () => {
-  it("has sixteen entries", () => {
-    expect(STANDARD_GUARDRAILS).toHaveLength(16);
+  // Fifteen: 0098 dropped the delete guardrail. A tool that deletes asks first by its permission.
+  it("has fifteen entries", () => {
+    expect(STANDARD_GUARDRAILS).toHaveLength(15);
+  });
+
+  it("holds no delete. The tool's permission asks first", () => {
+    expect(STANDARD_GUARDRAILS.some((g) => g.act === "delete_outside")).toBe(false);
   });
 
   /** 2026-11-20: a connection the person connected is the team's to use. No guardrail asks before a tool's first use. */

@@ -305,19 +305,24 @@ describe("a rule holds an outside act", () => {
    * A person can still write the rule, so these tests write it as the person's own rule beside the guardrails.
    */
   const NEW_KIND = { text: "Ask me the first time the team does a new kind of outside act.", act: "new_kind_of_act" as const };
-  const DELETE_OUTSIDE = STANDARD_GUARDRAILS.find((g) => g.act === "delete_outside")!;
+  /**
+   * The delete guardrail as a team had it before 0098 dropped it. No new team gets it. These tests write it beside the
+   * guardrails, to show that such a row holds nothing and that no card quotes it.
+   */
+  const DELETE_OUTSIDE = { text: "Ask me before you delete or overwrite anything outside Hindsight OS.", act: "delete_outside" as const };
 
   /** A catalog with a write tool, a read tool and a destructive tool. The profile lets the agent call all three. */
   const aFunction = (companyId: string, teamId: string, slug = "docs") =>
     createBusinessFunctionWithNoGuardrails(ctx, companyId, { teamId, name: slug, slug, traits: { reviewableOutput: true, hasStages: false, owedToAPerson: false }, deliverableTypes: [] });
 
-  /** The standard guardrails, written for one function as an install writes them, and the person's first-use rule. */
+  /** The standard guardrails, written for one function as an install writes them, the old delete guardrail, and the person's first-use rule. */
   const writeGuardrails = (companyId: string, functionId: string) =>
     ctx.db.transaction(async (tx) => {
       const written = [];
       for (const g of STANDARD_GUARDRAILS) {
         written.push(await ctx.services.rules.createWithin(tx, companyId, { businessFunctionId: functionId, text: g.text, reason: null, act: g.act, setting: g.setting ?? null, source: "guardrail", status: "active" }, { kind: "user", id: ctx.operator.id }));
       }
+      written.push(await ctx.services.rules.createWithin(tx, companyId, { businessFunctionId: functionId, text: DELETE_OUTSIDE.text, reason: null, act: DELETE_OUTSIDE.act, setting: null, source: "guardrail", status: "active" }, { kind: "user", id: ctx.operator.id }));
       written.push(await ctx.services.rules.createWithin(tx, companyId, { businessFunctionId: functionId, text: NEW_KIND.text, reason: null, act: NEW_KIND.act, setting: null, source: "person", status: "active" }, { kind: "user", id: ctx.operator.id }));
       return written;
     });
@@ -426,7 +431,7 @@ describe("a rule holds an outside act", () => {
   });
 
   // Task A4: the permission replaces guardrail 3. A destructive tool asks first by its default, and the card names
-  // the setting, not the rule. Task A6 drops the guardrail rows. Until then, they hold nothing.
+  // the setting, not the rule. Task A6 dropped the guardrail, so no team gets it now.
   it("a destructive tool waits on every call by its default permission, names no rule, and Don't ask again sets it to Allow", async () => {
     const { company, key, functionId } = await aTeamWithGuardrails();
     ctx.fakeMcp.answer("delete_page", { ok: true });

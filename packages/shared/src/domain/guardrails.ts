@@ -10,7 +10,7 @@ export const ACT_KINDS = [
   "outside_tool_write", // A call to a connector tool with a write side effect.
   "message_many", // A connector tool that sends to more than 10 outside people. Guardrail 1.
   "spend", // A connector tool that spends money. Guardrail 2.
-  "delete_outside", // A connector tool with riskLevel "destructive". Guardrail 3.
+  "delete_outside", // Retired by 0098. A tool that deletes asks first by its permission. Old payloads keep the value.
   "account_change", // A connector tool that changes settings, access or sign-in. Guardrail 4.
   "accept_terms", // Guardrail 5.
   "new_kind_of_act", // The first call of each connector write tool by a team. Only a rule from the person holds it.
@@ -74,7 +74,10 @@ export interface StandardGuardrail {
  *
  * No guardrail asks before the first use of a tool. A connection the person connected is the team's to use. On
  * 2026-11-20 the first-use guardrail asked the person again and again about the tools of connections they had made.
- * A person who wants a tool to ask first gives it an "Ask me first" tool rule.
+ * A person who wants a tool to ask first sets it to "Ask me first" on the Tools page.
+ *
+ * No guardrail asks before a delete. On 2026-11-22 each tool got a permission: Allow, Ask me first or Off. A tool
+ * that deletes, spends or publishes asks first by default. Migration 0098 dropped each delete guardrail.
  */
 export const STANDARD_GUARDRAILS: readonly StandardGuardrail[] = [
   {
@@ -84,7 +87,6 @@ export const STANDARD_GUARDRAILS: readonly StandardGuardrail[] = [
     setting: { recipientsOver: 10 },
   },
   { key: "spend", text: "Ask me before you spend money or start a paid plan.", act: "spend" },
-  { key: "delete-outside", text: "Ask me before you delete or overwrite anything outside Hindsight OS.", act: "delete_outside" },
   { key: "account-change", text: "Ask me before you change an account's settings, access or sign-in.", act: "account_change" },
   { key: "accept-terms", text: "Ask me before you accept terms or sign an agreement.", act: "accept_terms" },
   { key: "approve-preview", text: "Ask me to approve the preview of a pull request before it can be merged.", act: "approve_preview" },
