@@ -185,6 +185,11 @@ export interface PromptInput {
    * any wake the supervisor made carries `supervisorInstructions`, which the woken agent reads at the top.
    */
   wakePayload?: Record<string, unknown> | undefined;
+  /**
+   * Part E, Task E3b: the open runtime faults of the lead's team. A lead read a teammate's raw error and asked the
+   * person for another setup. It reads the fault and its fix here. Only a lead's run has them.
+   */
+  teamRuntimeFaults?: TeamRuntimeFault[] | undefined;
   /** A run with no task: the open tasks of the agent's team, and whether it leads the team. */
   teamWork?: { leads: boolean; tasks: TeamOpenTask[] } | null | undefined;
   /**
@@ -319,6 +324,26 @@ function teamWorkSection(work: { leads: boolean; tasks: TeamOpenTask[] }): strin
     lines.push(`- ${task.identifier} ${JSON.stringify(task.title)}: ${task.status}, ${task.assignee ?? "nobody"}${task.blockedReasonCode ? `, blocked (${task.blockedReasonCode})` : ""}`);
     const detail = task.blockedReasonParams?.detail;
     if (typeof detail === "string" && detail.trim()) lines.push(fence(detail));
+  }
+  return lines;
+}
+
+/** One open runtime fault of the lead's team, as the prompt shows it. */
+export interface TeamRuntimeFault {
+  agent: string;
+  task: string | null;
+  error: string;
+  /** The setting that clears it, as the person reads it on the agent's page. Null when no fix is known. */
+  fix: { setting: string; value: string } | null;
+}
+
+export const TEAM_RUNTIME_FAULTS_WORDS =
+  "The server recorded these faults in your teammates' own runtime. The server handles each one. Do not ask the person for another setup, and do not route the work around it. When a fault has a fix, the server has asked the person for that fix on one card. When a fault has no fix, the server retries and shows the problem where it shows its own health.";
+
+function teamRuntimeFaultsSection(faults: readonly TeamRuntimeFault[]): string[] {
+  const lines = ["", "## Runtime faults on your team", TEAM_RUNTIME_FAULTS_WORDS];
+  for (const fault of faults) {
+    lines.push(`- ${fault.agent}${fault.task ? ` on ${fault.task}` : ""}: ${fault.fix ? `the fix is the setting ${JSON.stringify(fault.fix.setting)} set to ${fault.fix.value}.` : "no fix is known."}`, fence(fault.error));
   }
   return lines;
 }
@@ -964,6 +989,7 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
    * only "The operator woke you", and ended with "I have no open task" while three tasks of the team waited on them.
    */
   if (!t && input.teamWork && input.wakeReason !== "supervision") lines.push(...teamWorkSection(input.teamWork));
+  if (input.teamRuntimeFaults && input.teamRuntimeFaults.length > 0) lines.push(...teamRuntimeFaultsSection(input.teamRuntimeFaults));
   // A person sent a deliverable back. The note is why the run exists, so it comes before the thread.
   const sentBack = typeof payload.sentBack === "object" && payload.sentBack !== null ? (payload.sentBack as Record<string, unknown>) : null;
   // Part 5: a look-back run is about a deliverable that went out. A send-back on it is history, not a change to make.

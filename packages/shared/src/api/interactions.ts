@@ -257,6 +257,16 @@ export const RequestEffect = z
       agentId: Id,
       reason: z.string().min(1).max(2000),
     }),
+    /**
+     * Part E, Task E3b: a fault in an agent's runtime that one setting clears. The server asks, and no rule holds it.
+     * The yes turns on network access for the agent's shell and starts `taskId` again. `error` is the raw error, which
+     * the card shows only under Details.
+     */
+    /**
+     * Part E, Task E3b. `harnessKind` is the harness the card was made for. The yes changes the setting only while the
+     * agent still runs on that harness and the setting is still off.
+     */
+    z.object({ kind: z.literal("turn_on_shell_network"), agentId: Id, agentName: z.string().min(1).max(120), taskId: Id, error: z.string().max(2000), harnessKind: z.string().min(1).max(60).optional() }),
     /** Part C5: a rule with the act `retire_agent` held this retirement. `agentId` is the lead that asked. The yes retires `retireAgentId`. */
     /**
      * A rule with the act `schedule_work` held these changes to the schedule. `asks` keeps each ask that waits, oldest
@@ -310,6 +320,7 @@ export const TAKES_A_CHANGE: Readonly<Record<RequestEffect["kind"], boolean>> = 
   choose_repository: false,
   retire_agent: false,
   create_function: false,
+  turn_on_shell_network: false,
 };
 
 /** Where the effect got to after the person decided. It lives in the request's `result`. */

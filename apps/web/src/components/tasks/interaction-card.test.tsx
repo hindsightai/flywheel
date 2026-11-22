@@ -2,8 +2,8 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import type { Rule, TaskInteraction } from "@hindsight-os/shared";
-import { api, company, ids, interaction } from "@/test/fixtures";
-import { mockFetch, type RecordedCall } from "@/test/mock-fetch";
+import { api, company, ids, interaction, me } from "@/test/fixtures";
+import { mockFetch, type MockRoute, type RecordedCall } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { rule } from "@/components/teams/test-fixtures";
 import { InteractionCard } from "./interaction-card";
@@ -11,8 +11,9 @@ import { InteractionCard } from "./interaction-card";
 const base = api(`/companies/${ids.company}`);
 const verb = (name: string) => `${base}/interactions/${ids.interaction}/${name}`;
 
-function open(row: TaskInteraction): RecordedCall[] {
+function open(row: TaskInteraction, routes: MockRoute[] = [{ path: api("/me"), body: me() }]): RecordedCall[] {
   const calls = mockFetch([
+    ...routes,
     { method: "POST", path: verb("respond"), body: () => ({ ...row, status: "answered" }) },
     { method: "POST", path: verb("accept"), body: () => ({ ...row, status: "accepted" }) },
     { method: "POST", path: verb("reject"), body: () => ({ ...row, status: "rejected" }) },
@@ -217,6 +218,30 @@ describe("InteractionCard", () => {
     expect(screen.queryByRole("button", { name: "Ask for a change" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Decline" }));
     await waitFor(() => expect(calls.find((c) => c.url === verb("reject"))).toBeDefined());
+  });
+
+  /** Part E, Task E3b: a runtime fault with one fix. The card asks in plain words and keeps the raw error under Details. */
+  it("asks to turn on the shell's network in plain words, keeps the error under Details, and turns it on", async () => {
+    const effect = { kind: "turn_on_shell_network", agentId: ids.writer, agentName: "Blog Writer", taskId: ids.task1, error: "bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted" };
+    const title = "Blog Writer cannot run commands on this server. Turn on network access for its shell?";
+    const calls = open(interaction({ kind: "approve", title, payload: { title, effect } }));
+    expect(screen.getByRole("heading", { name: title })).toBeInTheDocument();
+    const details = screen.getByText("Details").closest("details")!;
+    expect(details.open).toBe(false);
+    expect(details).toHaveTextContent("bwrap: loopback");
+    expect(screen.getByRole("article").textContent?.replace(details.textContent ?? "", "")).not.toContain("bwrap");
+    expect(screen.queryByRole("button", { name: "Ask for a change" })).toBeNull();
+    await userEvent.click(await screen.findByRole("button", { name: "Turn it on" }));
+    await waitFor(() => expect(calls.find((c) => c.url === verb("accept"))).toBeDefined());
+  });
+
+  it("shows the runtime fix to a person who cannot change agents, with no button to turn it on", async () => {
+    const effect = { kind: "turn_on_shell_network", agentId: ids.writer, agentName: "Blog Writer", taskId: ids.task1, error: "bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted" };
+    const title = "Blog Writer cannot run commands on this server. Turn on network access for its shell?";
+    open(interaction({ kind: "approve", title, payload: { title, effect } }), [{ path: api("/me"), body: { ...me(), memberships: [{ ...me().memberships[0]!, role: "operator" }] } }]);
+    expect(await screen.findByText("Only a person who can change agents can turn this on.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: title })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Turn it on" })).toBeNull();
   });
 
   it("keeps a plain confirmation a yes or no, with no text field", async () => {

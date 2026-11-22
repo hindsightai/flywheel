@@ -156,10 +156,18 @@ describe("the shipped skills", () => {
     expect(skill.files[0]!.body).toContain("A check that found nothing to do needs no review.");
   });
 
+  /** Part E, Task E3b: a lead read a teammate's raw runtime error and asked the person for another setup. */
+  it("teach a lead to read a teammate's runtime fault and leave the fix to the server", () => {
+    const body = shippedSkills().find((candidate) => candidate.slug === "delegation-and-handoffs")!.files[0]!.body;
+    expect(body).toContain("## When the system blocks a teammate");
+    expect(body).toContain("Do not ask the person for a different setup.");
+    expect(body).toContain("The server brings the fix to the person on one card");
+  });
+
   /** Part 8: a step another agent does on its own inputs is a child task, and the child names those inputs. */
   it("teach a child task per step, with its inputs named, and a step of a work product that names it", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "delegation-and-handoffs")!;
-    expect(String(skill.frontmatter.version)).toBe("7");
+    expect(String(skill.frontmatter.version)).toBe("8");
     const body = skill.files[0]!.body;
     expect(body).toContain("Give `workProductId` when you create it.");
     expect(body).toContain("Name each input document by its key and the task that holds it by its identifier.");

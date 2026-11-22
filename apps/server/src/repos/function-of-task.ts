@@ -375,6 +375,12 @@ export async function leadsATeam(db: Executor, companyId: string, agentId: strin
   return row !== undefined;
 }
 
+/** The teams this agent leads, by id. Empty for an agent that leads none. */
+export async function teamsLedBy(db: Executor, companyId: string, agentId: string): Promise<string[]> {
+  const rows = await db.select({ id: teams.id }).from(teams).where(and(eq(teams.companyId, companyId), eq(teams.leadAgentId, agentId)));
+  return rows.map((row) => row.id);
+}
+
 /** One deliverable type of a function of the agent's team, as `GET /agents/me/deliverable-types` returns it. */
 export interface TeamDeliverableType {
   id: string;

@@ -1172,6 +1172,13 @@
     "change_requested": "You asked for a change",
     "approve": "Approve",
     "acceptThePlan": "Accept the plan",
+    "runtimeFix": {
+      "title": "{agent} cannot run commands on this server. Turn on network access for its shell?",
+      "body": "This server cannot start a shell for {agent} while its network access is off. Turn it on, and Hindsight OS starts the task again.",
+      "turnOn": "Turn it on",
+      "details": "Details",
+      "notYours": "Only a person who can change agents can turn this on."
+    },
     "decline": "Decline",
     "askForAChange": "Ask for a change",
     "cancel": "Cancel",

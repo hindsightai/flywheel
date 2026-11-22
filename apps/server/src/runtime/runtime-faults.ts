@@ -70,3 +70,17 @@ export function runtimeFaultOf(kind: string, data: Record<string, unknown>, now:
 /** A fault that fails the run. The browser kinds are handled by the browser service while the run goes on. */
 export const failsTheRun = (fault: Pick<RuntimeFault, "kind">): boolean => fault.kind === "file_write" || fault.kind === "shell_start";
 
+
+/**
+ * Part E, Task E3b: the setting that clears a known fault, or null.
+ *
+ * Codex starts each command of an agent with network access off in a new network namespace. A kernel that forbids
+ * that step fails every command with the `bwrap: loopback` error. Network access on starts no namespace, so the shell
+ * starts. Since Task E1 network access is on by default, so this fault comes only from a person's choice of off.
+ */
+export function fixOf(fault: Pick<RuntimeFault, "kind" | "error">, agent: { id: string; name: string; harness: { kind: string; config: Record<string, unknown> } | null }): RuntimeFault["fix"] | null {
+  if (fault.kind !== "shell_start" || !/bwrap: loopback/i.test(fault.error)) return null;
+  // Only Codex has the setting, so an agent whose config holds it set to off is a Codex agent. The kind is not read.
+  if (agent.harness?.config.networkAccess !== false) return null;
+  return { agentId: agent.id, agentName: agent.name, setting: "networkAccess", value: true };
+}

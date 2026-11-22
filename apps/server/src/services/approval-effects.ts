@@ -2,12 +2,14 @@ import type { Tx } from "@hindsight-os/db";
 import type { Actor, RequestEffect, RequestEffectState } from "@hindsight-os/shared";
 import { ConflictError } from "../errors";
 import type { Logger } from "../log";
+import { findAgent, updateAgent } from "../repos/agents";
 import type { AgentService } from "./agents";
 import type { HeldActService, PreparedAct } from "./held-acts";
 import type { PlanService } from "./plans";
 import { countDecisionWithin } from "./rule-holds";
 import type { SkillService } from "./skills";
 import type { TaskService } from "./tasks";
+import type { WakeService } from "./wakes";
 
 /** The three decisions a person makes on an `approve` request. */
 export type ApprovalDecision = "approved" | "rejected" | "revision_requested";
@@ -52,6 +54,9 @@ export interface RequestEffectsSeam {
   prepareBeforeDecision?(companyId: string, effect: RequestEffect): Promise<PreparedAct | null>;
 }
 
+/** Part E, Task E3b: what a person reads when the agent's setting changed after the card opened. */
+export const SETTING_CHANGED = "This setting changed since the card opened. Change it on the agent's page.";
+
 export interface ApprovalEffectsDeps {
   log: Logger;
   /** Part 3: `send_out` marks the deliverable task done. Its done is what sends it out. `complete_task` closes a reviewed task. */
@@ -64,6 +69,8 @@ export interface ApprovalEffectsDeps {
   skills: Pick<SkillService, "applyHeldWriteWithin">;
   /** Part C5: the acts a lead asked for, which a rule held. */
   heldActs: Pick<HeldActService, "applyHeldWithin" | "prepareHeld" | "declineHeldWithin">;
+  /** Part E, Task E3b: a yes to a runtime fix starts the stopped task again. Absent in older tests. */
+  wakes?: Pick<WakeService, "enqueue">;
 }
 
 /** The effect as a log line reads it. A held skill change carries its files, and the log keeps only the slug. */
@@ -184,17 +191,39 @@ export function createApprovalEffects(deps: ApprovalEffectsDeps) {
           // interaction service hands it over before it gets here.
           case "run_tool_call":
             throw new Error("A held tool call is made by the tool layer, not here.");
+          case "turn_on_shell_network":
+            await turnOnShellNetwork(inner, companyId, effect, by);
+            break;
         }
       });
       deps.log.info("a request did the act it carried", { companyId, interactionId: request.id, ...loggedEffect(effect) });
       return { effectState: "done", effectError: null, ...(after ? { after } : {}) };
     } catch (err) {
       // A request that changed during the yes is not decided. The person opens it again and decides what it says now.
-      if (err instanceof ConflictError && err.details?.code === "request_changed") throw err;
+      // Part E, Task E3b: an agent's setting that changed since the card opened is the same case.
+      if (err instanceof ConflictError && (err.details?.code === "request_changed" || err.details?.code === "setting_changed")) throw err;
       const sentence = err instanceof Error && err.message !== "" ? err.message : "The act failed.";
       deps.log.warn("a request was approved and the act failed", { companyId, interactionId: request.id, ...loggedEffect(effect), reason: sentence });
       return { effectState: "failed", effectError: sentence };
     }
+  }
+
+  /**
+   * Part E, Task E3b: the yes saves the one setting the fault needs and starts the task again in a fresh run. The
+   * other settings of the agent stay as they are.
+   */
+  /**
+   * Part E, Task E3b: the yes changes one setting of one agent. It changes it only while the setting is what the card
+   * showed: the agent runs on the same harness, that harness has the setting, and the setting is still off. Otherwise a
+   * person changed the agent since the card opened, and the yes changes nothing.
+   */
+  async function turnOnShellNetwork(tx: Tx, companyId: string, effect: Extract<RequestEffect, { kind: "turn_on_shell_network" }>, by: Actor): Promise<void> {
+    const agent = await findAgent(tx, companyId, effect.agentId);
+    const harness = agent?.harness ?? null;
+    const asShown = harness !== null && (effect.harnessKind === undefined || harness.kind === effect.harnessKind) && Object.hasOwn(harness.config, "networkAccess") && harness.config.networkAccess === false;
+    if (!agent || !harness || !asShown) throw new ConflictError(SETTING_CHANGED, { code: "setting_changed", agentId: effect.agentId });
+    await updateAgent(tx, companyId, agent.id, { harness: { ...harness, config: { ...harness.config, networkAccess: true } } });
+    await deps.wakes?.enqueue(tx, { companyId, agentId: agent.id, taskId: effect.taskId, reason: "retry", detail: `runtime-fix:${effect.taskId}`, requestedBy: by, payload: { forceFreshSession: true } });
   }
 
   /** Part C5b: the held acts read what they need before the deciding transaction. Every other act reads nothing. */

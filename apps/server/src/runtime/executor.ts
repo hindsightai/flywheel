@@ -11,10 +11,10 @@ import type { Logger } from "../log";
 import { findAgent, listAgents, type AgentRow } from "../repos/agents";
 import { findCompanyById, type CompanyRow } from "../repos/companies";
 import { findRevisionById, listDocumentsByOwner } from "../repos/documents";
-import { functionOfTask, leadOfPipeline, leadsATeam, pipelineOfFunction, scopeOfCall, stagesOfPipeline, teamOpenWork, workProductOfTask } from "../repos/function-of-task";
-import { listInteractionsForTask, toTaskInteraction } from "../repos/interactions";
+import { functionOfTask, leadOfPipeline, leadsATeam, pipelineOfFunction, scopeOfCall, stagesOfPipeline, teamOpenWork, teamsLedBy, workProductOfTask } from "../repos/function-of-task";
+import { findOpenApproveForEffect, listInteractionsForTask, toTaskInteraction } from "../repos/interactions";
 import { keyOfRule, listActiveRules, stageKeyOf } from "../repos/rules";
-import { findRunById, listPastDeadline, listRecentRunsForTask, recordRuntimeFault, updateRun, type RunRow } from "../repos/runs";
+import { findRunById, listOpenRuntimeFaults, listPastDeadline, listRecentRunsForTask, recordRuntimeFault, updateRun, type RunRow } from "../repos/runs";
 import { deleteSession, findSession, lastSessionRecordOf, upsertSession } from "../repos/sessions";
 import { listCommentsForTask } from "../repos/task-comments";
 import { listDoneBlockersForTask } from "../repos/task-relations";
@@ -36,17 +36,18 @@ import { outcomeOfRun } from "../services/outcome-of-run";
 import { isPlanTask } from "../services/setup";
 import { prepareFailure, type PullRequestService } from "../services/pull-requests";
 import type { SecretsService } from "../services/secrets";
+import type { InteractionService } from "../services/interactions";
 import type { TaskService } from "../services/tasks";
 import { grantedClaims, type TrustService } from "../services/trust";
 import type { WakeService } from "../services/wakes";
 import { detailParam, operatorDetail } from "./detail";
 import type { ConnectionReachService } from "../services/connection-reach";
-import { buildRunPrompt, RESULTS_MAX_TASKS, type AnsweredInteraction, type PlanOfRun, type PromptInput, type TaskResults } from "./prompt";
+import { buildRunPrompt, RESULTS_MAX_TASKS, type AnsweredInteraction, type PlanOfRun, type PromptInput, type TaskResults, type TeamRuntimeFault } from "./prompt";
 import { findFunction } from "../repos/business-functions";
 import type { MemoryPageRow } from "../repos/memory-pages";
 import { MAX_ATTEMPTS, planRetry } from "./retries";
 import type { RunService } from "./runs";
-import { failsTheRun, runtimeFaultOf } from "./runtime-faults";
+import { failsTheRun, fixOf, runtimeFaultOf } from "./runtime-faults";
 import type { Watchdog } from "./watchdog";
 
 /** Task 11's memory service as the executor sees it; without one the prompt is built without the memory section. */
@@ -97,6 +98,8 @@ export interface ExecutorDeps {
   skills?: { forAgent(companyId: string, agentId: string, run?: { stageKey: string | null }): Promise<{ slug: string; description: string; body: string }[]> } | undefined;
   /** The connections an agent can reach, listed in its prompt. Absent in a few older tests. */
   connections?: Pick<ConnectionReachService, "listForAgent"> | undefined;
+  /** Part E, Task E3b: a runtime fault with a known fix reaches the person as one card. Absent in older tests. */
+  interactions?: Pick<InteractionService, "requestApprovalWithin"> | undefined;
   /** Media parity, Task B3: where a catalog role's env values and MCP servers come from. Absent: a role that names one fails its run. */
   roleConnections?: RoleConnections | undefined;
 }
@@ -116,6 +119,9 @@ export async function loadHarnessSecrets(secrets: Pick<SecretsService, "readValu
   for (const [key, value] of found) if (value !== null) env[key] = value;
   return env;
 }
+
+/** The label of the Codex setting the fix of a `bwrap: loopback` fault names, as the agent page shows it. */
+const NETWORK_ACCESS_LABEL = "Let this agent's shell reach the network";
 
 export const MAX_CONTINUATIONS = 2;
 /**
@@ -343,8 +349,11 @@ export function createExecutor(deps: ExecutorDeps) {
           producedOutput = true;
           try {
             // Part E, Task E2: the first runtime fault is recorded at once, so a question the agent asks next is refused.
-            const fault = runtimeFaultOf(kind, data);
-            if (fault && (await recordRuntimeFault(db, runId, fault))) log.warn("a run hit a runtime fault", { runId, kind: fault.kind, path: fault.path });
+            const found = runtimeFaultOf(kind, data);
+            // Part E, Task E3b: a fault with a known fix carries the fix, so the person gets it on one card.
+            const fix = found ? fixOf(found, { id: agent.id, name: agent.name, harness }) : null;
+            const fault = found && fix ? { ...found, fix } : found;
+            if (fault && (await recordRuntimeFault(db, runId, fault))) log.warn("a run hit a runtime fault", { runId, kind: fault.kind, path: fault.path, fix: Boolean(fix) });
             await deps.runs.appendEvent(runId, kind, redactValue(data, role.secrets));
           } catch (err) {
             log.error("a run event was not recorded", { runId, kind, error: err instanceof Error ? err.message : String(err) });
@@ -399,6 +408,29 @@ export function createExecutor(deps: ExecutorDeps) {
     const rev = d?.currentRevisionId ? await findRevisionById(db, companyId, d.currentRevisionId) : null;
     if (!d || !rev) return null;
     return { body: deps.trust.bodyForAgent(rev.body, d.sourceTrust ?? null, agentId), byLead: await leadsATeam(db, companyId, agentId) };
+  }
+
+  /**
+   * Part E, Task E3b: the open runtime faults of the teams this agent leads, with the fix of each. A fault of the
+   * lead itself is left out: the lead's own run is the one that failed. A read that fails gives none.
+   */
+  async function teamRuntimeFaultsFor(companyId: string, agentId: string): Promise<TeamRuntimeFault[]> {
+    try {
+      const faults: TeamRuntimeFault[] = [];
+      for (const teamId of await teamsLedBy(db, companyId, agentId)) {
+        for (const open of await listOpenRuntimeFaults(db, { companyId, teamId })) {
+          if (open.agentId === agentId) continue;
+          const teammate = await findAgent(db, companyId, open.agentId);
+          const onTask = open.taskId ? await findTask(db, companyId, open.taskId) : null;
+          const fix = open.fault.fix ? { setting: NETWORK_ACCESS_LABEL, value: "on" } : null;
+          faults.push({ agent: teammate?.name ?? "A teammate", task: onTask?.identifier ?? null, error: open.fault.error, fix });
+        }
+      }
+      return faults;
+    } catch (err) {
+      log.warn("the team's runtime faults were not read; prompt built without them", { agentId, error: err instanceof Error ? err.message : String(err) });
+      return [];
+    }
   }
 
   async function buildContext(run: RunRow, agent: AgentRow, company: CompanyRow) {
@@ -610,6 +642,7 @@ export function createExecutor(deps: ExecutorDeps) {
       sharedDir: ensureCompanySharedDir({ instanceDir: deps.config.instanceDir, companyId: run.companyId }),
       wakePayload: payload as Record<string, unknown>,
       teamWork: task ? null : await teamOpenWork(db, run.companyId, agent.id),
+      teamRuntimeFaults: await teamRuntimeFaultsFor(run.companyId, agent.id),
     };
     return { ...buildRunPrompt(input), input, task, wakeCommentId: payload.commentIds?.at(-1) ?? null };
   }
@@ -700,6 +733,13 @@ export function createExecutor(deps: ExecutorDeps) {
       await deps.runs.finish(runId, { ...base, status: "failed", outcome: "failed", failureCode });
       // `lastError` is read back into the `agent_error` sentence, so only a readable line may be kept.
       await deps.agents.recordError(run.companyId, agent.id, operatorDetail(result.failureMessage) ?? "Sign-in required", "auth_required");
+    } else if (failureCode === "runtime_fault" && run.marks.runtimeFault?.fix) {
+      // Part E, Task E3b: a retry with the same setting fails the same way. The person gets the fix on one card.
+      await deps.runs.finish(runId, { ...base, status: "failed", outcome: "failed", failureCode });
+      if (task) {
+        await deps.blockers.block(null, { companyId: run.companyId, taskId: task.id, cause: "runtime_fault", params: { agent: agent.name, ...detailParam(result.failureMessage) }, runId });
+        await offerRuntimeFix(run, task, run.marks.runtimeFault, agent.harness?.kind ?? null);
+      }
     } else {
       const plan = planRetry({ failureCode, attempt: run.attempt, retryNotBefore: result.retryNotBefore, finishedAt: new Date(), producedOutput, limitHit: result.result.limitHit === true });
       if (plan.retry) {
@@ -783,6 +823,25 @@ export function createExecutor(deps: ExecutorDeps) {
     }
     await deps.tasks.addComment(run.companyId, task.id, { body: `I could not make progress on this task after ${continuations + 1} tries. Please add guidance in a comment, reassign it, or close it.` }, { kind: "agent", id: agent.id }, { silent: true });
     await deps.blockers.block(null, { companyId: run.companyId, taskId: task.id, cause: "stranded", params: { agent: agent.name }, runId: run.id });
+  }
+
+  /**
+   * Part E, Task E3b: one card for the person, with the fix on it. One card for each agent, however many of its tasks
+   * the fault stopped. The card shows no raw error. The error stays in its Details. A card that cannot be made is
+   * logged, and the task keeps the runtime sentence.
+   */
+  async function offerRuntimeFix(run: RunRow, task: TaskRow, fault: NonNullable<RunRow["marks"]["runtimeFault"]>, harnessKind: string | null): Promise<void> {
+    const fix = fault.fix;
+    const interactions = deps.interactions;
+    if (!fix || !interactions) return;
+    try {
+      await db.transaction(async (tx) => {
+        if (await findOpenApproveForEffect(tx, run.companyId, "turn_on_shell_network", "agentId", fix.agentId)) return;
+        await interactions.requestApprovalWithin(tx, run.companyId, task.id, { title: `${fix.agentName} cannot run commands on this server. Turn on network access for its shell?`, effect: { kind: "turn_on_shell_network", agentId: fix.agentId, agentName: fix.agentName, taskId: task.id, error: fault.error, ...(harnessKind ? { harnessKind } : {}) } }, null, run.id);
+      });
+    } catch (err) {
+      log.warn("the card for a runtime fix was not made", { runId: run.id, taskId: task.id, error: err instanceof Error ? err.message : String(err) });
+    }
   }
 
   /**

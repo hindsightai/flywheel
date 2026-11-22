@@ -126,6 +126,8 @@ export const HOLD_NOW_CHECKS: { [K in RequestEffect["kind"]]: HoldCheck<K> } = {
     },
   },
   // An install hires a team, so a hire rule holds it when no creation rule does.
+  // Part E, Task E3b: the server asks for this fix itself. No rule holds it.
+  turn_on_shell_network: { acts: [], check: async () => ({ kind: "unknown" }) },
   create_function: { acts: ["create_function", "hire_agent"], check: async (tx, companyId, row, effect, _heldCalls, read) => ruleNow(await creationHold(tx, companyId, effect.agentId, effect.create.what, placeIn(row, read), read.ignoreRuleIds)) },
 };
 

@@ -900,6 +900,11 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       if ((await repo.findInteraction(db, companyId, id))?.kind === "approve") return (await decideApprove(companyId, id, "rejected", input.reason, by))!;
       return resolve(companyId, id, "rejected", { reason: input.reason }, by);
     },
+    /** Part E, Task E3b: the kind of act a yes to this request does, or null. The route reads it for the capability. */
+    async effectKindOf(companyId: string, id: string): Promise<string | null> {
+      const payload = (await repo.findInteraction(db, companyId, id))?.payload as { effect?: { kind?: unknown } } | undefined;
+      return typeof payload?.effect?.kind === "string" ? payload.effect.kind : null;
+    },
     async accept(companyId: string, id: string, input: InteractionAccept, by: Actor): Promise<TaskInteraction> {
       if ((await repo.findInteraction(db, companyId, id))?.kind === "approve") return (await decideApprove(companyId, id, "approved", input.note ?? "", by, { rememberForThisTool: input.rememberForThisTool === true, allowTool: input.allowTool === true, allowConnection: input.allowConnection === true, shownCommit: input.previewCommit, shownHead: input.shownHead, shownRevision: input.shownRevision }))!;
       return resolve(

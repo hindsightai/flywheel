@@ -8,6 +8,7 @@ import { Badge, Button, cn, Checkbox, Input, Label, RadioGroup, RadioGroupItem, 
 import { Link } from "@/i18n/navigation";
 import { useAcceptInteraction, useRejectInteraction, useRequestChange, useRespondToInteraction, useSubmitVerdicts } from "@/lib/api/interactions";
 import { useApiErrorMessage } from "@/lib/api/errors";
+import { useCan } from "@/lib/api/me";
 import { useCreateRule } from "@/lib/api/rules";
 import { Disclosure } from "@/components/disclosure";
 import { AskOnce } from "@/components/teams/ask-once";
@@ -132,13 +133,28 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
   // A preview's detail goes on past the rule's words, so its rule is quoted from the rule itself.
   const ruleText = rule.current?.text ?? (act === "approve_preview" ? null : ruleTextOf(payload?.detail));
   const detail = act ? detailBeforeRule(payload?.detail) : (payload?.detail ?? null);
+  // Part E, Task E3b: a fault in an agent's runtime with one fix. The card asks in plain words and keeps the raw error under Details.
+  const runtimeFix = effect?.kind === "turn_on_shell_network" ? effect : null;
+  // The yes changes an agent's setting, so it needs what the agent's page needs. A person without it reads the card only.
+  const mayConfigure = useCan(companyId, "agents:configure");
+  const fixLocked = runtimeFix !== null && !mayConfigure;
 
   return (
-    <Shell title={title}>
+    <Shell title={runtimeFix ? t("runtimeFix.title", { agent: runtimeFix.agentName }) : title}>
+      {runtimeFix ? (
+        <>
+          <p className="text-[13px] leading-[19px] text-muted-foreground">{t("runtimeFix.body", { agent: runtimeFix.agentName })}</p>
+          <details className="min-w-0 text-[12px]">
+            <summary className="cursor-pointer text-info-text">{t("runtimeFix.details")}</summary>
+            <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-words rounded-md bg-muted p-2 font-mono text-[12px] text-foreground">{runtimeFix.error}</pre>
+          </details>
+          {fixLocked ? <p className="text-[13px] leading-[19px] text-muted-foreground">{t("runtimeFix.notYours")}</p> : null}
+        </>
+      ) : null}
       {gate.applies ? <PreviewLead pull={gate.pull} block={gate.block} /> : null}
       {parsed.success ? null : <BlockedRequest />}
       {held ? <HeldRequestBody interaction={interaction} facts={held} subject={payload?.subject} agentName={agentName} companyId={companyId} rule={rule} answers={answers} /> : null}
-      {detail && !gate.applies && !held ? <Markdown className="text-[13px] leading-[19px]">{detail}</Markdown> : null}
+      {detail && !gate.applies && !held && !runtimeFix ? <Markdown className="text-[13px] leading-[19px]">{detail}</Markdown> : null}
       {act && !held ? <RuleSection act={act} text={ruleText} href={rule.href} yours={isYours(rule)} /> : null}
       {payload?.subject && !gate.applies && !held ? <RequestSubject subject={payload.subject} compact tests={payload.effect?.kind === "accept_plan" ? payload.effect.tests : undefined} /> : null}
       {sendsOut && reviewHref ? (
@@ -191,9 +207,11 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
                 {t(answers.everyTool ? "approveAndAllowConnection" : answers.setting ? "approveAndAllowTool" : "approveAndAllow")}
               </Button>
             ) : null}
-            <Button size="sm" disabled={busy || gate.block !== null} onClick={() => accept.mutate({ interactionId: interaction.id, body: shownHead ?? gate.accept })}>
-              {payload?.effect?.kind === "accept_plan" ? t("acceptThePlan") : answers && held?.kind === "tool_call" && !held.remembers ? t("approveOnce") : t("approve")}
-            </Button>
+            {fixLocked ? null : (
+              <Button size="sm" disabled={busy || gate.block !== null} onClick={() => accept.mutate({ interactionId: interaction.id, body: shownHead ?? gate.accept })}>
+                {payload?.effect?.kind === "accept_plan" ? t("acceptThePlan") : runtimeFix ? t("runtimeFix.turnOn") : answers && held?.kind === "tool_call" && !held.remembers ? t("approveOnce") : t("approve")}
+              </Button>
+            )}
           </>
         ) : (
           <>

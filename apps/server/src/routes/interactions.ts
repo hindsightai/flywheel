@@ -110,6 +110,8 @@ export function interactionRoutes(deps: InteractionRouteDeps) {
     const body = c.req.valid("json");
     // The capability table gives this route `decisions:answer`. A yes that allows a tool also sets its permission.
     if (body.allowTool === true || body.allowConnection === true || body.rememberForThisTool === true) await requireCapability(deps.capabilities, c, companyId, "tools:configure");
+    // Part E, Task E3b: a yes that changes an agent's setting needs what `PATCH agents/{id}` needs.
+    if ((await deps.interactions.effectKindOf(companyId, id)) === "turn_on_shell_network") await requireCapability(deps.capabilities, c, companyId, "agents:configure");
     return c.json(await deps.interactions.accept(companyId, id, body, await deps.currentActor(c)), 200);
   });
   app.openapi(rejectRoute, async (c) => {

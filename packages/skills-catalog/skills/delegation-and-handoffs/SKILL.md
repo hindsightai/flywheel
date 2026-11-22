@@ -1,7 +1,7 @@
 ---
 name: delegation-and-handoffs
 description: "When to hand work to somebody else, how to do it so it lands, and when not to."
-version: 7
+version: 8
 tags: [doctrine, delegation]
 requires: [operating-principles]
 ---
@@ -47,6 +47,14 @@ will do with it. The system wakes you when the answer lands.
 ## When somebody hands work to you
 
 Read the parent task before the subtask. If the handoff is missing something you need, ask on the subtask's thread and block it. Do not guess. Do not read the whole organization to find out.
+
+## When the system blocks a teammate
+
+A teammate can stop because its own runtime failed: a file write, a shell, a sandbox. That is the system's problem. Neither you nor the person can repair it by hand.
+
+Read the fault first. Your prompt lists each runtime fault of your team, with its fix when one is known. Do not ask the person for a different setup. Do not route the work to another agent to get around the fault. The server brings the fix to the person on one card, and starts the task again when the fix is in.
+
+When no fix is known, the server retries and shows the problem where it shows its own health. Carry on with the work the fault does not touch.
 
 ## Reassigning
 

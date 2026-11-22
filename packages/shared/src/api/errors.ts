@@ -103,6 +103,8 @@ export const ApiErrorCode = z.enum([
   "runtime_fault",
   /** 409, Part E: the run asked the person about a held call that already waits on its own card. */
   "held_call_pending",
+  /** 409, Part E: a yes to a runtime fix, after a person changed the agent's setting since the card opened. */
+  "setting_changed",
 ]);
 
 export const ApiError = z
