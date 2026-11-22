@@ -90,6 +90,33 @@ describe("a connection's detail page", () => {
     expect(calls.some((c) => c.method === "PATCH")).toBe(false);
   });
 
+  it("matches each tool by its exact name, and only a Composio slug by its name in upper case", async () => {
+    const lower = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fb5";
+    const upper = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fb6";
+    const twoNames = [
+      toolCatalogEntry({ id: lower, name: "notion__fetch", toolName: "fetch", title: "Fetch a page", description: "Read one page.", riskLevel: "read" }),
+      toolCatalogEntry({ id: upper, name: "notion__FETCH", toolName: "FETCH", title: "Fetch every page", description: "Read every page.", riskLevel: "read" }),
+    ];
+    const list = (applicationKey: string, tools: ToolPermissionSetting[]): ToolPermissionList => ({ businessFunctionId: null, hindsightOs: null, items: [{ connectionId: ids.connection, name: "Notion (team)", applicationKey, enabled: true, tools }] });
+    mockFetch(routes([{ path: `${connection}/catalog`, body: { items: twoNames } }, { path: `${base}/tool-permissions`, body: list("notion", [setting("fetch", "other", "allow"), setting("FETCH", "other", "ask")]) }]));
+    const { unmount } = open();
+    const table = await screen.findByRole("table");
+    expect(await within(within(table).getByRole("row", { name: /Fetch a page/ })).findByRole("combobox")).toHaveTextContent("Allow");
+    expect(within(within(table).getByRole("row", { name: /Fetch every page/ })).getByRole("combobox")).toHaveTextContent("Ask me first");
+    unmount();
+
+    // A Composio connection lists its meta-tools in upper case. The catalog keeps the name the server gave.
+    mockFetch(
+      routes([
+        { path: `${connection}/catalog`, body: { items: [toolCatalogEntry({ id: lower, name: "composio__composio_manage_connections", toolName: "composio_manage_connections", title: "Manage connections", description: "Make and remove accounts.", riskLevel: "write" })] } },
+        { path: `${base}/tool-permissions`, body: list("composio", [setting("COMPOSIO_MANAGE_CONNECTIONS", "other", "ask")]) },
+      ]),
+    );
+    open();
+    const composio = await screen.findByRole("table");
+    expect(await within(within(composio).getByRole("row", { name: /Manage connections/ })).findByRole("combobox")).toHaveTextContent("Ask me first");
+  });
+
   it("a member without the capability reads each permission and gets no menu", async () => {
     mockFetch(routes([{ path: api("/me"), body: { ...me(), memberships: [{ ...me().memberships[0]!, role: "member" }] } }]));
     open();

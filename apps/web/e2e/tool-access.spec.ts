@@ -148,9 +148,10 @@ test.describe.serial("P5a flow: secrets, a connected tool, the rules, and what a
       await expect(page.getByText("CTO only")).toBeVisible();
 
       await page.goto(`/c/${company.slug}/tools`);
-      await addRule(page, "Reads are fine", "Allow", "reads");
+      // An allow must name an agent: an allow by effect alone changes no permission.
+      await addRule(page, "Reads are fine", "Allow", "reads", "CTO");
       await addRule(page, "Ask before writes", "Ask me first", "writes");
-      await expect(page.getByText("Allows anything that reads")).toBeVisible();
+      await expect(page.getByText("Lets CTO use anything that reads")).toBeVisible();
       await expect(page.getByText("Asks you first for anything that writes")).toBeVisible();
     });
 
@@ -253,11 +254,15 @@ test.describe.serial("P5a flow: secrets, a connected tool, the rules, and what a
 });
 
 /** One limit, written the way the person writes it: what it does, and what it matches. A new limit goes last. */
-async function addRule(page: Page, ruleName: string, does: string, effect: string) {
+async function addRule(page: Page, ruleName: string, does: string, effect: string, agent?: string) {
   await page.getByRole("button", { name: "Add a limit" }).click();
   await page.getByLabel("Name").fill(ruleName);
   await page.getByRole("combobox", { name: "What it does" }).click();
   await page.getByRole("option", { name: does, exact: true }).click();
+  if (agent) {
+    await page.getByRole("combobox", { name: "Agent" }).click();
+    await page.getByRole("option", { name: agent, exact: true }).click();
+  }
   await page.getByRole("combobox", { name: "Effect" }).click();
   await page.getByRole("option", { name: effect, exact: true }).click();
   await page.getByRole("button", { name: "Add the limit" }).click();

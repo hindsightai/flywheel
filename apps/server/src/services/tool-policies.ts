@@ -92,6 +92,18 @@ export interface ToolDecisionContext {
  */
 export const ONE_TOOL_IS_A_PERMISSION = "A policy cannot allow, block or ask about one tool or one connection. Set the tool's permission on the Tools page.";
 
+/**
+ * The 400 for an allow that names no agent. `permissionPolicies` reads an allow only when it names an agent, so such
+ * a policy changes no permission. A person who writes "allow deletes" would think that deletes run, and they would
+ * still ask. A stored row keeps working as it did.
+ */
+export const ALLOW_NEEDS_AN_AGENT = "An allow must name an agent. To let every agent use a tool, set the tool to Allow on the Tools page.";
+
+/** True when this policy is an allow that names no agent. */
+function allowWithNoAgent(policyType: string, selector: ToolSelector): boolean {
+  return policyType === "allow" && selector.agentId === undefined;
+}
+
 /** `isOneToolPermission` lives beside the permission, because the call path reads it too. */
 export { isOneToolPermission };
 
@@ -212,6 +224,7 @@ export function createToolPoliciesService(deps: ToolPoliciesDeps) {
       await requireCompany(companyId);
       assertConfig(input.policyType, input.config);
       if (isOneToolPermission(input.policyType, input.selector)) throw new ValidationError(ONE_TOOL_IS_A_PERMISSION, { field: "selector" });
+      if (allowWithNoAgent(input.policyType, input.selector)) throw new ValidationError(ALLOW_NEEDS_AN_AGENT, { field: "selector" });
       const { names, priorities } = await policies.takenNamesAndPriorities(db, companyId);
       if (names.includes(input.name)) throw new ConflictError("This company already has a rule with that name", { name: input.name });
       const row = await policies.insertPolicy(db, {
@@ -235,6 +248,8 @@ export function createToolPoliciesService(deps: ToolPoliciesDeps) {
       // A new selector, or a policy turned on again, may make the policy the permission of one tool.
       const changesWhatItDoes = patch.selector !== undefined || patch.enabled === true;
       if (changesWhatItDoes && isOneToolPermission(current.policyType, patch.selector ?? (current.selector as ToolSelector))) throw new ValidationError(ONE_TOOL_IS_A_PERMISSION, { field: "selector" });
+      // A new selector only: a stored allow with no agent keeps working when the person turns it on again.
+      if (patch.selector !== undefined && allowWithNoAgent(current.policyType, patch.selector)) throw new ValidationError(ALLOW_NEEDS_AN_AGENT, { field: "selector" });
       if (patch.name !== undefined && patch.name !== current.name) {
         if (await policies.findPolicyByName(db, companyId, patch.name)) throw new ConflictError("This company already has a rule with that name", { name: patch.name });
       }

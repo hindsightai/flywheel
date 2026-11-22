@@ -90,6 +90,12 @@ describe("the organization's Tools page (Task C3)", () => {
     expect(within(rows[2]!).getByText("Asks you first for anything that writes")).toBeInTheDocument();
   });
 
+  it("a limit that names an agent and an effect says both", async () => {
+    mockFetch([{ path: `${base}/tool-policies`, body: { items: [toolPolicy({ name: "The CTO reads", policyType: "allow", selector: { agentId: cto.id, riskLevel: "read" } })] } }, ...rest()]);
+    open();
+    expect(await screen.findByText("Lets CTO use anything that reads")).toBeInTheDocument();
+  });
+
   it("a rate limit reads as English for every window, singular included", async () => {
     mockFetch([
       {
@@ -163,6 +169,67 @@ describe("the organization's Tools page (Task C3)", () => {
     expect(within(dialog).queryByTestId("limit-needs-agent-or-effect")).not.toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Add the limit" }));
     await waitFor(() => expect(calls.find((call) => call.method === "POST" && call.url === `${base}/tool-policies`)?.body).toMatchObject({ policyType: "require_approval", selector: { agentId: cto.id, connectionId: ids.connection } }));
+  });
+
+  it("the dialog asks for an agent before it allows anything, because an allow by effect changes no permission", async () => {
+    mockFetch([{ path: `${base}/tool-policies`, body: { items: [] } }, ...rest()]);
+    open();
+    await userEvent.click(await screen.findByRole("button", { name: "Add a limit" }));
+    const dialog = await screen.findByRole("dialog");
+    await selectOption("What it does", "Allow");
+    await userEvent.type(within(dialog).getByLabelText("Name"), "Deletes are fine");
+    await selectOption("Effect", "deletes");
+    expect(within(dialog).getByTestId("limit-needs-agent-or-effect")).toHaveTextContent("Choose an agent. To let every agent use a tool, set the tool to Allow under Every team.");
+    expect(within(dialog).getByRole("button", { name: "Add the limit" })).toBeDisabled();
+    await selectOption("Agent", "CTO");
+    expect(within(dialog).getByRole("button", { name: "Add the limit" })).toBeEnabled();
+  });
+
+  it("lists the older rules that still give a team reach, apart from the limits, and removes one", async () => {
+    const oneConnection = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fb1";
+    const trust = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fb2";
+    const disabledBlock = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fb3";
+    const teamId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fb4";
+    let removed = false;
+    const calls = mockFetch([
+      {
+        path: `${base}/tool-policies`,
+        body: () => ({
+          items: [
+            toolPolicy({ id: ids.toolPolicy, name: "No deletes", policyType: "block", priority: 0, selector: { riskLevel: "destructive" } }),
+            ...(removed ? [] : [toolPolicy({ id: oneConnection, name: "Allow Notion", policyType: "allow", priority: 1, selector: { connectionId: ids.connection } })]),
+            toolPolicy({ id: trust, name: "CTO · notion__create_page", policyType: "trust_rule", priority: 2, selector: { agentId: cto.id, connectionId: ids.connection, toolName: "create_page" } }),
+            toolPolicy({ id: disabledBlock, name: "Old block", policyType: "block", priority: 3, enabled: false, selector: { connectionId: ids.connection } }),
+          ],
+        }),
+      },
+      { path: `${base}/teams`, body: { items: [{ id: teamId, companyId: co.id, name: "Planning team", slug: "planning", leadAgentId: null, leadAgentName: null, agentIds: [cto.id], createdAt: "2026-11-01T00:00:00.000Z", updatedAt: "2026-11-01T00:00:00.000Z" }] } },
+      { method: "DELETE", path: `${base}/tool-policies/${oneConnection}`, body: () => ((removed = true), undefined) },
+      ...rest(),
+    ]);
+    open();
+    const older = await screen.findByTestId("older-rules");
+    expect(within(older).getByRole("heading", { name: "Older rules that let a team use a tool" })).toBeInTheDocument();
+    const rows = within(older).getAllByTestId("older-rule");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent("Every team");
+    expect(rows[0]).toHaveTextContent("Notion (team)");
+    await waitFor(() => expect(rows[1]).toHaveTextContent("Planning team"));
+    expect(rows[1]).toHaveTextContent("Create page in Notion (team)");
+    // A disabled block gives no reach, so it is not listed.
+    expect(within(older).queryByText("Old block")).not.toBeInTheDocument();
+    // The rows read only: no menu, and no move.
+    expect(within(older).queryByRole("combobox")).not.toBeInTheDocument();
+    await userEvent.click(within(rows[0]!).getByRole("button", { name: "Remove Allow Notion" }));
+    await waitFor(() => expect(calls.some((call) => call.method === "DELETE" && call.url === `${base}/tool-policies/${oneConnection}`)).toBe(true));
+    await waitFor(() => expect(within(screen.getByTestId("older-rules")).getAllByTestId("older-rule")).toHaveLength(1));
+  });
+
+  it("shows no older rules section when no such rule exists", async () => {
+    mockFetch([{ path: `${base}/tool-policies`, body: { items: [toolPolicy({ name: "No deletes" })] } }, ...rest()]);
+    open();
+    await screen.findByText("No deletes");
+    expect(screen.queryByTestId("older-rules")).not.toBeInTheDocument();
   });
 
   it("answers what would happen for an agent and a tool, naming the limit that decided", async () => {

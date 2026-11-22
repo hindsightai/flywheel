@@ -6,7 +6,8 @@ describe("describePolicy", () => {
     const block = (selector: Record<string, unknown>) => describePolicy({ policyType: "block", selector, config: {} }).key;
     expect(block({ toolName: "create_page", connectionId: ids.connection, agentId: ids.writer, riskLevel: "write" })).toBe("rule.block.tool");
     expect(block({ connectionId: ids.connection, agentId: ids.writer, riskLevel: "write" })).toBe("rule.block.connection");
-    expect(block({ agentId: ids.writer, riskLevel: "write" })).toBe("rule.block.agent");
+    expect(block({ agentId: ids.writer, riskLevel: "write" })).toBe("rule.block.agentRisk");
+    expect(block({ agentId: ids.writer })).toBe("rule.block.agent");
     expect(block({ riskLevel: "destructive" })).toBe("rule.block.risk");
     expect(block({})).toBe("rule.block.any");
     // The risk word is returned as the level, not as English: the component reads `tools.riskVerb.*` so the

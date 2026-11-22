@@ -44,7 +44,10 @@ export function CatalogTable({ entries, connectionId }: { entries: ToolCatalogEn
   if (entries.length === 0) return <p className="text-[13px] leading-[19px] text-muted-foreground">{t("catalog.empty")}</p>;
 
   const connection = permissions.data?.items.find((one) => one.connectionId === connectionId);
-  const settings = new Map((connection?.tools ?? []).map((tool) => [tool.toolName.toUpperCase(), tool]));
+  // The server writes a Composio tool name in upper case. Any other tool keeps its exact name, and two names that
+  // differ only in case are two tools.
+  const keyOf = connection?.applicationKey === "composio" ? (name: string) => name.toUpperCase() : (name: string) => name;
+  const settings = new Map((connection?.tools ?? []).map((tool) => [keyOf(tool.toolName), tool]));
 
   return (
     <div className="overflow-x-auto">
@@ -59,7 +62,7 @@ export function CatalogTable({ entries, connectionId }: { entries: ToolCatalogEn
         </TableHeader>
         <TableBody>
           {entries.map((entry) => {
-            const setting = settings.get(entry.toolName.toUpperCase());
+            const setting = settings.get(keyOf(entry.toolName));
             const effect = effectOf(entry, setting);
             return (
               <TableRow key={entry.id} data-testid="catalog-row" data-tool={entry.toolName}>

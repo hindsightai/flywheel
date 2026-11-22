@@ -12,7 +12,7 @@ const ANY = "any";
 
 /**
  * Task C3: the kinds of limit that the dialog writes. A trust rule is not one: the person makes a permission on the
- * Tools table. Allow and Ask me first need an agent or an effect, because the tool's permission decides one tool.
+ * Tools table. Allow needs an agent. Ask me first needs an agent or an effect. The tool's permission decides one tool.
  */
 const LIMIT_TYPES = ["rate_limit", "block", "require_approval", "allow"] as const satisfies readonly ToolPolicyType[];
 type LimitType = (typeof LIMIT_TYPES)[number];
@@ -41,9 +41,11 @@ export function PolicyDialog({ companyId, connections, agents, open, onOpenChang
   const rateLimit = policyType === "rate_limit";
   const parsedLimit = Number.parseInt(limit, 10);
   const namesAgentOrEffect = agentId !== ANY || riskLevel !== ANY;
-  // Allow and Ask me first need an agent or an effect. A block of one app with no agent or effect is the app's Off.
-  const needsAgentOrEffect = !rateLimit && !namesAgentOrEffect && (policyType !== "block" || connectionId !== ANY);
-  const valid = name.trim().length > 1 && !needsAgentOrEffect && (!rateLimit || (Number.isFinite(parsedLimit) && parsedLimit > 0));
+  // An allow needs an agent: the server reads an allow only when it names one, so an allow by effect allows nothing.
+  const needsAgent = policyType === "allow" && agentId === ANY;
+  // Ask me first needs an agent or an effect. A block of one app with no agent or effect is the app's Off.
+  const needsAgentOrEffect = !rateLimit && !needsAgent && !namesAgentOrEffect && (policyType !== "block" || connectionId !== ANY);
+  const valid = name.trim().length > 1 && !needsAgent && !needsAgentOrEffect && (!rateLimit || (Number.isFinite(parsedLimit) && parsedLimit > 0));
 
   const submit = () => {
     const body: ToolPolicyCreate = {
@@ -166,9 +168,9 @@ export function PolicyDialog({ companyId, connections, agents, open, onOpenChang
               </div>
             </div>
           ) : null}
-          {needsAgentOrEffect ? (
+          {needsAgent || needsAgentOrEffect ? (
             <p className="text-[12px] leading-[17px] text-muted-foreground" data-testid="limit-needs-agent-or-effect">
-              {t("newRule.needsAgentOrEffect")}
+              {t(needsAgent ? "newRule.needsAgent" : "newRule.needsAgentOrEffect")}
             </p>
           ) : null}
         </div>

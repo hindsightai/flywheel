@@ -1,5 +1,5 @@
 import { eq, sql } from "drizzle-orm";
-import { agents, businessFunctions, connectionGrants, newId, rules, taskInteractions, tasks, toolActionRequests, toolAuditEvents, toolCatalogEntries, toolConnections, toolInvocations, toolPermissions } from "@hindsight-os/db";
+import { agents, businessFunctions, connectionGrants, newId, rules, taskInteractions, tasks, toolActionRequests, toolAuditEvents, toolCatalogEntries, toolConnections, toolInvocations, toolPermissions, toolPolicies } from "@hindsight-os/db";
 import { vi } from "vitest";
 import * as rulesRepo from "../repos/rules";
 import { RULE_CANNOT_ALLOW_A_TOOL, STANDARD_GUARDRAILS, isNeedsYou, type BlockedReason, type RuleList, type WaitingQueue } from "@hindsight-os/shared";
@@ -722,7 +722,8 @@ describe("a rule holds an outside act", () => {
     const { company, key, connection, functionId } = await aTeamWithGuardrails();
     await aPolicy(ctx, company.id, { name: "Never search", policyType: "block", selector: { toolName: "search_pages" } });
     expect(await (await tool(key, "search_pages")).json()).toMatchObject({ status: "denied" });
-    await aPolicy(ctx, company.id, { name: "Pages are fine", policyType: "allow", selector: { toolName: "create_page" } });
+    // The policy routes refuse an allow with no agent now. A stored one, as an old version wrote it, skips nothing.
+    await ctx.db.insert(toolPolicies).values({ id: newId(), companyId: company.id, name: "Pages are fine", policyType: "allow", selector: { toolName: "create_page" }, config: {} });
     ctx.fakeMcp.answer("create_page", { ok: true });
     expect(await (await tool(key, "create_page")).json()).toMatchObject({ status: "awaiting_approval" });
     await setTool(company.id, connection.id, "create_page", "allow", functionId);

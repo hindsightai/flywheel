@@ -1771,21 +1771,24 @@
         "risk": "Blocks anything that {risk}",
         "tool": "Blocks {tool}",
         "connection": "Blocks everything from {connection}",
-        "agent": "Blocks {agent}"
+        "agent": "Blocks {agent}",
+        "agentRisk": "Blocks {agent} from anything that {risk}"
       },
       "allow": {
         "any": "Allows every tool",
         "risk": "Allows anything that {risk}",
         "tool": "Allows {tool}",
         "connection": "Allows everything from {connection}",
-        "agent": "Allows {agent}"
+        "agent": "Allows {agent}",
+        "agentRisk": "Lets {agent} use anything that {risk}"
       },
       "require_approval": {
         "any": "Asks you first for every tool",
         "risk": "Asks you first for anything that {risk}",
         "tool": "Asks you first for {tool}",
         "connection": "Asks you first for everything from {connection}",
-        "agent": "Asks you first for {agent}"
+        "agent": "Asks you first for {agent}",
+        "agentRisk": "Asks you first when {agent} uses anything that {risk}"
       },
       "rate_limit": {
         "any": "At most {limit} calls per {window}",
@@ -1886,7 +1889,8 @@
       },
       "agent": "Agent",
       "anyAgent": "Any agent",
-      "needsAgentOrEffect": "Choose an agent or an effect. To set one app or one tool, change its permission under Every team."
+      "needsAgentOrEffect": "Choose an agent or an effect. To set one app or one tool, change its permission under Every team.",
+      "needsAgent": "Choose an agent. To let every agent use a tool, set the tool to Allow under Every team."
     },
     "agentEmpty": "This agent has no tools yet. Give it access from a connection on the Apps page.",
     "agentReviewed": "While this agent's work is being reviewed, it cannot use connected tools.",
@@ -1956,6 +1960,15 @@
     "everyTeam": {
       "heading": "Every team",
       "hint": "Each tool's permission for every team. A team can set its own permission on its Tools page. Off here turns the tool off for every team."
+    },
+    "older": {
+      "heading": "Older rules that let a team use a tool",
+      "hint": "Each rule lets a team reach a tool. The tool's permission above decides each call. Remove a rule to take that reach away.",
+      "everyTeam": "Every team",
+      "noTeam": "No team",
+      "toolIn": "{tool} in {connection}",
+      "remove": "Remove",
+      "removeLabel": "Remove {name}"
     }
   },
   "environments": {

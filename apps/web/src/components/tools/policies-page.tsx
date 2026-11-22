@@ -16,6 +16,7 @@ import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { TableSkeleton } from "@/components/page-skeleton";
 import { AuditTable } from "@/components/tools/audit-table";
+import { OlderRulesSection } from "@/components/tools/older-rules-section";
 import { PermissionTable } from "@/components/tools/permission-table";
 import { PolicyDialog } from "@/components/tools/policy-dialog";
 import { PolicyRow } from "@/components/tools/policy-row";
@@ -28,8 +29,8 @@ import { ProfilesSection } from "@/components/tools/profiles-section";
  * the profiles and the audit.
  *
  * The limits show in the order that the server applies them. A policy of one tool or one connection and a trust rule
- * are permissions now. They stay in the database, because they give reach, and this page does not list them. A move
- * sends the whole order back. Those policies keep their places in it.
+ * are permissions now. They stay in the database, because they give reach. They are not limits, so a section under
+ * the limits lists them apart. A move sends the whole order back. Those policies keep their places in it.
  */
 export function PoliciesPage() {
   const company = useCompany();
@@ -132,6 +133,8 @@ export function PoliciesPage() {
           </div>
         )}
       </section>
+
+      <OlderRulesSection policies={all} names={names} busy={busy} onRemove={drop} />
 
       <ProfilesSection companyId={company.id} />
 

@@ -63,6 +63,8 @@ export function describePolicy(policy: DescribablePolicy, names: PolicyNames = {
   const prefix = `rule.${policy.policyType}`;
   if (toolName !== undefined) return { key: `${prefix}.tool`, params: { tool: toolDisplayName(toolName) } };
   if (connection !== undefined) return { key: `${prefix}.connection`, params: { connection } };
+  // An allow must name an agent, so most allows name an agent and an effect. The sentence says both.
+  if (agent !== undefined && riskLevel !== undefined) return { key: `${prefix}.agentRisk`, params: { agent, risk: riskLevel } };
   if (agent !== undefined) return { key: `${prefix}.agent`, params: { agent } };
   if (riskLevel !== undefined) return { key: `${prefix}.risk`, params: { risk: riskLevel } };
   return { key: `${prefix}.any`, params: {} };
