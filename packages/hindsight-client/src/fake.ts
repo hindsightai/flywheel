@@ -1,5 +1,5 @@
 import type { Disposition } from "@hindsight-os/shared";
-import type { BankStats, Directive, EntityLabelGroup, EnsureBankInput, HindsightBanks, KnowledgePage, MemoryDefense, MentalModel, MentalModelInput, MentalModelVersion, ObservationStrategy, PageTrigger, RecallQuery, ReflectInput, ReflectResult, RetainItem } from "./banks";
+import type { BankStats, BankTemplate, Directive, EntityLabelGroup, EnsureBankInput, HindsightBanks, KnowledgePage, MemoryDefense, MentalModel, MentalModelInput, MentalModelVersion, ObservationStrategy, PageTrigger, RecallQuery, ReflectInput, ReflectResult, RetainItem } from "./banks";
 import { HindsightError } from "./errors";
 
 export interface FakeBank {
@@ -27,6 +27,10 @@ export interface FakeBank {
   pages: Map<string, FakePage>;
   /** The directives upsertDirective made, by name. */
   directives: Map<string, Directive>;
+  /** Task I1: the bank config fields importTemplate wrote. Null until an import sets one. */
+  observationsMission: string | null;
+  maxObservationsPerScope: number | null;
+  consolidationDedupThreshold: number | null;
 }
 
 export interface FakePage {
@@ -49,7 +53,7 @@ export interface FakeMentalModel extends MentalModel {
   refreshes: number;
 }
 
-export type FakeCallInput = ReflectInput | Omit<Directive, "id"> | { name: string };
+export type FakeCallInput = ReflectInput | Omit<Directive, "id"> | { name: string } | BankTemplate;
 
 export interface FakeCall {
   operation: keyof HindsightBanks;
@@ -134,6 +138,9 @@ export function createFakeHindsight(): FakeHindsight {
       folders: new Map(),
       pages: new Map(),
       directives: new Map(),
+      observationsMission: null,
+      maxObservationsPerScope: null,
+      consolidationDedupThreshold: null,
     };
 
   let nextOperation = 1;
@@ -385,6 +392,34 @@ export function createFakeHindsight(): FakeHindsight {
     },
     async listDirectives(bankId) {
       return [...existing("listDirectives", bankId).directives.values()].map((d) => structuredClone(d));
+    },
+    /** Like Hindsight: it makes a missing bank, updates a model by id and a directive by name, and creates the rest. An updated model is refreshed. */
+    async importTemplate(bankId, template) {
+      touch("importTemplate", bankId, template);
+      const bank = bankOrNew(bankId);
+      banks.set(bankId, bank);
+      if (template.bank?.observationsMission !== undefined) bank.observationsMission = template.bank.observationsMission;
+      if (template.bank?.maxObservationsPerScope !== undefined) bank.maxObservationsPerScope = template.bank.maxObservationsPerScope;
+      if (template.bank?.consolidationDedupThreshold !== undefined) bank.consolidationDedupThreshold = template.bank.consolidationDedupThreshold;
+      const result = { mentalModelsCreated: [] as string[], mentalModelsUpdated: [] as string[], directivesCreated: [] as string[], directivesUpdated: [] as string[] };
+      for (const input of template.mentalModels ?? []) {
+        const held = bank.models.get(input.id);
+        if (held) {
+          Object.assign(held, { name: input.name, sourceQuery: input.sourceQuery, tags: [...input.tags], maxTokens: input.maxTokens, trigger: { ...input.trigger } });
+          held.refreshes += 1;
+          change(held, held.content);
+          result.mentalModelsUpdated.push(input.id);
+        } else {
+          bank.models.set(input.id, { id: input.id, name: input.name, sourceQuery: input.sourceQuery, tags: [...input.tags], content: null, lastRefreshedAt: null, maxTokens: input.maxTokens, trigger: { ...input.trigger }, history: [], refreshes: 0 });
+          result.mentalModelsCreated.push(input.id);
+        }
+      }
+      for (const directive of template.directives ?? []) {
+        const id = bank.directives.get(directive.name)?.id;
+        bank.directives.set(directive.name, { ...structuredClone(directive), id: id ?? `fake-directive-${nextDirective++}` });
+        (id ? result.directivesUpdated : result.directivesCreated).push(directive.name);
+      }
+      return result;
     },
     async upsertDirective(bankId, directive) {
       const bank = existing("upsertDirective", bankId, directive);

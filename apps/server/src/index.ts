@@ -111,8 +111,14 @@ export async function main() {
   // PRD 4.15.2: a team bank made before the label groups existed gets them now. Each later change writes them again.
   void services.memory.syncAllLabels().catch((err) => log.error("could not write the label groups of the team banks", { error: describeError(err) }));
 
-  // Plan Part C, Task C3: each person rule is a directive in its team's bank. A failed write waits for this resync.
-  void services.personRules.syncAllDirectives().catch((err) => log.error("could not write the directives of the person rules", { error: describeError(err) }));
+  // Task I1: every team bank gets the bank template. Then Task C3: each person rule is a directive in its team's
+  // bank, and a failed write waits for this resync. The template writes `person-outranks` too, so the two run one
+  // after the other. Neither one holds the start of the server, and each logs a bank that fails.
+  void services.memory
+    .syncAllTemplates()
+    .catch((err) => log.error("could not write the bank template", { error: describeError(err) }))
+    .then(() => services.personRules.syncAllDirectives())
+    .catch((err) => log.error("could not write the directives of the person rules", { error: describeError(err) }));
 
   // Loopback unless HOS_SERVER_HOST says otherwise: everything that talks to this API — the web app, the CLI, the
   // coding agents it spawns — runs on this machine, so there is nothing to gain from answering the network and a

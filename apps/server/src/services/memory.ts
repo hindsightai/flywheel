@@ -11,6 +11,7 @@ import { findDocumentByOwnerKey, findRevisionById, findRevisionByNumber, type Do
 import { agentRanOnTask } from "../repos/runs";
 import type { MemoryPageRow } from "../repos/memory-pages";
 import { findTask, type TaskRow } from "../repos/tasks";
+import { findTeam } from "../repos/teams";
 import { findUserById } from "../repos/users";
 import { findWorkProduct, type WorkProductRow } from "../repos/work-products";
 import type { OrganizationBank, OrganizationBanks } from "../slots/banks";
@@ -23,6 +24,7 @@ import { createBriefs, type BriefInput } from "./brief";
 import { createMemoryPages } from "./memory-pages";
 import { median, newestPerDeliverable } from "./progress";
 import { compareReading, comparisonText, offsetWords, unitSuffix } from "./result-maths";
+import { MODEL_TOKENS, OBSERVATIONS_MISSION, idPart, whatWorksModel, whatWorksModelId } from "./bank-template";
 import { createTeamBanks, purposeOfPlan } from "./team-banks";
 import { SYSTEM_SPEAKER, speakerLine, speakerOf, type Speaker } from "./speaker";
 
@@ -128,8 +130,6 @@ export interface LearnedModel extends LearnedBlock {
 export type StoredReadBy = { all: true } | { routines: string[] };
 export const readByOf = (stored: Record<string, unknown>): "all" | string[] => (Array.isArray(stored.routines) ? (stored.routines as string[]) : "all");
 
-/** The token limit of each mental model. */
-const MODEL_TOKENS = 1500;
 /** Part D1: the most a `recall` answers. */
 const AGENT_RECALL_TOKENS = 2000;
 /** The recall at run start. With a second recall for a goal, the two share it. */
@@ -137,11 +137,8 @@ const RUN_RECALL_TOKENS = 1500;
 /** Part 5: how long a run's prompt waits for one model. The three reads run together. */
 export const MODEL_READ_TIMEOUT_MS = 1500;
 
-/** A Hindsight model id has lowercase letters, digits and hyphens only. */
-const idPart = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "x";
-
-/** Part 5, Task 5.5: the stable ids of the three models. */
-export const whatWorksModelId = (functionId: string) => `what-works-${idPart(functionId)}`;
+/** Part 5, Task 5.5: the stable ids of the three models. Task I1 moved "What works" into the bank template. */
+export { whatWorksModelId };
 export const entityModelId = (functionId: string, value: string) => `entity-${idPart(functionId)}-${idPart(value)}`;
 export const personModelId = (userId: string) => `person-${idPart(userId)}`;
 
@@ -150,13 +147,6 @@ export const personModelId = (userId: string) => `person-${idPart(userId)}`;
  *
  * Each asks for evidence counts and dates, so a reader can see how strong each point is.
  */
-const WHAT_WORKS_QUERY = [
-  "What do the results, verdicts, reviews and look-backs of this team show?",
-  "List what works. Then list what does not work.",
-  "For each point, give the number of events that show it and the date of the last one.",
-  "Give the reasons people gave when they sent work back or refused it.",
-  "Do not guess. Leave out a point that no event shows.",
-].join(" ");
 const entityQuery = (value: string) =>
   [
     `What does the team know about ${value}?`,
@@ -686,11 +676,31 @@ export function createMemoryService(deps: MemoryServiceDeps) {
       try {
         const [company, fn] = await Promise.all([findCompanyById(db, companyId), findFunction(db, companyId, functionId)]);
         if (!company || !fn) return;
-        await ensureModel(company, fn.teamId, { id: whatWorksModelId(fn.id), name: "What works", sourceQuery: WHAT_WORKS_QUERY, tags: [`fn:${fn.slug}`], maxTokens: MODEL_TOKENS, trigger: { refreshAfterConsolidation: true } });
+        await ensureModel(company, fn.teamId, whatWorksModel(fn));
       } catch (err) {
         log.warn("the model What works was not created", { companyId, functionId, error: errorOf(err) });
       }
     },
+
+    /**
+     * Task I1: a function made outside an install gets what `afterPick` gives an install. The team's bank takes the
+     * template, which holds "What works" of each function of the team. The function's scopes get the observation
+     * strategy of the template. A Hindsight failure is logged and never fails the create.
+     */
+    async prepareFunctionBank(companyId: string, functionId: string): Promise<void> {
+      try {
+        const [company, fn] = await Promise.all([findCompanyById(db, companyId), findFunction(db, companyId, functionId)]);
+        const team = company && fn ? await findTeam(db, companyId, fn.teamId) : null;
+        if (!company || !fn || !team) return;
+        const { hindsight, bankId } = await teamBanks.ensure(company, team);
+        await hindsight.setObservationStrategy(bankId, { tags: [`fn:${fn.slug}`], mission: OBSERVATIONS_MISSION });
+      } catch (err) {
+        log.warn("the bank of a new function did not reach Hindsight", { companyId, functionId, error: errorOf(err) });
+      }
+    },
+
+    /** Task I1, at boot: every team bank gets the template. This never throws. */
+    syncAllTemplates: () => teamBanks.syncAllTemplates(),
 
     /**
      * Part 5, Task 5.5: the first work product for an identity value creates "What we know about <value>".

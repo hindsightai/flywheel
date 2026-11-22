@@ -202,6 +202,29 @@ export interface Directive {
   isActive: boolean;
   tags: string[];
 }
+/**
+ * Task I1: what `POST /import` sends, camel-cased. Hindsight matches a mental model by id and a directive by name.
+ * It updates a match and creates the rest, so a second import makes no copy. It refreshes each model it updates.
+ */
+export interface BankTemplate {
+  /** Bank config fields. A field left out stays as it is in the bank. */
+  bank?: {
+    observationsMission?: string | undefined;
+    maxObservationsPerScope?: number | undefined;
+    /** Only for a Hindsight that has Plan Part H, Task H4. */
+    consolidationDedupThreshold?: number | undefined;
+  } | undefined;
+  /** Each one needs an `id`. */
+  mentalModels?: (MentalModelInput & { id: string })[] | undefined;
+  directives?: Omit<Directive, "id">[] | undefined;
+}
+/** What `POST /import` answers, camel-cased. */
+export interface BankTemplateResult {
+  mentalModelsCreated: string[];
+  mentalModelsUpdated: string[];
+  directivesCreated: string[];
+  directivesUpdated: string[];
+}
 export interface RecallHit {
   id: string;
   text: string;
@@ -281,6 +304,8 @@ export interface HindsightBanks {
    * answers with `structured_output_error`.
    */
   reflect(bankId: string, input: ReflectInput): Promise<ReflectResult>;
+  /** Task I1: `POST /v1/default/banks/{bankId}/import`. Hindsight makes the bank when it is missing. */
+  importTemplate(bankId: string, template: BankTemplate): Promise<BankTemplateResult>;
   /** `GET /directives`, every page. */
   listDirectives(bankId: string): Promise<Directive[]>;
   /** Lists first, then `PATCH /directives/{id}` for the directive with this name, or `POST /directives` when none has it. */

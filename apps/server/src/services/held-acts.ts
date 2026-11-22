@@ -447,7 +447,7 @@ interface HeldActServiceDeps {
   businessFunctions: Pick<BusinessFunctionService, "createWithin">;
   rules: Pick<RuleService, "createWithin">;
   /** A decided hypothesis and each event of a goal go to the team's memory after the commit. */
-  memory?: Pick<MemoryService, "retainHypothesis" | "retainGoal" | "retainNorthStar" | "retainPlan" | "syncLabelsOf">;
+  memory?: Pick<MemoryService, "retainHypothesis" | "retainGoal" | "retainNorthStar" | "retainPlan" | "syncLabelsOf" | "prepareFunctionBank">;
   /** PRD 4.6: opens "Plan the schedule" when a declined or dropped goal had scheduled work. */
   plan?: PlanHook | undefined;
   /** PRD 4.15.4: the checks and the write of a team page. */
@@ -538,8 +538,10 @@ export function createHeldActService(deps: HeldActServiceDeps) {
         return { message: `The team ${create.name} exists now.`, after: () => deps.teams.ensureBankAfterCreate(companyId, teamId) };
       }
       case "function": {
-        await deps.businessFunctions.createWithin(tx, companyId, BusinessFunctionCreate.parse({ teamId: create.teamId, name: create.name, slug: create.slug }), actor);
-        return { message: `The function ${create.name} exists now, with the standard guardrails.`, after: null };
+        const { id } = await deps.businessFunctions.createWithin(tx, companyId, BusinessFunctionCreate.parse({ teamId: create.teamId, name: create.name, slug: create.slug }), actor);
+        // Task I1: the team's bank gets the template and the function's observation strategy, as an install does.
+        const memory = deps.memory;
+        return { message: `The function ${create.name} exists now, with the standard guardrails.`, after: memory ? () => memory.prepareFunctionBank(companyId, id) : null };
       }
       case "install": {
         const { installed, after } = await solutionsOrThrow().installWithin(tx, companyId, create.solutionKey, pick!, actor, prepared!);

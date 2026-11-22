@@ -83,6 +83,13 @@ const DirectiveBody = z.object({
   tags: z.array(z.string()).nullish(),
 });
 const DirectiveListBody = z.object({ items: z.array(DirectiveBody) });
+/** `BankTemplateImportResponse`, the fields Hindsight-OS reads. */
+const ImportBody = z.object({
+  mental_models_created: z.array(z.string()).default([]),
+  mental_models_updated: z.array(z.string()).default([]),
+  directives_created: z.array(z.string()).default([]),
+  directives_updated: z.array(z.string()).default([]),
+});
 /** How many directives listDirectives asks for in one page. */
 export const DIRECTIVE_PAGE_SIZE = 100;
 const ReflectBody = z.object({
@@ -397,6 +404,41 @@ export function createRealHindsight(options: RealHindsightOptions): HindsightBan
           directiveIds: (answer.based_on?.directives ?? []).map((d) => d.id),
         },
       };
+    },
+
+    async importTemplate(bankId, template) {
+      const bank = template.bank;
+      const config = bank
+        ? {
+            ...(bank.observationsMission !== undefined ? { observations_mission: bank.observationsMission } : {}),
+            ...(bank.maxObservationsPerScope !== undefined ? { max_observations_per_scope: bank.maxObservationsPerScope } : {}),
+            ...(bank.consolidationDedupThreshold !== undefined ? { consolidation_dedup_threshold: bank.consolidationDedupThreshold } : {}),
+          }
+        : null;
+      const body = {
+        version: "1",
+        ...(config ? { bank: config } : {}),
+        ...(template.mentalModels
+          ? {
+              mental_models: template.mentalModels.map((m) => ({
+                id: m.id,
+                name: m.name,
+                source_query: m.sourceQuery,
+                tags: [...m.tags],
+                max_tokens: m.maxTokens,
+                trigger: { refresh_after_consolidation: m.trigger.refreshAfterConsolidation },
+              })),
+            }
+          : {}),
+        ...(template.directives ? { directives: template.directives.map((d) => ({ name: d.name, content: d.content, priority: d.priority, is_active: d.isActive, tags: [...d.tags] })) } : {}),
+      };
+      const answer = parse(
+        "importTemplate",
+        bankId,
+        ImportBody,
+        await call("importTemplate", bankId, (signal) => sdk.importBankTemplate({ client, signal, path: path(bankId), body })),
+      );
+      return { mentalModelsCreated: answer.mental_models_created, mentalModelsUpdated: answer.mental_models_updated, directivesCreated: answer.directives_created, directivesUpdated: answer.directives_updated };
     },
 
     async listDirectives(bankId) {

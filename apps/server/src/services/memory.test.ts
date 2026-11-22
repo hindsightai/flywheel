@@ -266,6 +266,8 @@ describe("models under a slow or racing Hindsight", () => {
 
   it("takes a 409 from the create as a model that exists, and logs no failure", async () => {
     const functionId = await aFunction();
+    // The bank template made the model with the function. It goes, so the create runs.
+    ctx.hindsight.banks.get(bankId)!.models.delete(`what-works-${functionId}`);
     const create = vi.spyOn(ctx.hindsight, "createMentalModel").mockRejectedValueOnce(new HindsightError({ operation: "createMentalModel", bankId, status: 409, message: "exists" }));
     const warn = vi.spyOn(silentLog, "warn");
     try {
@@ -397,6 +399,8 @@ describe("events of a deliverable", () => {
 
     it("a Hindsight outage does not fail the filing or the verdict, and no model is made", async () => {
       await holdEveryCard();
+      // The bank template made its models with the function, before the outage.
+      const before = ctx.hindsight.banks.get(bankId)?.models.size ?? 0;
       ctx.hindsight.setUnreachable("down");
       try {
         const card = await aCard();
@@ -406,7 +410,7 @@ describe("events of a deliverable", () => {
       } finally {
         ctx.hindsight.setUnreachable(null);
       }
-      expect(ctx.hindsight.banks.get(bankId)?.models.size ?? 0).toBe(0);
+      expect(ctx.hindsight.banks.get(bankId)?.models.size ?? 0).toBe(before);
     });
   });
 

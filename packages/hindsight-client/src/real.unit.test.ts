@@ -504,6 +504,22 @@ describe("createRealHindsight", () => {
     await createRealHindsight({ baseUrl: "http://hs.test", fetch }).deleteDirectiveByName("hos-acme", "rule:a");
     expect(calls.slice(1).map((c) => `${c.method} ${c.url.pathname}`)).toEqual(["DELETE /v1/default/banks/hos-acme/directives/d1", "DELETE /v1/default/banks/hos-acme/directives/d3"]);
   });
+  it("importTemplate POSTs the manifest in snake case and reads what Hindsight created and updated", async () => {
+    const { fetch, calls } = scriptedFetch([{ status: 200, body: { bank_id: "hos-acme", config_applied: true, mental_models_created: ["m1"], mental_models_updated: [], directives_created: [], directives_updated: ["person-outranks"], operation_ids: ["op1"] } }]);
+    const result = await createRealHindsight({ baseUrl: "http://hs.test", fetch }).importTemplate("hos-acme", {
+      bank: { observationsMission: "Keep lessons.", maxObservationsPerScope: 200 },
+      mentalModels: [{ id: "m1", name: "M", sourceQuery: "Q?", tags: ["kind:feedback"], maxTokens: 1500, trigger: { refreshAfterConsolidation: true } }],
+      directives: [{ name: "person-outranks", content: "C.", priority: 1000, isActive: true, tags: [] }],
+    });
+    expect(calls.map((c) => `${c.method} ${c.url.pathname}`)).toEqual(["POST /v1/default/banks/hos-acme/import"]);
+    expect(calls[0]?.body).toEqual({
+      version: "1",
+      bank: { observations_mission: "Keep lessons.", max_observations_per_scope: 200 },
+      mental_models: [{ id: "m1", name: "M", source_query: "Q?", tags: ["kind:feedback"], max_tokens: 1500, trigger: { refresh_after_consolidation: true } }],
+      directives: [{ name: "person-outranks", content: "C.", priority: 1000, is_active: true, tags: [] }],
+    });
+    expect(result).toEqual({ mentalModelsCreated: ["m1"], mentalModelsUpdated: [], directivesCreated: [], directivesUpdated: ["person-outranks"] });
+  });
   it("writeDirective PATCHes the directive with the id and lists nothing", async () => {
     const old = { id: "d1", bank_id: "hos-acme", name: "rule:a", content: "New.", priority: 4, is_active: true, tags: [] };
     const { fetch, calls } = scriptedFetch([{ status: 200, body: old }]);

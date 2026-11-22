@@ -56,10 +56,11 @@ describe("GET .../business-functions/{id}/learned", () => {
     expect(items[0]!.lastRefreshedAt).toEqual(expect.any(String));
   });
 
-  it("is empty for a team with no model yet", async () => {
+  it("shows only the template's What works, not refreshed yet, for a new function", async () => {
     const res = await ctx.request("GET", listPath());
     expect(res.status).toBe(200);
-    expect((await res.json()).items).toEqual([]);
+    const { items } = (await res.json()) as { items: Array<{ id: string; name: string; content: string; lastRefreshedAt: string | null }> };
+    expect(items).toEqual([expect.objectContaining({ id: `what-works-${functionId}`, name: "What works", content: "", lastRefreshedAt: null })]);
   });
 
   it("refuses an agent key", async () => {

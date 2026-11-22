@@ -438,7 +438,8 @@ describe("GET /api/v1/companies/{companyId}/memory", () => {
       memories: 0,
       documents: 2,
       observations: 0,
-      mentalModels: 2,
+      // The 2 set here, and the bank template's "What the person told us" in each of the 2 banks (Task I1).
+      mentalModels: 4,
       lastMemoryWriteAt: null,
       lastConsolidatedAt: null,
       pendingOperations: 0,
