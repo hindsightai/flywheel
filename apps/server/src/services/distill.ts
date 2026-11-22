@@ -38,9 +38,10 @@ export const HINDSIGHT_SCHEMA_TYPES = new Set(["string", "number", "integer", "b
 /** An empty string means null. `readAnswer` reads it so, because Hindsight accepts no `null` type. */
 export const DISTILL_SCHEMA: Record<string, unknown> = {
   type: "object",
-  required: ["isRule", "rule", "repeats", "replaces", "stage", "role", "check"],
+  required: ["generalWords", "isRule", "rule", "repeats", "replaces", "stage", "role", "check"],
   properties: {
-    isRule: { type: "boolean", description: "false when the note asks for one fix to one item and gives nothing for future work" },
+    generalWords: { type: "string", description: "the words of the note, copied, that apply to work beyond the one item the note is on, or an empty string when no word does" },
+    isRule: { type: "boolean", description: "true only when generalWords is not empty. False when the note approves the work, answers a question about one item, or asks for a change to one item" },
     rule: { type: "string" },
     repeats: { type: "array", items: { type: "string" }, description: "ids of rules the note says again" },
     replaces: { type: "array", items: { type: "string" }, description: "ids of rules the note changes or reverses" },
@@ -54,7 +55,12 @@ export const DISTILL_SCHEMA: Record<string, unknown> = {
 export function distillQuery(input: DistillInput): string {
   const { speaker, subject, note, excerpt, stages, roles, active } = input;
   return [
-    "Read the person's note below. State the general rule it gives for future work, in one sentence a worker can follow.",
+    "Read the person's note below. First decide if the note gives a rule for future work.",
+    "A note gives a rule when it says how to do other work too, or gives a reason that applies to other items.",
+    "A note gives no rule when it only approves the work, answers a question about the one item, or asks for a change to the one item.",
+    "Copy the words of the note that apply beyond the one item into generalWords. When no word does, leave generalWords empty and set isRule to false.",
+    "A note that says a rule of the team again gives a rule.",
+    "When the note gives a rule, state the rule in one sentence a worker can follow.",
     "Do not name the one item the note is about, unless the rule applies only to it.",
     "Then compare the rule with the numbered rules of the team.",
     `The note, by ${speaker}, on ${subject}:`,
@@ -71,14 +77,23 @@ export function distillQuery(input: DistillInput): string {
 const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []);
 const textOrNull = (value: unknown): string | null => (typeof value === "string" && value.trim() ? value.trim() : null);
 
-/** Reads the structured answer. Throws when it has no `isRule`, or when a rule has no text. */
+/**
+ * Reads the structured answer. Throws when it has no `isRule`, or when a rule has no text. An answer with an empty
+ * `generalWords` gives no rule, no repeat and no replace, whatever its `isRule` says.
+ */
 export function readAnswer(structured: unknown): DistillAnswer {
   if (!structured || typeof structured !== "object") throw new Error("The distiller gave no structured answer.");
   const raw = structured as Record<string, unknown>;
   if (typeof raw.isRule !== "boolean") throw new Error("The distiller answer has no isRule.");
+  const repeats = strings(raw.repeats);
+  const replaces = strings(raw.replaces);
+  // A rule and a repeat need words of the note that apply beyond its one item. An answer with no `generalWords` field
+  // keeps its `isRule`, so an answer of an older schema still reads.
+  const noGeneralWords = typeof raw.generalWords === "string" && !raw.generalWords.trim();
+  const isRule = raw.isRule && !noGeneralWords;
   const rule = typeof raw.rule === "string" ? raw.rule.trim() : "";
-  if (raw.isRule && !rule) throw new Error("The distiller answer gives a rule with no text.");
-  return { isRule: raw.isRule, rule, repeats: strings(raw.repeats), replaces: strings(raw.replaces), stage: textOrNull(raw.stage), role: textOrNull(raw.role), check: textOrNull(raw.check) };
+  if (isRule && !rule) throw new Error("The distiller answer gives a rule with no text.");
+  return { isRule, rule, repeats, replaces, stage: textOrNull(raw.stage), role: textOrNull(raw.role), check: textOrNull(raw.check) };
 }
 
 /** Reflects on the team's bank and reads the answer. Throws on a reflect error and on an answer it cannot read. */

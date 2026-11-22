@@ -238,14 +238,16 @@ async function runFixture(ctx: TestContext, client: HindsightBanks, counts: Map<
   const outcomes = new Map<number, Array<{ kind: string; ruleKey: string | null }>>();
   const failedNotes = new Set<number>();
   const keyOf = new Map<number, string>();
+  const ruleOf = new Map<number, string>();
   for (const [n, sourceId] of sourceOf) {
     const hits = await ctx.db.select({ kind: ruleHits.kind, ruleKey: ruleHits.ruleKey }).from(ruleHits).where(and(eq(ruleHits.companyId, companyId), eq(ruleHits.sourceId, sourceId)));
     const real = hits.filter((hit) => hit.kind !== "claimed" && hit.kind !== "tried");
     outcomes.set(n, real);
     if (real.length === 0) failedNotes.add(n);
-    const [row] = await ctx.db.select({ id: rules.id }).from(rules).where(and(eq(rules.companyId, companyId), sql`${rules.quotes} @> ${JSON.stringify([{ sourceId }])}::jsonb`)).limit(1);
+    const [row] = await ctx.db.select({ id: rules.id, text: rules.text }).from(rules).where(and(eq(rules.companyId, companyId), sql`${rules.quotes} @> ${JSON.stringify([{ sourceId }])}::jsonb`)).limit(1);
     const key = row ? await ctx.services.personRules.ruleKeyOf(companyId, row.id) : null;
     if (key) keyOf.set(n, key);
+    if (row && real.some((hit) => hit.kind === "new" || hit.kind === "replaces")) ruleOf.set(n, row.text);
   }
 
   const repeats: Share = { hit: 0, of: 0 };
@@ -273,6 +275,8 @@ async function runFixture(ctx: TestContext, client: HindsightBanks, counts: Map<
     }
     const got = failedNotes.has(event.n) ? "a reflect error" : hits.map((hit) => (hit.kind === "repeat" ? `repeat of ${[...keyOf].filter(([, key]) => key === hit.ruleKey).map(([n]) => n)[0] ?? "?"}` : hit.kind)).join(", ");
     console.log(`  ${ok ? "ok  " : "MISS"} ${String(event.n).padStart(2)} expected ${event.expect}, got ${got}`);
+    // A miss shows the rule the note made, so a reader can see why the distiller thought the note gave a rule.
+    if (!ok && ruleOf.has(event.n)) console.log(`         rule: ${ruleOf.get(event.n)}`);
   }
 
   if (failedNotes.size > 0) console.log(`  The reflect failed on ${failedNotes.size} note(s). The server log says why.`);

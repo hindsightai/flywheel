@@ -110,27 +110,44 @@ label: the point that the analysis counts.
 
 ## Results
 
-Run on 2026-11-22, on Hindsight `hindsight-api-slim` 1.2.1 with `gemini-3.5-flash-lite`, at commit `d6a990c9` plus
-this change.
+Run on 2026-11-22, on Hindsight `hindsight-api-slim` 1.2.1 with `gemini-3.5-flash-lite`, at commit `567f6546` plus
+the `generalWords` change below.
 
 | # | Fixture | Repeats matched | New made a rule | None made no rule | Sweep found | LLM calls |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | video-2026-11-19 | not yet run | not yet run | not yet run | not yet run | - |
-| 2 | search-content-2026-11-12 | not yet run | not yet run | not yet run | not yet run | - |
-| 3 | support-desk | 5/5 = 1.00 | 5/5 = 1.00 | 2/7 = 0.29 | 4/4 = 1.00 | 517 |
-| 4 | finance-approvals | 6/6 = 1.00 | 4/4 = 1.00 | 3/7 = 0.43 | 3/3 = 1.00 | 499 |
+| 1 | video-2026-11-19 | 0/7 = 0.00 | 5/7 = 0.71 | 15/16 = 0.94 | 0/1 = 0.00 | 664 |
+| 2 | search-content-2026-11-12 | 1/9 = 0.11 | 6/8 = 0.75 | 9/11 = 0.82 | 2/3 = 0.67 | 785 |
+| 3 | support-desk | 5/5 = 1.00 | 5/5 = 1.00 | 6/7 = 0.86 | 4/4 = 1.00 | 445 |
+| 4 | finance-approvals | 6/6 = 1.00 | 4/4 = 1.00 | 7/7 = 1.00 | 3/3 = 1.00 | 412 |
 
-The run exits 1. "None made no rule" is under 0.8 on both fixtures:
-- The distiller makes a rule from a note that asks for one fix to one item, such as "Fix the typo in the second line"
-  or "Attach the delivery note to this one too". It did so on 5 of 7 `none` notes of the support desk, and 4 of 7
-  of the finance team.
-- Two `none` notes of each fixture got a false repeat. Such a note counts as "no rule", but it raises the count of a
-  rule and the repeat rate.
-- The sweep also amended 4 lines of the support desk skills that the fixture does not mark.
+Fixtures 3 and 4 pass. Fixtures 1 and 2 fail, and they had no earlier run to compare with:
+- Most missed repeats got a new rule or a repeat of the wrong rule. The distiller wrote the rule again in other
+  words and did not match it to the earlier rule. That is 5 of 8 missed repeats of fixture 2, and 6 of 7 of fixture 1.
+  The `generalWords` change does not touch this part of the answer.
+- 7 notes that the fixtures label `new` or `repeat` got no rule. Each note names one item, such as "Frame this X as
+  Y" or a fact about one score. The `generalWords` change can cause this, because the distiller found no words that
+  apply beyond the item. The labels of these notes are judgment calls.
+- On fixture 1, note 13 got no rule. So its 3 repeats had no rule to repeat.
 
-Most LLM calls are the tool loop of reflect (`reflect_tool_call`, 284 and 294) and consolidation (76 each).
+The one miss of fixture 3 is note 17: "Put the steps in this reply in a numbered list. It is easier to follow." The
+distiller read the reason as general.
 
-The first runs found two faults, which this change fixes in `distill.ts` and `rule-sweep.ts`:
+### The `generalWords` change
+
+The first run of fixtures 3 and 4, at `d6a990c9`, gave 2/7 = 0.29 and 3/7 = 0.43 for "None made no rule", with 517
+and 499 LLM calls. The distiller made a rule from a note that approves the work, answers a question about one item, or
+asks for one fix to one item, such as "Fix the typo in the second line" or "Looks good. Send it." The query asked it
+to state the rule of each note, so it always found one.
+
+Now the query first asks whether the note gives a rule, and says when a note gives none. The schema asks first for
+`generalWords`: the words of the note, copied, that apply beyond its one item. `readAnswer` reads an empty
+`generalWords` as no rule and no repeat, whatever `isRule` says.
+
+The runner prints the rule that a missed note made, under its line.
+
+### Faults that earlier runs fixed
+
+The first runs found two faults, which `distill.ts` and `rule-sweep.ts` now fix:
 - Hindsight answered HTTP 500 to every distill reflect. The schema gave `stage`, `role` and `check` the type
   `["string", "null"]`, and Hindsight accepts one type for each property. Now each is a string, and an empty string
   means null. `src/services/distill.test.ts` checks the types.

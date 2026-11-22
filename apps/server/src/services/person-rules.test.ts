@@ -166,6 +166,15 @@ describe("a person's note", () => {
     expect(await personRules()).toEqual([]);
   });
 
+  it("that quotes no general words writes one none hit and no rule, even when the answer says isRule", async () => {
+    answerFor("Fix the typo", { generalWords: "", repeats: [] });
+    const task = await aTask();
+    const sourceId = await comment(task.id, "Fix the typo in line 2.");
+    const hits = await outcomesOf(sourceId);
+    expect(hits.map((hit) => ({ kind: hit.kind, ruleKey: hit.ruleKey }))).toEqual([{ kind: "none", ruleKey: null }]);
+    expect(await personRules()).toEqual([]);
+  });
+
   it("drops an unknown id in repeats and an unknown stage key", async () => {
     answerFor("Never praise Mem0", { repeats: [newId()], stage: "final-cut", role: "editor" });
     const task = await aTask();
