@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import { goals, type Database, type Executor } from "@hindsight-os/db";
 import { EVIDENCE_NOTE_MAX, PACING_LABELS, pacingOf, type Goal, type RequestEffect, type GoalCreate, type GoalPace, type GoalRead, type GoalStatus, type GoalWarning, type Hypothesis } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
@@ -95,16 +95,57 @@ export function requireEndAfterStart(row: Pick<GoalRow, "startOn">, fields: Goal
 /**
  * The start value of a new goal: the value of the measure on `startOn`, from settled readings (PRD 4.2). The value
  * is read at the end of the start day, or now when the day has not ended. With no value, the body must give one.
+ * `measured` is true when the value came from the readings, and false when the body gave it (Task G3).
  */
-export async function startValueOf(db: Executor, companyId: string, input: Pick<GoalCreate, "businessFunctionId" | "measureKey" | "startOn" | "startValue">, now: Date): Promise<number> {
+export async function startValueOf(db: Executor, companyId: string, input: Pick<GoalCreate, "businessFunctionId" | "measureKey" | "startOn" | "startValue">, now: Date): Promise<{ value: number; measured: boolean }> {
+  const value = await measuredStartOf(db, companyId, input, now);
+  if (value !== null) return { value, measured: true };
+  if (input.startValue !== undefined) return { value: input.startValue, measured: false };
+  throw new ValidationError(NO_START_VALUE, { field: "startValue" });
+}
+
+/** The value of the measure at the end of the start day, or now when the day has not ended. Null with no settled reading. */
+async function measuredStartOf(db: Executor, companyId: string, input: Pick<GoalCreate, "businessFunctionId" | "measureKey" | "startOn">, now: Date): Promise<number | null> {
   const loaded = await measureValues(db, companyId, input.businessFunctionId, input.measureKey);
   const endOfDay = new Date(Date.parse(`${input.startOn}T00:00:00Z`) + DAY_MS - 1);
   const at = endOfDay.getTime() < now.getTime() ? endOfDay : now;
-  const value = loaded ? valueOn(loaded.readings, loaded.combine, at, (reading, settleDays) => isSettled(reading, settleDays, now)) : null;
-  if (value !== null) return value;
-  if (input.startValue !== undefined) return input.startValue;
-  throw new ValidationError(NO_START_VALUE, { field: "startValue" });
+  return loaded ? valueOn(loaded.readings, loaded.combine, at, (reading, settleDays) => isSettled(reading, settleDays, now)) : null;
 }
+
+/** A goal whose start a late reading measured: the goal after the change, and the start before it. */
+export interface StartMeasured {
+  goal: GoalRow;
+  from: number;
+}
+
+/**
+ * Task G3: a reading of a measure arrived. Each proposed or active goal of that measure whose start was not measured
+ * reads its start again. A goal that now finds a value takes it, and its start is measured from then on. A measured
+ * start never changes. Only a goal an agent created is read again. `created_by_kind` records the creator, so a goal
+ * from before the column, with a null flag, is read again only when an agent created it. A start a person gave stays.
+ * Returns the goals that changed, so the caller can record each change.
+ */
+export async function measureGoalStartsWithin(tx: Executor, companyId: string, businessFunctionId: string, measureKey: string, now: Date): Promise<StartMeasured[]> {
+  const open = await tx
+    .select()
+    .from(goals)
+    .where(and(eq(goals.companyId, companyId), eq(goals.businessFunctionId, businessFunctionId), eq(goals.measureKey, measureKey), inArray(goals.status, ["proposed", "active"]), eq(goals.createdByKind, "agent"), or(isNull(goals.startMeasured), eq(goals.startMeasured, false))));
+  const changed: StartMeasured[] = [];
+  for (const goal of open) {
+    const value = await measuredStartOf(tx, companyId, goal, now);
+    if (value === null) continue;
+    const [updated] = await tx
+      .update(goals)
+      .set({ startValue: value, startMeasured: true, updatedAt: now })
+      .where(and(eq(goals.id, goal.id), or(isNull(goals.startMeasured), eq(goals.startMeasured, false))))
+      .returning();
+    if (updated) changed.push({ goal: updated, from: goal.startValue });
+  }
+  return changed;
+}
+
+/** The words of a start that a late reading measured, for the goal's memory. */
+export const startMeasuredReason = (change: StartMeasured): string => `The start was measured after the goal was set: from ${change.from} to ${change.goal.startValue}.`;
 
 /**
  * The warnings of a goal. The server warns and does not refuse (PRD 4.2). `ends-before-results` says the goal ends

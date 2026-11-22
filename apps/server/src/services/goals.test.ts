@@ -167,6 +167,46 @@ describe("POST /agents/me/goals", () => {
     expect((await none.json()).error).toMatchObject({ message: "The measure has no settled reading on the start day. Give the start value.", details: { field: "startValue" } });
   });
 
+  /** Task G3: the readings of the start day can arrive after the goal. The start then follows them, once. */
+  it("a goal set before the readings of its start day takes its start from the first reading, and a measured start does not change", async () => {
+    await dropGuardrail();
+    const body = (await (await setGoal(lead, { startOn: inDays(-1), startValue: 0 })).json()) as GoalSetResult;
+    expect(body.goal.startValue).toBe(0);
+    expect((await goalRow(body.goal.id)).startMeasured).toBe(false);
+    const readAt = new Date(Math.floor((Date.now() - DAY_MS) / 60_000) * 60_000);
+    await ctx.services.facts.record(companyId, { measureId, taskId: null, value: 144, dimensions: {}, sampleSize: null, readAt: readAt.toISOString() }, null, "agent");
+    expect(await goalRow(body.goal.id)).toMatchObject({ startValue: 144, startMeasured: true });
+    const changedOf = () => ctx.hindsight.retained(BANK).find((i) => i.documentId?.startsWith(`goal:${body.goal.id}:changed:`));
+    for (const deadline = Date.now() + 5000; !changedOf() && Date.now() < deadline; ) await new Promise((r) => setTimeout(r, 10));
+    const changed = changedOf();
+    expect(changed?.content).toContain("The start was measured after the goal was set: from 0 to 144.");
+    // The start is measured now. A later reading of the start day does not move it.
+    await ctx.services.facts.record(companyId, { measureId, taskId: null, value: 200, dimensions: {}, sampleSize: null, readAt: new Date(readAt.getTime() + 60_000).toISOString() }, null, "agent");
+    expect((await goalRow(body.goal.id)).startValue).toBe(144);
+  });
+
+  it("a start a person set does not change after a reading, and a goal an agent set before the flag existed does", async () => {
+    const startOn = inDays(-1);
+    const aRow = async (createdByKind: "user" | "agent", createdById: string, startValue: number) => {
+      const id = newId();
+      await ctx.db.insert(goals).values({ id, companyId, businessFunctionId: functionId, hypothesisId, measureKey: "readers", startValue, startMeasured: null, target: 300, startOn, endOn: inDays(30), approach: "Two long pages each week.", status: "active", createdByKind, createdById });
+      return id;
+    };
+    const byPerson = await aRow("user", ctx.operator.id, 50);
+    const byAgent = await aRow("agent", lead.id, 0);
+    const readAt = new Date(Math.floor((Date.now() - DAY_MS) / 60_000) * 60_000);
+    await ctx.services.facts.record(companyId, { measureId, taskId: null, value: 144, dimensions: {}, sampleSize: null, readAt: readAt.toISOString() }, null, "agent");
+    expect(await goalRow(byPerson)).toMatchObject({ startValue: 50, startMeasured: null });
+    expect(await goalRow(byAgent)).toMatchObject({ startValue: 144, startMeasured: true });
+  });
+
+  it("a goal whose start was read from the measure is measured when it is set", async () => {
+    await dropGuardrail();
+    await ctx.db.insert(facts).values([{ id: newId(), companyId, measureId, businessFunctionId: functionId, value: "140", source: "agent" as const, readAt: new Date(Date.now() - 3 * DAY_MS) }]);
+    const body = (await (await setGoal(lead, { startOn: inDays(-1), startValue: 999 })).json()) as GoalSetResult;
+    expect(await goalRow(body.goal.id)).toMatchObject({ startValue: 140, startMeasured: true });
+  });
+
   it("a goal past maxActiveGoals gets 409 with the limit, and active and proposed goals both count", async () => {
     await ctx.db.update(businessFunctions).set({ pacing: { maxActiveGoals: 2 } }).where(eq(businessFunctions.id, functionId));
     const text = (await guardrail())!.text;

@@ -14,6 +14,7 @@ import { readingEvidenceSince } from "../repos/tool-invocations";
 import { findWorkProduct } from "../repos/work-products";
 import { choiceFieldsOf } from "./deliverable-fields";
 import { provingNames } from "./reading-evidence";
+import { measureGoalStartsWithin, startMeasuredReason, toGoal } from "./goals";
 import { defineKpiWithin, kpiOf } from "./kpis";
 import { requireLeadWhenAgent } from "./team-lead";
 import type { ConnectTasksService } from "./connect-tasks";
@@ -32,7 +33,7 @@ export interface FactServiceDeps {
    */
   browsers?: { readsOrigin(companyId: string, agentId: string, origin: string): Promise<boolean> };
   /** Part 5: a reading for a deliverable goes to memory after the commit, with the deliverable's choices. */
-  memory?: Pick<MemoryService, "retainReading" | "syncLabelsOf"> | undefined;
+  memory?: Pick<MemoryService, "retainReading" | "retainGoal" | "syncLabelsOf"> | undefined;
   /** A reading through a signed-in browser or a connector closes the setup task that asked to connect that tool. */
   connectTasks?: Pick<ConnectTasksService, "readThroughWithin"> | undefined;
 }
@@ -311,7 +312,21 @@ export function createFactService(deps: FactServiceDeps) {
       recordedById: actor?.id ?? null,
     });
     log.info("fact recorded", { companyId, measureId: measure.id, measureKey: measure.key, source, readAt: row.readAt.toISOString() });
+    await measureGoalStarts(tx, companyId, measure);
     return repo.toFact(row);
+  }
+
+  /**
+   * Task G3: a goal set before the readings of its start day takes its start from them when they arrive. Each change
+   * is logged and goes to the goal's memory with the old and the new start.
+   */
+  async function measureGoalStarts(tx: Executor, companyId: string, measure: repo.MeasureRow): Promise<void> {
+    const changed = await measureGoalStartsWithin(tx, companyId, measure.businessFunctionId, measure.key, now());
+    for (const change of changed) {
+      log.info("a late reading measured the start of a goal", { companyId, goalId: change.goal.id, measureKey: measure.key, from: change.from, to: change.goal.startValue });
+      const agentId = change.goal.createdByKind === "agent" ? change.goal.createdById : null;
+      if (deps.memory && agentId) void deps.memory.retainGoal({ companyId, agentId, goal: toGoal(change.goal), event: "changed", reason: startMeasuredReason(change) });
+    }
   }
 
   return {

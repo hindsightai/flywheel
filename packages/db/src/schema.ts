@@ -5109,6 +5109,11 @@ export const goals = hos.table(
     hypothesisId: uuid("hypothesis_id").notNull().references(() => hypotheses.id),
     measureKey: text("measure_key").notNull(),
     startValue: doublePrecision("start_value").notNull(),
+    /**
+     * Task G3: true when the start value came from a reading of the measure, false when the agent gave it. Null for a
+     * goal set before the column existed. A reading that arrives later replaces a start that is not measured.
+     */
+    startMeasured: boolean("start_measured"),
     target: doublePrecision("target").notNull(),
     startOn: date("start_on", { mode: "string" }).notNull(),
     endOn: date("end_on", { mode: "string" }).notNull(),

@@ -1,0 +1,1 @@
+ALTER TABLE "hindsight_os"."goals" ADD COLUMN "start_measured" boolean;

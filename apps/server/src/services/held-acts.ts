@@ -900,7 +900,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       await requireOnTeam(db, companyId, found.id, agentId, () => new ForbiddenError(NOT_YOUR_TEAM, { businessFunctionId: found.id, agentId }));
       await requireDeclaredMeasure(db, companyId, found.id, input.measureKey);
       await requireOpenHypothesis(db, companyId, found.id, input.hypothesisId);
-      const startValue = await startValueOf(db, companyId, input, new Date());
+      const start = await startValueOf(db, companyId, input, new Date());
       const goalId = newId();
       const outcome = await withOpenRequestAndFunction(
         db,
@@ -913,7 +913,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
           const now = new Date();
           const [row] = await tx
             .insert(goals)
-            .values({ id: goalId, companyId, businessFunctionId: fn.id, hypothesisId: input.hypothesisId, measureKey: input.measureKey, startValue, target: input.target, startOn: input.startOn, endOn: input.endOn, shape: input.shape, approach: input.approach.trim(), status: "proposed", createdByKind: "agent", createdById: agentId, createdAt: now, updatedAt: now })
+            .values({ id: goalId, companyId, businessFunctionId: fn.id, hypothesisId: input.hypothesisId, measureKey: input.measureKey, startValue: start.value, startMeasured: start.measured, target: input.target, startOn: input.startOn, endOn: input.endOn, shape: input.shape, approach: input.approach.trim(), status: "proposed", createdByKind: "agent", createdById: agentId, createdAt: now, updatedAt: now })
             .returning();
           const warnings = await goalWarningsOf(tx, companyId, row!);
           if (!rule) return { kind: "done" as const, written: await applyGoalWithin(tx, companyId, goalId, null), warnings };
