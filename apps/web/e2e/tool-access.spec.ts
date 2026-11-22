@@ -252,14 +252,14 @@ test.describe.serial("P5a flow: secrets, a connected tool, the rules, and what a
   });
 });
 
-/** One rule, written the way the operator writes it: what it does, and what it matches. A new rule goes last. */
+/** One limit, written the way the person writes it: what it does, and what it matches. A new limit goes last. */
 async function addRule(page: Page, ruleName: string, does: string, effect: string) {
-  await page.getByRole("button", { name: "Add a rule" }).click();
+  await page.getByRole("button", { name: "Add a limit" }).click();
   await page.getByLabel("Name").fill(ruleName);
   await page.getByRole("combobox", { name: "What it does" }).click();
   await page.getByRole("option", { name: does, exact: true }).click();
   await page.getByRole("combobox", { name: "Effect" }).click();
   await page.getByRole("option", { name: effect, exact: true }).click();
-  await page.getByRole("button", { name: "Add the rule" }).click();
+  await page.getByRole("button", { name: "Add the limit" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 }
