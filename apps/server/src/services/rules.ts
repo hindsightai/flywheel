@@ -59,6 +59,8 @@ export const REPLACED_BY_NOTE = "A later note of the person replaced this rule."
 export const RULE_REMOVED = "The rule was removed, so the request was approved.";
 /** Task A5: the note on a request that the person let go when they set its tool to Allow. */
 export const TOOL_ALLOWED = "The person set this tool to Allow, so the request was approved.";
+/** Task A7: the note on a request that the start of the server let go, because the tool's permission is now Allow. */
+export const TOOL_NOW_ALLOWED = "This tool is now set to Allow, so the request was approved.";
 /** The note on a request that a change of the rule released. */
 export const RULE_CHANGED = "The rule changed and no longer holds this act, so the request was approved.";
 /** The words on a held tool call that a tool setting still holds after the rule let it go. */
@@ -444,8 +446,8 @@ export function createRuleService(deps: RuleServiceDeps) {
   }
 
   /** After the commit: the system approves each request that no rule holds now, and refuses each request that cannot happen now. */
-  async function releaseAfter(companyId: string, ruleId: string, release: Release, note: string): Promise<void> {
-    const gone = note === RULE_REMOVED ? "The rule was removed" : "The rule changed";
+  async function releaseAfter(companyId: string, ruleId: string | null, release: Release, note: string): Promise<void> {
+    const gone = note === RULE_REMOVED ? "The rule was removed" : note === TOOL_NOW_ALLOWED ? "The tool is now set to Allow" : "The rule changed";
     const decisions = [...release.approve.map((id) => ({ id, next: "approved" as const, note })), ...release.refuse.map(({ id, reason }) => ({ id, next: "rejected" as const, note: reason }))];
     for (const decision of decisions) {
       try {
@@ -551,6 +553,8 @@ export function createRuleService(deps: RuleServiceDeps) {
     releaseCallsOfToolWithin,
     /** Lets go the requests of `releaseCallsOfToolWithin`, after the commit. */
     releaseCallsOfToolAfter: (companyId: string, ruleId: string, release: Release) => releaseAfter(companyId, ruleId, release, TOOL_ALLOWED),
+    /** Task A7: lets go the requests of `releaseCallsOfToolWithin` that the start of the server read again, after the commit. No rule changed. */
+    releaseCallsOfToolAfterStart: (companyId: string, release: Release) => releaseAfter(companyId, null, release, TOOL_NOW_ALLOWED),
     acceptWithin,
     historyWithin,
 

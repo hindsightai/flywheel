@@ -98,6 +98,18 @@ export function sanitizeFailure(message: string): string {
     .replace(/[A-Za-z0-9_-]{32,}/g, "***");
 }
 
+type ToolAnnotations = { readOnlyHint?: boolean; destructiveHint?: boolean };
+
+/** The two hints the effect reads. Any other key a server sends is not stored. */
+function annotationsOf(tool: McpToolDescriptor): ToolAnnotations {
+  const out: ToolAnnotations = {};
+  if (typeof tool.annotations?.readOnlyHint === "boolean") out.readOnlyHint = tool.annotations.readOnlyHint;
+  if (typeof tool.annotations?.destructiveHint === "boolean") out.destructiveHint = tool.annotations.destructiveHint;
+  return out;
+}
+
+const sameAnnotations = (a: ToolAnnotations | null, b: ToolAnnotations): boolean => a !== null && a.readOnlyHint === b.readOnlyHint && a.destructiveHint === b.destructiveHint;
+
 export function createToolConnectionsService(deps: ToolConnectionsDeps) {
   const { db } = deps;
 
@@ -223,14 +235,18 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
     });
   }
 
-  /** What one tool becomes: the harness-facing name, the derived effect, and the hash a trust rule pins. */
-  function describe(applicationKey: string, tool: McpToolDescriptor): { name: string; toolName: string; description: string; inputSchema: Record<string, unknown>; riskLevel: ToolRiskLevel; versionHash: string } {
+  /**
+   * What one tool becomes: the harness-facing name, the derived effect, the annotations it was derived from, and the
+   * hash a trust rule pins. A tool with no annotations gets `{}`, so a refreshed row never has null.
+   */
+  function describe(applicationKey: string, tool: McpToolDescriptor): { name: string; toolName: string; description: string; inputSchema: Record<string, unknown>; riskLevel: ToolRiskLevel; annotations: ToolAnnotations; versionHash: string } {
     return {
       name: `${applicationKey}__${tool.name}`,
       toolName: tool.name,
       description: tool.description,
       inputSchema: tool.inputSchema,
       riskLevel: classifyRisk(tool),
+      annotations: annotationsOf(tool),
       versionHash: toolVersionHash({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema }),
     };
   }
@@ -408,13 +424,15 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
       return openSession(connection.row, credentials, caller);
     },
 
-    /** The operator's correction: the derived effect was wrong, or this tool should not be offered at all. */
-    async patchCatalogEntry(companyId: string, connectionId: string, entryId: string, patch: { riskLevel?: ToolRiskLevel | undefined; status?: ToolCatalogEntryStatus | undefined; quarantineReason?: string | null | undefined }): Promise<ToolCatalogEntry> {
+    /**
+     * The operator stops offering a tool, or offers it again. The risk label is always derived (decision 4 of the
+     * tool permissions plan), so a patch cannot set it. The person sets what a call of the tool does on the Tools page.
+     */
+    async patchCatalogEntry(companyId: string, connectionId: string, entryId: string, patch: { status?: ToolCatalogEntryStatus | undefined; quarantineReason?: string | null | undefined }): Promise<ToolCatalogEntry> {
       await requireConnection(companyId, connectionId);
       const existing = await catalog.findEntry(db, companyId, entryId);
       if (!existing || existing.connectionId !== connectionId) throw new NotFoundError("No such tool on this connection", { entryId });
       const next: Partial<catalog.NewToolCatalogEntryRow> = {};
-      if (patch.riskLevel !== undefined) next.riskLevel = patch.riskLevel;
       if (patch.status !== undefined) next.status = patch.status;
       if (patch.quarantineReason !== undefined) next.quarantineReason = patch.quarantineReason;
       const row = await catalog.updateEntry(db, companyId, entryId, next);
@@ -429,7 +447,8 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
      *
      * What it stores per tool is everything the policy layer later decides on without going back upstream: the
      * harness-facing name, the upstream name, the description and input schema the model reads, the derived effect
-     * (`riskLevel`), the `versionHash` a remembered permission pins, and when it was first and last seen.
+     * (`riskLevel`) and the annotations it reads, the `versionHash` a remembered permission pins, and when it was
+     * first and last seen. The effect is derived on every pass. Nobody sets it by hand.
      */
     async refreshCatalog(companyId: string, connectionId: string): Promise<ToolCatalogRefresh> {
       const connection = await requireConnection(companyId, connectionId);
@@ -477,6 +496,7 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
             description: described.description,
             inputSchema: described.inputSchema,
             riskLevel: described.riskLevel,
+            annotations: described.annotations,
             status: "active",
             versionHash: described.versionHash,
             lastSeenAt: now,
@@ -485,13 +505,13 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
           continue;
         }
         if (row.versionHash !== described.versionHash || row.status === "removed") {
-          // The effect is re-derived only when the tool itself moved: an operator's correction on an unchanged
-          // tool survives every refresh, and a changed tool is reclassified and sent back through the review.
+          // A changed tool is sent back through the review. Its label is derived again, as on every pass.
           await catalog.updateEntry(db, companyId, row.id, {
             name: described.name,
             description: described.description,
             inputSchema: described.inputSchema,
-            riskLevel: row.versionHash === described.versionHash ? row.riskLevel : described.riskLevel,
+            riskLevel: described.riskLevel,
+            annotations: described.annotations,
             status: "active",
             versionHash: described.versionHash,
             lastSeenAt: now,
@@ -503,6 +523,11 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
         // Unchanged: `lastSeenAt` moves and `updatedAt` does not, so the new-tools review (Task 7) can tell a row
         // that is new or has changed shape from one that was merely seen again.
         seenAgain.push(row.id);
+        // The label is derived on every pass, so a corrected annotation or verb list reaches a row with the same hash.
+        // The hash does not read the annotations. The refresh writes no permission row (decision 4 of the plan).
+        if (row.riskLevel !== described.riskLevel || !sameAnnotations(row.annotations ?? null, described.annotations)) {
+          await catalog.rederiveEffect(db, companyId, row.id, { riskLevel: described.riskLevel, annotations: described.annotations });
+        }
       }
       await catalog.touchLastSeen(db, companyId, seenAgain, now);
       const removed = await catalog.markRemoved(

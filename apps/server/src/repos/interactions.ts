@@ -281,6 +281,20 @@ export async function lockToolCallRequests(tx: Executor, companyId: string, conn
 }
 
 /**
+ * Task A7: each connection that has a pending `approve` request of a held tool call, with its organization. It locks
+ * nothing. The start phase reads the requests of each connection again with `lockToolCallRequests`.
+ */
+export async function listConnectionsWithPendingToolCalls(db: Executor): Promise<Array<{ companyId: string; connectionId: string }>> {
+  const connectionId = sql<string>`${taskInteractions.payload}->'call'->>'connectionId'`;
+  const rows = await db
+    .selectDistinct({ companyId: taskInteractions.companyId, connectionId })
+    .from(taskInteractions)
+    .where(and(eq(taskInteractions.kind, "approve"), eq(taskInteractions.status, "pending"), sql`${taskInteractions.payload}->'effect'->>'kind' = 'run_tool_call'`, sql`${connectionId} is not null`))
+    .orderBy(asc(taskInteractions.companyId), asc(connectionId));
+  return rows;
+}
+
+/**
  * The pending `approve` requests that these rule rows hold, each with the function of its task. It locks nothing:
  * the card reads it to say what a stop lets go ahead. A stop reads the rows again under the lock.
  */

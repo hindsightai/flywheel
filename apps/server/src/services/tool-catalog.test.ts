@@ -1,4 +1,6 @@
-import { aConnection } from "../test/fixtures";
+import { eq } from "drizzle-orm";
+import { agents, taskInteractions, toolCatalogEntries, toolConnections, toolPermissions } from "@hindsight-os/db";
+import { aConnection, aGrantedCatalog, createBusinessFunctionWithNoGuardrails, createTeam } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -79,5 +81,132 @@ describe("the catalog", () => {
     const { company, connection } = await aConnection(ctx, { credentialKeys: ["NOTION_TOKEN"] });
     const res = await ctx.request("POST", `/api/v1/companies/${company.id}/tool-connections/${connection.id}/health-check`, {});
     expect((await res.json()).health).toBe("missing_secret");
+  });
+});
+
+const catalogOf = async (connectionId: string) => Object.fromEntries((await ctx.db.select().from(toolCatalogEntries).where(eq(toolCatalogEntries.connectionId, connectionId))).map((row) => [row.toolName, row]));
+const refresh = (companyId: string, connectionId: string) => ctx.request("POST", `/api/v1/companies/${companyId}/tool-connections/${connectionId}/catalog/refresh`, {});
+
+describe("a refresh derives the label of each tool", () => {
+  it("gives a row stored as destructive its derived label when the tool now says it does not delete, with the same version hash", async () => {
+    const { company, connection } = await aConnection(ctx, { applicationKey: "notion" });
+    ctx.fakeMcp.serve(connection.id, [{ name: "update_page", description: "", inputSchema: {}, annotations: { destructiveHint: true } }]);
+    await refresh(company.id, connection.id);
+    const before = (await catalogOf(connection.id)).update_page!;
+    expect(before.riskLevel).toBe("destructive");
+    ctx.fakeMcp.serve(connection.id, [{ name: "update_page", description: "", inputSchema: {}, annotations: { destructiveHint: false } }]);
+    expect(await (await refresh(company.id, connection.id)).json()).toEqual({ added: 0, changed: 0, removed: 0, total: 1 });
+    expect((await catalogOf(connection.id)).update_page).toMatchObject({ riskLevel: "write", versionHash: before.versionHash, annotations: { destructiveHint: false } });
+  });
+
+  it("writes the annotations of each tool, and an empty object for a tool that has none", async () => {
+    const { company, connection } = await aConnection(ctx, { applicationKey: "notion" });
+    ctx.fakeMcp.serve(connection.id, [
+      { name: "search_pages", description: "", inputSchema: {}, annotations: { readOnlyHint: true } },
+      { name: "create_page", description: "", inputSchema: {} },
+    ]);
+    await refresh(company.id, connection.id);
+    const rows = await catalogOf(connection.id);
+    expect(rows.search_pages!.annotations).toEqual({ readOnlyHint: true });
+    expect(rows.create_page!.annotations).toEqual({});
+  });
+
+  it("writes no permission row when a refresh changes a label", async () => {
+    const { company, connection } = await aConnection(ctx, { applicationKey: "notion" });
+    ctx.fakeMcp.serve(connection.id, [{ name: "update_page", description: "", inputSchema: {} }]);
+    await refresh(company.id, connection.id);
+    await ctx.db.update(toolCatalogEntries).set({ riskLevel: "destructive" }).where(eq(toolCatalogEntries.connectionId, connection.id));
+    await refresh(company.id, connection.id);
+    expect((await catalogOf(connection.id)).update_page!.riskLevel).toBe("write");
+    expect(await ctx.db.select().from(toolPermissions).where(eq(toolPermissions.companyId, company.id))).toHaveLength(0);
+  });
+});
+
+describe("the start phase of the catalog", () => {
+  /**
+   * A catalog as an old version stored it: no annotations, and update_sheet labelled destructive. Its default asks
+   * first, so a call of it waits. The connection now says that update_sheet does not delete.
+   */
+  async function anOldCatalog() {
+    const built = await aGrantedCatalog(ctx, ["update_sheet", "list_rows"], { defaultAction: "allow", withRun: true });
+    const team = await createTeam(ctx, built.company.id);
+    await createBusinessFunctionWithNoGuardrails(ctx, built.company.id, { teamId: team.id, name: "docs", slug: "docs", traits: { reviewableOutput: true, hasStages: false, owedToAPerson: false }, deliverableTypes: [] });
+    await ctx.db.update(agents).set({ teamId: team.id }).where(eq(agents.id, built.agent.id));
+    await ctx.db.update(toolCatalogEntries).set({ annotations: null }).where(eq(toolCatalogEntries.connectionId, built.connection.id));
+    await ctx.db.update(toolCatalogEntries).set({ riskLevel: "destructive" }).where(eq(toolCatalogEntries.name, "notion__update_sheet"));
+    serveNow(built.connection.id, false);
+    ctx.fakeMcp.answer("update_sheet", { ok: true });
+    const call = (name: string, args: Record<string, unknown> = {}) => ctx.request("POST", `/api/v1/agents/me/tools/notion__${name}/call`, { arguments: args }, built.key);
+    return { ...built, call };
+  }
+  /** What the connection says now. list_rows has no annotations: the refresh stores {}, so the next start does not read it again. */
+  const serveNow = (connectionId: string, deletes: boolean) =>
+    ctx.fakeMcp.serve(connectionId, [
+      { name: "update_sheet", description: "", inputSchema: { type: "object" }, annotations: { destructiveHint: deletes } },
+      { name: "list_rows", description: "", inputSchema: { type: "object" } },
+    ]);
+  const requestsOf = async (companyId: string) => (await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.companyId, companyId))).filter((row) => row.kind === "approve");
+
+  it("refreshes a connection whose rows have no annotations, then lets go each waiting call that is now allowed", async () => {
+    const { company, connection, call } = await anOldCatalog();
+    expect(await (await call("update_sheet", { id: "s-1" })).json()).toMatchObject({ status: "awaiting_approval" });
+    expect(ctx.fakeMcp.calls).toHaveLength(0);
+    const opened = ctx.fakeMcp.opened.length;
+
+    expect(await ctx.services.toolCatalogStart.run()).toEqual({ refreshed: 1, failed: 0, released: 1 });
+    // One session for the refresh, and one for the call that went ahead.
+    expect(ctx.fakeMcp.opened.length - opened).toBe(2);
+    const rows = await catalogOf(connection.id);
+    expect(rows.update_sheet).toMatchObject({ riskLevel: "write", annotations: { destructiveHint: false } });
+    expect(rows.list_rows!.annotations).toEqual({});
+    expect(ctx.fakeMcp.calls.map((one) => one.name)).toEqual(["update_sheet"]);
+    expect((await requestsOf(company.id)).map((row) => row.status)).toEqual(["accepted"]);
+  });
+
+  it("a second start refreshes nothing and lets go nothing new", async () => {
+    const { company, call } = await anOldCatalog();
+    expect(await (await call("update_sheet", { id: "s-1" })).json()).toMatchObject({ status: "awaiting_approval" });
+    await ctx.services.toolCatalogStart.run();
+    const opened = ctx.fakeMcp.opened.length;
+    const calls = ctx.fakeMcp.calls.length;
+
+    expect(await ctx.services.toolCatalogStart.run()).toEqual({ refreshed: 0, failed: 0, released: 0 });
+    expect(ctx.fakeMcp.opened.length).toBe(opened);
+    expect(ctx.fakeMcp.calls.length).toBe(calls);
+    expect((await requestsOf(company.id)).map((row) => row.status)).toEqual(["accepted"]);
+  });
+
+  it("keeps a call waiting that its permission still asks about", async () => {
+    const { company, connection, call } = await anOldCatalog();
+    serveNow(connection.id, true);
+    expect(await (await call("update_sheet", { id: "s-1" })).json()).toMatchObject({ status: "awaiting_approval" });
+    expect(await ctx.services.toolCatalogStart.run()).toEqual({ refreshed: 1, failed: 0, released: 0 });
+    expect(ctx.fakeMcp.calls).toHaveLength(0);
+    expect((await requestsOf(company.id)).map((row) => row.status)).toEqual(["pending"]);
+  });
+
+  it("logs a refresh that fails and goes on to the waiting calls", async () => {
+    const { company, connection, call } = await anOldCatalog();
+    expect(await (await call("update_sheet", { id: "s-1" })).json()).toMatchObject({ status: "awaiting_approval" });
+    ctx.fakeMcp.failConnect(connection.id, "ECONNREFUSED");
+    expect(await ctx.services.toolCatalogStart.run()).toEqual({ refreshed: 0, failed: 1, released: 0 });
+    expect((await requestsOf(company.id)).map((row) => row.status)).toEqual(["pending"]);
+  });
+
+  it("does not open a connection that is turned off, or one whose only rows with no annotations are removed tools", async () => {
+    const off = await aConnection(ctx, { applicationKey: "notion" });
+    ctx.fakeMcp.serve(off.connection.id, [{ name: "a", description: "", inputSchema: {} }]);
+    await refresh(off.company.id, off.connection.id);
+    await ctx.db.update(toolCatalogEntries).set({ annotations: null }).where(eq(toolCatalogEntries.connectionId, off.connection.id));
+    await ctx.db.update(toolConnections).set({ enabled: false }).where(eq(toolConnections.id, off.connection.id));
+    const gone = await aConnection(ctx, { companyId: off.company.id, applicationKey: "linear", connectionName: "Linear" });
+    ctx.fakeMcp.serve(gone.connection.id, [{ name: "a", description: "", inputSchema: {} }, { name: "b", description: "", inputSchema: {} }]);
+    await refresh(gone.company.id, gone.connection.id);
+    await ctx.db.update(toolCatalogEntries).set({ annotations: null }).where(eq(toolCatalogEntries.connectionId, gone.connection.id));
+    ctx.fakeMcp.serve(gone.connection.id, [{ name: "a", description: "", inputSchema: {} }]);
+    await refresh(gone.company.id, gone.connection.id);
+    const opened = ctx.fakeMcp.opened.length;
+    expect(await ctx.services.toolCatalogStart.run()).toEqual({ refreshed: 0, failed: 0, released: 0 });
+    expect(ctx.fakeMcp.opened.length).toBe(opened);
   });
 });

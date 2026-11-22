@@ -110,7 +110,7 @@ export function ConnectionDetail({ connectionId }: { connectionId: string }) {
         ) : catalog.error ? (
           <ErrorState error={catalog.error} onRetry={() => void catalog.refetch()} />
         ) : (
-          <CatalogTable companyId={company.id} connectionId={connectionId} entries={catalog.data} />
+          <CatalogTable entries={catalog.data} />
         )}
       </section>
 

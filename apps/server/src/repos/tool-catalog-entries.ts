@@ -1,4 +1,4 @@
-import { and, asc, count, eq, inArray, notInArray, type SQL } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNull, notInArray, type SQL } from "drizzle-orm";
 import { toolApplications, toolCatalogEntries, toolConnections, type Executor } from "@hindsight-os/db";
 
 export type ToolCatalogEntryRow = typeof toolCatalogEntries.$inferSelect;
@@ -157,4 +157,28 @@ export async function touchLastSeen(tx: Executor, companyId: string, ids: readon
     .update(toolCatalogEntries)
     .set({ lastSeenAt: seenAt })
     .where(and(eq(toolCatalogEntries.companyId, companyId), inArray(toolCatalogEntries.id, [...ids])));
+}
+
+/**
+ * A refresh found a tool with the same version hash, but its derived label or its annotations differ from the row.
+ * It writes both and leaves `updatedAt` as it is, as `touchLastSeen` does, so the tool does not go back to the review.
+ */
+export async function rederiveEffect(tx: Executor, companyId: string, id: string, effect: Required<Pick<NewToolCatalogEntryRow, "riskLevel" | "annotations">>): Promise<void> {
+  await tx
+    .update(toolCatalogEntries)
+    .set({ riskLevel: effect.riskLevel, annotations: effect.annotations })
+    .where(and(eq(toolCatalogEntries.companyId, companyId), eq(toolCatalogEntries.id, id)));
+}
+
+/**
+ * The connections that a start phase refreshes: each enabled connection with a tool row that has no annotations.
+ * A removed tool is left out, because a refresh never writes its row, so it would open the connection on every start.
+ */
+export async function listConnectionsWithoutAnnotations(db: Executor): Promise<Array<{ id: string; companyId: string; config: Record<string, unknown> }>> {
+  return db
+    .selectDistinct({ id: toolConnections.id, companyId: toolConnections.companyId, config: toolConnections.config })
+    .from(toolConnections)
+    .innerJoin(toolCatalogEntries, eq(toolCatalogEntries.connectionId, toolConnections.id))
+    .where(and(eq(toolConnections.enabled, true), isNull(toolCatalogEntries.annotations), notInArray(toolCatalogEntries.status, ["removed"])))
+    .orderBy(asc(toolConnections.id));
 }

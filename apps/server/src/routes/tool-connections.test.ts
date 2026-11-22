@@ -85,3 +85,17 @@ describe("applications and connections", () => {
     expect((await ctx.request("POST", `/api/v1/companies/${company.id}/tool-connections/${connection.id}/grants`, { kind: "agent", agentId: agent.id })).status).toBe(201);
   });
 });
+
+describe("the catalog patch", () => {
+  it("refuses a risk label, because the label is derived, and still takes a status and a quarantine reason", async () => {
+    const { company, connection } = await aConnection(ctx, { applicationKey: "notion" });
+    ctx.fakeMcp.serve(connection.id, [{ name: "create_page", description: "", inputSchema: {} }]);
+    await ctx.request("POST", `/api/v1/companies/${company.id}/tool-connections/${connection.id}/catalog/refresh`, {});
+    const list = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/tool-connections/${connection.id}/catalog`)).json()) as { items: Array<{ id: string }> };
+    const path = `/api/v1/companies/${company.id}/tool-connections/${connection.id}/catalog/${list.items[0]!.id}`;
+    expect((await ctx.request("PATCH", path, { riskLevel: "read" })).status).toBe(400);
+    const res = await ctx.request("PATCH", path, { status: "quarantined", quarantineReason: "It sends mail." });
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await res.json()).toMatchObject({ riskLevel: "write", status: "quarantined", quarantineReason: "It sends mail." });
+  });
+});

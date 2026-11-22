@@ -1393,8 +1393,7 @@
         "tool": "Tool",
         "does": "What it does",
         "risk": "Effect"
-      },
-      "riskLabel": "What {tool} does"
+      }
     },
     "grants": {
       "heading": "Who can use it",

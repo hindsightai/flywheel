@@ -108,6 +108,11 @@ export async function main() {
   // boot counts every count measure once. A restart with no change on the same day writes nothing.
   void services.facts.recountOnBoot().catch((err) => log.error("could not recount the count measures", { error: describeError(err) }));
 
+  // Task A7: a catalog row that an old version stored has no annotations. The boot refreshes each connection with
+  // such a row once, then reads each waiting tool call again through `holdNowWithin`. It runs in the background
+  // with a time cap. A refresh writes `{}` for a tool with no annotations, so the next boot opens no session.
+  void services.toolCatalogStart.run().catch((err) => log.error("could not read the tool catalogs and the waiting calls again", { error: describeError(err) }));
+
   // PRD 4.15.2: a team bank made before the label groups existed gets them now. Each later change writes them again.
   void services.memory.syncAllLabels().catch((err) => log.error("could not write the label groups of the team banks", { error: describeError(err) }));
 

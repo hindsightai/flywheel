@@ -48,13 +48,13 @@ describe("a connection's detail page", () => {
     expect(await screen.findByText("2 added, 1 changed, 0 gone.")).toBeInTheDocument();
   });
 
-  it("the operator can correct what a tool does, and the correction is what is sent", async () => {
-    const calls = mockFetch(routes([{ method: "PATCH", path: `${connection}/catalog/${ids.catalogEntry}`, status: 200, body: toolCatalogEntry({ riskLevel: "destructive" }) }]));
+  it("shows what a tool does as a label with no menu, because the server derives it, and sends no patch", async () => {
+    const calls = mockFetch(routes());
     open();
-    await screen.findByRole("table");
-    await selectOption("What Search pages does", "Deletes");
-    await waitFor(() => expect(calls.some((c) => c.method === "PATCH" && c.url === `${connection}/catalog/${ids.catalogEntry}`)).toBe(true));
-    expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ riskLevel: "destructive" });
+    const table = await screen.findByRole("table");
+    expect(within(table).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(within(within(table).getByRole("row", { name: /Search pages/ })).getByText("Reads")).toBeInTheDocument();
+    expect(calls.some((c) => c.method === "PATCH")).toBe(false);
   });
 
   it("a connection arrives as a draft, and one switch is what turns it on", async () => {

@@ -12,7 +12,6 @@ import {
   ToolConnectionCreate,
   ToolConnectionList,
   ToolConnectionPatch,
-  ToolRiskLevelSchema,
 } from "@hindsight-os/shared";
 import type { CurrentActorResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
@@ -25,8 +24,11 @@ const EntryParam = z.object({ companyId: z.uuid(), id: z.uuid(), entryId: z.uuid
 const GrantParam = z.object({ companyId: z.uuid(), id: z.uuid(), grantId: z.uuid() });
 const DelegationParam = GrantParam.extend({ delegationId: z.uuid() });
 const CatalogQuery = z.object({ status: z.union([ToolCatalogEntryStatus, z.literal("all")]).default("active") });
-/** The operator's correction on one row: the derived effect was wrong, or this tool should not be offered. */
-const CatalogEntryPatch = z.object({ riskLevel: ToolRiskLevelSchema.optional(), status: ToolCatalogEntryStatus.optional(), quarantineReason: z.string().max(500).nullable().optional() });
+/**
+ * The operator stops offering one tool, or offers it again. The risk label is derived on every refresh, so a body
+ * that names `riskLevel` gets 400: `.strict()` refuses any key the schema does not list.
+ */
+const CatalogEntryPatch = z.object({ status: ToolCatalogEntryStatus.optional(), quarantineReason: z.string().max(500).nullable().optional() }).strict();
 const Delegation = z.object({ id: z.uuid(), grantId: z.uuid(), agentId: z.uuid(), createdAt: z.iso.datetime() });
 
 const listRoute = createRoute({
@@ -110,9 +112,9 @@ const entryPatchRoute = createRoute({
   method: "patch",
   path: "/api/v1/companies/{companyId}/tool-connections/{id}/catalog/{entryId}",
   tags,
-  summary: "Correct what a tool does, or stop offering it",
+  summary: "Stop offering a tool, or offer it again",
   request: { params: EntryParam, body: { required: true, content: { "application/json": { schema: CatalogEntryPatch } } } },
-  responses: { 200: { description: "Updated", content: { "application/json": { schema: ToolCatalogEntry } } }, 404: errorResponse("No such tool on this connection") },
+  responses: { 200: { description: "Updated", content: { "application/json": { schema: ToolCatalogEntry } } }, 400: errorResponse("The body names a field that a patch cannot set, such as riskLevel"), 404: errorResponse("No such tool on this connection") },
 });
 
 const healthRoute = createRoute({

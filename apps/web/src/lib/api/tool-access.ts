@@ -6,7 +6,6 @@ import {
   ConnectionGrant,
   ConnectionGrantList,
   ToolApplicationList,
-  ToolCatalogEntry,
   ToolCatalogEntryList,
   ToolCatalogRefresh,
   ToolConnection,
@@ -22,7 +21,6 @@ import {
   type ToolActionApprove,
   type ToolPolicyCreate,
   type ToolPolicyTest,
-  type ToolRiskLevel,
   type ToolScopePut,
 } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
@@ -62,9 +60,6 @@ export const patchToolConnection = (companyId: string, connectionId: string, pat
 
 export const refreshToolCatalog = (companyId: string, connectionId: string): Promise<ToolCatalogRefresh> =>
   apiFetch(`${connectionPath(companyId, connectionId)}/catalog/refresh`, { method: "POST", body: {}, schema: ToolCatalogRefresh });
-
-export const patchCatalogEntry = (companyId: string, connectionId: string, entryId: string, patch: { riskLevel?: ToolRiskLevel }): Promise<ToolCatalogEntry> =>
-  apiFetch(`${connectionPath(companyId, connectionId)}/catalog/${entryId}`, { method: "PATCH", body: patch, schema: ToolCatalogEntry });
 
 export const createConnectionGrant = (companyId: string, connectionId: string, body: ConnectionGrantCreate): Promise<ConnectionGrant> =>
   apiFetch(`${connectionPath(companyId, connectionId)}/grants`, { method: "POST", body, schema: ConnectionGrant });
@@ -125,14 +120,6 @@ export function useRefreshToolCatalog(companyId: string, connectionId: string) {
       void queryClient.invalidateQueries({ queryKey: queryKeys.toolCatalog(companyId, connectionId) });
       void queryClient.invalidateQueries({ queryKey: queryKeys.toolConnection(companyId, connectionId) });
     },
-  });
-}
-
-export function usePatchCatalogEntry(companyId: string, connectionId: string) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({ entryId, riskLevel }: { entryId: string; riskLevel: ToolRiskLevel }) => patchCatalogEntry(companyId, connectionId, entryId, { riskLevel }),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.toolCatalog(companyId, connectionId) }),
   });
 }
 
