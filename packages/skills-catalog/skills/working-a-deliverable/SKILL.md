@@ -38,7 +38,7 @@ The owner of the stage, the team lead, or an agent with an open task of the work
 
 A file is not text. Hand it over with `hand_over` and the path. A text you hand over on a task of a work product becomes a new version of its deliverable.
 
-When a version comes with a file, hand the file over first, then write the version. Do this for every draft and for the final. The page shows each version with the file handed over for it. A version with no file of its own shows no file. When the work product holds a file, the server refuses a request to the person on a newest version with no file of its own. The refusal names the version. Hand the file over, then ask again.
+When a version comes with a new file, hand the file over first. When the type has a `sha256` field, set it to the hash of that file with `update_work_product`. Then write the version. Do this for every draft and for the final. A change to the text only keeps the file and the field as they are. Before a person sees an approval or a send-out, the server compares the hash of the newest file with the `sha256` field. When they differ, or the field is empty, the server refuses, and the refusal names both hashes. Hand over the named file, or correct the field, then ask again.
 
 Create one work product per piece. Read what your function already holds with `list_work_products` before you create one. A check that found no change creates nothing. Say so on your own task.
 

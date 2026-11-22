@@ -4707,7 +4707,8 @@
       "notYet": "{name} has not handed over a version yet.",
       "notYetNobody": "No one has handed over a version yet.",
       "noVideo": "This version has no video yet.",
-      "noPicture": "This version has no picture yet."
+      "noPicture": "This version has no picture yet.",
+      "wrongFile": "This video is not the file this version names. The version names {named}. The video is {shown}."
     },
     "tasks": "Tasks",
     "tasksDone": "{done} of {total} done",

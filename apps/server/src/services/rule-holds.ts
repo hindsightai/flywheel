@@ -689,8 +689,8 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
     const open = await findOpenApproveForTaskEffect(tx, companyId, "send_out", task.id);
     if (!open && (await approvedSinceLastFile(tx, companyId, task.workProductId!))) return null;
     if (!open && (await decideFor(tx, companyId, rule, task)) !== "wait") return null;
-    // The person sees the newest version and its own file. A version with no file of its own shows none (MYORGA-801).
-    if (deliversFile) await assertVersionMediaWithin(tx, companyId, task.id);
+    // The person sees the newest video. It must be the file the work product names (MYORGA-801).
+    await assertVersionMediaWithin(tx, companyId, task.id);
 
     const act = actWords(label);
     // The person reads what an approval starts: the stage it goes to and who works it there.

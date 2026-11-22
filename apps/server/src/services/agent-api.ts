@@ -766,7 +766,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       // A yes on this request would close the task with no look at the finished page, or with no merge.
       const refusal = await deps.tasks.reviewRefusalWithin(db, p.companyId, taskId);
       if (refusal) throw new ConflictError(refusal, { code: "review_not_here", taskId });
-      // Before the comment and the move to in review: the newest version must carry its own video (MYORGA-801).
+      // Before the comment and the move to in review: the newest video must be the file the work names (MYORGA-801).
       await assertVersionMediaWithin(db, p.companyId, taskId);
       // The person approved this task while this run was going. The run did not see it, and asks for the same yes.
       const run = await findRunById(db, p.runId);

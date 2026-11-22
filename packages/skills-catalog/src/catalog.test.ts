@@ -64,14 +64,16 @@ describe("the shipped skills", () => {
   });
 
   /** 2026-11-22, MYORGA-801: the Editor wrote a version for a new video and never handed the video over. */
-  it("teach that the file of a version is handed over before the version is written", () => {
+  it("teach that the file of a version is handed over and named by its hash before the version is written", () => {
     const deliverable = shippedSkills().find((skill) => skill.slug === "working-a-deliverable")!;
-    expect(deliverable.files[0]!.body).toContain("When a version comes with a file, hand the file over first, then write the version.");
+    const body = deliverable.files[0]!.body;
+    expect(body).toContain("When a version comes with a new file, hand the file over first. When the type has a `sha256` field, set it to the hash of that file with `update_work_product`. Then write the version.");
+    expect(body).toContain("A change to the text only keeps the file and the field as they are.");
     const playbook = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "youtube-channel-playbook")!;
     expect(String(playbook.frontmatter.version)).toBe("9");
     const editor = playbook.files.find((file) => file.path === "references/role-editor.md")!.body;
     expect(editor).toContain("Hand over each MP4 you build, every draft and the final, with `hand_over` and its path in the shared directory.");
-    expect(editor).toContain("Do it before you write the version with `write_deliverable`.");
+    expect(editor).toContain("Then set `sha256` to the hash of that MP4 with `update_work_product`. Do it before you write the version with `write_deliverable`.");
   });
 
   it("teach a send-back as a move to an earlier stage with a reason, before the agent's own done", () => {

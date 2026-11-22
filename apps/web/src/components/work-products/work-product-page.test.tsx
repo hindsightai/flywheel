@@ -268,26 +268,56 @@ describe("WorkProductPage", () => {
       });
 
       /**
-       * 2026-11-22, Short 6, MYORGA-801: the Editor recorded a version and uploaded no video for it. The page played
-       * the video of an older version under the new text. A version shows only the video uploaded for it.
+       * 2026-11-22, Short 6, MYORGA-801: the work product named the hash of a new final, and only the older video was
+       * uploaded. The page played the older video under the new version and said nothing.
        */
-      it("says a version has no video yet instead of playing an older one, and plays each older version's own video", async () => {
+      describe("with a video", () => {
+        const named = "b".repeat(64);
+        const uploaded = "a".repeat(64);
         const video = videoArtifact();
-        const own = { id: video.id, kind: "video" as const, title: video.title, createdAt: "2026-10-28T12:00:00.000Z", taskId: null };
-        render(workProductDetail({ deliverable, artifacts: [own] }), [{ path: api(`/companies/${ids.company}/artifacts/${video.id}`), body: video }, revisionRoute(2, "The second draft says more."), revisionRoute(1, "The first draft says less.")]);
-        const box = await screen.findByTestId("deliverable");
-        expect(await within(box).findByText(/The published page says the most/)).toBeInTheDocument();
-        expect(within(box).getByTestId("deliverable-no-media")).toHaveTextContent("This version has no video yet.");
-        expect(within(box).queryByTestId("deliverable-video")).toBeNull();
+        // Uploaded after version 1 and before version 2.
+        const own = { id: video.id, kind: "video" as const, title: video.title, createdAt: "2026-10-28T12:00:00.000Z", taskId: null, sha256: uploaded };
+        const routes = [{ path: api(`/companies/${ids.company}/artifacts/${video.id}`), body: video }, revisionRoute(2, "The second draft says more."), revisionRoute(1, "The first draft says less.")];
 
-        await userEvent.click(within(box).getByRole("button", { name: "Older version" }));
-        expect(await within(box).findByTestId("deliverable-video")).toHaveAttribute("src", video.asset!.url);
-        expect(within(box).queryByTestId("deliverable-no-media")).toBeNull();
+        it("says above the player that the video is not the file the version names, with both short hashes", async () => {
+          render(workProductDetail({ deliverable, artifacts: [own], fields: { sha256: named } }), routes);
+          const box = await screen.findByTestId("deliverable");
+          expect(await within(box).findByTestId("deliverable-video")).toHaveAttribute("src", video.asset!.url);
+          expect(within(box).getByTestId("deliverable-wrong-file")).toHaveTextContent("This video is not the file this version names. The version names bbbbbbbb. The video is aaaaaaaa.");
+        });
 
-        await userEvent.click(within(box).getByRole("button", { name: "Older version" }));
-        expect(await within(box).findByText(/The first draft says less/)).toBeInTheDocument();
-        expect(within(box).getByTestId("deliverable-no-media")).toHaveTextContent("This version has no video yet.");
-        expect(within(box).queryByTestId("deliverable-video")).toBeNull();
+        it("plays the video with no notice when its hash is the one the version names", async () => {
+          render(workProductDetail({ deliverable, artifacts: [own], fields: { sha256: uploaded } }), routes);
+          const box = await screen.findByTestId("deliverable");
+          expect(await within(box).findByTestId("deliverable-video")).toBeInTheDocument();
+          expect(within(box).queryByTestId("deliverable-wrong-file")).toBeNull();
+        });
+
+        // A revision stores no field values, so the page compares the hash on the newest version only.
+        it("plays the video uploaded before the next version when the person steps back", async () => {
+          render(workProductDetail({ deliverable, artifacts: [own], fields: { sha256: named } }), routes);
+          const box = await screen.findByTestId("deliverable");
+          await within(box).findByTestId("deliverable-wrong-file");
+          await userEvent.click(within(box).getByRole("button", { name: "Older version" }));
+          expect(await within(box).findByText(/The second draft says more/)).toBeInTheDocument();
+          expect(within(box).getByTestId("deliverable-video")).toHaveAttribute("src", video.asset!.url);
+          expect(within(box).queryByTestId("deliverable-wrong-file")).toBeNull();
+          await userEvent.click(within(box).getByRole("button", { name: "Older version" }));
+          expect(await within(box).findByText(/The first draft says less/)).toBeInTheDocument();
+          expect(within(box).getByTestId("deliverable-video")).toHaveAttribute("src", video.asset!.url);
+        });
+
+        it("says a version has no video yet when none was uploaded before the next version", async () => {
+          const later = { ...own, createdAt: "2026-10-29T12:00:00.000Z" };
+          render(workProductDetail({ deliverable, artifacts: [later], fields: { sha256: uploaded } }), routes);
+          const box = await screen.findByTestId("deliverable");
+          await within(box).findByTestId("deliverable-video");
+          await userEvent.click(within(box).getByRole("button", { name: "Older version" }));
+          await userEvent.click(within(box).getByRole("button", { name: "Older version" }));
+          expect(await within(box).findByText(/The first draft says less/)).toBeInTheDocument();
+          expect(within(box).getByTestId("deliverable-no-media")).toHaveTextContent("This version has no video yet.");
+          expect(within(box).queryByTestId("deliverable-video")).toBeNull();
+        });
       });
 
       it("shows no notice for a deliverable that has no picture or video", async () => {

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, FileText, Film, Image as ImageIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { ApprovePayload, mediaKindOf, mediaOfVersion, type Artifact, type Document as DocumentRow, type TaskInteraction, type WorkProductDetail } from "@hindsight-os/shared";
+import { ApprovePayload, claimedHash, mediaKindOf, mediaOfVersion, shortHash, type Artifact, type Document as DocumentRow, type TaskInteraction, type WorkProductDetail } from "@hindsight-os/shared";
 import { Button, IconButton, RelativeTime, Skeleton, Textarea } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useArtifact } from "@/lib/api/artifacts";
@@ -224,9 +224,11 @@ export function Deliverable({ item, companyId, slug }: { item: WorkProductDetail
  * The work product's deliverable document. The switch walks its revisions, newest first. Each version names who
  * wrote it, when, for which task, and its note. The picture or video of the version on screen shows above the text.
  *
- * On 2026-11-22 the Editor recorded version 10 of Short 6 and uploaded no video for it. The page played the older
- * video under the text of version 10, and the person was asked to approve it (MYORGA-801). A version now shows only
- * its own file (`mediaOfVersion`). A version with none says so where the player would be.
+ * A version shows the newest file uploaded before the next version was recorded (`mediaOfVersion`). A version with
+ * none says so where the player would be. On 2026-11-22 the work product of Short 6 named the hash of a new final,
+ * and only the older video was uploaded. The page played the older video and said nothing (MYORGA-801). The page now
+ * compares the video's hash with the hash the work product names. A revision stores no field values, so the page
+ * compares on the newest version only.
  */
 function DeliverableDocument({ item, deliverable, companyId, slug }: { item: WorkProductDetail; deliverable: NonNullable<WorkProductDetail["deliverable"]>; companyId: string; slug: string }) {
   const t = useTranslations("workProduct.deliverable");
@@ -237,9 +239,13 @@ function DeliverableDocument({ item, deliverable, companyId, slug }: { item: Wor
   const shown = revisions[at] ?? null;
   // The detail carries the current body. An older version reads its body by its number.
   const older = useRevision(companyId, deliverable.documentId, at > 0 && shown ? shown.number : null);
-  const mediaKind = mediaKindOf(item.artifacts);
-  const mediaId = shown ? (mediaOfVersion(revisions, item.artifacts, shown.number)?.id ?? null) : null;
+  const claimed = claimedHash(item.fields);
+  const mediaKind = mediaKindOf(item.artifacts) ?? (claimed ? "video" : null);
+  const ofVersion = shown ? mediaOfVersion(revisions, item.artifacts, shown.number) : null;
+  const mediaId = ofVersion?.id ?? null;
   const media = useArtifact(companyId, mediaId);
+  // The hash of the video on screen, when it is not the hash the work product names.
+  const wrongFile = at === 0 && claimed && ofVersion?.kind === "video" && ofVersion.sha256 && ofVersion.sha256.toLowerCase() !== claimed ? ofVersion.sha256 : null;
   const text = at === 0 ? deliverable.body : (older.data?.body ?? "");
   const loading = (at > 0 && older.isPending) || (mediaId !== null && media.isPending);
   const task = shown?.taskId ? item.tasks.items.find((candidate) => candidate.id === shown.taskId) : undefined;
@@ -291,6 +297,12 @@ function DeliverableDocument({ item, deliverable, companyId, slug }: { item: Wor
         <Skeleton className="h-64 w-full" />
       ) : (
         <>
+          {wrongFile && claimed ? (
+            <p data-testid="deliverable-wrong-file" role="alert" className="flex items-center gap-3 rounded-lg border border-warning/40 bg-warning/5 p-4 text-[13px] text-foreground">
+              <Film className="size-4 shrink-0" aria-hidden />
+              {t("wrongFile", { named: shortHash(claimed), shown: shortHash(wrongFile) })}
+            </p>
+          ) : null}
           {mediaId !== null && media.data && isMedia(media.data) ? (
             <DeliverableMedia artifact={media.data} className={media.data.asset?.contentType.startsWith("video/") ? "aspect-[9/16] max-h-[70vh]" : "h-auto"} />
           ) : mediaId === null && mediaKind !== null ? (
