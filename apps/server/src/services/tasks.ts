@@ -63,7 +63,7 @@ import { extractMentions } from "./mentions";
 import { wouldCreateCycle } from "./tree";
 import type { WakeService } from "./wakes";
 import type { WorkProductService } from "./work-products";
-import { taskReadsOf } from "../repos/work-product-reads";
+import { currentDeliverableRevisionId, taskReadsOf } from "../repos/work-product-reads";
 import { speakerOf } from "./speaker";
 import type { NoteSeam } from "./person-rules";
 import * as workProductRepo from "../repos/work-products";
@@ -494,6 +494,48 @@ export function createTaskService(deps: TaskServiceDeps) {
           sendBacks: outcomes.filter((o) => o.kind === "send_back").length,
           failedReviews: outcomes.filter((o) => o.kind === "failed_review").length,
           // The last five notes only. A work product sent back many times would fill the prompt with old notes.
+          notes: outcomes
+            .filter((o) => o.note.trim() !== "")
+            .slice(-LOOK_BACK_NOTES)
+            .map((o) => ({ kind: o.kind, note: o.note.trim().slice(0, 2000) })),
+        },
+      },
+    });
+  }
+
+  /**
+   * Memory that learns, Task L2: a person stopped the work product, or refused to send it out. Its maker looks back.
+   *
+   * The maker is the agent that wrote the current version of the deliverable. The look-back runs on the task that
+   * version names, else on the maker's newest task of the work product. With no version by an agent, the agent of the
+   * newest task of the work product looks back. A maker that stopped its own work is not woken. The detail names the
+   * stop or the request, so one stop or one refusal wakes the look-back once.
+   */
+  async function lookBackOnEndWithin(tx: Executor, companyId: string, workProduct: workProductRepo.WorkProductRow, end: { ended: "stopped" | "refused"; note: string; key: string }, by: RequestActor): Promise<void> {
+    const taskRows = [...(await repo.listTasksOfWorkProduct(tx, companyId, workProduct.id))].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    const revisionId = await currentDeliverableRevisionId(tx, companyId, workProduct.id);
+    const revision = revisionId ? await findRevisionById(tx, companyId, revisionId) : null;
+    const byAgent = (row: repo.TaskRow) => row.assigneeKind === "agent" && row.assigneeId !== null;
+    const makerId = revision?.authorKind === "agent" && revision.authorId ? revision.authorId : (taskRows.find(byAgent)?.assigneeId ?? null);
+    if (!makerId || (by.kind === "agent" && by.id === makerId)) return;
+    const holds = (row: repo.TaskRow) => (row.assigneeKind === "agent" && row.assigneeId === makerId) || (row.createdByKind === "agent" && row.createdById === makerId);
+    const target = taskRows.find((row) => row.id === revision?.taskId && holds(row)) ?? taskRows.find((row) => row.assigneeKind === "agent" && row.assigneeId === makerId) ?? null;
+    if (!target) return;
+    const outcomes = await badOutcomesOf(tx, companyId, workProduct.id, taskRows.map((row) => row.id));
+    await deps.wakes.enqueue(tx, {
+      companyId,
+      agentId: makerId,
+      taskId: target.id,
+      reason: "look_back",
+      detail: `${end.ended}:${end.key}`,
+      requestedBy: by,
+      payload: {
+        lookBack: {
+          identifier: target.identifier,
+          ended: end.ended,
+          endNote: end.note.trim().slice(0, 2000),
+          sendBacks: outcomes.filter((o) => o.kind === "send_back").length,
+          failedReviews: outcomes.filter((o) => o.kind === "failed_review").length,
           notes: outcomes
             .filter((o) => o.note.trim() !== "")
             .slice(-LOOK_BACK_NOTES)
@@ -1371,6 +1413,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     sendBackWithin,
     doneByServerWithin,
     lookBackWithin,
+    lookBackOnEndWithin,
     reworkerOf,
 
     /** Why the task stopped, newest first (P7 slice one). */

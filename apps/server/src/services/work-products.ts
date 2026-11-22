@@ -36,7 +36,7 @@ export interface WorkProductServiceDeps {
   db: Database;
   log: Logger;
   /** The task create path, so a stage task gets its identifier, its `created` activity and its wake. */
-  tasks: Pick<TaskService, "createWithin" | "cancelWithin" | "doneWithin" | "doneByServerWithin" | "lookBackWithin">;
+  tasks: Pick<TaskService, "createWithin" | "cancelWithin" | "doneWithin" | "doneByServerWithin" | "lookBackWithin" | "lookBackOnEndWithin">;
   /** Part 5: the model of an identity value, and the send-out. Neither can fail the write. */
   memory?: Pick<MemoryService, "createEntityModel" | "retainPublished"> | undefined;
   /** Where the clones are. A Preview done reads the clone's HEAD. */
@@ -600,6 +600,8 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       const updated = (await repo.updateWorkProduct(tx, input.companyId, workProduct.id, { closedAt: now(), stopReason: reason })) ?? workProduct;
       await repo.insertWorkProductActivity(tx, { companyId: input.companyId, workProductId: workProduct.id, kind: "closed", fromStageId: workProduct.stageId, actor: actorOf(input.by), taskId: input.taskId, note: reason });
       await recountFunctionWithin(tx, log, input.companyId, workProduct.businessFunctionId);
+      // Task L2: a stop holds a lesson. The agent that wrote the current version looks back, with the reason.
+      await deps.tasks.lookBackOnEndWithin(tx, input.companyId, updated, { ended: "stopped", note: reason, key: workProduct.id }, input.by ?? SYSTEM_ACTOR);
       log.info("a work product stopped", { companyId: input.companyId, workProductId: workProduct.id });
       return { workProduct: updated, openedTask: null };
     },

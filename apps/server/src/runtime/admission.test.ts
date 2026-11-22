@@ -83,6 +83,12 @@ describe("decideAdmission", () => {
     expect(decideAdmission({ ...lookBack, task: { ...base.task!, status: "done", assigneeAgentId: "b", authorAgentId: "c" } })).toEqual({ kind: "drop", why: "task_reassigned" });
     expect(decideAdmission({ ...lookBack, task: { ...base.task!, status: "cancelled" } })).toEqual({ kind: "drop", why: "task_closed" });
   });
+  /** Task L2: a stop cancels the task of the current version. The look-back on the stop runs on that task. */
+  it("admits a look-back on a cancelled task when a person stopped or refused the work", () => {
+    const lookBack = { ...base, wake: { reason: "look_back" as const, taskId: "t", endedEarly: true } };
+    expect(decideAdmission({ ...lookBack, task: { ...base.task!, status: "cancelled" } })).toEqual({ kind: "admit" });
+    expect(decideAdmission({ ...lookBack, task: { ...base.task!, status: "cancelled", assigneeAgentId: "b", authorAgentId: "c" } })).toEqual({ kind: "drop", why: "task_reassigned" });
+  });
   it("does not admit a look-back on a task another agent has checked out", () => {
     const lookBack = { ...base, wake: { reason: "look_back" as const, taskId: "t" } };
     const reopened = { ...base.task!, status: "in_progress" as const, assigneeAgentId: "b", authorAgentId: base.agent.id, checkout: { agentId: "b", agentName: "Editor", forced: false } };

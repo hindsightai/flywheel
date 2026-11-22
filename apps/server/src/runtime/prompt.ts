@@ -675,8 +675,19 @@ function lookBackSection(input: PromptInput, payload: Record<string, unknown>): 
   const count = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
   const sendBacks = count(lookBack.sendBacks);
   const failedReviews = count(lookBack.failedReviews);
-  const lines = ["", "## Look back on this deliverable", `${identifier} is done. Send-backs by a person: ${sendBacks}. Failed reviews: ${failedReviews}.`];
+  // Task L2: a person stopped the work or refused to send it out. That note is the main reason for the run.
+  const ended = lookBack.ended === "stopped" || lookBack.ended === "refused" ? lookBack.ended : null;
+  const endNote = typeof lookBack.endNote === "string" ? lookBack.endNote.trim() : "";
+  const opening =
+    ended === "stopped"
+      ? `A person stopped the work on ${identifier} before it went out.`
+      : ended === "refused"
+        ? `A person refused to send ${identifier} out.`
+        : `${identifier} is done.`;
+  const lines = ["", "## Look back on this deliverable", `${opening} Send-backs by a person: ${sendBacks}. Failed reviews: ${failedReviews}.`];
+  if (ended && endNote) lines.push(ended === "stopped" ? "The person gave this reason:" : "The person wrote:", fence(endNote));
   const notes = arr(lookBack.notes).filter((n): n is Record<string, unknown> => typeof n === "object" && n !== null && typeof (n as Record<string, unknown>).note === "string");
+  if (ended && notes.length > 0) lines.push("Earlier notes on this work:");
   for (const n of notes) lines.push(n.kind === "failed_review" ? "A reviewer wrote:" : "A person wrote:", fence(String(n.note)));
   const record = input.tools === "mcp" ? "Call record_lookback with whatWentWrong, why and nextTime." : "POST /api/v1/agents/me/lookbacks with taskId $HOS_TASK_ID, whatWentWrong, why and nextTime.";
   lines.push(
@@ -686,7 +697,11 @@ function lookBackSection(input: PromptInput, payload: Record<string, unknown>): 
     "3. What will you do differently next time?",
     `${record} Give the facts: what the person or the reviewer asked for, and what you did.`,
     "Is the lesson a better way to do your part? Then change your charter too, and put the reason in the summary.",
-    "Do not change the task. It is done and it went out.",
+    ended === "stopped"
+      ? "Do not change the task. The work stopped."
+      : ended === "refused"
+        ? "Record the look-back first. Then do what the thread of the task asks."
+        : "Do not change the task. It is done and it went out.",
   );
   return lines;
 }
