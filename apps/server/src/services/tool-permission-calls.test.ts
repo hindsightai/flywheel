@@ -6,7 +6,7 @@ import { LOCAL_BROWSER_URL } from "./browsers";
 import { PACING_DEFAULTS } from "@hindsight-os/shared";
 import { silentLog } from "../test/harness";
 import { recordDecisionWithin } from "./rule-holds";
-import { TOOL_IS_OFF } from "./tool-action-requests";
+import { SETTING_CHANGED, TOOL_IS_OFF } from "./tool-action-requests";
 import { setPermission } from "./tool-permissions";
 
 let ctx: TestContext;
@@ -214,6 +214,22 @@ describe("Approve and allow writes a row, or the server refuses it", () => {
     expect(accepted.status).toBe(400);
     expect(ctx.fakeMcp.calls).toHaveLength(0);
     expect(await rowsOf(built.company.id)).toEqual([]);
+  });
+
+  it("refuses allowTool with 409 on a card whose setting changed since it opened, keeps the person's row, and a plain yes still runs", async () => {
+    const { company, functionId, set, call } = await aTeam(["delete_page"]);
+    ctx.fakeMcp.answer("delete_page", { ok: true });
+    await call("delete_page", { id: "p-1" });
+    expect((await heldRequests(company.id))[0]!.payload).toMatchObject({ call: { permission: { permission: "ask", source: "default" } } });
+    await set("delete_page", "ask");
+    const accepted = await acceptHeld(company.id, { allowTool: true });
+    expect(accepted.status).toBe(409);
+    expect((await accepted.json()).error.message).toBe(SETTING_CHANGED);
+    expect(ctx.fakeMcp.calls).toHaveLength(0);
+    expect(await rowsOf(company.id)).toEqual([expect.objectContaining({ businessFunctionId: functionId, toolName: "delete_page", permission: "ask" })]);
+    expect((await acceptHeld(company.id, {})).status).toBe(200);
+    expect(ctx.fakeMcp.calls).toHaveLength(1);
+    expect(await rowsOf(company.id)).toEqual([expect.objectContaining({ toolName: "delete_page", permission: "ask" })]);
   });
 
   it("refuses allowTool on a waiting call whose tool is Off now, runs nothing and writes no row", async () => {

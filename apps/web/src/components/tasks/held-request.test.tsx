@@ -275,7 +275,7 @@ describe("a call that the tool's setting held", () => {
     expect(await screen.findByRole("heading", { name: "Editor wants to delete page in Notion" })).toBeInTheDocument();
     const why = screen.getByTestId("held-why");
     expect(why).toHaveTextContent('Ask me first is set for "delete page" in Notion.');
-    expect(why).toHaveTextContent("This is the default for a tool that deletes.");
+    expect(why).toHaveTextContent("This is the default for a tool that can delete or change data.");
     expect(await within(why).findByRole("link", { name: "Change it in Tools" })).toHaveAttribute("href", "/c/acme/teams/video-production/settings/tools");
     expect(screen.queryByTestId("held-rule-words")).toBeNull();
     expect(why).not.toHaveTextContent("A tool setting asks");

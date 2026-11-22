@@ -165,7 +165,7 @@ test.describe.serial("trust grows: a person approves the same act until the rule
     // Part B: the card names the tool's setting, where it comes from, and where to change it.
     const why = card.getByTestId("held-why");
     await expect(why).toContainText('Ask me first is set for "run code" in Sandbox.');
-    await expect(why).toContainText("This is the default for a tool that deletes.");
+    await expect(why).toContainText("This is the default for a tool that can delete or change data.");
     await expect(why.getByRole("link", { name: "Change it in Tools" })).toHaveAttribute("href", `/c/${company.slug}/teams/${team.slug}/settings/tools`);
     await expect(card.getByTestId("held-allow")).toContainText('Approve and allow this tool: the call runs. "run code" is set to Allow for Sandbox team. You can change it in Tools.');
     await expect(card.getByTestId("form-actions").getByRole("button")).toHaveText(["Decline", "Approve and allow this tool", "Approve once"]);
