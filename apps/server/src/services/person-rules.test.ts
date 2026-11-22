@@ -440,8 +440,15 @@ describe("the directive of a person rule", () => {
       const slow = ctx.services.personRules.syncDirective(companyId, key);
       await inWrite;
       // The slow sync holds no transaction open while it waits on Hindsight. Only the sessions of this test's pool count.
-      const open = await ctx.db.execute<{ n: number }>(sql`select count(*)::int as n from pg_stat_activity where datname = current_database() and application_name = current_setting('application_name') and state like 'idle in transaction%'`);
-      expect(Number((open as unknown as { rows?: { n: number }[] }).rows?.[0]?.n ?? (open as unknown as { n: number }[])[0]?.n)).toBe(0);
+      // The slow sync waits at the gate, so a transaction it holds stays open. A background write of an earlier test
+      // can be idle in a transaction for a few milliseconds. So the count must reach 0 within 2 seconds.
+      const idleInTransaction = async () => {
+        const open = await ctx.db.execute<{ n: number }>(sql`select count(*)::int as n from pg_stat_activity where datname = current_database() and application_name = current_setting('application_name') and state like 'idle in transaction%'`);
+        return Number((open as unknown as { rows?: { n: number }[] }).rows?.[0]?.n ?? (open as unknown as { n: number }[])[0]?.n);
+      };
+      let n = await idleInTransaction();
+      for (const deadline = Date.now() + 2000; n !== 0 && Date.now() < deadline; n = await idleInTransaction()) await new Promise((r) => setTimeout(r, 20));
+      expect(n).toBe(0);
       await ctx.services.rules.drop(companyId, key, { kind: "user", id: ctx.operator.id });
       // The retire's sync does not wait for the slow sync.
       await ctx.services.personRules.syncDirective(companyId, key);
