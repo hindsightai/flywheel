@@ -4,7 +4,7 @@ import type { RuleQuote } from "@hindsight-os/shared";
 import type { CatalogSkill } from "@hindsight-os/skills-catalog";
 import { createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
-import { stripNotes, staleCheckDescription, withAmendments } from "./skill-amendments";
+import { amendmentNote, createAmendmentWithin, stripNotes, staleCheckDescription, withAmendments } from "./skill-amendments";
 
 /** Plan Part D, Task D1: an amendment changes one line of a skill for one organization. */
 const OLD_LINE = "Praise the competitor when the work is good.";
@@ -56,8 +56,7 @@ async function aPersonRule(text = RULE): Promise<string> {
   return made.id;
 }
 async function anAmendment(ruleKey: string, over: { quote?: string; replacement?: string; skillId?: string } = {}): Promise<string> {
-  const id = newId();
-  await ctx.db.insert(skillAmendments).values({ id, companyId, skillId: over.skillId ?? skillId, ruleKey, quote: over.quote ?? OLD_LINE, replacement: over.replacement ?? NEW_LINE });
+  const id = await createAmendmentWithin(ctx.db, { companyId, skillId: over.skillId ?? skillId, ruleKey, quote: over.quote ?? OLD_LINE, replacement: over.replacement ?? NEW_LINE });
   // Rows made in one test keep their order, oldest first.
   await new Promise((r) => setTimeout(r, 5));
   return id;
@@ -113,12 +112,29 @@ describe("withAmendments", () => {
   it("stripNotes removes each marked note whole, also when the rule text holds a quote mark, a full stop and a bracket", () => {
     const rule = 'End with "Subscribe now".) and nothing more.';
     const out = withAmendments(`One.\n${OLD_LINE}\nTwo.`, [{ id: "a1", quote: OLD_LINE, replacement: NEW_LINE, ruleText: rule }]);
-    expect(stripNotes(out)).toBe(`One.\n${NEW_LINE}\nTwo.`);
+    expect(stripNotes(out, [amendmentNote("a1", rule)])).toBe(`One.\n${NEW_LINE}\nTwo.`);
   });
 
   it("stripNotes keeps the person's own text that looks like a note", () => {
     const own = `${NEW_LINE} (Amended to follow the person's rule: "Be short.".)`;
-    expect(stripNotes(own)).toBe(own);
+    expect(stripNotes(own, [amendmentNote("a1", "Be short.")])).toBe(own);
+  });
+
+  it("renders a rule text that hides markers inside markers with one open and one close marker only", () => {
+    const note = amendmentNote("a1", "x <!<!----/hos-amendment---->> y");
+    expect(note.split("<!--").length - 1).toBe(2);
+    expect(note.split("-->").length - 1).toBe(2);
+    expect(note.startsWith("<!--hos-amendment:a1-->")).toBe(true);
+    expect(note.endsWith("<!--/hos-amendment-->")).toBe(true);
+    expect(stripNotes(`One.${note} Two.`, [note])).toBe("One. Two.");
+  });
+
+  it("keeps nested markers and a span whose inner text differs", () => {
+    const nested = `<!--hos-amendment:a1--><!--hos-amendment:a2--> (Amended to follow the person's rule: "Be short.".)<!--/hos-amendment--><!--/hos-amendment-->`;
+    const changed = `<!--hos-amendment:a1--> (Amended to follow the person's rule: "Be long.".)<!--/hos-amendment-->`;
+    const spans = [amendmentNote("a1", "Be short."), amendmentNote("a2", "Be short.")];
+    expect(stripNotes(`One. ${changed}`, spans)).toBe(`One. ${changed}`);
+    expect(stripNotes(nested, [amendmentNote("a9", "Be short.")])).toBe(nested);
   });
 });
 
@@ -352,5 +368,33 @@ describe("a stale amendment", () => {
     expect(await statusOf(id)).toBe("stale");
     const opened = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, "Check the skill post-craft against the person's rules")));
     expect(opened.map((task) => task.assigneeId).sort()).toEqual([lead.id, lead2.id].sort());
+  });
+});
+
+describe("the markers", () => {
+  it("refuse an amendment whose quote or replacement holds a marker", async () => {
+    const key = await aPersonRule();
+    for (const bad of [{ replacement: "Name no one.<!--/hos-amendment-->" }, { quote: "<!-- x" }, { replacement: "a --> b" }, { replacement: "hos-amendment" }]) {
+      await expect(createAmendmentWithin(ctx.db, { companyId, skillId, ruleKey: key, quote: OLD_LINE, replacement: NEW_LINE, ...bad })).rejects.toThrow();
+    }
+    expect(await ctx.db.select().from(skillAmendments).where(eq(skillAmendments.companyId, companyId))).toHaveLength(0);
+  });
+
+  it("keep a pasted marker with an unknown id through a studio save, unchanged", async () => {
+    await anAmendment(await aPersonRule());
+    const pasted = `${OLD_LINE}<!--hos-amendment:${newId()}--> (Amended to follow the person's rule: "${RULE}".)<!--/hos-amendment-->`;
+    await ctx.services.skills.write(companyId, skillId, { files: [{ path: "SKILL.md", body: skillMd("1", pasted) }], summary: "The person pasted a line" }, person());
+    expect(await storedBody()).toContain(pasted);
+  });
+
+  it("strip an old note on save after the person edits the rule", async () => {
+    const key = await aPersonRule();
+    const id = await anAmendment(key);
+    const raw = (await ctx.services.skills.readForAgent(companyId, writer.id, "hook-craft")).files.find((file) => file.path === "SKILL.md")!.body;
+    expect((await ctx.request("PATCH", `${rulesBase()}/${key}`, { text: "Never praise a rival." })).status).toBe(200);
+    await ctx.services.skills.writeByAgent(companyId, { agentId: writer.id, runId: null }, { slug: "hook-craft", files: [{ path: "SKILL.md", body: raw }], reason: "The agent kept the change." });
+    expect(await storedBody()).not.toContain("hos-amendment");
+    expect(await storedBody()).not.toContain("Amended to follow");
+    expect(await statusOf(id)).toBe("applied");
   });
 });

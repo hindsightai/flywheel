@@ -1,7 +1,8 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
-import { skillAmendments, skillFiles, skills, type Executor } from "@hindsight-os/db";
+import { newId, skillAmendments, skillFiles, skills, type Executor } from "@hindsight-os/db";
 import type { SkillFile } from "@hindsight-os/shared";
-import { findCurrentOfKey } from "../repos/rules";
+import { ValidationError } from "../errors";
+import { findCurrentOfKey, findReplacement, findRule } from "../repos/rules";
 
 /**
  * Plan Part D, Task D1: an amendment changes one line of a skill for one organization. The server changes the line
@@ -24,17 +25,63 @@ export interface LiveAmendment {
  */
 const OPEN = (id: string) => `<!--hos-amendment:${id}-->`;
 const CLOSE = "<!--/hos-amendment-->";
-/** Exactly the marked spans. Text outside the markers is never matched. */
-const MARKED = /<!--hos-amendment:[0-9A-Za-z-]+-->[\s\S]*?<!--\/hos-amendment-->/g;
+/** The text with each `<!--` and `-->` removed, again and again until none is left. */
+function withoutMarkers(text: string): string {
+  let out = text;
+  for (let next = out.replace(/<!--|-->/g, ""); next !== out; next = out.replace(/<!--|-->/g, "")) out = next;
+  return out;
+}
 
-/** The note the agent reads after the replacement, inside the markers. A rule text cannot close the markers early. */
-export const amendmentNote = (id: string, ruleText: string): string => `${OPEN(id)} (Amended to follow the person's rule: "${ruleText.replace(/<!--|-->/g, "")}".)${CLOSE}`;
+/** The note the agent reads after the replacement, inside the markers. A rule text cannot open or close a marker. */
+export const amendmentNote = (id: string, ruleText: string): string => `${OPEN(id)} (Amended to follow the person's rule: "${withoutMarkers(ruleText)}".)${CLOSE}`;
 
-/** The text with every marked note removed. The person's own text stays as it is. */
-export const stripNotes = (body: string): string => body.replace(MARKED, "");
+/**
+ * The body with each exact span removed. A span is a note as `amendmentNote` renders it. Every other text stays as
+ * the person or the agent wrote it, also text that looks like a marker.
+ */
+export function stripNotes(body: string, spans: readonly string[]): string {
+  let out = body;
+  for (const span of spans) if (span.length > 0) out = out.split(span).join("");
+  return out;
+}
 
-/** The files with every marked note removed from SKILL.md. */
-export const stripNotesFrom = (files: readonly SkillFile[]): SkillFile[] => files.map((file) => (file.path === "SKILL.md" ? { ...file, body: stripNotes(file.body) } : file));
+/**
+ * The SKILL.md with the notes of the skill's active amendments removed. The note of an amendment is rendered for each
+ * text that the rule's chain has had, so a note rendered before an edit of the rule is removed too.
+ */
+export async function stripNotesWithin(exec: Executor, companyId: string, skillId: string, files: readonly SkillFile[]): Promise<SkillFile[]> {
+  const rows = await exec.select({ id: skillAmendments.id, ruleKey: skillAmendments.ruleKey }).from(skillAmendments).where(and(eq(skillAmendments.companyId, companyId), eq(skillAmendments.skillId, skillId), eq(skillAmendments.status, "active")));
+  if (rows.length === 0) return [...files];
+  const texts = new Map<string, string[]>();
+  for (const row of rows) if (!texts.has(row.ruleKey)) texts.set(row.ruleKey, await textsOfKey(exec, companyId, row.ruleKey));
+  const spans = rows.flatMap((row) => (texts.get(row.ruleKey) ?? []).map((text) => amendmentNote(row.id, text)));
+  return files.map((file) => (file.path === "SKILL.md" ? { ...file, body: stripNotes(file.body, spans) } : file));
+}
+
+/** Each text the chain of the rule has had, oldest first, with no repeats. */
+async function textsOfKey(exec: Executor, companyId: string, key: string): Promise<string[]> {
+  const out: string[] = [];
+  for (let row = await findRule(exec, companyId, key); row; row = await findReplacement(exec, companyId, row.id)) if (!out.includes(row.text)) out.push(row.text);
+  return out;
+}
+
+/** A quote or a replacement must not hold a marker or a part of one. */
+const MARKER_PARTS = ["<!--", "-->", "hos-amendment"];
+
+/**
+ * The one way to make an amendment. It refuses a quote or a replacement that holds a marker or a part of one, so a
+ * model's answer cannot add or close a marker. Answers the new id.
+ */
+export async function createAmendmentWithin(exec: Executor, input: { companyId: string; skillId: string; ruleKey: string; quote: string; replacement: string }): Promise<string> {
+  for (const field of ["quote", "replacement"] as const) {
+    if (input[field].trim().length === 0) throw new ValidationError(`The ${field} of an amendment must not be empty.`, { field });
+    const part = MARKER_PARTS.find((marker) => input[field].includes(marker));
+    if (part) throw new ValidationError(`The ${field} of an amendment must not hold "${part}".`, { field });
+  }
+  const id = newId();
+  await exec.insert(skillAmendments).values({ id, companyId: input.companyId, skillId: input.skillId, ruleKey: input.ruleKey, quote: input.quote, replacement: input.replacement });
+  return id;
+}
 
 const occurrences = (text: string, part: string): number => (part.length === 0 ? 0 : text.split(part).length - 1);
 

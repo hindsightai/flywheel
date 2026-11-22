@@ -63,7 +63,7 @@ import type { InteractionService } from "./interactions";
 import { keptReasonColumnsOf, linkOf, NO_REASON_LINK, reasonColumnsOf, type ReasonColumns } from "./reason-links";
 import type { MemoryService } from "./memory";
 import { findCurrentOfKey } from "../repos/rules";
-import { amendFiles, liveAmendmentsOf, markWithin, settlePlanOf, staleCheckDescription, stripNotesFrom, withAmendments, type AmendmentRow, type StaleCause } from "./skill-amendments";
+import { amendFiles, liveAmendmentsOf, markWithin, settlePlanOf, staleCheckDescription, stripNotesWithin, withAmendments, type AmendmentRow, type StaleCause } from "./skill-amendments";
 import type { SkillGit } from "./skill-git";
 
 /** Skills only a team that tests is given. The agent_skills rows stay, so the setting decides at read time. */
@@ -292,8 +292,8 @@ export function createSkillService(deps: SkillServiceDeps) {
 
   /** A version and its files, in one transaction, and the skill's row pointed at it. It answers the version's id and number. */
   async function writeVersion(tx: Executor, companyId: string, skillId: string, written: SkillFile[], meta: ReturnType<typeof checkFiles>, summary: string | null, actor: RequestActor | null, reason: ReasonColumns = NO_REASON_LINK): Promise<{ versionId: string; versionNumber: number }> {
-    // Part D: a version never holds an amendment note. The server adds the notes when an agent reads the skill.
-    const files = stripNotesFrom(written);
+    // Part D: a version never holds the note of an active amendment. The server adds the notes when an agent reads the skill.
+    const files = await stripNotesWithin(tx, companyId, skillId, written);
     const [previous] = await tx.select({ versionId: skills.currentVersionId }).from(skills).where(eq(skills.id, skillId)).limit(1);
     const [last] = await tx.select({ versionNumber: skillVersions.versionNumber }).from(skillVersions).where(eq(skillVersions.skillId, skillId)).orderBy(desc(skillVersions.versionNumber)).limit(1);
     const versionId = newId();
