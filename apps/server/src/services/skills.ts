@@ -65,6 +65,7 @@ import type { MemoryService } from "./memory";
 import { findCurrentOfKey, stageKeyOfTask } from "../repos/rules";
 import { amendFiles, functionsOfAgents, keptIn, liveAmendmentsOf, markWithin, reaches, reachesRead, settlePlanOf, staleCheckDescription, stripNotesWithin, withAmendments, type AmendmentRow, type StaleCause } from "./skill-amendments";
 import type { SkillGit } from "./skill-git";
+import { activeLessonsOfSkills, lessonsSection } from "./lessons";
 
 /** Skills only a team that tests is given. The agent_skills rows stay, so the setting decides at read time. */
 export const TESTING_SKILLS: readonly string[] = ["testing-a-strategy"];
@@ -663,8 +664,14 @@ export function createSkillService(deps: SkillServiceDeps) {
         if (!tests && TESTING_SKILLS.includes(skill.slug)) continue;
         await visit(skill, 0);
       }
+      // Plan Task B2: the active lessons of each skill go under its body, within the token budget of `lessonsSection`.
+      const lessonsOf = await activeLessonsOfSkills(db, companyId, ordered.map((row) => row.id));
       const out: PromptSkill[] = [];
-      for (const row of ordered) out.push({ slug: row.slug, description: row.description, body: (await read(row)).body });
+      for (const row of ordered) {
+        const body = (await read(row)).body;
+        const section = lessonsSection(lessonsOf.get(row.id) ?? []);
+        out.push({ slug: row.slug, description: row.description, body: section ? `${body}\n\n${section}` : body });
+      }
       return out;
     },
 

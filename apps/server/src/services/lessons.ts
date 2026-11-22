@@ -49,6 +49,40 @@ const revertedToOf = (reason: string | null) => {
   return n ? Number(n) : null;
 };
 
+/** Plan Task B2: the lessons of one skill in the prompt cost at most this many tokens. The rest are left out. */
+export const LESSON_TOKEN_BUDGET = 500;
+/** A token is about four characters of English. The prompt has no tokenizer, so the budget uses this estimate. */
+export const estimateTokens = (text: string) => Math.ceil(text.length / 4);
+
+/**
+ * One lesson as one line of the prompt. The text is data. It must not open a block, so it cannot end the skill it
+ * belongs to: a run of three backticks or tildes is escaped, and so is a heading or a quote mark at the start.
+ */
+export function lessonLine(text: string): string {
+  const one = text.replace(/\s+/g, " ").trim();
+  const fenced = one.replace(/`{3,}|~{3,}/g, (run) => run.replace(/./g, (ch) => `\\${ch}`));
+  return /^[#>]/.test(fenced) ? `\\${fenced}` : fenced;
+}
+
+/**
+ * The `#### Lessons` section under a skill's body. The prompt heads each skill `### Skill: <slug>`, so the lessons
+ * sit one level below it. One bullet per lesson, in order, until the budget is spent. A lesson that does not fit is
+ * left out, and so is every lesson after it, so the order of the set holds.
+ */
+export function lessonsSection(texts: readonly string[], budget = LESSON_TOKEN_BUDGET): string {
+  const heading = "#### Lessons";
+  let spent = estimateTokens(heading);
+  const lines: string[] = [];
+  for (const text of texts) {
+    const line = `- ${lessonLine(text)}`;
+    const cost = estimateTokens(line) + 1;
+    if (spent + cost > budget) break;
+    spent += cost;
+    lines.push(line);
+  }
+  return lines.length === 0 ? "" : [heading, "", ...lines].join("\n");
+}
+
 const targetColumns = (target: LessonTarget) => ("skillId" in target ? { skillId: target.skillId, agentId: null } : { skillId: null, agentId: target.agentId });
 const setsOf = (companyId: string, target: LessonTarget) =>
   and(eq(lessonSets.companyId, companyId), "skillId" in target ? eq(lessonSets.skillId, target.skillId) : eq(lessonSets.agentId, target.agentId));
@@ -57,6 +91,23 @@ const setsOf = (companyId: string, target: LessonTarget) =>
 export function highestAuthority(list: readonly LessonAuthority[]): LessonAuthority | null {
   for (const authority of LESSON_AUTHORITY_ORDER) if (list.includes(authority)) return authority;
   return null;
+}
+
+/** The active lessons of many skills, in order, by skill id. `forAgent` reads it for each skill it renders. */
+export async function activeLessonsOfSkills(exec: Executor, companyId: string, skillIds: readonly string[]): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  if (skillIds.length === 0) return out;
+  const rows = await exec
+    .select({ skillId: lessonSets.skillId, text: lessons.text })
+    .from(lessons)
+    .innerJoin(lessonSets, eq(lessonSets.id, lessons.setId))
+    .where(and(eq(lessonSets.companyId, companyId), eq(lessonSets.status, "active"), inArray(lessonSets.skillId, [...skillIds])))
+    .orderBy(asc(lessons.position), asc(lessons.createdAt));
+  for (const row of rows) {
+    if (!row.skillId) continue;
+    out.set(row.skillId, [...(out.get(row.skillId) ?? []), row.text]);
+  }
+  return out;
 }
 
 export interface LessonServiceDeps {
