@@ -3,7 +3,7 @@
 import { useId, useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { TOOL_POLICY_TYPES, TOOL_RATE_WINDOW_KINDS, TOOL_RISK_LEVELS, type ToolConnection, type ToolPolicyCreate, type ToolPolicyType, type ToolRateWindowKind, type ToolRiskLevel } from "@hindsight-os/shared";
+import { TOOL_RATE_WINDOW_KINDS, TOOL_RISK_LEVELS, type Agent, type ToolConnection, type ToolPolicyCreate, type ToolPolicyType, type ToolRateWindowKind, type ToolRiskLevel } from "@hindsight-os/shared";
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@hindsight-os/ui";
 import { useErrorToast } from "@/lib/api/errors";
 import { useCreateToolPolicy } from "@/lib/api/tool-access";
@@ -11,16 +11,28 @@ import { useCreateToolPolicy } from "@/lib/api/tool-access";
 const ANY = "any";
 
 /**
- * Writing a rule: what it does, and what it matches. A new rule always goes last, so adding one can never change
- * what an existing rule already decides — the operator moves it up afterwards if they meant it to win.
+ * Task C3: the kinds of limit that the dialog writes. A trust rule is not one: the person makes a permission on the
+ * Tools table. Allow and Ask me first need an agent or an effect, because the tool's permission decides one tool.
  */
-export function PolicyDialog({ companyId, connections, open, onOpenChange }: { companyId: string; connections: ToolConnection[]; open: boolean; onOpenChange: (open: boolean) => void }) {
+const LIMIT_TYPES = ["rate_limit", "block", "require_approval", "allow"] as const satisfies readonly ToolPolicyType[];
+type LimitType = (typeof LIMIT_TYPES)[number];
+
+/**
+ * Writing a limit: what it does, and what it matches. A new limit always goes last, so adding one never changes what
+ * an existing limit already decides. The person moves it up afterwards if they meant it to win.
+ *
+ * A limit that names only one app is that app's permission, and the server refuses it. So the dialog asks for an
+ * agent or an effect for such a limit, and links the person to the permission instead. A rate limit can name only
+ * an app.
+ */
+export function PolicyDialog({ companyId, connections, agents, open, onOpenChange }: { companyId: string; connections: ToolConnection[]; agents: Agent[]; open: boolean; onOpenChange: (open: boolean) => void }) {
   const t = useTranslations("tools");
   const base = useId();
   const toastError = useErrorToast();
   const create = useCreateToolPolicy(companyId);
   const [name, setName] = useState("");
-  const [policyType, setPolicyType] = useState<ToolPolicyType>("block");
+  const [policyType, setPolicyType] = useState<LimitType>("rate_limit");
+  const [agentId, setAgentId] = useState<string>(ANY);
   const [riskLevel, setRiskLevel] = useState<ToolRiskLevel | typeof ANY>(ANY);
   const [connectionId, setConnectionId] = useState<string>(ANY);
   const [limit, setLimit] = useState("5");
@@ -28,18 +40,21 @@ export function PolicyDialog({ companyId, connections, open, onOpenChange }: { c
 
   const rateLimit = policyType === "rate_limit";
   const parsedLimit = Number.parseInt(limit, 10);
-  const valid = name.trim().length > 1 && (!rateLimit || (Number.isFinite(parsedLimit) && parsedLimit > 0));
+  const namesAgentOrEffect = agentId !== ANY || riskLevel !== ANY;
+  // Allow and Ask me first need an agent or an effect. A block of one app with no agent or effect is the app's Off.
+  const needsAgentOrEffect = !rateLimit && !namesAgentOrEffect && (policyType !== "block" || connectionId !== ANY);
+  const valid = name.trim().length > 1 && !needsAgentOrEffect && (!rateLimit || (Number.isFinite(parsedLimit) && parsedLimit > 0));
 
   const submit = () => {
     const body: ToolPolicyCreate = {
       name: name.trim(),
       description: "",
       policyType,
-      // The default rank, which the service turns into "last": a rank the operator types is a number they have to
-      // invent, and the two move buttons on the row are how an order is changed.
+      // The default rank, which the service turns into "last". A rank that the person types is a number they must
+      // invent. The two move buttons on the row change the order.
       priority: 100,
       enabled: true,
-      selector: { ...(riskLevel === ANY ? {} : { riskLevel }), ...(connectionId === ANY ? {} : { connectionId }) },
+      selector: { ...(agentId === ANY ? {} : { agentId }), ...(riskLevel === ANY ? {} : { riskLevel }), ...(connectionId === ANY ? {} : { connectionId }) },
       config: rateLimit ? { limit: parsedLimit, windowKind, scope: "agent" } : {},
     };
     create.mutate(body, {
@@ -65,17 +80,34 @@ export function PolicyDialog({ companyId, connections, open, onOpenChange }: { c
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${base}-type`}>{t("newRule.does")}</Label>
-            {/* `trust_rule` is not offered: a remembered permission is made by saying yes once, never written here. */}
-            <Select value={policyType} onValueChange={(value) => setPolicyType(TOOL_POLICY_TYPES.find((option) => option === value) ?? "block")}>
+            <Select value={policyType} onValueChange={(value) => setPolicyType(LIMIT_TYPES.find((option) => option === value) ?? "rate_limit")}>
               <SelectTrigger id={`${base}-type`} aria-label={t("newRule.does")}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {TOOL_POLICY_TYPES.filter((option) => option !== "trust_rule").map((option) => (
+                {LIMIT_TYPES.map((option) => (
                   <SelectItem key={option} value={option}>
                     {t(`newRule.type.${option}`)}
                   </SelectItem>
                 ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={`${base}-agent`}>{t("newRule.agent")}</Label>
+            <Select value={agentId} onValueChange={setAgentId}>
+              <SelectTrigger id={`${base}-agent`} aria-label={t("newRule.agent")}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ANY}>{t("newRule.anyAgent")}</SelectItem>
+                {agents
+                  .filter((agent) => agent.status !== "retired")
+                  .map((agent) => (
+                    <SelectItem key={agent.id} value={agent.id}>
+                      {agent.name}
+                    </SelectItem>
+                  ))}
               </SelectContent>
             </Select>
           </div>
@@ -133,6 +165,11 @@ export function PolicyDialog({ companyId, connections, open, onOpenChange }: { c
                 </Select>
               </div>
             </div>
+          ) : null}
+          {needsAgentOrEffect ? (
+            <p className="text-[12px] leading-[17px] text-muted-foreground" data-testid="limit-needs-agent-or-effect">
+              {t("newRule.needsAgentOrEffect")}
+            </p>
           ) : null}
         </div>
         <DialogFooter>

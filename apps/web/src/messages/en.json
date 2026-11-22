@@ -1402,8 +1402,10 @@
       "columns": {
         "tool": "Tool",
         "does": "What it does",
-        "risk": "Effect"
-      }
+        "risk": "Effect",
+        "permission": "Permission for every team"
+      },
+      "setOnTools": "Set it on the Tools page"
     },
     "grants": {
       "heading": "Who can use it",
@@ -1730,20 +1732,27 @@
       "decline": "Say no",
       "connect": "Connect {account}",
       "signIn": "Sign in at {site}"
+    },
+    "effect": {
+      "read": "Reads",
+      "write": "Writes",
+      "delete": "Deletes",
+      "spend": "Spends",
+      "publish": "Publishes"
     }
   },
   "tools": {
     "title": "Tools",
     "subtitle": "What your agents may do with the apps you have connected.",
     "rules": {
-      "heading": "Rules",
-      "hint": "Read top to bottom. The first rule that matches a call decides it.",
-      "empty": "No rules yet.",
-      "emptyHint": "Until you write one, a tool is reachable only where a profile below names it.",
-      "add": "Add a rule",
+      "heading": "Limits",
+      "hint": "Rate limits, blocks, and limits for one agent or one effect. Read top to bottom. The first limit that matches a call decides it.",
+      "empty": "No limits yet.",
+      "emptyHint": "Each tool's permission above decides each call.",
+      "add": "Add a limit",
       "columns": {
         "order": "Order",
-        "name": "Rule",
+        "name": "Limit",
         "does": "What it does",
         "state": "On"
       },
@@ -1821,8 +1830,6 @@
     },
     "unnamedRule": "a rule",
     "unnamedProfile": "a profile",
-    "revoke": "Ask me again",
-    "revoked": "{name} will ask you again next time.",
     "tryIt": "Try it",
     "check": "Check",
     "close": "Close",
@@ -1831,11 +1838,6 @@
     "agentPlaceholder": "Choose an agent",
     "toolPlaceholder": "Choose a tool",
     "tryHint": "Nothing is called. This answers only what the rules would decide.",
-    "trustRules": {
-      "heading": "Remembered permissions",
-      "hint": "Each one is a yes you gave once, so the same call is not put to you again.",
-      "empty": "You have not allowed anything without asking yet."
-    },
     "profiles": {
       "heading": "Who gets what",
       "hint": "A profile is a set of tools; an agent reaches the tools of every profile bound to it.",
@@ -1862,7 +1864,7 @@
       "unknownAgent": "An agent"
     },
     "newRule": {
-      "heading": "Add a rule",
+      "heading": "Add a limit",
       "description": "Say what it does and what it matches. It goes last, so nothing already decided changes.",
       "name": "Name",
       "namePlaceholder": "No deletes",
@@ -1874,14 +1876,17 @@
       "limit": "How many",
       "perWindow": "Per",
       "cancel": "Cancel",
-      "submit": "Add the rule",
+      "submit": "Add the limit",
       "submitting": "Adding…",
       "type": {
         "allow": "Allow",
         "block": "Block",
         "require_approval": "Ask me first",
         "rate_limit": "Limit how often"
-      }
+      },
+      "agent": "Agent",
+      "anyAgent": "Any agent",
+      "needsAgentOrEffect": "Choose an agent or an effect. To set one app or one tool, change its permission under Every team."
     },
     "agentEmpty": "This agent has no tools yet. Give it access from a connection on the Apps page.",
     "agentReviewed": "While this agent's work is being reviewed, it cannot use connected tools.",
@@ -1947,6 +1952,10 @@
         "yourRule": "Your rule",
         "ownRuleAsks": "Your own rule asks for this. Change it on the Rules page."
       }
+    },
+    "everyTeam": {
+      "heading": "Every team",
+      "hint": "Each tool's permission for every team. A team can set its own permission on its Tools page. Off here turns the tool off for every team."
     }
   },
   "environments": {

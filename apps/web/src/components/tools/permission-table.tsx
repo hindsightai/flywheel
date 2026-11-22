@@ -240,6 +240,24 @@ function permissionWords(t: T, permission: ToolPermission | null): string {
  * publishes, and Allow lets each of them run with no request.
  */
 function ToolRow({ connection, tool, businessFunctionId, canChange }: { connection: ToolPermissionConnection; tool: ToolPermissionSetting; businessFunctionId: string | null; canChange: boolean }) {
+  const phrase = upperFirst(tool.phrase);
+  return (
+    <div className={ROW} data-testid="permission-row" data-tool={tool.toolName}>
+      <div className="min-w-0">
+        <p className="text-[13px] font-medium leading-[19px] text-foreground">{phrase}</p>
+        {tool.toolName === "*" ? null : <p className="break-all font-mono text-[11.5px] leading-[16px] text-muted-foreground">{tool.toolName}</p>}
+        {tool.note ? <p className="mt-0.5 max-w-[65ch] text-[12px] leading-[17px] text-muted-foreground">{tool.note}</p> : null}
+      </div>
+      <PermissionControls connection={connection} tool={tool} businessFunctionId={businessFunctionId} canChange={canChange} />
+    </div>
+  );
+}
+
+/**
+ * Task C3: the permission of one tool, its source, and its menu. The table's row and the connector page's catalog
+ * show the same controls. The parts after the first are wide: in the row's grid they span both columns.
+ */
+export function PermissionControls({ connection, tool, businessFunctionId, canChange }: { connection: Pick<ToolPermissionConnection, "connectionId" | "name">; tool: ToolPermissionSetting; businessFunctionId: string | null; canChange: boolean }) {
   const company = useCompany();
   const t = useTranslations("tools.permissions");
   const errorMessage = useApiErrorMessage();
@@ -283,12 +301,7 @@ function ToolRow({ connection, tool, businessFunctionId, canChange }: { connecti
   };
 
   return (
-    <div className={ROW} data-testid="permission-row" data-tool={tool.toolName}>
-      <div className="min-w-0">
-        <p className="text-[13px] font-medium leading-[19px] text-foreground">{phrase}</p>
-        {tool.toolName === "*" ? null : <p className="break-all font-mono text-[11.5px] leading-[16px] text-muted-foreground">{tool.toolName}</p>}
-        {tool.note ? <p className="mt-0.5 max-w-[65ch] text-[12px] leading-[17px] text-muted-foreground">{tool.note}</p> : null}
-      </div>
+    <>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 sm:justify-end">
         {lockedOff ? (
           <p className="text-[12px] text-muted-foreground" data-testid="off-for-every-team">
@@ -342,7 +355,7 @@ function ToolRow({ connection, tool, businessFunctionId, canChange }: { connecti
           {errorMessage(set.error ?? reset.error)}
         </p>
       ) : null}
-    </div>
+    </>
   );
 }
 

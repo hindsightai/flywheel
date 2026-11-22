@@ -1,22 +1,50 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { toolDisplayName, type ToolCatalogEntry, type ToolRiskLevel } from "@hindsight-os/shared";
+import { toolDisplayName, type ToolCatalogEntry, type ToolPermissionSetting } from "@hindsight-os/shared";
 import { Badge, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@hindsight-os/ui";
+import { Link } from "@/i18n/navigation";
+import { useCan } from "@/lib/api/me";
+import { useToolPermissions } from "@/lib/api/tool-permissions";
+import { useCompany } from "@/components/company-context";
+import { PermissionControls } from "@/components/tools/permission-table";
 
-const RISK_TONE: Record<ToolRiskLevel, "neutral" | "warning" | "destructive"> = { read: "neutral", write: "warning", destructive: "destructive" };
+type Effect = "read" | "write" | "delete" | "spend" | "publish";
+
+const EFFECT_TONE: Record<Effect, "neutral" | "warning" | "destructive"> = { read: "neutral", write: "neutral", delete: "destructive", spend: "warning", publish: "warning" };
 
 /**
- * Exactly what this connection can reach, one row per tool, with the effect each one has. The server derives the
- * effect from the tool's annotations and its name on each refresh. Nobody sets it here. The person sets what a
- * call of the tool does on the Tools page.
+ * What a tool does, in one word. The server reads a delete, a spend or a publish from the tool's annotations and its
+ * name. Any other tool reads or writes, as its stored label says.
+ */
+function effectOf(entry: ToolCatalogEntry, setting: ToolPermissionSetting | undefined): Effect {
+  const effect = setting?.effect;
+  if (effect === "delete" || effect === "spend" || effect === "publish") return effect;
+  if (entry.riskLevel === "read") return "read";
+  // With no setting to read, a stored label `destructive` counts as a delete, as the server reads it.
+  return entry.riskLevel === "destructive" && setting === undefined ? "delete" : "write";
+}
+
+/**
+ * Task C3: what this connection can reach, one row per tool. Each row says what the tool does, its effect, and its
+ * permission for every team. The server derives the effect on each refresh, and nobody sets it here. The permission
+ * menu is the same control as the organization's Tools page.
+ *
+ * A Composio execute tool has no permission of its own: each tool that it runs has one. Its row links to the Tools
+ * page.
  *
  * In its own `overflow-x` container: a table of tool names is the one thing on this page wider than a phone.
  */
-export function CatalogTable({ entries }: { entries: ToolCatalogEntry[] }) {
+export function CatalogTable({ entries, connectionId }: { entries: ToolCatalogEntry[]; connectionId: string }) {
+  const company = useCompany();
   const t = useTranslations("connectors");
+  const permissions = useToolPermissions(company.id, null);
+  const canChange = useCan(company.id, "tools:configure");
 
   if (entries.length === 0) return <p className="text-[13px] leading-[19px] text-muted-foreground">{t("catalog.empty")}</p>;
+
+  const connection = permissions.data?.items.find((one) => one.connectionId === connectionId);
+  const settings = new Map((connection?.tools ?? []).map((tool) => [tool.toolName.toUpperCase(), tool]));
 
   return (
     <div className="overflow-x-auto">
@@ -26,20 +54,36 @@ export function CatalogTable({ entries }: { entries: ToolCatalogEntry[] }) {
             <TableHead>{t("catalog.columns.tool")}</TableHead>
             <TableHead>{t("catalog.columns.does")}</TableHead>
             <TableHead>{t("catalog.columns.risk")}</TableHead>
+            <TableHead>{t("catalog.columns.permission")}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
-          {entries.map((entry) => (
-            <TableRow key={entry.id}>
-              <TableCell className="text-[13px]">
-                <span className="block text-foreground">{entry.title ?? toolDisplayName(entry.toolName)}</span>
-              </TableCell>
-              <TableCell className="text-[13px] text-muted-foreground">{entry.description}</TableCell>
-              <TableCell>
-                <Badge variant={RISK_TONE[entry.riskLevel]}>{t(`risk.${entry.riskLevel}`)}</Badge>
-              </TableCell>
-            </TableRow>
-          ))}
+          {entries.map((entry) => {
+            const setting = settings.get(entry.toolName.toUpperCase());
+            const effect = effectOf(entry, setting);
+            return (
+              <TableRow key={entry.id} data-testid="catalog-row" data-tool={entry.toolName}>
+                <TableCell className="text-[13px]">
+                  <span className="block text-foreground">{entry.title ?? toolDisplayName(entry.toolName)}</span>
+                </TableCell>
+                <TableCell className="text-[13px] text-muted-foreground">{entry.description}</TableCell>
+                <TableCell>
+                  <Badge variant={EFFECT_TONE[effect]}>{t(`effect.${effect}`)}</Badge>
+                </TableCell>
+                <TableCell>
+                  {setting && connection ? (
+                    <div className="flex min-w-[172px] flex-col gap-1.5">
+                      <PermissionControls connection={connection} tool={setting} businessFunctionId={null} canChange={canChange} />
+                    </div>
+                  ) : permissions.isPending ? null : (
+                    <Link href={`/c/${company.slug}/settings/tools`} className="text-[12px] text-primary hover:underline">
+                      {t("catalog.setOnTools")}
+                    </Link>
+                  )}
+                </TableCell>
+              </TableRow>
+            );
+          })}
         </TableBody>
       </Table>
     </div>

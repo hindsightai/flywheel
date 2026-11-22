@@ -149,11 +149,6 @@ export async function fetchToolPolicies(companyId: string, signal?: AbortSignal)
   return (await apiFetch(policiesPath(companyId), { schema: ToolPolicyList, ...(signal ? { signal } : {}) })).items;
 }
 
-/** The remembered permissions, which the rulebook deliberately does not mix in: they are yeses, not rules someone wrote. */
-export async function fetchTrustRules(companyId: string, signal?: AbortSignal) {
-  return (await apiFetch(`${policiesPath(companyId)}/trust-rules`, { schema: ToolPolicyList, ...(signal ? { signal } : {}) })).items;
-}
-
 export async function fetchToolProfiles(companyId: string, signal?: AbortSignal) {
   return (await apiFetch(`/companies/${companyId}/tool-profiles`, { schema: ToolProfileList, ...(signal ? { signal } : {}) })).items;
 }
@@ -173,7 +168,6 @@ export async function fetchToolInvocations(companyId: string, filters: { connect
 export const createToolPolicy = (companyId: string, body: ToolPolicyCreate): Promise<ToolPolicy> => apiFetch(policiesPath(companyId), { method: "POST", body, schema: ToolPolicy });
 export const deleteToolPolicy = (companyId: string, policyId: string): Promise<void> => apiFetch(`${policiesPath(companyId)}/${policyId}`, { method: "DELETE" });
 export const reorderToolPolicies = (companyId: string, policyIds: string[]): Promise<unknown> => apiFetch(`${policiesPath(companyId)}/reorder`, { method: "POST", body: { policyIds }, schema: ToolPolicyList });
-export const revokeTrustRule = (companyId: string, policyId: string): Promise<void> => apiFetch(`${policiesPath(companyId)}/${policyId}/revoke`, { method: "POST", body: {} });
 
 /** What would happen, run through the same decision the real call runs — so the answer cannot be a convincing imitation. */
 export const testToolPolicies = (companyId: string, body: ToolPolicyTest): Promise<ToolPolicyTestResult> => apiFetch(`${policiesPath(companyId)}/test`, { method: "POST", body, schema: ToolPolicyTestResult });
@@ -190,10 +184,6 @@ export function useToolPolicies(companyId: string) {
   return useQuery({ queryKey: queryKeys.toolPolicies(companyId), queryFn: ({ signal }) => fetchToolPolicies(companyId, signal) });
 }
 
-export function useTrustRules(companyId: string) {
-  return useQuery({ queryKey: queryKeys.toolTrustRules(companyId), queryFn: ({ signal }) => fetchTrustRules(companyId, signal) });
-}
-
 export function useToolProfiles(companyId: string) {
   return useQuery({ queryKey: queryKeys.toolProfiles(companyId), queryFn: ({ signal }) => fetchToolProfiles(companyId, signal) });
 }
@@ -206,7 +196,7 @@ export function useToolInvocations(companyId: string, filters: { connectionId?: 
   return useQuery({ queryKey: queryKeys.toolInvocations(companyId, filters), queryFn: ({ signal }) => fetchToolInvocations(companyId, filters, signal) });
 }
 
-/** One invalidation of the company covers the rulebook, the remembered permissions, the audit trail and the inbox. */
+/** One invalidation of the company covers the limits, the audit trail and the inbox. */
 function useToolMutation<T>(companyId: string, mutationFn: (input: T) => Promise<unknown>) {
   const queryClient = useQueryClient();
   return useMutation({ mutationFn, onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.company(companyId) }) });
@@ -215,7 +205,6 @@ function useToolMutation<T>(companyId: string, mutationFn: (input: T) => Promise
 export const useCreateToolPolicy = (companyId: string) => useToolMutation(companyId, (body: ToolPolicyCreate) => createToolPolicy(companyId, body));
 export const useDeleteToolPolicy = (companyId: string) => useToolMutation(companyId, (policyId: string) => deleteToolPolicy(companyId, policyId));
 export const useReorderToolPolicies = (companyId: string) => useToolMutation(companyId, (policyIds: string[]) => reorderToolPolicies(companyId, policyIds));
-export const useRevokeTrustRule = (companyId: string) => useToolMutation(companyId, (policyId: string) => revokeTrustRule(companyId, policyId));
 export const useApproveToolAction = (companyId: string) => useToolMutation(companyId, ({ requestId, body }: { requestId: string; body: ToolActionApprove }) => approveToolAction(companyId, requestId, body));
 export const useRejectToolAction = (companyId: string) => useToolMutation(companyId, (requestId: string) => rejectToolAction(companyId, requestId));
 

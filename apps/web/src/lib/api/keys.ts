@@ -58,7 +58,6 @@ export const queryKeys = {
   /** Task C1: the permission of each tool, for one team, or for every team with a null function. */
   toolPermissions: (companyId: string, businessFunctionId: string | null) => ["company", companyId, "tool-permissions", businessFunctionId ?? "every-team"] as const,
   toolAudit: (companyId: string, filters: unknown) => ["company", companyId, "tool-audit", filters] as const,
-  toolTrustRules: (companyId: string) => ["company", companyId, "tool-policies", "trust-rules"] as const,
   toolInvocations: (companyId: string, filters: unknown) => ["company", companyId, "tool-invocations", filters] as const,
   toolsForAgent: (companyId: string, agentId: string) => ["company", companyId, "tool-profiles", "effective", agentId] as const,
   secretsVault: (companyId: string) => ["company", companyId, "secrets"] as const,

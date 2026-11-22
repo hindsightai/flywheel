@@ -9,25 +9,27 @@ import { Button, Table, TableBody, TableHead, TableHeader, TableRow } from "@hin
 import { useAgents } from "@/lib/api/agents";
 import { useErrorToast } from "@/lib/api/errors";
 import { useDeleteToolPolicy, useReorderToolPolicies, useToolConnections, useToolPolicies, useToolProfiles } from "@/lib/api/tool-access";
-import type { PolicyNames } from "@/lib/tool-policies";
+import { isLimit, type PolicyNames } from "@/lib/tool-policies";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { TableSkeleton } from "@/components/page-skeleton";
 import { AuditTable } from "@/components/tools/audit-table";
+import { PermissionTable } from "@/components/tools/permission-table";
 import { PolicyDialog } from "@/components/tools/policy-dialog";
 import { PolicyRow } from "@/components/tools/policy-row";
 import { PolicyTestPanel } from "@/components/tools/policy-test-panel";
 import { ProfilesSection } from "@/components/tools/profiles-section";
-import { TrustRulesSection } from "@/components/tools/trust-rules-section";
 
 /**
- * Everything the operator reads and changes about what agents may do, on one page and in the order enforcement
- * reads it: the rulebook top to bottom, who gets what, the permissions already remembered, and what happened.
+ * Task C3: the organization's Tools page. First the permission of each tool for every team, in the same table that
+ * each team's page shows. Then the limits: rate limits, blocks, and policies that name an agent or an effect. Then
+ * the profiles and the audit.
  *
- * The order shown is the order applied. That is the whole reason the table is a table and the position is a
- * number the row carries: a list sorted by anything else would be a lie about how a call is decided.
+ * The limits show in the order that the server applies them. A policy of one tool or one connection and a trust rule
+ * are permissions now. They stay in the database, because they give reach, and this page does not list them. A move
+ * sends the whole order back. Those policies keep their places in it.
  */
 export function PoliciesPage() {
   const company = useCompany();
@@ -47,17 +49,21 @@ export function PoliciesPage() {
     agents: Object.fromEntries((agents.data ?? []).map((agent) => [agent.id, agent.name])),
   };
 
+  const all = policies.data ?? [];
+  const limits = all.filter(isLimit);
+
   const move = (from: number, to: number) => {
-    const current = policies.data ?? [];
-    if (to < 0 || to >= current.length) return;
-    const next = [...current];
+    if (to < 0 || to >= limits.length) return;
+    const next = [...limits];
     const [moved] = next.splice(from, 1);
     if (!moved) return;
     next.splice(to, 0, moved);
-    // The whole list goes back, every rule named once: a reorder that posted one rule's new rank would leave the
-    // others to be inferred, and two operators reordering at once would interleave into an order neither chose.
+    // The whole list goes back, and it names each policy once. Each limit takes the next place that a limit had.
+    // Each other policy keeps its place.
+    let index = 0;
+    const order = all.map((policy) => (isLimit(policy) ? next[index++]! : policy));
     reorder.mutate(
-      next.map((policy) => policy.id),
+      order.map((policy) => policy.id),
       { onSuccess: () => toast.success(t("rules.reordered")), onError: (err) => toastError(err) },
     );
   };
@@ -83,16 +89,26 @@ export function PoliciesPage() {
         }
       />
 
-      {testing ? <PolicyTestPanel companyId={company.id} agents={agents.data ?? []} policies={policies.data ?? []} profiles={profiles.data ?? []} onClose={() => setTesting(false)} /> : null}
+      {testing ? <PolicyTestPanel companyId={company.id} agents={agents.data ?? []} policies={all} profiles={profiles.data ?? []} onClose={() => setTesting(false)} /> : null}
 
-      <section className="flex flex-col gap-3">
-        <h2 className="text-[11px] font-semibold uppercase tracking-[1.045px] text-muted-foreground">{t("rules.heading")}</h2>
-        <p className="text-[12px] leading-[17px] text-muted-foreground">{t("rules.hint")}</p>
+      <section className="flex flex-col gap-3" aria-labelledby="every-team-heading" data-testid="every-team-permissions">
+        <h2 id="every-team-heading" className="text-[11px] font-semibold uppercase tracking-[1.045px] text-muted-foreground">
+          {t("everyTeam.heading")}
+        </h2>
+        <p className="max-w-[72ch] text-[12px] leading-[17px] text-muted-foreground">{t("everyTeam.hint")}</p>
+        <PermissionTable businessFunctionId={null} />
+      </section>
+
+      <section className="flex flex-col gap-3" aria-labelledby="limits-heading" data-testid="limits">
+        <h2 id="limits-heading" className="text-[11px] font-semibold uppercase tracking-[1.045px] text-muted-foreground">
+          {t("rules.heading")}
+        </h2>
+        <p className="max-w-[72ch] text-[12px] leading-[17px] text-muted-foreground">{t("rules.hint")}</p>
         {policies.isPending ? (
           <TableSkeleton rows={3} />
         ) : policies.error ? (
           <ErrorState error={policies.error} onRetry={() => void policies.refetch()} />
-        ) : policies.data.length === 0 ? (
+        ) : limits.length === 0 ? (
           <EmptyState icon={ShieldCheck} title={t("rules.empty")} description={t("rules.emptyHint")} />
         ) : (
           <div className="overflow-x-auto">
@@ -108,8 +124,8 @@ export function PoliciesPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {policies.data.map((policy, index) => (
-                  <PolicyRow key={policy.id} policy={policy} names={names} index={index} total={policies.data.length} onMove={move} onRemove={drop} busy={busy} />
+                {limits.map((policy, index) => (
+                  <PolicyRow key={policy.id} policy={policy} names={names} index={index} total={limits.length} onMove={move} onRemove={drop} busy={busy} />
                 ))}
               </TableBody>
             </Table>
@@ -118,7 +134,6 @@ export function PoliciesPage() {
       </section>
 
       <ProfilesSection companyId={company.id} />
-      <TrustRulesSection companyId={company.id} />
 
       <section className="flex flex-col gap-3">
         <h2 className="text-[11px] font-semibold uppercase tracking-[1.045px] text-muted-foreground">{t("audit.heading")}</h2>
@@ -127,7 +142,7 @@ export function PoliciesPage() {
       </section>
 
       {/* Mounted only while open: the form reads the connection list, and a closed dialog should ask nothing. */}
-      {dialogOpen ? <PolicyDialog companyId={company.id} connections={connections.data ?? []} open onOpenChange={setDialogOpen} /> : null}
+      {dialogOpen ? <PolicyDialog companyId={company.id} connections={connections.data ?? []} agents={agents.data ?? []} open onOpenChange={setDialogOpen} /> : null}
     </PageContainer>
   );
 }

@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { api, cmo, company, connectionGrant, ids, toolCatalogEntry, toolConnection, writer } from "@/test/fixtures";
+import type { ToolPermissionList, ToolPermissionSetting } from "@hindsight-os/shared";
+import { api, cmo, company, connectionGrant, ids, me, toolCatalogEntry, toolConnection, writer } from "@/test/fixtures";
 import { selectOption } from "@/test/helpers";
 import { apiError, mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
@@ -10,14 +11,36 @@ const co = company();
 const base = api(`/companies/${ids.company}`);
 const connection = `${base}/tool-connections/${ids.connection}`;
 
+const deleteEntry = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fb1";
 const entries = () => [
-  toolCatalogEntry({ id: ids.catalogEntry, name: "notion__search_pages", title: "Search pages", description: "Find pages in the workspace.", riskLevel: "read" }),
-  toolCatalogEntry({ id: ids.catalogEntry2, name: "notion__create_page", title: "Create a page", description: "Add a page to the workspace.", riskLevel: "write" }),
+  toolCatalogEntry({ id: ids.catalogEntry, name: "notion__search_pages", toolName: "search_pages", title: "Search pages", description: "Find pages in the workspace.", riskLevel: "read" }),
+  toolCatalogEntry({ id: ids.catalogEntry2, name: "notion__create_page", toolName: "create_page", title: "Create a page", description: "Add a page to the workspace.", riskLevel: "write" }),
+  toolCatalogEntry({ id: deleteEntry, name: "notion__delete_page", toolName: "delete_page", title: "Delete a page", description: "Remove a page.", riskLevel: "destructive" }),
 ];
+
+const setting = (toolName: string, effect: ToolPermissionSetting["effect"], permission: "allow" | "ask"): ToolPermissionSetting => ({
+  toolName,
+  phrase: toolName.replaceAll("_", " "),
+  note: null,
+  effect,
+  permission,
+  source: "default",
+  scope: null,
+  defaultPermission: permission,
+});
+
+/** The permission of each tool for every team, as the Tools page reads it. */
+const permissions = (): ToolPermissionList => ({
+  businessFunctionId: null,
+  hindsightOs: null,
+  items: [{ connectionId: ids.connection, name: "Notion (team)", applicationKey: "notion", enabled: true, tools: [setting("search_pages", "other", "allow"), setting("create_page", "other", "allow"), setting("delete_page", "delete", "ask")] }],
+});
 
 /** `over` comes first so a test can answer a route the base table also answers. */
 const routes = (over: MockRoute[] = []): MockRoute[] => [
   ...over,
+  { path: api("/me"), body: { ...me(), memberships: [{ ...me().memberships[0]!, role: "owner" }] } },
+  { path: `${base}/tool-permissions`, body: permissions() },
   { path: connection, body: toolConnection({}) },
   { path: `${connection}/catalog`, body: { items: entries() } },
   { path: `${connection}/grants`, body: { items: [connectionGrant({ kind: "organization" })] } },
@@ -48,13 +71,32 @@ describe("a connection's detail page", () => {
     expect(await screen.findByText("2 added, 1 changed, 0 gone.")).toBeInTheDocument();
   });
 
-  it("shows what a tool does as a label with no menu, because the server derives it, and sends no patch", async () => {
-    const calls = mockFetch(routes());
+  it("shows the effect of each tool as text, and the permission menu for every team in place of a risk menu (Task C3)", async () => {
+    const calls = mockFetch(
+      routes([{ method: "PUT", path: `${base}/tool-permissions`, body: { businessFunctionId: null, connectionId: ids.connection, toolName: "delete_page", scope: "everyTeam", permission: "allow", previous: null, released: 0, overriddenBy: [] } }]),
+    );
     open();
     const table = await screen.findByRole("table");
-    expect(within(table).queryByRole("combobox")).not.toBeInTheDocument();
-    expect(within(within(table).getByRole("row", { name: /Search pages/ })).getByText("Reads")).toBeInTheDocument();
+    expect(within(table).getByRole("columnheader", { name: "Permission for every team" })).toBeInTheDocument();
+    const remove = within(table).getByRole("row", { name: /Delete a page/ });
+    expect(within(remove).getByText("Deletes")).toBeInTheDocument();
+    const menu = await within(remove).findByRole("combobox", { name: "Permission of Delete page" });
+    expect(menu).toHaveTextContent("Ask me first");
+    expect(within(remove).getByText("Default")).toBeInTheDocument();
+    // One menu per tool, and each is a permission. No menu sets the effect.
+    expect(within(table).getAllByRole("combobox")).toHaveLength(3);
+    await selectOption("Permission of Delete page", "Allow");
+    await waitFor(() => expect(calls.find((c) => c.method === "PUT")?.body).toEqual({ businessFunctionId: null, connectionId: ids.connection, toolName: "delete_page", permission: "allow" }));
     expect(calls.some((c) => c.method === "PATCH")).toBe(false);
+  });
+
+  it("a member without the capability reads each permission and gets no menu", async () => {
+    mockFetch(routes([{ path: api("/me"), body: { ...me(), memberships: [{ ...me().memberships[0]!, role: "member" }] } }]));
+    open();
+    const table = await screen.findByRole("table");
+    const remove = within(table).getByRole("row", { name: /Delete a page/ });
+    expect(await within(remove).findByText("Ask me first")).toBeInTheDocument();
+    expect(within(table).queryByRole("combobox")).not.toBeInTheDocument();
   });
 
   it("a connection arrives as a draft, and one switch is what turns it on", async () => {

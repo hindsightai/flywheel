@@ -67,3 +67,20 @@ export function describePolicy(policy: DescribablePolicy, names: PolicyNames = {
   if (riskLevel !== undefined) return { key: `${prefix}.risk`, params: { risk: riskLevel } };
   return { key: `${prefix}.any`, params: {} };
 }
+
+/** The policy types that a tool's permission replaces when the policy names one tool or one connection. */
+const PERMISSION_TYPES: readonly ToolPolicyType[] = ["allow", "block", "require_approval"];
+
+/**
+ * True when a policy is a limit: a rate limit, or a policy that does not name only one tool or one connection. The
+ * server's `isOneToolPermission` reads the same shapes. A policy of one tool or one connection is that tool's
+ * permission now. A trust rule is a yes that Task A6 turned into a permission. Both stay in the database, because
+ * they give reach. The organization's Tools page does not list them.
+ */
+export function isLimit(policy: DescribablePolicy): boolean {
+  if (policy.policyType === "trust_rule") return false;
+  if (!PERMISSION_TYPES.includes(policy.policyType)) return true;
+  const selector = policy.selector as Record<string, unknown>;
+  if (str(selector.agentId) !== undefined || str(selector.riskLevel) !== undefined) return true;
+  return str(selector.catalogEntryId) === undefined && str(selector.connectionId) === undefined;
+}
