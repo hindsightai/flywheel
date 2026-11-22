@@ -611,6 +611,8 @@ export const tasks = hos.table(
     openedWith: wakeReason("opened_with"),
     /** Task C2: true when the person wrote this task, so its words are the person's. A task the server writes for the person is false. */
     fromPerson: boolean("from_person").notNull().default(false),
+    /** The skill this task uses. The stage's skill is copied here when the stage opens the task. Null: no skill. */
+    skillId: uuid("skill_id").references((): AnyPgColumn => skills.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -1767,6 +1769,8 @@ export const toolInvocations = hos.table(
      */
     readingEvidence: jsonb("reading_evidence").$type<{ from: string[]; numbers: number[] }>(),
     errorCode: text("error_code"),
+    /** The first 500 characters of the error. Null for a call with no error. A reflection reads it. */
+    errorText: text("error_text"),
     latencyMs: integer("latency_ms"),
     startedAt: tz("started_at"),
     completedAt: tz("completed_at"),
@@ -3820,6 +3824,8 @@ export const pipelineStages = hos.table(
     advancedByServer: boolean("advanced_by_server").notNull().default(false),
     /** A task that has sat here longer than this needs somebody. Null is a stage with no expectation. */
     slaMinutes: integer("sla_minutes"),
+    /** The skill the tasks of this stage use: a skill of the pipeline's team or of the organization. Null: none. */
+    skillId: uuid("skill_id").references((): AnyPgColumn => skills.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -5450,6 +5456,218 @@ export const skillAmendments = hos.table(
     createdAt: createdAt(),
   },
   (t) => [index("skill_amendments_skill_idx").on(t.companyId, t.skillId), index("skill_amendments_rule_idx").on(t.companyId, t.ruleKey)],
+);
+
+/** Spec §3: the authority of an input or a lesson, from highest to lowest: evidence, person, agent, self. */
+export const LESSON_AUTHORITIES = ["evidence", "person", "agent", "self"] as const;
+export type LessonAuthority = (typeof LESSON_AUTHORITIES)[number];
+/** Spec §6: the kinds of input that the skill loop reads. */
+export const LESSON_INPUT_KINDS = ["note", "finding", "reflection", "evidence"] as const;
+export type LessonInputKind = (typeof LESSON_INPUT_KINDS)[number];
+export const LESSON_SET_STATUSES = ["proposed", "active", "inactive", "reverted"] as const;
+export type LessonSetStatus = (typeof LESSON_SET_STATUSES)[number];
+/** Spec §5: the five decisions of the decision model. */
+export const DECIDE_KINDS = ["d1", "d2", "d3", "d4", "d5"] as const;
+export type DecideKind = (typeof DECIDE_KINDS)[number];
+export const DECIDE_OUTCOMES = ["decided", "asked", "unreachable"] as const;
+export type DecideOutcome = (typeof DECIDE_OUTCOMES)[number];
+
+/** The SQL list of a set of values, for a check. The values are constants of this file. */
+const sqlList = (values: readonly string[]) => sql.raw(values.map((v) => `'${v}'`).join(", "));
+/** A lesson, a set or an input belongs to exactly one skill or to exactly one agent. */
+const skillOrAgent = (constraint: string, skillId: AnyPgColumn, agentId: AnyPgColumn) => check(constraint, sql`(${skillId} is null) <> (${agentId} is null)`);
+
+/**
+ * Spec §6: one input to the skill loop. A note of the person, a reviewer's finding, an agent's reflection or the
+ * evidence of a look-back. An input with no skill belongs to the agent. `usedInSetId` names the lesson set that read
+ * it. Null: the next refresh reads it.
+ */
+export const lessonInputs = hos.table(
+  "lesson_inputs",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    teamId: uuid("team_id")
+      .notNull()
+      .references((): AnyPgColumn => teams.id, { onDelete: "cascade" }),
+    skillId: uuid("skill_id").references((): AnyPgColumn => skills.id, { onDelete: "cascade" }),
+    agentId: uuid("agent_id").references((): AnyPgColumn => agents.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<LessonInputKind>().notNull(),
+    authority: text("authority").$type<LessonAuthority>().notNull(),
+    /** The id of the comment, review, run or hypothesis the input came from. */
+    sourceRef: text("source_ref").notNull(),
+    /** The id of the Hindsight document that holds the input. Null until the retain returns. */
+    memoryDocumentId: text("memory_document_id"),
+    text: text("text").notNull(),
+    usedInSetId: uuid("used_in_set_id").references((): AnyPgColumn => lessonSets.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("lesson_inputs_skill_idx").on(t.companyId, t.skillId, t.createdAt),
+    index("lesson_inputs_agent_idx").on(t.companyId, t.agentId, t.createdAt),
+    check("lesson_inputs_kind_check", sql`${t.kind} in (${sqlList(LESSON_INPUT_KINDS)})`),
+    check("lesson_inputs_authority_check", sql`${t.authority} in (${sqlList(LESSON_AUTHORITIES)})`),
+    skillOrAgent("lesson_inputs_skill_or_agent", t.skillId, t.agentId),
+  ],
+);
+
+/**
+ * Spec §3: one version of the lessons of a skill or of an agent. Each change of the skill loop makes a new set. A
+ * revert makes an earlier set active again. `baselineFailures` of `baselineCount` is the review failure rate before
+ * the set, which the revert of §7 reads.
+ */
+export const lessonSets = hos.table(
+  "lesson_sets",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    skillId: uuid("skill_id").references((): AnyPgColumn => skills.id, { onDelete: "cascade" }),
+    agentId: uuid("agent_id").references((): AnyPgColumn => agents.id, { onDelete: "cascade" }),
+    versionNumber: integer("version_number").notNull(),
+    status: text("status").$type<LessonSetStatus>().notNull().default("proposed"),
+    /** Why this set was made: the inputs it read, or the person's edit. */
+    reason: text("reason"),
+    baselineFailures: integer("baseline_failures"),
+    baselineCount: integer("baseline_count"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("lesson_sets_skill_version_uq").on(t.skillId, t.versionNumber).where(sql`${t.skillId} is not null`),
+    uniqueIndex("lesson_sets_agent_version_uq").on(t.agentId, t.versionNumber).where(sql`${t.agentId} is not null`),
+    check("lesson_sets_status_check", sql`${t.status} in (${sqlList(LESSON_SET_STATUSES)})`),
+    skillOrAgent("lesson_sets_skill_or_agent", t.skillId, t.agentId),
+  ],
+);
+
+/**
+ * Spec §3: one line that says how to do the work of one skill, or of one agent, well. Its authority is the highest
+ * authority of its sources. `missedInARow` counts the review checks it missed since its last pass.
+ */
+export const lessons = hos.table(
+  "lessons",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    setId: uuid("set_id")
+      .notNull()
+      .references((): AnyPgColumn => lessonSets.id, { onDelete: "cascade" }),
+    skillId: uuid("skill_id").references((): AnyPgColumn => skills.id, { onDelete: "cascade" }),
+    agentId: uuid("agent_id").references((): AnyPgColumn => agents.id, { onDelete: "cascade" }),
+    text: text("text").notNull(),
+    authority: text("authority").$type<LessonAuthority>().notNull(),
+    /** The ids of the lesson inputs this lesson came from. */
+    sourceInputIds: jsonb("source_input_ids").$type<string[]>().notNull().default([]),
+    timesRepeated: integer("times_repeated").notNull().default(0),
+    timesMissed: integer("times_missed").notNull().default(0),
+    missedInARow: integer("missed_in_a_row").notNull().default(0),
+    position: integer("position").notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("lessons_set_idx").on(t.setId, t.position),
+    index("lessons_company_skill_idx").on(t.companyId, t.skillId),
+    index("lessons_company_agent_idx").on(t.companyId, t.agentId),
+    check("lessons_authority_check", sql`${t.authority} in (${sqlList(LESSON_AUTHORITIES)})`),
+    skillOrAgent("lessons_skill_or_agent", t.skillId, t.agentId),
+  ],
+);
+
+/** Spec §9: the answer of one review to one lesson, on one revision of a work product. As `review_checks` is for a rule. */
+export const lessonChecks = hos.table(
+  "lesson_checks",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    lessonId: uuid("lesson_id")
+      .notNull()
+      .references((): AnyPgColumn => lessons.id, { onDelete: "cascade" }),
+    workProductId: uuid("work_product_id")
+      .notNull()
+      .references((): AnyPgColumn => workProducts.id, { onDelete: "cascade" }),
+    revisionId: uuid("revision_id")
+      .notNull()
+      .references((): AnyPgColumn => documentRevisions.id, { onDelete: "cascade" }),
+    /** The reviewer. Null when the agent was deleted. */
+    agentId: uuid("agent_id").references((): AnyPgColumn => agents.id, { onDelete: "set null" }),
+    passed: boolean("passed").notNull(),
+    note: text("note"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("lesson_checks_lesson_idx").on(t.lessonId, t.createdAt), index("lesson_checks_wp_rev_idx").on(t.companyId, t.workProductId, t.revisionId)],
+);
+
+/** Spec §6.3: one common mistake with one tool, and its fix. `timesWritten` counts the reflections that wrote it. */
+export const toolLessons = hos.table(
+  "tool_lessons",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    toolName: text("tool_name").notNull(),
+    /** The connection of the tool. Null: the tool of every connection with that name. */
+    connectionId: uuid("connection_id").references((): AnyPgColumn => toolConnections.id, { onDelete: "cascade" }),
+    mistake: text("mistake").notNull(),
+    fix: text("fix").notNull(),
+    timesWritten: integer("times_written").notNull().default(1),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("tool_lessons_company_tool_idx").on(t.companyId, t.toolName)],
+);
+
+/** Spec §3: one line that says how a team works, with the person's quote. */
+export const teamInstructions = hos.table(
+  "team_instructions",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    teamId: uuid("team_id")
+      .notNull()
+      .references((): AnyPgColumn => teams.id, { onDelete: "cascade" }),
+    text: text("text").notNull(),
+    /** The person's own words. Null for an instruction a person typed as it is. */
+    quote: text("quote"),
+    /** The person who said it. Null when that person was deleted. */
+    personId: uuid("person_id").references((): AnyPgColumn => users.id, { onDelete: "set null" }),
+    status: text("status").$type<"active" | "removed">().notNull().default("active"),
+    /** The comment the instruction came from. Null for one a person added on the team's settings. */
+    sourceCommentId: uuid("source_comment_id"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("team_instructions_team_idx").on(t.companyId, t.teamId), check("team_instructions_status_check", sql`${t.status} in ('active', 'removed')`)],
+);
+
+/** What a decision row keeps of its question: the state, the instructions and the options sent to the model. */
+export interface DecideState {
+  state: string;
+  instructions: string;
+  options: string[];
+}
+
+/**
+ * Spec §5: one call to the decision model, so a person can read why HOS did a thing. `answer` is null when the model
+ * was unreachable. `subjectRef` names what the decision was about, such as `comment:<id>`.
+ */
+export const decisions = hos.table(
+  "decisions",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    decision: text("decision").$type<DecideKind>().notNull(),
+    state: jsonb("state").$type<DecideState>().notNull(),
+    answer: text("answer"),
+    confidence: doublePrecision("confidence"),
+    probabilities: jsonb("probabilities").$type<Record<string, number>>(),
+    threshold: doublePrecision("threshold").notNull(),
+    outcome: text("outcome").$type<DecideOutcome>().notNull(),
+    subjectRef: text("subject_ref"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("decisions_company_created_idx").on(t.companyId, t.createdAt),
+    index("decisions_subject_idx").on(t.companyId, t.subjectRef),
+    check("decisions_decision_check", sql`${t.decision} in (${sqlList(DECIDE_KINDS)})`),
+    check("decisions_outcome_check", sql`${t.outcome} in (${sqlList(DECIDE_OUTCOMES)})`),
+  ],
 );
 
 /**

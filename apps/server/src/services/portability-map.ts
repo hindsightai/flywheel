@@ -65,6 +65,8 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   cost_events: "runtime",
   /** Which measured effects of decisions the daily job already retained in memory. Memory does not travel, so neither does this. */
   decision_effects: "runtime",
+  /** Each call to the decision model. A record of what happened here, as the review checks are. */
+  decisions: "runtime",
   /** What the function tracks and produces, with its field list. A declaration, like a pipeline's intake form. */
   deliverable_types: "exported",
   document_annotation_comments: "runtime",
@@ -95,6 +97,12 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   /** Which facts a number reads, over what period. Part of the function's definition, so it travels. */
   kpis: "exported",
   labels: "exported",
+  /** The answer of each review to a lesson. A record of reviews here, as the review checks are. */
+  lesson_checks: "runtime",
+  /** What the organization learned: the inputs, the lesson sets and the lessons. Classed as the rules are. */
+  lesson_inputs: "exported",
+  lesson_sets: "exported",
+  lessons: "exported",
   /** What the function reports and what reads it. A declaration, like a deliverable type. */
   measures: "exported",
   /** The recipe of a memory page. Classed as a test is. */
@@ -186,6 +194,8 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   task_read_states: "runtime",
   task_relations: "runtime",
   tasks: "exported",
+  /** How a team works, in the person's words. What the organization learned, so it is classed as the rules are. */
+  team_instructions: "exported",
   /** A test that compares periods. Part of how the function works, so it travels, as a test does. */
   team_tests: "exported",
   /** The company's own structure: a team it set up, and the agent leading it. Agents are exported too. */
@@ -197,6 +207,8 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   tool_catalog_entries: "runtime",
   tool_connections: "secret",
   tool_invocations: "runtime",
+  /** A mistake with a tool and its fix. What the organization learned, so it is classed as the rules are. */
+  tool_lessons: "exported",
   tool_mcp_gateway_sessions: "secret",
   tool_mcp_gateway_tokens: "secret",
   tool_mcp_gateways: "runtime",

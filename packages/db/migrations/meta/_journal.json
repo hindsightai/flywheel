@@ -701,6 +701,13 @@
       "when": 1795361732900,
       "tag": "0099_composio_allow_all_from_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "7",
+      "when": 1795383608001,
+      "tag": "0100_memory_lessons",
+      "breakpoints": true
     }
   ]
 }
