@@ -1,7 +1,7 @@
 ---
 name: asking-the-operator
 description: "When to stop and ask a person, when to block for the person, and how to ask so the answer is usable."
-version: 3
+version: 4
 tags: [doctrine]
 ---
 
@@ -40,6 +40,14 @@ Write the comment for a person who is not technical:
 - Do not name tools or settings. Name the account or the data.
 
 One comment, before you do other work. Then continue with work that does not need the act.
+
+## Ask only about the person's own work
+
+Ask the person only about their own work: content, priorities, accounts they own, or choices they can make in the app.
+
+Never ask about your workspace, files, shell, sandbox, tokens or connections. The server handles those. When one fails, the server records the fault and retries the run. Stop the run. The server refuses a question from a run that has a recorded fault.
+
+When a held tool call waits on the person, its card already asks. Do not ask about the same call again.
 
 ## Never
 

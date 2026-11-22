@@ -1,4 +1,6 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
+import { and, eq, gt } from "drizzle-orm";
+import { toolActionRequests, toolInvocations, type Database } from "@hindsight-os/db";
 import {
   AgentHireByAgent,
   AgentHireRequested,
@@ -11,7 +13,8 @@ import {
   TaskInteraction,
 } from "@hindsight-os/shared";
 import { requireAgentPrincipal, type PrincipalResolver } from "../auth/current-actor";
-import { ValidationError } from "../errors";
+import { ConflictError, ValidationError } from "../errors";
+import { findRunById } from "../repos/runs";
 import type { AppEnv } from "../env";
 import type { AgentService } from "../services/agents";
 import type { InteractionService } from "../services/interactions";
@@ -58,8 +61,21 @@ const askQuestionRoute = createRoute({
   tags,
   summary: "Ask the operator a question, a confirmation, a set of verdicts, or to accept suggested tasks; the task shows that it is waiting",
   request: { params: IdParam, body: { required: true, content: { "application/json": { schema: InteractionCreate } } } },
-  responses: { 201: { description: "Asked", content: { "application/json": { schema: TaskInteraction } } }, 401: errorResponse("No agent key"), 404: errorResponse("Task not found") },
+  responses: {
+    201: { description: "Asked", content: { "application/json": { schema: TaskInteraction } } },
+    401: errorResponse("No agent key"),
+    404: errorResponse("Task not found"),
+    409: errorResponse("The run has a runtime fault, or a held call already asks the person"),
+  },
 });
+
+/** Part E, Task E3: the answer to a run that asks the person about a fault in its own runtime. */
+export const RUNTIME_FAULT_QUESTION = "The server records this runtime fault and retries the run. Do not ask the person about it. Stop this run.";
+/** Part E: the answer to a run that asks the person about a call that already waits on its own card. */
+export const HELD_CALL_QUESTION = "This call already waits for the person on its own card. Do not ask about it again. Stop this run.";
+
+/** The kinds of card that ask the person something. Suggested tasks and verdicts on items are about the work. */
+const ASKING_KINDS: ReadonlySet<string> = new Set(["questions", "confirmation", "checkbox_confirmation"]);
 
 const withdrawRoute = createRoute({
   method: "post",
@@ -110,12 +126,32 @@ const mySecretsRoute = createRoute({
 });
 
 export interface AgentGovernanceRouteDeps {
+  /** Part E, Task E3: the run's recorded fault and the task's held calls are read here. Absent in older tests. */
+  db?: Database;
   principal: PrincipalResolver;
   interactions: InteractionService;
   agents: AgentService;
   trust: TrustService;
   secretProposals: SecretProposalService;
   secrets: Pick<SecretsService, "detail">;
+}
+
+/**
+ * Part E, Task E3: a card asks only about the person's own work. The check reads what the server recorded, and never
+ * the words of the question. A run with a runtime fault is refused, because the server handles that fault. A task
+ * whose held tool call waits on the person is refused too, because the held card already asks it.
+ */
+async function refuseSystemQuestion(db: Database, companyId: string, agentId: string, runId: string | null, taskId: string): Promise<void> {
+  const run = runId ? await findRunById(db, runId) : null;
+  if (run && run.companyId === companyId && run.marks.runtimeFault) throw new ConflictError(RUNTIME_FAULT_QUESTION, { code: "runtime_fault", runId });
+  // Only a held call of this agent on this task. Another agent's call, or this agent's call on another task, is no reason.
+  const [held] = await db
+    .select({ id: toolActionRequests.id })
+    .from(toolActionRequests)
+    .innerJoin(toolInvocations, eq(toolInvocations.id, toolActionRequests.invocationId))
+    .where(and(eq(toolActionRequests.companyId, companyId), eq(toolActionRequests.taskId, taskId), eq(toolInvocations.agentId, agentId), eq(toolActionRequests.status, "pending"), gt(toolActionRequests.expiresAt, new Date())))
+    .limit(1);
+  if (held) throw new ConflictError(HELD_CALL_QUESTION, { code: "held_call_pending", toolActionRequestId: held.id });
 }
 
 /** The governance door: an agent key, no run. A run is bound only when the header happens to be there. */
@@ -144,7 +180,9 @@ export function agentGovernanceRoutes(deps: AgentGovernanceRouteDeps) {
     const p = await requireAgentPrincipal(deps.principal, c);
     const taskId = c.req.valid("param").id;
     await deps.trust.assertInsideBoundary(p, { taskId });
-    return c.json(await deps.interactions.ask(p.companyId, p.agentId, taskId, p.runId, c.req.valid("json")), 201);
+    const body = c.req.valid("json");
+    if (deps.db && ASKING_KINDS.has(body.kind)) await refuseSystemQuestion(deps.db, p.companyId, p.agentId, p.runId, taskId);
+    return c.json(await deps.interactions.ask(p.companyId, p.agentId, taskId, p.runId, body), 201);
   });
   app.openapi(withdrawRoute, async (c) => {
     const p = await requireAgentPrincipal(deps.principal, c);

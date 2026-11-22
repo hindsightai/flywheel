@@ -99,6 +99,10 @@ export const ApiErrorCode = z.enum([
   "checks_unanswered",
   /** 422: an agent moves work on after its version failed a check in a send-back, and no new version exists. */
   "fix_not_written",
+  /** 409, Part E: the run asked the person about a fault in its own runtime. The server handles that fault. */
+  "runtime_fault",
+  /** 409, Part E: the run asked the person about a held call that already waits on its own card. */
+  "held_call_pending",
 ]);
 
 export const ApiError = z

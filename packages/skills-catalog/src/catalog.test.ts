@@ -514,10 +514,17 @@ describe("the shipped skills", () => {
     expect(body).not.toMatch(/```|example|for instance|such as|e\.g\./im);
   });
 
+  /** Part E, Task E3: an agent asked the person to restore its workspace. The skill says what a person can answer. */
+  it("teach that an agent asks the person only about the person's own work", () => {
+    const body = shippedSkills().find((candidate) => candidate.slug === "asking-the-operator")!.files[0]!.body;
+    expect(body).toContain("Never ask about your workspace, files, shell, sandbox, tokens or connections. The server handles those.");
+    expect(body).toContain("When a held tool call waits on the person, its card already asks.");
+  });
+
   /** WORKPR-46: a held call reached the person with no reason. Only the agent knows it, so the agent explains on the task. */
   it("teach that an agent explains a held act on the request's task, as a method with no sample text", () => {
     const asking = shippedSkills().find((candidate) => candidate.slug === "asking-the-operator")!;
-    expect(String(asking.frontmatter.version)).toBe("3");
+    expect(String(asking.frontmatter.version)).toBe("4");
     const body = asking.files[0]!.body;
     expect(body).toContain("## When a rule holds your act");
     expect(body).toContain("post one comment on that task at once");
