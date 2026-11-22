@@ -65,6 +65,14 @@ const EnvSchema = z.object({
   HOS_RELEASE_FILE: z.string().min(1).optional(),
   /** The package.json of the running package. Its `releaseNotes` say what this version changed. The CLI sets it. */
   HOS_RELEASE_NOTES_FILE: z.string().min(1).optional(),
+  /** Where the decision model `hs-decide-1-flash` runs. A person can run it locally and point this at it. */
+  HOS_DECIDE_URL: z.url().default("https://inference.hindsight.vectorize.io"),
+  /** The key of the hosted decision model. With no key, a call to the hosted URL is not made. */
+  HOS_DECIDE_API_KEY: z.string().min(1).optional(),
+  /** `fake` answers from a map that a test sets. The default is `fake` when HOS_HINDSIGHT_MODE is `fake`. */
+  HOS_DECIDE_MODE: z.enum(["real", "fake"]).optional(),
+  /** A JSON file of thresholds for the decisions. The default is `services/decide-thresholds.json`. */
+  HOS_DECIDE_THRESHOLDS: z.string().min(1).optional(),
 }).refine((e) => e.HOS_BROWSER_RELAY_URL === undefined || e.HOS_BROWSER_RELAY_TOKEN !== undefined, {
   message: "HOS_BROWSER_RELAY_URL needs HOS_BROWSER_RELAY_TOKEN: the relay refuses every request without it",
   path: ["HOS_BROWSER_RELAY_TOKEN"],
@@ -103,6 +111,12 @@ export interface Config {
   releaseFile: string | undefined;
   /** The package.json that holds the release notes of the running version. */
   releaseNotesFile: string | undefined;
+  /** The base URL of the decision model, with no trailing slash. */
+  decideUrl: string;
+  decideApiKey: string | undefined;
+  decideMode: "real" | "fake";
+  /** A thresholds file that replaces the default one. */
+  decideThresholdsFile: string | undefined;
 }
 
 export class ConfigError extends Error {
@@ -149,5 +163,9 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     version: e.HOS_VERSION,
     releaseFile: e.HOS_RELEASE_FILE,
     releaseNotesFile: e.HOS_RELEASE_NOTES_FILE,
+    decideUrl: e.HOS_DECIDE_URL.replace(/\/+$/, ""),
+    decideApiKey: e.HOS_DECIDE_API_KEY,
+    decideMode: e.HOS_DECIDE_MODE ?? (e.HOS_HINDSIGHT_MODE === "fake" ? "fake" : "real"),
+    decideThresholdsFile: e.HOS_DECIDE_THRESHOLDS,
   };
 }

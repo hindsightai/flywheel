@@ -93,6 +93,17 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ ...valid, HOS_HINDSIGHT_MODE: "auto" })).toThrow(/HOS_HINDSIGHT_MODE/);
   });
 
+  it("points the decision model at the hosted URL, and its mode follows HOS_HINDSIGHT_MODE", () => {
+    const c = loadConfig(valid);
+    expect(c.decideUrl).toBe("https://inference.hindsight.vectorize.io");
+    expect(c.decideApiKey).toBeUndefined();
+    expect(c.decideMode).toBe("real");
+    expect(c.decideThresholdsFile).toBeUndefined();
+    expect(loadConfig({ ...valid, HOS_HINDSIGHT_MODE: "fake" }).decideMode).toBe("fake");
+    expect(loadConfig({ ...valid, HOS_HINDSIGHT_MODE: "fake", HOS_DECIDE_MODE: "real" }).decideMode).toBe("real");
+    expect(loadConfig({ ...valid, HOS_DECIDE_URL: "http://127.0.0.1:9000/" }).decideUrl).toBe("http://127.0.0.1:9000");
+  });
+
   it("listens on loopback unless the operator asks for another address", () => {
     expect(loadConfig(valid).serverHost).toBe("127.0.0.1");
     expect(loadConfig({ ...valid, HOS_SERVER_HOST: "" }).serverHost).toBe("127.0.0.1");

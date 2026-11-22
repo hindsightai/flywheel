@@ -1,0 +1,7 @@
+{
+  "note": "Each decision is closed until a calibration sets its threshold. A decision with no threshold has 1.01, so HOS asks the person. noulMeans says which answer the model's noul probability points to.",
+  "decisions": {
+    "d3": { "noulMeans": "yes" },
+    "d5": { "noulMeans": "yes" }
+  }
+}

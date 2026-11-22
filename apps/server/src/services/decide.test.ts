@@ -1,0 +1,147 @@
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { decisions } from "@hindsight-os/db";
+import { eq } from "drizzle-orm";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { createCompany } from "../test/fixtures";
+import { createTestContext, silentLog, type TestContext } from "../test/harness";
+import { CLOSED_THRESHOLD, createDecideService, HOSTED_DECIDE_URL, loadThresholds, type Thresholds } from "./decide";
+
+/** A stand-in for the decision model: it records each body and answers what the test says. */
+interface FakeModel {
+  url: string;
+  bodies: unknown[];
+  respond: (res: ServerResponse) => void;
+  close(): Promise<void>;
+}
+
+async function fakeModel(): Promise<FakeModel> {
+  const model: Partial<FakeModel> & { bodies: unknown[] } = { bodies: [], respond: (res) => res.writeHead(500).end() };
+  const server: Server = createServer((req: IncomingMessage, res: ServerResponse) => {
+    let text = "";
+    req.on("data", (chunk: Buffer) => (text += chunk.toString()));
+    req.on("end", () => {
+      expect(req.url).toBe("/v1/systemone");
+      model.bodies.push(JSON.parse(text));
+      model.respond!(res);
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  model.url = `http://127.0.0.1:${port}`;
+  model.close = () => new Promise<void>((resolve) => server.close(() => resolve()));
+  return model as FakeModel;
+}
+
+const json = (body: unknown) => (res: ServerResponse) => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(body));
+const choice = (answer: string, confidence: number) => json({ answers: { q: { type: "choice", choice: answer, confidence, probabilities: { [answer]: confidence } } } });
+const noul = (p: number) => json({ answers: { q: { type: "noul", noul: p } } });
+
+const D1 = { decision: "d1" as const, state: "A comment.", instructions: "Which kind is it?", options: ["setup", "lesson", "one-off", "rule"] };
+const D3 = { decision: "d3" as const, state: "A change.", instructions: "Does it remove a lesson of the person?", options: ["yes", "no"] };
+
+describe("the decision model client", () => {
+  let ctx: TestContext;
+  let model: FakeModel;
+  let companyId: string;
+  const thresholds: Thresholds = { decisions: { d1: { threshold: 0.8 }, d3: { threshold: 0.8, noulMeans: "no" } } };
+  const service = (over: { thresholds?: Thresholds; url?: string; apiKey?: string | undefined; timeoutMs?: number } = {}) =>
+    createDecideService({
+      db: ctx.db,
+      log: silentLog,
+      config: { decideUrl: over.url ?? model.url, decideApiKey: "apiKey" in over ? over.apiKey : "test-key", decideMode: "real", decideThresholdsFile: undefined },
+      thresholds: over.thresholds ?? thresholds,
+      ...(over.timeoutMs === undefined ? {} : { timeoutMs: over.timeoutMs }),
+    });
+
+  beforeAll(async () => {
+    ctx = await createTestContext();
+    model = await fakeModel();
+  }, 120_000);
+  afterAll(async () => {
+    await model?.close();
+    await ctx?.close();
+  });
+  beforeEach(async () => {
+    await ctx.reset();
+    model.bodies.length = 0;
+    companyId = ((await createCompany(ctx)) as { id: string }).id;
+  });
+
+  it("sends the shape of the model card, with the options of the call", async () => {
+    model.respond = choice("lesson", 0.9);
+    await service().decide({ companyId, ...D1 });
+    expect(model.bodies[0]).toEqual({
+      model: "hs-decide-1-flash",
+      state: "A comment.",
+      questions: { q: { type: "choice", instructions: "Which kind is it?", criteria: { setup: null, lesson: null, "one-off": null, rule: null } } },
+    });
+    model.respond = noul(0.1);
+    await service().decide({ companyId, ...D3 });
+    expect(model.bodies[1]).toEqual({ model: "hs-decide-1-flash", state: "A change.", questions: { q: { type: "noul", instructions: "Does it remove a lesson of the person?" } } });
+  });
+
+  it("decides a choice above its threshold and asks below it", async () => {
+    model.respond = choice("lesson", 0.9);
+    expect(await service().decide({ companyId, ...D1 })).toEqual({ answer: "lesson", confidence: 0.9, outcome: "decided" });
+    model.respond = choice("setup", 0.6);
+    expect(await service().decide({ companyId, ...D1 })).toEqual({ answer: "setup", confidence: 0.6, outcome: "asked" });
+  });
+
+  it("reads noul in the direction of noulMeans", async () => {
+    // noulMeans is "no" for d3 here: a noul of 0.1 is a 0.9 yes.
+    model.respond = noul(0.1);
+    expect(await service().decide({ companyId, ...D3 })).toEqual({ answer: "yes", confidence: 0.9, outcome: "decided" });
+    const yesMeans: Thresholds = { decisions: { d3: { threshold: 0.8, noulMeans: "yes" } } };
+    expect(await service({ thresholds: yesMeans }).decide({ companyId, ...D3 })).toEqual({ answer: "no", confidence: 0.9, outcome: "decided" });
+  });
+
+  it("asks for a decision with no threshold entry, and the shipped file has none", async () => {
+    model.respond = choice("lesson", 0.99);
+    expect(await service({ thresholds: { decisions: {} } }).decide({ companyId, ...D1 })).toMatchObject({ outcome: "asked" });
+    const shipped = loadThresholds(undefined);
+    for (const kind of ["d1", "d2", "d3", "d4", "d5"] as const) expect(shipped.decisions[kind]?.threshold ?? CLOSED_THRESHOLD).toBe(CLOSED_THRESHOLD);
+  });
+
+  it("is unreachable on a timeout, a 500, a 400, an answer out of the options, and the hosted URL with no key", async () => {
+    model.respond = (res) => setTimeout(() => choice("lesson", 0.9)(res), 500);
+    expect(await service({ timeoutMs: 50 }).decide({ companyId, ...D1 })).toEqual({ answer: null, confidence: null, outcome: "unreachable" });
+    model.respond = (res) => res.writeHead(500).end();
+    expect((await service().decide({ companyId, ...D1 })).outcome).toBe("unreachable");
+    model.respond = (res) => res.writeHead(400).end();
+    expect((await service().decide({ companyId, ...D1 })).outcome).toBe("unreachable");
+    model.respond = choice("something else", 0.99);
+    expect((await service().decide({ companyId, ...D1 })).outcome).toBe("unreachable");
+    // No call leaves for the hosted model with no key. The fake model sees nothing.
+    const before = model.bodies.length;
+    expect((await service({ url: HOSTED_DECIDE_URL, apiKey: undefined }).decide({ companyId, ...D1 })).outcome).toBe("unreachable");
+    expect(model.bodies.length).toBe(before);
+  });
+
+  it("writes no row with record false, and one row with the confidence and the threshold by default", async () => {
+    model.respond = choice("lesson", 0.9);
+    await service().decide({ companyId, ...D1, record: false });
+    expect(await ctx.db.select().from(decisions).where(eq(decisions.companyId, companyId))).toHaveLength(0);
+    await service().decide({ companyId, ...D1, subjectRef: "comment:1" });
+    const rows = await ctx.db.select().from(decisions).where(eq(decisions.companyId, companyId));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      decision: "d1",
+      answer: "lesson",
+      confidence: 0.9,
+      threshold: 0.8,
+      outcome: "decided",
+      subjectRef: "comment:1",
+      state: { state: "A comment.", instructions: "Which kind is it?", options: D1.options },
+      probabilities: { lesson: 0.9 },
+    });
+  });
+
+  it("answers from the fake map in fake mode, and is unreachable for a decision the map does not hold", async () => {
+    const fake = createDecideService({ db: ctx.db, log: silentLog, config: { decideUrl: model.url, decideApiKey: undefined, decideMode: "fake", decideThresholdsFile: undefined }, thresholds });
+    expect((await fake.decide({ companyId, ...D1 })).outcome).toBe("unreachable");
+    fake.fake.set("d1", { type: "choice", choice: "rule", confidence: 0.95 });
+    expect(await fake.decide({ companyId, ...D1 })).toEqual({ answer: "rule", confidence: 0.95, outcome: "decided" });
+    expect(model.bodies).toHaveLength(0);
+  });
+});

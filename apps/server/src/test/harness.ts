@@ -238,6 +238,11 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     version: "development",
     releaseFile: undefined,
     releaseNotesFile: undefined,
+    // The decision model answers from the fake's map. A suite sets the answers it needs.
+    decideUrl: "http://decide.test",
+    decideApiKey: undefined,
+    decideMode: "fake",
+    decideThresholdsFile: undefined,
     ...configOverrides,
     agentApiUrl: configOverrides?.agentApiUrl ?? configOverrides?.publicUrl ?? "http://hos.test",
   };

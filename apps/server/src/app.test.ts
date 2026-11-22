@@ -38,6 +38,10 @@ const config: Config = {
   version: "development",
   releaseFile: undefined,
   releaseNotesFile: undefined,
+  decideUrl: "http://decide.test",
+  decideApiKey: undefined,
+  decideMode: "fake",
+  decideThresholdsFile: undefined,
 };
 
 const silentLog: Logger = { debug() {}, info() {}, warn() {}, error() {} };
