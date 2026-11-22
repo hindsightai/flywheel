@@ -1,4 +1,4 @@
-import { CHARTER_DOCUMENT, CHARTER_MAX_CHARS, HOW_YOU_WORK, PACING_DEFAULTS, type PacingSettings, MISSION_MAX_CHARS, ORGANIZATION_MISSION_DOCUMENT, PLAN_HEADINGS, PLAN_MAX_CHARS, emptyPlanSections, WRITING_STYLE_INSTRUCTION, findKind, GOAL_WARNING_WORDS, type AgentAbilities, type GoalPace, type GoalWarning, type HypothesisStatus, type InteractionKind, type MeasureUnit, type ReachedConnection, type RuleEffect, type RuleTool, type TaskStatus, type WakeReason } from "@hindsight-os/shared";
+import { CHARTER_DOCUMENT, CHARTER_MAX_CHARS, HOW_YOU_WORK, PACING_DEFAULTS, type PacingSettings, MISSION_MAX_CHARS, ORGANIZATION_MISSION_DOCUMENT, PLAN_HEADINGS, PLAN_MAX_CHARS, emptyPlanSections, WRITING_STYLE_INSTRUCTION, findKind, GOAL_WARNING_WORDS, type AgentAbilities, type GoalPace, type GoalWarning, type HypothesisStatus, type InteractionKind, type MeasureUnit, type ReachedConnection, type RuleEffect, type RuleSource, type RuleTool, type TaskStatus, type WakeReason } from "@hindsight-os/shared";
 import { createHash } from "node:crypto";
 import { numberWords, paceWords } from "../services/pace";
 import type { TeamOpenTask } from "../repos/function-of-task";
@@ -451,13 +451,25 @@ interface PromptRule {
   text: string;
   effect: RuleEffect;
   tool: RuleTool | null;
+  /** Plan Part E, Task E1: who made the rule. Only a person rule shows its count and its check. */
+  source?: RuleSource | undefined;
+  /** How many notes of the person said the rule. */
+  timesSaid?: number | undefined;
+  /** A yes or no question a review answers to see if work follows the rule. */
+  checkQuestion?: string | null | undefined;
 }
 
-/** The line of one rule. An allow rule names its application, and its tool when it names one. */
+/**
+ * The line of one rule. An allow rule names its application, and its tool when it names one. A person rule gives how
+ * many times the person said it, when that is more than once, and its check.
+ */
 function ruleLine(rule: PromptRule, text: string): string {
-  if (rule.effect !== "allow" || !rule.tool) return text;
-  const where = rule.tool.toolName ? `${rule.tool.applicationKey}: ${rule.tool.toolName}` : rule.tool.applicationKey;
-  return `Allowed without asking (${oneLineRule(where)}): ${text}`;
+  const where = rule.effect === "allow" && rule.tool ? (rule.tool.toolName ? `${rule.tool.applicationKey}: ${rule.tool.toolName}` : rule.tool.applicationKey) : null;
+  const line = where ? `Allowed without asking (${oneLineRule(where)}): ${text}` : text;
+  if (rule.source !== "person") return line;
+  const times = rule.timesSaid && rule.timesSaid > 1 ? ` (The person said this ${rule.timesSaid} times.)` : "";
+  const check = rule.checkQuestion ? oneLineRule(rule.checkQuestion) : "";
+  return `${line}${times}${check ? ` Check: ${check}` : ""}`;
 }
 
 /** One rule as one line: all whitespace becomes one space, and a leading heading mark goes. */

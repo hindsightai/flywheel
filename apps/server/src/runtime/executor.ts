@@ -13,7 +13,7 @@ import { findCompanyById, type CompanyRow } from "../repos/companies";
 import { findRevisionById, listDocumentsByOwner } from "../repos/documents";
 import { functionOfTask, leadOfPipeline, leadsATeam, pipelineOfFunction, scopeOfCall, stagesOfPipeline, teamOpenWork, workProductOfTask } from "../repos/function-of-task";
 import { listInteractionsForTask, toTaskInteraction } from "../repos/interactions";
-import { listActiveRules } from "../repos/rules";
+import { listActiveRules, stageKeyOf } from "../repos/rules";
 import { findRunById, listPastDeadline, listRecentRunsForTask, updateRun, type RunRow } from "../repos/runs";
 import { deleteSession, findSession, lastSessionRecordOf, upsertSession } from "../repos/sessions";
 import { listCommentsForTask } from "../repos/task-comments";
@@ -90,7 +90,7 @@ export interface ExecutorDeps {
   trust: Pick<TrustService, "bodyForAgent">;
   memory?: RunMemory | undefined;
   /** P6b W12: the skills an agent has been given, rendered into its prompt. Absent in a few older tests. */
-  skills?: { forAgent(companyId: string, agentId: string): Promise<{ slug: string; description: string; body: string }[]> } | undefined;
+  skills?: { forAgent(companyId: string, agentId: string, run?: { stageKey: string | null }): Promise<{ slug: string; description: string; body: string }[]> } | undefined;
   /** The connections an agent can reach, listed in its prompt. Absent in a few older tests. */
   connections?: Pick<ConnectionReachService, "listForAgent"> | undefined;
   /** Media parity, Task B3: where a catalog role's env values and MCP servers come from. Absent: a role that names one fails its run. */
@@ -483,12 +483,15 @@ export function createExecutor(deps: ExecutorDeps) {
         })
       : [];
     const kind = agent.harness?.kind ?? "process";
+    // Plan Part E, Task E1: a person rule can bind one stage and one role. The run has the stage of its task's work
+    // product and the role of its agent. A check-in has no stage. The rules and the skill notes that name a rule use it.
+    const runScope = { stageKey: task?.workProductStageId ? await stageKeyOf(db, run.companyId, task.workProductStageId) : null, roleKey: agent.solutionRoleKey ?? null };
     // The skills this agent has been given: the company's doctrine, read before the task. A failure to read
     // them is logged and the run goes on without — a run with no doctrine beats a run that never starts.
     // The tools this agent can reach load beside them. A failure is logged and the prompt has no tools section.
     const [skills, connections] = await Promise.all([
       deps.skills
-        ? deps.skills.forAgent(run.companyId, agent.id).catch((err) => {
+        ? deps.skills.forAgent(run.companyId, agent.id, { stageKey: runScope.stageKey }).catch((err) => {
             log.warn("skills unavailable; prompt built without them", { runId: run.id, error: err instanceof Error ? err.message : String(err) });
             return [];
           })
@@ -506,7 +509,7 @@ export function createExecutor(deps: ExecutorDeps) {
     // The same scope the server holds this agent's acts by, so the prompt shows every rule that can hold one.
     // A check-in has no task, so its scope comes from the agent's own function, else from the agent's team.
     const scope = await scopeOfCall(db, run.companyId, { agentId: agent.id, taskId: task?.id ?? null });
-    const rules = (await listActiveRules(db, run.companyId, scope.functionIds)).map((rule) => ({ text: rule.text, effect: rule.effect, tool: rule.tool }));
+    const rules = (await listActiveRules(db, run.companyId, scope.functionIds, runScope)).map((rule) => ({ text: rule.text, effect: rule.effect, tool: rule.tool, source: rule.source, timesSaid: rule.timesSaid, checkQuestion: rule.checkQuestion }));
     // A check-in has no task. When the scope is one function, the run still reads that function's plan.
     // An agent with no function, on a team that runs two or more functions, gets no plan on a check-in,
     // because the server cannot choose one.

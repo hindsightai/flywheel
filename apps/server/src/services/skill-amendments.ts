@@ -2,7 +2,7 @@ import { and, asc, eq, inArray, or } from "drizzle-orm";
 import { agents, businessFunctions, newId, skillAmendments, skillFiles, skills, teams, type Executor } from "@hindsight-os/db";
 import type { SkillFile } from "@hindsight-os/shared";
 import { ValidationError } from "../errors";
-import { findCurrentOfKey, findReplacement, findRule } from "../repos/rules";
+import { bindsRun, findCurrentOfKey, findReplacement, findRule } from "../repos/rules";
 
 /**
  * Plan Part D, Task D1: an amendment changes one line of a skill for one organization. The server changes the line
@@ -19,6 +19,9 @@ export interface LiveAmendment {
   ruleText: string;
   /** The function of the rule. Null: an organization rule. */
   businessFunctionId: string | null;
+  /** Plan Part E, Task E1: the stage and the role of the rule. Null: every stage, or every role. */
+  stageKey?: string | null;
+  roleKey?: string | null;
 }
 
 /**
@@ -47,6 +50,15 @@ export async function functionsOfAgents(exec: Executor, companyId: string, agent
 
 /** True when an agent that works for these functions reads the amendment: an organization rule, or a rule of one of them. */
 export const reaches = (amendment: { businessFunctionId: string | null }, functionIds: ReadonlySet<string>): boolean => amendment.businessFunctionId === null || functionIds.has(amendment.businessFunctionId);
+
+/**
+ * Plan Part E, Task E1: true when the amendment reaches a read by an agent of this role. The run prompt shows a rule
+ * with a role only to an agent of that role, so the note that names the rule reaches the same agents. With a stage,
+ * as in the prompt of a run, a rule with a stage reaches only a run of that stage. Without one, the stage is not read.
+ */
+export const reachesRead = (amendment: { businessFunctionId: string | null; stageKey?: string | null; roleKey?: string | null }, read: { functionIds: ReadonlySet<string>; roleKey: string | null; stage?: { stageKey: string | null } | undefined }): boolean =>
+  reaches(amendment, read.functionIds) &&
+  bindsRun({ stageKey: read.stage ? (amendment.stageKey ?? null) : null, roleKey: amendment.roleKey ?? null }, { stageKey: read.stage?.stageKey ?? null, roleKey: read.roleKey });
 
 /** True when two scopes share an agent: one is an organization rule, or both name the same function. */
 export const scopesOverlap = (a: string | null, b: string | null): boolean => a === null || b === null || a === b;
@@ -204,15 +216,15 @@ export async function liveAmendmentsOf(exec: Executor, companyId: string, skillI
     .from(skillAmendments)
     .where(and(eq(skillAmendments.companyId, companyId), inArray(skillAmendments.skillId, [...new Set(skillIds)]), eq(skillAmendments.status, "active")))
     .orderBy(asc(skillAmendments.createdAt), asc(skillAmendments.id));
-  const ruleText = new Map<string, string | null>();
+  const ruleOf = new Map<string, { text: string; stageKey: string | null; roleKey: string | null } | null>();
   for (const row of rows) {
-    if (!ruleText.has(row.ruleKey)) {
+    if (!ruleOf.has(row.ruleKey)) {
       const current = await findCurrentOfKey(exec, companyId, row.ruleKey);
-      ruleText.set(row.ruleKey, current && current.row.status === "active" ? current.row.text : null);
+      ruleOf.set(row.ruleKey, current && current.row.status === "active" ? { text: current.row.text, stageKey: current.row.stageKey, roleKey: current.row.roleKey } : null);
     }
-    const text = ruleText.get(row.ruleKey);
-    if (!text) continue;
-    out.set(row.skillId, [...(out.get(row.skillId) ?? []), { id: row.id, quote: row.quote, replacement: row.replacement, ruleText: text, businessFunctionId: row.businessFunctionId }]);
+    const rule = ruleOf.get(row.ruleKey);
+    if (!rule?.text) continue;
+    out.set(row.skillId, [...(out.get(row.skillId) ?? []), { id: row.id, quote: row.quote, replacement: row.replacement, ruleText: rule.text, businessFunctionId: row.businessFunctionId, stageKey: rule.stageKey, roleKey: rule.roleKey }]);
   }
   return out;
 }

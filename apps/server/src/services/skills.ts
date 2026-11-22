@@ -63,7 +63,7 @@ import type { InteractionService } from "./interactions";
 import { keptReasonColumnsOf, linkOf, NO_REASON_LINK, reasonColumnsOf, type ReasonColumns } from "./reason-links";
 import type { MemoryService } from "./memory";
 import { findCurrentOfKey } from "../repos/rules";
-import { amendFiles, functionsOfAgents, keptIn, liveAmendmentsOf, markWithin, reaches, settlePlanOf, staleCheckDescription, stripNotesWithin, withAmendments, type AmendmentRow, type StaleCause } from "./skill-amendments";
+import { amendFiles, functionsOfAgents, keptIn, liveAmendmentsOf, markWithin, reaches, reachesRead, settlePlanOf, staleCheckDescription, stripNotesWithin, withAmendments, type AmendmentRow, type StaleCause } from "./skill-amendments";
 import type { SkillGit } from "./skill-git";
 
 /** Skills only a team that tests is given. The agent_skills rows stay, so the setting decides at read time. */
@@ -331,10 +331,16 @@ export function createSkillService(deps: SkillServiceDeps) {
     return (await functionsOfAgents(exec, companyId, [agentId])).get(agentId) ?? new Set();
   }
 
+  /** Plan Part E, Task E1: the functions and the role of the agent, as `reachesRead` reads them. */
+  async function readerOf(exec: Executor, companyId: string, agentId: string): Promise<{ functionIds: Set<string>; roleKey: string | null }> {
+    const [functionIds, [row]] = await Promise.all([functionsOfAgent(exec, companyId, agentId), exec.select({ roleKey: agents.solutionRoleKey }).from(agents).where(and(eq(agents.companyId, companyId), eq(agents.id, agentId))).limit(1)]);
+    return { functionIds, roleKey: row?.roleKey ?? null };
+  }
+
   /** Part D: the files of a skill's current version, with the amendments that reach the agent in SKILL.md. */
   async function amendedFilesOf(companyId: string, skillId: string, files: SkillFile[], agentId: string): Promise<SkillFile[]> {
-    const functionIds = await functionsOfAgent(db, companyId, agentId);
-    return amendFiles(files, ((await liveAmendmentsOf(db, companyId, [skillId])).get(skillId) ?? []).filter((amendment) => reaches(amendment, functionIds)));
+    const reader = await readerOf(db, companyId, agentId);
+    return amendFiles(files, ((await liveAmendmentsOf(db, companyId, [skillId])).get(skillId) ?? []).filter((amendment) => reachesRead(amendment, reader)));
   }
 
   async function policyOf(companyId: string, exec: Executor = db): Promise<SkillPolicy> {
@@ -428,9 +434,10 @@ export function createSkillService(deps: SkillServiceDeps) {
    * applied, and each applied amendment that reaches the agent. An amendment of another function stays as it is.
    */
   async function readByAgentWithin(tx: Executor, companyId: string, skillId: string, previousVersionId: string, agentId: string): Promise<(row: AmendmentRow) => boolean> {
-    const functionIds = await functionsOfAgent(tx, companyId, agentId);
+    const reader = await readerOf(tx, companyId, agentId);
+    const functionIds = reader.functionIds;
     const [previous] = await tx.select({ body: skillFiles.body }).from(skillFiles).where(and(eq(skillFiles.versionId, previousVersionId), eq(skillFiles.path, "SKILL.md"))).limit(1);
-    const live = ((await liveAmendmentsOf(tx, companyId, [skillId])).get(skillId) ?? []).filter((amendment) => reaches(amendment, functionIds));
+    const live = ((await liveAmendmentsOf(tx, companyId, [skillId])).get(skillId) ?? []).filter((amendment) => reachesRead(amendment, reader));
     const read = new Set(keptIn(previous?.body ?? "", live).map((match) => match.amendment.id));
     return (row) => (row.status === "active" ? read.has(row.id) : reaches(row, functionIds));
   }
@@ -599,7 +606,7 @@ export function createSkillService(deps: SkillServiceDeps) {
      * installed later or updated to require something new, and a prompt built from a stale resolution is
      * a prompt with a hole in it.
      */
-    async forAgent(companyId: string, agentId: string): Promise<PromptSkill[]> {
+    async forAgent(companyId: string, agentId: string, run?: { stageKey: string | null }): Promise<PromptSkill[]> {
       const teamId = await teamOfAgent(db, companyId, agentId);
       // The skills of the agent's team given to the agent, and the organization skills a person gave it.
       const given = await db
@@ -615,8 +622,9 @@ export function createSkillService(deps: SkillServiceDeps) {
       const all = await db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.enabled, true), readableBy(teamId)));
       const bySlug = bySlugFor(all);
       // Part D: the lines that the person's rules changed. An amendment of another function does not reach this agent.
-      const functionIds = await functionsOfAgent(db, companyId, agentId);
-      const amendments = new Map([...(await liveAmendmentsOf(db, companyId, all.map((row) => row.id)))].map(([id, list]) => [id, list.filter((amendment) => reaches(amendment, functionIds))]));
+      // Plan Part E, Task E1: the run's stage too, so a note names only a rule that the run's Rules section shows.
+      const reader = { ...(await readerOf(db, companyId, agentId)), stage: run };
+      const amendments = new Map([...(await liveAmendmentsOf(db, companyId, all.map((row) => row.id)))].map(([id, list]) => [id, list.filter((amendment) => reachesRead(amendment, reader))]));
       const ordered: SkillRow[] = [];
       const seen = new Set<string>();
       const bodies = new Map<string, { body: string; requires: string[] }>();

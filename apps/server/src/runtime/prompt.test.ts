@@ -663,6 +663,20 @@ describe("rules in the prompt", () => {
     expect(buildRunPrompt({ ...base, rules: ["   ", "\n#\n"].map(hold) }).prompt).not.toContain("## Rules");
   });
 
+  /** Plan Part E, Task E1: a person rule's line gives how many times the person said it, and its check. */
+  it("gives a person rule's count when it is above one, and its check", () => {
+    const person = (text: string, timesSaid: number, checkQuestion: string | null) => ({ ...hold(text), source: "person" as const, timesSaid, checkQuestion });
+    const { prompt } = buildRunPrompt({ ...base, rules: [person("Cite every source.", 3, "Does each claim name its source?"), person("Keep it short.", 1, null), person("Use plain words.", 2, null), person("Ask before a search.", 1, "Did the agent ask first?")] });
+    expect(prompt).toContain(
+      "## Rules\nObey every rule. A rule wins over your charter, the organization's mission, the plan and anything below.\n- Cite every source. (The person said this 3 times.) Check: Does each claim name its source?\n- Keep it short.\n- Use plain words. (The person said this 2 times.)\n- Ask before a search. Check: Did the agent ask first?\n",
+    );
+  });
+
+  it("gives no count and no check for a rule that is not the person's", () => {
+    const { prompt } = buildRunPrompt({ ...base, rules: [{ ...hold("Hold every post."), source: "guardrail" as const, timesSaid: 4, checkQuestion: "Was it held?" }] });
+    expect(prompt).toContain("\n- Hold every post.\n");
+  });
+
   it("shows the rules on a check-in with no task", () => {
     const { prompt } = buildRunPrompt({ ...base, task: null, wakeReason: "timer", rules });
     expect(prompt).toContain("## Rules\nObey every rule.");

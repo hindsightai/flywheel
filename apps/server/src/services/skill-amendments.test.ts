@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { newId, skillAmendments, tasks, teams } from "@hindsight-os/db";
+import { agents, newId, skillAmendments, tasks, teams } from "@hindsight-os/db";
 import type { RuleQuote } from "@hindsight-os/shared";
 import type { CatalogSkill } from "@hindsight-os/skills-catalog";
 import { createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent } from "../test/fixtures";
@@ -51,8 +51,8 @@ const rulesBase = () => `/api/v1/companies/${companyId}/rules`;
 const quote = (text: string): RuleQuote => ({ sourceId: "comment:1", taskId: null, quote: text, at: "2026-11-20T10:00:00.000Z" });
 
 /** A person rule of the function, as a note makes it. Answers its key. */
-async function aPersonRule(text = RULE): Promise<string> {
-  const made = await ctx.services.rules.createWithin(ctx.db, companyId, { businessFunctionId: functionId, text, reason: null, act: null, setting: null, source: "person", status: "active", stageKey: null, roleKey: null, checkQuestion: null, quotes: [quote(text)], supersedesRuleKey: null }, person());
+async function aPersonRule(text = RULE, scope: { stageKey?: string; roleKey?: string } = {}): Promise<string> {
+  const made = await ctx.services.rules.createWithin(ctx.db, companyId, { businessFunctionId: functionId, text, reason: null, act: null, setting: null, source: "person", status: "active", stageKey: scope.stageKey ?? null, roleKey: scope.roleKey ?? null, checkQuestion: null, quotes: [quote(text)], supersedesRuleKey: null }, person());
   return made.id;
 }
 async function anAmendment(ruleKey: string, over: { quote?: string; replacement?: string; skillId?: string } = {}): Promise<string> {
@@ -267,6 +267,36 @@ describe("a skill amendment", () => {
     await anAmendment(key);
     await ctx.db.transaction((tx) => ctx.services.rules.dropWithin(tx, companyId, key, person(), "A later note of the person replaced this rule."));
     expect(await promptOf(writer.id)).toContain(OLD_LINE);
+  });
+});
+
+/**
+ * Plan Part E, Task E1: the run prompt shows a rule only for its stage and its role. A note in a skill names the rule
+ * it follows, so the note reaches the same runs as the rule.
+ */
+describe("an amendment of a rule with a scope", () => {
+  const promptAt = async (agentId: string, stageKey: string | null) => visible((await ctx.services.skills.forAgent(companyId, agentId, { stageKey })).find((skill) => skill.slug === "hook-craft")?.body ?? "");
+
+  it("reaches only an agent of the rule's role, in the prompt and in get_skill", async () => {
+    await ctx.db.update(agents).set({ solutionRoleKey: "editor" }).where(eq(agents.id, lead.id));
+    await ctx.db.update(agents).set({ solutionRoleKey: "writer" }).where(eq(agents.id, writer.id));
+    await anAmendment(await aPersonRule(RULE, { roleKey: "editor" }));
+    expect(await promptOf(lead.id)).toContain(amended(RULE));
+    expect(await getSkill(lead.id)).toContain(amended(RULE));
+    for (const body of [await promptOf(writer.id), await getSkill(writer.id)]) {
+      expect(body).toContain(OLD_LINE);
+      expect(body).not.toContain("Amended to follow");
+    }
+  });
+
+  it("reaches the prompt of a run only on a task of the rule's stage", async () => {
+    await anAmendment(await aPersonRule(RULE, { stageKey: "draft" }));
+    expect(await promptAt(writer.id, "draft")).toContain(amended(RULE));
+    for (const stageKey of ["review", null]) {
+      const body = await promptAt(writer.id, stageKey);
+      expect(body).toContain(OLD_LINE);
+      expect(body).not.toContain("Amended to follow");
+    }
   });
 });
 

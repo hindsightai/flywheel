@@ -738,9 +738,9 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     /**
      * Part 5, Task 5.5: what a run of the function reads under "What the team learned".
      *
-     * In order: "What works", the model of the task's identity value, and the model of the last person who decided
-     * a request on the function. A model that is missing or has no content yet is left out. A Hindsight failure
-     * leaves that model out and is logged. This never throws.
+     * In order: "What works", then the model of the task's identity value. A model that is missing or has no content
+     * yet is left out. A Hindsight failure leaves that model out and is logged. This never throws. Plan Part E, Task
+     * E1: the model of the person who decided is not read. The Rules section holds what the person said.
      */
     async learnedForRun(input: { company: CompanyRow; functionId: string; task: TaskRow | null }): Promise<LearnedBlock[]> {
       const ids: string[] = [whatWorksModelId(input.functionId)];
@@ -750,8 +750,6 @@ export function createMemoryService(deps: MemoryServiceDeps) {
       try {
         const identity = input.task ? await identityOf(input.company.id, input.task) : null;
         if (identity) ids.push(entityModelId(input.functionId, identity.value));
-        const decider = await deciderOf(input.company.id, input.functionId);
-        if (decider) ids.push(personModelId(decider));
       } catch (err) {
         log.warn("the models of the run were not all found", { companyId: input.company.id, functionId: input.functionId, error: errorOf(err) });
       }

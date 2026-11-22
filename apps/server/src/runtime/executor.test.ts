@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { agentApiKeys, agentWakeupRequests, agents, businessFunctions, documents, goals, hypotheses, memoryPages, newId, northStars, pipelineStages, runs as runRows, taskActivity, tasks, teams } from "@hindsight-os/db";
+import { agentApiKeys, agentWakeupRequests, agents, businessFunctions, documents, goals, hypotheses, memoryPages, newId, northStars, pipelineStages, rules as ruleRows, runs as runRows, taskActivity, tasks, teams } from "@hindsight-os/db";
 import { MeasureDefine, TaskCreate, isNeedsYou } from "@hindsight-os/shared";
 import { aGrantedCatalog, aWorkProduct, asAgent, boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTask, createTeam, finishRun, hireAgent, startRun, wakesFor } from "../test/fixtures";
 import { openThePlan } from "../test/open-the-plan";
@@ -779,6 +779,68 @@ describe("rules in the run prompt", () => {
     expect(rulesOf(call.prompt)!.sort()).toEqual([...expected].sort());
   });
 
+  /** Plan Part E, Task E1: a person rule shows for its stage and role, with its count and its check. */
+  describe("a person rule with a scope", () => {
+    async function aScopedTeam() {
+      const team = await createTeam(ctx, companyId, { name: "Battlecards", slug: "battlecards", agentIds: [agentId] });
+      const fn = await createBusinessFunctionWithNoGuardrails(ctx, companyId, { teamId: team.id, name: "Battlecards", slug: "battlecards" });
+      const pipeline = await ctx.services.pipelines.createPipeline(
+        companyId,
+        { key: "cards", name: "Cards", description: "", intakeForm: [], stages: ["draft", "review"].map((key, position) => ({ key, name: key, description: "", ownerAgentId: null, isTerminal: position === 1, slaMinutes: null, position })) },
+        person(),
+      );
+      const stageId = (key: string) => pipeline.stages.find((stage) => stage.key === key)!.id;
+      const rule = async (text: string, over: { stageKey?: string; roleKey?: string; timesSaid?: number; checkQuestion?: string }) => {
+        const made = await ctx.services.rules.createWithin(ctx.db, companyId, { businessFunctionId: fn.id, text, reason: null, act: null, setting: null, source: "person", status: "active", stageKey: over.stageKey ?? null, roleKey: over.roleKey ?? null, checkQuestion: over.checkQuestion ?? null, quotes: [], supersedesRuleKey: null }, person());
+        if (over.timesSaid) await ctx.db.update(ruleRows).set({ timesSaid: over.timesSaid }).where(eq(ruleRows.id, made.id));
+      };
+      await rule("Name the source of each claim.", { timesSaid: 3, checkQuestion: "Does each claim name its source?" });
+      await rule("Keep the draft under one page.", { stageKey: "draft" });
+      await rule("Read the draft aloud.", { stageKey: "review" });
+      await rule("Write the summary first.", { roleKey: "writer" });
+      return { stageId };
+    }
+    const taskAt = async (stageId: string) => {
+      const task = await createTask(ctx, companyId, { title: "Mem0", assignee: me(), status: "todo" });
+      await ctx.db.update(tasks).set({ workProductStageId: stageId }).where(eq(tasks.id, task.id));
+      return task;
+    };
+
+    it("shows the count and the check, the rules of the task's stage, and the rules of the agent's role", async () => {
+      const { stageId } = await aScopedTeam();
+      await ctx.db.update(agents).set({ solutionRoleKey: "writer" }).where(eq(agents.id, agentId));
+      await taskAt(stageId("draft"));
+      await run();
+      const rules = rulesOf(ctx.fakeAdapter.calls.at(-1)!.prompt)!;
+      expect(rules).toContain("- Name the source of each claim. (The person said this 3 times.) Check: Does each claim name its source?");
+      expect(rules).toContain("- Keep the draft under one page.");
+      expect(rules).toContain("- Write the summary first.");
+      expect(rules).not.toContain("- Read the draft aloud.");
+    });
+
+    it("leaves out a rule of another stage and a rule of another role", async () => {
+      const { stageId } = await aScopedTeam();
+      await ctx.db.update(agents).set({ solutionRoleKey: "editor" }).where(eq(agents.id, agentId));
+      await taskAt(stageId("review"));
+      await run();
+      const rules = rulesOf(ctx.fakeAdapter.calls.at(-1)!.prompt)!;
+      expect(rules).toContain("- Read the draft aloud.");
+      expect(rules).not.toContain("- Keep the draft under one page.");
+      expect(rules).not.toContain("- Write the summary first.");
+    });
+
+    it("leaves out every rule with a stage on a check-in with no task", async () => {
+      await aScopedTeam();
+      const res = await ctx.request("POST", `/api/v1/companies/${companyId}/agents/${agentId}/wakeup`, {});
+      expect(res.status).toBeLessThan(300);
+      await run();
+      const rules = rulesOf(ctx.fakeAdapter.calls.at(-1)!.prompt)!;
+      expect(rules).toContain("- Name the source of each claim. (The person said this 3 times.) Check: Does each claim name its source?");
+      expect(rules).not.toContain("- Keep the draft under one page.");
+      expect(rules).not.toContain("- Read the draft aloud.");
+    });
+  });
+
   it("an agent with no rule that applies gets no Rules section", async () => {
     await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
     await run();
@@ -836,7 +898,7 @@ describe("what the team learned in the run prompt", () => {
       cardTypeId = made.deliverableTypes[0]!.id;
     });
 
-    it("carries What works, the model of the card's competitor and the model of the last person who decided, in that order", async () => {
+    it("carries What works and the model of the card's competitor, in that order, and not the model of the last person who decided", async () => {
       const card = (await aWorkProduct(ctx, companyId, { functionId, typeId: cardTypeId, title: "Mem0 battlecard", fields: { competitor: "Mem0" }, task: { assignee: me(), status: "todo" } })).task!;
       expect(await modelAs(`entity-${functionId}-mem0`)).toBeDefined();
       await ctx.hindsight.createMentalModel(bankId, { id: `what-works-${functionId}`, name: "What works", sourceQuery: "q", tags: ["fn:battlecards"], maxTokens: 1500, trigger: { refreshAfterConsolidation: true } });
@@ -844,7 +906,8 @@ describe("what the team learned in the run prompt", () => {
       ctx.hindsight.setMentalModelContent(bankId, `what-works-${functionId}`, "Cards that name the pricing pass.");
       ctx.hindsight.setMentalModelContent(bankId, `entity-${functionId}-mem0`, "Mem0 raised its price in October.");
       ctx.hindsight.setMentalModelContent(bankId, `person-${ctx.operator.id}`, "Chris sends back cards with no source.");
-      // The person decided a request on a task of this function, so the run reads that person's model.
+      // Plan Part E, Task E1: the person decided a request on a task of this function. The Rules section holds what the
+      // person said, so the run does not read that person's model.
       await ctx.db.insert(taskActivity).values({ id: newId(), companyId, taskId: card.id, actorKind: "user", actorId: ctx.operator.id, kind: "approval_decided", data: { status: "accepted" } });
       await run();
       const call = ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === card.id);
@@ -853,9 +916,9 @@ describe("what the team learned in the run prompt", () => {
       const at = (name: string) => section.indexOf(`### ${JSON.stringify(name)} (last refreshed `);
       expect(at("What works")).toBeGreaterThan(-1);
       expect(at("What works")).toBeLessThan(at("What we know about Mem0"));
-      expect(at("What we know about Mem0")).toBeLessThan(at("What Chris sends back, and why"));
       expect(section).toContain("Mem0 raised its price in October.");
-      expect(section).toContain("Chris sends back cards with no source.");
+      expect(at("What Chris sends back, and why")).toBe(-1);
+      expect(call!.prompt).not.toContain("Chris sends back cards with no source.");
     });
 
     it("a missing model is left out, and a model with no content is left out", async () => {

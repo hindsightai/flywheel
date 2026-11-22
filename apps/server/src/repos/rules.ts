@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray, isNull, notInArray, or, sql, type SQL } from "drizzle-orm";
-import { actSamples, rules, type Executor } from "@hindsight-os/db";
+import { actSamples, pipelineStages, rules, type Executor } from "@hindsight-os/db";
 import type { Rule } from "@hindsight-os/shared";
 
 export type RuleRow = typeof rules.$inferSelect;
@@ -221,11 +221,32 @@ export async function markOffered(db: Executor, id: string, at: Date): Promise<R
   return row ?? null;
 }
 
+/** The stage of the task and the role of the agent that a run has. Null: the run has none. */
+export interface RunScope {
+  stageKey: string | null;
+  roleKey: string | null;
+}
+
+/**
+ * Plan Part E, Task E1: true when a rule binds a run of this stage and role. A rule with no stage binds every stage,
+ * and a rule with no role binds every role. A rule with a stage binds no run without a stage, such as a check-in.
+ */
+export const bindsRun = (rule: { stageKey: string | null; roleKey: string | null }, scope: RunScope): boolean =>
+  (rule.stageKey === null || rule.stageKey === scope.stageKey) && (rule.roleKey === null || rule.roleKey === scope.roleKey);
+
+/** The key of a stage, by its id. Null when no stage has the id. */
+export async function stageKeyOf(db: Executor, companyId: string, stageId: string): Promise<string | null> {
+  const [row] = await db.select({ key: pipelineStages.key }).from(pipelineStages).where(and(eq(pipelineStages.companyId, companyId), eq(pipelineStages.id, stageId))).limit(1);
+  return row?.key ?? null;
+}
+
 /**
  * The current, active rules that bind an agent: the rules of each function in the list and the rules for every team.
- * With an empty list, only the rules for every team. The run prompt shows these.
+ * With an empty list, only the rules for every team. The run prompt shows these. With `scope`, a rule with a stage or
+ * a role is in the list only when `bindsRun` holds for it.
  */
-export async function listActiveRules(db: Executor, companyId: string, businessFunctionIds: readonly string[]): Promise<RuleRow[]> {
+export async function listActiveRules(db: Executor, companyId: string, businessFunctionIds: readonly string[], scope?: RunScope): Promise<RuleRow[]> {
+  const ofScope = (column: typeof rules.stageKey | typeof rules.roleKey, key: string | null) => (key === null ? isNull(column) : or(isNull(column), eq(column, key)));
   return db
     .select()
     .from(rules)
@@ -235,6 +256,7 @@ export async function listActiveRules(db: Executor, companyId: string, businessF
         isNull(rules.retiredAt),
         eq(rules.status, "active"),
         businessFunctionIds.length === 0 ? isNull(rules.businessFunctionId) : or(isNull(rules.businessFunctionId), inArray(rules.businessFunctionId, [...businessFunctionIds])),
+        ...(scope ? [ofScope(rules.stageKey, scope.stageKey), ofScope(rules.roleKey, scope.roleKey)] : []),
       ),
     )
     .orderBy(asc(rules.createdAt), asc(rules.id));
