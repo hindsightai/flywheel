@@ -1807,7 +1807,8 @@
       "tool_class_not_allowed": "This agent is under review and cannot use connected tools.",
       "connection_out_of_scope": "This agent cannot use this tool.",
       "permission_off": "You turned this tool off.",
-      "permission_ask": "This tool asks you first."
+      "permission_ask": "This tool asks you first.",
+      "unreadable_call": "The server could not tell which tool this call runs."
     },
     "unnamedRule": "a rule",
     "unnamedProfile": "a profile",

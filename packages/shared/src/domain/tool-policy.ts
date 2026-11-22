@@ -20,6 +20,8 @@ export const TOOL_DECISION_REASONS = [
   "connection_out_of_scope",
   // The tool's permission decides. Off refuses the call. Ask me first holds it. Only the invocation path gives them.
   "permission_off", "permission_ask",
+  // The server cannot read which tools a Composio execute call runs, so no permission can be read for it.
+  "unreadable_call",
 ] as const;
 export type ToolDecisionReason = (typeof TOOL_DECISION_REASONS)[number];
 

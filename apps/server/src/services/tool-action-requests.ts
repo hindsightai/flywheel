@@ -43,7 +43,7 @@ export interface ToolActionRequestDeps {
    */
   requests: Pick<InteractionService, "requestOnNewTaskWithin" | "settleHeldCallWithin">;
   /** The decision a waiting call is read again with. */
-  toolPolicies: Pick<ToolPoliciesService, "decide">;
+  toolPolicies: Pick<ToolPoliciesService, "decide" | "counters">;
   /** Steps 4–6 of the call, the same ones an allowed call runs through. */
   toolInvocations: Pick<ToolInvocationsService, "executeApproved">;
   /** Where "Approve and allow this tool" and "Don't ask me again" write the person's Allow. */
@@ -60,6 +60,8 @@ export const TOOLS_NOT_READABLE = "The server cannot read which tools this call 
 export const TOOLS_ARE_NAMED = "This call names the tools it runs. Allow those tools, so the rule allows no other tool of the connection.";
 /** The 400 for an allow on a team that has no function now. A rule for every team would reach other teams. */
 export const TEAM_HAS_NO_FUNCTION = "This team has no business function, so the tool cannot be allowed for it.";
+/** The 400 for an allow on a call whose function the server does not know. A row for every team would reach every team. */
+export const NO_FUNCTION_KNOWN = "The server does not know which team this call works for, so the tool cannot be allowed. Set it in Tools.";
 
 /**
  * Part E2: true when a tool name may go into an offer. A Composio execute call names its tools in the agent's
@@ -69,8 +71,8 @@ export const offerableToolName = (name: string): boolean => name.length <= 200 &
 
 /** The Allow rows a yes with `allowTool` writes: one for each tool name the next call must match. */
 interface AllowPlan {
-  /** One row for each function of the call's scope. Null alone when the server knows no function: every team. */
-  businessFunctionIds: Array<string | null>;
+  /** One row for each function of the call's scope. A call whose function the server does not know gets no plan. */
+  businessFunctionIds: string[];
   /**
    * A null tool name is a row for every tool of the connection. `text` says what the row allows. Part E2 keeps it
    * on the rule that held the call, for the rule's offer.
@@ -347,15 +349,14 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
         return view((await repo.findActionRequest(db, companyId, id))!);
       }
 
-      // "Don't ask me again" writes the same Allow row as "Approve and allow this tool", and no trust policy.
-      // A yes to a guardrail 6 hold allows the tool when the rule alone asked. When a policy also asks, the person's
-      // tick decides. An Allow row does not pass a policy that asks, so the policy keeps asking.
+      // "Don't ask me again" writes the same Allow row as "Approve and allow this tool", and no trust policy. Only
+      // the person's tick writes it. A plain yes writes no row, so a later default of Ask me first still asks.
+      // An Allow row does not pass a policy that asks, so the policy keeps asking.
       // A release by a rule change is no person's yes, so it allows nothing.
       if (by.kind === "system") return view((await repo.findActionRequest(db, companyId, id))!);
-      const held = await ruleOf(companyId, v);
-      const remember = held.act === "new_kind_of_act" && held.changedDecision ? true : body.rememberForThisTool === true;
-      if (remember) {
-        // A call whose tools the server cannot read gives no plan, and nothing is written.
+      if (body.rememberForThisTool === true) {
+        // A call whose tools the server cannot read, or whose function the server does not know, gives no plan.
+        // Then nothing is written.
         const plan = await db.transaction((tx) => allowPlanOf(tx, companyId, prepared.row.id, prepared.args, false, true)).catch(() => null);
         if (plan) await writeAllow(companyId, id, prepared.row.invocationId, plan, by, v.toolName);
       }
@@ -391,8 +392,8 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
 
     /**
      * A rule or a setting changed. What holds this waiting call now, by the checks the call itself ran, in the same
-     * order. A policy that blocks the call, or a permission of Off, refuses it. A permission of Ask me first, or a
-     * policy that asks, keeps it waiting. With Allow, a rule can still hold it. Else the call goes ahead. The
+     * order. A policy that blocks the call, or a permission of Off, refuses it. A rate limit that is used up, a
+     * permission of Ask me first, or a policy that asks, keeps it waiting. With Allow, a rule can still hold it. Else the call goes ahead. The
      * arguments are opened, because the permission of a Composio call is read for the tools its arguments name.
      */
     async holdNowWithin(tx: Executor, companyId: string, toolActionRequestId: string, read?: HoldRead): Promise<HoldNow> {
@@ -406,12 +407,15 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
       if (!call || !riskLevel) return { kind: "unknown" };
       const entry = await findEntryWithApplication(tx, companyId, call.catalogEntryId);
       if (!entry) return { kind: "unknown" };
-      const context = await deps.toolPolicies.decide(companyId, { agentId: call.agentId, catalogEntryId: call.catalogEntryId });
-      if (context.decision.decision === "deny") return { kind: "blocked" };
-      const args = JSON.parse(box.open(row.sealedArguments, aad(row.id))) as Record<string, unknown>;
       const applicationKey = call.applicationKey ?? entry.applicationKey;
-      const scope = await scopeOfCall(tx, companyId, { agentId: call.agentId, taskId: row.taskId });
       const target = { entry: { id: call.catalogEntryId, connectionId: call.connectionId, applicationKey, toolName: entry.row.toolName, riskLevel }, agent: { id: call.agentId } };
+      // The counters as the call itself reads them, so a rate limit that is used up keeps the call waiting.
+      const { counters } = await deps.toolPolicies.counters(companyId, target);
+      const context = await deps.toolPolicies.decide(companyId, { agentId: call.agentId, catalogEntryId: call.catalogEntryId, counters });
+      if (context.decision.decision === "deny") return { kind: "blocked" };
+      if (context.decision.decision === "rate_limited") return { kind: "tool_setting" };
+      const args = JSON.parse(box.open(row.sealedArguments, aad(row.id))) as Record<string, unknown>;
+      const scope = await scopeOfCall(tx, companyId, { agentId: call.agentId, taskId: row.taskId });
       const gate = await permissionOfCall(tx, {
         companyId,
         functionIds: scope.functionIds,
@@ -477,6 +481,7 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
     if (names.length > 0 && everyTool) return { ok: false, error: new ValidationError(TOOLS_ARE_NAMED) };
     const businessFunctionIds = await functionsOfScope(tx, companyId, call.scopeKey, call.scopeFunctionIds);
     if (businessFunctionIds === null) return { ok: false, error: new ValidationError(TEAM_HAS_NO_FUNCTION, { scopeKey: call.scopeKey }) };
+    if (businessFunctionIds === "unknown") return { ok: false, error: new ValidationError(NO_FUNCTION_KNOWN, { scopeKey: call.scopeKey }) };
     const facts = heldRequestFacts(payload);
     const connectionName = facts?.kind === "tool_call" ? facts.connectionName : (payload?.subject?.kind === "tool_call" ? payload.subject.connectionName : "this connection");
     const runsCode = facts?.kind === "tool_call" && facts.runsCode;
@@ -509,7 +514,7 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
   async function writeAllow(companyId: string, actionRequestId: string, invocationId: string, plan: AllowPlan, by: Actor, toolName: string): Promise<void> {
     try {
       const written = await db.transaction(async (tx) => {
-        const made: Array<{ businessFunctionId: string | null; connectionId: string; toolName: string }> = [];
+        const made: Array<{ businessFunctionId: string; connectionId: string; toolName: string }> = [];
         for (const businessFunctionId of plan.businessFunctionIds) {
           for (const allowed of plan.rules) {
             const scope = { companyId, businessFunctionId, connectionId: allowed.tool.connectionId, toolName: allowed.tool.toolName ?? "*" };
@@ -530,29 +535,17 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
   /**
    * The functions an Allow row goes on. A function scope gives its function. A team scope gives each function of
    * the team, so the row never reaches another team. An old payload with no list reads the team's functions now.
-   * A team with no function now gives null, and the allow is refused. The organization scope gives `[null]`: the
-   * server knows no function, so the row is for every team.
+   * A team with no function now gives null, and the allow is refused. The organization scope, or an old payload
+   * with no scope, gives `"unknown"`: the server knows no function. A row for every team would widen one yes to the
+   * whole organization, so the allow is refused there too.
    */
-  async function functionsOfScope(tx: Executor, companyId: string, scopeKey: string | null, recorded: string[] | undefined): Promise<Array<string | null> | null> {
+  async function functionsOfScope(tx: Executor, companyId: string, scopeKey: string | null, recorded: string[] | undefined): Promise<string[] | null | "unknown"> {
     if (scopeKey?.startsWith("function:")) return [scopeKey.slice("function:".length)];
-    if (!scopeKey?.startsWith("team:")) return [null];
+    if (!scopeKey?.startsWith("team:")) return "unknown";
     if (recorded && recorded.length > 0) return recorded;
     const teamId = scopeKey.slice("team:".length);
     const rows = await tx.select({ id: businessFunctions.id }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, teamId))).orderBy(asc(businessFunctions.id));
     return rows.length === 0 ? null : rows.map((row) => row.id);
-  }
-
-  /** What `open` above recorded about the call, on the request it waits on. */
-  async function recordOf(companyId: string, v: repo.ToolActionRequestView): Promise<Record<string, unknown> | null> {
-    const request = await findRequestOfToolAction(db, companyId, v.row.id);
-    return ((request?.payload as unknown as ApprovePayload | undefined)?.call as unknown as Record<string, unknown> | undefined) ?? null;
-  }
-
-  /** The rule that held the call, as `open` above recorded it. `act` is null when no rule held it. */
-  async function ruleOf(companyId: string, v: repo.ToolActionRequestView): Promise<{ act: string | null; changedDecision: boolean }> {
-    const record = await recordOf(companyId, v);
-    const act = record?.ruleAct;
-    return { act: typeof act === "string" ? act : null, changedDecision: record?.ruleChangedDecision === true };
   }
 
   return service;

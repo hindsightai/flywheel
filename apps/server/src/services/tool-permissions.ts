@@ -127,6 +127,11 @@ export interface CallPermission {
   permission: ToolPermission;
   /** The require_approval policies that made an Allow into Ask me first. Empty when the tool's setting decided. */
   askedBy: string[];
+  /**
+   * True when the server cannot read which tools a Composio execute call runs. Then `permission` is Off, and the
+   * call path refuses the call with its own reason. The person did not turn anything off.
+   */
+  unreadable: boolean;
 }
 
 /**
@@ -138,9 +143,10 @@ export async function permissionOfCall(
   input: { companyId: string; functionIds: readonly string[]; tool: PermissionTool; args: unknown; policies: PermissionPolicies },
 ): Promise<CallPermission> {
   const effective = await effectivePermission(db, { ...input, agentAllowed: input.policies.agentAllows.length > 0 });
-  if (effective.permission !== "allow") return { effective, permission: effective.permission, askedBy: [] };
-  if (input.policies.asks.length > 0) return { effective, permission: "ask", askedBy: input.policies.asks };
-  return { effective, permission: "allow", askedBy: [] };
+  if (effective.names.length === 0) return { effective, permission: "off", askedBy: [], unreadable: true };
+  if (effective.permission !== "allow") return { effective, permission: effective.permission, askedBy: [], unreadable: false };
+  if (input.policies.asks.length > 0) return { effective, permission: "ask", askedBy: input.policies.asks, unreadable: false };
+  return { effective, permission: "allow", askedBy: [], unreadable: false };
 }
 
 /**

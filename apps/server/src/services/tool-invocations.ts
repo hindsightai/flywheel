@@ -426,6 +426,8 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
       const { decision, reason, policyIds, profileIds } =
         gate === null
           ? policyDecision
+          : gate.unreadable
+            ? { ...policyDecision, decision: "deny" as const, reason: "unreadable_call" as const }
           : gate.permission === "off"
             ? { ...policyDecision, decision: "deny" as const, reason: "permission_off" as const }
             : gate.permission === "ask"
@@ -462,6 +464,8 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
             ? sentences.toolClassNotAllowed(input.name)
             : reason === "connection_out_of_scope"
               ? sentences.connectionOutOfScope(input.name, refusal ?? "scope")
+              : reason === "unreadable_call"
+                ? sentences.connectionOutOfScope(input.name, "unknown")
               : reason === "permission_off"
                 ? sentences.toolTurnedOff(input.name)
                 : sentences.toolDenied(input.name);

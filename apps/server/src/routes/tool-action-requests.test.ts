@@ -191,36 +191,49 @@ describe("a call that needs the operator", () => {
     expect((await ctx.request("POST", `/api/v1/companies/${company.id}/interactions/${request.id}/request-change`, { note: "Another title." })).status).toBe(409);
   });
 
-  // Task A4: "Don't ask me again" sets the tool to Allow for the call's team. It writes no trust policy. The agent
-  // of these tests is on no team, in an organization with no function, so the row is for every team.
-  it("ticking Allow without asking next time sets the tool to Allow, writes no trust policy, and the next identical call goes straight through", async () => {
+  // Task A4: "Don't ask me again" sets the tool to Allow for the call's team. It writes no trust policy. When the
+  // server knows no function for the call, it writes no row: a row for every team would widen one yes to the whole
+  // organization.
+  it("ticking Allow without asking next time writes no row and offers no allow when the server knows no function", async () => {
     const { company, key, connection } = await aGrantedCatalog(ctx, ["create_page"], { include: "create_page", withRun: true });
     await setTool(company.id, connection.id, "create_page", "ask");
     await call(company.id, key, { title: "one" });
+    expect((await theHeldRequest(company.id)).request.payload).toMatchObject({ call: { canAllow: false, allowRuleCount: 0 } });
     const request = await onlyActionRequest(ctx, company.id);
     ctx.fakeMcp.answer("create_page", { ok: true });
-    await ctx.request("POST", `/api/v1/companies/${company.id}/tool-action-requests/${request.id}/approve`, { rememberForThisTool: true });
+    const res = await ctx.request("POST", `/api/v1/companies/${company.id}/tool-action-requests/${request.id}/approve`, { rememberForThisTool: true });
+    expect(res.status).toBe(200);
+    expect(ctx.fakeMcp.calls).toHaveLength(1);
     expect((await trustRules(company.id)).items).toHaveLength(0);
-    expect(await permissionRows(company.id)).toEqual([expect.objectContaining({ businessFunctionId: null, connectionId: connection.id, toolName: "create_page", permission: "allow" })]);
-    const second = await call(company.id, key, { title: "two" });
-    expect(await second.json()).toMatchObject({ status: "ok" });
+    expect(await permissionRows(company.id)).toEqual([expect.objectContaining({ businessFunctionId: null, toolName: "create_page", permission: "ask" })]);
+    expect(await (await call(company.id, key, { title: "two" })).json()).toMatchObject({ status: "awaiting_approval" });
   });
 
+  /** The agent on a team with one function, so a yes can write a row for that function. */
+  const onATeam = async (companyId: string, agentId: string) => {
+    const team = await createTeam(ctx, companyId);
+    const fn = await createBusinessFunctionWithNoGuardrails(ctx, companyId, { teamId: team.id, name: "docs", slug: "docs", traits: { reviewableOutput: true, hasStages: false, owedToAPerson: false }, deliverableTypes: [] });
+    await ctx.db.update(agents).set({ teamId: team.id }).where(eq(agents.id, agentId));
+    return fn.id;
+  };
+
   it("a remembered permission is this connection's and this tool's for the call's team, and nothing wider", async () => {
-    const { company, connection, key } = await aGrantedCatalog(ctx, ["create_page", "delete_page"], { defaultAction: "allow", withRun: true });
-    await setTool(company.id, connection.id, "create_page", "ask");
+    const { company, agent, connection, key } = await aGrantedCatalog(ctx, ["create_page", "delete_page"], { defaultAction: "allow", withRun: true });
+    const functionId = await onATeam(company.id, agent.id);
+    await setTool(company.id, connection.id, "create_page", "ask", functionId);
     await call(company.id, key, { title: "one" });
     ctx.fakeMcp.answer("create_page", { ok: true });
     await ctx.request("POST", `/api/v1/companies/${company.id}/tool-action-requests/${(await onlyActionRequest(ctx, company.id)).id}/approve`, { rememberForThisTool: true });
-    expect((await permissionRows(company.id)).map((row) => ({ connectionId: row.connectionId, toolName: row.toolName, permission: row.permission }))).toEqual([{ connectionId: connection.id, toolName: "create_page", permission: "allow" }]);
+    expect((await permissionRows(company.id)).map((row) => ({ businessFunctionId: row.businessFunctionId, connectionId: row.connectionId, toolName: row.toolName, permission: row.permission }))).toEqual([{ businessFunctionId: functionId, connectionId: connection.id, toolName: "create_page", permission: "allow" }]);
     // The sibling tool on the very same connection is not allowed: a wider memory would widen what the agent
     // may do without asking, which is worse than asking again. Its default asks first, because it deletes.
     expect(await (await ctx.request("POST", "/api/v1/agents/me/tools/notion__delete_page/call", { arguments: {} }, key)).json()).toMatchObject({ status: "awaiting_approval" });
   });
 
   it("an Allow from a yes keeps applying when the tool's shape changes, because the person allowed the tool", async () => {
-    const { company, key, connection } = await aGrantedCatalog(ctx, ["create_page"], { include: "create_page", withRun: true });
-    await setTool(company.id, connection.id, "create_page", "ask");
+    const { company, agent, key, connection } = await aGrantedCatalog(ctx, ["create_page"], { include: "create_page", withRun: true });
+    const functionId = await onATeam(company.id, agent.id);
+    await setTool(company.id, connection.id, "create_page", "ask", functionId);
     await call(company.id, key, {});
     ctx.fakeMcp.answer("create_page", { ok: true });
     await ctx.request("POST", `/api/v1/companies/${company.id}/tool-action-requests/${(await onlyActionRequest(ctx, company.id)).id}/approve`, { rememberForThisTool: true });
@@ -232,12 +245,14 @@ describe("a call that needs the operator", () => {
   });
 
   it("setting the tool back to Ask me first makes the next call ask again", async () => {
-    const { company, key, connection } = await aGrantedCatalog(ctx, ["create_page"], { include: "create_page", withRun: true });
-    await setTool(company.id, connection.id, "create_page", "ask");
+    const { company, agent, key, connection } = await aGrantedCatalog(ctx, ["create_page"], { include: "create_page", withRun: true });
+    const functionId = await onATeam(company.id, agent.id);
+    await setTool(company.id, connection.id, "create_page", "ask", functionId);
     await call(company.id, key, {});
     ctx.fakeMcp.answer("create_page", { ok: true });
     await ctx.request("POST", `/api/v1/companies/${company.id}/tool-action-requests/${(await onlyActionRequest(ctx, company.id)).id}/approve`, { rememberForThisTool: true });
-    await setTool(company.id, connection.id, "create_page", "ask");
+    expect(await permissionRows(company.id)).toEqual([expect.objectContaining({ permission: "allow" })]);
+    await setTool(company.id, connection.id, "create_page", "ask", functionId);
     expect(await (await call(company.id, key, {})).json()).toMatchObject({ status: "awaiting_approval" });
   });
 
@@ -338,9 +353,10 @@ describe("a rule holds an outside act", () => {
     expect((await approveOnly(company.id)).status).toBe(200);
     expect(ctx.fakeMcp.calls).toHaveLength(1);
     expect(ctx.fakeMcp.calls[0]).toMatchObject({ name: "create_page", args: { title: "one" } });
-    // Task A4: the yes sets the tool to Allow for the team, and writes no trust policy.
+    // Task A4: a plain yes writes no trust policy and no Allow row. The approved request is the record that the team
+    // did the act once, so the next call runs. A later default of Ask me first still asks.
     expect((await trustRules(company.id)).items).toHaveLength(0);
-    expect(await permissionRows(company.id)).toEqual([expect.objectContaining({ businessFunctionId: own.businessFunctionId, toolName: "create_page", permission: "allow" })]);
+    expect(await permissionRows(company.id)).toEqual([]);
 
     ctx.fakeMcp.answer("create_page", { id: "page-2" });
     expect(await (await tool(key, "create_page", { title: "two" })).json()).toMatchObject({ status: "ok" });
@@ -625,6 +641,18 @@ describe("a rule holds an outside act", () => {
     const { request } = await theHeldRequest(company.id);
     expect(request.status).toBe("pending");
     expect(request.payload).not.toHaveProperty("ruleId");
+  });
+
+  it("a rate limit that is used up keeps the call waiting after the rule goes", async () => {
+    const { company, agent, key, ruleOf } = await aTeamWithGuardrails();
+    const limit = await aPolicy(ctx, company.id, { name: "One page an hour", policyType: "rate_limit", selector: { toolName: "create_page" }, config: { limit: 1, windowKind: "hour", scope: "agent" } });
+    ctx.fakeMcp.answer("create_page", { ok: true });
+    expect(await (await tool(key, "create_page", { title: "one" })).json()).toMatchObject({ status: "awaiting_approval" });
+    // The window is spent while the call waits.
+    await ctx.services.toolPolicies.consume(company.id, limit.id, `agent:${agent.id}`, "hour");
+    await ctx.services.rules.drop(company.id, ruleOf("new_kind_of_act").id, { kind: "user", id: ctx.operator.id });
+    expect(ctx.fakeMcp.calls).toHaveLength(0);
+    expect((await theHeldRequest(company.id)).request.status).toBe("pending");
   });
 
   it("a tool setting that blocks now refuses the call after the rule goes, and names the setting", async () => {

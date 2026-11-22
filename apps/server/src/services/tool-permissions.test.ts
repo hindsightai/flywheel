@@ -3,7 +3,7 @@ import { toolConnections } from "@hindsight-os/db";
 import { aConnection, createBusinessFunction, createTeam } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 import { LOCAL_BROWSER_URL } from "./browsers";
-import { clearPermission, effectivePermission, setPermission } from "./tool-permissions";
+import { clearPermission, effectivePermission, permissionOfCall, setPermission } from "./tool-permissions";
 
 let ctx: TestContext;
 beforeAll(async () => {
@@ -117,6 +117,18 @@ describe("effectivePermission", () => {
     await set(null, "*", "off");
     const args = { tools: [{ tool_slug: "GMAIL_FETCH_EMAILS", arguments: {} }] };
     expect((await read("COMPOSIO_MULTI_EXECUTE_TOOL", args)).permission).toBe("off");
+  });
+
+  it("says that a Composio execute call is unreadable, and does not call it Off", async () => {
+    const { companyId, connectionId, teamA } = await setUp("composio");
+    const result = await permissionOfCall(ctx.db, {
+      companyId,
+      functionIds: [teamA],
+      tool: { connectionId, applicationKey: "composio", toolName: "COMPOSIO_MULTI_EXECUTE_TOOL", storedRisk: "destructive", annotations: null },
+      args: { tools: "{not json" },
+      policies: { asks: [], agentAllows: [] },
+    });
+    expect(result).toMatchObject({ unreadable: true });
   });
 
   it("allows a built-in browser tool whose stored label is destructive", async () => {
